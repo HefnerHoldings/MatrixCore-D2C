@@ -6,7 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Sparkles, Image as ImageIcon, Link2, Check, X, RefreshCw,
   Plus, Trash2, Lightbulb, Target, Layers, BookOpen, Zap, Save,
-  History, Copy, ExternalLink,
+  History, Copy, ExternalLink, ListTree, ArrowUp, ArrowDown,
 } from "lucide-react";
 
 type Funnel = "TOFU" | "MOFU" | "BOFU";
@@ -17,6 +17,7 @@ interface AngleAlt { title: string; hook: string; rationale: string; }
 interface ExternalSource { name: string; url: string; authority: number; approved: boolean; reason?: string; }
 interface InternalLink { slug: string; title: string; relevanceScore: number; reason: string; suggestedAnchor: string; approved: boolean; }
 interface ImageConcept { motif: string; composition: string; lighting: string; colorTone: string; description: string; }
+interface OutlineSection { heading: string; level: "H2" | "H3"; }
 
 interface AggregateResp {
   planItem: {
@@ -93,6 +94,7 @@ interface Blueprint {
   internalLinks: InternalLink[] | null;
   imageConcept: ImageConcept | null;
   imageConceptAlternatives: ImageConcept[] | null;
+  outline: OutlineSection[] | null;
   estimatedCostNok: number | null;
   estimatedTimeMinutes: number | null;
   variantsCount: number | null;
@@ -202,6 +204,7 @@ export default function BlueprintEditor() {
         internalLinks: a.suggestions.internalLinks,
         imageConcept: firstImage || null,
         imageConceptAlternatives: a.suggestions.imageConcepts,
+        outline: null,
         estimatedCostNok: a.suggestions.estimatedCostNok,
         estimatedTimeMinutes: a.suggestions.estimatedTimeMinutes,
         variantsCount: a.planItem.variantsCount || 1,
@@ -257,6 +260,30 @@ export default function BlueprintEditor() {
     onError: (e: Error) => toast({ title: "Kunne ikke starte generering", description: e.message, variant: "destructive" }),
   });
 
+  const outlineMutation = useMutation({
+    mutationFn: async () => {
+      if (!bp) throw new Error("Ingen blueprint å bruke");
+      return apiRequest<{ outline: OutlineSection[] }>(`/api/admin/blueprints/outline-preview`, {
+        method: "POST",
+        body: JSON.stringify({
+          keyword: bp.primaryKeyword || bp.topic || "",
+          angleTitle: bp.angleTitle,
+          angleHook: bp.angleHook,
+          audience: bp.audienceSegment,
+          funnelStage: bp.funnelStage,
+          intentType: bp.intentType,
+          clusterRole: bp.clusterRole,
+          topicClusterId: bp.topicClusterId,
+        }),
+      });
+    },
+    onSuccess: (data) => {
+      setBp(prev => prev ? { ...prev, outline: data.outline } : prev);
+      toast({ title: "Disposisjon foreslått", description: `${data.outline.length} seksjoner generert` });
+    },
+    onError: (e: Error) => toast({ title: "Kunne ikke hente disposisjon", description: e.message, variant: "destructive" }),
+  });
+
   function buildPayload(): Partial<Blueprint> {
     if (!bp) return {};
     return {
@@ -280,6 +307,7 @@ export default function BlueprintEditor() {
       internalLinks: bp.internalLinks,
       imageConcept: bp.imageConcept,
       imageConceptAlternatives: bp.imageConceptAlternatives,
+      outline: bp.outline,
       estimatedCostNok: bp.estimatedCostNok,
       estimatedTimeMinutes: bp.estimatedTimeMinutes,
       variantsCount: bp.variantsCount,
@@ -647,6 +675,122 @@ export default function BlueprintEditor() {
                   <span className="text-[10px] text-stone-600 bg-stone-100 px-1.5 py-0.5">rel. {l.relevanceScore}</span>
                 </div>
               ))}
+            </div>
+          </Section>
+
+          {/* Foreslått disposisjon */}
+          <Section
+            title="Foreslått disposisjon"
+            icon={<ListTree size={14} />}
+            subtitle="H2/H3-skjelett basert på vinkel + funnel + cluster — sendes som hint til artikkelgenereringen"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="text-[11px] text-stone-600">
+                  {(bp.outline && bp.outline.length > 0)
+                    ? `${bp.outline.length} seksjon${bp.outline.length === 1 ? "" : "er"} (${bp.outline.filter(s => s.level === "H2").length} H2 / ${bp.outline.filter(s => s.level === "H3").length} H3)`
+                    : "Ingen disposisjon enda — generer et utkast"}
+                </div>
+                <button
+                  onClick={() => outlineMutation.mutate()}
+                  disabled={outlineMutation.isPending || !(bp.primaryKeyword || bp.topic)}
+                  className="flex items-center gap-1 px-2 py-1 text-[11px] text-stone-700 border border-stone-300 hover:bg-stone-50 disabled:opacity-50"
+                  data-testid="button-generate-outline"
+                >
+                  {outlineMutation.isPending ? <RefreshCw size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                  {bp.outline && bp.outline.length > 0 ? "Generer på nytt" : "Foreslå disposisjon"}
+                </button>
+              </div>
+
+              {bp.outline && bp.outline.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {bp.outline.map((section, i) => {
+                    const isH3 = section.level === "H3";
+                    return (
+                      <div
+                        key={i}
+                        className={`flex items-center gap-1.5 p-2 border border-stone-200 bg-white ${isH3 ? "ml-6" : ""}`}
+                        data-testid={`row-outline-${i}`}
+                      >
+                        <select
+                          value={section.level}
+                          onChange={(e) => {
+                            const next = [...(bp.outline || [])];
+                            next[i] = { ...section, level: e.target.value as "H2" | "H3" };
+                            setBp({ ...bp, outline: next });
+                          }}
+                          className="px-1.5 py-1 text-[10px] border border-stone-300 bg-white"
+                          data-testid={`select-outline-level-${i}`}
+                        >
+                          <option value="H2">H2</option>
+                          <option value="H3">H3</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={section.heading}
+                          onChange={(e) => {
+                            const next = [...(bp.outline || [])];
+                            next[i] = { ...section, heading: e.target.value };
+                            setBp({ ...bp, outline: next });
+                          }}
+                          className="flex-1 px-2 py-1 text-[12px] border border-stone-300"
+                          data-testid={`input-outline-heading-${i}`}
+                        />
+                        <button
+                          onClick={() => {
+                            if (i === 0) return;
+                            const next = [...(bp.outline || [])];
+                            [next[i - 1], next[i]] = [next[i], next[i - 1]];
+                            setBp({ ...bp, outline: next });
+                          }}
+                          disabled={i === 0}
+                          className="p-1 text-stone-500 hover:text-stone-800 disabled:opacity-30"
+                          data-testid={`button-outline-up-${i}`}
+                          title="Flytt opp"
+                        >
+                          <ArrowUp size={12} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            const list = bp.outline || [];
+                            if (i >= list.length - 1) return;
+                            const next = [...list];
+                            [next[i + 1], next[i]] = [next[i], next[i + 1]];
+                            setBp({ ...bp, outline: next });
+                          }}
+                          disabled={i >= (bp.outline || []).length - 1}
+                          className="p-1 text-stone-500 hover:text-stone-800 disabled:opacity-30"
+                          data-testid={`button-outline-down-${i}`}
+                          title="Flytt ned"
+                        >
+                          <ArrowDown size={12} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            const next = (bp.outline || []).filter((_, idx) => idx !== i);
+                            setBp({ ...bp, outline: next });
+                          }}
+                          className="p-1 text-stone-500 hover:text-red-600"
+                          data-testid={`button-outline-remove-${i}`}
+                          title="Fjern"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  <button
+                    onClick={() => {
+                      const next: OutlineSection[] = [...(bp.outline || []), { heading: "Ny seksjon", level: "H2" }];
+                      setBp({ ...bp, outline: next });
+                    }}
+                    className="flex items-center gap-1 px-2 py-1 text-[11px] text-stone-700 border border-dashed border-stone-300 hover:bg-stone-50 w-full justify-center"
+                    data-testid="button-outline-add"
+                  >
+                    <Plus size={11} /> Legg til seksjon
+                  </button>
+                </div>
+              )}
             </div>
           </Section>
 

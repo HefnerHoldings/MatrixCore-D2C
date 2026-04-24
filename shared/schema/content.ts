@@ -515,6 +515,11 @@ export interface BlueprintImageConcept {
   description: string;
 }
 
+export interface BlueprintOutlineSection {
+  heading: string;
+  level: "H2" | "H3";
+}
+
 export const articleBlueprints = pgTable("article_blueprints", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   contentPlanItemId: varchar("content_plan_item_id").references(() => contentPlanItems.id, { onDelete: "cascade" }).notNull(),
@@ -538,6 +543,7 @@ export const articleBlueprints = pgTable("article_blueprints", {
   internalLinks: jsonb("internal_links").$type<BlueprintInternalLink[]>(),
   imageConcept: jsonb("image_concept").$type<BlueprintImageConcept>(),
   imageConceptAlternatives: jsonb("image_concept_alternatives").$type<BlueprintImageConcept[]>(),
+  outline: jsonb("outline").$type<BlueprintOutlineSection[]>(),
   estimatedCostNok: integer("estimated_cost_nok"),
   estimatedTimeMinutes: integer("estimated_time_minutes"),
   variantsCount: integer("variants_count").default(1),

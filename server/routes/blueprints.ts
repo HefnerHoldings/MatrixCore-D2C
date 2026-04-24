@@ -13,6 +13,7 @@ import {
   type BlueprintImageConcept,
   type BlueprintInternalLink,
   type BlueprintExternalSource,
+  type BlueprintOutlineSection,
   BLUEPRINT_FUNNEL_STAGES,
   BLUEPRINT_INTENT_TYPES,
   BLUEPRINT_CLUSTER_ROLES,
@@ -210,6 +211,80 @@ Returner JSON-array med 3 objekter:
   }
 }
 
+function fallbackOutline(keyword: string, funnel: string): BlueprintOutlineSection[] {
+  const intro = funnel === "BOFU"
+    ? `Hvorfor ${keyword} er verdt vurderingen`
+    : funnel === "MOFU"
+      ? `Hva du bør vite om ${keyword}`
+      : `Hva er ${keyword}?`;
+  return [
+    { heading: intro, level: "H2" },
+    { heading: `Slik fungerer ${keyword}`, level: "H2" },
+    { heading: "Dokumentert virkning", level: "H3" },
+    { heading: "Praktiske bruksområder", level: "H3" },
+    { heading: `Fordeler og ulemper med ${keyword}`, level: "H2" },
+    { heading: "Slik kommer du i gang", level: "H2" },
+    { heading: "Ofte stilte spørsmål", level: "H2" },
+  ];
+}
+
+function normalizeOutlineLevel(value: unknown): "H2" | "H3" {
+  const s = String(value || "").trim().toUpperCase();
+  return s === "H3" ? "H3" : "H2";
+}
+
+async function generateOutline(args: {
+  keyword: string;
+  angleTitle?: string | null;
+  angleHook?: string | null;
+  audience?: string | null;
+  funnelStage?: string | null;
+  intentType?: string | null;
+  clusterRole?: string | null;
+  clusterName?: string | null;
+}): Promise<BlueprintOutlineSection[]> {
+  const { keyword, angleTitle, angleHook, audience, funnelStage, intentType, clusterRole, clusterName } = args;
+  const funnel = funnelStage || "MOFU";
+  try {
+    const prompt = `Du er en SEO-redaktør for Royal Tan (premium betakaroten-kosttilskudd, nordisk minimalisme).
+Lag et H2/H3-skjelett (5-8 seksjoner totalt) for en artikkel.
+
+Søkeord: "${keyword}"
+Vinkling: ${angleTitle || "(ikke valgt)"}
+Åpningskrok: ${angleHook || "(ikke valgt)"}
+Målgruppe: ${audience || "Norske voksne 30-55 år, helsebevisste premium-segment"}
+Funnel-stadie: ${funnel}
+Søkeintensjon: ${intentType || "informational"}
+Cluster-rolle: ${clusterRole || "standalone"}${clusterName ? ` (cluster: ${clusterName})` : ""}
+
+Krav:
+- 5-8 seksjoner totalt, blanding av H2 og H3 (H3 brukes som underseksjon under nærmeste H2)
+- Norsk språk, konkrete og leservennlige overskrifter
+- Følg en logisk progresjon (intro/kontekst → kjernen → praktisk → FAQ/avslutning)
+- Tilpass dybden til funnel-stadiet (${funnel})
+
+Returner KUN JSON-array, ingen tekst utenfor:
+[{ "heading": "Overskrift", "level": "H2" }, { "heading": "Underseksjon", "level": "H3" }]`;
+
+    const response = await routeModelCall({ tier: "fast", userPrompt: prompt, maxTokens: 800 });
+    const parsed = parseJsonArray(response.text) as Array<Record<string, unknown>>;
+    const sections: BlueprintOutlineSection[] = parsed
+      .map(p => ({
+        heading: String(p.heading || "").trim(),
+        level: normalizeOutlineLevel(p.level),
+      }))
+      .filter(s => s.heading.length > 0)
+      .slice(0, 8);
+    if (sections.length < 3) {
+      return fallbackOutline(keyword, funnel);
+    }
+    return sections;
+  } catch (err: unknown) {
+    logger.warn("Blueprints", "Outline generation failed, using fallback", { error: String(err) });
+    return fallbackOutline(keyword, funnel);
+  }
+}
+
 function estimateCost(lengthOverride: string | null, variantsCount: number): { costNok: number; minutes: number } {
   const baseLength = lengthOverride || "medium";
   const baseCost = baseLength === "long" ? 18 : baseLength === "short" ? 8 : 12;
@@ -265,6 +340,10 @@ const upsertBlueprintSchema = z.object({
     lighting: z.string(),
     colorTone: z.string(),
     description: z.string(),
+  })).nullable().optional(),
+  outline: z.array(z.object({
+    heading: z.string().min(1),
+    level: z.enum(["H2", "H3"]),
   })).nullable().optional(),
   estimatedCostNok: z.number().nullable().optional(),
   estimatedTimeMinutes: z.number().nullable().optional(),
@@ -372,6 +451,78 @@ export function registerBlueprintRoutes(app: Express): void {
     } catch (err: unknown) {
       logger.error("Blueprints", "History lookup failed", { error: String(err) });
       res.status(500).json({ message: "Kunne ikke hente blueprint-historikk" });
+    }
+  });
+
+  // Generate H2/H3 outline preview for an existing blueprint (uses stored angle/funnel/etc)
+  app.post("/api/admin/blueprints/:id/outline", requireAdmin, async (req, res) => {
+    try {
+      const [bp] = await db.select().from(articleBlueprints).where(eq(articleBlueprints.id, req.params.id)).limit(1);
+      if (!bp) return res.status(404).json({ message: "Blueprint ikke funnet" });
+
+      let clusterName: string | null = null;
+      if (bp.topicClusterId) {
+        const [cluster] = await db.select({ name: topicClusters.name })
+          .from(topicClusters).where(eq(topicClusters.id, bp.topicClusterId)).limit(1);
+        if (cluster) clusterName = cluster.name;
+      }
+
+      const outline = await generateOutline({
+        keyword: bp.primaryKeyword,
+        angleTitle: bp.angleTitle,
+        angleHook: bp.angleHook,
+        audience: bp.audienceSegment,
+        funnelStage: bp.funnelStage,
+        intentType: bp.intentType,
+        clusterRole: bp.clusterRole,
+        clusterName,
+      });
+
+      res.json({ outline });
+    } catch (err: unknown) {
+      logger.error("Blueprints", "Outline generation failed", { error: String(err) });
+      res.status(500).json({ message: "Kunne ikke generere disposisjon" });
+    }
+  });
+
+  // Generate H2/H3 outline preview from ad-hoc parameters (for editor before save)
+  app.post("/api/admin/blueprints/outline-preview", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        keyword: z.string().min(1),
+        angleTitle: z.string().nullable().optional(),
+        angleHook: z.string().nullable().optional(),
+        audience: z.string().nullable().optional(),
+        funnelStage: z.string().nullable().optional(),
+        intentType: z.string().nullable().optional(),
+        clusterRole: z.string().nullable().optional(),
+        topicClusterId: z.string().nullable().optional(),
+      });
+      const data = schema.parse(req.body);
+
+      let clusterName: string | null = null;
+      if (data.topicClusterId) {
+        const [cluster] = await db.select({ name: topicClusters.name })
+          .from(topicClusters).where(eq(topicClusters.id, data.topicClusterId)).limit(1);
+        if (cluster) clusterName = cluster.name;
+      }
+
+      const outline = await generateOutline({
+        keyword: data.keyword,
+        angleTitle: data.angleTitle,
+        angleHook: data.angleHook,
+        audience: data.audience,
+        funnelStage: data.funnelStage,
+        intentType: data.intentType,
+        clusterRole: data.clusterRole,
+        clusterName,
+      });
+
+      res.json({ outline });
+    } catch (err: unknown) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: "Ugyldig data", errors: err.errors });
+      logger.error("Blueprints", "Outline preview failed", { error: String(err) });
+      res.status(500).json({ message: "Kunne ikke generere disposisjon" });
     }
   });
 
