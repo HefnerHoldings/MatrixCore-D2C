@@ -31,6 +31,8 @@ import {
   ChevronDown,
   Sparkles,
   Bot,
+  Image as ImageIcon,
+  Star,
 } from "lucide-react";
 
 interface ContentReviewPageProps {
@@ -198,6 +200,61 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
   const { data: reviewData, isLoading } = useQuery<ReviewData>({
     queryKey: ["review", articleId],
     queryFn: () => apiRequest<ReviewData>(`/api/admin/review/${articleId}`),
+  });
+
+  const { data: imageVariantsData, refetch: refetchVariants } = useQuery<{
+    articleId: string;
+    engineEnabled: boolean;
+    sections: Array<{
+      sectionIndex: number;
+      sectionHeading: string | null;
+      variants: Array<{
+        id: string;
+        sectionIndex: number;
+        sectionHeading: string | null;
+        imageUrl: string;
+        altText: string | null;
+        prompt: string;
+        description: string | null;
+        qualityScore: number | null;
+        brandFitScore: number | null;
+        authenticityScore: number | null;
+        relevanceScore: number | null;
+        criticReason: string | null;
+        similarityWarning: number | null;
+        isSelected: boolean;
+        costNok: number | null;
+      }>;
+    }>;
+  }>({
+    queryKey: ["image-variants", articleId],
+    queryFn: () => apiRequest(`/api/articles/${articleId}/image-variants`),
+  });
+
+  const selectVariantMutation = useMutation({
+    mutationFn: (variantId: string) =>
+      apiRequest(`/api/articles/${articleId}/image-variants/${variantId}/select`, { method: "POST" }),
+    onSuccess: () => {
+      toast({ title: "Bilde byttet", description: "Valgt variant er aktiv i artikkelen." });
+      queryClient.invalidateQueries({ queryKey: ["review", articleId] });
+      refetchVariants();
+    },
+    onError: () => {
+      toast({ title: "Kunne ikke bytte bilde", variant: "destructive" });
+    },
+  });
+
+  const regenerateImagesV2Mutation = useMutation({
+    mutationFn: () =>
+      apiRequest(`/api/articles/${articleId}/regenerate-images-v2`, { method: "POST" }),
+    onSuccess: () => {
+      toast({ title: "Bilder regenerert", description: "Nye varianter er klare." });
+      queryClient.invalidateQueries({ queryKey: ["review", articleId] });
+      refetchVariants();
+    },
+    onError: () => {
+      toast({ title: "Kunne ikke regenerere bilder", variant: "destructive" });
+    },
   });
 
   const approveMutation = useMutation({
@@ -832,6 +889,116 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               </button>
             )}
           </div>
+
+          {/* Bilder (Visual Engine V2) */}
+          {imageVariantsData && imageVariantsData.sections.length > 0 && (
+            <div className="bg-white border border-stone-200 p-6" data-testid="panel-image-variants">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-2">
+                  <ImageIcon size={14} className="text-[#D4AF37]" />
+                  Bilder
+                  <span className="text-[10px] font-normal text-stone-400 uppercase tracking-wider">Bilde-AI 2.0</span>
+                </h3>
+                <button
+                  onClick={() => regenerateImagesV2Mutation.mutate()}
+                  disabled={regenerateImagesV2Mutation.isPending}
+                  className="text-[11px] text-[#D4AF37] hover:text-[#b8962e] flex items-center gap-1 disabled:opacity-50"
+                  data-testid="button-regenerate-all-images"
+                >
+                  <RefreshCw size={11} className={regenerateImagesV2Mutation.isPending ? 'animate-spin' : ''} />
+                  {regenerateImagesV2Mutation.isPending ? 'Regenererer...' : 'Regenerer alle'}
+                </button>
+              </div>
+
+              <div className="space-y-4 max-h-[600px] overflow-y-auto">
+                {imageVariantsData.sections.map((section) => {
+                  const selected = section.variants.find(v => v.isSelected) || section.variants[0];
+                  return (
+                    <div
+                      key={section.sectionIndex}
+                      className="border border-stone-100 p-3"
+                      data-testid={`section-variants-${section.sectionIndex}`}
+                    >
+                      <p className="text-[11px] font-semibold text-stone-700 mb-2 truncate" title={section.sectionHeading || ''}>
+                        Seksjon {section.sectionIndex + 1}: {section.sectionHeading || 'Uten overskrift'}
+                      </p>
+                      <div className="grid grid-cols-3 gap-2">
+                        {section.variants.map((variant) => (
+                          <button
+                            key={variant.id}
+                            onClick={() => !variant.isSelected && selectVariantMutation.mutate(variant.id)}
+                            disabled={selectVariantMutation.isPending}
+                            className={`relative group block border-2 transition-all ${
+                              variant.isSelected
+                                ? 'border-[#D4AF37] ring-2 ring-[#D4AF37]/30'
+                                : 'border-stone-200 hover:border-[#D4AF37]/60'
+                            } disabled:opacity-50`}
+                            data-testid={`button-variant-${variant.id}`}
+                            title={variant.criticReason || ''}
+                          >
+                            <img
+                              src={variant.imageUrl}
+                              alt={variant.altText || ''}
+                              className="w-full aspect-square object-cover"
+                              loading="lazy"
+                              data-testid={`img-variant-${variant.id}`}
+                            />
+                            {variant.isSelected && (
+                              <div className="absolute top-1 left-1 bg-[#D4AF37] text-[#1C1C1C] px-1.5 py-0.5 text-[9px] font-bold flex items-center gap-0.5">
+                                <Star size={8} fill="currentColor" /> VALGT
+                              </div>
+                            )}
+                            {variant.qualityScore !== null && (
+                              <div className="absolute bottom-1 right-1 bg-black/70 text-white px-1.5 py-0.5 text-[9px] font-medium" data-testid={`score-variant-${variant.id}`}>
+                                {variant.qualityScore}
+                              </div>
+                            )}
+                            {variant.similarityWarning !== null && variant.similarityWarning > 0.85 && (
+                              <div className="absolute top-1 right-1 bg-amber-500 text-white px-1 py-0.5 text-[9px] font-medium flex items-center gap-0.5" title={`Cosine-similaritet: ${variant.similarityWarning.toFixed(2)}`}>
+                                <AlertTriangle size={8} />
+                              </div>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                      {selected?.criticReason && (
+                        <p className="text-[10px] text-stone-500 mt-2 italic leading-snug" data-testid={`critic-reason-${section.sectionIndex}`}>
+                          "{selected.criticReason}"
+                        </p>
+                      )}
+                      {selected && (
+                        <div className="flex gap-3 mt-1.5 text-[9px] text-stone-400">
+                          {selected.relevanceScore !== null && <span>Relevans: {selected.relevanceScore}</span>}
+                          {selected.brandFitScore !== null && <span>Brand: {selected.brandFitScore}</span>}
+                          {selected.authenticityScore !== null && <span>Autentisk: {selected.authenticityScore}</span>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {imageVariantsData && imageVariantsData.sections.length === 0 && imageVariantsData.engineEnabled && (
+            <div className="bg-white border border-stone-200 p-6" data-testid="panel-image-variants-empty">
+              <h3 className="text-sm font-semibold text-stone-900 mb-3 flex items-center gap-2">
+                <ImageIcon size={14} className="text-[#D4AF37]" />
+                Bilder
+                <span className="text-[10px] font-normal text-stone-400 uppercase tracking-wider">Bilde-AI 2.0</span>
+              </h3>
+              <p className="text-[11px] text-stone-500 mb-3">Ingen bildevarianter generert ennå.</p>
+              <button
+                onClick={() => regenerateImagesV2Mutation.mutate()}
+                disabled={regenerateImagesV2Mutation.isPending}
+                className="w-full flex items-center justify-center gap-2 border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/5 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                data-testid="button-generate-images-v2"
+              >
+                <RefreshCw size={14} className={regenerateImagesV2Mutation.isPending ? 'animate-spin' : ''} />
+                {regenerateImagesV2Mutation.isPending ? 'Genererer...' : 'Generer bilder med Bilde-AI 2.0'}
+              </button>
+            </div>
+          )}
 
           {/* Metadata */}
           <div className="bg-white border border-stone-200 p-6" data-testid="panel-metadata">

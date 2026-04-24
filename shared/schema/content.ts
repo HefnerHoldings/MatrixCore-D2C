@@ -251,6 +251,9 @@ export const pipelineSettings = pgTable("pipeline_settings", {
   contentPhase: text("content_phase").default("mofu"),
   imageStyleDirective: text("image_style_directive").default("Nordisk utseende: Personene i bildene skal ha typisk nordisk/skandinavisk utseende med lyst hår, lys hud og naturlige trekk. Miljøet skal reflektere skandinavisk estetikk — rent, minimalistisk, naturlig lys."),
   autoApproveProposals: boolean("auto_approve_proposals").default(false),
+  useVisualEngineV2: boolean("use_visual_engine_v2").default(false),
+  visualEngineV2Variants: integer("visual_engine_v2_variants").default(3),
+  visualEngineV2SimilarityThreshold: real("visual_engine_v2_similarity_threshold").default(0.85),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
@@ -661,6 +664,12 @@ export const imageLog = pgTable("image_log", {
   composition: text("composition"),
   lighting: text("lighting"),
   colorTone: text("color_tone"),
+  embedding: jsonb("embedding").$type<number[]>(),
+  embeddingDescription: text("embedding_description"),
+  sectionIndex: integer("section_index"),
+  sectionHeading: text("section_heading"),
+  qualityScore: integer("quality_score"),
+  costNok: integer("cost_nok"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("image_log_article_idx").on(table.articleId),
@@ -674,6 +683,40 @@ export const insertImageLogSchema = createInsertSchema(imageLog).omit({
 });
 export type InsertImageLog = z.infer<typeof insertImageLogSchema>;
 export type ImageLog = typeof imageLog.$inferSelect;
+
+export const imageVariants = pgTable("image_variants", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").references(() => articles.id, { onDelete: "cascade" }).notNull(),
+  sectionIndex: integer("section_index").notNull(),
+  sectionHeading: text("section_heading"),
+  imageType: text("image_type").default("contextual"),
+  imageUrl: text("image_url").notNull(),
+  altText: text("alt_text"),
+  prompt: text("prompt").notNull(),
+  description: text("description"),
+  method: text("method").notNull(),
+  embedding: jsonb("embedding").$type<number[]>(),
+  qualityScore: integer("quality_score"),
+  brandFitScore: integer("brand_fit_score"),
+  authenticityScore: integer("authenticity_score"),
+  relevanceScore: integer("relevance_score"),
+  criticReason: text("critic_reason"),
+  similarityWarning: real("similarity_warning"),
+  isSelected: boolean("is_selected").default(false).notNull(),
+  costNok: integer("cost_nok"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("image_variants_article_idx").on(table.articleId),
+  index("image_variants_section_idx").on(table.articleId, table.sectionIndex),
+  index("image_variants_selected_idx").on(table.isSelected),
+]);
+
+export const insertImageVariantSchema = createInsertSchema(imageVariants).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertImageVariant = z.infer<typeof insertImageVariantSchema>;
+export type ImageVariant = typeof imageVariants.$inferSelect;
 
 export const EXPERIMENT_TYPES = [
   "article_length",

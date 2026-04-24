@@ -152,6 +152,14 @@ async function logGeneratedImage(
   composition?: string | null,
   lighting?: string | null,
   colorTone?: string | null,
+  v2Meta?: {
+    embedding?: number[] | null;
+    embeddingDescription?: string | null;
+    sectionIndex?: number | null;
+    sectionHeading?: string | null;
+    qualityScore?: number | null;
+    costNok?: number | null;
+  },
 ): Promise<void> {
   try {
     const aiDescription = await generateImageDescription(prompt, motifCategory);
@@ -166,6 +174,12 @@ async function logGeneratedImage(
       composition: composition || undefined,
       lighting: lighting || undefined,
       colorTone: colorTone || undefined,
+      embedding: (v2Meta?.embedding as any) || undefined,
+      embeddingDescription: v2Meta?.embeddingDescription || undefined,
+      sectionIndex: v2Meta?.sectionIndex ?? undefined,
+      sectionHeading: v2Meta?.sectionHeading || undefined,
+      qualityScore: v2Meta?.qualityScore ?? undefined,
+      costNok: v2Meta?.costNok ?? undefined,
     });
   } catch (err) {
     console.warn("[ImagePipeline] Failed to log generated image:", err);
@@ -869,6 +883,11 @@ export async function processArticleImages(
   articleTitle?: string,
 ): Promise<string> {
   try {
+    const v2Settings = await shouldUseVisualEngineV2();
+    if (v2Settings.enabled) {
+      console.log(`[ImagePipeline] Routing to Visual Engine V2 for article ${articleId}`);
+      return await processArticleImagesV2(articleId, htmlContent, slug, articleTitle);
+    }
     const regex = /<div\s+data-widget="contextual-image"\s+data-query="([^"]*)"\s+data-alt="([^"]*)"\s+data-caption="([^"]*)"[^>]*><\/div>/gi;
     const matches: RegExpExecArray[] = [];
     let m: RegExpExecArray | null;
@@ -1001,6 +1020,205 @@ export async function processArticleImages(
     return processedHtml;
   } catch (error) {
     console.error("[ImagePipeline] processArticleImages error:", error);
+    return htmlContent;
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// Visual Engine V2 integration
+// ────────────────────────────────────────────────────────────────────────
+
+export async function shouldUseVisualEngineV2(): Promise<{
+  enabled: boolean;
+  variants: number;
+  similarityThreshold: number;
+}> {
+  try {
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+    return {
+      enabled: !!settings?.useVisualEngineV2,
+      variants: Math.max(1, Math.min(5, settings?.visualEngineV2Variants ?? 3)),
+      similarityThreshold: settings?.visualEngineV2SimilarityThreshold ?? 0.85,
+    };
+  } catch {
+    return { enabled: false, variants: 3, similarityThreshold: 0.85 };
+  }
+}
+
+export async function processArticleImagesV2(
+  articleId: string,
+  htmlContent: string,
+  slug?: string | null,
+  articleTitle?: string,
+): Promise<string> {
+  const v2 = await import("./engines/visual-engine-v2");
+  const { imageVariants } = await import("@shared/schema");
+  try {
+    const sections = v2.parseArticleSections(htmlContent);
+    const sectionsWithWidgets = sections.filter(s => s.widgetMatch);
+    if (sectionsWithWidgets.length === 0) {
+      console.log(`[ImagePipelineV2] No contextual-image widgets found in article ${articleId}`);
+      return await injectProductImageOverCta(htmlContent);
+    }
+
+    console.log(`[ImagePipelineV2] Found ${sectionsWithWidgets.length} sections with image widgets`);
+
+    let title = articleTitle || "";
+    if (!title) {
+      const art = await storage.getArticleById(articleId);
+      title = art?.title || "";
+    }
+
+    const settings = await shouldUseVisualEngineV2();
+    const brand = await v2.buildBrandContext();
+    const recentLogs = await v2.getRecentImageEmbeddings(50);
+    const recentEmbeddings = recentLogs
+      .map(l => ({ embedding: (l.embedding as number[] | null) || null }))
+      .filter(r => r.embedding !== null);
+
+    try {
+      await db.delete(imageVariants).where(eq(imageVariants.articleId, articleId));
+    } catch (err) {
+      console.warn("[ImagePipelineV2] Could not clear prior variants:", err);
+    }
+
+    let processedHtml = htmlContent;
+    let totalCostNok = 0;
+
+    for (const section of sectionsWithWidgets) {
+      const widget = section.widgetMatch!;
+      try {
+        const variants = await v2.generateVariantsForSection(
+          title,
+          section,
+          brand,
+          false,
+          recentEmbeddings,
+          {
+            variantsPerSection: settings.variants,
+            similarityThreshold: settings.similarityThreshold,
+            regenerateOnHighSimilarity: true,
+            maxRegenAttempts: 1,
+          },
+        );
+
+        if (variants.length === 0) {
+          console.warn(`[ImagePipelineV2] No variants generated for section "${section.heading}" — falling back to Pexels`);
+          const enrichedQuery = buildSearchQuery(widget.query);
+          const photo = await searchPexels(enrichedQuery);
+          if (photo) {
+            const downloaded = await downloadImage(photo.src.large);
+            if (downloaded) {
+              const result = await saveImageResult(articleId, downloaded, slug, widget.query, widget.alt || `Illustrasjon: ${widget.query}`, `v2-fallback-${section.index}`, false);
+              if (result) {
+                const figureHtml = `<figure class="contextual-image" style="margin: 2rem 0;"><img src="${result.url}" alt="${result.alt}" loading="lazy" style="width: 100%;" />${widget.caption ? `<figcaption style="text-align: center; font-size: 0.875rem; color: #78716c; margin-top: 0.5rem;">${widget.caption}</figcaption>` : ''}</figure>`;
+                processedHtml = processedHtml.replace(widget.fullMatch, figureHtml);
+              }
+            }
+          }
+          continue;
+        }
+
+        const scores = await Promise.all(
+          variants.map(v => v2.criticScoreVariant(title, section, brand, v.prompt, v.description, v.similarityWarning)),
+        );
+        const bestIdx = v2.pickBestVariant(scores);
+
+        const savedUrls: Array<{ url: string; alt: string } | null> = [];
+        for (let i = 0; i < variants.length; i++) {
+          const cand = variants[i];
+          const altText = widget.alt || `Illustrasjon: ${section.heading}`;
+          const saved = await saveImageResult(
+            articleId,
+            { buffer: cand.imageBuffer, contentType: cand.contentType },
+            slug,
+            section.heading,
+            altText,
+            `v2-s${section.index}-v${i}`,
+            true,
+          );
+          savedUrls.push(saved);
+          totalCostNok += cand.costNok;
+
+          if (saved) {
+            await db.insert(imageVariants).values({
+              articleId,
+              sectionIndex: section.index,
+              sectionHeading: section.heading,
+              imageType: "contextual",
+              imageUrl: saved.url,
+              altText,
+              prompt: cand.prompt,
+              description: cand.description,
+              method: "ai",
+              embedding: cand.embedding as any,
+              qualityScore: scores[i].overall,
+              brandFitScore: scores[i].brandFit,
+              authenticityScore: scores[i].authenticity,
+              relevanceScore: scores[i].relevance,
+              criticReason: scores[i].reason,
+              similarityWarning: cand.similarityWarning ?? undefined,
+              isSelected: i === bestIdx,
+              costNok: cand.costNok,
+            });
+          }
+        }
+
+        const winner = savedUrls[bestIdx];
+        const winnerCand = variants[bestIdx];
+        if (winner) {
+          await logGeneratedImage(
+            articleId,
+            "lifestyle",
+            winnerCand.prompt,
+            "ai",
+            winner.url,
+            winner.alt,
+            "contextual",
+            "wide_shot",
+            "natural_daylight",
+            "warm",
+            {
+              embedding: winnerCand.embedding,
+              embeddingDescription: winnerCand.description,
+              sectionIndex: section.index,
+              sectionHeading: section.heading,
+              qualityScore: scores[bestIdx].overall,
+              costNok: winnerCand.costNok,
+            },
+          );
+          if (winnerCand.embedding) {
+            recentEmbeddings.push({ embedding: winnerCand.embedding });
+          }
+
+          const figureHtml = `<figure class="contextual-image" data-variant-section="${section.index}" style="margin: 2rem 0;"><img src="${winner.url}" alt="${winner.alt}" loading="lazy" style="width: 100%;" />${widget.caption ? `<figcaption style="text-align: center; font-size: 0.875rem; color: #78716c; margin-top: 0.5rem;">${widget.caption}</figcaption>` : ''}</figure>`;
+          processedHtml = processedHtml.replace(widget.fullMatch, figureHtml);
+          console.log(`[ImagePipelineV2] Section ${section.index} "${section.heading}": picked variant ${bestIdx + 1}/${variants.length} (score ${scores[bestIdx].overall})`);
+        }
+      } catch (sectionErr) {
+        console.error(`[ImagePipelineV2] Error processing section "${section.heading}":`, sectionErr);
+        processedHtml = processedHtml.replace(widget.fullMatch, '');
+      }
+    }
+
+    if (totalCostNok > 0) {
+      try {
+        const { recordContentCost } = await import("./scheduler/content-pipeline");
+        await recordContentCost(
+          articleId,
+          "image_generation_v2",
+          { inputTokens: 0, outputTokens: 0, totalCost: totalCostNok / 100 } as any,
+          `Bilde-AI 2.0: ${sectionsWithWidgets.length} seksjoner × ${settings.variants} varianter`,
+        );
+      } catch (costErr) {
+        console.warn("[ImagePipelineV2] Cost logging failed:", costErr);
+      }
+    }
+
+    processedHtml = await injectProductImageOverCta(processedHtml);
+    return processedHtml;
+  } catch (error) {
+    console.error("[ImagePipelineV2] processArticleImagesV2 error:", error);
     return htmlContent;
   }
 }
