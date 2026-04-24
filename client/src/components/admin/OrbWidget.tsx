@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { OrbHighlightOverlay, type HighlightItem } from "./OrbHighlightOverlay";
 import {
@@ -11,6 +11,16 @@ import type { OrbState, OrbMode, ChatMessage, OrbWidgetProps, OrbApiConfirmActio
 import { useDraggableOrb } from "./OrbWidget-draggable";
 import { useOrbRealtime } from "./OrbWidget-realtime";
 import { OrbStyles, OrbChatPanel, OrbMinimizedBar, OrbButton } from "./OrbWidget-panel";
+import {
+  AI_PROMPT_FOR_COMMAND,
+  HELP_TEXT,
+  SLASH_COMMANDS,
+  getRecentCommands,
+  getSuggestionsForContext,
+  pushRecentCommand,
+  readDndUntil,
+  writeDndUntil,
+} from "./OrbWidget-commands";
 
 export { OrbControlContext, useOrbControls, orbControls } from "./OrbWidget-types";
 
@@ -34,6 +44,11 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
   const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [realtimeConnecting, setRealtimeConnecting] = useState(false);
   const [activeHighlights, setActiveHighlights] = useState<HighlightItem[]>([]);
+  const [dndUntil, setDndUntil] = useState<number | null>(() => readDndUntil());
+  const [recentCommands, setRecentCommands] = useState<string[]>(() => getRecentCommands());
+  const [isDreaming, setIsDreaming] = useState(false);
+  const slashMenuOpenRef = useRef(false);
+  const lastInteractionRef = useRef<number>(Date.now());
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -119,6 +134,8 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
 
   useEffect(() => {
     const fetchNotifications = async () => {
+      const dnd = readDndUntil();
+      if (dnd !== null && dnd > Date.now()) return;
       try {
         const res = await fetch("/api/orb/notifications", { credentials: "include" });
         if (res.ok) {
@@ -133,6 +150,26 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 5 * 60 * 1000);
     return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (!dndUntil) return;
+    const ms = Math.max(1000, dndUntil - Date.now());
+    const timer = setTimeout(() => setDndUntil(null), ms);
+    return () => clearTimeout(timer);
+  }, [dndUntil]);
+
+  const setDnd = useCallback((hours: number | null) => {
+    if (hours === null) {
+      writeDndUntil(null);
+      setDndUntil(null);
+    } else {
+      const ts = Date.now() + hours * 3600_000;
+      writeDndUntil(ts);
+      setDndUntil(ts);
+      setShowNotificationDot(false);
+      setNotifications([]);
+    }
   }, []);
 
   useEffect(() => {
@@ -465,10 +502,60 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     }
   }, [orbState, isOpen, isMinimized, orbMode, realtimeConnected, handleVoiceStop, startWebSpeech, finishDrag, isDragging]);
 
+  const isTypingInExternalField = useCallback(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el) return false;
+    const tag = el.tagName;
+    if (tag !== "TEXTAREA" && tag !== "INPUT" && !el.isContentEditable) return false;
+    const orbPanel = document.querySelector('[data-testid="orb-panel"]');
+    if (orbPanel && orbPanel.contains(el)) return false;
+    return true;
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code === "Space" && !isHoldingSpace && document.activeElement?.tagName !== "TEXTAREA" && document.activeElement?.tagName !== "INPUT") {
+      const isMod = e.metaKey || e.ctrlKey;
+
+      if (isMod && e.shiftKey && (e.key === "K" || e.key === "k")) {
         e.preventDefault();
+        lastInteractionRef.current = Date.now();
+        setIsDreaming(false);
+        if (orbState === "idle") {
+          handleVoiceStart();
+        }
+        return;
+      }
+
+      if (isMod && (e.key === "K" || e.key === "k") && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        lastInteractionRef.current = Date.now();
+        setIsDreaming(false);
+        if (isOpen && !isMinimized) {
+          setIsOpen(false);
+          if (orbMode === "live") disconnectRealtime();
+        } else {
+          setIsOpen(true);
+          setIsMinimized(false);
+        }
+        return;
+      }
+
+      if (e.key === "Escape" && isOpen && !slashMenuOpenRef.current) {
+        const orbPanel = document.querySelector('[data-testid="orb-panel"]');
+        const dndMenu = document.querySelector('[data-testid="orb-dnd-menu"]');
+        if (orbPanel && (!document.activeElement || orbPanel.contains(document.activeElement) || document.activeElement === document.body)) {
+          if (dndMenu && document.activeElement && dndMenu.contains(document.activeElement)) return;
+          e.preventDefault();
+          setIsOpen(false);
+          if (orbMode === "live") disconnectRealtime();
+          return;
+        }
+      }
+
+      if (e.code === "Space" && !isHoldingSpace && !isTypingInExternalField() && document.activeElement?.tagName !== "TEXTAREA" && document.activeElement?.tagName !== "INPUT") {
+        e.preventDefault();
+        lastInteractionRef.current = Date.now();
+        setIsDreaming(false);
         setIsHoldingSpace(true);
         if (orbMode === "live" && realtimeConnected) {
           return;
@@ -492,7 +579,38 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
-  }, [isHoldingSpace, orbMode, realtimeConnected, handleVoiceStart, handleVoiceStop]);
+  }, [isHoldingSpace, orbMode, realtimeConnected, handleVoiceStart, handleVoiceStop, isOpen, isMinimized, orbState, disconnectRealtime, isTypingInExternalField]);
+
+  useEffect(() => {
+    const onAnyInteraction = () => {
+      lastInteractionRef.current = Date.now();
+      if (isDreaming) setIsDreaming(false);
+    };
+    window.addEventListener("pointerdown", onAnyInteraction, true);
+    window.addEventListener("keydown", onAnyInteraction, true);
+    window.addEventListener("wheel", onAnyInteraction, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onAnyInteraction, true);
+      window.removeEventListener("keydown", onAnyInteraction, true);
+      window.removeEventListener("wheel", onAnyInteraction);
+    };
+  }, [isDreaming]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const elapsed = Date.now() - lastInteractionRef.current;
+      const audioPlaying = audioRef.current ? !audioRef.current.paused : false;
+      const shouldDream =
+        elapsed >= 2 * 60 * 1000 &&
+        !isOpen &&
+        orbState === "idle" &&
+        !audioPlaying &&
+        !realtimeConnected;
+      if (shouldDream && !isDreaming) setIsDreaming(true);
+      if (!shouldDream && isDreaming) setIsDreaming(false);
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [isOpen, orbState, realtimeConnected, isDreaming]);
 
   useEffect(() => {
     return () => {
@@ -501,12 +619,8 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     };
   }, []);
 
-  const handleSend = () => {
-    const text = input.trim();
-    if (!text || chatMutation.isPending) return;
-    setInput("");
+  const sendChatText = useCallback((text: string) => {
     setMessages(prev => [...prev, { role: "user", content: text }]);
-
     if (orbMode === "live" && realtimeConnected && realtimeWsRef.current?.readyState === WebSocket.OPEN) {
       realtimeWsRef.current.send(JSON.stringify({
         type: "conversation.item.create",
@@ -521,7 +635,78 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     } else {
       chatMutation.mutate({ message: text });
     }
+  }, [chatMutation, orbMode, realtimeConnected, realtimeWsRef]);
+
+  const executeSlashCommand = useCallback((rawCmd: string): boolean => {
+    const cmd = rawCmd.trim().toLowerCase();
+    const def = SLASH_COMMANDS.find(c => c.cmd === cmd);
+    if (!def) return false;
+
+    setRecentCommands(pushRecentCommand(def.cmd));
+
+    if (def.category === "navigation" && def.navTab) {
+      onNavigate?.(def.navTab);
+      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: `Navigerer til ${def.label.replace(/^Gå til /, "")}.` }]);
+      return true;
+    }
+
+    if (def.cmd === "/clear") {
+      setMessages([]);
+      setSessionId(null);
+      try { localStorage.removeItem("orb_session_id"); } catch {}
+      return true;
+    }
+
+    if (def.cmd === "/hjelp") {
+      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: HELP_TEXT }]);
+      return true;
+    }
+
+    if (def.cmd === "/dnd1") {
+      setDnd(1);
+      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: "Ikke forstyrr aktivert i 1 time. Proaktive varsler er dempet." }]);
+      return true;
+    }
+    if (def.cmd === "/dnd4") {
+      setDnd(4);
+      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: "Ikke forstyrr aktivert i 4 timer. Proaktive varsler er dempet." }]);
+      return true;
+    }
+    if (def.cmd === "/dndoff") {
+      setDnd(null);
+      setMessages(prev => [...prev, { role: "user", content: def.cmd }, { role: "assistant", content: "Ikke forstyrr er slått av." }]);
+      return true;
+    }
+
+    const aiPrompt = AI_PROMPT_FOR_COMMAND[def.cmd];
+    if (aiPrompt) {
+      sendChatText(aiPrompt);
+      return true;
+    }
+
+    return false;
+  }, [onNavigate, setDnd, sendChatText]);
+
+  const handleSend = () => {
+    const text = input.trim();
+    if (!text || chatMutation.isPending) return;
+    setInput("");
+    if (text.startsWith("/")) {
+      const handled = executeSlashCommand(text);
+      if (handled) return;
+    }
+    sendChatText(text);
   };
+
+  const handleSelectSuggestion = useCallback((prompt: string) => {
+    setInput("");
+    sendChatText(prompt);
+  }, [sendChatText]);
+
+  const handleSelectRecentCommand = useCallback((cmd: string) => {
+    setInput("");
+    executeSlashCommand(cmd);
+  }, [executeSlashCommand]);
 
   const handleConfirmAction = async (msgIdx: number, actionIdx: number, approved: boolean) => {
     setMessages(prev => prev.map((msg, i) => {
@@ -596,9 +781,21 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
     transition: isDragging ? "none" : "left 0.3s ease, top 0.3s ease",
   };
 
-  const glowColor = STATE_CFG[orbState].glow;
+  const isDnd = dndUntil !== null && dndUntil > Date.now();
+  const displayState: OrbState = isDreaming && orbState === "idle" ? "dreaming" : orbState;
+  const glowColor = STATE_CFG[displayState].glow;
+
+  const suggestions = useMemo(
+    () => getSuggestionsForContext(activeTab, expandedView),
+    [activeTab, expandedView]
+  );
 
   const orbControlValue = { moveOrbTo };
+
+  const wakeFromDream = useCallback(() => {
+    lastInteractionRef.current = Date.now();
+    if (isDreaming) setIsDreaming(false);
+  }, [isDreaming]);
 
   return (
     <OrbControlContext.Provider value={orbControlValue}>
@@ -623,7 +820,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
 
       {isOpen && !isMinimized && (
         <OrbChatPanel
-          orbState={orbState}
+          orbState={displayState}
           orbMode={orbMode}
           realtimeConnected={realtimeConnected}
           realtimeConnecting={realtimeConnecting}
@@ -650,12 +847,19 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
           onVoiceStop={handleVoiceStop}
           onConfirmAction={handleConfirmAction}
           disconnectRealtime={disconnectRealtime}
+          dndUntil={dndUntil}
+          onToggleDnd={setDnd}
+          suggestions={suggestions}
+          recentCommands={recentCommands}
+          onSelectSuggestion={handleSelectSuggestion}
+          onSelectRecentCommand={handleSelectRecentCommand}
+          onSlashMenuVisibilityChange={(v) => { slashMenuOpenRef.current = v; }}
         />
       )}
 
       {isOpen && isMinimized && (
         <OrbMinimizedBar
-          orbState={orbState}
+          orbState={displayState}
           orbMode={orbMode}
           realtimeConnected={realtimeConnected}
           minimizedStyle={minimizedStyle}
@@ -664,13 +868,13 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
       )}
 
       <OrbButton
-        orbState={orbState}
+        orbState={displayState}
         orbMode={orbMode}
         realtimeConnected={realtimeConnected}
         isOpen={isOpen}
         position={position}
         isDragging={isDragging}
-        showNotificationDot={showNotificationDot}
+        showNotificationDot={showNotificationDot && !isDnd}
         glowColor={glowColor}
         audioLevelRef={audioLevelRef}
         dragDeltaRef={dragDeltaRef}
@@ -678,6 +882,8 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
         onPointerMove={handleOrbPointerMoveWrapper}
         onPointerUp={handleOrbPointerUp}
         onPointerCancel={handleOrbPointerCancel}
+        onPointerEnter={wakeFromDream}
+        isDnd={isDnd}
       />
     </OrbControlContext.Provider>
   );

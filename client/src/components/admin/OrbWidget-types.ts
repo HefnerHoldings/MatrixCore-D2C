@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 
-export type OrbStateAnim = "idle" | "listening" | "thinking" | "speaking";
-export type OrbState = "idle" | "listening" | "thinking" | "speaking";
+export type OrbStateAnim = "idle" | "listening" | "thinking" | "speaking" | "dreaming";
+export type OrbState = "idle" | "listening" | "thinking" | "speaking" | "dreaming";
 export type OrbMode = "live" | "text";
 
 export const STATE_CFG: Record<OrbStateAnim, {
@@ -38,6 +38,12 @@ export const STATE_CFG: Record<OrbStateAnim, {
     speedMult: 1.3, spreadMult: 1.30, connectDist: 0,
     ringOut: true, ringIn: false,
     glow: "#34d399", glowAlpha: 0.28, swirlDir: -1,
+  },
+  dreaming: {
+    colors: ["#1e293b", "#334155", "#475569", "#64748b"],
+    speedMult: 0.18, spreadMult: 0.92, connectDist: 0,
+    ringOut: false, ringIn: false,
+    glow: "#475569", glowAlpha: 0.06, swirlDir: 1,
   },
 };
 
