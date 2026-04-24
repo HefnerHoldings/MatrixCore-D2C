@@ -168,13 +168,13 @@ export const scheduleRuns = pgTable("schedule_runs", {
   imageGenerated: boolean("image_generated").default(false),
   errorMessage: text("error_message"),
   // Mode the run was triggered in: scheduled (cron), manual (run-now from cron schedule),
-  // single (single plan item), weekly (generate-week batch).
+  // single (single plan item), weekly (generate-week batch), campaign (cluster series).
   mode: text("mode"),
   // Snapshot of pipeline settings + active blueprint/experiment at run start so that
   // historical reports stay accurate even if settings change later.
   settingsSnapshot: jsonb("settings_snapshot").$type<Record<string, unknown>>(),
-  // Cost estimate captured at run start (NOK), and actual aggregated cost on completion.
-  costEstimatedNok: integer("cost_estimated_nok"),
+  // Cost estimate captured at run start (NOK, fractional), and actual aggregated cost on completion.
+  costEstimatedNok: real("cost_estimated_nok"),
   costActualNok: integer("cost_actual_nok"),
   // Average article quality score (0–100) and average image quality score (0–100).
   qualityAvg: integer("quality_avg"),

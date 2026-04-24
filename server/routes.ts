@@ -71,6 +71,7 @@ import { registerCreativeIntelligenceRoutes } from "./routes/creative-intelligen
 import { registerCampaignPageRoutes } from "./routes/campaign-pages";
 import { registerAutopilotRoutes } from "./routes/autopilot";
 import { registerAutomationSuggestionRoutes } from "./routes/automation-suggestions";
+import { registerScheduleRunRoutes } from "./routes/schedule-runs";
 import { registerContentExperimentRoutes } from "./routes/content-experiments";
 import { registerAiVisibilityRoutes } from "./routes/ai-visibility";
 import { registerBrandbookRoutes } from "./routes/brandbook";
@@ -535,6 +536,7 @@ export async function registerRoutes(
   registerCampaignPageRoutes(app);
   registerAutopilotRoutes(app);
   registerAutomationSuggestionRoutes(app);
+  registerScheduleRunRoutes(app);
   registerContentExperimentRoutes(app);
   registerAiVisibilityRoutes(app);
   registerBrandbookRoutes(app);

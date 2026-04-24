@@ -5,6 +5,7 @@ import { ContentSettingsTab } from "@/components/admin/ContentSettingsTab";
 import { AiMemoryTab } from "@/components/admin/AiMemoryTab";
 import { PipelineKanbanBoard, PipelineQueueView, PipelineCalendarView } from "@/components/admin/PipelineKanbanBoard";
 import { PipelineResultsTab } from "@/components/admin/PipelineResultsTab";
+import { AutomationWizard, type AutomationWizardInitial, type WizardMode } from "@/components/admin/AutomationWizard";
 import {
   Zap,
   Search,
@@ -174,10 +175,9 @@ function PipelineOverviewHeader({ stats }: { stats: PipelineStats }) {
   );
 }
 
-function WeekSummary({ summary, onGenerate, isGenerating }: {
+function WeekSummary({ summary, onStartAutomation }: {
   summary: UnifiedStatus["weekSummary"];
-  onGenerate: () => void;
-  isGenerating: boolean;
+  onStartAutomation: () => void;
 }) {
   return (
     <div id="siste-kjoring" className="bg-stone-50 border border-stone-200 px-4 py-3 mb-4 flex items-center justify-between flex-wrap gap-3 scroll-mt-24" data-testid="week-summary">
@@ -200,16 +200,11 @@ function WeekSummary({ summary, onGenerate, isGenerating }: {
       <Button
         size="sm"
         className="h-7 text-xs bg-stone-900 hover:bg-stone-800 text-white rounded-none"
-        onClick={onGenerate}
-        disabled={isGenerating}
-        data-testid="button-generate-week-articles"
+        onClick={onStartAutomation}
+        data-testid="button-start-automation"
       >
-        {isGenerating ? (
-          <Loader2 size={12} className="animate-spin mr-1.5" />
-        ) : (
-          <Sparkles size={12} className="mr-1.5" />
-        )}
-        Generer ukens artikler
+        <Sparkles size={12} className="mr-1.5" />
+        Start automatisering
       </Button>
     </div>
   );
@@ -354,8 +349,6 @@ type OversiktView = "kanban" | "calendar" | "queue";
 
 function OversiktTab() {
   const [viewMode, setViewMode] = useState<OversiktView>("kanban");
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
 
   const { data: unifiedData } = useQuery<UnifiedStatus>({
     queryKey: ["unified-pipeline-status"],
@@ -368,17 +361,36 @@ function OversiktTab() {
     queryFn: () => apiRequest<ContentExperiment[]>("/api/admin/content-experiments"),
   });
 
-  const generateWeekMutation = useMutation({
-    mutationFn: () => apiRequest("/api/admin/content-plan/generate-week", { method: "POST" }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["unified-pipeline-status"] });
-      queryClient.invalidateQueries({ queryKey: ["autopilot-stats"] });
-      toast({ title: "Ukens artikler genereres — sjekk pipelinen for fremdrift" });
-    },
-    onError: (err: Error) => {
-      toast({ title: err.message || "Kunne ikke starte ukesgenerering", variant: "destructive" });
-    },
-  });
+  // Wizard state. Detect ?wizard=open&runDraftId=...&step=... from URL (e.g. roundtrip from BlueprintEditor)
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardInitial, setWizardInitial] = useState<AutomationWizardInitial>({ mode: "weekly" });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("wizard") === "open") {
+      const runDraftId = params.get("runDraftId") || undefined;
+      const stepStr = params.get("step");
+      const modeStr = params.get("mode") as WizardMode | null;
+      setWizardInitial({
+        mode: modeStr || "weekly",
+        runDraftId,
+        step: stepStr ? parseInt(stepStr) : undefined,
+      });
+      setWizardOpen(true);
+      // Strip params from URL
+      const url = new URL(window.location.href);
+      url.searchParams.delete("wizard");
+      url.searchParams.delete("runDraftId");
+      url.searchParams.delete("step");
+      url.searchParams.delete("mode");
+      window.history.replaceState({}, "", url.toString());
+    }
+  }, []);
+
+  const openWizard = (mode: WizardMode = "weekly") => {
+    setWizardInitial({ mode });
+    setWizardOpen(true);
+  };
 
   const weekSummary = unifiedData?.weekSummary || { planned: 0, inProgress: 0, review: 0, published: 0, totalVolume: 0 };
 
@@ -388,8 +400,12 @@ function OversiktTab() {
       <LatestRunCard />
       <WeekSummary
         summary={weekSummary}
-        onGenerate={() => generateWeekMutation.mutate()}
-        isGenerating={generateWeekMutation.isPending}
+        onStartAutomation={() => openWizard("weekly")}
+      />
+      <AutomationWizard
+        open={wizardOpen}
+        onOpenChange={setWizardOpen}
+        initial={wizardInitial}
       />
 
       <div className="flex items-center justify-between mb-4">
