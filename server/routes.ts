@@ -70,6 +70,7 @@ import { registerAdsPartnerReportRoutes } from "./routes/ads-partner-reports";
 import { registerCreativeIntelligenceRoutes } from "./routes/creative-intelligence";
 import { registerCampaignPageRoutes } from "./routes/campaign-pages";
 import { registerAutopilotRoutes } from "./routes/autopilot";
+import { registerAutomationSuggestionRoutes } from "./routes/automation-suggestions";
 import { registerContentExperimentRoutes } from "./routes/content-experiments";
 import { registerAiVisibilityRoutes } from "./routes/ai-visibility";
 import { registerBrandbookRoutes } from "./routes/brandbook";
@@ -533,6 +534,7 @@ export async function registerRoutes(
   registerCreativeIntelligenceRoutes(app);
   registerCampaignPageRoutes(app);
   registerAutopilotRoutes(app);
+  registerAutomationSuggestionRoutes(app);
   registerContentExperimentRoutes(app);
   registerAiVisibilityRoutes(app);
   registerBrandbookRoutes(app);

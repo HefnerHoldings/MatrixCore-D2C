@@ -148,6 +148,13 @@ export const insertContentScheduleSchema = createInsertSchema(contentSchedules).
 export type InsertContentSchedule = z.infer<typeof insertContentScheduleSchema>;
 export type ContentSchedule = typeof contentSchedules.$inferSelect;
 
+export interface ScheduleRunSuggestion {
+  type: string;
+  label: string;
+  autoChecked: boolean;
+  payload: Record<string, unknown>;
+}
+
 export const scheduleRuns = pgTable("schedule_runs", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   scheduleId: varchar("schedule_id").references(() => contentSchedules.id),
@@ -157,6 +164,8 @@ export const scheduleRuns = pgTable("schedule_runs", {
   categoryId: varchar("category_id"),
   imageGenerated: boolean("image_generated").default(false),
   errorMessage: text("error_message"),
+  suggestionsGenerated: jsonb("suggestions_generated").$type<ScheduleRunSuggestion[]>(),
+  suggestionsAccepted: jsonb("suggestions_accepted").$type<ScheduleRunSuggestion[]>(),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   completedAt: timestamp("completed_at"),
 });
@@ -165,6 +174,8 @@ export const insertScheduleRunSchema = createInsertSchema(scheduleRuns).omit({
   id: true,
   startedAt: true,
   completedAt: true,
+  suggestionsGenerated: true,
+  suggestionsAccepted: true,
 });
 
 export type InsertScheduleRun = z.infer<typeof insertScheduleRunSchema>;

@@ -178,7 +178,7 @@ function WeekSummary({ summary, onGenerate, isGenerating }: {
   isGenerating: boolean;
 }) {
   return (
-    <div className="bg-stone-50 border border-stone-200 px-4 py-3 mb-4 flex items-center justify-between flex-wrap gap-3" data-testid="week-summary">
+    <div id="siste-kjoring" className="bg-stone-50 border border-stone-200 px-4 py-3 mb-4 flex items-center justify-between flex-wrap gap-3 scroll-mt-24" data-testid="week-summary">
       <div className="flex items-center gap-4 text-sm">
         <span className="font-medium text-stone-700">Denne uken:</span>
         <span className="text-stone-600">{summary.planned} planlagt</span>
