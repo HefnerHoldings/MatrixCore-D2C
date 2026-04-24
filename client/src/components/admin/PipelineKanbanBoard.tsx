@@ -16,6 +16,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AutomationWizard, type AutomationWizardInitial } from "./AutomationWizard";
 
 interface UnifiedItem {
   id: string;
@@ -65,10 +66,9 @@ function getActionForColumn(column: string, source: "proposal" | "planItem"): { 
   switch (column) {
     case "planned": return { label: "Godkjenn tema", action: "approve" };
     case "ready":
-      // Plan items are now generated via AutomationWizard (Autopilot/Plans-tab),
-      // so we no longer expose a direct "Generer"-CTA for them in the kanban.
-      // Proposals still use their own outline-generation flow.
-      if (source === "planItem") return null;
+      // Plan items open the AutomationWizard pre-filled with their planItemId/keyword.
+      // Proposals still use the legacy outline-generation flow.
+      if (source === "planItem") return { label: "Generer", action: "openWizard" };
       return { label: "Generer", action: "generate" };
     case "review": return { label: "Godkjenn artikkel", action: "publish" };
     default: return null;
@@ -160,6 +160,8 @@ export function PipelineKanbanBoard() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardInitial, setWizardInitial] = useState<AutomationWizardInitial>({ mode: "weekly" });
 
   const { data: unifiedData, isLoading } = useQuery<UnifiedStatus>({
     queryKey: ["unified-pipeline-status"],
@@ -297,8 +299,17 @@ export function PipelineKanbanBoard() {
                           <Button
                             size="sm"
                             className="w-full mt-2 h-6 text-[10px] bg-stone-900 hover:bg-stone-800 text-white rounded-none"
-                            disabled={isProcessing || actionMutation.isPending}
+                            disabled={colAction.action !== "openWizard" && (isProcessing || actionMutation.isPending)}
                             onClick={() => {
+                              if (colAction.action === "openWizard") {
+                                setWizardInitial({
+                                  mode: "single",
+                                  planItemId: item.id,
+                                  keyword: item.keyword,
+                                });
+                                setWizardOpen(true);
+                                return;
+                              }
                               setProcessingId(item.id);
                               actionMutation.mutate({ id: item.id, action: colAction.action, source: item.source });
                             }}
@@ -317,6 +328,12 @@ export function PipelineKanbanBoard() {
           );
         })}
       </div>
+
+      <AutomationWizard
+        open={wizardOpen}
+        onOpenChange={setWizardOpen}
+        initial={wizardInitial}
+      />
     </div>
   );
 }
