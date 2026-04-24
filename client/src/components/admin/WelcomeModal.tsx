@@ -10,7 +10,7 @@ const features = [
   { icon: ShoppingCart, title: "Salg", desc: "Ordrebehandling, kundeoversikt, UTM-attribusjon og svindelsjekk." },
   { icon: FileText, title: "Innhold", desc: "AI-drevet innholdsproduksjon, SEO-analyse og publiseringskalender." },
   { icon: Target, title: "Markedsføring", desc: "Kampanjebygging, annonsestudio, A/B-testing og nyhetsbrev." },
-  { icon: TrendingUp, title: "Analyse", desc: "Detaljert trafikkanalyse, besøkerdata og innholdsytelse." },
+  { icon: TrendingUp, title: "Innsikt", desc: "Trafikk, SEO/AI-synlighet, innholdsytelse og rapporter." },
   { icon: Cpu, title: "System", desc: "Driftsstatus, innstillinger og brukeradministrasjon." },
 ];
 

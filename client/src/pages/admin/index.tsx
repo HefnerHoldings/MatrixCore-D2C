@@ -3,8 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminDataProvider } from "@/contexts/AdminDataContext";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { toast } from "@/hooks/use-toast";
-import { 
-  LayoutDashboard, 
+import {
+  LayoutDashboard,
   ShoppingCart,
   FileText,
   Target,
@@ -35,6 +35,7 @@ import {
   Image,
   AlertTriangle,
   Bot,
+  Eye,
   type LucideIcon,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
@@ -43,11 +44,7 @@ import { ArticleStudio } from "./ArticleStudio";
 import { DashboardTab } from "@/components/admin/DashboardTab";
 import { SalgSeksjon } from "@/components/admin/SalgSeksjon";
 import { InnholdSeksjon } from "@/components/admin/InnholdSeksjon";
-import { AutopilotSeksjon } from "@/components/admin/AutopilotSeksjon";
 import { MarkedsforingSeksjon } from "@/components/admin/MarkedsforingSeksjon";
-import KreativIntelligensTab from "@/components/admin/KreativIntelligensTab";
-import PerformanceAnalyticsTab from "@/components/admin/PerformanceAnalyticsTab";
-import { AdsPartnersSeksjon } from "@/components/admin/AdsPartnersSeksjon";
 import { AnalyseSeksjon } from "@/components/admin/AnalyseSeksjon";
 import { SystemSeksjon } from "@/components/admin/SystemSeksjon";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
@@ -86,16 +83,12 @@ interface Article {
   featuredImageAlt?: string | null;
 }
 
-type ActiveTab = 
+type ActiveTab =
   | "dashboard"
   | "salg"
   | "innhold"
-  | "autopilot"
   | "markedsforing"
-  | "kreativ-intelligens"
-  | "ytelsesanalyse"
-  | "ads-partners"
-  | "analyse"
+  | "innsikt"
   | "system"
   | "content-review";
 
@@ -104,6 +97,7 @@ interface SubItem {
   label: string;
   icon: LucideIcon;
   badge?: string;
+  group?: string;
 }
 
 const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
@@ -115,275 +109,354 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "svindel", label: "Svindel", icon: ShieldAlert, badge: "fraud" },
   ],
   innhold: [
-    { key: "bibliotek", label: "Bibliotek", icon: FileText },
-    { key: "kalender", label: "Kalender", icon: CalendarDays },
-    { key: "seo", label: "SEO", icon: Search },
-    { key: "sider", label: "Sider", icon: FileCode2 },
-  ],
-  autopilot: [
-    { key: "oversikt", label: "Oversikt", icon: Zap },
-    { key: "sokeord", label: "Søkeord & Planer", icon: Search },
-    { key: "innstillinger", label: "Innstillinger & AI-minne", icon: Settings },
-    { key: "resultater", label: "Resultater", icon: BarChart3 },
+    { key: "bibliotek", label: "Bibliotek", icon: FileText, group: "Artikler" },
+    { key: "kalender", label: "Kalender", icon: CalendarDays, group: "Artikler" },
+    { key: "seo", label: "SEO", icon: Search, group: "Artikler" },
+    { key: "sider", label: "Sider", icon: FileCode2, group: "Artikler" },
+    { key: "autopilot-oversikt", label: "Pipeline", icon: Zap, group: "Autopilot" },
+    { key: "autopilot-sokeord", label: "Søkeord & Planer", icon: Search, group: "Autopilot" },
+    { key: "autopilot-innstillinger", label: "Innstillinger & AI-minne", icon: Settings, group: "Autopilot" },
+    { key: "autopilot-resultater", label: "Resultater", icon: BarChart3, group: "Autopilot" },
+    { key: "autopilot-review", label: "Autopilot Review", icon: Eye, group: "Vurderinger" },
+    { key: "anmeldelser", label: "Anmeldelser", icon: Star, group: "Vurderinger" },
   ],
   markedsforing: [
-    { key: "oversikt", label: "Oversikt", icon: Target },
-    { key: "kampanjer", label: "Kampanjer", icon: Megaphone },
-    { key: "kreativt-verksted", label: "Kreativt Verksted", icon: Palette },
-    { key: "autopilot-review", label: "Autopilot Review", icon: Zap },
-    { key: "ab-testing", label: "AB-Testing", icon: BarChart2 },
-    { key: "malgrupper", label: "Målgrupper", icon: Users },
-    { key: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail },
-    { key: "intelligence", label: "Intelligence", icon: Sparkles },
-    { key: "kampanjesider", label: "Kampanjesider", icon: FileText },
-    { key: "url-builder", label: "URL Builder", icon: Link2 },
+    { key: "oversikt", label: "Oversikt", icon: Target, group: "Kampanjer" },
+    { key: "kampanjer", label: "Kampanjer", icon: Megaphone, group: "Kampanjer" },
+    { key: "kampanjesider", label: "Kampanjesider", icon: FileText, group: "Kampanjer" },
+    { key: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail, group: "Kampanjer" },
+    { key: "ab-testing", label: "AB-Testing", icon: BarChart2, group: "Kampanjer" },
+    { key: "malgrupper", label: "Målgrupper", icon: Users, group: "Kampanjer" },
+    { key: "kreativt-verksted", label: "Kreativt Verksted", icon: Palette, group: "Kreativ" },
+    { key: "ki-research", label: "Research", icon: Search, group: "Kreativ" },
+    { key: "ki-product-profiles", label: "Produktprofiler", icon: Target, group: "Kreativ" },
+    { key: "ki-brandbook", label: "Brandbook", icon: Palette, group: "Kreativ" },
+    { key: "ki-gallery", label: "Galleri", icon: Image, group: "Kreativ" },
+    { key: "ki-creative-dna", label: "Kreativ DNA", icon: Sparkles, group: "Kreativ" },
+    { key: "ki-playbook", label: "Playbook", icon: Star, group: "Kreativ" },
+    { key: "ki-strategy-briefs", label: "Strategibriefs", icon: Wand2, group: "Kreativ" },
+    { key: "ap-oversikt", label: "Partner Oversikt", icon: Handshake, group: "Partnere & Annonser" },
+    { key: "ap-partnere-kampanjer", label: "Partnere & Kampanjer", icon: Users, group: "Partnere & Annonser" },
+    { key: "ap-sporingsrapporter", label: "Sporingsrapporter", icon: TrendingUp, group: "Partnere & Annonser" },
+    { key: "ap-ai-analyse", label: "AI Analyse", icon: Sparkles, group: "Partnere & Annonser" },
+    { key: "ap-variant-requests", label: "Forespørsler", icon: Handshake, group: "Partnere & Annonser" },
+    { key: "pa-demographics", label: "Demografi", icon: Users, group: "Ytelse" },
+    { key: "pa-matrix", label: "Ytelsesmatrise", icon: BarChart3, group: "Ytelse" },
+    { key: "pa-fatigue", label: "Creative Fatigue", icon: AlertTriangle, group: "Ytelse" },
+    { key: "pa-landing-pages", label: "Landingssider", icon: Link2, group: "Ytelse" },
+    { key: "pa-suggestions", label: "Targeting", icon: Target, group: "Ytelse" },
+    { key: "pa-reports", label: "AI Rapporter", icon: Sparkles, group: "Ytelse" },
   ],
-  "kreativ-intelligens": [
-    { key: "research", label: "Research", icon: Search },
-    { key: "product-profiles", label: "Produktprofiler", icon: Target },
-    { key: "brandbook", label: "Brandbook", icon: Palette },
-    { key: "gallery", label: "Galleri", icon: Image },
-    { key: "creative-dna", label: "Kreativ DNA", icon: Sparkles },
-    { key: "playbook", label: "Playbook", icon: Star },
-    { key: "strategy-briefs", label: "Strategibriefs", icon: Wand2 },
-    { key: "url-builder", label: "URL Builder", icon: Link2 },
-  ],
-  "ytelsesanalyse": [
-    { key: "demographics", label: "Demografi", icon: Users },
-    { key: "matrix", label: "Ytelsesmatrise", icon: BarChart3 },
-    { key: "fatigue", label: "Creative Fatigue", icon: AlertTriangle },
-    { key: "landing-pages", label: "Landingssider", icon: Link2 },
-    { key: "suggestions", label: "Targeting", icon: Target },
-    { key: "reports", label: "AI Rapporter", icon: Sparkles },
-  ],
-  "ads-partners": [
-    { key: "oversikt", label: "Oversikt", icon: BarChart3 },
-    { key: "partnere-kampanjer", label: "Partnere & Kampanjer", icon: Users },
-    { key: "url-builder", label: "URL Builder", icon: Link2 },
-    { key: "sporingsrapporter", label: "Sporingsrapporter", icon: TrendingUp },
-    { key: "ai-analyse", label: "AI Analyse", icon: Sparkles },
-    { key: "variant-requests", label: "Forespørsler", icon: Handshake },
-  ],
-  analyse: [
-    { key: "trafikk", label: "Trafikk", icon: TrendingUp },
-    { key: "innholdsytelse", label: "Innholdsytelse", icon: BarChart3 },
-    { key: "seo-rapport", label: "SEO Rapport", icon: Search },
-    { key: "llm-rapport", label: "LLM Rapport", icon: Bot },
-    { key: "ai-synlighet", label: "AI-synlighet", icon: Bot },
-    { key: "besokere", label: "Besøkere", icon: Users },
-    { key: "sporing", label: "Sporing", icon: Wifi },
-    { key: "anmeldelser", label: "Anmeldelser", icon: Star },
-    { key: "rapporter", label: "Rapporter", icon: Sparkles },
+  innsikt: [
+    { key: "trafikk", label: "Trafikk", icon: TrendingUp, group: "Trafikk" },
+    { key: "besokere", label: "Besøkere", icon: Users, group: "Trafikk" },
+    { key: "sporing", label: "Sporing", icon: Wifi, group: "Trafikk" },
+    { key: "innholdsytelse", label: "Innholdsytelse", icon: BarChart3, group: "Innhold & SEO" },
+    { key: "seo-rapport", label: "SEO Rapport", icon: Search, group: "Innhold & SEO" },
+    { key: "llm-rapport", label: "LLM Rapport", icon: Bot, group: "Innhold & SEO" },
+    { key: "ai-synlighet", label: "AI-synlighet", icon: Bot, group: "Innhold & SEO" },
+    { key: "rapporter", label: "Rapporter", icon: Sparkles, group: "Rapporter" },
   ],
   system: [
-    { key: "drift", label: "Drift", icon: Webhook },
-    { key: "innstillinger", label: "Innstillinger", icon: Settings },
-    { key: "portal", label: "Portal", icon: Users },
-    { key: "kommunikasjonslogg", label: "Kommunikasjonslogg", icon: Mail },
-    { key: "epostmaler", label: "E-postmaler", icon: FileText },
-    { key: "begreper", label: "Begreper", icon: Brain },
+    { key: "drift", label: "Drift", icon: Webhook, group: "Drift & Innstillinger" },
+    { key: "innstillinger", label: "Innstillinger", icon: Settings, group: "Drift & Innstillinger" },
+    { key: "portal", label: "Portal", icon: Users, group: "Brukere & Kommunikasjon" },
+    { key: "kommunikasjonslogg", label: "Kommunikasjonslogg", icon: Mail, group: "Brukere & Kommunikasjon" },
+    { key: "epostmaler", label: "E-postmaler", icon: FileText, group: "Brukere & Kommunikasjon" },
+    { key: "url-builder", label: "URL Builder", icon: Link2, group: "Verktøy" },
+    { key: "begreper", label: "Begreper", icon: Brain, group: "Verktøy" },
   ],
 };
 
 const VALID_TABS: ActiveTab[] = [
-  "dashboard", "salg", "innhold", "autopilot", "markedsforing", "kreativ-intelligens", "ytelsesanalyse", "ads-partners", "analyse", "system", "content-review"
+  "dashboard", "salg", "innhold", "markedsforing", "innsikt", "system", "content-review",
 ];
+
+const LEGACY_TAB_MAP: Record<string, ActiveTab> = {
+  dashboard: "dashboard",
+
+  ordre: "salg",
+  orders: "salg",
+  salg: "salg",
+  kunder: "salg",
+  customers: "salg",
+  svindel: "salg",
+  fraud: "salg",
+  utm: "salg",
+  attribution: "salg",
+
+  innhold: "innhold",
+  articles: "innhold",
+  artikler: "innhold",
+  seo: "innhold",
+  calendar: "innhold",
+  kalender: "innhold",
+  pages: "innhold",
+  sider: "innhold",
+  autopilot: "innhold",
+  produksjon: "innhold",
+  pipeline: "innhold",
+  generate: "innhold",
+  "autopilot-review": "innhold",
+  anmeldelser: "innhold",
+  reviews: "innhold",
+
+  markedsforing: "markedsforing",
+  marketing: "markedsforing",
+  kampanjer: "markedsforing",
+  kampanjebygger: "markedsforing",
+  kampanjesider: "markedsforing",
+  "marketing-center": "markedsforing",
+  senter: "markedsforing",
+  "ads-manager": "markedsforing",
+  annonsestudio: "markedsforing",
+  "kreativt-verksted": "markedsforing",
+  "ab-testing": "markedsforing",
+  audiences: "markedsforing",
+  malgrupper: "markedsforing",
+  newsletter: "markedsforing",
+  nyhetsbrev: "markedsforing",
+  "kreativ-intelligens": "markedsforing",
+  "creative-intelligence": "markedsforing",
+  intelligence: "markedsforing",
+  brandbook: "markedsforing",
+  "product-profiles": "markedsforing",
+  "creative-dna": "markedsforing",
+  playbook: "markedsforing",
+  "strategy-briefs": "markedsforing",
+  research: "markedsforing",
+  gallery: "markedsforing",
+  galleri: "markedsforing",
+  ytelsesanalyse: "markedsforing",
+  "performance-analytics": "markedsforing",
+  partnere: "markedsforing",
+  "ads-partners": "markedsforing",
+  "partnere-kampanjer": "markedsforing",
+  "sporingsrapporter": "markedsforing",
+  "ai-analyse": "markedsforing",
+  "variant-requests": "markedsforing",
+
+  ytelse: "innsikt",
+  "content-analytics": "innsikt",
+  "content-budget": "innsikt",
+  analyse: "innsikt",
+  innsikt: "innsikt",
+  analytics: "innsikt",
+  "advanced-analytics": "innsikt",
+  avansert: "innsikt",
+  trafikk: "innsikt",
+  besokere: "innsikt",
+  visitors: "innsikt",
+  sporing: "innsikt",
+  tracking: "innsikt",
+  rapporter: "innsikt",
+  reports: "innsikt",
+  "seo-rapport": "innsikt",
+  "seo-report": "innsikt",
+  "llm-rapport": "innsikt",
+  "llm-report": "innsikt",
+  "ai-synlighet": "innsikt",
+  "ai-visibility": "innsikt",
+  innholdsytelse: "innsikt",
+
+  drift: "system",
+  woocommerce: "system",
+  innstillinger: "system",
+  settings: "system",
+  media: "system",
+  redirects: "system",
+  integrations: "system",
+  users: "system",
+  brukere: "system",
+  aktivitetslogg: "system",
+  system: "system",
+  portal: "system",
+  portalbrukere: "system",
+  kommunikasjonslogg: "system",
+  epostmaler: "system",
+  "email-templates": "system",
+  begreper: "system",
+  glossary: "system",
+  ordliste: "system",
+  "url-builder": "system",
+
+  "content-review": "content-review",
+};
+
+const LEGACY_SUBSECTION_MAP: Record<string, string> = {
+  // Salg
+  ordre: "ordreliste",
+  orders: "ordreliste",
+  ordreliste: "ordreliste",
+  kunder: "kunder",
+  customers: "kunder",
+  svindel: "svindel",
+  fraud: "svindel",
+  utm: "utm",
+  attribution: "utm",
+
+  // Innhold — Artikler
+  bibliotek: "bibliotek",
+  artikler: "bibliotek",
+  articles: "bibliotek",
+  innhold: "bibliotek",
+  kalender: "kalender",
+  calendar: "kalender",
+  seo: "seo",
+  sider: "sider",
+  pages: "sider",
+
+  // Innhold — Autopilot
+  autopilot: "autopilot-oversikt",
+  produksjon: "autopilot-oversikt",
+  pipeline: "autopilot-oversikt",
+  generate: "autopilot-oversikt",
+  "autopilot-oversikt": "autopilot-oversikt",
+  sokeord: "autopilot-sokeord",
+  plans: "autopilot-sokeord",
+  planer: "autopilot-sokeord",
+  "autopilot-sokeord": "autopilot-sokeord",
+  "ai-minne": "autopilot-innstillinger",
+  "ai-memory": "autopilot-innstillinger",
+  "autopilot-innstillinger": "autopilot-innstillinger",
+  resultater: "autopilot-resultater",
+  results: "autopilot-resultater",
+  "autopilot-resultater": "autopilot-resultater",
+
+  // Innhold — Vurderinger
+  "autopilot-review": "autopilot-review",
+  anmeldelser: "anmeldelser",
+  reviews: "anmeldelser",
+
+  // Markedsføring — Kampanjer
+  oversikt: "oversikt",
+  marketing: "oversikt",
+  markedsforing: "oversikt",
+  kampanjer: "kampanjer",
+  kampanjebygger: "kampanjer",
+  "marketing-center": "kampanjer",
+  senter: "kampanjer",
+  kampanjesider: "kampanjesider",
+  "campaign-pages": "kampanjesider",
+  nyhetsbrev: "nyhetsbrev",
+  newsletter: "nyhetsbrev",
+  "ab-testing": "ab-testing",
+  audiences: "malgrupper",
+  malgrupper: "malgrupper",
+
+  // Markedsføring — Kreativ
+  "ads-manager": "kreativt-verksted",
+  annonsestudio: "kreativt-verksted",
+  "kreativt-verksted": "kreativt-verksted",
+  "kreativ-intelligens": "ki-research",
+  "creative-intelligence": "ki-research",
+  intelligence: "ki-research",
+  research: "ki-research",
+  "ki-research": "ki-research",
+  "product-profiles": "ki-product-profiles",
+  produktprofiler: "ki-product-profiles",
+  "ki-product-profiles": "ki-product-profiles",
+  brandbook: "ki-brandbook",
+  "ki-brandbook": "ki-brandbook",
+  gallery: "ki-gallery",
+  galleri: "ki-gallery",
+  "ki-gallery": "ki-gallery",
+  "creative-dna": "ki-creative-dna",
+  "kreativ-dna": "ki-creative-dna",
+  "ki-creative-dna": "ki-creative-dna",
+  playbook: "ki-playbook",
+  "ki-playbook": "ki-playbook",
+  "strategy-briefs": "ki-strategy-briefs",
+  strategibriefs: "ki-strategy-briefs",
+  "ki-strategy-briefs": "ki-strategy-briefs",
+
+  // Markedsføring — Partnere & Annonser
+  partnere: "ap-partnere-kampanjer",
+  "ads-partners": "ap-oversikt",
+  "ap-oversikt": "ap-oversikt",
+  "partnere-kampanjer": "ap-partnere-kampanjer",
+  "ap-partnere-kampanjer": "ap-partnere-kampanjer",
+  sporingsrapporter: "ap-sporingsrapporter",
+  "ap-sporingsrapporter": "ap-sporingsrapporter",
+  "ai-analyse": "ap-ai-analyse",
+  "ap-ai-analyse": "ap-ai-analyse",
+  "variant-requests": "ap-variant-requests",
+  "ap-variant-requests": "ap-variant-requests",
+
+  // Markedsføring — Ytelse
+  ytelsesanalyse: "pa-demographics",
+  "performance-analytics": "pa-demographics",
+  demographics: "pa-demographics",
+  demografi: "pa-demographics",
+  "pa-demographics": "pa-demographics",
+  matrix: "pa-matrix",
+  ytelsesmatrise: "pa-matrix",
+  "pa-matrix": "pa-matrix",
+  fatigue: "pa-fatigue",
+  "creative-fatigue": "pa-fatigue",
+  "pa-fatigue": "pa-fatigue",
+  "landing-pages": "pa-landing-pages",
+  landingssider: "pa-landing-pages",
+  "pa-landing-pages": "pa-landing-pages",
+  suggestions: "pa-suggestions",
+  targeting: "pa-suggestions",
+  "pa-suggestions": "pa-suggestions",
+  "pa-reports": "pa-reports",
+
+  // Innsikt
+  ytelse: "innholdsytelse",
+  "content-analytics": "innholdsytelse",
+  "content-budget": "innholdsytelse",
+  innholdsytelse: "innholdsytelse",
+  trafikk: "trafikk",
+  analyse: "trafikk",
+  analytics: "trafikk",
+  "advanced-analytics": "trafikk",
+  avansert: "trafikk",
+  besokere: "besokere",
+  visitors: "besokere",
+  sporing: "sporing",
+  tracking: "sporing",
+  "seo-rapport": "seo-rapport",
+  "seo-report": "seo-rapport",
+  "llm-rapport": "llm-rapport",
+  "llm-report": "llm-rapport",
+  "ai-synlighet": "ai-synlighet",
+  "ai-visibility": "ai-synlighet",
+  rapporter: "rapporter",
+  reports: "rapporter",
+
+  // System
+  drift: "drift",
+  woocommerce: "drift",
+  innstillinger: "innstillinger",
+  settings: "innstillinger",
+  media: "innstillinger",
+  redirects: "innstillinger",
+  integrations: "innstillinger",
+  users: "innstillinger",
+  brukere: "innstillinger",
+  aktivitetslogg: "innstillinger",
+  portal: "portal",
+  portalbrukere: "portal",
+  kommunikasjonslogg: "kommunikasjonslogg",
+  epostmaler: "epostmaler",
+  "email-templates": "epostmaler",
+  begreper: "begreper",
+  glossary: "begreper",
+  ordliste: "begreper",
+  "url-builder": "url-builder",
+};
 
 function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string): ActiveTab {
   if (initialReviewArticleId) return "content-review";
   if (!initialTab) return "dashboard";
-
-  const legacyMap: Record<string, ActiveTab> = {
-    dashboard: "dashboard",
-    ordre: "salg",
-    orders: "salg",
-    salg: "salg",
-    kunder: "salg",
-    customers: "salg",
-    svindel: "salg",
-    fraud: "salg",
-    utm: "salg",
-    attribution: "salg",
-    innhold: "innhold",
-    articles: "innhold",
-    artikler: "innhold",
-    seo: "innhold",
-    calendar: "innhold",
-    pages: "innhold",
-    autopilot: "autopilot",
-    produksjon: "autopilot",
-    pipeline: "autopilot",
-    generate: "autopilot",
-    markedsforing: "markedsforing",
-    marketing: "markedsforing",
-    kampanjer: "markedsforing",
-    kampanjebygger: "markedsforing",
-    "marketing-center": "markedsforing",
-    senter: "markedsforing",
-    "ads-manager": "markedsforing",
-    annonsestudio: "markedsforing",
-    "kreativt-verksted": "markedsforing",
-    "autopilot-review": "markedsforing",
-    "ab-testing": "markedsforing",
-    audiences: "markedsforing",
-    malgrupper: "markedsforing",
-    newsletter: "markedsforing",
-    nyhetsbrev: "markedsforing",
-    "kreativ-intelligens": "kreativ-intelligens",
-    "creative-intelligence": "kreativ-intelligens",
-    intelligence: "kreativ-intelligens",
-    brandbook: "kreativ-intelligens",
-    "product-profiles": "kreativ-intelligens",
-    "creative-dna": "kreativ-intelligens",
-    playbook: "kreativ-intelligens",
-    "strategy-briefs": "kreativ-intelligens",
-    research: "kreativ-intelligens",
-    gallery: "kreativ-intelligens",
-    ytelsesanalyse: "ytelsesanalyse",
-    "performance-analytics": "ytelsesanalyse",
-    partnere: "ads-partners",
-    "ads-partners": "ads-partners",
-    "url-builder": "ads-partners",
-    "sporingsrapporter": "ads-partners",
-    "ai-analyse": "ads-partners",
-    "partnere-kampanjer": "ads-partners",
-    "variant-requests": "ads-partners",
-    ytelse: "analyse",
-    "content-analytics": "analyse",
-    "content-budget": "analyse",
-    analyse: "analyse",
-    analytics: "analyse",
-    "advanced-analytics": "analyse",
-    avansert: "analyse",
-    besokere: "analyse",
-    visitors: "analyse",
-    sporing: "analyse",
-    tracking: "analyse",
-    anmeldelser: "analyse",
-    reviews: "analyse",
-    rapporter: "analyse",
-    reports: "analyse",
-    "seo-rapport": "analyse",
-    "seo-report": "analyse",
-    "llm-rapport": "analyse",
-    "llm-report": "analyse",
-    "ai-synlighet": "analyse",
-    "ai-visibility": "analyse",
-    drift: "system",
-    woocommerce: "system",
-    innstillinger: "system",
-    settings: "system",
-    media: "system",
-    redirects: "system",
-    integrations: "system",
-    users: "system",
-    brukere: "system",
-    aktivitetslogg: "system",
-    system: "system",
-    portal: "system",
-    portalbrukere: "system",
-    kommunikasjonslogg: "system",
-    epostmaler: "system",
-    "email-templates": "system",
-    begreper: "system",
-    glossary: "system",
-    ordliste: "system",
-    "content-review": "content-review",
-  };
-
-  return legacyMap[initialTab] ?? "dashboard";
+  return LEGACY_TAB_MAP[initialTab] ?? "dashboard";
 }
 
 function resolveSubSection(initialTab?: string): string | null {
   if (!initialTab) return null;
-  const subMap: Record<string, string> = {
-    ordre: "ordre",
-    orders: "ordre",
-    kunder: "kunder",
-    customers: "kunder",
-    svindel: "svindel",
-    fraud: "svindel",
-    utm: "utm",
-    attribution: "utm",
-    produksjon: "oversikt",
-    pipeline: "oversikt",
-    generate: "oversikt",
-    "ai-minne": "innstillinger",
-    "ai-memory": "innstillinger",
-    resultater: "resultater",
-    results: "resultater",
-    seo: "seo",
-    "seo-rapport": "seo-rapport",
-    "seo-report": "seo-rapport",
-    "llm-rapport": "llm-rapport",
-    "llm-report": "llm-rapport",
-    calendar: "kalender",
-    pages: "sider",
-    kampanjer: "kampanjer",
-    kampanjebygger: "kampanjer",
-    "marketing-center": "kampanjer",
-    senter: "kampanjer",
-    "ads-manager": "kreativt-verksted",
-    annonsestudio: "kreativt-verksted",
-    "kreativt-verksted": "kreativt-verksted",
-    "ab-testing": "ab-testing",
-    audiences: "malgrupper",
-    malgrupper: "malgrupper",
-    nyhetsbrev: "nyhetsbrev",
-    newsletter: "nyhetsbrev",
-    intelligence: "intelligence",
-    "creative-intelligence": "research",
-    partnere: "partnere-kampanjer",
-    "ads-partners": "oversikt",
-    "partnere-kampanjer": "partnere-kampanjer",
-    "url-builder": "url-builder",
-    "sporingsrapporter": "sporingsrapporter",
-    "ai-analyse": "ai-analyse",
-    "variant-requests": "variant-requests",
-    "kreativ-intelligens": "research",
-    ytelsesanalyse: "demographics",
-    "performance-analytics": "demographics",
-    "product-profiles": "product-profiles",
-    "brandbook": "brandbook",
-    "creative-dna": "creative-dna",
-    "playbook": "playbook",
-    "strategy-briefs": "strategy-briefs",
-    "research": "research",
-    "gallery": "gallery",
-    "galleri": "gallery",
-    ytelse: "innholdsytelse",
-    "content-analytics": "innholdsytelse",
-    "content-budget": "innholdsytelse",
-    anmeldelser: "anmeldelser",
-    reviews: "anmeldelser",
-    besokere: "besokere",
-    visitors: "besokere",
-    sporing: "sporing",
-    tracking: "sporing",
-    rapporter: "rapporter",
-    reports: "rapporter",
-    avansert: "trafikk",
-    "advanced-analytics": "trafikk",
-    drift: "drift",
-    woocommerce: "drift",
-    innstillinger: "innstillinger",
-    settings: "innstillinger",
-    media: "innstillinger",
-    redirects: "innstillinger",
-    integrations: "innstillinger",
-    users: "innstillinger",
-    brukere: "innstillinger",
-    aktivitetslogg: "innstillinger",
-    portal: "portal",
-    portalbrukere: "portal",
-    kommunikasjonslogg: "kommunikasjonslogg",
-    epostmaler: "epostmaler",
-    "email-templates": "epostmaler",
-    begreper: "begreper",
-    glossary: "begreper",
-    ordliste: "begreper",
-  };
-  return subMap[initialTab] ?? null;
+  return LEGACY_SUBSECTION_MAP[initialTab] ?? null;
 }
 
 export default function AdminDashboard({ initialTab, initialReviewArticleId }: { initialTab?: string; initialReviewArticleId?: string } = {}) {
@@ -417,7 +490,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     const sub = resolveSubSection(initialTab);
     setSubSection(sub);
   }, [initialTab, initialReviewArticleId]);
-  
+
   const queryClient = useQueryClient();
   const permissions = usePermissions(userRole);
   const isSuperAdmin = permissions.isSuperAdmin;
@@ -476,174 +549,6 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   });
 
   const handleNavigate = useCallback((tab: string, filter?: any, briefData?: unknown) => {
-    const tabMap: Record<string, ActiveTab> = {
-      dashboard: "dashboard",
-      orders: "salg",
-      ordre: "salg",
-      customers: "salg",
-      kunder: "salg",
-      salg: "salg",
-      svindel: "salg",
-      fraud: "salg",
-      utm: "salg",
-      attribution: "salg",
-      articles: "innhold",
-      artikler: "innhold",
-      innhold: "innhold",
-      calendar: "innhold",
-      pages: "innhold",
-      seo: "innhold",
-      autopilot: "autopilot",
-      pipeline: "autopilot",
-      produksjon: "autopilot",
-      generate: "autopilot",
-      marketing: "markedsforing",
-      markedsforing: "markedsforing",
-      "ads-manager": "markedsforing",
-      kampanjer: "markedsforing",
-      kampanjebygger: "markedsforing",
-      "marketing-center": "markedsforing",
-      senter: "markedsforing",
-      "ab-testing": "markedsforing",
-      audiences: "markedsforing",
-      malgrupper: "markedsforing",
-      newsletter: "markedsforing",
-      nyhetsbrev: "markedsforing",
-      intelligence: "markedsforing",
-      "creative-intelligence": "kreativ-intelligens",
-      partnere: "ads-partners",
-      "ads-partners": "ads-partners",
-      "partnere-kampanjer": "ads-partners",
-      "url-builder": "ads-partners",
-      "sporingsrapporter": "ads-partners",
-      "ai-analyse": "ads-partners",
-      "variant-requests": "ads-partners",
-      "kreativ-intelligens": "kreativ-intelligens",
-      ytelsesanalyse: "ytelsesanalyse",
-      "performance-analytics": "ytelsesanalyse",
-      annonsestudio: "markedsforing",
-      "kreativt-verksted": "markedsforing",
-      "autopilot-review": "markedsforing",
-      "seo-rapport": "analyse",
-      "seo-report": "analyse",
-      "llm-rapport": "analyse",
-      "llm-report": "analyse",
-      "content-analytics": "analyse",
-      "content-budget": "analyse",
-      ytelse: "analyse",
-      analytics: "analyse",
-      "advanced-analytics": "analyse",
-      avansert: "analyse",
-      tracking: "analyse",
-      sporing: "analyse",
-      visitors: "analyse",
-      besokere: "analyse",
-      analyse: "analyse",
-      reviews: "analyse",
-      anmeldelser: "analyse",
-      woocommerce: "system",
-      drift: "system",
-      media: "system",
-      redirects: "system",
-      integrations: "system",
-      users: "system",
-      brukere: "system",
-      aktivitetslogg: "system",
-      innstillinger: "system",
-      settings: "system",
-      system: "system",
-      portal: "system",
-      portalbrukere: "system",
-      kommunikasjonslogg: "system",
-      epostmaler: "system",
-      "email-templates": "system",
-      begreper: "system",
-      glossary: "system",
-      ordliste: "system",
-    };
-
-    const subSectionMap: Record<string, string> = {
-      customers: "kunder",
-      kunder: "kunder",
-      orders: "ordre",
-      ordre: "ordre",
-      visitors: "besokere",
-      besokere: "besokere",
-      tracking: "sporing",
-      sporing: "sporing",
-      avansert: "trafikk",
-      "advanced-analytics": "trafikk",
-      fraud: "svindel",
-      svindel: "svindel",
-      utm: "utm",
-      attribution: "utm",
-      "content-budget": "innholdsytelse",
-      "content-analytics": "innholdsytelse",
-      ytelse: "innholdsytelse",
-      "ads-manager": "kreativt-verksted",
-      kampanjer: "kampanjer",
-      kampanjebygger: "kampanjer",
-      annonsestudio: "kreativt-verksted",
-      "kreativt-verksted": "kreativt-verksted",
-      "marketing-center": "kampanjer",
-      senter: "kampanjer",
-      "ab-testing": "ab-testing",
-      audiences: "malgrupper",
-      malgrupper: "malgrupper",
-      reviews: "anmeldelser",
-      anmeldelser: "anmeldelser",
-      rapporter: "rapporter",
-      reports: "rapporter",
-      nyhetsbrev: "nyhetsbrev",
-      newsletter: "nyhetsbrev",
-      intelligence: "intelligence",
-      "creative-intelligence": "research",
-      partnere: "partnere-kampanjer",
-      "ads-partners": "oversikt",
-      "partnere-kampanjer": "partnere-kampanjer",
-      "url-builder": "url-builder",
-      "sporingsrapporter": "sporingsrapporter",
-      "ai-analyse": "ai-analyse",
-      "variant-requests": "variant-requests",
-      "kreativ-intelligens": "research",
-      ytelsesanalyse: "demographics",
-      "performance-analytics": "demographics",
-      "product-profiles": "product-profiles",
-      "brandbook": "brandbook",
-      "creative-dna": "creative-dna",
-      "playbook": "playbook",
-      "research": "research",
-      "gallery": "gallery",
-      "galleri": "gallery",
-      "strategy-briefs": "strategy-briefs",
-      pipeline: "oversikt",
-      produksjon: "oversikt",
-      generate: "oversikt",
-      seo: "seo",
-      "seo-rapport": "seo-rapport",
-      "seo-report": "seo-rapport",
-      "llm-rapport": "llm-rapport",
-      "llm-report": "llm-rapport",
-      calendar: "kalender",
-      pages: "sider",
-      drift: "drift",
-      woocommerce: "drift",
-      innstillinger: "innstillinger",
-      settings: "innstillinger",
-      media: "innstillinger",
-      redirects: "innstillinger",
-      integrations: "innstillinger",
-      users: "innstillinger",
-      brukere: "innstillinger",
-      aktivitetslogg: "innstillinger",
-      kommunikasjonslogg: "kommunikasjonslogg",
-      epostmaler: "epostmaler",
-      "email-templates": "epostmaler",
-      begreper: "begreper",
-      glossary: "begreper",
-      ordliste: "begreper",
-    };
-
     if (filter?.articleId) {
       setReviewArticleId(filter.articleId);
       setActiveTab("content-review");
@@ -652,7 +557,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       return;
     }
 
-    const mapped = tabMap[tab] || "dashboard";
+    const mapped = LEGACY_TAB_MAP[tab] || "dashboard";
     setActiveTab(mapped);
 
     if (filter?.orderId) {
@@ -661,7 +566,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       setTabFilter(filter || null);
     }
 
-    setSubSection(subSectionMap[tab] || null);
+    setSubSection(LEGACY_SUBSECTION_MAP[tab] || null);
     if (briefData && typeof briefData === "object") {
       setStudioBriefData(briefData as Record<string, unknown>);
     }
@@ -670,13 +575,9 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   const allNavItems: { id: ActiveTab; label: string; icon: LucideIcon; badge?: string; section: Section }[] = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, section: "dashboard" },
     { id: "salg", label: "Salg", icon: ShoppingCart, badge: "orders", section: "salg" },
-    { id: "innhold", label: "Artikler", icon: FileText, section: "innhold" },
-    { id: "autopilot", label: "Autopilot", icon: Zap, section: "innhold" },
+    { id: "innhold", label: "Innhold", icon: FileText, section: "innhold" },
     { id: "markedsforing", label: "Markedsføring", icon: Target, section: "markedsforing" },
-    { id: "kreativ-intelligens", label: "Kreativ Intelligens", icon: Brain, section: "markedsforing" },
-    { id: "ytelsesanalyse", label: "Ytelsesanalyse", icon: BarChart3, section: "markedsforing" },
-    { id: "ads-partners", label: "Ads Partners", icon: Handshake, section: "ads-partners" },
-    { id: "analyse", label: "Analyse", icon: TrendingUp, section: "analyse" },
+    { id: "innsikt", label: "Innsikt", icon: TrendingUp, section: "innsikt" },
     { id: "system", label: "System", icon: Cpu, badge: "fraud", section: "system" },
   ];
 
@@ -698,7 +599,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
 
   if (showArticleStudio) {
     return (
-      <ArticleStudio 
+      <ArticleStudio
         article={studioArticle}
         onClose={() => {
           setShowArticleStudio(false);
@@ -726,7 +627,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
         </button>
 
         {mobileMenuOpen && (
-          <div 
+          <div
             className="fixed inset-0 bg-black/50 z-30 lg:hidden"
             onClick={() => setMobileMenuOpen(false)}
           />
@@ -736,14 +637,14 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
           <div className="p-5 pb-3 border-b border-white/5 flex items-center justify-between">
             <Link href="/">
               <h1 className="text-lg font-serif text-white flex items-center gap-2">
-                <span className="text-[#D4AF37]">Royal Tan</span> 
+                <span className="text-[#D4AF37]">Royal Tan</span>
                 <span className="text-xs font-sans text-stone-500 bg-white/5 px-1.5 py-0.5 rounded">MatrixCORE</span>
               </h1>
             </Link>
             <NotificationBell onNavigate={handleNavigate} />
           </div>
           <AIProviderStatus />
-          
+
           <nav className="flex-1 overflow-y-auto py-2 px-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#333 transparent' }}>
             <div className="space-y-0.5">
               {mainNavItems.map((item) => {
@@ -779,32 +680,43 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
 
                     {isActive && subItems && (
                       <div className="mt-0.5 mb-1 border-l border-white/10 ml-[22px]">
-                        {subItems.map((sub) => {
+                        {subItems.map((sub, idx) => {
                           const isSubActive = effectiveSubSection === sub.key;
                           const subBadgeCount = sub.badge && badgeCounts ? (badgeCounts as Record<string, number>)[sub.badge] : undefined;
+                          const prevGroup = idx > 0 ? subItems[idx - 1].group : undefined;
+                          const showGroupHeader = sub.group && sub.group !== prevGroup;
                           return (
-                            <button
-                              key={sub.key}
-                              onClick={() => {
-                                setSubSection(sub.key);
-                                setTabFilter(null);
-                                setMobileMenuOpen(false);
-                              }}
-                              className={`w-full flex items-center gap-2.5 pl-3 pr-3 py-1.5 text-xs text-left transition-all ${
-                                isSubActive
-                                  ? "text-white bg-white/10"
-                                  : "text-stone-500 hover:text-stone-200 hover:bg-white/5"
-                              }`}
-                              data-testid={`subnav-sidebar-${sub.key}`}
-                            >
-                              <sub.icon size={12} className={isSubActive ? "text-[#D4AF37]" : "text-stone-600"} />
-                              <span className="flex-1">{sub.label}</span>
-                              {subBadgeCount !== undefined && subBadgeCount > 0 && (
-                                <span className="min-w-[18px] h-4 flex items-center justify-center text-[9px] font-bold bg-stone-500 text-white px-1">
-                                  {subBadgeCount > 99 ? "99+" : subBadgeCount}
-                                </span>
+                            <div key={sub.key}>
+                              {showGroupHeader && (
+                                <div
+                                  className={`pl-3 pr-3 ${idx === 0 ? "pt-1" : "pt-2"} pb-0.5 text-[9px] font-semibold uppercase tracking-wider text-stone-600`}
+                                  data-testid={`subnav-group-${sub.group?.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                                >
+                                  {sub.group}
+                                </div>
                               )}
-                            </button>
+                              <button
+                                onClick={() => {
+                                  setSubSection(sub.key);
+                                  setTabFilter(null);
+                                  setMobileMenuOpen(false);
+                                }}
+                                className={`w-full flex items-center gap-2.5 pl-3 pr-3 py-1.5 text-xs text-left transition-all ${
+                                  isSubActive
+                                    ? "text-white bg-white/10"
+                                    : "text-stone-500 hover:text-stone-200 hover:bg-white/5"
+                                }`}
+                                data-testid={`subnav-sidebar-${sub.key}`}
+                              >
+                                <sub.icon size={12} className={isSubActive ? "text-[#D4AF37]" : "text-stone-600"} />
+                                <span className="flex-1">{sub.label}</span>
+                                {subBadgeCount !== undefined && subBadgeCount > 0 && (
+                                  <span className="min-w-[18px] h-4 flex items-center justify-center text-[9px] font-bold bg-stone-500 text-white px-1">
+                                    {subBadgeCount > 99 ? "99+" : subBadgeCount}
+                                  </span>
+                                )}
+                              </button>
+                            </div>
                           );
                         })}
                       </div>
@@ -814,7 +726,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
               })}
             </div>
           </nav>
-          
+
           <div className="p-3 border-t border-white/5 space-y-1">
             <div className="flex items-center gap-2 px-3 py-2 mb-1">
               {userDisplayName && (
@@ -874,7 +786,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
           {activeTab === "innhold" && permissions.hasAccess("innhold") && (
             <ErrorBoundary fallbackTitle="Innholdsseksjonen kunne ikke lastes">
               <InnholdSeksjon
-                initialSection={subSection || undefined}
+                initialSection={effectiveSubSection || undefined}
                 articles={articles}
                 selectedArticleIds={selectedArticleIds}
                 setSelectedArticleIds={setSelectedArticleIds}
@@ -896,60 +808,20 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             </ErrorBoundary>
           )}
 
-          {activeTab === "autopilot" && permissions.hasAccess("innhold") && (
-            <ErrorBoundary fallbackTitle="Autopilot-seksjonen kunne ikke lastes">
-              <AutopilotSeksjon
-                initialSection={subSection || undefined}
-                onEditArticle={(article) => {
-                  setStudioArticle(article);
-                  setShowArticleStudio(true);
-                }}
-                onNewArticle={() => {
-                  setStudioArticle(null);
-                  setShowArticleStudio(true);
-                }}
-                onReviewArticle={(articleId) => {
-                  setReviewArticleId(articleId);
-                  setActiveTab("content-review");
-                }}
-              />
-            </ErrorBoundary>
-          )}
-
           {activeTab === "markedsforing" && permissions.hasAccess("markedsforing") && (
             <ErrorBoundary fallbackTitle="Markedsføringsseksjonen kunne ikke lastes">
               <MarkedsforingSeksjon
-                initialSection={subSection || undefined}
+                initialSection={effectiveSubSection || undefined}
                 prefillSegment={tabFilter?.prefillSegment}
                 studioBriefData={studioBriefData}
               />
             </ErrorBoundary>
           )}
 
-          {activeTab === "kreativ-intelligens" && permissions.hasAccess("markedsforing") && (
-            <ErrorBoundary fallbackTitle="Kreativ Intelligens kunne ikke lastes">
-              <KreativIntelligensTab initialSection={subSection || undefined} />
-            </ErrorBoundary>
-          )}
-
-          {activeTab === "ytelsesanalyse" && permissions.hasAccess("markedsforing") && (
-            <ErrorBoundary fallbackTitle="Ytelsesanalyse kunne ikke lastes">
-              <PerformanceAnalyticsTab initialSection={subSection || undefined} />
-            </ErrorBoundary>
-          )}
-
-          {activeTab === "ads-partners" && permissions.hasAccess("ads-partners") && (
-            <ErrorBoundary fallbackTitle="Partner-seksjonen kunne ikke lastes">
-              <AdsPartnersSeksjon
-                initialSection={subSection || undefined}
-              />
-            </ErrorBoundary>
-          )}
-
-          {activeTab === "analyse" && permissions.hasAccess("analyse") && (
-            <ErrorBoundary fallbackTitle="Analyseseksjonen kunne ikke lastes">
+          {activeTab === "innsikt" && permissions.hasAccess("innsikt") && (
+            <ErrorBoundary fallbackTitle="Innsiktseksjonen kunne ikke lastes">
               <AnalyseSeksjon
-                initialSection={subSection || undefined}
+                initialSection={effectiveSubSection || undefined}
                 initialSearch={tabFilter?.search}
               />
             </ErrorBoundary>
@@ -958,7 +830,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
           {activeTab === "system" && permissions.hasAccess("system") && (
             <ErrorBoundary fallbackTitle="System-seksjonen kunne ikke lastes">
               <SystemSeksjon
-                initialSection={subSection || undefined}
+                initialSection={effectiveSubSection || undefined}
                 initialSearch={tabFilter?.search}
                 isSuperAdmin={isSuperAdmin}
                 onNavigate={(tab, filter) => handleNavigate(tab, filter)}

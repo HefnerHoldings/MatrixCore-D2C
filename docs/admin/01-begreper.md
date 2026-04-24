@@ -229,3 +229,41 @@ Klikk-ID-er fra Google og Facebook annonser. Brukes for nøyaktig attribusjon.
 - En **sporet konvertering** er et salg som er rapportert til Meta/Google for optimalisering
 
 Alle tre vises i admin, men aldri samme sted med samme label.
+
+---
+
+## Admin-seksjoner (navigasjon)
+
+Admin er konsolidert til **6 hovedseksjoner**. Disse navnene skal brukes konsekvent i UI, dokumentasjon og samtaler:
+
+### Dashboard
+Forsiden med KPI-er og snarveier til de viktigste oppgavene.
+- **UI-label:** "Dashboard"
+
+### Salg
+Alt som gjelder ordrer, kunder, attribusjon og svindel.
+- **Undergrupper:** Oversikt, Ordreliste, Kunder, UTM & Attribusjon, Svindel
+- **UI-label:** "Salg"
+
+### Innhold
+Alt redaksjonelt innhold pluss vurdering av innhold/produkter.
+- **Undergrupper:** Artikler (Bibliotek, Kalender, SEO, Sider), Autopilot (Pipeline, Søkeord & Planer, Innstillinger & AI-minne, Resultater), Vurderinger (Autopilot Review, Anmeldelser)
+- **UI-label:** "Innhold"
+
+### Markedsføring
+Kampanjer, kreativt arbeid, partnere/annonser og ytelsesanalyse av annonser.
+- **Undergrupper:** Kampanjer, Kreativ, Partnere & Annonser, Ytelse
+- **UI-label:** "Markedsføring"
+- **Merk:** Tidligere selvstendige seksjoner *Kreativ Intelligens*, *Ads-Partners* og *Ytelsesanalyse* er nå undergrupper her.
+
+### Innsikt
+Trafikk, SEO/AI-synlighet, innholdsytelse og rapporter.
+- **Undergrupper:** Trafikk (Trafikk, Besøkere, Sporing), Innhold & SEO (Innholdsytelse, SEO Rapport, LLM Rapport, AI-synlighet), Rapporter
+- **UI-label:** "Innsikt"
+- **Merk:** Erstatter den gamle seksjonen *Analyse*. *Anmeldelser* er flyttet til Innhold → Vurderinger.
+
+### System
+Drift, innstillinger, brukere/kommunikasjon og verktøy.
+- **Undergrupper:** Drift & Innstillinger (Drift, Innstillinger), Brukere & Kommunikasjon (Portal, Kommunikasjonslogg, E-postmaler), Verktøy (URL Builder, Begreper)
+- **UI-label:** "System"
+- **Merk:** *URL Builder* finnes kun her — ikke under Markedsføring eller Kreativ Intelligens.

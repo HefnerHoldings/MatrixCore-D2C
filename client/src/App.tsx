@@ -169,6 +169,7 @@ const STATIC_ROUTES = [
   "/admin/innhold",
   "/admin/markedsforing",
   "/admin/analyse",
+  "/admin/innsikt",
   "/admin/system",
   "/admin/ordre",
   "/admin/produksjon",

@@ -9,13 +9,12 @@ import {
   FileText, Palette, MessageSquare, ExternalLink, ArrowRight,
   Camera, Tag, Grid, List, Filter, Star, Video, Download,
   Check, Square, CheckSquare, Zap, SlidersHorizontal,
-  FolderTree, Award, Cpu, Shield, BarChart3, Film, Link2,
+  FolderTree, Award, Cpu, Shield, BarChart3, Film,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
-import { AdminUrlBuilder } from "./AdminUrlBuilder";
 import BrandbookPageComponent from "./BrandbookPage";
 
-type IntelligenceSection = "product-profiles" | "brandbook" | "creative-dna" | "playbook" | "strategy-briefs" | "research" | "gallery" | "engines" | "url-builder";
+type IntelligenceSection = "product-profiles" | "brandbook" | "creative-dna" | "playbook" | "strategy-briefs" | "research" | "gallery" | "engines";
 
 interface KreativIntelligensProps {
   initialSection?: string;
@@ -195,7 +194,6 @@ const sectionConfig: Array<{ id: IntelligenceSection; label: string; icon: typeo
   { id: "playbook", label: "Playbook", icon: Trophy },
   { id: "strategy-briefs", label: "Strategibriefs", icon: Lightbulb },
   { id: "engines", label: "Motorer & Quality Gate", icon: Cpu },
-  { id: "url-builder", label: "URL Builder", icon: Link2 },
 ];
 
 export default function KreativIntelligensTab({ initialSection }: KreativIntelligensProps) {
@@ -213,7 +211,6 @@ export default function KreativIntelligensTab({ initialSection }: KreativIntelli
     "galleri": "gallery",
     "engines": "engines",
     "motorer": "engines",
-    "url-builder": "url-builder",
   };
 
   const resolveSection = (s?: string): IntelligenceSection => {
@@ -287,7 +284,6 @@ export default function KreativIntelligensTab({ initialSection }: KreativIntelli
       {activeSection === "playbook" && <PlaybookSection />}
       {activeSection === "strategy-briefs" && <StrategyBriefsSection />}
       {activeSection === "engines" && <EnginesQualityGateSection />}
-      {activeSection === "url-builder" && <AdminUrlBuilder />}
     </div>
   );
 }

@@ -3,11 +3,12 @@ import { DriftTab } from "@/components/admin/DriftTab";
 import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
 import { PortalUsersTab } from "@/components/admin/PortalUsersTab";
 import { BegreperTab } from "@/components/admin/BegreperTab";
+import { AdminUrlBuilder } from "@/components/admin/AdminUrlBuilder";
 
 const KommunikasjonsloggTab = lazy(() => import("@/components/admin/KommunikasjonsloggTab").then(m => ({ default: m.KommunikasjonsloggTab })));
 const EpostMalerTab = lazy(() => import("@/components/admin/EpostMalerTab").then(m => ({ default: m.EpostMalerTab })));
 
-type SystemSection = "drift" | "innstillinger" | "portal" | "kommunikasjonslogg" | "epostmaler" | "begreper";
+type SystemSection = "drift" | "innstillinger" | "portal" | "kommunikasjonslogg" | "epostmaler" | "begreper" | "url-builder";
 
 const sectionMap: Record<string, SystemSection> = {
   drift: "drift",
@@ -28,6 +29,7 @@ const sectionMap: Record<string, SystemSection> = {
   begreper: "begreper",
   glossary: "begreper",
   ordliste: "begreper",
+  "url-builder": "url-builder",
 };
 
 interface SystemSeksjonProps {
@@ -81,6 +83,10 @@ export function SystemSeksjon({ initialSection, initialSearch, isSuperAdmin, onN
 
       {activeSection === "begreper" && (
         <BegreperTab />
+      )}
+
+      {activeSection === "url-builder" && (
+        <AdminUrlBuilder />
       )}
     </div>
   );
