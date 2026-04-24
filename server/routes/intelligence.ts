@@ -99,7 +99,10 @@ export function registerIntelligenceRoutes(app: Express) {
   app.get("/api/admin/fraud/high-risk-orders", requireAdmin, async (req, res) => {
     try {
       const minScore = parseInt(req.query.minScore as string) || 31;
-      const highRisk = await storage.getHighRiskOrders(minScore);
+      const sinceRaw = req.query.since as string | undefined;
+      const since = sinceRaw ? new Date(sinceRaw) : undefined;
+      const sinceDate = since && !isNaN(since.getTime()) ? since : undefined;
+      const highRisk = await storage.getHighRiskOrders(minScore, sinceDate);
       res.json(highRisk);
     } catch (error) {
       console.error("Kunne ikke hente høyrisiko-ordrer:", error);
@@ -265,10 +268,26 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  app.get("/api/admin/conversions/summary", requireAdmin, async (req, res) => {
+    try {
+      const sinceRaw = req.query.since as string | undefined;
+      const since = sinceRaw ? new Date(sinceRaw) : undefined;
+      const sinceDate = since && !isNaN(since.getTime()) ? since : undefined;
+      const stats = await storage.getPendingConversionStats(sinceDate);
+      res.json(stats);
+    } catch (error) {
+      console.error("Kunne ikke hente konverterings-sammendrag:", error);
+      res.status(500).json({ error: "Kunne ikke hente konverterings-sammendrag" });
+    }
+  });
+
   app.get("/api/admin/woo/sync-log", requireAdmin, async (req, res) => {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 50, 1, 1000);
-      const logs = await storage.getWooSyncLogs(limit);
+      const sinceRaw = req.query.since as string | undefined;
+      const since = sinceRaw ? new Date(sinceRaw) : undefined;
+      const sinceDate = since && !isNaN(since.getTime()) ? since : undefined;
+      const logs = await storage.getWooSyncLogs(limit, sinceDate);
       res.json(logs);
     } catch (error) {
       console.error("Kunne ikke hente synkroniseringslogg:", error);

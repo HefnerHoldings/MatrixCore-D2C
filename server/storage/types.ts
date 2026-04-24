@@ -341,6 +341,7 @@ export interface IStorage {
   getPendingConversionByOrderId(orderId: string): Promise<PendingConversion | undefined>;
   updatePendingConversionStatus(id: string, status: string, extra?: Partial<PendingConversion>): Promise<PendingConversion | undefined>;
   getPendingConversions(status?: string): Promise<PendingConversion[]>;
+  getPendingConversionStats(since?: Date): Promise<{ pending: number; fired: number; failed: number; cancelled: number; expired: number; fraud_blocked: number; total: number; }>;
 
   createFraudProfile(data: InsertFraudProfile): Promise<FraudProfile>;
   getFraudProfiles(options?: { isActive?: boolean; limit?: number }): Promise<FraudProfile[]>;

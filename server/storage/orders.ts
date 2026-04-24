@@ -400,6 +400,27 @@ export async function getPendingConversions(status?: string): Promise<PendingCon
   return db.select().from(pendingConversions).orderBy(desc(pendingConversions.createdAt));
 }
 
+export async function getPendingConversionStats(since?: Date): Promise<{ pending: number; fired: number; failed: number; cancelled: number; expired: number; fraud_blocked: number; total: number; }> {
+  const baseQuery = db
+    .select({ status: pendingConversions.status, count: sql<number>`count(*)::int` })
+    .from(pendingConversions)
+    .groupBy(pendingConversions.status);
+
+  const rows = since
+    ? await baseQuery.where(gte(pendingConversions.createdAt, since))
+    : await baseQuery;
+
+  const result = { pending: 0, fired: 0, failed: 0, cancelled: 0, expired: 0, fraud_blocked: 0, total: 0 };
+  for (const row of rows) {
+    const key = (row.status || "") as keyof typeof result;
+    if (key in result && key !== "total") {
+      result[key] = Number(row.count) || 0;
+    }
+    result.total += Number(row.count) || 0;
+  }
+  return result;
+}
+
 export async function createFraudProfile(data: InsertFraudProfile): Promise<FraudProfile> {
   const [profile] = await db.insert(fraudProfiles).values(data).returning();
   return profile;
@@ -445,8 +466,12 @@ export async function updateWooSyncLog(id: string, data: Partial<WooSyncLog>): P
   return updated;
 }
 
-export async function getWooSyncLogs(limit?: number): Promise<WooSyncLog[]> {
-  return db.select().from(wooSyncLog).orderBy(desc(wooSyncLog.startedAt)).limit(limit || 50);
+export async function getWooSyncLogs(limit?: number, since?: Date): Promise<WooSyncLog[]> {
+  const query = db.select().from(wooSyncLog);
+  if (since) {
+    return query.where(gte(wooSyncLog.startedAt, since)).orderBy(desc(wooSyncLog.startedAt)).limit(limit || 50);
+  }
+  return query.orderBy(desc(wooSyncLog.startedAt)).limit(limit || 50);
 }
 
 export async function markOrderFraudReviewed(id: string): Promise<Order | undefined> {
@@ -482,9 +507,13 @@ export async function updateOrderFbPurchase(id: string, firedAt: Date): Promise<
   return updated;
 }
 
-export async function getHighRiskOrders(minScore?: number): Promise<Order[]> {
+export async function getHighRiskOrders(minScore?: number, since?: Date): Promise<Order[]> {
+  const conditions = [gte(orders.fraudScore, minScore || 31)];
+  if (since) {
+    conditions.push(gte(orders.createdAt, since));
+  }
   return db.select().from(orders)
-    .where(gte(orders.fraudScore, minScore || 31))
+    .where(and(...conditions))
     .orderBy(desc(orders.createdAt));
 }
 

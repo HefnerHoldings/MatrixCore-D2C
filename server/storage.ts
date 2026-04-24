@@ -114,6 +114,7 @@ export class DatabaseStorage implements IStorage {
   getPendingConversionByOrderId = ordersFns.getPendingConversionByOrderId;
   updatePendingConversionStatus = ordersFns.updatePendingConversionStatus;
   getPendingConversions = ordersFns.getPendingConversions;
+  getPendingConversionStats = ordersFns.getPendingConversionStats;
   createFraudProfile = ordersFns.createFraudProfile;
   getFraudProfiles = ordersFns.getFraudProfiles;
   getFraudProfilesByPhone = ordersFns.getFraudProfilesByPhone;
