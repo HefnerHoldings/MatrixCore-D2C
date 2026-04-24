@@ -113,6 +113,12 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
         const ic = activeBlueprint.imageConcept;
         blueprintBriefParts.push(`BILDEKONSEPT: ${ic.description} (motiv: ${ic.motif}, komposisjon: ${ic.composition}, lys: ${ic.lighting}, fargetone: ${ic.colorTone})`);
       }
+      if (activeBlueprint.outline && activeBlueprint.outline.length > 0) {
+        const outlineLines = activeBlueprint.outline
+          .map(s => s.level === "H3" ? `  - ${s.heading}` : `- ${s.heading}`)
+          .join("\n");
+        blueprintBriefParts.push(`FORESLÅTT DISPOSISJON (bruk som utgangspunkt for H2/H3-struktur — du kan justere lett, men hold rekkefølgen og dekningen):\n${outlineLines}`);
+      }
       if (activeBlueprint.variantLabel) {
         blueprintBriefParts.push(`VARIANT: ${activeBlueprint.variantLabel}`);
       }

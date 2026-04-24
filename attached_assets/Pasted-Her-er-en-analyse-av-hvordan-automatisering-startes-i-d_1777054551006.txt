@@ -1,0 +1,58 @@
+Her er en analyse av hvordan automatisering startes i dag, og et konkret forslag til hvordan det bør se ut.
+
+Slik fungerer det i dag — fragmentert
+Det finnes fire ulike måter å starte automatisering på, og ingen av dem snakker sammen:
+
+Inngang	Hvor	Skjema	Auto-utfylling	Lærer fra forrige?
+Generer ukens artikler	Innhold › Autopilot › Oversikt	Ingenting — bare en knapp	Bruker globale standarder	Nei
+Generer ny plan	Innhold › Autopilot › Søkeord & Planer	Bare måned + år	Nei	Nei
+Generer nå (rad)	Per planpunkt i tabell	Ingenting — direkte trigger	Bare det som ligger på raden	Nei
+Blueprint	Per planpunkt → "Blueprint"	Stort skjema (vinkling, lenker, bilde, varianter)	AI foreslår vinkling/bilde/lenker	Delvis (historikk i sidefelt)
+Problem 1: Brukeren må gjette hvilken inngang som er riktig. "Generer ukens artikler" gir et svart-boks-resultat. "Blueprint" gir full kontroll, men er overveldende for vanlig bruk.
+
+Problem 2: Når noe går galt (bildet ble dårlig, vinklingen feilet, kostnaden ble høy), finnes lærdommen i fire ulike tabeller — schedule_runs, ai_audit_logs, ai_feedback_rules, article_blueprints — men ingen samler disse til et forslag til neste gang.
+
+Problem 3: AI-minnet finnes (regler som "ikke bruk emojis i overskrifter"), men det er en separat fane brukeren må huske å oppdatere selv. Det er ingen "Vi så at du gjorde X — vil du lagre dette som regel?"-flyt.
+
+Forslag — én wizard med tre nivåer av kontroll
+Én inngang for alt: "Start automatisering" (Sparkles-knapp øverst i Innhold-seksjonen).
+
+Steg 1 — Hva vil du gjøre?
+Tre store kort, ikke en dropdown:
+
+Ukentlig batch (3 artikler, helt automatisk)
+Kampanje-serie (5–10 artikler rundt et tema/cluster)
+Én konkret artikkel (med eller uten blueprint)
+Steg 2 — Auto-utfylt brief
+Wizarden henter automatisk:
+
+Forrige kjørings innstillinger (tone, lengde, målgruppe) som forhåndsutfylte felter
+AI-minne-regler som er aktive (vist som "Disse reglene følges" badges)
+Søkeord eller cluster basert på hva systemet selv vil prioritere (gap-analyse, lavest dekning)
+Estimert kostnad og tid før brukeren bekrefter
+Steg 3 — Forslag til forbedringer fra forrige gang
+Et eget panel som viser:
+
+"Forrige uke: 3/3 publisert. Snitt-kvalitetsscore 72."
+"Bilde-kvalitet falt på 1 artikkel — vil du øke variant-antallet fra 3 til 5?" (forhåndskryss)
+"Du redigerte introen manuelt på 2 av 3 artikler — vil du lagre tonen som AI-regel?" (forhåndskryss)
+"Cluster X har 1 pillar, 0 spokes — foreslår å prioritere spoke-artikler"
+Steg 4 — Bekreft og start
+Tydelig sammendrag, "Start nå" eller "Planlegg til [tidspunkt]". Etter start: live-progresjon med samme visuelle språk som Kanban-tavlen.
+
+Hvordan læringen virker
+Etter hver kjøring lagrer systemet en kjørings-rapport (eksisterer delvis i schedule_runs, men trenger et lite tillegg):
+
+Hvilke innstillinger ble brukt
+Hva ble manuelt redigert etterpå (allerede i ai_audit_logs)
+Kvalitetsscores fra critic-AI (allerede i image_variants og ai_quality_reports)
+Kostnad faktisk vs. estimert (allerede i content_costs)
+Neste gang wizarden åpnes, kjører den en kort analyse av siste 1–3 rapporter og presenterer 2–4 konkrete forslag som forhåndskryss. Brukeren ser, godtar eller avviser — og hver godkjenning blir til en ny AI-regel automatisk.
+
+Det jeg foreslår å bygge nå
+Dette er et betydelig stykke arbeid som spenner over flere områder (UI-wizard, ny rapport-tabell, læringsmotor, integrasjon med eksisterende AI-minne). Jeg vil foreslå at vi bryter det opp i tre bolker som kan kjøres parallelt:
+
+Wizard-skjelettet (UI med 4 steg, koblet til eksisterende generer-endepunkter)
+Kjørings-rapport + sammendrag (utvider schedule_runs med kvalitet/kost/redigering, ny "Siste kjøring"-visning)
+Forbedrings-motor (analyserer siste rapporter og produserer forslag, kobler til AI-minne)
+Vil du at jeg setter opp dette som planer du kan godkjenne, eller foretrekker du at jeg går rett i gang med wizard-skjelettet (steg 1) først så du ser konseptet før vi bygger læringsdelen?
