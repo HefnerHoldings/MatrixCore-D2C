@@ -8,7 +8,6 @@ export const modules: ModuleMap = {
   "./components/mockups/order-confirmation-email/VarmPersonlig.tsx": () => import("../components/mockups/order-confirmation-email/VarmPersonlig.tsx"),
   "./components/mockups/partner-portal-v1/CommandCenter.tsx": () => import("../components/mockups/partner-portal-v1/CommandCenter.tsx"),
   "./components/mockups/partner-portal-v2/EditorialLuxury.tsx": () => import("../components/mockups/partner-portal-v2/EditorialLuxury.tsx"),
-  "./components/mockups/partner-portal-v4/SplitPanel.tsx": () => import("../components/mockups/partner-portal-v4/SplitPanel.tsx"),
   "./components/mockups/partner-portal-v3/CardHub.tsx": () => import("../components/mockups/partner-portal-v3/CardHub.tsx"),
   "./components/mockups/partner-portal-v4/SplitPanel.tsx": () => import("../components/mockups/partner-portal-v4/SplitPanel.tsx"),
   "./components/mockups/partner-portal-v5/GlassMorphism.tsx": () => import("../components/mockups/partner-portal-v5/GlassMorphism.tsx"),
