@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, real, serial } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, json, jsonb, real, serial } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { orders } from "./orders";
@@ -959,3 +959,54 @@ export const insertEmailTemplateSchema = createInsertSchema(emailTemplates).omit
 });
 export type InsertEmailTemplate = z.infer<typeof insertEmailTemplateSchema>;
 export type EmailTemplate = typeof emailTemplates.$inferSelect;
+
+export const sessionStore = pgTable("session", {
+  sid: varchar("sid").primaryKey(),
+  sess: json("sess").notNull(),
+  expire: timestamp("expire", { precision: 6 }).notNull(),
+}, (table) => [
+  index("IDX_session_expire").on(table.expire),
+]);
+
+export type SessionStoreRecord = typeof sessionStore.$inferSelect;
+
+export const googleIndexingLog = pgTable("google_indexing_log", {
+  id: serial("id").primaryKey(),
+  url: text("url").notNull(),
+  type: text("type").notNull(),
+  success: boolean("success").notNull(),
+  statusCode: integer("status_code"),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("gidx_log_created_idx").on(table.createdAt.desc()),
+]);
+
+export const insertGoogleIndexingLogSchema = createInsertSchema(googleIndexingLog).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertGoogleIndexingLog = z.infer<typeof insertGoogleIndexingLogSchema>;
+export type GoogleIndexingLog = typeof googleIndexingLog.$inferSelect;
+
+export const jobQueue = pgTable("job_queue", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(),
+  status: text("status").notNull().default("pending"),
+  payload: jsonb("payload"),
+  result: jsonb("result"),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("job_queue_status_idx").on(table.status),
+  index("job_queue_type_idx").on(table.type),
+]);
+
+export const insertJobQueueSchema = createInsertSchema(jobQueue).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertJobQueue = z.infer<typeof insertJobQueueSchema>;
+export type JobQueue = typeof jobQueue.$inferSelect;

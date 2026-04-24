@@ -12,26 +12,6 @@ pool.on('error', (err) => {
 
 export const db = drizzle(pool, { schema });
 
-export async function ensureSessionTable(): Promise<void> {
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS "session" (
-        "sid" varchar NOT NULL COLLATE "default",
-        "sess" json NOT NULL,
-        "expire" timestamp(6) NOT NULL,
-        CONSTRAINT "session_pkey" PRIMARY KEY ("sid") NOT DEFERRABLE INITIALLY IMMEDIATE
-      ) WITH (OIDS=FALSE);
-    `);
-    await pool.query(`
-      CREATE INDEX IF NOT EXISTS "IDX_session_expire" ON "session" ("expire");
-    `);
-    console.log('[Database] Session table ready');
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error('[Database] Failed to ensure session table:', message);
-  }
-}
-
 export async function ensureImageLogTable(): Promise<void> {
   try {
     await pool.query(`
@@ -289,28 +269,6 @@ export async function ensureContentPlanItemsUpdatedAt(): Promise<void> {
     if (!message.includes('already exists')) {
       console.error('[Database] Failed to ensure content_plan_items updated_at:', message);
     }
-  }
-}
-
-export async function ensureJobQueueTable(): Promise<void> {
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS "job_queue" (
-        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
-        "type" text NOT NULL,
-        "status" text NOT NULL DEFAULT 'pending',
-        "payload" jsonb,
-        "result" jsonb,
-        "error" text,
-        "created_at" timestamp NOT NULL DEFAULT now(),
-        "updated_at" timestamp NOT NULL DEFAULT now()
-      );
-    `);
-    await pool.query(`CREATE INDEX IF NOT EXISTS "job_queue_status_idx" ON "job_queue" ("status");`);
-    await pool.query(`CREATE INDEX IF NOT EXISTS "job_queue_type_idx" ON "job_queue" ("type");`);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error('[Database] Failed to ensure job_queue table:', message);
   }
 }
 
@@ -645,27 +603,6 @@ export async function ensureAutopilotRunsTable(): Promise<void> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error('[Database] Failed to ensure autopilot runs table:', message);
-  }
-}
-
-export async function ensureGoogleIndexingLogTable(): Promise<void> {
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS "google_indexing_log" (
-        "id" serial PRIMARY KEY,
-        "url" text NOT NULL,
-        "type" text NOT NULL,
-        "success" boolean NOT NULL,
-        "status_code" integer,
-        "error" text,
-        "created_at" timestamp NOT NULL DEFAULT now()
-      );
-    `);
-    await pool.query(`CREATE INDEX IF NOT EXISTS "gidx_log_created_idx" ON "google_indexing_log" ("created_at" DESC);`);
-    console.log('[Database] Google indexing log table ready');
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error('[Database] Failed to ensure google indexing log table:', message);
   }
 }
 
