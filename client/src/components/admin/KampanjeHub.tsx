@@ -1,0 +1,669 @@
+import { useState, useMemo } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
+import {
+  ArrowLeft, Pause, Play, Edit3, Copy, Trash2, Download, Link as LinkIcon,
+  Megaphone, FileText, FlaskConical, UsersRound, LineChart, Target,
+  ExternalLink, Plus, X, BarChart3, DollarSign, MousePointerClick, Eye,
+  ShoppingCart, TrendingUp, Sparkles, AlertCircle,
+} from "lucide-react";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import {
+  LineChart as ReLineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip,
+  ResponsiveContainer, CartesianGrid, Legend,
+} from "recharts";
+
+interface KampanjeHubProps {
+  campaignId: string;
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  draft: "Utkast",
+  active: "Aktiv",
+  running: "Aktiv",
+  paused: "Pauset",
+  completed: "Fullført",
+  archived: "Arkivert",
+};
+
+const STATUS_COLORS: Record<string, string> = {
+  draft: "bg-stone-100 text-stone-600",
+  active: "bg-emerald-50 text-emerald-700",
+  running: "bg-emerald-50 text-emerald-700",
+  paused: "bg-amber-50 text-amber-700",
+  completed: "bg-stone-100 text-stone-600",
+  archived: "bg-stone-100 text-stone-500",
+};
+
+const TABS = [
+  { id: "annonser", label: "Annonser", icon: Megaphone },
+  { id: "landingssider", label: "Landingssider", icon: FileText },
+  { id: "artikler", label: "Tilknyttede artikler", icon: LinkIcon },
+  { id: "ab-tester", label: "A/B-tester", icon: FlaskConical },
+  { id: "malgrupper", label: "Målgrupper", icon: UsersRound },
+  { id: "ytelse", label: "Ytelse-tidsserie", icon: LineChart },
+] as const;
+
+type TabId = typeof TABS[number]["id"];
+
+const fmtKr = (n: number) => `${(n || 0).toLocaleString("nb-NO")} kr`;
+const fmtNum = (n: number) => (n || 0).toLocaleString("nb-NO");
+const fmtPct = (n: number) => `${(n || 0).toFixed(2)}%`;
+
+export function KampanjeHub({ campaignId }: KampanjeHubProps) {
+  const [, navigate] = useLocation();
+  const [activeTab, setActiveTab] = useState<TabId>("annonser");
+  const [days, setDays] = useState(30);
+  const [showLinkPanel, setShowLinkPanel] = useState(false);
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const { data, isLoading, error } = useQuery<any>({
+    queryKey: ["/api/admin/marketing-center/campaigns", campaignId, "hub", days],
+    queryFn: () => apiRequest<any>(`/api/admin/marketing-center/campaigns/${campaignId}/hub?days=${days}`),
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: (newStatus: string) =>
+      apiRequest(`/api/admin/ads/campaigns/${campaignId}`, {
+        method: "PATCH",
+        body: { status: newStatus },
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/marketing-center/campaigns", campaignId, "hub"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+      toast({ title: "Status oppdatert" });
+    },
+    onError: () => toast({ title: "Kunne ikke oppdatere status", variant: "destructive" }),
+  });
+
+  const duplicateMutation = useMutation({
+    mutationFn: () => apiRequest(`/api/admin/ads/campaigns/${campaignId}/duplicate`, { method: "POST" }),
+    onSuccess: (res: any) => {
+      toast({ title: "Kampanje duplisert" });
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+      if (res?.id) navigate(`/admin/markedsforing/kampanjer/${res.id}`);
+    },
+    onError: () => toast({ title: "Duplisering støttes ikke ennå", variant: "destructive" }),
+  });
+
+  if (isLoading) {
+    return (
+      <div className="p-8 text-stone-500 text-sm" data-testid="text-hub-loading">
+        Laster kampanje…
+      </div>
+    );
+  }
+
+  if (error || !data?.campaign) {
+    return (
+      <div className="p-8" data-testid="panel-hub-error">
+        <button
+          onClick={() => navigate("/admin/markedsforing")}
+          className="flex items-center gap-2 text-xs text-stone-500 hover:text-stone-800 mb-4"
+          data-testid="button-back-marketing"
+        >
+          <ArrowLeft size={14} /> Tilbake til markedsføring
+        </button>
+        <p className="text-sm text-red-600">Kunne ikke hente kampanjen.</p>
+      </div>
+    );
+  }
+
+  const c = data.campaign;
+  const kpis = data.kpis || {};
+
+  return (
+    <div className="space-y-4" data-testid="panel-kampanje-hub">
+      {/* Breadcrumb / back */}
+      <button
+        onClick={() => navigate("/admin/markedsforing/kampanjer")}
+        className="flex items-center gap-2 text-xs text-stone-500 hover:text-stone-800"
+        data-testid="button-back-campaigns"
+      >
+        <ArrowLeft size={14} /> Tilbake til kampanjer
+      </button>
+
+      {/* Header card */}
+      <div className="bg-white border border-stone-200 p-5" data-testid="card-hub-header">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 mb-1">
+              <span className={`text-[10px] font-medium px-1.5 py-0.5 ${STATUS_COLORS[c.status] || "bg-stone-100 text-stone-600"}`} data-testid={`badge-status-${c.status}`}>
+                {STATUS_LABELS[c.status] || c.status}
+              </span>
+              <span className="text-[10px] text-stone-400 uppercase tracking-wide">
+                {c.platform || "custom"} · {c.objective || "conversions"}
+              </span>
+            </div>
+            <h1 className="text-xl font-serif text-stone-900" data-testid="text-campaign-name">{c.name}</h1>
+            {c.notes && <p className="mt-1 text-xs text-stone-500 max-w-2xl">{c.notes}</p>}
+            <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-stone-500">
+              {c.budget && <span data-testid="text-budget">Budsjett: <strong className="text-stone-700">{fmtKr(c.budget)}</strong>{c.budgetType ? ` / ${c.budgetType === "daily" ? "dag" : c.budgetType}` : ""}</span>}
+              {c.startDate && <span>Start: {new Date(c.startDate).toLocaleDateString("nb-NO")}</span>}
+              {c.endDate && <span>Slutt: {new Date(c.endDate).toLocaleDateString("nb-NO")}</span>}
+              {c.shareToken && <span>UTM: <code className="text-[10px] bg-stone-100 px-1">{c.shareToken}</code></span>}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <select
+              value={days}
+              onChange={(e) => setDays(parseInt(e.target.value, 10))}
+              className="border border-stone-200 px-2 py-1 text-xs"
+              data-testid="select-period"
+            >
+              <option value={7}>7 dager</option>
+              <option value={30}>30 dager</option>
+              <option value={90}>90 dager</option>
+            </select>
+            {(c.status === "active" || c.status === "running") ? (
+              <button
+                onClick={() => statusMutation.mutate("paused")}
+                className="flex items-center gap-1.5 border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 px-3 py-1.5 text-xs"
+                data-testid="button-pause"
+                disabled={statusMutation.isPending}
+              >
+                <Pause size={12} /> Pause
+              </button>
+            ) : c.status === "paused" || c.status === "draft" ? (
+              <button
+                onClick={() => statusMutation.mutate("active")}
+                className="flex items-center gap-1.5 border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 px-3 py-1.5 text-xs"
+                data-testid="button-activate"
+                disabled={statusMutation.isPending}
+              >
+                <Play size={12} /> Aktiver
+              </button>
+            ) : null}
+            <button
+              onClick={() => duplicateMutation.mutate()}
+              className="flex items-center gap-1.5 border border-stone-200 hover:border-stone-400 px-3 py-1.5 text-xs"
+              data-testid="button-duplicate"
+              disabled={duplicateMutation.isPending}
+            >
+              <Copy size={12} /> Dupliser
+            </button>
+            <button
+              onClick={() => window.open(`/api/admin/export/report-pdf?type=campaigns&campaignId=${c.id}&period=${days}`, "_blank")}
+              className="flex items-center gap-1.5 border border-stone-200 hover:border-stone-400 px-3 py-1.5 text-xs"
+              data-testid="button-export"
+            >
+              <Download size={12} /> Eksporter
+            </button>
+          </div>
+        </div>
+
+        {/* KPI Strip */}
+        <div className="mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-stone-200 border border-stone-200">
+          <Kpi icon={<Eye size={12} />} label="Visninger" value={fmtNum(kpis.impressions)} testId="kpi-impressions" />
+          <Kpi icon={<MousePointerClick size={12} />} label="Klikk" value={fmtNum(kpis.clicks)} sub={`CTR ${fmtPct(kpis.ctr)}`} testId="kpi-clicks" />
+          <Kpi icon={<DollarSign size={12} />} label="Brukt" value={fmtKr(kpis.spend)} sub={kpis.budgetUsedPct !== null ? `${kpis.budgetUsedPct}% av budsjett` : undefined} testId="kpi-spend" />
+          <Kpi icon={<Target size={12} />} label="Konverteringer" value={fmtNum(kpis.conversions || kpis.websiteConversions)} sub={kpis.cpa > 0 ? `CPA ${fmtKr(kpis.cpa)}` : undefined} testId="kpi-conversions" />
+          <Kpi icon={<TrendingUp size={12} />} label="Inntekter" value={fmtKr(kpis.revenue || kpis.websiteRevenue)} sub={kpis.roas > 0 ? `${kpis.roas}x ROAS` : undefined} testId="kpi-revenue" />
+          <Kpi icon={<ShoppingCart size={12} />} label="Ordre" value={fmtNum(kpis.websiteOrders)} testId="kpi-orders" />
+        </div>
+      </div>
+
+      {/* Two-column: tabs + tools sidepanel */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4">
+        <div className="bg-white border border-stone-200">
+          {/* Tab nav */}
+          <div className="border-b border-stone-200 flex flex-wrap" data-testid="nav-hub-tabs">
+            {TABS.map((t) => {
+              const isActive = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id)}
+                  className={`flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 transition-colors ${
+                    isActive
+                      ? "border-[#D4AF37] text-stone-900 bg-stone-50"
+                      : "border-transparent text-stone-500 hover:text-stone-800 hover:bg-stone-50"
+                  }`}
+                  data-testid={`tab-${t.id}`}
+                >
+                  <t.icon size={13} />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="p-5 min-h-[320px]">
+            {activeTab === "annonser" && <AnnonserTab data={data} />}
+            {activeTab === "landingssider" && <LandingssiderTab data={data} />}
+            {activeTab === "artikler" && (
+              <ArtiklerTab
+                campaignId={campaignId}
+                articles={data.articles || []}
+                onAddClick={() => setShowLinkPanel(true)}
+              />
+            )}
+            {activeTab === "ab-tester" && <AbTesterTab data={data} />}
+            {activeTab === "malgrupper" && <MalgrupperTab data={data} />}
+            {activeTab === "ytelse" && <YtelseTab data={data} />}
+          </div>
+        </div>
+
+        {/* Tools sidepanel */}
+        <aside className="space-y-3" data-testid="aside-tools">
+          <div className="bg-white border border-stone-200 p-4">
+            <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3">Verktøy</h3>
+            <div className="space-y-1.5">
+              <ToolButton icon={<Plus size={12} />} label="Ny annonsevariant" onClick={() => navigate(`/admin/markedsforing?section=kreativt-verksted&campaignId=${campaignId}`)} testId="tool-new-variant" />
+              <ToolButton icon={<FileText size={12} />} label="Ny landingsside" onClick={() => navigate(`/admin/markedsforing?section=kampanjesider&campaignId=${campaignId}`)} testId="tool-new-lp" />
+              <ToolButton icon={<LinkIcon size={12} />} label="Lenke artikkel" onClick={() => { setActiveTab("artikler"); setShowLinkPanel(true); }} testId="tool-link-article" />
+              <ToolButton icon={<FlaskConical size={12} />} label="Start A/B-test" onClick={() => navigate(`/admin/markedsforing?section=ab-testing&campaignId=${campaignId}`)} testId="tool-new-test" />
+              <ToolButton icon={<UsersRound size={12} />} label="Velg målgruppe" onClick={() => navigate(`/admin/markedsforing?section=malgrupper&campaignId=${campaignId}`)} testId="tool-pick-audience" />
+              <ToolButton icon={<BarChart3 size={12} />} label="Driftsoversikt" onClick={() => navigate("/admin/markedsforing/drift")} testId="tool-drift" />
+            </div>
+          </div>
+
+          <div className="bg-white border border-stone-200 p-4">
+            <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3 flex items-center gap-1.5">
+              <Sparkles size={12} className="text-[#D4AF37]" /> Hurtigvurdering
+            </h3>
+            <ul className="text-[11px] text-stone-600 space-y-1.5">
+              {kpis.roas > 0 && kpis.roas < 1 && (
+                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> ROAS er under 1x. Vurder å pause svake varianter.</li>
+              )}
+              {kpis.cpa > 0 && c.goalType === "conversions" && c.goalValue && kpis.cpa > c.goalValue && (
+                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> CPA over mål ({fmtKr(c.goalValue)}).</li>
+              )}
+              {(data.variants?.length || 0) === 0 && (
+                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> Ingen aktive annonsevarianter ennå.</li>
+              )}
+              {(data.articles?.length || 0) === 0 && (
+                <li className="flex items-start gap-1.5"><LinkIcon size={11} className="text-stone-400 shrink-0 mt-0.5" /> Ingen artikler tilknyttet — koble innhold for SEO-løft.</li>
+              )}
+              {kpis.budgetUsedPct !== null && kpis.budgetUsedPct > 90 && (
+                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-amber-600 shrink-0 mt-0.5" /> Over 90% av budsjettet brukt.</li>
+              )}
+              {kpis.impressions === 0 && (
+                <li className="flex items-start gap-1.5"><AlertCircle size={11} className="text-stone-400 shrink-0 mt-0.5" /> Ingen visninger registrert i perioden.</li>
+              )}
+              {kpis.roas >= 2 && (
+                <li className="flex items-start gap-1.5"><TrendingUp size={11} className="text-emerald-600 shrink-0 mt-0.5" /> Solid ROAS — vurder budsjettøkning.</li>
+              )}
+            </ul>
+          </div>
+        </aside>
+      </div>
+
+      {showLinkPanel && (
+        <LinkArticlePanel
+          campaignId={campaignId}
+          existingIds={(data.articles || []).map((a: any) => a.id)}
+          onClose={() => setShowLinkPanel(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function Kpi({ icon, label, value, sub, testId }: { icon: React.ReactNode; label: string; value: string; sub?: string; testId: string }) {
+  return (
+    <div className="bg-white p-3" data-testid={testId}>
+      <div className="flex items-center gap-1.5 text-[10px] text-stone-400 uppercase tracking-wide">
+        {icon}
+        {label}
+      </div>
+      <div className="text-base font-semibold text-stone-900 mt-1">{value}</div>
+      {sub && <div className="text-[10px] text-stone-500 mt-0.5">{sub}</div>}
+    </div>
+  );
+}
+
+function ToolButton({ icon, label, onClick, testId }: { icon: React.ReactNode; label: string; onClick: () => void; testId: string }) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full flex items-center gap-2 px-2.5 py-2 text-xs text-stone-700 hover:bg-stone-50 hover:text-stone-900 text-left transition-colors"
+      data-testid={testId}
+    >
+      <span className="text-stone-500">{icon}</span>
+      <span className="flex-1">{label}</span>
+    </button>
+  );
+}
+
+function AnnonserTab({ data }: { data: any }) {
+  const variants = data.variants || [];
+  const sets = data.adSets || [];
+  if (variants.length === 0 && sets.length === 0) {
+    return <p className="text-xs text-stone-400" data-testid="text-no-ads">Ingen annonser ennå.</p>;
+  }
+  return (
+    <div className="space-y-4">
+      {sets.length > 0 && (
+        <div>
+          <h4 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-2">Annonsesett ({sets.length})</h4>
+          <div className="space-y-1">
+            {sets.map((s: any) => (
+              <div key={s.id} className="flex items-center justify-between py-2 border-b border-stone-100 last:border-0 text-xs" data-testid={`row-adset-${s.id}`}>
+                <div className="flex items-center gap-2">
+                  <span className={`text-[10px] px-1.5 py-0.5 ${STATUS_COLORS[s.status] || "bg-stone-100 text-stone-600"}`}>{STATUS_LABELS[s.status] || s.status}</span>
+                  <span className="font-medium text-stone-800">{s.name}</span>
+                  <span className="text-stone-400">{s.format}</span>
+                </div>
+                <span className="text-stone-500">{s.budget ? fmtKr(s.budget) : "Ingen budsjett"}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <div>
+        <h4 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-2">Varianter ({variants.length})</h4>
+        {variants.length === 0 ? (
+          <p className="text-xs text-stone-400">Ingen varianter ennå.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-[11px]" data-testid="table-variants">
+              <thead className="text-stone-400 text-left border-b border-stone-200">
+                <tr>
+                  <th className="py-2 pr-3">Variant</th>
+                  <th className="py-2 pr-3">Format</th>
+                  <th className="py-2 pr-3 text-right">Visninger</th>
+                  <th className="py-2 pr-3 text-right">Klikk</th>
+                  <th className="py-2 pr-3 text-right">Brukt</th>
+                  <th className="py-2 pr-3 text-right">Konv.</th>
+                  <th className="py-2 pr-3 text-right">CPA</th>
+                  <th className="py-2 pr-3 text-right">ROAS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {variants.map((v: any) => (
+                  <tr key={v.id} className="border-b border-stone-50" data-testid={`row-variant-${v.id}`}>
+                    <td className="py-2 pr-3">
+                      <div className="font-medium text-stone-800">{v.variantLabel}</div>
+                      <div className="text-stone-500 text-[10px]">{v.utmContent}</div>
+                    </td>
+                    <td className="py-2 pr-3 text-stone-600">{v.adFormat || v.bannerSize || "-"}</td>
+                    <td className="py-2 pr-3 text-right">{fmtNum(v.impressions)}</td>
+                    <td className="py-2 pr-3 text-right">{fmtNum(v.clicks)}</td>
+                    <td className="py-2 pr-3 text-right">{fmtKr(v.spend)}</td>
+                    <td className="py-2 pr-3 text-right">{fmtNum(v.conversions)}</td>
+                    <td className="py-2 pr-3 text-right">{v.cpa ? fmtKr(v.cpa) : "-"}</td>
+                    <td className="py-2 pr-3 text-right">{v.roas || "0"}x</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LandingssiderTab({ data }: { data: any }) {
+  const lps = data.landingPages || [];
+  const pages = data.campaignPages || [];
+  if (lps.length === 0 && pages.length === 0) {
+    return <p className="text-xs text-stone-400" data-testid="text-no-lp">Ingen landingssider tilknyttet.</p>;
+  }
+  return (
+    <div className="space-y-4">
+      {lps.length > 0 && (
+        <div>
+          <h4 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-2">Eksterne URL-er</h4>
+          <div className="space-y-1">
+            {lps.map((lp: any) => (
+              <div key={lp.id} className="flex items-center justify-between py-2 border-b border-stone-100 last:border-0 text-xs" data-testid={`row-lp-${lp.id}`}>
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-stone-800">{lp.label || "(uten merkelapp)"} {lp.isDefault && <span className="text-[9px] text-[#C4A030] ml-1">STANDARD</span>}</div>
+                  <div className="text-stone-500 truncate text-[10px]">{lp.url}</div>
+                </div>
+                <a href={lp.url} target="_blank" rel="noopener noreferrer" className="text-stone-400 hover:text-stone-700 ml-3" data-testid={`link-open-${lp.id}`}>
+                  <ExternalLink size={12} />
+                </a>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {pages.length > 0 && (
+        <div>
+          <h4 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-2">Kampanjesider ({pages.length})</h4>
+          <div className="space-y-1">
+            {pages.map((p: any) => (
+              <div key={p.id} className="flex items-center justify-between py-2 border-b border-stone-100 last:border-0 text-xs" data-testid={`row-page-${p.id}`}>
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-stone-800">{p.title}</div>
+                  <div className="text-stone-500 text-[10px]">/lp/{p.slug} · {p.pageType}</div>
+                </div>
+                <div className="flex items-center gap-3 text-[10px] text-stone-500 shrink-0">
+                  <span>{fmtNum(p.views)} visn.</span>
+                  <span>{fmtNum(p.conversions)} konv.</span>
+                  <span className={`px-1.5 py-0.5 ${STATUS_COLORS[p.status] || "bg-stone-100 text-stone-600"}`}>{STATUS_LABELS[p.status] || p.status}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ArtiklerTab({ campaignId, articles, onAddClick }: { campaignId: string; articles: any[]; onAddClick: () => void }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const removeMutation = useMutation({
+    mutationFn: (articleId: string) =>
+      apiRequest(`/api/admin/marketing-center/campaigns/${campaignId}/articles/${articleId}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/marketing-center/campaigns", campaignId, "hub"] });
+      toast({ title: "Artikkelen er fjernet fra kampanjen" });
+    },
+  });
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <p className="text-[11px] text-stone-500">Artikler som driver trafikk eller støtter kampanjen.</p>
+        <button
+          onClick={onAddClick}
+          className="flex items-center gap-1.5 border border-stone-200 hover:border-stone-400 px-3 py-1.5 text-xs"
+          data-testid="button-add-article-link"
+        >
+          <Plus size={12} /> Lenke artikkel
+        </button>
+      </div>
+      {articles.length === 0 ? (
+        <p className="text-xs text-stone-400" data-testid="text-no-articles">Ingen artikler tilknyttet.</p>
+      ) : (
+        <div className="space-y-1">
+          {articles.map((a: any) => (
+            <div key={a.id} className="flex items-center justify-between py-2 border-b border-stone-100 last:border-0 text-xs" data-testid={`row-article-${a.id}`}>
+              <div className="flex items-center gap-2 min-w-0">
+                {a.linkType === "primary" && (
+                  <span className="text-[9px] font-medium px-1 py-0.5 bg-[#D4AF37]/10 text-[#C4A030] border border-[#D4AF37]/20">PRIMÆR</span>
+                )}
+                <div className="min-w-0">
+                  <div className="font-medium text-stone-800 truncate">{a.title}</div>
+                  <div className="text-stone-500 text-[10px]">/artikkel/{a.slug} · {fmtNum(a.views)} visn.</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a href={`/artikkel/${a.slug}`} target="_blank" rel="noopener noreferrer" className="text-stone-400 hover:text-stone-700" data-testid={`link-open-article-${a.id}`}>
+                  <ExternalLink size={12} />
+                </a>
+                {a.linkType !== "primary" && (
+                  <button
+                    onClick={() => removeMutation.mutate(a.id)}
+                    className="text-stone-400 hover:text-red-600"
+                    disabled={removeMutation.isPending}
+                    data-testid={`button-unlink-article-${a.id}`}
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LinkArticlePanel({ campaignId, existingIds, onClose }: { campaignId: string; existingIds: string[]; onClose: () => void }) {
+  const [search, setSearch] = useState("");
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const { data: articleList } = useQuery<any>({
+    queryKey: ["/api/admin/articles", "for-link"],
+    queryFn: () => apiRequest<any>("/api/admin/articles?limit=100"),
+  });
+
+  const items: any[] = useMemo(() => {
+    const arr = Array.isArray(articleList) ? articleList : (articleList?.articles || articleList?.items || []);
+    return arr.filter((a: any) => !existingIds.includes(a.id));
+  }, [articleList, existingIds]);
+
+  const filtered = items.filter((a: any) => {
+    if (!search) return true;
+    const s = search.toLowerCase();
+    return (a.title || "").toLowerCase().includes(s) || (a.slug || "").toLowerCase().includes(s);
+  }).slice(0, 30);
+
+  const addMutation = useMutation({
+    mutationFn: (articleId: string) =>
+      apiRequest(`/api/admin/marketing-center/campaigns/${campaignId}/articles`, {
+        method: "POST",
+        body: { articleId, linkType: "related" },
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/marketing-center/campaigns", campaignId, "hub"] });
+      toast({ title: "Artikkel lenket" });
+    },
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose} data-testid="modal-link-article">
+      <div className="bg-white border border-stone-200 max-w-lg w-full max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-4 border-b border-stone-200">
+          <h3 className="text-sm font-medium text-stone-900">Lenke artikkel til kampanje</h3>
+          <button onClick={onClose} className="text-stone-400 hover:text-stone-700" data-testid="button-close-link-modal">
+            <X size={14} />
+          </button>
+        </div>
+        <div className="p-4 border-b border-stone-200">
+          <input
+            type="text"
+            placeholder="Søk artikler…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full border border-stone-200 px-3 py-1.5 text-xs"
+            data-testid="input-search-articles"
+            autoFocus
+          />
+        </div>
+        <div className="flex-1 overflow-y-auto">
+          {filtered.length === 0 ? (
+            <p className="p-4 text-xs text-stone-400">Ingen artikler funnet.</p>
+          ) : (
+            filtered.map((a: any) => (
+              <button
+                key={a.id}
+                onClick={() => addMutation.mutate(a.id)}
+                className="w-full px-4 py-2.5 hover:bg-stone-50 text-left border-b border-stone-100 last:border-0"
+                disabled={addMutation.isPending}
+                data-testid={`button-link-${a.id}`}
+              >
+                <div className="text-xs font-medium text-stone-800 truncate">{a.title}</div>
+                <div className="text-[10px] text-stone-500">/artikkel/{a.slug}</div>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AbTesterTab({ data }: { data: any }) {
+  const exps = data.experiments || [];
+  if (exps.length === 0) {
+    return <p className="text-xs text-stone-400" data-testid="text-no-tests">Ingen A/B-tester tilknyttet kampanjen.</p>;
+  }
+  return (
+    <div className="space-y-1" data-testid="list-experiments">
+      {exps.map((e: any) => (
+        <div key={e.id} className="flex items-center justify-between py-2 border-b border-stone-100 last:border-0 text-xs" data-testid={`row-experiment-${e.id}`}>
+          <div className="min-w-0">
+            <div className="font-medium text-stone-800">{e.name}</div>
+            <div className="text-stone-500 text-[10px]">UTM: {e.utmCampaign || "-"} · {e.platforms?.join(", ") || "alle plattformer"}</div>
+          </div>
+          <span className={`text-[10px] px-1.5 py-0.5 ${STATUS_COLORS[e.status] || "bg-stone-100 text-stone-600"}`}>{STATUS_LABELS[e.status] || e.status}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MalgrupperTab({ data }: { data: any }) {
+  const ta: any = data.campaign?.targetAudience || null;
+  if (!ta) {
+    return <p className="text-xs text-stone-400" data-testid="text-no-audience">Ingen målgruppe definert.</p>;
+  }
+  const entries = Object.entries(ta);
+  return (
+    <div className="space-y-2" data-testid="panel-audience">
+      {entries.map(([k, v]) => (
+        <div key={k} className="flex items-start justify-between py-2 border-b border-stone-100 last:border-0 text-xs">
+          <span className="text-stone-500 font-medium uppercase tracking-wide text-[10px]">{k}</span>
+          <span className="text-stone-800 text-right max-w-[60%]">
+            {Array.isArray(v) ? v.join(", ") : typeof v === "object" ? JSON.stringify(v) : String(v)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function YtelseTab({ data }: { data: any }) {
+  const ts = data.timeseries || [];
+  if (ts.length === 0) {
+    return <p className="text-xs text-stone-400" data-testid="text-no-timeseries">Ingen ytelsedata i perioden.</p>;
+  }
+  return (
+    <div className="space-y-6" data-testid="panel-ytelse">
+      <div>
+        <h4 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-2">Visninger og klikk</h4>
+        <div className="h-56">
+          <ResponsiveContainer width="100%" height="100%">
+            <ReLineChart data={ts} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="#f5f5f4" />
+              <XAxis dataKey="date" tick={{ fontSize: 10 }} />
+              <YAxis tick={{ fontSize: 10 }} />
+              <Tooltip contentStyle={{ fontSize: 11 }} />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Line type="monotone" dataKey="impressions" stroke="#78716c" name="Visninger" dot={false} />
+              <Line type="monotone" dataKey="clicks" stroke="#D4AF37" name="Klikk" dot={false} />
+            </ReLineChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+      <div>
+        <h4 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-2">Brukt vs. inntekter</h4>
+        <div className="h-56">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={ts} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="#f5f5f4" />
+              <XAxis dataKey="date" tick={{ fontSize: 10 }} />
+              <YAxis tick={{ fontSize: 10 }} />
+              <Tooltip contentStyle={{ fontSize: 11 }} />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Bar dataKey="spend" fill="#a8a29e" name="Brukt" />
+              <Bar dataKey="revenue" fill="#D4AF37" name="Inntekter" />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </div>
+  );
+}

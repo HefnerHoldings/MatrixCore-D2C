@@ -1,5 +1,6 @@
 import { useState, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import {
   DollarSign,
   ShoppingCart,
@@ -187,6 +188,7 @@ interface VgPerformance {
 
 export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
   const queryClient = useQueryClient();
+  const [, navigate] = useLocation();
   const [showQuickLaunch, setShowQuickLaunch] = useState(false);
   const [showPackGenerator, setShowPackGenerator] = useState(false);
   const [qlDescription, setQlDescription] = useState("");
@@ -534,7 +536,12 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
               const cpa = c.totalConversions > 0 ? Math.round(c.totalSpend / c.totalConversions) : 0;
               const cRoas = c.totalSpend > 0 ? (c.totalRevenue / c.totalSpend).toFixed(1) : "0";
               return (
-                <div key={c.id} className="flex items-center justify-between py-1.5 border-b border-stone-50 last:border-0" data-testid={`row-campaign-${c.id}`}>
+                <button
+                  key={c.id}
+                  onClick={() => navigate(`/admin/markedsforing/kampanjer/${c.id}`)}
+                  className="w-full flex items-center justify-between py-1.5 border-b border-stone-50 last:border-0 text-left hover:bg-stone-50 transition-colors -mx-1 px-1"
+                  data-testid={`row-campaign-${c.id}`}
+                >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className={`text-[10px] font-medium px-1.5 py-0.5 ${STATUS_COLORS[c.status] || "bg-stone-100 text-stone-600"}`}>
                       {STATUS_LABELS[c.status] || c.status}
@@ -550,8 +557,9 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                     <span>{formatKr(c.totalSpend || 0)}</span>
                     <span>{c.totalConversions || 0} konv.</span>
                     <span>{cRoas}x</span>
+                    <ArrowUpRight size={11} className="text-stone-300" />
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

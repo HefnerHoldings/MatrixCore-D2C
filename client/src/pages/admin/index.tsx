@@ -123,6 +123,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
   markedsforing: [
     { key: "oversikt", label: "Oversikt", icon: Target, group: "Kampanjer" },
     { key: "kampanjer", label: "Kampanjer", icon: Megaphone, group: "Kampanjer" },
+    { key: "drift", label: "Driftsoversikt", icon: BarChart3, group: "Kampanjer" },
     { key: "kampanjesider", label: "Kampanjesider", icon: FileText, group: "Kampanjer" },
     { key: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail, group: "Kampanjer" },
     { key: "ab-testing", label: "AB-Testing", icon: BarChart2, group: "Kampanjer" },
@@ -459,7 +460,17 @@ function resolveSubSection(initialTab?: string): string | null {
   return LEGACY_SUBSECTION_MAP[initialTab] ?? null;
 }
 
-export default function AdminDashboard({ initialTab, initialReviewArticleId }: { initialTab?: string; initialReviewArticleId?: string } = {}) {
+export default function AdminDashboard({
+  initialTab,
+  initialReviewArticleId,
+  initialCampaignHubId,
+  initialDriftView,
+}: {
+  initialTab?: string;
+  initialReviewArticleId?: string;
+  initialCampaignHubId?: string;
+  initialDriftView?: boolean;
+} = {}) {
   const [activeTab, setActiveTabState] = useState<ActiveTab>(resolveInitialTab(initialTab, initialReviewArticleId));
   const [showArticleStudio, setShowArticleStudio] = useState(false);
   const [studioArticle, setStudioArticle] = useState<Article | null>(null);
@@ -812,6 +823,8 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
                 initialSection={effectiveSubSection || undefined}
                 prefillSegment={tabFilter?.prefillSegment}
                 studioBriefData={studioBriefData}
+                campaignHubId={initialCampaignHubId}
+                showDrift={initialDriftView}
               />
             </ErrorBoundary>
           )}

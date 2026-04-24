@@ -179,6 +179,8 @@ const STATIC_ROUTES = [
   "/admin/ytelse",
   "/admin/anmeldelser",
   "/admin/drift",
+  "/admin/markedsforing/drift",
+  "/admin/markedsforing/kampanjer",
   "/admin/seo",
   "/admin/innstillinger",
   "/admin/begreper",
@@ -244,6 +246,24 @@ function Router() {
             <AdminErrorBoundary>
               <Suspense fallback={<AdminLoader />}>
                 <ArticleHub />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        <Route path="/admin/markedsforing/kampanjer/:id">
+          {(params) => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminDashboard initialTab="markedsforing" initialCampaignHubId={params.id} />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        <Route path="/admin/markedsforing/drift">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminDashboard initialTab="markedsforing" initialDriftView />
               </Suspense>
             </AdminErrorBoundary>
           )}

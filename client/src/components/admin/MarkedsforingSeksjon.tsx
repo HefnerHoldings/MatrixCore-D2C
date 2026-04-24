@@ -6,6 +6,8 @@ import { CampaignPageWizard } from "@/components/admin/CampaignPageWizard";
 import KreativIntelligensTab from "@/components/admin/KreativIntelligensTab";
 import { AdsPartnersSeksjon } from "@/components/admin/AdsPartnersSeksjon";
 import PerformanceAnalyticsTab from "@/components/admin/PerformanceAnalyticsTab";
+import { KampanjeHub } from "@/components/admin/KampanjeHub";
+import { DriftsoversiktPage } from "@/components/admin/DriftsoversiktPage";
 
 type MarkedsforingSection =
   | "oversikt"
@@ -15,6 +17,8 @@ type MarkedsforingSection =
   | "malgrupper"
   | "nyhetsbrev"
   | "kampanjesider"
+  | "kampanje-hub"
+  | "drift"
   | "ki-research"
   | "ki-product-profiles"
   | "ki-brandbook"
@@ -52,6 +56,7 @@ const sectionMap: Record<string, MarkedsforingSection> = {
   newsletter: "nyhetsbrev",
   kampanjesider: "kampanjesider",
   "campaign-pages": "kampanjesider",
+  drift: "drift",
 
   // KI sections
   "kreativ-intelligens": "ki-research",
@@ -141,10 +146,14 @@ interface MarkedsforingSeksjonProps {
   initialSection?: string;
   prefillSegment?: any;
   studioBriefData?: Record<string, unknown> | null;
+  campaignHubId?: string;
+  showDrift?: boolean;
 }
 
-export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBriefData }: MarkedsforingSeksjonProps) {
+export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBriefData, campaignHubId, showDrift }: MarkedsforingSeksjonProps) {
   const resolveSection = (s?: string): MarkedsforingSection => {
+    if (campaignHubId) return "kampanje-hub";
+    if (showDrift) return "drift";
     if (!s) return "oversikt";
     return sectionMap[s] ?? "oversikt";
   };
@@ -153,7 +162,7 @@ export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBri
 
   useEffect(() => {
     setActiveSection(resolveSection(initialSection));
-  }, [initialSection]);
+  }, [initialSection, campaignHubId, showDrift]);
 
   const kampanjerSection =
     activeSection === "ab-testing" ? "ab-testing"
@@ -166,6 +175,12 @@ export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBri
 
   return (
     <div data-testid="panel-markedsforing-seksjon">
+      {activeSection === "kampanje-hub" && campaignHubId && (
+        <KampanjeHub campaignId={campaignHubId} />
+      )}
+
+      {activeSection === "drift" && <DriftsoversiktPage />}
+
       {activeSection === "oversikt" && <MarketingTab />}
 
       {activeSection === "kreativt-verksted" && (
