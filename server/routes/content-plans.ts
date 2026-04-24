@@ -30,6 +30,9 @@ const pipelineSettingsSchema = z.object({
   imageStyle: z.string().max(200).optional(),
   seoMinScore: z.number().int().min(0).max(100).optional(),
   readabilityMinScore: z.number().int().min(0).max(100).optional(),
+  useVisualEngineV2: z.boolean().optional(),
+  visualEngineV2Variants: z.number().int().min(1).max(5).optional(),
+  visualEngineV2SimilarityThreshold: z.number().min(0.5).max(0.99).optional(),
 }).passthrough();
 
 async function generateSearchTermsAI(categoryName: string, existingKeywords: string[], count: number = 20) {

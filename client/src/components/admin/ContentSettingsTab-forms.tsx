@@ -19,6 +19,12 @@ interface ContentSectionProps {
   setImagePreference: (v: string) => void;
   imageStyleDirective: string;
   setImageStyleDirective: (v: string) => void;
+  useVisualEngineV2: boolean;
+  setUseVisualEngineV2: (v: boolean) => void;
+  visualEngineV2Variants: number;
+  setVisualEngineV2Variants: (v: number) => void;
+  visualEngineV2SimilarityThreshold: number;
+  setVisualEngineV2SimilarityThreshold: (v: number) => void;
 }
 
 export function ContentSection({
@@ -28,6 +34,9 @@ export function ContentSection({
   brandMentionLevel, setBrandMentionLevel,
   imagePreference, setImagePreference,
   imageStyleDirective, setImageStyleDirective,
+  useVisualEngineV2, setUseVisualEngineV2,
+  visualEngineV2Variants, setVisualEngineV2Variants,
+  visualEngineV2SimilarityThreshold, setVisualEngineV2SimilarityThreshold,
 }: ContentSectionProps) {
   return (
     <div data-testid="section-content">
@@ -113,6 +122,94 @@ export function ContentSection({
           className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full resize-y"
           data-testid="textarea-image-style-directive"
         />
+      </div>
+
+      <div className="mt-8 border border-stone-200 bg-stone-50 p-5" data-testid="panel-visual-engine-v2">
+        <div className="flex items-start justify-between gap-4 mb-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h4 className="text-sm font-semibold text-stone-900">Bilde-AI 2.0</h4>
+              <span className="text-[10px] uppercase tracking-wider text-[#D4AF37] border border-[#D4AF37]/40 px-1.5 py-0.5">Pilot</span>
+            </div>
+            <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+              Generer flere bildevarianter per H2-seksjon, automatisk vurdert på relevans, brand-fit og autentisitet. Sjekker også similaritet mot tidligere publiserte bilder. Bruk «Regenerer alle» i Bilder-panelet på hver artikkel for å teste på pilot-artikler.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUseVisualEngineV2(!useVisualEngineV2)}
+            className={`shrink-0 relative inline-flex h-6 w-11 items-center transition-colors ${
+              useVisualEngineV2 ? "bg-[#D4AF37]" : "bg-stone-300"
+            }`}
+            role="switch"
+            aria-checked={useVisualEngineV2}
+            data-testid="toggle-visual-engine-v2"
+          >
+            <span
+              className={`inline-block h-5 w-5 transform bg-white transition-transform ${
+                useVisualEngineV2 ? "translate-x-5" : "translate-x-0.5"
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className={`grid md:grid-cols-2 gap-4 mt-4 ${useVisualEngineV2 ? "" : "opacity-50 pointer-events-none"}`}>
+          <div>
+            <label className="text-xs font-medium text-stone-700 block mb-1.5">
+              Antall varianter per seksjon
+            </label>
+            <div className="flex items-center gap-3">
+              <input
+                type="range"
+                min={1}
+                max={5}
+                step={1}
+                value={visualEngineV2Variants}
+                onChange={(e) => setVisualEngineV2Variants(parseInt(e.target.value))}
+                disabled={!useVisualEngineV2}
+                className="flex-1 accent-[#D4AF37]"
+                data-testid="slider-visual-engine-v2-variants"
+              />
+              <span
+                className="text-sm font-medium text-stone-800 w-8 text-right"
+                data-testid="text-visual-engine-v2-variants"
+              >
+                {visualEngineV2Variants}
+              </span>
+            </div>
+            <p className="text-[11px] text-stone-500 mt-1">
+              Flere varianter gir bedre utvalg, men koster mer per artikkel.
+            </p>
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-stone-700 block mb-1.5">
+              Similaritetsterskel
+            </label>
+            <div className="flex items-center gap-3">
+              <input
+                type="range"
+                min={0.5}
+                max={0.99}
+                step={0.01}
+                value={visualEngineV2SimilarityThreshold}
+                onChange={(e) => setVisualEngineV2SimilarityThreshold(parseFloat(e.target.value))}
+                disabled={!useVisualEngineV2}
+                className="flex-1 accent-[#D4AF37]"
+                data-testid="slider-visual-engine-v2-similarity"
+              />
+              <span
+                className="text-sm font-medium text-stone-800 w-12 text-right"
+                data-testid="text-visual-engine-v2-similarity"
+              >
+                {visualEngineV2SimilarityThreshold.toFixed(2)}
+              </span>
+            </div>
+            <p className="text-[11px] text-stone-500 mt-1">
+              Varianter med cosine-similaritet over denne terskelen mot de 50 siste publiserte bildene markeres med varselsymbol.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );
