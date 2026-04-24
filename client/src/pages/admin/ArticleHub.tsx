@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useParams, useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2, Network } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/admin-utils";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
@@ -39,6 +39,8 @@ interface HubData {
     variantsCount: number;
   };
   defaults: { tone: string | null; targetAudience: string | null; articleLength: string };
+  cluster: { id: string; name: string; primaryKeyword: string; pillarArticleId: string | null; pillarTitle: string | null } | null;
+  availableClusters: Array<{ id: string; name: string; primaryKeyword: string; pillarArticleId: string | null }>;
 }
 
 interface Variant {
@@ -145,6 +147,21 @@ export default function ArticleHub() {
     setActiveTab("innhold");
   });
 
+  const assignClusterMutation = useMutation({
+    mutationFn: async (payload: { clusterRole: "pillar" | "spoke" | "standalone"; pillarArticleId: string | null }) =>
+      apiRequest(`/api/admin/articles/${articleId}/cluster`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      toast({ title: "Cluster oppdatert" });
+      queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/topic-clusters"] });
+    },
+    onError: (e: Error) => toast({ title: "Kunne ikke oppdatere cluster", description: e.message, variant: "destructive" }),
+  });
+
   const handleApplyVariant = (variant: Variant) => {
     setApplyingIndex(variant.index);
     applyVariantMutation.mutate(variant);
@@ -201,12 +218,50 @@ export default function ArticleHub() {
               </div>
             </div>
           </div>
-          <span
-            className={`shrink-0 text-[10px] uppercase tracking-wider px-2 py-1 border ${status.color}`}
-            data-testid="text-hub-status"
-          >
-            {status.label}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1 text-[10px] text-stone-600 px-2 py-1 border border-stone-200 bg-stone-50" data-testid="hub-cluster-controls">
+              <Network size={11} className="text-stone-400" />
+              <select
+                value={article.clusterRole || "standalone"}
+                onChange={(e) => {
+                  const role = e.target.value as "pillar" | "spoke" | "standalone";
+                  if (role === "spoke") {
+                    assignClusterMutation.mutate({ clusterRole: "spoke", pillarArticleId: article.pillarArticleId || null });
+                  } else {
+                    assignClusterMutation.mutate({ clusterRole: role, pillarArticleId: null });
+                  }
+                }}
+                className="bg-transparent text-[10px] uppercase tracking-wider border-none focus:outline-none cursor-pointer"
+                data-testid="select-cluster-role"
+              >
+                <option value="standalone">Standalone</option>
+                <option value="pillar">Pillar</option>
+                <option value="spoke">Spoke</option>
+              </select>
+              {article.clusterRole === "spoke" && (
+                <select
+                  value={article.pillarArticleId || ""}
+                  onChange={(e) => assignClusterMutation.mutate({ clusterRole: "spoke", pillarArticleId: e.target.value || null })}
+                  className="bg-transparent text-[10px] border-l border-stone-200 pl-2 ml-1 max-w-[180px] truncate focus:outline-none cursor-pointer"
+                  data-testid="select-cluster-pillar"
+                >
+                  <option value="">Velg pillar…</option>
+                  {hub.availableClusters.filter(c => c.pillarArticleId).map(c => (
+                    <option key={c.id} value={c.pillarArticleId!}>{c.name}</option>
+                  ))}
+                </select>
+              )}
+              {hub.cluster && (
+                <span className="text-stone-500 ml-2 truncate max-w-[160px]" data-testid="text-cluster-name">{hub.cluster.name}</span>
+              )}
+            </div>
+            <span
+              className={`shrink-0 text-[10px] uppercase tracking-wider px-2 py-1 border ${status.color}`}
+              data-testid="text-hub-status"
+            >
+              {status.label}
+            </span>
+          </div>
         </div>
         <nav className="px-6 flex items-center gap-1 overflow-x-auto" data-testid="hub-tabs">
           {TAB_CONFIG.map(t => {

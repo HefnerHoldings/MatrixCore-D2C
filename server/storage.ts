@@ -219,6 +219,12 @@ export class DatabaseStorage implements IStorage {
   updateContentProposal = content.updateContentProposal;
   deleteContentProposal = content.deleteContentProposal;
   getContentProposalsByDateRange = content.getContentProposalsByDateRange;
+  getTopicClusters = content.getTopicClusters;
+  getTopicCluster = content.getTopicCluster;
+  createTopicCluster = content.createTopicCluster;
+  updateTopicCluster = content.updateTopicCluster;
+  deleteTopicCluster = content.deleteTopicCluster;
+  assignArticleToCluster = content.assignArticleToCluster;
   getPipelineSettings = content.getPipelineSettings;
   upsertPipelineSettings = content.upsertPipelineSettings;
   createAdCampaign = marketing.createAdCampaign;

@@ -4,10 +4,12 @@ import { SEOAuditTab } from "@/components/admin/SEOAuditTab";
 import { AutopilotSeksjon } from "@/components/admin/AutopilotSeksjon";
 import { AutopilotReviewQueue } from "@/components/admin/AutopilotReviewQueue";
 import { ReviewsTab } from "@/components/ReviewsTab";
+import { TopicClustersTab } from "@/components/admin/TopicClustersTab";
 
 type InnholdSection =
   | "bibliotek"
   | "kalender"
+  | "clusters"
   | "seo"
   | "sider"
   | "autopilot-oversikt"
@@ -24,6 +26,8 @@ const sectionMap: Record<string, InnholdSection> = {
   innhold: "bibliotek",
   kalender: "kalender",
   calendar: "kalender",
+  clusters: "clusters",
+  "topic-clusters": "clusters",
   seo: "seo",
   sider: "sider",
   pages: "sider",
@@ -108,6 +112,8 @@ export function InnholdSeksjon({
           canDelete={canDelete}
         />
       )}
+
+      {activeSection === "clusters" && <TopicClustersTab />}
 
       {activeSection === "seo" && <SEOAuditTab />}
 

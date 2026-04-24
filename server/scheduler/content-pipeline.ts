@@ -497,6 +497,9 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
       .map(a => ({
         title: a.title,
         keywords: new Set(a.keywords!.split(",").map(k => k.trim().toLowerCase()).filter(Boolean)),
+        clusterRole: a.clusterRole || "standalone",
+        pillarArticleId: a.pillarArticleId,
+        articleId: a.id,
       }));
 
     const fallbackTargetAudience = settings?.defaultAudience || undefined;
@@ -530,7 +533,10 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           continue;
         }
 
+        const planPillarId = (item as { pillarArticleId?: string | null }).pillarArticleId ?? null;
+
         let cannibalizationRisk = false;
+        let cannibalizationReason = "";
         for (const existing of existingKeywordSets) {
           if (keywordWords.size === 0) break;
           const existingWords = new Set<string>();
@@ -541,8 +547,14 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           }
           const overlap = [...keywordWords].filter(w => existingWords.has(w)).length;
           const overlapRatio = overlap / keywordWords.size;
-          if (overlapRatio >= 0.7) {
-            logger.info("Scheduler", `Cannibalization: "${keyword}" has ${Math.round(overlapRatio * 100)}% keyword overlap with "${existing.title}" — flagging`);
+          const existingPillar = existing.clusterRole === "pillar" ? existing.articleId : existing.pillarArticleId;
+          const sameCluster = planPillarId && existingPillar && planPillarId === existingPillar;
+          const threshold = sameCluster ? 0.55 : 0.7;
+          if (overlapRatio >= threshold) {
+            cannibalizationReason = sameCluster
+              ? `${Math.round(overlapRatio * 100)}% overlapping innen samme cluster med "${existing.title}"`
+              : `${Math.round(overlapRatio * 100)}% nøkkelord-overlapp med "${existing.title}"`;
+            logger.info("Scheduler", `Cannibalization: "${keyword}" — ${cannibalizationReason} — flagging`);
             cannibalizationRisk = true;
             break;
           }
@@ -552,7 +564,7 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           await db.update(contentPlanItems)
             .set({
               status: "planned",
-              notes: (item.notes || "") + "\n[Kannibaliseringssjekk] BLOKKERT: Høy overlapping med eksisterende innhold — vurder differensiering før ny generering",
+              notes: (item.notes || "") + `\n[Kannibaliseringssjekk] BLOKKERT: ${cannibalizationReason || "Høy overlapping med eksisterende innhold"} — vurder differensiering før ny generering`,
             })
             .where(eq(contentPlanItems.id, item.id));
           logger.info("Scheduler", `Cannibalization block: skipping generation for "${keyword}"`);

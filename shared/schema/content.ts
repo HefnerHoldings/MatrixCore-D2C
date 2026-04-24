@@ -4,6 +4,28 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { articles, categories, users, keywordSuggestions } from "./core";
 
+export const topicClusters = pgTable("topic_clusters", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  primaryKeyword: text("primary_keyword").notNull(),
+  description: text("description"),
+  pillarArticleId: varchar("pillar_article_id").references(() => articles.id, { onDelete: "set null" }),
+  ownerId: varchar("owner_id").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("topic_clusters_pillar_idx").on(table.pillarArticleId),
+]);
+
+export const insertTopicClusterSchema = createInsertSchema(topicClusters).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertTopicCluster = z.infer<typeof insertTopicClusterSchema>;
+export type TopicCluster = typeof topicClusters.$inferSelect;
+
 export const mediaAssets = pgTable("media_assets", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   type: text("type").notNull(),
@@ -428,12 +450,15 @@ export const contentPlanItems = pgTable("content_plan_items", {
   widgetSetOverride: text("widget_set_override"),
   externalSourcesOverride: text("external_sources_override"),
   variantsCount: integer("variants_count").default(1),
+  pillarArticleId: varchar("pillar_article_id").references(() => articles.id, { onDelete: "set null" }),
+  clusterRole: text("cluster_role").default("standalone"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("content_plan_items_plan_idx").on(table.planId),
   index("content_plan_items_status_idx").on(table.status),
   index("content_plan_items_publish_date_idx").on(table.publishDate),
+  index("content_plan_items_pillar_idx").on(table.pillarArticleId),
 ]);
 
 export const insertContentPlanItemSchema = createInsertSchema(contentPlanItems).omit({

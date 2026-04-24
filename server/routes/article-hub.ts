@@ -9,6 +9,7 @@ import {
   aiAuditLogs,
   articleVersions,
   pipelineSettings,
+  topicClusters,
 } from "@shared/schema";
 import { isValidId } from "./shared";
 import { reviseArticleSection, generateArticleRefresh } from "../anthropic";
@@ -115,6 +116,28 @@ export function registerArticleHubRoutes(app: Express): void {
         : null;
 
       const [settings] = await db.select().from(pipelineSettings).limit(1);
+
+      const allClusters = await db.select({
+        id: topicClusters.id,
+        name: topicClusters.name,
+        primaryKeyword: topicClusters.primaryKeyword,
+        pillarArticleId: topicClusters.pillarArticleId,
+      }).from(topicClusters).orderBy(desc(topicClusters.updatedAt));
+
+      let cluster: { id: string; name: string; primaryKeyword: string; pillarArticleId: string | null; pillarTitle: string | null } | null = null;
+      const role = article.clusterRole || "standalone";
+      const ownPillarId = role === "pillar" ? article.id : article.pillarArticleId;
+      if (ownPillarId) {
+        const matched = allClusters.find(c => c.pillarArticleId === ownPillarId);
+        if (matched) {
+          let pillarTitle: string | null = null;
+          if (matched.pillarArticleId) {
+            const [p] = await db.select({ title: articles.title }).from(articles).where(eq(articles.id, matched.pillarArticleId)).limit(1);
+            pillarTitle = p?.title ?? null;
+          }
+          cluster = { ...matched, pillarTitle };
+        }
+      }
       const sections = parseSections(article.content || "");
       const comments = await db.select().from(reviewComments).where(eq(reviewComments.articleId, articleId)).orderBy(desc(reviewComments.createdAt));
       const auditLogs = await db.select().from(aiAuditLogs).where(eq(aiAuditLogs.articleId, articleId)).orderBy(desc(aiAuditLogs.createdAt)).limit(50);
@@ -147,6 +170,8 @@ export function registerArticleHubRoutes(app: Express): void {
           articleLength: settings?.defaultLength || "medium",
         },
         effective,
+        cluster,
+        availableClusters: allClusters,
       });
     } catch (error) {
       logger.error("ArticleHub", "Hub fetch error", { error: String(error) });

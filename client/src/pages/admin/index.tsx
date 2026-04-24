@@ -36,6 +36,7 @@ import {
   AlertTriangle,
   Bot,
   Eye,
+  Network,
   type LucideIcon,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
@@ -112,6 +113,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
   innhold: [
     { key: "bibliotek", label: "Bibliotek", icon: FileText, group: "Artikler" },
     { key: "kalender", label: "Kalender", icon: CalendarDays, group: "Artikler" },
+    { key: "clusters", label: "Topic Clusters", icon: Network, group: "Artikler" },
     { key: "seo", label: "SEO", icon: Search, group: "Artikler" },
     { key: "sider", label: "Sider", icon: FileCode2, group: "Artikler" },
     { key: "autopilot-oversikt", label: "Pipeline", icon: Zap, group: "Autopilot" },
@@ -304,6 +306,8 @@ const LEGACY_SUBSECTION_MAP: Record<string, string> = {
   innhold: "bibliotek",
   kalender: "kalender",
   calendar: "kalender",
+  clusters: "clusters",
+  "topic-clusters": "clusters",
   seo: "seo",
   sider: "sider",
   pages: "sider",
