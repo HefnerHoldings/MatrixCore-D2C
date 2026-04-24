@@ -1,8 +1,10 @@
 import type { Express } from "express";
 import { z } from "zod";
+import { desc, inArray } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
 import { scheduleRuns } from "@shared/schema";
+import { articles } from "@shared/schema/core";
 import { logger } from "../logger";
 
 const createSchema = z.object({
@@ -39,6 +41,51 @@ export function registerScheduleRunRoutes(app: Express): void {
     } catch (err: unknown) {
       logger.error("ScheduleRuns", "Failed to create schedule run", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke opprette schedule run" });
+    }
+  });
+
+  app.get("/api/admin/schedule-runs", requireAdmin, async (req, res) => {
+    try {
+      const limitRaw = Number.parseInt(String(req.query.limit ?? ""), 10);
+      const limit = Number.isFinite(limitRaw) && limitRaw > 0
+        ? Math.min(limitRaw, 100)
+        : 10;
+
+      const rows = await db
+        .select()
+        .from(scheduleRuns)
+        .orderBy(desc(scheduleRuns.startedAt))
+        .limit(limit);
+
+      const articleIds = Array.from(
+        new Set(rows.map((r) => r.articleId).filter((id): id is string => !!id)),
+      );
+
+      let articleMap = new Map<string, { title: string; slug: string; status: string }>();
+      if (articleIds.length > 0) {
+        const articleRows = await db
+          .select({ id: articles.id, title: articles.title, slug: articles.slug, status: articles.status })
+          .from(articles)
+          .where(inArray(articles.id, articleIds));
+        articleMap = new Map(
+          articleRows.map((a) => [a.id, { title: a.title, slug: a.slug, status: a.status }]),
+        );
+      }
+
+      const enriched = rows.map((row) => {
+        const article = row.articleId ? articleMap.get(row.articleId) : undefined;
+        return {
+          ...row,
+          articleTitle: article?.title ?? null,
+          articleSlug: article?.slug ?? null,
+          articleStatus: article?.status ?? null,
+        };
+      });
+
+      res.json(enriched);
+    } catch (err: unknown) {
+      logger.error("ScheduleRuns", "Failed to list schedule runs", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente kjøringer" });
     }
   });
 }
