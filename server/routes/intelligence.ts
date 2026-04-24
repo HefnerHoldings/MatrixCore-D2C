@@ -295,6 +295,23 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  app.get("/api/admin/woo/sync-trend", requireAdmin, async (req, res) => {
+    try {
+      const sinceRaw = req.query.since as string | undefined;
+      const granRaw = (req.query.granularity as string | undefined)?.toLowerCase();
+      const granularity: "hour" | "day" = granRaw === "hour" ? "hour" : "day";
+      const since = sinceRaw ? new Date(sinceRaw) : new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const sinceDate = !isNaN(since.getTime())
+        ? since
+        : new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const trend = await storage.getWooSyncTrend(sinceDate, granularity);
+      res.json({ since: sinceDate.toISOString(), granularity, buckets: trend });
+    } catch (error) {
+      console.error("Kunne ikke hente synktrend:", error);
+      res.status(500).json({ error: "Kunne ikke hente synktrend" });
+    }
+  });
+
   app.post("/api/admin/rfm/recompute", requireAdmin, async (req, res) => {
     try {
       const { recomputeAllRFM } = await import("../rfm-engine");

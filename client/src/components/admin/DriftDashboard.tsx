@@ -11,7 +11,17 @@ import {
   Eye,
   Zap,
   RefreshCw,
+  TrendingUp,
 } from "lucide-react";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip as RechartsTooltip,
+  ResponsiveContainer,
+  ReferenceLine,
+} from "recharts";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
 import { JobsPanel } from "@/components/admin/JobsPanel";
@@ -60,12 +70,26 @@ const syncStatusConfig: Record<string, { label: string; color: string }> = {
 };
 
 type WindowKey = "24h" | "7d" | "30d";
+type Granularity = "hour" | "day";
 
-const WINDOW_OPTIONS: { key: WindowKey; label: string; hours: number }[] = [
-  { key: "24h", label: "Siste 24 t", hours: 24 },
-  { key: "7d", label: "Siste 7 d", hours: 24 * 7 },
-  { key: "30d", label: "Siste 30 d", hours: 24 * 30 },
+const WINDOW_OPTIONS: { key: WindowKey; label: string; hours: number; granularity: Granularity }[] = [
+  { key: "24h", label: "Siste 24 t", hours: 24, granularity: "hour" },
+  { key: "7d", label: "Siste 7 d", hours: 24 * 7, granularity: "day" },
+  { key: "30d", label: "Siste 30 d", hours: 24 * 30, granularity: "day" },
 ];
+
+interface SyncTrendBucket {
+  bucket: string;
+  total: number;
+  successful: number;
+  failed: number;
+}
+
+interface SyncTrendResponse {
+  since: string;
+  granularity: Granularity;
+  buckets: SyncTrendBucket[];
+}
 
 const STALE_SYNC_HOURS = 2;
 const FAILURE_RATE_THRESHOLD = 0.2;
@@ -95,14 +119,26 @@ function formatRelative(dateStr: string | null): string {
 
 export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashboardProps) {
   const [windowKey, setWindowKey] = useState<WindowKey>("24h");
+  const windowOpt = useMemo(
+    () => WINDOW_OPTIONS.find(w => w.key === windowKey)!,
+    [windowKey],
+  );
   const sinceIso = useMemo(() => {
-    const opt = WINDOW_OPTIONS.find(w => w.key === windowKey)!;
-    return new Date(Date.now() - opt.hours * 60 * 60 * 1000).toISOString();
-  }, [windowKey]);
+    return new Date(Date.now() - windowOpt.hours * 60 * 60 * 1000).toISOString();
+  }, [windowOpt]);
 
   const syncQuery = useQuery<WooSyncLog[]>({
     queryKey: ["admin-woo-sync-log", sinceIso],
     queryFn: () => apiRequest<WooSyncLog[]>(`/api/admin/woo/sync-log?limit=100&since=${encodeURIComponent(sinceIso)}`),
+    refetchInterval: REFETCH_INTERVAL_MS,
+  });
+
+  const syncTrendQuery = useQuery<SyncTrendResponse>({
+    queryKey: ["admin-woo-sync-trend", sinceIso, windowOpt.granularity],
+    queryFn: () =>
+      apiRequest<SyncTrendResponse>(
+        `/api/admin/woo/sync-trend?since=${encodeURIComponent(sinceIso)}&granularity=${windowOpt.granularity}`,
+      ),
     refetchInterval: REFETCH_INTERVAL_MS,
   });
 
@@ -185,6 +221,51 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
       hasData: highRiskOrders.length > 0 || heldOrders.length > 0,
     };
   }, [highRiskOrders]);
+
+  const trendData = useMemo(() => {
+    const buckets = syncTrendQuery.data?.buckets ?? [];
+    const granularity = syncTrendQuery.data?.granularity ?? windowOpt.granularity;
+    if (buckets.length === 0) {
+      return { points: [], avgFailureRate: null as number | null, deltaFailureRate: null as number | null, totalSyncs: 0 };
+    }
+    const points = buckets.map(b => {
+      const ts = new Date(b.bucket).getTime();
+      const successRate = b.total > 0 ? Math.round((b.successful / b.total) * 100) : null;
+      const failureRate = b.total > 0 ? Math.round((b.failed / b.total) * 100) : null;
+      return {
+        ts,
+        bucket: b.bucket,
+        label:
+          granularity === "hour"
+            ? new Date(ts).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })
+            : new Date(ts).toLocaleDateString("nb-NO", { day: "2-digit", month: "2-digit" }),
+        total: b.total,
+        successful: b.successful,
+        failed: b.failed,
+        successRate,
+        failureRate,
+      };
+    });
+    const totalSyncs = buckets.reduce((s, b) => s + b.total, 0);
+    const totalFailed = buckets.reduce((s, b) => s + b.failed, 0);
+    const avgFailureRate = totalSyncs > 0 ? Math.round((totalFailed / totalSyncs) * 100) : null;
+    let deltaFailureRate: number | null = null;
+    if (points.length >= 4) {
+      const half = Math.floor(points.length / 2);
+      const first = points.slice(0, half);
+      const second = points.slice(half);
+      const firstTotal = first.reduce((s, p) => s + p.total, 0);
+      const secondTotal = second.reduce((s, p) => s + p.total, 0);
+      if (firstTotal > 0 && secondTotal > 0) {
+        const firstFail = first.reduce((s, p) => s + p.failed, 0);
+        const secondFail = second.reduce((s, p) => s + p.failed, 0);
+        const firstRate = (firstFail / firstTotal) * 100;
+        const secondRate = (secondFail / secondTotal) * 100;
+        deltaFailureRate = Math.round((secondRate - firstRate) * 10) / 10;
+      }
+    }
+    return { points, avgFailureRate, deltaFailureRate, totalSyncs };
+  }, [syncTrendQuery.data, windowOpt.granularity]);
 
   const lastSync = syncLogs.length > 0 ? syncLogs[0] : null;
   const lastSyncStatus = lastSync ? syncStatusConfig[lastSync.status || "pending"] : null;
@@ -344,6 +425,110 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
               </div>
             </div>
           )}
+
+          <div className="border border-stone-100 bg-stone-50/40 px-3 py-2.5" data-testid="chart-sync-trend-wrapper">
+            <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">
+                <TrendingUp size={11} />
+                <span>Feilrate over tid ({windowOpt.granularity === "hour" ? "per time" : "per dag"})</span>
+              </div>
+              <div className="flex items-center gap-3 text-[10px] text-stone-500">
+                <span data-testid="text-trend-avg-failure">
+                  Snitt:{" "}
+                  <span className="font-semibold text-stone-700">
+                    {trendData.avgFailureRate === null ? "—" : `${trendData.avgFailureRate}%`}
+                  </span>
+                </span>
+                {trendData.deltaFailureRate !== null && (
+                  <span data-testid="text-trend-delta-failure">
+                    Endring:{" "}
+                    <span
+                      className={`font-semibold ${
+                        trendData.deltaFailureRate > 1
+                          ? "text-stone-900"
+                          : trendData.deltaFailureRate < -1
+                            ? "text-stone-700"
+                            : "text-stone-500"
+                      }`}
+                    >
+                      {trendData.deltaFailureRate > 0 ? "+" : ""}
+                      {trendData.deltaFailureRate} pp
+                    </span>
+                  </span>
+                )}
+              </div>
+            </div>
+            {syncTrendQuery.isError ? (
+              <div className="text-xs text-stone-500 italic py-6 text-center" data-testid="error-sync-trend">
+                Kunne ikke hente trenddata.
+              </div>
+            ) : syncTrendQuery.isLoading ? (
+              <div className="text-xs text-stone-400 italic py-6 text-center">Laster trend…</div>
+            ) : trendData.points.length === 0 ? (
+              <div className="text-xs text-stone-400 italic py-6 text-center" data-testid="empty-sync-trend">
+                Ingen synker registrert i valgt tidsvindu.
+              </div>
+            ) : (
+              <div className="h-20" data-testid="chart-sync-trend">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={trendData.points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 9, fill: "#78716c" }}
+                      axisLine={{ stroke: "#e7e5e4" }}
+                      tickLine={false}
+                      interval="preserveStartEnd"
+                      minTickGap={20}
+                    />
+                    <YAxis
+                      domain={[0, 100]}
+                      tick={{ fontSize: 9, fill: "#78716c" }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={28}
+                      tickFormatter={(v: number) => `${v}%`}
+                    />
+                    <ReferenceLine
+                      y={Math.round(FAILURE_RATE_THRESHOLD * 100)}
+                      stroke="#d6d3d1"
+                      strokeDasharray="3 3"
+                      strokeWidth={1}
+                    />
+                    <RechartsTooltip
+                      contentStyle={{
+                        background: "#ffffff",
+                        border: "1px solid #e7e5e4",
+                        fontSize: 11,
+                        padding: "6px 8px",
+                      }}
+                      labelStyle={{ color: "#44403c", fontWeight: 600, marginBottom: 2 }}
+                      formatter={(value: any, name: any, item: any) => {
+                        if (name === "Feilrate") {
+                          const p = item?.payload;
+                          return [
+                            `${value}% (${p?.failed ?? 0}/${p?.total ?? 0} feil)`,
+                            "Feilrate",
+                          ];
+                        }
+                        return [value, name];
+                      }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="failureRate"
+                      name="Feilrate"
+                      stroke="#D4AF37"
+                      strokeWidth={1.75}
+                      dot={{ r: 2, fill: "#D4AF37" }}
+                      activeDot={{ r: 4 }}
+                      connectNulls
+                      isAnimationActive={false}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
 
           {lastSync && (
             <div className="border border-stone-100 bg-stone-50 px-3 py-2 flex items-center justify-between">
