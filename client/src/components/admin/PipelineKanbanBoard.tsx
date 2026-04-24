@@ -61,10 +61,15 @@ const KANBAN_COLUMNS = [
   { key: "published", label: "Publisert", icon: Send, color: "border-green-300", headerBg: "bg-green-50", dot: "bg-green-400" },
 ];
 
-function getActionForColumn(column: string): { label: string; action: string } | null {
+function getActionForColumn(column: string, source: "proposal" | "planItem"): { label: string; action: string } | null {
   switch (column) {
     case "planned": return { label: "Godkjenn tema", action: "approve" };
-    case "ready": return { label: "Generer", action: "generate" };
+    case "ready":
+      // Plan items are now generated via AutomationWizard (Autopilot/Plans-tab),
+      // so we no longer expose a direct "Generer"-CTA for them in the kanban.
+      // Proposals still use their own outline-generation flow.
+      if (source === "planItem") return null;
+      return { label: "Generer", action: "generate" };
     case "review": return { label: "Godkjenn artikkel", action: "publish" };
     default: return null;
   }
@@ -175,8 +180,6 @@ export function PipelineKanbanBoard() {
       } else {
         if (action === "approve") {
           return apiRequest(`/api/admin/content-plan-items/${id}/approve`, { method: "POST" });
-        } else if (action === "generate") {
-          return apiRequest(`/api/admin/content-plan-items/${id}/generate`, { method: "POST" });
         } else if (action === "publish") {
           return apiRequest(`/api/admin/content-plan-items/${id}/publish`, { method: "POST" });
         }
@@ -240,7 +243,7 @@ export function PipelineKanbanBoard() {
                   <div className="text-center py-8 text-stone-400 text-xs">Ingen artikler</div>
                 ) : (
                   colItems.map(item => {
-                    const colAction = getActionForColumn(col.key);
+                    const colAction = getActionForColumn(col.key, item.source);
                     const isProcessing = processingId === item.id;
 
                     return (
