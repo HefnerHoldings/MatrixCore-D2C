@@ -556,6 +556,7 @@ export function registerAdminSettingsRoutes(app: Express) {
         "socialFacebook", "socialInstagram", "socialTiktok", "socialYoutube",
         "seoDefaultTitle", "seoDefaultDescription", "seoDefaultKeywords", "seoOgImage",
         "campaignAutoSuggest", "campaignDefaultPlatforms",
+        "driftStaleSyncHours", "driftFailureRateThreshold",
       ];
       const settings: Record<string, string | null> = {};
       for (const key of allowedKeys) {

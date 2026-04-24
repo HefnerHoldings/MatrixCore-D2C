@@ -65,6 +65,8 @@ export interface SiteSettings {
   seoOgImage: string | null;
   campaignAutoSuggest: string;
   campaignDefaultPlatforms: string;
+  driftStaleSyncHours: string;
+  driftFailureRateThreshold: string;
 }
 
 export const defaultSiteSettings: SiteSettings = {
@@ -87,4 +89,6 @@ export const defaultSiteSettings: SiteSettings = {
   seoOgImage: themeConfig.seo.ogImage,
   campaignAutoSuggest: "true",
   campaignDefaultPlatforms: "facebook,vg_native",
+  driftStaleSyncHours: "2",
+  driftFailureRateThreshold: "20",
 };
