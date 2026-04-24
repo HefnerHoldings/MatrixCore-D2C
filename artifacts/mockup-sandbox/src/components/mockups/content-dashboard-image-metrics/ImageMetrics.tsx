@@ -19,6 +19,11 @@ import {
   ShoppingCart,
   TrendingUp as TrendingUpIcon,
   ArrowUpDown,
+  X,
+  Copy,
+  RefreshCw,
+  CheckCircle2,
+  MousePointerClick,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -32,6 +37,7 @@ import {
   Area,
   BarChart,
   Bar,
+  Cell,
 } from "recharts";
 import { useState } from "react";
 
@@ -95,7 +101,7 @@ const RANGE_TREND: Record<Range, { cost: number; quality: number; warning: numbe
   "90d": { cost: 64, quality: 18, warning: -11, perArticle: 22 },
 };
 
-type Article = {
+type ArticleRow = {
   id: string;
   title: string;
   cluster: string;
@@ -106,9 +112,10 @@ type Article = {
   views: number;
   conversions: number;
   revenue: number;
+  activeDays: string[];
 };
 
-const topArticles: Article[] = [
+const topArticles: ArticleRow[] = [
   {
     id: "art-8821",
     title: "Komplett guide til omega-3 og hjernehelse i 2026",
@@ -120,6 +127,7 @@ const topArticles: Article[] = [
     views: 18420,
     conversions: 312,
     revenue: 14820,
+    activeDays: ["17.04", "19.04", "21.04", "23.04"],
   },
   {
     id: "art-8794",
@@ -132,6 +140,7 @@ const topArticles: Article[] = [
     views: 9850,
     conversions: 142,
     revenue: 6240,
+    activeDays: ["15.04", "17.04", "19.04"],
   },
   {
     id: "art-8753",
@@ -144,6 +153,7 @@ const topArticles: Article[] = [
     views: 4120,
     conversions: 38,
     revenue: 1480,
+    activeDays: ["13.04", "15.04", "21.04", "23.04"],
   },
   {
     id: "art-8741",
@@ -156,6 +166,7 @@ const topArticles: Article[] = [
     views: 12640,
     conversions: 218,
     revenue: 9870,
+    activeDays: ["11.04", "17.04", "23.04"],
   },
   {
     id: "art-8722",
@@ -168,6 +179,7 @@ const topArticles: Article[] = [
     views: 2980,
     conversions: 21,
     revenue: 720,
+    activeDays: ["09.04", "15.04", "19.04"],
   },
 ];
 
@@ -177,7 +189,7 @@ const RANGE_ARTICLE_FACTOR: Record<Range, { cost: number; views: number; convers
   "90d": { cost: 3, views: 3.1, conversions: 3.4, revenue: 3.55 },
 };
 
-function scaleArticles(range: Range): Article[] {
+function scaleArticles(range: Range): ArticleRow[] {
   const f = RANGE_ARTICLE_FACTOR[range];
   return topArticles.map((a) => ({
     ...a,
@@ -187,6 +199,318 @@ function scaleArticles(range: Range): Article[] {
     revenue: Math.round(a.revenue * f.revenue),
   }));
 }
+
+type Generation = {
+  id: string;
+  variant: string;
+  prompt: string;
+  model: string;
+  cost: number;
+  qualityScore: number;
+  generatedAt: string;
+  day: string;
+  thumb: { from: string; to: string; emoji: string };
+  similarity?: {
+    score: number;
+    matchedImageId: string;
+    matchedTitle: string;
+    matchedDate: string;
+    action: "auto-rejected" | "manual-review" | "approved";
+  };
+};
+
+const articleGenerations: Record<string, Generation[]> = {
+  "art-8821": [
+    {
+      id: "img-44912",
+      variant: "Hero 16:9",
+      prompt:
+        "Editorial close-up of fresh salmon fillet and walnuts on warm oak surface, soft natural side light, shallow depth of field, photoreal, magazine style.",
+      model: "imagen-3.medium",
+      cost: 18.5,
+      qualityScore: 0.94,
+      generatedAt: "23.04.2026 09:14",
+      day: "23.04",
+      thumb: { from: "from-amber-200", to: "to-rose-300", emoji: "🐟" },
+    },
+    {
+      id: "img-44913",
+      variant: "Inline 4:3 — #1",
+      prompt:
+        "Cross-section diagram of human brain with subtle highlighted neural pathways, neutral palette, scientific illustration, minimal labels.",
+      model: "imagen-3.medium",
+      cost: 14.25,
+      qualityScore: 0.92,
+      generatedAt: "23.04.2026 09:15",
+      day: "23.04",
+      thumb: { from: "from-violet-200", to: "to-indigo-300", emoji: "🧠" },
+    },
+    {
+      id: "img-44910",
+      variant: "Inline 4:3 — #2",
+      prompt:
+        "Flat lay of omega-3 capsules, fresh sardines and avocado on linen napkin, top-down, soft daylight, lifestyle.",
+      model: "imagen-3.medium",
+      cost: 12.0,
+      qualityScore: 0.9,
+      generatedAt: "21.04.2026 16:44",
+      day: "21.04",
+      thumb: { from: "from-emerald-200", to: "to-teal-300", emoji: "🥑" },
+    },
+    {
+      id: "img-44907",
+      variant: "Hero alt 1:1",
+      prompt:
+        "Soft scandinavian breakfast scene with sardine toast and citrus, side lit, cosy warm tone.",
+      model: "imagen-3.medium",
+      cost: 11.75,
+      qualityScore: 0.89,
+      generatedAt: "19.04.2026 10:02",
+      day: "19.04",
+      thumb: { from: "from-orange-200", to: "to-amber-300", emoji: "🍞" },
+    },
+    {
+      id: "img-44901",
+      variant: "Inline 4:3 — #3",
+      prompt:
+        "Macro shot of golden fish oil droplets falling into a glass spoon, dark moody background, hyperreal.",
+      model: "imagen-3.medium",
+      cost: 13.5,
+      qualityScore: 0.93,
+      generatedAt: "17.04.2026 14:30",
+      day: "17.04",
+      thumb: { from: "from-yellow-200", to: "to-amber-400", emoji: "💧" },
+    },
+  ],
+  "art-8794": [
+    {
+      id: "img-44820",
+      variant: "Hero 16:9",
+      prompt:
+        "Beautiful 30s woman applying serum, soft window light, natural skin texture, beauty editorial.",
+      model: "imagen-3.medium",
+      cost: 17.0,
+      qualityScore: 0.9,
+      generatedAt: "19.04.2026 08:21",
+      day: "19.04",
+      thumb: { from: "from-pink-200", to: "to-rose-300", emoji: "✨" },
+    },
+    {
+      id: "img-44821",
+      variant: "Inline 4:3 — #1",
+      prompt:
+        "Three small amber jars of collagen powder on marble surface with measuring spoon, top-down, daylight.",
+      model: "imagen-3.medium",
+      cost: 13.75,
+      qualityScore: 0.87,
+      generatedAt: "19.04.2026 08:22",
+      day: "19.04",
+      thumb: { from: "from-amber-100", to: "to-orange-200", emoji: "🫙" },
+      similarity: {
+        score: 0.91,
+        matchedImageId: "img-43218",
+        matchedTitle: "Collagen guide — top picks (mars 2026)",
+        matchedDate: "12.03.2026",
+        action: "manual-review",
+      },
+    },
+    {
+      id: "img-44814",
+      variant: "Inline 4:3 — #2",
+      prompt:
+        "Bone broth simmering in copper pot, steam, dark moody kitchen, rustic.",
+      model: "imagen-3.medium",
+      cost: 12.5,
+      qualityScore: 0.88,
+      generatedAt: "17.04.2026 11:45",
+      day: "17.04",
+      thumb: { from: "from-amber-300", to: "to-rose-400", emoji: "🍲" },
+    },
+    {
+      id: "img-44808",
+      variant: "Hero alt 1:1",
+      prompt:
+        "Side profile of woman with luminous skin, neutral grey backdrop, beauty studio lighting.",
+      model: "imagen-3.medium",
+      cost: 14.25,
+      qualityScore: 0.89,
+      generatedAt: "15.04.2026 16:10",
+      day: "15.04",
+      thumb: { from: "from-rose-200", to: "to-pink-300", emoji: "👩" },
+    },
+  ],
+  "art-8753": [
+    {
+      id: "img-44705",
+      variant: "Hero 16:9",
+      prompt:
+        "Stack of magnesium-rich foods (dark chocolate, almonds, spinach, pumpkin seeds) on slate board, top-down.",
+      model: "imagen-3.medium",
+      cost: 16.0,
+      qualityScore: 0.85,
+      generatedAt: "23.04.2026 07:40",
+      day: "23.04",
+      thumb: { from: "from-emerald-300", to: "to-green-400", emoji: "🌿" },
+    },
+    {
+      id: "img-44706",
+      variant: "Inline 4:3 — #1",
+      prompt:
+        "Glass of effervescent magnesium tablet dissolving with bubbles, macro, soft backlight.",
+      model: "imagen-3.medium",
+      cost: 13.25,
+      qualityScore: 0.79,
+      generatedAt: "23.04.2026 07:41",
+      day: "23.04",
+      thumb: { from: "from-sky-200", to: "to-blue-300", emoji: "🥛" },
+      similarity: {
+        score: 0.88,
+        matchedImageId: "img-41994",
+        matchedTitle: "Magnesium og søvn — fungerer det?",
+        matchedDate: "02.03.2026",
+        action: "manual-review",
+      },
+    },
+    {
+      id: "img-44698",
+      variant: "Inline 4:3 — #2",
+      prompt:
+        "Person stretching after gym session, golden hour light, lifestyle, candid.",
+      model: "imagen-3.medium",
+      cost: 12.75,
+      qualityScore: 0.83,
+      generatedAt: "21.04.2026 19:20",
+      day: "21.04",
+      thumb: { from: "from-orange-200", to: "to-yellow-300", emoji: "🧘" },
+    },
+    {
+      id: "img-44691",
+      variant: "Inline 4:3 — #3",
+      prompt:
+        "Pile of dark chocolate squares with sea salt, macro, dramatic side light.",
+      model: "imagen-3.medium",
+      cost: 11.5,
+      qualityScore: 0.82,
+      generatedAt: "15.04.2026 13:05",
+      day: "15.04",
+      thumb: { from: "from-stone-300", to: "to-amber-400", emoji: "🍫" },
+      similarity: {
+        score: 0.93,
+        matchedImageId: "img-40012",
+        matchedTitle: "Slik velger du beste sjokoladen for hjertet",
+        matchedDate: "18.02.2026",
+        action: "auto-rejected",
+      },
+    },
+    {
+      id: "img-44685",
+      variant: "Hero alt 1:1",
+      prompt:
+        "Wooden bowl of pumpkin seeds and almonds on linen, soft daylight, top-down.",
+      model: "imagen-3.medium",
+      cost: 10.75,
+      qualityScore: 0.81,
+      generatedAt: "13.04.2026 10:15",
+      day: "13.04",
+      thumb: { from: "from-amber-200", to: "to-yellow-400", emoji: "🥜" },
+    },
+  ],
+  "art-8741": [
+    {
+      id: "img-44612",
+      variant: "Hero 16:9",
+      prompt:
+        "Cosy bedroom at dusk with linen sheets, soft warm bedside lamp, calm scandinavian aesthetic.",
+      model: "imagen-3.medium",
+      cost: 15.5,
+      qualityScore: 0.88,
+      generatedAt: "23.04.2026 06:50",
+      day: "23.04",
+      thumb: { from: "from-indigo-200", to: "to-violet-300", emoji: "🛏️" },
+    },
+    {
+      id: "img-44610",
+      variant: "Inline 4:3 — #1",
+      prompt:
+        "Person reading paperback book under a soft reading lamp, warm hygge mood.",
+      model: "imagen-3.medium",
+      cost: 12.25,
+      qualityScore: 0.85,
+      generatedAt: "17.04.2026 21:30",
+      day: "17.04",
+      thumb: { from: "from-amber-100", to: "to-orange-200", emoji: "📖" },
+    },
+    {
+      id: "img-44602",
+      variant: "Hero alt 1:1",
+      prompt:
+        "Aerial of peaceful sleeping person under white duvet, top-down, daylight.",
+      model: "imagen-3.medium",
+      cost: 13.0,
+      qualityScore: 0.86,
+      generatedAt: "11.04.2026 09:00",
+      day: "11.04",
+      thumb: { from: "from-slate-200", to: "to-blue-200", emoji: "💤" },
+    },
+  ],
+  "art-8722": [
+    {
+      id: "img-44520",
+      variant: "Hero 16:9",
+      prompt:
+        "Glass jar of fermented vegetables (kimchi, sauerkraut, pickles) on kitchen counter, top-down.",
+      model: "imagen-3.medium",
+      cost: 14.75,
+      qualityScore: 0.86,
+      generatedAt: "19.04.2026 12:40",
+      day: "19.04",
+      thumb: { from: "from-rose-200", to: "to-orange-300", emoji: "🥬" },
+    },
+    {
+      id: "img-44521",
+      variant: "Inline 4:3 — #1",
+      prompt:
+        "Cross-section illustration of human gut microbiome, simplified scientific style, neutral colors.",
+      model: "imagen-3.medium",
+      cost: 13.5,
+      qualityScore: 0.83,
+      generatedAt: "19.04.2026 12:41",
+      day: "19.04",
+      thumb: { from: "from-pink-200", to: "to-rose-300", emoji: "🦠" },
+      similarity: {
+        score: 0.86,
+        matchedImageId: "img-39884",
+        matchedTitle: "Tarmflora forklart — alt du må vite",
+        matchedDate: "07.02.2026",
+        action: "manual-review",
+      },
+    },
+    {
+      id: "img-44514",
+      variant: "Inline 4:3 — #2",
+      prompt:
+        "Bowl of greek yogurt with berries and honey, top-down, soft natural light.",
+      model: "imagen-3.medium",
+      cost: 11.25,
+      qualityScore: 0.82,
+      generatedAt: "15.04.2026 09:15",
+      day: "15.04",
+      thumb: { from: "from-rose-100", to: "to-pink-200", emoji: "🍯" },
+    },
+    {
+      id: "img-44508",
+      variant: "Hero alt 1:1",
+      prompt:
+        "Sourdough bread loaf with crispy crust on dark wooden board, dramatic side light.",
+      model: "imagen-3.medium",
+      cost: 12.0,
+      qualityScore: 0.81,
+      generatedAt: "09.04.2026 14:00",
+      day: "09.04",
+      thumb: { from: "from-amber-200", to: "to-orange-300", emoji: "🍞" },
+    },
+  ],
+};
 
 function pct(n: number, digits = 0) {
   return `${(n * 100).toFixed(digits)}%`;
@@ -222,6 +546,9 @@ type SortBy = "cost" | "roi";
 export function ImageMetrics() {
   const [range, setRange] = useState<Range>("30d");
   const [sortBy, setSortBy] = useState<SortBy>("cost");
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
+
   const data =
     range === "7d" ? costSeries7d : range === "30d" ? costSeries30d : costSeries90d;
 
@@ -242,6 +569,19 @@ export function ImageMetrics() {
   const avgWarnings = data.reduce((s, d) => s + d.warnings, 0) / data.length;
   const articleCount = RANGE_ARTICLE_COUNT[range];
   const trends = RANGE_TREND[range];
+
+  const visibleArticles = selectedDay
+    ? sortedArticles.filter((a) => a.activeDays.includes(selectedDay))
+    : sortedArticles;
+
+  const selectedArticle =
+    selectedArticleId != null
+      ? topArticles.find((a) => a.id === selectedArticleId) ?? null
+      : null;
+  const selectedGenerations =
+    selectedArticleId != null
+      ? articleGenerations[selectedArticleId] ?? []
+      : [];
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
@@ -532,11 +872,9 @@ export function ImageMetrics() {
             <div className="flex items-start justify-between">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">Daglig bildekost</h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  <code className="text-[11px] bg-slate-100 px-1 rounded">
-                    image_generation_v2
-                  </code>{" "}
-                  i NOK
+                <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1">
+                  <MousePointerClick className="h-3 w-3 text-slate-400" />
+                  Klikk en stolpe for å filtrere artikler til den dagen
                 </p>
               </div>
               <Calendar className="h-4 w-4 text-slate-400" />
@@ -565,7 +903,29 @@ export function ImageMetrics() {
                     }}
                     formatter={(v: number) => `${v} kr`}
                   />
-                  <Bar dataKey="cost" fill="#f59e0b" radius={[3, 3, 0, 0]} />
+                  <Bar
+                    dataKey="cost"
+                    radius={[3, 3, 0, 0]}
+                    cursor="pointer"
+                    onClick={(p: { day?: string }) => {
+                      if (!p?.day) return;
+                      setSelectedDay((cur) => (cur === p.day ? null : p.day!));
+                    }}
+                  >
+                    {data.map((d) => (
+                      <Cell
+                        key={d.day}
+                        fill={
+                          selectedDay === d.day
+                            ? "#0f172a"
+                            : selectedDay
+                              ? "#fde68a"
+                              : "#f59e0b"
+                        }
+                        data-testid={`bar-day-${d.day}`}
+                      />
+                    ))}
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -598,10 +958,11 @@ export function ImageMetrics() {
                 >
                   Topp 5 artikler — kost vs. inntekt {RANGE_LABEL[range].toLowerCase()}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Bildekost fra Bilde-AI 2.0 satt opp mot trafikk og inntekt
+                <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1">
+                  <MousePointerClick className="h-3 w-3 text-slate-400" />
+                  Bildekost satt opp mot trafikk og inntekt — klikk en rad for å se hver bildegenerering
                   {range === "90d"
-                    ? " — inkluderer forsinkede konverteringer"
+                    ? " (inkluderer forsinkede konverteringer)"
                     : ""}
                 </p>
               </div>
@@ -641,6 +1002,28 @@ export function ImageMetrics() {
                 </button>
               </div>
             </div>
+            {selectedDay && (
+              <div
+                className="mx-5 mb-3 flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                data-testid="banner-day-filter"
+              >
+                <div className="flex items-center gap-2">
+                  <Filter className="h-3.5 w-3.5" />
+                  <span>
+                    Filtrert til <span className="font-semibold">{selectedDay}</span> —
+                    viser {visibleArticles.length} av {sortedArticles.length} artikler med
+                    aktivitet denne dagen
+                  </span>
+                </div>
+                <button
+                  onClick={() => setSelectedDay(null)}
+                  className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
+                  data-testid="button-clear-day-filter"
+                >
+                  <X className="h-3 w-3" /> Fjern filter
+                </button>
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -677,12 +1060,25 @@ export function ImageMetrics() {
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedArticles.map((a) => {
+                  {visibleArticles.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="px-5 py-8 text-center text-xs text-slate-500"
+                        data-testid="text-no-articles-for-day"
+                      >
+                        Ingen av topp-artiklene har generert bilder den{" "}
+                        <span className="font-semibold">{selectedDay}</span>.
+                      </td>
+                    </tr>
+                  )}
+                  {visibleArticles.map((a) => {
                     const ratio = a.revenue > 0 ? a.cost / a.revenue : null;
                     return (
                       <tr
                         key={a.id}
-                        className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60 transition"
+                        onClick={() => setSelectedArticleId(a.id)}
+                        className="group border-b border-slate-100 last:border-0 hover:bg-slate-50 cursor-pointer transition"
                         data-testid={`row-article-${a.id}`}
                       >
                         <td className="px-5 py-3">
@@ -740,17 +1136,20 @@ export function ImageMetrics() {
                           <RoiPill ratio={ratio} />
                         </td>
                         <td className="px-5 py-3 text-right">
-                          {a.warnings === 0 ? (
-                            <span className="text-[11px] text-slate-400">—</span>
-                          ) : (
-                            <span
-                              className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-700"
-                              data-testid={`badge-warnings-${a.id}`}
-                            >
-                              <AlertTriangle className="h-3 w-3" />
-                              {a.warnings}
-                            </span>
-                          )}
+                          <div className="inline-flex items-center gap-2">
+                            {a.warnings === 0 ? (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-700"
+                                data-testid={`badge-warnings-${a.id}`}
+                              >
+                                <AlertTriangle className="h-3 w-3" />
+                                {a.warnings}
+                              </span>
+                            )}
+                            <ArrowUpRight className="h-3.5 w-3.5 text-slate-300 group-hover:text-slate-500" />
+                          </div>
                         </td>
                       </tr>
                     );
@@ -775,7 +1174,282 @@ export function ImageMetrics() {
           </section>
         </div>
       </main>
+
+      {selectedArticle && (
+        <ArticleDrillDown
+          article={selectedArticle}
+          generations={selectedGenerations}
+          onClose={() => setSelectedArticleId(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function ArticleDrillDown({
+  article,
+  generations,
+  onClose,
+}: {
+  article: ArticleRow;
+  generations: Generation[];
+  onClose: () => void;
+}) {
+  const totalCost = generations.reduce((s, g) => s + g.cost, 0);
+  const avgQuality =
+    generations.length > 0
+      ? generations.reduce((s, g) => s + g.qualityScore, 0) / generations.length
+      : 0;
+  const warnings = generations.filter((g) => g.similarity).length;
+
+  return (
+    <div
+      className="fixed inset-0 z-40"
+      data-testid="drawer-article-drilldown"
+      role="dialog"
+      aria-modal="true"
+    >
+      <button
+        className="absolute inset-0 bg-slate-900/40"
+        onClick={onClose}
+        aria-label="Lukk"
+        data-testid="overlay-drilldown"
+      />
+      <div className="absolute right-0 top-0 h-full w-full max-w-2xl bg-white shadow-2xl border-l border-slate-200 flex flex-col">
+        {/* Drawer header */}
+        <div className="px-6 pt-5 pb-4 border-b border-slate-100">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-slate-500 flex items-center gap-2">
+                <span className="font-mono">{article.id}</span>
+                <span>·</span>
+                <span>{article.cluster}</span>
+              </div>
+              <h2
+                className="mt-1 text-lg font-semibold text-slate-900 leading-snug"
+                data-testid="text-drilldown-title"
+              >
+                {article.title}
+              </h2>
+            </div>
+            <button
+              onClick={onClose}
+              className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 shrink-0"
+              data-testid="button-close-drilldown"
+              aria-label="Lukk detaljvisning"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-4 grid grid-cols-4 gap-3">
+            <DrawerStat
+              label="Bilder"
+              value={String(generations.length)}
+              testId="stat-drawer-images"
+            />
+            <DrawerStat
+              label="Total kost"
+              value={nok(totalCost)}
+              testId="stat-drawer-cost"
+            />
+            <DrawerStat
+              label="Snitt kvalitet"
+              value={avgQuality.toFixed(2)}
+              tone={avgQuality >= 0.85 ? "good" : avgQuality >= 0.75 ? "warn" : "bad"}
+              testId="stat-drawer-quality"
+            />
+            <DrawerStat
+              label="Advarsler"
+              value={warnings === 0 ? "0" : `${warnings}`}
+              tone={warnings === 0 ? "good" : "bad"}
+              testId="stat-drawer-warnings"
+            />
+          </div>
+          <div className="mt-3 text-[11px] text-slate-400 font-mono">
+            Kilde: image_log + image_variants for article_id={article.id}
+          </div>
+        </div>
+
+        {/* Generations list */}
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3 bg-slate-50">
+          {generations.length === 0 && (
+            <div
+              className="rounded-md border border-dashed border-slate-200 bg-white p-6 text-center text-xs text-slate-500"
+              data-testid="text-no-generations"
+            >
+              Ingen genereringer registrert for denne artikkelen.
+            </div>
+          )}
+          {generations.map((g) => (
+            <GenerationCard key={g.id} g={g} />
+          ))}
+        </div>
+
+        {/* Drawer footer */}
+        <div className="px-6 py-3 border-t border-slate-100 bg-white flex items-center justify-between text-[11px] text-slate-500">
+          <span>
+            Pipeline:{" "}
+            <code className="bg-slate-100 px-1 rounded">image_generation_v2</code>
+          </span>
+          <a
+            href="#"
+            className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900"
+            data-testid="link-open-article"
+          >
+            Åpne artikkel <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DrawerStat({
+  label,
+  value,
+  tone,
+  testId,
+}: {
+  label: string;
+  value: string;
+  tone?: "good" | "warn" | "bad";
+  testId: string;
+}) {
+  const toneClass =
+    tone === "good"
+      ? "text-emerald-700"
+      : tone === "warn"
+        ? "text-amber-700"
+        : tone === "bad"
+          ? "text-rose-700"
+          : "text-slate-900";
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="text-[11px] text-slate-500">{label}</div>
+      <div
+        className={`mt-1 text-lg font-semibold tabular-nums ${toneClass}`}
+        data-testid={testId}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
+function GenerationCard({ g }: { g: Generation }) {
+  return (
+    <article
+      className="rounded-lg border border-slate-200 bg-white overflow-hidden"
+      data-testid={`card-generation-${g.id}`}
+    >
+      <div className="flex">
+        {/* Thumbnail */}
+        <div
+          className={`relative h-32 w-32 shrink-0 bg-gradient-to-br ${g.thumb.from} ${g.thumb.to} flex items-center justify-center`}
+          data-testid={`thumb-${g.id}`}
+        >
+          <span className="text-4xl drop-shadow-sm select-none" aria-hidden>
+            {g.thumb.emoji}
+          </span>
+          <span className="absolute bottom-1 left-1 rounded bg-black/40 px-1 py-0.5 text-[10px] font-mono text-white">
+            {g.id}
+          </span>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 min-w-0 p-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700"
+                  data-testid={`text-variant-${g.id}`}
+                >
+                  <ImageIcon className="h-3 w-3" />
+                  {g.variant}
+                </span>
+                <span className="text-[11px] text-slate-400 font-mono">{g.model}</span>
+                <span className="text-[11px] text-slate-400">·</span>
+                <span className="text-[11px] text-slate-500">{g.generatedAt}</span>
+              </div>
+              <p
+                className="mt-1.5 text-xs text-slate-700 leading-relaxed line-clamp-2"
+                data-testid={`text-prompt-${g.id}`}
+                title={g.prompt}
+              >
+                <span className="text-slate-400">prompt:</span> {g.prompt}
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <span
+                className="text-sm font-semibold text-slate-900 tabular-nums"
+                data-testid={`text-gen-cost-${g.id}`}
+              >
+                {nok(g.cost)}
+              </span>
+              <QualityPill score={g.qualityScore} />
+            </div>
+          </div>
+
+          <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-500">
+            <button
+              className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 hover:bg-slate-50"
+              data-testid={`button-copy-prompt-${g.id}`}
+            >
+              <Copy className="h-3 w-3" /> Kopier prompt
+            </button>
+            <button
+              className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 hover:bg-slate-50"
+              data-testid={`button-regen-${g.id}`}
+            >
+              <RefreshCw className="h-3 w-3" /> Regenerer
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Similarity warning */}
+      {g.similarity ? (
+        <div
+          className={`px-3 py-2 border-t text-xs flex items-start gap-2 ${
+            g.similarity.action === "auto-rejected"
+              ? "border-rose-100 bg-rose-50/60 text-rose-900"
+              : "border-amber-100 bg-amber-50/60 text-amber-900"
+          }`}
+          data-testid={`warn-similarity-${g.id}`}
+        >
+          <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="font-medium">
+              Similarity {(g.similarity.score * 100).toFixed(0)}% — over terskel 85%
+              {g.similarity.action === "auto-rejected" && " · auto-avvist"}
+              {g.similarity.action === "manual-review" && " · venter manuell review"}
+            </div>
+            <div className="mt-0.5 text-[11px] opacity-90 truncate">
+              Lignet på{" "}
+              <span className="font-mono">{g.similarity.matchedImageId}</span> i artikkelen{" "}
+              <span className="italic">"{g.similarity.matchedTitle}"</span> ({g.similarity.matchedDate})
+            </div>
+          </div>
+          <a
+            href="#"
+            className="shrink-0 inline-flex items-center gap-1 rounded border border-current/30 bg-white/70 px-1.5 py-0.5 text-[11px] font-medium hover:bg-white"
+            data-testid={`link-matched-${g.id}`}
+          >
+            Vis match <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      ) : (
+        <div
+          className="px-3 py-1.5 border-t border-slate-100 text-[11px] text-emerald-700 flex items-center gap-1.5"
+          data-testid={`ok-similarity-${g.id}`}
+        >
+          <CheckCircle2 className="h-3 w-3" />
+          Ingen similaritetsadvarsel
+        </div>
+      )}
+    </article>
   );
 }
 
