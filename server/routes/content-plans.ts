@@ -308,7 +308,17 @@ export function registerContentPlanRoutes(app: Express) {
 
   // === Content Plans ===
 
+  // @deprecated — replaced by AutomationWizard. The wizard uses
+  // `/api/admin/content-plans/bulk-plan` (preview/lagre fra "Fyll kalender") og
+  // `/api/admin/content-plan/generate-week` (ukentlig kjøring) i stedet.
+  // Beholdt midlertidig for evt. eksterne integrasjoner; vurder fjerning etter
+  // at wizard-flyten er bekreftet i produksjon over en hel måned.
   app.post("/api/admin/content-plans/generate", requireAdmin, async (req, res) => {
+    res.setHeader("Deprecation", "true");
+    res.setHeader("Warning", '299 - "Deprecated API: bruk AutomationWizard / bulk-plan i stedet"');
+    logger.warn("ContentPlans", "Deprecated endpoint called: POST /api/admin/content-plans/generate", {
+      userId: req.session?.userId,
+    });
     try {
       const { month, year } = req.body;
       if (!month || !year || month < 1 || month > 12) {

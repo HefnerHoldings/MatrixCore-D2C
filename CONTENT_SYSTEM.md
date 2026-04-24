@@ -197,7 +197,8 @@ AI Memory Update (feedback rules + performance data)
 - `DELETE /api/admin/search-terms/:id` - Remove
 
 ### Content Plans
-- `POST /api/admin/content-plans/generate` - Generate monthly plan
+- `POST /api/admin/content-plans/generate` - **DEPRECATED** (erstattet av AutomationWizard; bruk `/api/admin/content-plans/bulk-plan` eller `/api/admin/content-plan/generate-week`)
+- `POST /api/admin/content-plans/bulk-plan` - Generate plan for date range (preview/save)
 - `GET /api/admin/content-plans` - List plans
 - `GET /api/admin/content-plans/:id` - Plan with items
 - `PUT /api/admin/content-plans/:id/approve` - Approve plan

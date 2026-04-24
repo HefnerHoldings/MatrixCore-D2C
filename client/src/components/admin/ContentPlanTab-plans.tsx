@@ -4,7 +4,6 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatDateShort } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import {
-  Plus,
   Check,
   Trash2,
   Edit,
