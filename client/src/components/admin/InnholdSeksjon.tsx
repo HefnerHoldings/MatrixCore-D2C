@@ -5,6 +5,7 @@ import { AutopilotSeksjon } from "@/components/admin/AutopilotSeksjon";
 import { AutopilotReviewQueue } from "@/components/admin/AutopilotReviewQueue";
 import { ReviewsTab } from "@/components/ReviewsTab";
 import { TopicClustersTab } from "@/components/admin/TopicClustersTab";
+import { BildeloggTab } from "@/components/admin/BildeloggTab";
 
 type InnholdSection =
   | "bibliotek"
@@ -12,6 +13,7 @@ type InnholdSection =
   | "clusters"
   | "seo"
   | "sider"
+  | "bildelogg"
   | "autopilot-oversikt"
   | "autopilot-sokeord"
   | "autopilot-innstillinger"
@@ -31,6 +33,8 @@ const sectionMap: Record<string, InnholdSection> = {
   seo: "seo",
   sider: "sider",
   pages: "sider",
+  bildelogg: "bildelogg",
+  "image-log": "bildelogg",
   autopilot: "autopilot-oversikt",
   produksjon: "autopilot-oversikt",
   pipeline: "autopilot-oversikt",
@@ -116,6 +120,10 @@ export function InnholdSeksjon({
       {activeSection === "clusters" && <TopicClustersTab />}
 
       {activeSection === "seo" && <SEOAuditTab />}
+
+      {activeSection === "bildelogg" && (
+        <BildeloggTab articles={articles} onArticleClick={onEditArticle} />
+      )}
 
       {isAutopilot && (
         <AutopilotSeksjon
