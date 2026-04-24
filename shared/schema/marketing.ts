@@ -1007,3 +1007,27 @@ export const insertPartnerVariantRequestSchema = createInsertSchema(partnerVaria
 });
 export type InsertPartnerVariantRequest = z.infer<typeof insertPartnerVariantRequestSchema>;
 export type PartnerVariantRequest = typeof partnerVariantRequests.$inferSelect;
+
+export const CAMPAIGN_ARTICLE_LINK_TYPES = ["primary", "related", "lp_referrer", "auto"] as const;
+export type CampaignArticleLinkType = typeof CAMPAIGN_ARTICLE_LINK_TYPES[number];
+
+export const campaignArticleLinks = pgTable("campaign_article_links", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  campaignId: varchar("campaign_id").notNull(),
+  articleId: varchar("article_id").notNull(),
+  linkType: text("link_type").notNull().default("related"),
+  notes: text("notes"),
+  createdBy: varchar("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("campaign_article_links_campaign_idx").on(table.campaignId),
+  index("campaign_article_links_article_idx").on(table.articleId),
+  uniqueIndex("campaign_article_links_unique").on(table.campaignId, table.articleId),
+]);
+
+export const insertCampaignArticleLinkSchema = createInsertSchema(campaignArticleLinks).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCampaignArticleLink = z.infer<typeof insertCampaignArticleLinkSchema>;
+export type CampaignArticleLink = typeof campaignArticleLinks.$inferSelect;

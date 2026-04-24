@@ -106,10 +106,14 @@ export const articles = pgTable("articles", {
   refreshCount: integer("refresh_count").default(0),
   imageStatus: text("image_status").default("pending"),
   deletedAt: timestamp("deleted_at"),
+  pillarArticleId: varchar("pillar_article_id"),
+  clusterRole: text("cluster_role").default("standalone"),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),
   index("articles_published_at_idx").on(table.publishedAt),
+  index("articles_pillar_idx").on(table.pillarArticleId),
+  index("articles_cluster_role_idx").on(table.clusterRole),
 ]);
 
 export const insertArticleSchema = createInsertSchema(articles).omit({

@@ -41,9 +41,9 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
 
   try {
     const [settings] = await db.select().from(pipelineSettings).limit(1);
-    const targetAudience = settings?.defaultAudience || undefined;
-    const tone = settings?.defaultTone || undefined;
-    const articleLength = (settings?.defaultLength as "short" | "medium" | "long") || "medium";
+    const targetAudience = item.targetAudienceOverride || settings?.defaultAudience || undefined;
+    const tone = item.toneOverride || settings?.defaultTone || undefined;
+    const articleLength = ((item.articleLengthOverride || settings?.defaultLength) as "short" | "medium" | "long") || "medium";
 
     let styleIndex = settings?.lastUsedStyleIndex ?? 0;
     let imageStyleIndex = settings?.lastUsedImageStyleIndex ?? 0;
@@ -64,7 +64,9 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
     }
 
     const keyword = item.searchPhrase;
-    const effectiveTone = `${writingStyle.tone} ${writingStyle.openingStyle}`;
+    const effectiveTone = item.toneOverride
+      ? item.toneOverride
+      : `${writingStyle.tone} ${writingStyle.openingStyle}`;
 
     let onDemandLinksText = "";
     if (item.plannedInternalLinks) {
@@ -91,6 +93,9 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
         const tmplConfig = getTemplateConfig(item.articleTemplate as import("../cold-start-strategy").ArticleTemplate);
         effectiveLength = tmplConfig.lengthSetting;
       } catch (e: unknown) { logger.warn("Scheduler", "Optional operation failed", { error: String(e) }); }
+    }
+    if (item.articleLengthOverride) {
+      effectiveLength = item.articleLengthOverride as "short" | "medium" | "long";
     }
 
     await setStage("Skriver artikkel...");

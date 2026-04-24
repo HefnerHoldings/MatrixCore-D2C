@@ -5,7 +5,9 @@ import { requireAdmin, requireSection, requireEditPermission, requireDeletePermi
 import { insertKeywordSuggestionSchema, contentPlanItems } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
-import { generateArticleFeaturedImage, processArticleImages, getRecentImageLog } from "../image-pipeline";
+import { generateArticleFeaturedImage, processArticleImages, processArticleImagesV2, shouldUseVisualEngineV2, getRecentImageLog } from "../image-pipeline";
+import { imageVariants } from "@shared/schema";
+import { and, desc } from "drizzle-orm";
 import { invalidateSitemapCache } from "../sitemap";
 import { pushArticleUrl, notifyContentChange } from "../indexnow";
 import { callAI } from "../anthropic/client";
@@ -602,6 +604,141 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error: unknown) {
       logger.error("ContentArticles", "Kunne ikke generere bilder", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke generere bilder" });
+    }
+  });
+
+  // ─── Visual Engine V2 routes ──────────────────────────────────────────
+  app.get("/api/articles/:id/image-variants", requireAdmin, requireSection("innhold"), async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const variants = await db
+        .select()
+        .from(imageVariants)
+        .where(eq(imageVariants.articleId, req.params.id))
+        .orderBy(imageVariants.sectionIndex, desc(imageVariants.qualityScore));
+
+      const sections = new Map<number, any>();
+      for (const v of variants) {
+        const idx = v.sectionIndex;
+        if (!sections.has(idx)) {
+          sections.set(idx, {
+            sectionIndex: idx,
+            sectionHeading: v.sectionHeading,
+            variants: [],
+          });
+        }
+        sections.get(idx)!.variants.push(v);
+      }
+
+      const settings = await shouldUseVisualEngineV2();
+      res.json({
+        articleId: req.params.id,
+        engineEnabled: settings.enabled,
+        sections: Array.from(sections.values()).sort((a, b) => a.sectionIndex - b.sectionIndex),
+      });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Image variants list failed", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente bildevarianter" });
+    }
+  });
+
+  app.post("/api/articles/:id/image-variants/:variantId/select", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const [variant] = await db
+        .select()
+        .from(imageVariants)
+        .where(and(eq(imageVariants.id, req.params.variantId), eq(imageVariants.articleId, req.params.id)))
+        .limit(1);
+
+      if (!variant) return res.status(404).json({ error: "Variant ikke funnet" });
+
+      await db
+        .update(imageVariants)
+        .set({ isSelected: false })
+        .where(and(eq(imageVariants.articleId, req.params.id), eq(imageVariants.sectionIndex, variant.sectionIndex)));
+
+      await db
+        .update(imageVariants)
+        .set({ isSelected: true })
+        .where(eq(imageVariants.id, variant.id));
+
+      const sectionVariants = await db
+        .select()
+        .from(imageVariants)
+        .where(and(eq(imageVariants.articleId, req.params.id), eq(imageVariants.sectionIndex, variant.sectionIndex)));
+
+      const otherUrls = sectionVariants
+        .filter(v => v.id !== variant.id)
+        .map(v => v.imageUrl);
+
+      let updatedContent = article.content;
+      const figureRegex = /<figure[^>]*data-variant-section="(\d+)"[^>]*>([\s\S]*?)<\/figure>/gi;
+      updatedContent = updatedContent.replace(figureRegex, (match, secIdxStr) => {
+        const secIdx = parseInt(secIdxStr, 10);
+        if (secIdx !== variant.sectionIndex) return match;
+        const captionMatch = match.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
+        const caption = captionMatch ? captionMatch[1] : '';
+        return `<figure class="contextual-image" data-variant-section="${variant.sectionIndex}" style="margin: 2rem 0;"><img src="${variant.imageUrl}" alt="${variant.altText || ''}" loading="lazy" style="width: 100%;" />${caption ? `<figcaption style="text-align: center; font-size: 0.875rem; color: #78716c; margin-top: 0.5rem;">${caption}</figcaption>` : ''}</figure>`;
+      });
+
+      // Fallback: if no data-variant-section markup exists, replace any figure containing one of the other variant URLs
+      if (updatedContent === article.content && otherUrls.length > 0) {
+        for (const url of otherUrls) {
+          const escaped = url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re = new RegExp(`<figure[^>]*class="[^"]*contextual-image[^"]*"[^>]*>\\s*<img[^>]*src="${escaped}"[^>]*>([\\s\\S]*?)<\\/figure>`, 'i');
+          updatedContent = updatedContent.replace(re, (match, rest) => {
+            const captionMatch = match.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
+            const caption = captionMatch ? captionMatch[1] : '';
+            return `<figure class="contextual-image" data-variant-section="${variant.sectionIndex}" style="margin: 2rem 0;"><img src="${variant.imageUrl}" alt="${variant.altText || ''}" loading="lazy" style="width: 100%;" />${caption ? `<figcaption style="text-align: center; font-size: 0.875rem; color: #78716c; margin-top: 0.5rem;">${caption}</figcaption>` : ''}</figure>`;
+          });
+        }
+      }
+
+      if (updatedContent !== article.content) {
+        await storage.updateArticle(article.id, { content: updatedContent });
+        await invalidateArticleCaches();
+      }
+
+      res.json({ success: true, variantId: variant.id, imageUrl: variant.imageUrl });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Variant select failed", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke bytte variant" });
+    }
+  });
+
+  app.post("/api/articles/:id/regenerate-images-v2", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      let contentToProcess = article.content;
+      const figureRegex = /<figure[^>]*class="[^"]*contextual-image[^"]*"[^>]*>[\s\S]*?<\/figure>/gi;
+      contentToProcess = contentToProcess.replace(figureRegex, (match) => {
+        const altMatch = match.match(/alt="([^"]*)"/);
+        const captionMatch = match.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
+        const rawAlt = altMatch?.[1] || '';
+        const rawCaption = captionMatch?.[1] || '';
+        const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const query = (rawAlt || "lifestyle").replace(/^(Illustrasjon|AI-illustrasjon|AI-generert illustrasjon):\s*/i, "");
+        return `<div data-widget="contextual-image" data-query="${escAttr(query)}" data-alt="${escAttr(rawAlt)}" data-caption="${escAttr(rawCaption)}"></div>`;
+      });
+
+      const enriched = await processArticleImagesV2(article.id, contentToProcess, article.slug, article.title);
+      if (enriched !== contentToProcess) {
+        await storage.updateArticle(article.id, { content: enriched, imageStatus: "complete" });
+        await invalidateArticleCaches();
+      }
+
+      const updated = await storage.getArticleById(article.id);
+      res.json({ success: true, content: updated?.content || null });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "V2 regen failed", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke regenerere bilder (V2)" });
     }
   });
 

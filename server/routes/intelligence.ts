@@ -3,8 +3,8 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory } from "@shared/schema";
-import { eq, sql, count, desc } from "drizzle-orm";
+import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions } from "@shared/schema";
+import { eq, sql, count, desc, or, and, inArray } from "drizzle-orm";
 import multer from "multer";
 
 import {
@@ -598,6 +598,490 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Customer intelligence sync error:", error);
       res.status(500).json({ error: "Kunne ikke synkronisere kundehistorikk" });
+    }
+  });
+
+  // ========== Kunde-Hub: Tverrøkt-tidslinje ==========
+  app.get("/api/admin/customers/:id/timeline", requireAdmin, async (req, res) => {
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+
+      const customerOrders = await storage.getOrdersByCustomerId(customer.id);
+      const visitorIds = Array.from(new Set(
+        customerOrders.map(o => o.visitorId).filter((v): v is string => !!v)
+      ));
+
+      if (visitorIds.length === 0) {
+        return res.json({
+          visitorIds: [],
+          sessions: [],
+          touchpoints: [],
+          pageViews: [],
+          funnelEvents: [],
+          orders: customerOrders,
+        });
+      }
+
+      const [sessionRows, touchpointRows, pageViewRows, funnelRows] = await Promise.all([
+        db.select().from(sessions).where(inArray(sessions.visitorId, visitorIds)).orderBy(desc(sessions.firstSeen)).limit(200),
+        db.select().from(touchpoints).where(inArray(touchpoints.visitorId, visitorIds)).orderBy(desc(touchpoints.createdAt)).limit(500),
+        db.select().from(pageViews).where(inArray(pageViews.visitorId, visitorIds)).orderBy(desc(pageViews.createdAt)).limit(500),
+        db.select().from(funnelEvents).where(inArray(funnelEvents.visitorId, visitorIds)).orderBy(desc(funnelEvents.createdAt)).limit(500),
+      ]);
+
+      res.json({
+        visitorIds,
+        sessions: sessionRows,
+        touchpoints: touchpointRows,
+        pageViews: pageViewRows,
+        funnelEvents: funnelRows,
+        orders: customerOrders,
+      });
+    } catch (error) {
+      console.error("Customer timeline error:", error);
+      res.status(500).json({ error: "Kunne ikke hente tidslinje" });
+    }
+  });
+
+  // ========== Kunde-Hub: Kommunikasjonslogg ==========
+  app.get("/api/admin/customers/:id/communications", requireAdmin, async (req, res) => {
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+
+      const recipients = [customer.phone, customer.email].filter((v): v is string => !!v);
+      if (recipients.length === 0) return res.json([]);
+
+      const logs = await db.select({
+        id: communicationLogs.id,
+        channel: communicationLogs.channel,
+        type: communicationLogs.type,
+        recipientAddress: communicationLogs.recipientAddress,
+        recipientName: communicationLogs.recipientName,
+        senderAddress: communicationLogs.senderAddress,
+        subject: communicationLogs.subject,
+        status: communicationLogs.status,
+        errorMessage: communicationLogs.errorMessage,
+        relatedEntityType: communicationLogs.relatedEntityType,
+        relatedEntityId: communicationLogs.relatedEntityId,
+        metadata: communicationLogs.metadata,
+        createdAt: communicationLogs.createdAt,
+      })
+        .from(communicationLogs)
+        .where(inArray(communicationLogs.recipientAddress, recipients))
+        .orderBy(desc(communicationLogs.createdAt))
+        .limit(200);
+
+      res.json(logs);
+    } catch (error) {
+      console.error("Customer communications error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kommunikasjonslogg" });
+    }
+  });
+
+  // ========== Kunde-Hub: AI-anbefalinger (strukturert) ==========
+  app.post("/api/admin/customers/:id/recommendations", requireAdmin, async (req, res) => {
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+      const customerOrders = await storage.getOrdersByCustomerId(customer.id);
+
+      const { callAI } = await import("../anthropic/client");
+      const orderSummary = customerOrders.slice(0, 10).map(o => ({
+        date: o.createdAt, value: o.orderValue || 0, status: o.status, utmSource: o.utmSource,
+      }));
+
+      const systemPrompt = `Du er kundeansvarlig for Royal Tan (norsk kosttilskudd). Gi 3-5 konkrete, handlingsrettede anbefalinger på norsk.
+
+Returner ALLTID gyldig JSON i dette eksakte formatet (ingen markdown, ingen forklaring rundt):
+{
+  "summary": "1-2 setninger som oppsummerer kundens situasjon",
+  "actions": [
+    {
+      "title": "Kort handlingstittel (maks 60 tegn)",
+      "description": "Hvorfor + hvordan (1-3 setninger)",
+      "priority": "high" | "medium" | "low",
+      "actionType": "send_email" | "adjust_rfm" | "block_customer" | "manual_followup" | "note",
+      "params": {
+        "subject": "(kun hvis send_email) forslått e-post-emne",
+        "body": "(kun hvis send_email) forslått e-post-innhold som ren tekst med linjeskift",
+        "rfmSegment": "(kun hvis adjust_rfm) champion|loyal|at_risk|hibernating|new|lost",
+        "note": "(kun hvis manual_followup eller note) kort instruksjon"
+      }
+    }
+  ]
+}
+
+Tillatte actionType-verdier:
+- send_email: foreslå e-post (krever subject + body i params, body på norsk, signer "Royal Tan-teamet")
+- adjust_rfm: foreslå nytt RFM-segment hvis relevant (krever rfmSegment)
+- block_customer: kun ved svært høy svindelrisiko
+- manual_followup: telefonoppringing eller manuell oppgave (krever note)
+- note: ren observasjon uten knapp`;
+
+      const userPrompt = `Kundedata:
+- Navn: ${customer.firstName || ""} ${customer.lastName || ""}
+- Telefon: ${customer.phone}
+- E-post: ${customer.email || "ikke registrert"}
+- Antall ordrer: ${customer.totalOrders}
+- Total omsetning: ${customer.totalRevenue} kr
+- CLV: ${customer.clv} kr
+- RFM-segment: ${customer.rfmSegment || "ukjent"}
+- Svindelscore: ${customer.fraudScore}
+- Abonnementsstatus: ${customer.subscriptionStatus || "ingen"}
+- Første ordre: ${customer.firstOrderAt || "—"}
+- Siste ordre: ${customer.lastOrderAt || "—"}
+- Første kanal: ${customer.firstUtmSource || "ukjent"}
+- Kansellerte ordrer: ${customer.cancelledOrders}
+
+Siste ordrer: ${JSON.stringify(orderSummary)}`;
+
+      const aiResult = await callAI({
+        model: "claude-sonnet-4-20250514",
+        maxTokens: 1200,
+        system: systemPrompt,
+        messages: [{ role: "user", content: userPrompt }],
+      });
+
+      // Robust JSON extraction
+      let parsed: { summary: string; actions: Array<any> } | null = null;
+      try {
+        const text = aiResult.text.trim();
+        const match = text.match(/\{[\s\S]*\}/);
+        const jsonStr = match ? match[0] : text;
+        parsed = JSON.parse(jsonStr);
+      } catch (parseErr) {
+        return res.json({
+          summary: "AI-respons kunne ikke tolkes som strukturert data.",
+          actions: [{
+            title: "Manuell gjennomgang",
+            description: aiResult.text.slice(0, 500),
+            priority: "medium",
+            actionType: "note",
+            params: {},
+          }],
+          generatedAt: new Date().toISOString(),
+        });
+      }
+
+      const allowedActionTypes = new Set(["send_email", "adjust_rfm", "block_customer", "manual_followup", "note"]);
+      const allowedSegments = new Set(["champion", "loyal", "at_risk", "hibernating", "new", "lost"]);
+      const actions = (parsed?.actions || []).slice(0, 6).map((a: any) => ({
+        title: String(a.title || "Anbefaling").slice(0, 100),
+        description: String(a.description || "").slice(0, 600),
+        priority: ["high", "medium", "low"].includes(a.priority) ? a.priority : "medium",
+        actionType: allowedActionTypes.has(a.actionType) ? a.actionType : "note",
+        params: {
+          subject: a.params?.subject ? String(a.params.subject).slice(0, 200) : undefined,
+          body: a.params?.body ? String(a.params.body).slice(0, 4000) : undefined,
+          rfmSegment: allowedSegments.has(a.params?.rfmSegment) ? a.params.rfmSegment : undefined,
+          note: a.params?.note ? String(a.params.note).slice(0, 500) : undefined,
+        },
+      }));
+
+      res.json({
+        summary: String(parsed?.summary || "").slice(0, 400),
+        actions,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Customer recommendations error:", error);
+      res.status(500).json({ error: "Kunne ikke generere anbefalinger" });
+    }
+  });
+
+  // ========== Kunde-Hub: Send e-post ==========
+  app.post("/api/admin/customers/:id/send-email", requireAdmin, async (req, res) => {
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+      if (!customer.email) return res.status(400).json({ error: "Kunden har ikke e-postadresse" });
+
+      const { subject: rawSubject, htmlContent: rawHtml, templateType } = req.body as {
+        subject?: string; htmlContent?: string; templateType?: string;
+      };
+
+      let subject = rawSubject;
+      let htmlContent = rawHtml;
+
+      // Optional template-driven email (with token interpolation from customer data)
+      if (templateType && (!subject || !htmlContent)) {
+        const { getDefaultTemplate, interpolateTemplate } = await import("../email-templates-defaults");
+        const def = getDefaultTemplate(templateType);
+        if (!def) return res.status(400).json({ error: `Ukjent maltype: ${templateType}` });
+        const dbTemplate = await storage.getEmailTemplateByType(templateType);
+        const tplSubject = dbTemplate?.subject ?? def.subject;
+        const tplHtml = dbTemplate?.htmlContent ?? def.htmlContent;
+        const lastOrder = (await storage.getOrdersByCustomerId(customer.id))[0];
+        const vars: Record<string, string> = {
+          firstName: customer.firstName || "kunde",
+          lastName: customer.lastName || "",
+          email: customer.email || "",
+          phone: customer.phone,
+          orderId: lastOrder?.wooOrderId || lastOrder?.id || "",
+          orderValue: String(lastOrder?.orderValue || ""),
+          orderStatus: lastOrder?.status || "",
+        };
+        subject = subject || interpolateTemplate(tplSubject, vars);
+        htmlContent = htmlContent || interpolateTemplate(tplHtml, vars);
+      }
+
+      if (!subject || !htmlContent) {
+        return res.status(400).json({ error: "Emne og innhold er påkrevd" });
+      }
+
+      const { Resend } = await import("resend");
+      const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
+      const xReplitToken = process.env.REPL_IDENTITY
+        ? "repl " + process.env.REPL_IDENTITY
+        : process.env.WEB_REPL_RENEWAL
+        ? "depl " + process.env.WEB_REPL_RENEWAL
+        : null;
+
+      if (!xReplitToken || !hostname) {
+        return res.status(500).json({ error: "Resend ikke konfigurert" });
+      }
+
+      const connData = await fetch(
+        "https://" + hostname + "/api/v2/connection?include_secrets=true&connector_names=resend",
+        { headers: { Accept: "application/json", "X-Replit-Token": xReplitToken } }
+      ).then(r => r.json()).then(d => d.items?.[0]);
+
+      if (!connData?.settings?.api_key) {
+        return res.status(500).json({ error: "Resend ikke koblet til" });
+      }
+
+      const client = new Resend(connData.settings.api_key);
+      const fromEmail = connData.settings.from_email || "Royal Tan <noreply@betakaroten.plus>";
+
+      const { data, error: sendError } = await client.emails.send({
+        from: fromEmail,
+        to: customer.email,
+        subject,
+        html: htmlContent,
+      });
+
+      const status = sendError ? "failed" : "sent";
+
+      await storage.createCommunicationLog({
+        channel: "email",
+        type: "manual_admin",
+        recipientAddress: customer.email,
+        recipientName: `${customer.firstName || ""} ${customer.lastName || ""}`.trim() || null,
+        senderAddress: fromEmail,
+        subject,
+        htmlContent,
+        textContent: null,
+        status,
+        errorMessage: sendError?.message ?? null,
+        relatedEntityType: "customer",
+        relatedEntityId: customer.id,
+        metadata: { resendId: data?.id ?? null, sentBy: "admin-hub" },
+      });
+
+      if (sendError) {
+        return res.status(500).json({ error: sendError.message || "Kunne ikke sende e-post" });
+      }
+
+      res.json({ success: true, message: `E-post sendt til ${customer.email}`, id: data?.id });
+    } catch (error: any) {
+      console.error("Send customer email error:", error);
+      res.status(500).json({ error: error?.message || "Kunne ikke sende e-post" });
+    }
+  });
+
+  // ========== Kunde-Hub: Eksporter CSV ==========
+  app.get("/api/admin/customers/:id/export-csv", requireAdmin, async (req, res) => {
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+
+      const customerOrders = await storage.getOrdersByCustomerId(customer.id);
+      const addresses = await storage.getCustomerAddresses(customer.id);
+
+      const escape = (v: unknown) => {
+        if (v === null || v === undefined) return "";
+        const s = String(v).replace(/"/g, '""');
+        return /[",\n;]/.test(s) ? `"${s}"` : s;
+      };
+
+      const lines: string[] = [];
+      lines.push("# Kundeprofil");
+      lines.push("Felt;Verdi");
+      lines.push(`Telefon;${escape(customer.phone)}`);
+      lines.push(`E-post;${escape(customer.email)}`);
+      lines.push(`Navn;${escape(`${customer.firstName || ""} ${customer.lastName || ""}`.trim())}`);
+      lines.push(`Antall ordrer;${escape(customer.totalOrders)}`);
+      lines.push(`Total omsetning (kr);${escape(customer.totalRevenue)}`);
+      lines.push(`CLV (kr);${escape(customer.clv)}`);
+      lines.push(`RFM-segment;${escape(customer.rfmSegment)}`);
+      lines.push(`Svindelscore;${escape(customer.fraudScore)}`);
+      lines.push(`Abonnementsstatus;${escape(customer.subscriptionStatus)}`);
+      lines.push(`Første ordre;${escape(customer.firstOrderAt)}`);
+      lines.push(`Siste ordre;${escape(customer.lastOrderAt)}`);
+      lines.push(`Første kanal;${escape(customer.firstUtmSource)}`);
+      lines.push(`Første kampanje;${escape(customer.firstUtmCampaign)}`);
+      lines.push("");
+
+      lines.push("# Adresser");
+      lines.push("Adresse;Postnummer;By;Brukt antall ganger;Sist brukt");
+      for (const a of addresses) {
+        lines.push([escape(a.address), escape(a.zipCode), escape(a.city), escape(a.timesUsed), escape(a.lastUsedAt)].join(";"));
+      }
+      lines.push("");
+
+      lines.push("# Ordrer");
+      lines.push("Ordre-ID;Woo-ID;Dato;Status;Verdi (kr);UTM-kilde;UTM-kampanje");
+      for (const o of customerOrders) {
+        lines.push([
+          escape(o.id), escape(o.wooOrderId), escape(o.createdAt), escape(o.status),
+          escape(o.orderValue), escape(o.utmSource), escape(o.utmCampaign),
+        ].join(";"));
+      }
+
+      const filename = `kunde-${(customer.firstName || customer.phone).replace(/[^a-z0-9]/gi, "_")}-${customer.id.slice(0, 8)}.csv`;
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send("\uFEFF" + lines.join("\n"));
+    } catch (error) {
+      console.error("Customer CSV export error:", error);
+      res.status(500).json({ error: "Kunne ikke eksportere kundedata" });
+    }
+  });
+
+  // ========== Kunde-Hub: Slå sammen duplikater ==========
+  app.post("/api/admin/customers/merge", requireAdmin, async (req, res) => {
+    try {
+      const { primaryId, duplicateIds } = req.body as { primaryId?: string; duplicateIds?: string[] };
+      if (!primaryId || !Array.isArray(duplicateIds) || duplicateIds.length === 0) {
+        return res.status(400).json({ error: "Mangler primaryId eller duplicateIds" });
+      }
+
+      const primary = await storage.getCustomerById(primaryId);
+      if (!primary) return res.status(404).json({ error: "Primærkunde ikke funnet" });
+
+      const duplicateIdsSet = duplicateIds.filter(id => id !== primaryId);
+      if (duplicateIdsSet.length === 0) {
+        return res.status(400).json({ error: "Ingen gyldige duplikater" });
+      }
+
+      const duplicates = await db.select().from(customers).where(inArray(customers.id, duplicateIdsSet));
+      if (duplicates.length === 0) {
+        return res.status(404).json({ error: "Ingen duplikater funnet" });
+      }
+
+      // Reassign orders to the primary customer
+      const moved = await db.update(orders).set({ customerId: primaryId }).where(inArray(orders.customerId, duplicateIdsSet)).returning({ id: orders.id });
+
+      // Aggregate stats
+      const addedOrders = duplicates.reduce((sum, d) => sum + (d.totalOrders || 0), 0);
+      const addedRevenue = duplicates.reduce((sum, d) => sum + (d.totalRevenue || 0), 0);
+      const addedCancelled = duplicates.reduce((sum, d) => sum + (d.cancelledOrders || 0), 0);
+
+      await db.update(customers).set({
+        totalOrders: (primary.totalOrders || 0) + addedOrders,
+        totalRevenue: (primary.totalRevenue || 0) + addedRevenue,
+        cancelledOrders: (primary.cancelledOrders || 0) + addedCancelled,
+        email: primary.email || duplicates.find(d => d.email)?.email || null,
+        firstName: primary.firstName || duplicates.find(d => d.firstName)?.firstName || null,
+        lastName: primary.lastName || duplicates.find(d => d.lastName)?.lastName || null,
+        updatedAt: new Date(),
+      }).where(eq(customers.id, primaryId));
+
+      // Delete duplicate addresses + duplicate customer rows (will cascade)
+      await db.delete(customers).where(inArray(customers.id, duplicateIdsSet));
+
+      res.json({
+        success: true,
+        primaryId,
+        mergedCount: duplicates.length,
+        ordersMoved: moved.length,
+        message: `Slo sammen ${duplicates.length} kunde(r) — ${moved.length} ordrer flyttet`,
+      });
+    } catch (error: any) {
+      console.error("Merge customers error:", error);
+      res.status(500).json({ error: error?.message || "Kunne ikke slå sammen kunder" });
+    }
+  });
+
+  // ========== Kunde-Hub: Mulige duplikater ==========
+  app.get("/api/admin/customers/:id/duplicates", requireAdmin, async (req, res) => {
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+
+      const conditions = [];
+      const fullName = `${customer.firstName || ""} ${customer.lastName || ""}`.trim();
+      if (customer.email) conditions.push(eq(customers.email, customer.email));
+      if (fullName.length > 2) {
+        conditions.push(and(
+          eq(customers.firstName, customer.firstName!),
+          eq(customers.lastName, customer.lastName!),
+        )!);
+      }
+      if (conditions.length === 0) return res.json([]);
+
+      const matches = await db.select()
+        .from(customers)
+        .where(and(or(...conditions), sql`${customers.id} != ${customer.id}`)!)
+        .limit(20);
+
+      res.json(matches);
+    } catch (error) {
+      console.error("Find duplicates error:", error);
+      res.status(500).json({ error: "Kunne ikke finne duplikater" });
+    }
+  });
+
+  // ========== Kunde-Hub: Manuell RFM-justering ==========
+  app.put("/api/admin/customers/:id/rfm-adjust", requireAdmin, async (req, res) => {
+    try {
+      const { rfmSegment, rfmRecency, rfmFrequency, rfmMonetary } = req.body as {
+        rfmSegment?: string; rfmRecency?: number; rfmFrequency?: number; rfmMonetary?: number;
+      };
+
+      const allowedSegments = ["champion", "loyal", "at_risk", "hibernating", "new", "lost"];
+      if (rfmSegment !== undefined && !allowedSegments.includes(rfmSegment)) {
+        return res.status(400).json({ error: "Ugyldig RFM-segment" });
+      }
+
+      const updates: any = { updatedAt: new Date() };
+      if (rfmSegment !== undefined) updates.rfmSegment = rfmSegment;
+      if (typeof rfmRecency === "number") updates.rfmRecency = rfmRecency;
+      if (typeof rfmFrequency === "number") updates.rfmFrequency = rfmFrequency;
+      if (typeof rfmMonetary === "number") updates.rfmMonetary = rfmMonetary;
+
+      if (Object.keys(updates).length === 1) {
+        return res.status(400).json({ error: "Ingen RFM-felter å oppdatere" });
+      }
+
+      const updated = await storage.updateCustomer(req.params.id, updates);
+      if (!updated) return res.status(404).json({ error: "Kunde ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("RFM adjust error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere RFM" });
+    }
+  });
+
+  // ========== Kunde-Hub: Slå opp kunde fra ordre ==========
+  app.get("/api/admin/orders/:id/customer-link", requireAdmin, async (req, res) => {
+    try {
+      const order = await storage.getOrderById(req.params.id);
+      if (!order) return res.status(404).json({ error: "Ordre ikke funnet" });
+      if (order.customerId) {
+        return res.json({ customerId: order.customerId });
+      }
+      // Fallback: lookup by phone
+      if (order.phone) {
+        const [match] = await db.select({ id: customers.id }).from(customers).where(eq(customers.phone, order.phone)).limit(1);
+        return res.json({ customerId: match?.id ?? null });
+      }
+      res.json({ customerId: null });
+    } catch (error) {
+      console.error("Order customer link error:", error);
+      res.status(500).json({ error: "Kunne ikke slå opp kunde" });
     }
   });
 

@@ -1,8 +1,23 @@
 import { useState, useEffect } from "react";
 import { InnholdTab } from "@/components/admin/InnholdTab";
 import { SEOAuditTab } from "@/components/admin/SEOAuditTab";
+import { AutopilotSeksjon } from "@/components/admin/AutopilotSeksjon";
+import { AutopilotReviewQueue } from "@/components/admin/AutopilotReviewQueue";
+import { ReviewsTab } from "@/components/ReviewsTab";
+import { TopicClustersTab } from "@/components/admin/TopicClustersTab";
 
-type InnholdSection = "bibliotek" | "kalender" | "seo" | "sider";
+type InnholdSection =
+  | "bibliotek"
+  | "kalender"
+  | "clusters"
+  | "seo"
+  | "sider"
+  | "autopilot-oversikt"
+  | "autopilot-sokeord"
+  | "autopilot-innstillinger"
+  | "autopilot-resultater"
+  | "autopilot-review"
+  | "anmeldelser";
 
 const sectionMap: Record<string, InnholdSection> = {
   bibliotek: "bibliotek",
@@ -11,9 +26,32 @@ const sectionMap: Record<string, InnholdSection> = {
   innhold: "bibliotek",
   kalender: "kalender",
   calendar: "kalender",
+  clusters: "clusters",
+  "topic-clusters": "clusters",
   seo: "seo",
   sider: "sider",
   pages: "sider",
+  autopilot: "autopilot-oversikt",
+  produksjon: "autopilot-oversikt",
+  pipeline: "autopilot-oversikt",
+  generate: "autopilot-oversikt",
+  "autopilot-oversikt": "autopilot-oversikt",
+  sokeord: "autopilot-sokeord",
+  "autopilot-sokeord": "autopilot-sokeord",
+  "ai-minne": "autopilot-innstillinger",
+  "autopilot-innstillinger": "autopilot-innstillinger",
+  resultater: "autopilot-resultater",
+  "autopilot-resultater": "autopilot-resultater",
+  "autopilot-review": "autopilot-review",
+  anmeldelser: "anmeldelser",
+  reviews: "anmeldelser",
+};
+
+const autopilotSubsection: Partial<Record<InnholdSection, string>> = {
+  "autopilot-oversikt": "oversikt",
+  "autopilot-sokeord": "sokeord",
+  "autopilot-innstillinger": "innstillinger",
+  "autopilot-resultater": "resultater",
 };
 
 interface InnholdSeksjonProps {
@@ -51,6 +89,8 @@ export function InnholdSeksjon({
     setActiveSection(resolved);
   }, [initialSection]);
 
+  const isAutopilot = activeSection.startsWith("autopilot-") && activeSection !== "autopilot-review";
+
   return (
     <div data-testid="panel-innhold-seksjon">
       {(activeSection === "bibliotek" || activeSection === "kalender" || activeSection === "sider") && (
@@ -73,7 +113,22 @@ export function InnholdSeksjon({
         />
       )}
 
+      {activeSection === "clusters" && <TopicClustersTab />}
+
       {activeSection === "seo" && <SEOAuditTab />}
+
+      {isAutopilot && (
+        <AutopilotSeksjon
+          initialSection={autopilotSubsection[activeSection]}
+          onEditArticle={onEditArticle}
+          onNewArticle={onNewArticle}
+          onReviewArticle={onReviewArticle}
+        />
+      )}
+
+      {activeSection === "autopilot-review" && <AutopilotReviewQueue />}
+
+      {activeSection === "anmeldelser" && <ReviewsTab />}
     </div>
   );
 }

@@ -14,7 +14,9 @@ import {
   type NewsletterSubscriber, type InsertNewsletterSubscriber, newsletterSubscribers,
   type ArticleTemplate, type InsertArticleTemplate, articleTemplates,
   type ContentProposal, type InsertContentProposal, contentProposals,
+  type TopicCluster, type InsertTopicCluster, topicClusters,
   type PipelineSettings, pipelineSettings,
+  articles,
 } from "@shared/schema";
 
 export async function getMediaAssets(options?: { type?: string; search?: string; limit?: number }): Promise<MediaAsset[]> {
@@ -550,4 +552,140 @@ export async function upsertPipelineSettings(settings: Partial<PipelineSettings>
     .values(settings)
     .returning();
   return created;
+}
+
+export async function getTopicClusters() {
+  const clusters = await db.select().from(topicClusters).orderBy(desc(topicClusters.updatedAt));
+  if (clusters.length === 0) return [];
+
+  const pillarIds = clusters.map(c => c.pillarArticleId).filter((x): x is string => Boolean(x));
+  const pillarRows = pillarIds.length > 0
+    ? await db.select({ id: articles.id, title: articles.title, slug: articles.slug }).from(articles).where(inArray(articles.id, pillarIds))
+    : [];
+  const pillarMap = new Map(pillarRows.map(p => [p.id, p]));
+
+  const spokeRows = pillarIds.length > 0
+    ? await db.select({
+        id: articles.id,
+        pillarArticleId: articles.pillarArticleId,
+        status: articles.status,
+        views: articles.views,
+      }).from(articles).where(and(inArray(articles.pillarArticleId, pillarIds), eq(articles.clusterRole, "spoke")))
+    : [];
+
+  const byPillar = new Map<string, typeof spokeRows>();
+  for (const s of spokeRows) {
+    if (!s.pillarArticleId) continue;
+    const arr = byPillar.get(s.pillarArticleId) || [];
+    arr.push(s);
+    byPillar.set(s.pillarArticleId, arr);
+  }
+
+  return clusters.map(c => {
+    const pillar = c.pillarArticleId ? pillarMap.get(c.pillarArticleId) : undefined;
+    const spokes = c.pillarArticleId ? (byPillar.get(c.pillarArticleId) || []) : [];
+    const statusMix: Record<string, number> = {};
+    let totalViews = 0;
+    for (const s of spokes) {
+      const k = s.status || "unknown";
+      statusMix[k] = (statusMix[k] || 0) + 1;
+      totalViews += s.views || 0;
+    }
+    return {
+      ...c,
+      spokeCount: spokes.length,
+      pillarTitle: pillar?.title ?? null,
+      pillarSlug: pillar?.slug ?? null,
+      totalViews,
+      statusMix,
+    };
+  });
+}
+
+export async function getTopicCluster(id: string) {
+  const [cluster] = await db.select().from(topicClusters).where(eq(topicClusters.id, id));
+  if (!cluster) return undefined;
+
+  let pillar: { id: string; title: string; slug: string; status: string; views: number } | null = null;
+  let spokes: Array<{ id: string; title: string; slug: string; status: string; views: number; clusterRole: string | null }> = [];
+
+  if (cluster.pillarArticleId) {
+    const [p] = await db.select({
+      id: articles.id, title: articles.title, slug: articles.slug, status: articles.status, views: articles.views,
+    }).from(articles).where(eq(articles.id, cluster.pillarArticleId));
+    if (p) pillar = { ...p, status: p.status || "draft", views: p.views || 0 };
+
+    spokes = (await db.select({
+      id: articles.id, title: articles.title, slug: articles.slug, status: articles.status, views: articles.views, clusterRole: articles.clusterRole,
+    }).from(articles).where(and(eq(articles.pillarArticleId, cluster.pillarArticleId), eq(articles.clusterRole, "spoke"))).orderBy(desc(articles.views)))
+      .map(s => ({ ...s, status: s.status || "draft", views: s.views || 0 }));
+  }
+
+  return { ...cluster, pillar, spokes };
+}
+
+export async function createTopicCluster(data: InsertTopicCluster): Promise<TopicCluster> {
+  const [created] = await db.insert(topicClusters).values(data).returning();
+
+  if (created.pillarArticleId) {
+    await db.update(articles)
+      .set({ clusterRole: "pillar", pillarArticleId: null })
+      .where(eq(articles.id, created.pillarArticleId));
+  }
+  return created;
+}
+
+export async function updateTopicCluster(id: string, data: Partial<InsertTopicCluster>): Promise<TopicCluster | undefined> {
+  const [existing] = await db.select().from(topicClusters).where(eq(topicClusters.id, id));
+  if (!existing) return undefined;
+
+  const [updated] = await db.update(topicClusters)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(topicClusters.id, id))
+    .returning();
+
+  if (data.pillarArticleId !== undefined && data.pillarArticleId !== existing.pillarArticleId) {
+    if (existing.pillarArticleId) {
+      await db.update(articles)
+        .set({ clusterRole: "standalone", pillarArticleId: null })
+        .where(eq(articles.id, existing.pillarArticleId));
+      await db.update(articles)
+        .set({ pillarArticleId: data.pillarArticleId ?? null })
+        .where(and(eq(articles.pillarArticleId, existing.pillarArticleId), eq(articles.clusterRole, "spoke")));
+    }
+    if (data.pillarArticleId) {
+      await db.update(articles)
+        .set({ clusterRole: "pillar", pillarArticleId: null })
+        .where(eq(articles.id, data.pillarArticleId));
+    }
+  }
+  return updated;
+}
+
+export async function deleteTopicCluster(id: string): Promise<boolean> {
+  const [existing] = await db.select().from(topicClusters).where(eq(topicClusters.id, id));
+  if (!existing) return false;
+
+  if (existing.pillarArticleId) {
+    await db.update(articles)
+      .set({ clusterRole: "standalone", pillarArticleId: null })
+      .where(or(eq(articles.id, existing.pillarArticleId), eq(articles.pillarArticleId, existing.pillarArticleId))!);
+  }
+  await db.delete(topicClusters).where(eq(topicClusters.id, id));
+  return true;
+}
+
+export async function assignArticleToCluster(
+  articleId: string,
+  payload: { clusterRole: "pillar" | "spoke" | "standalone"; pillarArticleId: string | null }
+) {
+  const update: { clusterRole: string; pillarArticleId: string | null } = {
+    clusterRole: payload.clusterRole,
+    pillarArticleId: payload.clusterRole === "spoke" ? payload.pillarArticleId : null,
+  };
+  const [row] = await db.update(articles)
+    .set(update)
+    .where(eq(articles.id, articleId))
+    .returning({ id: articles.id, clusterRole: articles.clusterRole, pillarArticleId: articles.pillarArticleId });
+  return row;
 }

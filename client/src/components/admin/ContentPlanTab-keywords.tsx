@@ -11,9 +11,22 @@ import {
   Search,
   Sparkles,
   X,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import type { KeywordSuggestion, Category } from "./ContentPlanTab-types";
 import { intentLabels, getDifficultyColor, getRelevanceBg } from "./ContentPlanTab-types";
+
+type SortKey =
+  | "keyword"
+  | "searchVolume"
+  | "difficulty"
+  | "relevanceScore"
+  | "searchIntent"
+  | "estimatedTraffic"
+  | "category"
+  | "approved";
 
 export function KeywordsSubTab() {
   const queryClient = useQueryClient();
@@ -27,6 +40,21 @@ export function KeywordsSubTab() {
   const [searchQuery, setSearchQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editKeyword, setEditKeyword] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const handleSort = (key: SortKey) => {
+    if (sortKey !== key) {
+      setSortKey(key);
+      setSortDir("desc");
+      return;
+    }
+    if (sortDir === "desc") {
+      setSortDir("asc");
+      return;
+    }
+    setSortKey(null);
+  };
 
   const { data: keywords = [], isLoading } = useQuery<KeywordSuggestion[]>({
     queryKey: ["admin-search-terms"],
@@ -96,6 +124,48 @@ export function KeywordsSubTab() {
     if (searchQuery && !kw.keyword.toLowerCase().includes(searchQuery.toLowerCase())) return false;
     return true;
   });
+
+  const getSortValue = (kw: KeywordSuggestion, key: SortKey): string | number => {
+    switch (key) {
+      case "keyword":
+        return kw.keyword?.toLowerCase() ?? "";
+      case "searchVolume":
+        return kw.searchVolume ?? -1;
+      case "difficulty":
+        return kw.difficulty ?? -1;
+      case "relevanceScore":
+        return kw.relevanceScore ?? -1;
+      case "searchIntent":
+        return (kw.searchIntent ? intentLabels[kw.searchIntent] || kw.searchIntent : "").toLowerCase();
+      case "estimatedTraffic":
+        return kw.estimatedTraffic ?? -1;
+      case "category": {
+        const cat = categories.find((c) => c.id === kw.categoryId);
+        return (cat?.name ?? "").toLowerCase();
+      }
+      case "approved":
+        return kw.approved ? 1 : 0;
+    }
+  };
+
+  const sorted = sortKey
+    ? [...filtered].sort((a, b) => {
+        const av = getSortValue(a, sortKey);
+        const bv = getSortValue(b, sortKey);
+        if (av < bv) return sortDir === "asc" ? -1 : 1;
+        if (av > bv) return sortDir === "asc" ? 1 : -1;
+        return 0;
+      })
+    : filtered;
+
+  const SortIcon = ({ column }: { column: SortKey }) => {
+    if (sortKey !== column) return <ArrowUpDown size={12} className="text-stone-400" />;
+    return sortDir === "asc" ? (
+      <ArrowUp size={12} className="text-[#D4AF37]" />
+    ) : (
+      <ArrowDown size={12} className="text-[#D4AF37]" />
+    );
+  };
 
   return (
     <div className="bg-white border border-stone-200 p-6" data-testid="panel-keywords">
@@ -224,19 +294,83 @@ export function KeywordsSubTab() {
           <table className="w-full text-sm" data-testid="table-keywords">
             <thead>
               <tr className="border-b border-stone-200">
-                <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Søkeord</th>
-                <th className="text-right py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Volum</th>
-                <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Vanskelighet</th>
-                <th className="text-center py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Relevans</th>
-                <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Intensjon</th>
-                <th className="text-right py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Trafikk</th>
-                <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Kategori</th>
-                <th className="text-center py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Status</th>
+                <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">
+                  <button
+                    onClick={() => handleSort("keyword")}
+                    className="inline-flex items-center gap-1 hover:text-stone-700"
+                    data-testid="sort-keyword"
+                  >
+                    Søkeord <SortIcon column="keyword" />
+                  </button>
+                </th>
+                <th className="text-right py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">
+                  <button
+                    onClick={() => handleSort("searchVolume")}
+                    className="inline-flex items-center gap-1 hover:text-stone-700 ml-auto"
+                    data-testid="sort-searchVolume"
+                  >
+                    Volum <SortIcon column="searchVolume" />
+                  </button>
+                </th>
+                <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">
+                  <button
+                    onClick={() => handleSort("difficulty")}
+                    className="inline-flex items-center gap-1 hover:text-stone-700"
+                    data-testid="sort-difficulty"
+                  >
+                    Vanskelighet <SortIcon column="difficulty" />
+                  </button>
+                </th>
+                <th className="text-center py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">
+                  <button
+                    onClick={() => handleSort("relevanceScore")}
+                    className="inline-flex items-center gap-1 hover:text-stone-700 mx-auto"
+                    data-testid="sort-relevanceScore"
+                  >
+                    Relevans <SortIcon column="relevanceScore" />
+                  </button>
+                </th>
+                <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">
+                  <button
+                    onClick={() => handleSort("searchIntent")}
+                    className="inline-flex items-center gap-1 hover:text-stone-700"
+                    data-testid="sort-searchIntent"
+                  >
+                    Intensjon <SortIcon column="searchIntent" />
+                  </button>
+                </th>
+                <th className="text-right py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">
+                  <button
+                    onClick={() => handleSort("estimatedTraffic")}
+                    className="inline-flex items-center gap-1 hover:text-stone-700 ml-auto"
+                    data-testid="sort-estimatedTraffic"
+                  >
+                    Trafikk <SortIcon column="estimatedTraffic" />
+                  </button>
+                </th>
+                <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">
+                  <button
+                    onClick={() => handleSort("category")}
+                    className="inline-flex items-center gap-1 hover:text-stone-700"
+                    data-testid="sort-category"
+                  >
+                    Kategori <SortIcon column="category" />
+                  </button>
+                </th>
+                <th className="text-center py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">
+                  <button
+                    onClick={() => handleSort("approved")}
+                    className="inline-flex items-center gap-1 hover:text-stone-700 mx-auto"
+                    data-testid="sort-approved"
+                  >
+                    Status <SortIcon column="approved" />
+                  </button>
+                </th>
                 <th className="text-right py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Handlinger</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((kw) => {
+              {sorted.map((kw) => {
                 const cat = categories.find((c) => c.id === kw.categoryId);
                 const isEditing = editingId === kw.id;
                 return (

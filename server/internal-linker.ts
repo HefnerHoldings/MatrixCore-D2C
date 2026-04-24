@@ -53,6 +53,8 @@ export async function getInternalLinkSuggestions(
     categoryId: articles.categoryId,
     excerpt: articles.excerpt,
     content: articles.content,
+    pillarArticleId: articles.pillarArticleId,
+    clusterRole: articles.clusterRole,
   }).from(articles).where(
     and(
       ne(articles.id, articleId),
@@ -62,12 +64,37 @@ export async function getInternalLinkSuggestions(
 
   if (allArticles.length === 0) return [];
 
+  const [source] = await db.select({
+    pillarArticleId: articles.pillarArticleId,
+    clusterRole: articles.clusterRole,
+  }).from(articles).where(eq(articles.id, articleId)).limit(1);
+  const sourceClusterRole = source?.clusterRole || 'standalone';
+  const sourcePillarId = sourceClusterRole === 'pillar' ? articleId : source?.pillarArticleId || null;
+
   const sourceKeywords = extractKeywords(articleContent);
   const sourceKwList = articleKeywords ? articleKeywords.split(',').map(k => k.trim().toLowerCase()) : [];
 
   const scored: LinkSuggestion[] = allArticles.map(target => {
     let score = 0;
     const reasons: string[] = [];
+
+    const targetClusterRole = target.clusterRole || 'standalone';
+    const targetPillarId = targetClusterRole === 'pillar' ? target.id : target.pillarArticleId;
+    const sameCluster = sourcePillarId && targetPillarId && sourcePillarId === targetPillarId;
+    if (sameCluster) {
+      if (sourceClusterRole === 'spoke' && targetClusterRole === 'pillar') {
+        score += 5;
+        reasons.push('Pillar i samme cluster');
+      } else if (sourceClusterRole === 'pillar' && targetClusterRole === 'spoke') {
+        score += 4;
+        reasons.push('Spoke i samme cluster');
+      } else {
+        score += 3.5;
+        reasons.push('Samme cluster');
+      }
+    } else if (sourcePillarId && targetPillarId && sourcePillarId !== targetPillarId) {
+      score -= 0.75;
+    }
 
     if (articleCategoryId && target.categoryId === articleCategoryId) {
       score += 3;

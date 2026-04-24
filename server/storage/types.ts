@@ -30,6 +30,7 @@ import type {
   ProductReview, InsertProductReview,
   VideoReview, InsertVideoReview,
   ContentProposal, InsertContentProposal,
+  TopicCluster, InsertTopicCluster,
   PipelineSettings,
   Customer, InsertCustomer, UpdateCustomer,
   CustomerAddress, InsertCustomerAddress,
@@ -302,6 +303,17 @@ export interface IStorage {
   updateContentProposal(id: string, data: Partial<InsertContentProposal>): Promise<ContentProposal | undefined>;
   deleteContentProposal(id: string): Promise<boolean>;
   getContentProposalsByDateRange(start: Date, end: Date): Promise<ContentProposal[]>;
+
+  getTopicClusters(): Promise<Array<TopicCluster & { spokeCount: number; pillarTitle: string | null; pillarSlug: string | null; totalViews: number; statusMix: Record<string, number> }>>;
+  getTopicCluster(id: string): Promise<(TopicCluster & {
+    pillar: { id: string; title: string; slug: string; status: string; views: number } | null;
+    spokes: Array<{ id: string; title: string; slug: string; status: string; views: number; clusterRole: string | null }>;
+  }) | undefined>;
+  createTopicCluster(data: InsertTopicCluster): Promise<TopicCluster>;
+  updateTopicCluster(id: string, data: Partial<InsertTopicCluster>): Promise<TopicCluster | undefined>;
+  deleteTopicCluster(id: string): Promise<boolean>;
+  assignArticleToCluster(articleId: string, payload: { clusterRole: "pillar" | "spoke" | "standalone"; pillarArticleId: string | null }): Promise<{ id: string; clusterRole: string | null; pillarArticleId: string | null } | undefined>;
+
   getPipelineSettings(): Promise<PipelineSettings | undefined>;
   upsertPipelineSettings(settings: Partial<PipelineSettings>): Promise<PipelineSettings>;
 

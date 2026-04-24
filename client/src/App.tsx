@@ -45,6 +45,7 @@ const ErfaringerPage = lazy(() => import("@/pages/erfaringer"));
 const VideoomtalePage = lazy(() => import("@/pages/videoomtale"));
 const VilkarProduktomtalerPage = lazy(() => import("@/pages/vilkar-produktomtaler"));
 import AdminDashboard from "@/pages/admin/index";
+const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
 const RapportPage = lazy(() => import("@/pages/RapportPage"));
 const PortalApp = lazy(() => import("@/pages/portal/PortalApp"));
 const PartnerPortal = lazy(() => import("@/pages/partner/PartnerPortal"));
@@ -169,6 +170,7 @@ const STATIC_ROUTES = [
   "/admin/innhold",
   "/admin/markedsforing",
   "/admin/analyse",
+  "/admin/innsikt",
   "/admin/system",
   "/admin/ordre",
   "/admin/produksjon",
@@ -177,6 +179,8 @@ const STATIC_ROUTES = [
   "/admin/ytelse",
   "/admin/anmeldelser",
   "/admin/drift",
+  "/admin/markedsforing/drift",
+  "/admin/markedsforing/kampanjer",
   "/admin/seo",
   "/admin/innstillinger",
   "/admin/begreper",
@@ -233,6 +237,42 @@ function Router() {
             <AdminErrorBoundary>
               <Suspense fallback={<AdminLoader />}>
                 <AdminDashboard initialTab="content-review" initialReviewArticleId={params.articleId} />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        <Route path="/admin/innhold/:articleId">
+          {(params) => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <ArticleHub />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        <Route path="/admin/markedsforing/kampanjer/:id">
+          {(params) => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminDashboard initialTab="markedsforing" initialCampaignHubId={params.id} />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        <Route path="/admin/markedsforing/drift">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminDashboard initialTab="markedsforing" initialDriftView />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        <Route path="/admin/salg/kunder/:id">
+          {(params) => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminDashboard initialTab="kunder" initialCustomerHubId={params.id} />
               </Suspense>
             </AdminErrorBoundary>
           )}
