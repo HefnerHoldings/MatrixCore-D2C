@@ -42,6 +42,9 @@ export interface PipelineSettings {
   lastResearchRunAt: string | null;
   contentPhase: string;
   autoApproveProposals: boolean;
+  useVisualEngineV2: boolean;
+  visualEngineV2Variants: number;
+  visualEngineV2SimilarityThreshold: number;
 }
 
 export interface Category {

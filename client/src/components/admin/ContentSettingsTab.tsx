@@ -60,6 +60,10 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
   const [pillarFrequency, setPillarFrequency] = useState(2);
   const [autoApproveProposals, setAutoApproveProposals] = useState(false);
 
+  const [useVisualEngineV2, setUseVisualEngineV2] = useState(false);
+  const [visualEngineV2Variants, setVisualEngineV2Variants] = useState(3);
+  const [visualEngineV2SimilarityThreshold, setVisualEngineV2SimilarityThreshold] = useState(0.85);
+
   const { data: settings, isLoading } = useQuery<PipelineSettings>({
     queryKey: ["pipeline-settings"],
     queryFn: () => apiRequest<PipelineSettings>("/api/admin/pipeline-settings"),
@@ -104,6 +108,9 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
       setResearchFrequency(settings.researchFrequency ?? 1);
       setPillarFrequency(settings.pillarFrequency ?? 2);
       setAutoApproveProposals(settings.autoApproveProposals ?? false);
+      setUseVisualEngineV2(settings.useVisualEngineV2 ?? false);
+      setVisualEngineV2Variants(settings.visualEngineV2Variants ?? 3);
+      setVisualEngineV2SimilarityThreshold(settings.visualEngineV2SimilarityThreshold ?? 0.85);
     }
   }, [settings]);
 
@@ -210,6 +217,9 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
       researchFrequency,
       pillarFrequency,
       autoApproveProposals,
+      useVisualEngineV2,
+      visualEngineV2Variants,
+      visualEngineV2SimilarityThreshold,
     });
   };
 
@@ -458,6 +468,12 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
             setImagePreference={setImagePreference}
             imageStyleDirective={imageStyleDirective}
             setImageStyleDirective={setImageStyleDirective}
+            useVisualEngineV2={useVisualEngineV2}
+            setUseVisualEngineV2={setUseVisualEngineV2}
+            visualEngineV2Variants={visualEngineV2Variants}
+            setVisualEngineV2Variants={setVisualEngineV2Variants}
+            visualEngineV2SimilarityThreshold={visualEngineV2SimilarityThreshold}
+            setVisualEngineV2SimilarityThreshold={setVisualEngineV2SimilarityThreshold}
           />
         )}
 
