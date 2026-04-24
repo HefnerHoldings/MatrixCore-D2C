@@ -182,6 +182,7 @@ export class DatabaseStorage implements IStorage {
   getLatestScheduleRun = content.getLatestScheduleRun;
   getEstimatedRunCostNok = content.getEstimatedRunCostNok;
   aggregateScheduleRun = content.aggregateScheduleRun;
+  backfillScheduleRunAggregates = content.backfillScheduleRunAggregates;
   getArticleVersions = content.getArticleVersions;
   createArticleVersion = content.createArticleVersion;
   getLatestVersionNumber = content.getLatestVersionNumber;

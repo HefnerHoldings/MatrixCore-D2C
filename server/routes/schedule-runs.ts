@@ -6,6 +6,7 @@ import { db } from "../db";
 import { scheduleRuns } from "@shared/schema";
 import { articles } from "@shared/schema/core";
 import { logger } from "../logger";
+import { storage } from "../storage";
 
 const createSchema = z.object({
   mode: z.enum(["weekly", "campaign", "single"]),
@@ -74,11 +75,29 @@ export function registerScheduleRunRoutes(app: Express): void {
         ? Math.min(limitRaw, 100)
         : 10;
 
-      const rows = await db
+      let rows = await db
         .select()
         .from(scheduleRuns)
         .orderBy(desc(scheduleRuns.startedAt))
         .limit(limit);
+
+      // Backfill any completed-but-unaggregated rows so the panel always shows
+      // estimated vs faktisk consistently — also for older runs.
+      const needsBackfill = rows
+        .filter((r) => r.status === "completed" && r.articleId && r.costActualNok == null)
+        .map((r) => r.id);
+      if (needsBackfill.length > 0) {
+        try {
+          await storage.backfillScheduleRunAggregates({ runIds: needsBackfill, limit: needsBackfill.length });
+          rows = await db
+            .select()
+            .from(scheduleRuns)
+            .orderBy(desc(scheduleRuns.startedAt))
+            .limit(limit);
+        } catch (aggErr) {
+          logger.warn("ScheduleRuns", "Backfill on list failed", { error: String(aggErr) });
+        }
+      }
 
       const articleIds = Array.from(
         new Set(rows.map((r) => r.articleId).filter((id): id is string => !!id)),

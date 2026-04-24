@@ -401,7 +401,22 @@ export function startScheduler(intervalMinutes: number = 180): void {
   import("../fraud-engine").then(({ backfillNormalizedAddressHashes }) => {
     backfillNormalizedAddressHashes().catch((e: unknown) => logger.warn("Scheduler", "Address backfill failed", { error: String(e) }));
   }).catch((e: unknown) => logger.warn("Scheduler", "Fraud engine import failed", { error: String(e) }));
-  
+
+  // One-shot backfill of cost_actual_nok / quality metrics for any historical
+  // schedule_runs rows that were never aggregated. Fire-and-forget so server
+  // startup is not blocked.
+  storage
+    .backfillScheduleRunAggregates({ limit: 500 })
+    .then((result) => {
+      if (result.scanned > 0) {
+        logger.info(
+          "Scheduler",
+          `Schedule run backfill: ${result.updated}/${result.scanned} historical runs aggregated`,
+        );
+      }
+    })
+    .catch((e: unknown) => logger.warn("Scheduler", "Schedule run backfill failed", { error: String(e) }));
+
   runScheduler();
 
   quickTasksInterval = setInterval(async () => {
