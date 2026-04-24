@@ -91,9 +91,28 @@ interface SyncTrendResponse {
   buckets: SyncTrendBucket[];
 }
 
-const STALE_SYNC_HOURS = 2;
-const FAILURE_RATE_THRESHOLD = 0.2;
+const DEFAULT_STALE_SYNC_HOURS = 2;
+const DEFAULT_FAILURE_RATE_THRESHOLD = 0.2;
 const REFETCH_INTERVAL_MS = 30_000;
+
+interface SiteSettingsResponse {
+  driftStaleSyncHours?: string | null;
+  driftFailureRateThreshold?: string | null;
+  [key: string]: string | null | undefined;
+}
+
+function parseStaleSyncHours(raw: string | null | undefined): number {
+  if (raw === null || raw === undefined || raw === "") return DEFAULT_STALE_SYNC_HOURS;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_STALE_SYNC_HOURS;
+}
+
+function parseFailureRateThreshold(raw: string | null | undefined): number {
+  if (raw === null || raw === undefined || raw === "") return DEFAULT_FAILURE_RATE_THRESHOLD;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_FAILURE_RATE_THRESHOLD;
+  return Math.min(1, n / 100);
+}
 
 function formatDateTime(dateStr: string | null) {
   if (!dateStr) return "—";
@@ -126,6 +145,22 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
   const sinceIso = useMemo(() => {
     return new Date(Date.now() - windowOpt.hours * 60 * 60 * 1000).toISOString();
   }, [windowOpt]);
+
+  const siteSettingsQuery = useQuery<SiteSettingsResponse>({
+    queryKey: ["site-settings"],
+    queryFn: () => apiRequest<SiteSettingsResponse>("/api/admin/site-settings"),
+    staleTime: 60_000,
+  });
+  const staleSyncHours = parseStaleSyncHours(siteSettingsQuery.data?.driftStaleSyncHours);
+  const failureRateThreshold = parseFailureRateThreshold(siteSettingsQuery.data?.driftFailureRateThreshold);
+
+  const siteSettingsQuery = useQuery<SiteSettingsResponse>({
+    queryKey: ["site-settings"],
+    queryFn: () => apiRequest<SiteSettingsResponse>("/api/admin/site-settings"),
+    staleTime: 60_000,
+  });
+  const staleSyncHours = parseStaleSyncHours(siteSettingsQuery.data?.driftStaleSyncHours);
+  const failureRateThreshold = parseFailureRateThreshold(siteSettingsQuery.data?.driftFailureRateThreshold);
 
   const syncQuery = useQuery<WooSyncLog[]>({
     queryKey: ["admin-woo-sync-log", sinceIso],
@@ -275,12 +310,12 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
   const lastSuccessfulSyncAgeMs = lastSuccessfulSync?.startedAt
     ? Date.now() - new Date(lastSuccessfulSync.startedAt).getTime()
     : null;
-  const syncIsStale = lastSuccessfulSyncAgeMs !== null && lastSuccessfulSyncAgeMs > STALE_SYNC_HOURS * 60 * 60 * 1000;
+  const syncIsStale = lastSuccessfulSyncAgeMs !== null && lastSuccessfulSyncAgeMs > staleSyncHours * 60 * 60 * 1000;
   const syncNeverRan = lastSuccessfulSync === null && lastSuccessfulSyncQuery.isSuccess && allRecentSyncs.length === 0;
 
   const failureRate = syncStats.hasData ? syncStats.failed / Math.max(syncStats.total, 1) : 0;
   const anyQueryError = syncQuery.isError || conversionQuery.isError || fraudQuery.isError || lastSuccessfulSyncQuery.isError;
-  const systemHasFailure = syncStats.hasData && (failureRate >= FAILURE_RATE_THRESHOLD || syncStats.failed > 0);
+  const systemHasFailure = syncStats.hasData && (failureRate >= failureRateThreshold || syncStats.failed > 0);
   const systemStatus: { label: string; ok: boolean; warn: boolean } = anyQueryError
     ? { label: "Henter data feilet", ok: false, warn: true }
     : syncNeverRan
@@ -324,7 +359,10 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
             ))}
           </div>
         </div>
-        <p className="text-xs text-stone-500 mb-4">Systemstatus, WooCommerce-synkronisering og svindelbeskyttelse.</p>
+        <p className="text-xs text-stone-500 mb-1">Systemstatus, WooCommerce-synkronisering og svindelbeskyttelse.</p>
+        <p className="text-[10px] text-stone-400 mb-4" data-testid="text-drift-thresholds">
+          Terskler: forsinket synk &gt; {staleSyncHours} t · feilrate ≥ {Math.round(failureRateThreshold * 100)}%. Justeres i Innstillinger → Drift-terskler.
+        </p>
         <div className="flex items-center gap-1 flex-wrap">
           {[
             { label: "WooCommerce", icon: <Database size={12} />, view: "woocommerce" },
@@ -489,7 +527,7 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
                       tickFormatter={(v: number) => `${v}%`}
                     />
                     <ReferenceLine
-                      y={Math.round(FAILURE_RATE_THRESHOLD * 100)}
+                      y={Math.round(failureRateThreshold * 100)}
                       stroke="#d6d3d1"
                       strokeDasharray="3 3"
                       strokeWidth={1}

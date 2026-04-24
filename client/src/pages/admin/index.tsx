@@ -116,6 +116,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "clusters", label: "Topic Clusters", icon: Network, group: "Artikler" },
     { key: "seo", label: "SEO", icon: Search, group: "Artikler" },
     { key: "sider", label: "Sider", icon: FileCode2, group: "Artikler" },
+    { key: "bildelogg", label: "Bildelogg", icon: Image, group: "Artikler" },
     { key: "autopilot-oversikt", label: "Pipeline", icon: Zap, group: "Autopilot" },
     { key: "autopilot-sokeord", label: "Søkeord & Planer", icon: Search, group: "Autopilot" },
     { key: "autopilot-innstillinger", label: "Innstillinger & AI-minne", icon: Settings, group: "Autopilot" },
@@ -197,6 +198,8 @@ const LEGACY_TAB_MAP: Record<string, ActiveTab> = {
   kalender: "innhold",
   pages: "innhold",
   sider: "innhold",
+  bildelogg: "innhold",
+  "image-log": "innhold",
   autopilot: "innhold",
   produksjon: "innhold",
   pipeline: "innhold",
@@ -311,6 +314,8 @@ const LEGACY_SUBSECTION_MAP: Record<string, string> = {
   seo: "seo",
   sider: "sider",
   pages: "sider",
+  bildelogg: "bildelogg",
+  "image-log": "bildelogg",
 
   // Innhold — Autopilot
   autopilot: "autopilot-oversikt",

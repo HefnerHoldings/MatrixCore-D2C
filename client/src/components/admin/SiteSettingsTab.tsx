@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { defaultSiteSettings, type SiteSettings } from "@shared/theme-config";
-import { Save, Globe, Mail, Phone, MapPin, Share2, Search, Loader2, CheckCircle2, Upload, X, Image as ImageIcon } from "lucide-react";
+import { Save, Globe, Mail, Phone, MapPin, Share2, Search, Loader2, CheckCircle2, Upload, X, Image as ImageIcon, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -533,6 +533,51 @@ export function SiteSettingsTab() {
               data-testid="input-campaign-default-platforms"
             />
             <p className="text-[10px] text-stone-400 mt-1">Kommaseparerte plattformer: facebook, vg_native, google_display, tiktok, instagram</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="bg-white border border-stone-200 p-6 space-y-4" data-testid="section-drift-thresholds">
+        <div className="flex items-center gap-2 mb-2">
+          <AlertTriangle size={18} className="text-[#D4AF37]" />
+          <h3 className="font-semibold text-sm uppercase tracking-wide text-stone-700">Drift-terskler</h3>
+        </div>
+        <p className="text-xs text-stone-500">
+          Bestemmer når Drift-dashbordet markerer systemstatus som «Synk er forsinket» eller «Synkfeil». Endring slår igjennom umiddelbart uten ny utrulling.
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <Label htmlFor="driftStaleSyncHours">Forsinket synk-grense (timer)</Label>
+            <Input
+              id="driftStaleSyncHours"
+              type="number"
+              min={1}
+              step={1}
+              value={form.driftStaleSyncHours}
+              onChange={e => updateField("driftStaleSyncHours", e.target.value)}
+              placeholder="2"
+              data-testid="input-drift-stale-sync-hours"
+            />
+            <p className="text-[10px] text-stone-400 mt-1">
+              Status vises som «Synk er forsinket» når siste vellykkede synk er eldre enn dette antallet timer. Standard: 2 t.
+            </p>
+          </div>
+          <div>
+            <Label htmlFor="driftFailureRateThreshold">Feilrate-grense (%)</Label>
+            <Input
+              id="driftFailureRateThreshold"
+              type="number"
+              min={1}
+              max={100}
+              step={1}
+              value={form.driftFailureRateThreshold}
+              onChange={e => updateField("driftFailureRateThreshold", e.target.value)}
+              placeholder="20"
+              data-testid="input-drift-failure-rate-threshold"
+            />
+            <p className="text-[10px] text-stone-400 mt-1">
+              Status vises som «Synkfeil» når andelen feilede synker i tidsvinduet er minst denne prosenten. Standard: 20 %.
+            </p>
           </div>
         </div>
       </section>
