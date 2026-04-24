@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { z } from "zod";
-import { desc, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
 import { scheduleRuns } from "@shared/schema";
@@ -21,6 +21,23 @@ const createSchema = z.object({
   scheduledFor: z.string().datetime({ offset: true }).optional().nullable()
     .or(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/).optional().nullable()),
 });
+
+const ALLOWED_MODES = ["weekly", "single", "campaign", "manual", "scheduled"] as const;
+const ALLOWED_STATUSES = ["queued", "running", "completed", "failed", "cancelled"] as const;
+
+function parseCsv(value: unknown, allowed: readonly string[]): string[] {
+  if (typeof value !== "string" || !value.trim()) return [];
+  return value
+    .split(",")
+    .map((v) => v.trim())
+    .filter((v) => allowed.includes(v));
+}
+
+function parseDate(value: unknown): Date | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
 
 export function registerScheduleRunRoutes(app: Express): void {
   app.post("/api/admin/schedule-runs", requireAdmin, async (req, res) => {
@@ -72,14 +89,84 @@ export function registerScheduleRunRoutes(app: Express): void {
     try {
       const limitRaw = Number.parseInt(String(req.query.limit ?? ""), 10);
       const limit = Number.isFinite(limitRaw) && limitRaw > 0
-        ? Math.min(limitRaw, 100)
+        ? Math.min(limitRaw, 200)
         : 10;
+      const offsetRaw = Number.parseInt(String(req.query.offset ?? ""), 10);
+      const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? offsetRaw : 0;
 
-      let rows = await db
-        .select()
-        .from(scheduleRuns)
-        .orderBy(desc(scheduleRuns.startedAt))
-        .limit(limit);
+      const modes = parseCsv(req.query.mode, ALLOWED_MODES);
+      const statuses = parseCsv(req.query.status, ALLOWED_STATUSES);
+      const dateFrom = parseDate(req.query.dateFrom);
+      const dateTo = parseDate(req.query.dateTo);
+      const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+
+      const conditions = [] as ReturnType<typeof eq>[];
+      if (modes.length > 0) conditions.push(inArray(scheduleRuns.mode, modes) as any);
+      if (statuses.length > 0) conditions.push(inArray(scheduleRuns.status, statuses) as any);
+      if (dateFrom) conditions.push(gte(scheduleRuns.startedAt, dateFrom) as any);
+      if (dateTo) conditions.push(lte(scheduleRuns.startedAt, dateTo) as any);
+      if (q.length > 0) {
+        const pattern = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+        conditions.push(
+          or(
+            ilike(scheduleRuns.keyword, pattern),
+            ilike(articles.title, pattern),
+          ) as any,
+        );
+      }
+
+      const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+      const wantsTotal =
+        offset > 0 ||
+        modes.length > 0 ||
+        statuses.length > 0 ||
+        dateFrom !== null ||
+        dateTo !== null ||
+        q.length > 0 ||
+        req.query.withTotal === "1";
+
+      const fetchRows = async () => {
+        const baseQuery = db
+          .select({
+            id: scheduleRuns.id,
+            scheduleId: scheduleRuns.scheduleId,
+            status: scheduleRuns.status,
+            articleId: scheduleRuns.articleId,
+            keyword: scheduleRuns.keyword,
+            categoryId: scheduleRuns.categoryId,
+            imageGenerated: scheduleRuns.imageGenerated,
+            errorMessage: scheduleRuns.errorMessage,
+            mode: scheduleRuns.mode,
+            settingsSnapshot: scheduleRuns.settingsSnapshot,
+            costEstimatedNok: scheduleRuns.costEstimatedNok,
+            costActualNok: scheduleRuns.costActualNok,
+            qualityAvg: scheduleRuns.qualityAvg,
+            imageQualityAvg: scheduleRuns.imageQualityAvg,
+            manualEditsCount: scheduleRuns.manualEditsCount,
+            suggestionsGenerated: scheduleRuns.suggestionsGenerated,
+            suggestionsAccepted: scheduleRuns.suggestionsAccepted,
+            startedAt: scheduleRuns.startedAt,
+            completedAt: scheduleRuns.completedAt,
+            articleTitle: articles.title,
+            articleSlug: articles.slug,
+            articleStatus: articles.status,
+          })
+          .from(scheduleRuns)
+          .leftJoin(articles, eq(scheduleRuns.articleId, articles.id));
+
+        return whereClause
+          ? await baseQuery
+              .where(whereClause)
+              .orderBy(desc(scheduleRuns.startedAt))
+              .limit(limit)
+              .offset(offset)
+          : await baseQuery
+              .orderBy(desc(scheduleRuns.startedAt))
+              .limit(limit)
+              .offset(offset);
+      };
+
+      let rows = await fetchRows();
 
       // Backfill any completed-but-unaggregated rows so the panel always shows
       // estimated vs faktisk consistently — also for older runs.
@@ -89,42 +176,29 @@ export function registerScheduleRunRoutes(app: Express): void {
       if (needsBackfill.length > 0) {
         try {
           await storage.backfillScheduleRunAggregates({ runIds: needsBackfill, limit: needsBackfill.length });
-          rows = await db
-            .select()
-            .from(scheduleRuns)
-            .orderBy(desc(scheduleRuns.startedAt))
-            .limit(limit);
+          rows = await fetchRows();
         } catch (aggErr) {
           logger.warn("ScheduleRuns", "Backfill on list failed", { error: String(aggErr) });
         }
       }
 
-      const articleIds = Array.from(
-        new Set(rows.map((r) => r.articleId).filter((id): id is string => !!id)),
-      );
-
-      let articleMap = new Map<string, { title: string; slug: string; status: string }>();
-      if (articleIds.length > 0) {
-        const articleRows = await db
-          .select({ id: articles.id, title: articles.title, slug: articles.slug, status: articles.status })
-          .from(articles)
-          .where(inArray(articles.id, articleIds));
-        articleMap = new Map(
-          articleRows.map((a) => [a.id, { title: a.title, slug: a.slug, status: a.status }]),
-        );
+      if (!wantsTotal) {
+        // Backward compatible array response for existing callers.
+        return res.json(rows);
       }
 
-      const enriched = rows.map((row) => {
-        const article = row.articleId ? articleMap.get(row.articleId) : undefined;
-        return {
-          ...row,
-          articleTitle: article?.title ?? null,
-          articleSlug: article?.slug ?? null,
-          articleStatus: article?.status ?? null,
-        };
-      });
+      const totalRow = whereClause
+        ? await db
+            .select({ value: sql<number>`count(*)::int` })
+            .from(scheduleRuns)
+            .leftJoin(articles, eq(scheduleRuns.articleId, articles.id))
+            .where(whereClause)
+        : await db
+            .select({ value: sql<number>`count(*)::int` })
+            .from(scheduleRuns);
 
-      res.json(enriched);
+      const total = totalRow[0]?.value ?? 0;
+      res.json({ items: rows, total, limit, offset });
     } catch (err: unknown) {
       logger.error("ScheduleRuns", "Failed to list schedule runs", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke hente kjøringer" });

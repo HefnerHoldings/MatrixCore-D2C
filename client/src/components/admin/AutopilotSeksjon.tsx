@@ -27,11 +27,25 @@ import {
   FlaskConical,
   XCircle,
   RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  Filter,
+  X,
 } from "lucide-react";
 import { SubNav } from "@/components/admin/shared/SubNav";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 type AutopilotSection = "oversikt" | "sokeord" | "innstillinger" | "resultater";
 
@@ -285,6 +299,7 @@ function formatNok(value: number | null | undefined): string {
 
 function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: string) => void }) {
   const [, setLocation] = useLocation();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const { data: runs = [], isLoading } = useQuery<ScheduleRunListItem[]>({
     queryKey: ["schedule-runs", "recent", 10],
     queryFn: () => apiRequest<ScheduleRunListItem[]>("/api/admin/schedule-runs?limit=10"),
@@ -304,13 +319,29 @@ function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: st
 
   if (runs.length === 0) {
     return (
-      <div className="border border-stone-200 bg-white px-4 py-3 mb-4" data-testid="recent-runs-panel-empty">
-        <div className="flex items-center gap-2 mb-1">
-          <Clock size={14} className="text-stone-500" />
-          <span className="text-sm font-medium text-stone-800">Siste kjøringer</span>
+      <>
+        <div className="border border-stone-200 bg-white px-4 py-3 mb-4" data-testid="recent-runs-panel-empty">
+          <div className="flex items-center justify-between mb-1">
+            <div className="flex items-center gap-2">
+              <Clock size={14} className="text-stone-500" />
+              <span className="text-sm font-medium text-stone-800">Siste kjøringer</span>
+            </div>
+            <button
+              onClick={() => setHistoryOpen(true)}
+              className="text-[11px] text-stone-600 hover:text-stone-900 underline-offset-2 hover:underline"
+              data-testid="button-open-runs-history-empty"
+            >
+              Vis full historikk
+            </button>
+          </div>
+          <p className="text-xs text-stone-500">Ingen kjøringer registrert ennå.</p>
         </div>
-        <p className="text-xs text-stone-500">Ingen kjøringer registrert ennå.</p>
-      </div>
+        <ScheduleRunsHistoryDialog
+          open={historyOpen}
+          onOpenChange={setHistoryOpen}
+          onReviewArticle={onReviewArticle}
+        />
+      </>
     );
   }
 
@@ -330,7 +361,16 @@ function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: st
           <span className="text-sm font-medium text-stone-800">Siste kjøringer</span>
           <span className="text-[10px] text-stone-500 bg-stone-100 px-1.5 py-0.5">{runs.length}</span>
         </div>
-        <span className="text-[11px] text-stone-400">Oppdateres hvert 30. sek.</span>
+        <div className="flex items-center gap-3">
+          <span className="text-[11px] text-stone-400">Oppdateres hvert 30. sek.</span>
+          <button
+            onClick={() => setHistoryOpen(true)}
+            className="inline-flex items-center gap-1 text-[11px] text-stone-700 hover:text-stone-900 underline-offset-2 hover:underline"
+            data-testid="button-open-runs-history"
+          >
+            Vis full historikk <ArrowRight size={11} />
+          </button>
+        </div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-xs" data-testid="recent-runs-table">
@@ -442,7 +482,510 @@ function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: st
           </tbody>
         </table>
       </div>
+      <ScheduleRunsHistoryDialog
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        onReviewArticle={onReviewArticle}
+      />
     </div>
+  );
+}
+
+interface ScheduleRunsResponse {
+  items: ScheduleRunListItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+const HISTORY_PAGE_SIZE = 25;
+
+const HISTORY_MODE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "all", label: "Alle modi" },
+  { value: "weekly", label: "Ukesgenerering" },
+  { value: "single", label: "Enkel" },
+  { value: "campaign", label: "Kampanje" },
+  { value: "manual", label: "Kjør nå" },
+  { value: "scheduled", label: "Planlagt" },
+];
+
+const HISTORY_STATUS_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "all", label: "Alle statuser" },
+  { value: "queued", label: "I kø" },
+  { value: "running", label: "Kjører" },
+  { value: "completed", label: "Fullført" },
+  { value: "failed", label: "Feilet" },
+  { value: "cancelled", label: "Avbrutt" },
+];
+
+function ScheduleRunsHistoryDialog({
+  open,
+  onOpenChange,
+  onReviewArticle,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onReviewArticle?: (articleId: string) => void;
+}) {
+  const [, setLocation] = useLocation();
+  const [modeFilter, setModeFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [dateFrom, setDateFrom] = useState<string>("");
+  const [dateTo, setDateTo] = useState<string>("");
+  const [searchInput, setSearchInput] = useState<string>("");
+  const [search, setSearch] = useState<string>("");
+  const [page, setPage] = useState(0);
+
+  // Debounce search input
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  // Reset page when filters change
+  useEffect(() => {
+    setPage(0);
+  }, [modeFilter, statusFilter, dateFrom, dateTo]);
+
+  // Reset state when reopened
+  useEffect(() => {
+    if (!open) return;
+    // keep existing filters, but ensure pagination state is sane
+    setPage(0);
+  }, [open]);
+
+  const queryParams = new URLSearchParams();
+  queryParams.set("limit", String(HISTORY_PAGE_SIZE));
+  queryParams.set("offset", String(page * HISTORY_PAGE_SIZE));
+  queryParams.set("withTotal", "1");
+  if (modeFilter !== "all") queryParams.set("mode", modeFilter);
+  if (statusFilter !== "all") queryParams.set("status", statusFilter);
+  if (search) queryParams.set("q", search);
+  if (dateFrom) {
+    const d = new Date(`${dateFrom}T00:00:00`);
+    if (!Number.isNaN(d.getTime())) queryParams.set("dateFrom", d.toISOString());
+  }
+  if (dateTo) {
+    const d = new Date(`${dateTo}T23:59:59.999`);
+    if (!Number.isNaN(d.getTime())) queryParams.set("dateTo", d.toISOString());
+  }
+
+  const queryString = queryParams.toString();
+
+  const { data, isLoading, isFetching } = useQuery<ScheduleRunsResponse>({
+    queryKey: ["schedule-runs", "history", queryString],
+    queryFn: () =>
+      apiRequest<ScheduleRunsResponse>(`/api/admin/schedule-runs?${queryString}`),
+    enabled: open,
+    refetchInterval: open ? 30000 : false,
+  });
+
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
+  const hasFilters =
+    modeFilter !== "all" ||
+    statusFilter !== "all" ||
+    dateFrom !== "" ||
+    dateTo !== "" ||
+    search !== "";
+
+  const formatTime = (iso: string) =>
+    new Date(iso).toLocaleString("nb-NO", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+  const goToArticle = (articleId: string) => {
+    onOpenChange(false);
+    if (onReviewArticle) onReviewArticle(articleId);
+    else setLocation(`/admin/innhold/${articleId}`);
+  };
+
+  const clearFilters = () => {
+    setModeFilter("all");
+    setStatusFilter("all");
+    setDateFrom("");
+    setDateTo("");
+    setSearchInput("");
+    setSearch("");
+    setPage(0);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="max-w-6xl w-[95vw] max-h-[92vh] p-0 border-0 rounded-none overflow-hidden bg-white flex flex-col"
+        data-testid="dialog-schedule-runs-history"
+        aria-describedby={undefined}
+      >
+        <VisuallyHidden>
+          <DialogTitle>Autopilot-kjøringer historikk</DialogTitle>
+        </VisuallyHidden>
+
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-stone-200 bg-stone-50 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 bg-stone-900 flex items-center justify-center">
+              <Clock size={16} className="text-white" />
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wide text-stone-500">
+                Autopilot
+              </div>
+              <div className="text-sm font-medium text-stone-900">
+                Full kjøringshistorikk
+              </div>
+            </div>
+          </div>
+          <div className="text-xs text-stone-500" data-testid="text-history-total">
+            {total.toLocaleString("nb-NO")} kjøringer totalt
+          </div>
+        </div>
+
+        {/* Filters */}
+        <div className="px-6 py-3 border-b border-stone-200 bg-white">
+          <div className="flex items-end gap-3 flex-wrap">
+            <div className="flex flex-col gap-1 min-w-[180px] flex-1">
+              <label className="text-[10px] uppercase tracking-wide text-stone-500">
+                Søk i søkeord eller artikkeltittel
+              </label>
+              <div className="relative">
+                <Search
+                  size={13}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400"
+                />
+                <Input
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Søk…"
+                  className="h-8 pl-7 text-xs"
+                  data-testid="input-history-search"
+                />
+              </div>
+            </div>
+            <div className="flex flex-col gap-1 min-w-[160px]">
+              <label className="text-[10px] uppercase tracking-wide text-stone-500">
+                Modus
+              </label>
+              <Select value={modeFilter} onValueChange={setModeFilter}>
+                <SelectTrigger
+                  className="h-8 text-xs"
+                  data-testid="select-history-mode"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {HISTORY_MODE_OPTIONS.map((opt) => (
+                    <SelectItem
+                      key={opt.value}
+                      value={opt.value}
+                      className="text-xs"
+                      data-testid={`option-history-mode-${opt.value}`}
+                    >
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1 min-w-[150px]">
+              <label className="text-[10px] uppercase tracking-wide text-stone-500">
+                Status
+              </label>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger
+                  className="h-8 text-xs"
+                  data-testid="select-history-status"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {HISTORY_STATUS_OPTIONS.map((opt) => (
+                    <SelectItem
+                      key={opt.value}
+                      value={opt.value}
+                      className="text-xs"
+                      data-testid={`option-history-status-${opt.value}`}
+                    >
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-[10px] uppercase tracking-wide text-stone-500">
+                Fra dato
+              </label>
+              <Input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="h-8 text-xs"
+                data-testid="input-history-date-from"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-[10px] uppercase tracking-wide text-stone-500">
+                Til dato
+              </label>
+              <Input
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="h-8 text-xs"
+                data-testid="input-history-date-to"
+              />
+            </div>
+            {hasFilters && (
+              <button
+                onClick={clearFilters}
+                className="h-8 inline-flex items-center gap-1 px-2 text-xs text-stone-600 border border-stone-200 hover:bg-stone-50"
+                data-testid="button-clear-history-filters"
+              >
+                <X size={12} />
+                Nullstill
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Table */}
+        <div className="flex-1 overflow-auto">
+          {isLoading ? (
+            <div
+              className="flex items-center justify-center gap-2 text-sm text-stone-500 py-10"
+              data-testid="schedule-runs-history-loading"
+            >
+              <Loader2 size={14} className="animate-spin" />
+              Henter kjøringer…
+            </div>
+          ) : items.length === 0 ? (
+            <div
+              className="flex flex-col items-center justify-center gap-2 text-sm text-stone-500 py-10"
+              data-testid="schedule-runs-history-empty"
+            >
+              <Filter size={20} className="text-stone-300" />
+              <p>Ingen kjøringer matcher filtrene.</p>
+              {hasFilters && (
+                <button
+                  onClick={clearFilters}
+                  className="text-xs text-stone-700 underline-offset-2 hover:underline"
+                  data-testid="button-clear-filters-empty"
+                >
+                  Nullstill filtre
+                </button>
+              )}
+            </div>
+          ) : (
+            <table
+              className="w-full text-xs"
+              data-testid="schedule-runs-history-table"
+            >
+              <thead className="bg-stone-50 text-stone-500 uppercase tracking-wide text-[10px] sticky top-0 z-10">
+                <tr>
+                  <th className="text-left font-medium px-3 py-2">Status</th>
+                  <th className="text-left font-medium px-3 py-2">Modus</th>
+                  <th className="text-left font-medium px-3 py-2">Startet</th>
+                  <th className="text-left font-medium px-3 py-2">
+                    Søkeord / Artikkel
+                  </th>
+                  <th className="text-right font-medium px-3 py-2">Estimert</th>
+                  <th className="text-right font-medium px-3 py-2">Faktisk</th>
+                  <th className="text-right font-medium px-3 py-2">Kvalitet</th>
+                  <th className="text-right font-medium px-3 py-2"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {items.map((run) => {
+                  const estimated = run.costEstimatedNok ?? null;
+                  const actual = run.costActualNok ?? null;
+                  const hasBoth =
+                    estimated != null && actual != null && estimated > 0;
+                  const diffPct = hasBoth
+                    ? ((actual! - estimated!) / estimated!) * 100
+                    : null;
+                  const overrun = diffPct != null && diffPct > 15;
+                  const underrun = diffPct != null && diffPct < -15;
+                  const statusIcon =
+                    run.status === "completed" ? (
+                      <CheckCircle2 size={12} className="text-[#D4AF37]" />
+                    ) : run.status === "failed" ? (
+                      <XCircle size={12} className="text-stone-500" />
+                    ) : run.status === "running" ? (
+                      <RefreshCw
+                        size={12}
+                        className="text-stone-400 animate-spin"
+                      />
+                    ) : (
+                      <Clock size={12} className="text-stone-400" />
+                    );
+                  return (
+                    <tr
+                      key={run.id}
+                      className="hover:bg-stone-50"
+                      data-testid={`history-run-row-${run.id}`}
+                    >
+                      <td className="px-3 py-2 align-top">
+                        <span
+                          className="inline-flex items-center gap-1 text-stone-700"
+                          data-testid={`history-run-status-${run.id}`}
+                        >
+                          {statusIcon}
+                          {RUN_STATUS_LABELS[run.status] ?? run.status}
+                        </span>
+                      </td>
+                      <td
+                        className="px-3 py-2 align-top text-stone-700"
+                        data-testid={`history-run-mode-${run.id}`}
+                      >
+                        {run.mode
+                          ? RUN_MODE_LABELS[run.mode] ?? run.mode
+                          : "—"}
+                      </td>
+                      <td
+                        className="px-3 py-2 align-top text-stone-500 whitespace-nowrap"
+                        data-testid={`history-run-started-${run.id}`}
+                      >
+                        {formatTime(run.startedAt)}
+                      </td>
+                      <td className="px-3 py-2 align-top text-stone-700 max-w-[320px]">
+                        <div
+                          className="truncate"
+                          title={run.articleTitle || run.keyword || ""}
+                        >
+                          {run.articleTitle ||
+                            run.keyword || (
+                              <span className="text-stone-400">—</span>
+                            )}
+                        </div>
+                        {run.status === "failed" && run.errorMessage && (
+                          <div className="text-[11px] text-stone-500 mt-0.5 flex items-start gap-1">
+                            <AlertTriangle
+                              size={10}
+                              className="mt-0.5 flex-shrink-0"
+                            />
+                            <span className="line-clamp-2">
+                              {run.errorMessage}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td
+                        className="px-3 py-2 align-top text-right text-stone-700 whitespace-nowrap"
+                        data-testid={`history-run-estimated-${run.id}`}
+                      >
+                        {formatNok(estimated)}
+                      </td>
+                      <td
+                        className={`px-3 py-2 align-top text-right whitespace-nowrap font-medium ${
+                          overrun
+                            ? "text-red-600"
+                            : underrun
+                            ? "text-emerald-600"
+                            : "text-stone-700"
+                        }`}
+                        data-testid={`history-run-actual-${run.id}`}
+                      >
+                        {formatNok(actual)}
+                        {diffPct != null && (overrun || underrun) && (
+                          <div
+                            className={`text-[10px] font-normal ${
+                              overrun ? "text-red-500" : "text-emerald-500"
+                            }`}
+                          >
+                            {diffPct > 0 ? "+" : ""}
+                            {diffPct.toFixed(0)}%
+                          </div>
+                        )}
+                      </td>
+                      <td
+                        className="px-3 py-2 align-top text-right text-stone-700 whitespace-nowrap"
+                        data-testid={`history-run-quality-${run.id}`}
+                      >
+                        {run.qualityAvg != null ? (
+                          <strong className="text-stone-800">
+                            {run.qualityAvg}
+                          </strong>
+                        ) : (
+                          <span className="text-stone-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 align-top text-right whitespace-nowrap">
+                        {run.articleId ? (
+                          <button
+                            onClick={() => goToArticle(run.articleId!)}
+                            className="inline-flex items-center gap-1 text-stone-700 hover:text-stone-900 underline-offset-2 hover:underline"
+                            data-testid={`button-history-open-article-${run.id}`}
+                          >
+                            Åpne <ArrowRight size={11} />
+                          </button>
+                        ) : (
+                          <span className="text-stone-400">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* Pagination footer */}
+        <div className="px-6 py-3 border-t border-stone-200 bg-stone-50 flex items-center justify-between">
+          <div
+            className="text-xs text-stone-500"
+            data-testid="text-history-pagination-summary"
+          >
+            {total === 0
+              ? "0 av 0"
+              : `${(page * HISTORY_PAGE_SIZE + 1).toLocaleString("nb-NO")}–${Math.min(
+                  (page + 1) * HISTORY_PAGE_SIZE,
+                  total,
+                ).toLocaleString("nb-NO")} av ${total.toLocaleString("nb-NO")}`}
+            {isFetching && !isLoading && (
+              <span className="ml-2 text-stone-400">(oppdaterer…)</span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0 || isLoading}
+              className="h-7 inline-flex items-center gap-1 px-2 text-xs text-stone-700 border border-stone-200 bg-white hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              data-testid="button-history-prev-page"
+            >
+              <ChevronLeft size={12} />
+              Forrige
+            </button>
+            <span
+              className="text-xs text-stone-600"
+              data-testid="text-history-page-indicator"
+            >
+              Side {page + 1} av {totalPages}
+            </span>
+            <button
+              onClick={() =>
+                setPage((p) => (p + 1 < totalPages ? p + 1 : p))
+              }
+              disabled={page + 1 >= totalPages || isLoading}
+              className="h-7 inline-flex items-center gap-1 px-2 text-xs text-stone-700 border border-stone-200 bg-white hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              data-testid="button-history-next-page"
+            >
+              Neste
+              <ChevronRight size={12} />
+            </button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
