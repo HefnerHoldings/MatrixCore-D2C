@@ -2,11 +2,12 @@ import { useState, useEffect, lazy, Suspense } from "react";
 import { DriftTab } from "@/components/admin/DriftTab";
 import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
 import { PortalUsersTab } from "@/components/admin/PortalUsersTab";
+import { BegreperTab } from "@/components/admin/BegreperTab";
 
 const KommunikasjonsloggTab = lazy(() => import("@/components/admin/KommunikasjonsloggTab").then(m => ({ default: m.KommunikasjonsloggTab })));
 const EpostMalerTab = lazy(() => import("@/components/admin/EpostMalerTab").then(m => ({ default: m.EpostMalerTab })));
 
-type SystemSection = "drift" | "innstillinger" | "portal" | "kommunikasjonslogg" | "epostmaler";
+type SystemSection = "drift" | "innstillinger" | "portal" | "kommunikasjonslogg" | "epostmaler" | "begreper";
 
 const sectionMap: Record<string, SystemSection> = {
   drift: "drift",
@@ -24,6 +25,9 @@ const sectionMap: Record<string, SystemSection> = {
   kommunikasjonslogg: "kommunikasjonslogg",
   epostmaler: "epostmaler",
   "email-templates": "epostmaler",
+  begreper: "begreper",
+  glossary: "begreper",
+  ordliste: "begreper",
 };
 
 interface SystemSeksjonProps {
@@ -73,6 +77,10 @@ export function SystemSeksjon({ initialSection, initialSearch, isSuperAdmin, onN
         <Suspense fallback={<div className="p-8 text-stone-400">Laster e-postmaler...</div>}>
           <EpostMalerTab />
         </Suspense>
+      )}
+
+      {activeSection === "begreper" && (
+        <BegreperTab />
       )}
     </div>
   );
