@@ -353,7 +353,8 @@ export interface IStorage {
 
   createWooSyncLog(data: InsertWooSyncLog): Promise<WooSyncLog>;
   updateWooSyncLog(id: string, data: Partial<WooSyncLog>): Promise<WooSyncLog | undefined>;
-  getWooSyncLogs(limit?: number): Promise<WooSyncLog[]>;
+  getWooSyncLogs(limit?: number, since?: Date): Promise<WooSyncLog[]>;
+  getWooSyncTrend(since: Date, granularity?: "hour" | "day"): Promise<Array<{ bucket: string; total: number; successful: number; failed: number }>>;
 
   markOrderFraudReviewed(id: string): Promise<Order | undefined>;
   updateOrderFraud(id: string, data: { fraudScore: number; fraudFlags: string; status?: string; customerId?: string }): Promise<Order | undefined>;

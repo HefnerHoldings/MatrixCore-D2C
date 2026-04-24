@@ -474,6 +474,43 @@ export async function getWooSyncLogs(limit?: number, since?: Date): Promise<WooS
   return query.orderBy(desc(wooSyncLog.startedAt)).limit(limit || 50);
 }
 
+export interface WooSyncTrendBucket {
+  bucket: string;
+  total: number;
+  successful: number;
+  failed: number;
+}
+
+export async function getWooSyncTrend(
+  since: Date,
+  granularity: "hour" | "day" = "day",
+): Promise<WooSyncTrendBucket[]> {
+  const truncUnit = granularity === "hour" ? sql`'hour'` : sql`'day'`;
+  const result = await db.execute(sql`
+    SELECT
+      date_trunc(${truncUnit}, started_at) AS bucket,
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE status IN ('success', 'completed'))::int AS successful,
+      COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
+    FROM woo_sync_log
+    WHERE started_at >= ${since}
+    GROUP BY bucket
+    ORDER BY bucket ASC
+  `);
+  const rows = (result.rows ?? []) as Array<{
+    bucket: Date | string;
+    total: number | string;
+    successful: number | string;
+    failed: number | string;
+  }>;
+  return rows.map(r => ({
+    bucket: new Date(r.bucket as any).toISOString(),
+    total: Number(r.total) || 0,
+    successful: Number(r.successful) || 0,
+    failed: Number(r.failed) || 0,
+  }));
+}
+
 export async function markOrderFraudReviewed(id: string): Promise<Order | undefined> {
   const [updated] = await db.update(orders).set({ fraudReviewed: true, fraudReviewedAt: new Date() }).where(eq(orders.id, id)).returning();
   return updated;

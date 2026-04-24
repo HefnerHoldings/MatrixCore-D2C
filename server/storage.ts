@@ -125,6 +125,7 @@ export class DatabaseStorage implements IStorage {
   createWooSyncLog = ordersFns.createWooSyncLog;
   updateWooSyncLog = ordersFns.updateWooSyncLog;
   getWooSyncLogs = ordersFns.getWooSyncLogs;
+  getWooSyncTrend = ordersFns.getWooSyncTrend;
   markOrderFraudReviewed = ordersFns.markOrderFraudReviewed;
   updateOrderFraud = ordersFns.updateOrderFraud;
   updateOrderWooStatus = ordersFns.updateOrderWooStatus;
