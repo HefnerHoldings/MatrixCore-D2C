@@ -1,8 +1,16 @@
-import React from "react";
-import { Mic, MicOff, Send, X, Minimize2, Maximize2, Volume2, VolumeX, Check, XCircle, Loader2, Bell, Radio, MessageSquare } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Mic, MicOff, Send, X, Minimize2, Maximize2, Volume2, VolumeX, Check, XCircle, Loader2, Bell, Radio, MessageSquare, Moon, BellOff } from "lucide-react";
 import { OrbCanvas } from "./OrbWidget-canvas";
 import type { OrbState, OrbMode, ChatMessage } from "./OrbWidget-types";
 import { ORB_SIZE, STATE_CFG } from "./OrbWidget-types";
+import {
+  SLASH_COMMANDS,
+  filterSlashCommands,
+  isSlashInput,
+  formatDndRemaining,
+  type SlashCommand,
+  type PageSuggestion,
+} from "./OrbWidget-commands";
 
 export const OrbStyles = () => (
   <style>{`
@@ -21,6 +29,10 @@ export const OrbStyles = () => (
     @keyframes liveGlow {
       0%, 100% { box-shadow: 0 0 4px rgba(34, 197, 94, 0.4); }
       50% { box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
+    }
+    @keyframes moonGlow {
+      0%, 100% { opacity: 0.75; }
+      50% { opacity: 1; }
     }
 
     .orb-container { position: relative; display: flex; align-items: center; justify-content: center; }
@@ -67,6 +79,10 @@ export const OrbStyles = () => (
       border: 1px solid rgba(59, 130, 246, 0.4);
       animation: orbListenPulse 1s ease-in-out infinite;
     }
+    .orb-btn-dnd-active {
+      background: rgba(148, 163, 184, 0.18); color: #cbd5e1;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+    }
     .orb-mode-live {
       background: rgba(34, 197, 94, 0.15); color: #22c55e;
       border: 1px solid rgba(34, 197, 94, 0.35);
@@ -85,6 +101,53 @@ export const OrbStyles = () => (
       position: absolute; top: -2px; left: -2px; width: 10px; height: 10px;
       background: #22c55e; border-radius: 50%; border: 2px solid #0f0f14;
       animation: orbPulse 1.5s ease-in-out infinite;
+    }
+    .moon-indicator {
+      position: absolute; bottom: -2px; right: -2px;
+      width: 16px; height: 16px;
+      background: rgba(15, 23, 42, 0.95); border-radius: 50%;
+      border: 1.5px solid rgba(203, 213, 225, 0.6);
+      display: flex; align-items: center; justify-content: center;
+      color: #cbd5e1;
+      animation: moonGlow 3s ease-in-out infinite;
+      pointer-events: none;
+    }
+    .orb-slash-menu {
+      position: absolute; bottom: 100%; left: 0; right: 0;
+      margin-bottom: 6px;
+      background: rgba(20, 20, 28, 0.98); backdrop-filter: blur(20px);
+      border: 1px solid rgba(245, 200, 66, 0.25); border-radius: 12px;
+      box-shadow: 0 10px 32px rgba(0,0,0,0.55);
+      max-height: 240px; overflow-y: auto; padding: 6px;
+      z-index: 10;
+    }
+    .orb-slash-item {
+      display: flex; align-items: baseline; gap: 8px;
+      padding: 7px 10px; border-radius: 8px;
+      cursor: pointer; font-size: 12px; color: #e2e8f0;
+      transition: background 0.12s;
+    }
+    .orb-slash-item:hover { background: rgba(255,255,255,0.06); }
+    .orb-slash-item.is-active { background: rgba(245, 200, 66, 0.16); color: #fef3c7; }
+    .orb-slash-cmd { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: #f5c842; font-weight: 600; min-width: 110px; }
+    .orb-slash-item.is-active .orb-slash-cmd { color: #ffd97a; }
+    .orb-slash-desc { color: rgba(255,255,255,0.5); font-size: 11px; }
+    .orb-slash-item.is-active .orb-slash-desc { color: rgba(255,255,255,0.78); }
+    .orb-suggestion-chip {
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12);
+      color: #e2e8f0; border-radius: 999px; padding: 6px 12px;
+      font-size: 12px; cursor: pointer; transition: all 0.15s;
+    }
+    .orb-suggestion-chip:hover { background: rgba(245, 200, 66, 0.12); border-color: rgba(245, 200, 66, 0.35); color: #fef3c7; }
+    .orb-suggestion-chip-cmd {
+      background: rgba(245, 200, 66, 0.08); border-color: rgba(245, 200, 66, 0.22);
+      color: #f5c842; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+    .orb-suggestion-chip-cmd:hover { background: rgba(245, 200, 66, 0.18); color: #fff5d6; }
+    .orb-dnd-banner {
+      background: rgba(148, 163, 184, 0.1); border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #cbd5e1; border-radius: 8px;
+      padding: 6px 10px; font-size: 11px; display: flex; align-items: center; gap: 6px;
     }
   `}</style>
 );
@@ -117,6 +180,13 @@ export interface OrbChatPanelProps {
   onVoiceStop: () => void;
   onConfirmAction: (msgIdx: number, actionIdx: number, approved: boolean) => void;
   disconnectRealtime: () => void;
+  dndUntil: number | null;
+  onToggleDnd: (hours: number | null) => void;
+  suggestions: PageSuggestion[];
+  recentCommands: string[];
+  onSelectSuggestion: (prompt: string) => void;
+  onSelectRecentCommand: (cmd: string) => void;
+  onSlashMenuVisibilityChange?: (visible: boolean) => void;
 }
 
 export function OrbChatPanel({
@@ -147,7 +217,103 @@ export function OrbChatPanel({
   onVoiceStop,
   onConfirmAction,
   disconnectRealtime,
+  dndUntil,
+  onToggleDnd,
+  suggestions,
+  recentCommands,
+  onSelectSuggestion,
+  onSelectRecentCommand,
+  onSlashMenuVisibilityChange,
 }: OrbChatPanelProps) {
+  const showSlashMenu = isSlashInput(input);
+  const filteredCommands = useMemo<SlashCommand[]>(
+    () => (showSlashMenu ? filterSlashCommands(input) : []),
+    [showSlashMenu, input]
+  );
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [dndRemainingTick, setDndRemainingTick] = useState(0);
+  const [showDndMenu, setShowDndMenu] = useState(false);
+  const dndButtonRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (activeIdx >= filteredCommands.length) setActiveIdx(0);
+  }, [filteredCommands.length, activeIdx]);
+
+  useEffect(() => {
+    onSlashMenuVisibilityChange?.(showSlashMenu && filteredCommands.length > 0);
+  }, [showSlashMenu, filteredCommands.length, onSlashMenuVisibilityChange]);
+
+  useEffect(() => {
+    if (!dndUntil) return;
+    const id = setInterval(() => setDndRemainingTick(t => t + 1), 30000);
+    return () => clearInterval(id);
+  }, [dndUntil]);
+
+  useEffect(() => {
+    if (!showDndMenu) return;
+    const onClick = (e: MouseEvent) => {
+      if (dndButtonRef.current && !dndButtonRef.current.contains(e.target as Node)) {
+        setShowDndMenu(false);
+      }
+    };
+    window.addEventListener("mousedown", onClick);
+    return () => window.removeEventListener("mousedown", onClick);
+  }, [showDndMenu]);
+
+  const isDnd = dndUntil !== null && dndUntil > Date.now();
+  const dndRemainingLabel = isDnd ? formatDndRemaining(dndUntil!) : null;
+  void dndRemainingTick;
+
+  const selectSlashCommand = (cmd: SlashCommand) => {
+    setInput("");
+    onSelectRecentCommand(cmd.cmd);
+  };
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (showSlashMenu && filteredCommands.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIdx(i => (i + 1) % filteredCommands.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIdx(i => (i - 1 + filteredCommands.length) % filteredCommands.length);
+        return;
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const sel = filteredCommands[activeIdx];
+        if (sel) setInput(sel.cmd);
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        const sel = filteredCommands[activeIdx];
+        if (sel) selectSlashCommand(sel);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setInput("");
+        return;
+      }
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      onSend();
+    }
+  };
+
+  const isEmptyConversation =
+    messages.length === 0 ||
+    (messages.length === 1 && messages[0].role === "assistant");
+
+  const recentCommandObjects = useMemo(
+    () => recentCommands.map(c => SLASH_COMMANDS.find(x => x.cmd === c)).filter(Boolean) as SlashCommand[],
+    [recentCommands]
+  );
+
   return (
     <div
       className="orb-panel"
@@ -158,17 +324,71 @@ export function OrbChatPanel({
         <div className="orb-container" style={{ position: "relative" }}>
           <OrbCanvas state={orbState} size={32} />
           {orbMode === "live" && realtimeConnected && <div className="live-indicator" />}
+          {isDnd && (
+            <div className="moon-indicator" style={{ width: 12, height: 12, bottom: -1, right: -1 }}>
+              <Moon size={7} />
+            </div>
+          )}
         </div>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ color: "#f5c842", fontWeight: 700, fontSize: 14, letterSpacing: 0.5 }}>Orb AI</div>
-          <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 11 }}>
-            {orbMode === "live" && realtimeConnected
-              ? (orbState === "idle" ? "Live — klar" : orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : "Live — snakker...")
-              : orbMode === "live" && realtimeConnecting
-              ? "Kobler til..."
-              : (orbState === "idle" ? "Tekst — klar" : orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : "Snakker...")
-            }
+          <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {isDnd ? `Ikke forstyrr · ${dndRemainingLabel} igjen` : (
+              orbMode === "live" && realtimeConnected
+                ? (orbState === "idle" ? "Live — klar" : orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : orbState === "dreaming" ? "Live — drømmer" : "Live — snakker...")
+                : orbMode === "live" && realtimeConnecting
+                ? "Kobler til..."
+                : (orbState === "idle" ? "Tekst — klar" : orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : orbState === "dreaming" ? "Drømmer..." : "Snakker...")
+            )}
           </div>
+        </div>
+        <div ref={dndButtonRef} style={{ position: "relative" }}>
+          <button
+            className={`orb-btn ${isDnd ? "orb-btn-dnd-active" : "orb-btn-ghost"}`}
+            style={{ width: 28, height: 28 }}
+            onClick={() => setShowDndMenu(v => !v)}
+            title={isDnd ? `Ikke forstyrr aktiv (${dndRemainingLabel} igjen)` : "Ikke forstyrr"}
+            data-testid="orb-dnd-toggle"
+          >
+            {isDnd ? <Moon size={14} /> : <BellOff size={14} />}
+          </button>
+          {showDndMenu && (
+            <div
+              className="orb-panel"
+              style={{ position: "absolute", top: 34, right: 0, padding: 6, minWidth: 180, zIndex: 20 }}
+              data-testid="orb-dnd-menu"
+            >
+              <button
+                className="orb-slash-item"
+                style={{ width: "100%", textAlign: "left", background: "transparent", border: "none" }}
+                onClick={() => { onToggleDnd(1); setShowDndMenu(false); }}
+                data-testid="orb-dnd-1h"
+              >
+                <span className="orb-slash-cmd" style={{ minWidth: 60 }}>1 time</span>
+                <span className="orb-slash-desc">Demp varsler i 1 t</span>
+              </button>
+              <button
+                className="orb-slash-item"
+                style={{ width: "100%", textAlign: "left", background: "transparent", border: "none" }}
+                onClick={() => { onToggleDnd(4); setShowDndMenu(false); }}
+                data-testid="orb-dnd-4h"
+              >
+                <span className="orb-slash-cmd" style={{ minWidth: 60 }}>4 timer</span>
+                <span className="orb-slash-desc">Demp varsler i 4 t</span>
+              </button>
+              {isDnd && (
+                <button
+                  className="orb-slash-item"
+                  style={{ width: "100%", textAlign: "left", background: "transparent", border: "none" }}
+                  onClick={() => { onToggleDnd(null); setShowDndMenu(false); }}
+                  data-testid="orb-dnd-off"
+                >
+                  <span className="orb-slash-cmd" style={{ minWidth: 60 }}>Av</span>
+                  <span className="orb-slash-desc">Slå av Ikke forstyrr</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <button
           className="orb-btn orb-btn-ghost"
@@ -257,6 +477,50 @@ export function OrbChatPanel({
           </div>
         ))}
 
+        {isEmptyConversation && (suggestions.length > 0 || recentCommandObjects.length > 0) && (
+          <div style={{ marginTop: 4 }} data-testid="orb-suggestions">
+            {suggestions.length > 0 && (
+              <>
+                <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1 }}>
+                  Forslag for denne siden
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: recentCommandObjects.length > 0 ? 14 : 0 }}>
+                  {suggestions.map((s, i) => (
+                    <button
+                      key={i}
+                      className="orb-suggestion-chip"
+                      onClick={() => onSelectSuggestion(s.prompt)}
+                      data-testid={`orb-suggestion-${i}`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {recentCommandObjects.length > 0 && (
+              <>
+                <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1 }}>
+                  Nylig brukt
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {recentCommandObjects.map((c, i) => (
+                    <button
+                      key={i}
+                      className="orb-suggestion-chip orb-suggestion-chip-cmd"
+                      onClick={() => onSelectRecentCommand(c.cmd)}
+                      title={c.desc}
+                      data-testid={`orb-recent-${i}`}
+                    >
+                      {c.cmd}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         {orbMode === "live" && realtimeConnected && (
           <div style={{ padding: "6px 14px", background: "rgba(34, 197, 94, 0.06)", borderBottom: "1px solid rgba(34, 197, 94, 0.15)", display: "flex", alignItems: "center", gap: 6 }}>
             <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e", animation: "orbPulse 1.5s ease-in-out infinite" }} />
@@ -286,28 +550,41 @@ export function OrbChatPanel({
             Sanntidsmodus — snakk direkte med Orb
           </div>
         )}
-        {orbMode === "text" && voiceMode && (
+        {orbMode === "text" && voiceMode && !showSlashMenu && (
           <div style={{ marginBottom: 8, textAlign: "center", color: "rgba(255,255,255,0.3)", fontSize: 11 }}>
-            Hold mellomrom for å snakke
+            Hold mellomrom for å snakke · ⌘K for å åpne · skriv «/» for kommandoer
           </div>
         )}
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
-          <textarea
-            ref={inputRef}
-            className="orb-input"
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                onSend();
-              }
-            }}
-            placeholder={orbMode === "live" && realtimeConnected ? "Skriv eller snakk..." : "Skriv til Orb..."}
-            style={{ flex: 1, padding: "9px 12px", fontSize: 13, minHeight: 40, maxHeight: 100 }}
-            rows={1}
-            data-testid="orb-input"
-          />
+        <div style={{ display: "flex", gap: 8, alignItems: "flex-end", position: "relative" }}>
+          <div style={{ flex: 1, position: "relative" }}>
+            {showSlashMenu && filteredCommands.length > 0 && (
+              <div className="orb-slash-menu" data-testid="orb-slash-menu">
+                {filteredCommands.map((c, i) => (
+                  <div
+                    key={c.cmd}
+                    className={`orb-slash-item ${i === activeIdx ? "is-active" : ""}`}
+                    onMouseEnter={() => setActiveIdx(i)}
+                    onMouseDown={(e) => { e.preventDefault(); selectSlashCommand(c); }}
+                    data-testid={`orb-slash-item-${c.cmd.slice(1)}`}
+                  >
+                    <span className="orb-slash-cmd">{c.cmd}</span>
+                    <span className="orb-slash-desc">{c.desc}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <textarea
+              ref={inputRef}
+              className="orb-input"
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={handleInputKeyDown}
+              placeholder={orbMode === "live" && realtimeConnected ? "Skriv eller snakk... («/» for kommandoer)" : "Skriv til Orb... («/» for kommandoer)"}
+              style={{ width: "100%", padding: "9px 12px", fontSize: 13, minHeight: 40, maxHeight: 100 }}
+              rows={1}
+              data-testid="orb-input"
+            />
+          </div>
           {orbMode === "text" && voiceMode && (
             <button
               className={`orb-btn ${orbState === "listening" ? "orb-btn-voice-active" : "orb-btn-ghost"}`}
@@ -379,6 +656,8 @@ export interface OrbButtonProps {
   onPointerMove: (e: React.PointerEvent) => void;
   onPointerUp: () => void;
   onPointerCancel: (e: React.PointerEvent) => void;
+  onPointerEnter?: () => void;
+  isDnd?: boolean;
 }
 
 export function OrbButton({
@@ -396,6 +675,8 @@ export function OrbButton({
   onPointerMove,
   onPointerUp,
   onPointerCancel,
+  onPointerEnter,
+  isDnd,
 }: OrbButtonProps) {
   return (
     <div
@@ -418,9 +699,10 @@ export function OrbButton({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       onLostPointerCapture={onPointerCancel}
+      onPointerEnter={onPointerEnter}
       data-testid="orb-widget-container"
     >
-      {orbState !== "idle" && (
+      {orbState !== "idle" && orbState !== "dreaming" && (
         <div style={{
           background: "rgba(10,10,15,0.85)",
           border: "1px solid rgba(255,255,255,0.1)",
@@ -448,7 +730,7 @@ export function OrbButton({
           letterSpacing: 0.3,
           whiteSpace: "nowrap",
         }}>
-          trykk · hold · ×2 chat
+          trykk · hold · ×2 · ⌘K
         </div>
       )}
       <div style={{ position: "relative" }} className="orb-container">
@@ -457,6 +739,11 @@ export function OrbButton({
         )}
         {orbMode === "live" && realtimeConnected && (
           <div className="live-indicator" />
+        )}
+        {isDnd && (
+          <div className="moon-indicator" data-testid="orb-moon-badge">
+            <Moon size={9} />
+          </div>
         )}
         <div style={{
           borderRadius: "50%",
@@ -468,7 +755,7 @@ export function OrbButton({
             size={ORB_SIZE}
             dragDeltaRef={dragDeltaRef}
             audioLevelRef={audioLevelRef}
-            title={orbMode === "live" && realtimeConnected ? "Live voice-to-voice aktiv" : "Trykk: tale | Hold: ta opp til du slipper | Dobbelklikk: tekstchat"}
+            title={orbMode === "live" && realtimeConnected ? "Live voice-to-voice aktiv" : "Trykk: tale | Hold: ta opp til du slipper | Dobbelklikk: tekstchat | ⌘K: åpne chat"}
             data-testid="orb-sphere"
           />
         </div>
