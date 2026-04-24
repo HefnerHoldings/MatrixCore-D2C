@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
 import {
   ShoppingCart,
   Clock,
@@ -10,6 +11,7 @@ import {
   Monitor,
   Navigation,
   Loader2,
+  ExternalLink,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -38,6 +40,12 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
     queryFn: async () => {
       return apiRequest<CustomerJourney>(`/api/orders/${order.id}/journey`);
     },
+    enabled: open,
+  });
+
+  const { data: customerLink } = useQuery<{ customerId: string | null }>({
+    queryKey: ["order-customer-link", order.id],
+    queryFn: () => apiRequest<{ customerId: string | null }>(`/api/admin/orders/${order.id}/customer-link`),
     enabled: open,
   });
 
@@ -98,6 +106,17 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       {order.zipCode && `, ${order.zipCode}`}
                       {order.city && ` ${order.city}`}
                     </span>
+                  </div>
+                )}
+                {customerLink?.customerId && (
+                  <div className="pt-2 mt-2 border-t border-stone-200">
+                    <Link
+                      href={`/admin/salg/kunder/${customerLink.customerId}`}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-700 hover:text-[#D4AF37]"
+                      data-testid="link-customer-hub"
+                    >
+                      <ExternalLink size={12} /> Se kundeprofil
+                    </Link>
                   </div>
                 )}
               </div>

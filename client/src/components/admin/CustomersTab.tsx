@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
@@ -390,6 +391,8 @@ function CustomerDetailDialog({
 
 export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: string; onNavigate?: (tab: string, filter?: any) => void }) {
   const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
+  const openCustomerHub = (id: string) => setLocation(`/admin/salg/kunder/${id}`);
   const [search, setSearch] = useState(initialSearch || "");
   const [rfmFilter, setRfmFilter] = useState("all");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
@@ -581,7 +584,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                     <button
                       key={c.id}
                       className="w-full flex items-center gap-2 text-left p-2 bg-stone-50 border border-stone-100 hover:bg-stone-100 transition-colors"
-                      onClick={() => setSelectedCustomerId(c.id)}
+                      onClick={() => openCustomerHub(c.id)}
                       data-testid={`button-top-customer-${i}`}
                     >
                       <span className="text-[10px] font-bold text-stone-500 w-4">#{i + 1}</span>
@@ -612,7 +615,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                         <button
                           key={c.id}
                           className="w-full flex items-center justify-between p-2 bg-white border border-stone-100 hover:bg-stone-50 transition-colors text-left"
-                          onClick={() => setSelectedCustomerId(c.id)}
+                          onClick={() => openCustomerHub(c.id)}
                         >
                           <div className="min-w-0">
                             <p className="text-sm text-stone-800 truncate">{c.firstName || c.phone}</p>
@@ -738,7 +741,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                   </td>
                   <td className="py-2.5 px-4 text-center">
                     <button
-                      onClick={() => setSelectedCustomerId(c.id)}
+                      onClick={() => openCustomerHub(c.id)}
                       className="p-1 text-stone-500 hover:text-stone-700 transition-colors"
                       data-testid={`button-view-customer-${c.id}`}
                     >

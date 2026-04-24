@@ -268,6 +268,15 @@ function Router() {
             </AdminErrorBoundary>
           )}
         </Route>
+        <Route path="/admin/salg/kunder/:id">
+          {(params) => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminDashboard initialTab="kunder" initialCustomerHubId={params.id} />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
         <Route path="/admin/:tab">
           {(params) => (
             <AdminErrorBoundary>

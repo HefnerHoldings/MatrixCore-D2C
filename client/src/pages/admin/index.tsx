@@ -43,6 +43,7 @@ import AdminLogin from "./login";
 import { ArticleStudio } from "./ArticleStudio";
 import { DashboardTab } from "@/components/admin/DashboardTab";
 import { SalgSeksjon } from "@/components/admin/SalgSeksjon";
+import { CustomerHub } from "./CustomerHub";
 import { InnholdSeksjon } from "@/components/admin/InnholdSeksjon";
 import { MarkedsforingSeksjon } from "@/components/admin/MarkedsforingSeksjon";
 import { AnalyseSeksjon } from "@/components/admin/AnalyseSeksjon";
@@ -465,11 +466,13 @@ export default function AdminDashboard({
   initialReviewArticleId,
   initialCampaignHubId,
   initialDriftView,
+  initialCustomerHubId,
 }: {
   initialTab?: string;
   initialReviewArticleId?: string;
   initialCampaignHubId?: string;
   initialDriftView?: boolean;
+  initialCustomerHubId?: string;
 } = {}) {
   const [activeTab, setActiveTabState] = useState<ActiveTab>(resolveInitialTab(initialTab, initialReviewArticleId));
   const [showArticleStudio, setShowArticleStudio] = useState(false);
@@ -786,11 +789,15 @@ export default function AdminDashboard({
 
           {activeTab === "salg" && permissions.hasAccess("salg") && (
             <ErrorBoundary fallbackTitle="Salgsseksjonen kunne ikke lastes">
-              <SalgSeksjon
-                initialSection={subSection || undefined}
-                initialSearch={tabFilter?.search}
-                onNavigate={(tab, filter) => handleNavigate(tab, filter)}
-              />
+              {initialCustomerHubId ? (
+                <CustomerHub customerId={initialCustomerHubId} />
+              ) : (
+                <SalgSeksjon
+                  initialSection={subSection || undefined}
+                  initialSearch={tabFilter?.search}
+                  onNavigate={(tab, filter) => handleNavigate(tab, filter)}
+                />
+              )}
             </ErrorBoundary>
           )}
 
