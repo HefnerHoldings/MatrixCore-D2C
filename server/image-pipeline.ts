@@ -3,7 +3,7 @@ import { db } from "./db";
 import { objectStorageClient } from "./replit_integrations/object_storage/objectStorage";
 import { articles, pipelineSettings, imageLog, IMAGE_MOTIF_CATEGORIES, IMAGE_COMPOSITIONS, IMAGE_LIGHTINGS, IMAGE_COLOR_TONES } from "@shared/schema";
 import type { ImageMotifCategory, ImageComposition, ImageLighting, ImageColorTone, ImageLog } from "@shared/schema";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 import OpenAI from "openai";
 import { callAI } from "./anthropic/client";
 import * as fs from "fs";
@@ -1353,6 +1353,165 @@ export async function previewImagePlan(
   };
 }
 
+export async function generateFeaturedImageV2(
+  articleId: string,
+  title: string,
+  excerpt?: string | null,
+  slug?: string | null,
+  keywords?: string | null,
+): Promise<{ url: string; alt: string } | null> {
+  const v2 = await import("./engines/visual-engine-v2");
+  const { imageVariants } = await import("@shared/schema");
+  try {
+    console.log(`[ImagePipelineV2] Generating featured (hero) image variants for "${title}"`);
+
+    const article = await storage.getArticleById(articleId);
+    const plainContent = (article?.content || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const heroBody = [excerpt || "", keywords || "", plainContent].filter(Boolean).join(" ").slice(0, 1500) || title;
+
+    const heroSection = {
+      index: -1,
+      heading: title,
+      body: heroBody,
+      widgetMatch: undefined,
+    };
+
+    const settings = await shouldUseVisualEngineV2();
+    const brand = await v2.buildBrandContext();
+    const recentLogs = await v2.getRecentImageEmbeddings(50);
+    const recentEmbeddings = recentLogs
+      .map(l => ({ embedding: (l.embedding as number[] | null) || null }))
+      .filter(r => r.embedding !== null);
+
+    try {
+      await db
+        .delete(imageVariants)
+        .where(and(eq(imageVariants.articleId, articleId), eq(imageVariants.imageType, "featured")));
+    } catch (err) {
+      console.warn("[ImagePipelineV2] Could not clear prior featured variants:", err);
+    }
+
+    const variants = await v2.generateVariantsForSection(
+      title,
+      heroSection,
+      brand,
+      true,
+      recentEmbeddings,
+      {
+        variantsPerSection: settings.variants,
+        similarityThreshold: settings.similarityThreshold,
+        regenerateOnHighSimilarity: true,
+        maxRegenAttempts: 1,
+      },
+    );
+
+    if (variants.length === 0) {
+      console.warn("[ImagePipelineV2] No hero variants generated — caller may use Pexels fallback");
+      return null;
+    }
+
+    const scores = await Promise.all(
+      variants.map(v => v2.criticScoreVariant(title, heroSection, brand, v.prompt, v.description, v.similarityWarning)),
+    );
+    const bestIdx = v2.pickBestVariant(scores);
+
+    const altText = `Illustrasjon: ${title}`;
+    let totalCostNok = 0;
+    let winnerUrl: string | null = null;
+    let winnerAlt: string = altText;
+
+    for (let i = 0; i < variants.length; i++) {
+      const cand = variants[i];
+      const saved = await saveImageResult(
+        articleId,
+        { buffer: cand.imageBuffer, contentType: cand.contentType },
+        slug,
+        title,
+        altText,
+        `v2-hero-v${i}`,
+        true,
+      );
+      totalCostNok += cand.costNok;
+      if (!saved) continue;
+      if (i === bestIdx) {
+        winnerUrl = saved.url;
+        winnerAlt = saved.alt;
+      }
+      await db.insert(imageVariants).values({
+        articleId,
+        sectionIndex: -1,
+        sectionHeading: title,
+        imageType: "featured",
+        imageUrl: saved.url,
+        altText,
+        prompt: cand.prompt,
+        description: cand.description,
+        method: "ai",
+        embedding: cand.embedding as any,
+        qualityScore: scores[i].overall,
+        brandFitScore: scores[i].brandFit,
+        authenticityScore: scores[i].authenticity,
+        relevanceScore: scores[i].relevance,
+        criticReason: scores[i].reason,
+        similarityWarning: cand.similarityWarning ?? undefined,
+        isSelected: i === bestIdx,
+        costNok: cand.costNok,
+      });
+    }
+
+    if (!winnerUrl) {
+      console.warn("[ImagePipelineV2] No hero variant could be saved");
+      return null;
+    }
+
+    await db.update(articles)
+      .set({ featuredImageUrl: winnerUrl, featuredImageAlt: winnerAlt })
+      .where(eq(articles.id, articleId));
+
+    const winnerCand = variants[bestIdx];
+    await logGeneratedImage(
+      articleId,
+      "lifestyle",
+      winnerCand.prompt,
+      "ai",
+      winnerUrl,
+      winnerAlt,
+      "featured",
+      "wide_shot",
+      "natural_daylight",
+      "warm",
+      {
+        embedding: winnerCand.embedding,
+        embeddingDescription: winnerCand.description,
+        sectionIndex: -1,
+        sectionHeading: title,
+        qualityScore: scores[bestIdx].overall,
+        costNok: winnerCand.costNok,
+      },
+    );
+
+    if (totalCostNok > 0) {
+      try {
+        const { recordContentCost } = await import("./scheduler/content-pipeline");
+        await recordContentCost(
+          articleId,
+          "image_generation_v2",
+          { inputTokens: 0, outputTokens: 0, totalCost: totalCostNok / 100 } as any,
+          `Bilde-AI 2.0: hovedbilde × ${variants.length} varianter`,
+        );
+      } catch (costErr) {
+        console.warn("[ImagePipelineV2] Featured cost logging failed:", costErr);
+      }
+    }
+
+    console.log(`[ImagePipelineV2] Featured: picked variant ${bestIdx + 1}/${variants.length} (score ${scores[bestIdx].overall}) → ${winnerUrl}`);
+    return { url: winnerUrl, alt: winnerAlt };
+  } catch (error) {
+    console.error("[ImagePipelineV2] generateFeaturedImageV2 error:", error);
+    return null;
+  }
+}
+
 export async function generateArticleFeaturedImage(
   articleId: string,
   title: string,
@@ -1361,6 +1520,14 @@ export async function generateArticleFeaturedImage(
   keywords?: string | null
 ): Promise<{ url: string; alt: string } | null> {
   try {
+    const v2Settings = await shouldUseVisualEngineV2();
+    if (v2Settings.enabled) {
+      console.log(`[ImagePipeline] Routing featured image to Visual Engine V2 for article ${articleId}`);
+      const v2Result = await generateFeaturedImageV2(articleId, title, excerpt, slug, keywords);
+      if (v2Result) return v2Result;
+      console.log(`[ImagePipeline] V2 featured generation returned no result — falling back to legacy/Pexels path`);
+    }
+
     console.log(`[ImagePipeline] Generating featured image for "${title}"`);
 
     const recentLog = await getRecentImageLog(25);

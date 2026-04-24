@@ -667,6 +667,16 @@ Svar KUN med valid JSON, ingen annen tekst.`
         .set({ isSelected: true })
         .where(eq(imageVariants.id, variant.id));
 
+      // Hero (featured) variant: update articles.featuredImageUrl/featuredImageAlt instead of touching content HTML
+      if (variant.imageType === "featured") {
+        await storage.updateArticle(article.id, {
+          featuredImageUrl: variant.imageUrl,
+          featuredImageAlt: variant.altText || `Illustrasjon: ${article.title}`,
+        });
+        await invalidateArticleCaches();
+        return res.json({ success: true, variantId: variant.id, imageUrl: variant.imageUrl, imageType: "featured" });
+      }
+
       const sectionVariants = await db
         .select()
         .from(imageVariants)
@@ -728,14 +738,24 @@ Svar KUN med valid JSON, ingen annen tekst.`
         return `<div data-widget="contextual-image" data-query="${escAttr(query)}" data-alt="${escAttr(rawAlt)}" data-caption="${escAttr(rawCaption)}"></div>`;
       });
 
-      const enriched = await processArticleImagesV2(article.id, contentToProcess, article.slug, article.title);
+      const { generateFeaturedImageV2 } = await import("../image-pipeline");
+      const [enriched, heroResult] = await Promise.all([
+        processArticleImagesV2(article.id, contentToProcess, article.slug, article.title),
+        generateFeaturedImageV2(article.id, article.title, article.excerpt, article.slug, article.keywords),
+      ]);
       if (enriched !== contentToProcess) {
         await storage.updateArticle(article.id, { content: enriched, imageStatus: "complete" });
         await invalidateArticleCaches();
       }
 
       const updated = await storage.getArticleById(article.id);
-      res.json({ success: true, content: updated?.content || null });
+      res.json({
+        success: true,
+        content: updated?.content || null,
+        featuredImageUrl: updated?.featuredImageUrl || null,
+        featuredImageAlt: updated?.featuredImageAlt || null,
+        heroRegenerated: !!heroResult,
+      });
     } catch (error: unknown) {
       logger.error("ContentArticles", "V2 regen failed", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke regenerere bilder (V2)" });
