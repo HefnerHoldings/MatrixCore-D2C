@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, real } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, real, serial } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { orders } from "./orders";
@@ -513,7 +513,7 @@ export type InsertSystemEvent = z.infer<typeof insertSystemEventSchema>;
 export type SystemEvent = typeof systemEvents.$inferSelect;
 
 export const aiConversations = pgTable("ai_conversations", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  id: serial("id").primaryKey(),
   sessionId: text("session_id").notNull(),
   role: text("role").notNull(),
   content: text("content").notNull(),
@@ -530,7 +530,7 @@ export type InsertAiConversation = z.infer<typeof insertAiConversationSchema>;
 export type AiConversation = typeof aiConversations.$inferSelect;
 
 export const aiReminders = pgTable("ai_reminders", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  id: serial("id").primaryKey(),
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
   dueAt: timestamp("due_at").notNull(),
@@ -565,7 +565,7 @@ export type InsertSiteSetting = z.infer<typeof insertSiteSettingSchema>;
 export type SiteSetting = typeof siteSettings.$inferSelect;
 
 export const aiContextSnapshots = pgTable("ai_context_snapshots", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  id: serial("id").primaryKey(),
   snapshotType: text("snapshot_type").notNull(),
   data: jsonb("data").notNull().default({}),
   createdAt: timestamp("created_at").defaultNow().notNull(),
