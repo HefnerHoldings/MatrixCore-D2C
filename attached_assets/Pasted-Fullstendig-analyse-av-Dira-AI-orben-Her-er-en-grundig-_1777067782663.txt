@@ -1,0 +1,105 @@
+Fullstendig analyse av Dira AI-orben
+Her er en grundig gjennomgang av AI-orben i DirectControl-portalen — hvordan den er bygget, hva den kan gjøre, og hvordan den faktisk hjelper deg i hverdagen.
+
+1. Hva er Dira-orben?
+Dira er en flytende, alltid-tilgjengelig AI-assistent som bor i nedre høyre hjørne av portalen. Den er designet for å være en "kollega på pulten" som forstår norsk, kjenner igjen hvilken side du er på, og kan både snakke med deg, navigere for deg, og varsle deg om viktige hendelser.
+
+Orben er bygget rundt fem hovedfiler i src/tour/:
+
+Fil	Rolle
+TourProvider.tsx	Hjernen — håndterer samtalehistorikk, lyd, AI-kontekst og persistent lagring
+DirectHouseAI.tsx	Selve orb-vinduet — posisjon, hurtigtaster, varsler, "Ikke forstyrr"
+VoiceOrb.tsx	Den visuelle orb-kulen — animasjoner, partikler, lydsynkronisering
+ChatPanel.tsx	Tekstgrensesnittet — slash-meny, kommandoer, hurtighandlinger
+useAIActions.ts	"Hendene" — utfører faktiske handlinger basert på AI-svar
+2. Visuelle tilstander
+Orben har en levende, animert visuell stil som forteller deg hva som skjer uten å lese tekst:
+
+Hvile (idle): Rolig, blå nebula-effekt med svake partikler — pulser i pust-takt
+Lytter (recording): Rødtoner og raske bølger; orben "samler inn" lyd
+Tenker (processing): Geometriske former morfer — cyan energistråler signaliserer at AI jobber
+Snakker (speaking): Synkronisert med stemmen — orben varierer størrelse og glød i takt med talen
+Drømmer: Når den er inaktiv lenge, går den inn i en kontemplativ "drømme"-tilstand med stjerner
+Når "Ikke forstyrr" er aktivt, viser orben et lite lilla månemerke nederst i hjørnet.
+
+3. Slik snakker du med den (5 inputmåter)
+a) Stemme — Klikk eller hold på orben. Den transkriberer norsk via Whisper, svarer med tekst og naturlig norsk stemme via TTS.
+
+b) Tekst-chat — Dobbeltklikk orben (eller Cmd/Ctrl+K) åpner en chat-panel.
+
+c) Slash-kommandoer — 16 hurtigkommandoer:
+
+Innsikt: /brief (daglig oppsummering), /fokus (haster nå), /hjelp
+Navigasjon: /dashboard, /kunder, /lager, /oppgaver, /økonomi, /likviditet, /risiko, /prognoser, /rapport
+Modus: /dnd1, /dnd4, /dndoff (Ikke forstyrr i 1/4 timer eller av), /clear (tøm samtale)
+d) Hurtigtaster:
+
+Cmd/Ctrl+K → åpne/lukk chat
+Cmd/Ctrl+Shift+K → start stemmeopptak direkte
+Esc → lukk chat (men respekterer slash-menyen)
+↑/↓/Tab/Enter i slash-meny → naviger forslag
+e) Kontekst-handlinger — sidespesifikke forslag dukker opp i tom-tilstanden basert på hvor du er.
+
+4. Hva den er koblet til (backend)
+Orben snakker med to hovedendepunkter på API-serveren:
+
+POST /api/demo/chat — Vanlig tekst-spørringer. Bruker GPT-4o, og får systemprompts som inkluderer din rolle, hvilken side du er på, og hvilken portal-kontekst (ledelse, salg, kunde) som er aktiv.
+POST /api/demo/voice-chat — Strømmer både svartekst og PCM-lyd tilbake samtidig (Server-Sent Events), så orben kan begynne å snakke før hele svaret er ferdig.
+I tillegg kan orben bruke "verktøy" som web_search og research_person for å hente fersk informasjon om f.eks. en ny kunde.
+
+5. Hva den faktisk kan gjøre
+Dette er nøkkelen — Dira er ikke bare en chatbot. Hun kan utføre handlinger i portalen:
+
+Handling	Eksempel
+Navigere	"Vis meg kundelønnsomhet" → går til /ledelse/customers
+Fremheve	Tegner en glødende ramme rundt en bestemt KPI eller knapp
+Vise visualiseringer	Genererer et lite chart-vindu (canvas) i chatten
+Pushe varsler	Toast øverst til høyre med "Vis meg / Hopp over"-handlinger
+Demonstrere	Kjører en mini-tur som klikker, scroller og forklarer en funksjon
+Pause for spørsmål	Under presentasjoner — "Q&A-modus" tar pause og venter
+Skrive for deg	"Typewriter"-modus fyller skjemaer simulert
+6. Kontekstforståelse
+Dira vet:
+
+Hvilken side du er på (URL-en sendes med hver forespørsel)
+Hvilken portalkontekst du jobber i (ledelse, salg, kunde, lager)
+Tidligere samtale (siste 50 meldinger lagres lokalt og sendes med)
+Hvem du er (rolle og rettigheter via session)
+Hva som er nyttig akkurat her — hver side har egne hurtighandlinger i tom-tilstanden
+Dette betyr at "Hva betyr dette tallet?" på lager-siden gir et helt annet svar enn på likviditetssiden — uten at du trenger å forklare konteksten.
+
+7. Proaktive funksjoner
+Dira venter ikke alltid på deg. Hun kan:
+
+Pushe varsler når noe viktig skjer (f.eks. "Rapporten er klar", "Ny avvik registrert")
+Foreslå spørsmål tilpasset siden du er på
+Huske dine vaner — nylige slash-kommandoer dukker opp som snarveier
+Respektere DnD-modus — alle proaktive varsler dempes når du har aktivert "Ikke forstyrr"
+8. Presentasjons- og opplæringsmodus
+Dira fungerer også som en innebygd guide:
+
+Presentasjonsmodus (presentationModes.ts — 192 KB med ferdige forløp): Velg "Rask", "Full" eller "Opplæring", og Dira tar deg gjennom hele systemet med stemme, fremheving og automatiske scroll/klikk
+Kundeopplæring (CustomerTrainingPanel.tsx): Modulbasert opplæring der nye brukere lærer én funksjon av gangen, med interaktive øvelser og verdi-overlegg ("dette sparer deg 3 timer/uke")
+Tema-ekstraktor plukker ut overskrifter og nøkkelpunkter mens Dira snakker, så du kan skumme lange svar
+9. Ny lagring og minne
+Etter siste oppgradering husker Dira:
+
+Samtalehistorikken — overlever sideoppdatering (siste 50 meldinger i localStorage)
+Nylige kommandoer — opptil 6, vises som ett-trykks snarveier
+DnD-status — selv om du lukker fanen, er DnD aktiv frem til tiden går ut
+Foretrukket språk — gjenkjent fra samtalen din
+10. Hvordan dette forenkler dashboard-arbeid
+Konkret hva orben sparer deg for:
+
+Tidligere	Med Dira
+Lete i 18 sider for å finne riktig rapport	Si "vis kundelønnsomhet for Q3"
+Klikke deg gjennom 4 menyer for å starte ny rapport	Skriv /rapport
+Lese 5 KPI-dashbord for å forstå dagen	Skriv /brief — får oppsummering
+Få varsel om alt hele tiden	/dnd1 mens du fokuserer
+Lære systemet selv	Start opplæringsmodus, Dira viser deg trinn for trinn
+Oversette tall til handling	Spør "hva bør jeg gjøre med dette avviket?"
+Bytte mellom tale og tekst	Begge er ett tastetrykk unna (Cmd+K / Cmd+Shift+K)
+Sammendrag
+Dira-orben er ikke en chatbot på siden — den er en operasjonell partner som er sømløst integrert i hele portalen. Hun forstår norsk, kjenner forretningskonteksten din, kan både svare og handle, og er nå optimalisert for produktivitet med hurtigtaster, slash-kommandoer, vedvarende historikk og fokusmodus.
+
+Sterkeste verdi: Hun kutter avstanden mellom "jeg lurer på noe" og "jeg har svaret eller handlingen jeg trengte" fra ofte 5–10 klikk ned til ett spørsmål eller én tastekombinasjon.
