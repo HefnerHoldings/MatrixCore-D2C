@@ -871,6 +871,42 @@ export function NerveShell({
           ))}
         </nav>
 
+        {/* User chip — flyttet ned fra topp-headeren */}
+        <button
+          type="button"
+          className="relative w-full text-left px-3 py-3 border-t border-white/5 flex items-center gap-2.5 transition hover:bg-white/[0.04] focus:bg-white/[0.05] focus:outline-none"
+          data-testid="btn-user-chip"
+          aria-label={`Bruker: ${user.name} — ${user.role}`}
+        >
+          <div className="relative shrink-0">
+            <div
+              className="w-9 h-9 rounded-md text-white text-xs grid place-items-center font-bold font-mono tracking-wider"
+              style={{
+                background: `linear-gradient(135deg, ${accent.hex} 0%, #18181b 120%)`,
+                boxShadow: `0 0 0 1px ${accent.hex}66, 0 4px 14px -4px ${accent.hex}aa`,
+              }}
+              aria-hidden="true"
+            >
+              {user.initials}
+            </div>
+            <span
+              className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full"
+              style={{
+                background: "#10b981",
+                boxShadow: "0 0 0 2px #08080c, 0 0 6px #10b981",
+              }}
+              aria-hidden="true"
+            />
+          </div>
+          <div className="flex-1 min-w-0 text-xs leading-tight">
+            <div className="font-semibold text-zinc-100 tracking-tight truncate">{user.name}</div>
+            <div className="text-zinc-500 text-[10px] font-mono tracking-wider uppercase truncate">{user.role}</div>
+          </div>
+          <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-500 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 6l3 3 3-3" />
+          </svg>
+        </button>
+
         {/* System status footer */}
         <div className="relative px-5 py-3.5 border-t border-white/5 bg-black/20 backdrop-blur-sm">
           <div className="flex items-center justify-between text-[10px]">
@@ -1024,32 +1060,6 @@ export function NerveShell({
               )}
             </button>
 
-            {/* Vertical divider */}
-            <div className="w-px h-9 bg-gradient-to-b from-transparent via-slate-200 to-transparent mx-1" />
-
-            {/* User chip with glow ring */}
-            <div className="flex items-center gap-2.5 pr-1">
-              <div className="relative">
-                <div
-                  className="w-9 h-9 rounded-md text-white text-xs grid place-items-center font-bold font-mono tracking-wider"
-                  style={{
-                    background: `linear-gradient(135deg, ${accent.hex} 0%, #18181b 120%)`,
-                    boxShadow: `0 0 0 1px ${accent.hex}66, 0 4px 14px -4px ${accent.hex}aa`,
-                  }}
-                >
-                  {user.initials}
-                </div>
-                <span
-                  className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white"
-                  style={{ background: "#10b981", boxShadow: "0 0 6px #10b981" }}
-                />
-              </div>
-              <div className="text-xs leading-tight">
-                <div className="font-semibold text-slate-800 tracking-tight">{user.name}</div>
-                <div className="text-slate-500 text-[10px] font-mono tracking-wider uppercase">{user.role}</div>
-              </div>
-              <span className="text-slate-300 text-xs ml-1">▾</span>
-            </div>
           </div>
         </header>
 
