@@ -1,4 +1,4 @@
-import { ReactNode, useId } from "react";
+import { ReactNode, useId, useEffect, useRef, useState } from "react";
 
 export type NavSection = {
   label: string;
@@ -75,6 +75,58 @@ export const HUBS: { key: HubKey; label: string; color: string }[] = [
   { key: "marked",     label: "Markedsføring",  color: "#EC4899" },
   { key: "koblinger",  label: "Koblinger",      color: "#10B981" },
 ];
+
+type EnvKey = "prod" | "staging" | "dev";
+const ENVS: { key: EnvKey; label: string; host: string; desc: string; color: string; warn?: string }[] = [
+  { key: "prod",    label: "PROD",    host: "royal-tan.no",          desc: "Live · 8 kilder synket nå",                color: "#10b981" },
+  { key: "staging", label: "STAGING", host: "staging.royal-tan.no",  desc: "Speiling av prod · sist sync 12 min siden", color: "#f59e0b", warn: "Trygg sandkasse — endringer påvirker ikke kunder" },
+  { key: "dev",     label: "DEV",     host: "dev.royal-tan.no",      desc: "Utviklingsmiljø · syntetiske data",         color: "#3b82f6", warn: "Kun for utviklere — ingen ekte ordre eller kunder" },
+];
+
+type SourceStatus = "live" | "ok" | "warn" | "off";
+const SOURCES: { key: string; label: string; sub: string; status: SourceStatus; mark: string; markBg: string }[] = [
+  { key: "shopify",  label: "Shopify",       sub: "Hovedbutikk · 234 ordre i dag",         status: "live", mark: "S", markBg: "#95BF47" },
+  { key: "woo",      label: "WooCommerce",   sub: "Eldre butikk · 12 ordre i dag",         status: "live", mark: "W", markBg: "#7F54B3" },
+  { key: "klaviyo",  label: "Klaviyo",       sub: "E-post + flows · synket 2 t siden",     status: "ok",   mark: "K", markBg: "#FF6900" },
+  { key: "meta",     label: "Meta Ads",      sub: "Facebook + Instagram · 4 kampanjer",    status: "live", mark: "M", markBg: "#0668E1" },
+  { key: "google",   label: "Google Ads",    sub: "Search + PMax · 6 kampanjer",           status: "live", mark: "G", markBg: "#4285F4" },
+  { key: "tiktok",   label: "TikTok Ads",    sub: "3 kampanjer · ROAS 5.8x",               status: "warn", mark: "T", markBg: "#000000" },
+  { key: "resend",   label: "Resend (e-post)", sub: "Transaksjons-e-post · 1 248 sendt",   status: "ok",   mark: "R", markBg: "#000000" },
+  { key: "twilio",   label: "Twilio (SMS)",  sub: "OTP + varsler · 432 sendt",             status: "ok",   mark: "T", markBg: "#F22F46" },
+];
+
+type PaletteItem = { id: string; label: string; sub?: string; shortcut?: string; hub?: HubKey; kind: "page" | "action" | "customer" };
+const PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
+  { group: "Nylig", items: [
+    { id: "p-butikk",  label: "Butikk-puls",     sub: "Nettbutikk · Hovedoversikt",         shortcut: "⌘1", hub: "nettbutikk", kind: "page" },
+    { id: "p-gen-ko",  label: "Generering-kø",   sub: "Innholds-studio · 14 i kø",          shortcut: "⌘2", hub: "innhold",    kind: "page" },
+  ]},
+  { group: "Hubs", items: [
+    { id: "h-mc", label: "MatrixCore",     sub: "Sentralt panel · alle hubs",         hub: "matrixcore", kind: "page" },
+    { id: "h-nb", label: "Nettbutikk",     sub: "Hovedoversikt · 485k i dag",         hub: "nettbutikk", kind: "page" },
+    { id: "h-in", label: "Innhold & SEO",  sub: "Generering · publisering",            hub: "innhold",    kind: "page" },
+    { id: "h-ma", label: "Markedsføring",  sub: "Aktive kampanjer · 14",               hub: "marked",     kind: "page" },
+    { id: "h-ko", label: "Koblinger",      sub: "8 kilder · alle synker",              hub: "koblinger",  kind: "page" },
+  ]},
+  { group: "Handlinger", items: [
+    { id: "a-ordre",     label: "Ny ordre",          sub: "Manuell registrering",       shortcut: "⌘N", kind: "action" },
+    { id: "a-artikkel",  label: "Generer artikkel",  sub: "AI-flyt fra prompt",          shortcut: "⌘G", kind: "action" },
+    { id: "a-kampanje",  label: "Lansér kampanje",   sub: "Velg kanal + budsjett",       shortcut: "⌘L", kind: "action" },
+    { id: "a-kobling",   label: "Koble ny kilde",    sub: "Shopify, Klaviyo, Meta…",     shortcut: "⌘+", kind: "action" },
+  ]},
+  { group: "Kunder", items: [
+    { id: "k-anna",   label: "Anna Bergersen",   sub: "VIP · 12 ordre · NOK 24 580",   kind: "customer" },
+    { id: "k-marius", label: "Marius Olsen",     sub: "Siste ordre #4892 · for 2 min",  kind: "customer" },
+    { id: "k-ingrid", label: "Ingrid Halvorsen", sub: "Ny kunde · velkomst sendt",      kind: "customer" },
+  ]},
+];
+
+const STATUS_CFG: Record<SourceStatus, { dot: string; label: string }> = {
+  live: { dot: "#10b981", label: "Live" },
+  ok:   { dot: "#10b981", label: "OK" },
+  warn: { dot: "#f59e0b", label: "Advarsel" },
+  off:  { dot: "#71717a", label: "Av" },
+};
 
 /**
  * matrixCORE platform logo.
@@ -232,6 +284,125 @@ export function NerveShell({
   notifications?: number;
   children: ReactNode;
 }) {
+  // Interactive state for hub-strip pop-overs
+  const [envOpen, setEnvOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [paletteIdx, setPaletteIdx] = useState(0);
+  const [activeEnv, setActiveEnv] = useState<EnvKey>("prod");
+  const [enabledSources, setEnabledSources] = useState<Set<string>>(new Set(SOURCES.map((s) => s.key)));
+  const [sourceQuery, setSourceQuery] = useState("");
+
+  const envRef = useRef<HTMLDivElement>(null);
+  const sourcesRef = useRef<HTMLDivElement>(null);
+  const paletteInputRef = useRef<HTMLInputElement>(null);
+  const paletteOverlayRef = useRef<HTMLDivElement>(null);
+  const paletteTriggerRef = useRef<HTMLElement | null>(null);
+
+  const env = ENVS.find((e) => e.key === activeEnv) || ENVS[0];
+  const enabledCount = enabledSources.size;
+
+  const filteredSources = SOURCES.filter((s) =>
+    !sourceQuery ? true : (s.label + " " + s.sub).toLowerCase().includes(sourceQuery.toLowerCase())
+  );
+
+  // Flat palette list filtered by query
+  const flatPalette: { groupLabel: string; item: PaletteItem }[] = [];
+  PALETTE_GROUPS.forEach((g) => {
+    g.items.forEach((it) => {
+      if (!paletteQuery || (it.label + " " + (it.sub || "")).toLowerCase().includes(paletteQuery.toLowerCase())) {
+        flatPalette.push({ groupLabel: g.group, item: it });
+      }
+    });
+  });
+
+  // Keyboard: ⌘K toggles palette globally, Esc closes any open overlay,
+  // ↑↓ navigates palette items, Enter selects, Tab is trapped inside palette.
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      const isMeta = e.metaKey || e.ctrlKey;
+      // Global ⌘K — intentional global shortcut, works even from inputs
+      if (isMeta && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+        setPaletteQuery("");
+        setPaletteIdx(0);
+        return;
+      }
+      if (e.key === "Escape") {
+        setPaletteOpen(false);
+        setEnvOpen(false);
+        setSourcesOpen(false);
+        return;
+      }
+      if (!paletteOpen) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setPaletteIdx((i) => Math.min(i + 1, Math.max(0, flatPalette.length - 1)));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setPaletteIdx((i) => Math.max(i - 1, 0));
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        setPaletteOpen(false);
+      } else if (e.key === "Tab") {
+        // Focus trap inside palette modal
+        const modal = paletteOverlayRef.current;
+        if (!modal) return;
+        const focusables = modal.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [paletteOpen, flatPalette.length]);
+
+  // Click outside to close env/sources dropdowns
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (envOpen && envRef.current && !envRef.current.contains(t)) setEnvOpen(false);
+      if (sourcesOpen && sourcesRef.current && !sourcesRef.current.contains(t)) setSourcesOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [envOpen, sourcesOpen]);
+
+  // Auto-focus palette input on open; restore focus to trigger on close
+  useEffect(() => {
+    if (paletteOpen) {
+      paletteTriggerRef.current = (document.activeElement as HTMLElement) || null;
+      const id = setTimeout(() => paletteInputRef.current?.focus(), 10);
+      return () => clearTimeout(id);
+    } else if (paletteTriggerRef.current) {
+      const el = paletteTriggerRef.current;
+      paletteTriggerRef.current = null;
+      // Defer to allow modal unmount to complete
+      setTimeout(() => el.focus(), 0);
+    }
+  }, [paletteOpen]);
+
+  const toggleSource = (key: string) => {
+    setEnabledSources((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       {/* Hub-strip — global hub-velger (spans full width above everything) */}
@@ -321,49 +492,258 @@ export function NerveShell({
           })}
         </div>
 
-        {/* Right side cluster */}
+        {/* Right side cluster — interactive */}
         <div className="ml-auto relative z-10 flex items-center gap-1.5">
-          <div
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded-md"
-            style={{
-              background: "linear-gradient(180deg, rgba(16,185,129,0.12), rgba(16,185,129,0.06))",
-              boxShadow: "inset 0 0 0 1px rgba(16,185,129,0.25)",
-            }}
-          >
-            <span className="relative flex w-1.5 h-1.5">
-              <span className="absolute inset-0 rounded-full animate-ping opacity-60" style={{ background: "#10b981" }} />
-              <span className="relative w-1.5 h-1.5 rounded-full" style={{ background: "#10b981", boxShadow: "0 0 6px #10b981" }} />
-            </span>
-            <span className="text-[10px] font-mono font-semibold tracking-[0.1em] text-emerald-300">PROD</span>
+
+          {/* Environment switcher */}
+          <div ref={envRef} className="relative">
+            <button
+              type="button"
+              onClick={() => { setEnvOpen((o) => !o); setSourcesOpen(false); }}
+              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md transition"
+              style={{
+                background: envOpen
+                  ? `linear-gradient(180deg, ${env.color}28, ${env.color}10)`
+                  : `linear-gradient(180deg, ${env.color}1f, ${env.color}0d)`,
+                boxShadow: `inset 0 0 0 1px ${env.color}40`,
+              }}
+              data-testid="btn-env-switcher"
+              aria-haspopup="menu"
+              aria-expanded={envOpen}
+              aria-label={`Bytt miljø — nå: ${env.label}`}
+            >
+              <span className="relative flex w-1.5 h-1.5">
+                <span className="absolute inset-0 rounded-full animate-ping opacity-60" style={{ background: env.color }} />
+                <span className="relative w-1.5 h-1.5 rounded-full" style={{ background: env.color, boxShadow: `0 0 6px ${env.color}` }} />
+              </span>
+              <span className="text-[10px] font-mono font-semibold tracking-[0.1em]" style={{ color: env.color }}>{env.label}</span>
+              <svg viewBox="0 0 16 16" className="w-3 h-3 opacity-60" style={{ color: env.color }} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 6l3 3 3-3" />
+              </svg>
+            </button>
+
+            {envOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-[calc(100%+6px)] w-[320px] rounded-lg overflow-hidden z-50"
+                style={{
+                  background: "linear-gradient(180deg, #0e0e13 0%, #08080c 100%)",
+                  boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08), 0 18px 50px -10px rgba(0,0,0,0.7), 0 0 0 1px rgba(0,0,0,0.4)",
+                  backdropFilter: "blur(20px)",
+                }}
+                data-testid="menu-env"
+              >
+                <div className="px-4 py-3 border-b border-white/5">
+                  <div className="text-[9px] font-mono tracking-[0.2em] text-zinc-500 uppercase">Miljø</div>
+                  <div className="text-[12px] text-zinc-200 mt-0.5">Bytt aktivt miljø</div>
+                </div>
+                <div className="py-1.5">
+                  {ENVS.map((e) => {
+                    const active = e.key === activeEnv;
+                    return (
+                      <button
+                        key={e.key}
+                        type="button"
+                        onClick={() => { setActiveEnv(e.key); setEnvOpen(false); }}
+                        className="w-full text-left px-4 py-2.5 transition flex items-start gap-3 hover:bg-white/[0.04]"
+                        data-testid={`env-option-${e.key}`}
+                        role="menuitemradio"
+                        aria-checked={active}
+                      >
+                        <span className="mt-1 relative flex w-2 h-2 shrink-0">
+                          <span className="absolute inset-0 rounded-full animate-ping opacity-50" style={{ background: e.color }} />
+                          <span className="relative w-2 h-2 rounded-full" style={{ background: e.color, boxShadow: `0 0 8px ${e.color}` }} />
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="flex items-center gap-2">
+                            <span className="text-[11px] font-mono font-semibold tracking-[0.1em]" style={{ color: e.color }}>{e.label}</span>
+                            <span className="text-[10px] text-zinc-500 font-mono truncate">{e.host}</span>
+                          </span>
+                          <span className="block text-[11px] text-zinc-400 mt-0.5">{e.desc}</span>
+                          {e.warn && <span className="block text-[10px] text-amber-400/80 mt-1">⚠ {e.warn}</span>}
+                        </span>
+                        {active && (
+                          <span className="text-[9px] font-mono font-semibold tracking-[0.15em] px-1.5 py-0.5 rounded shrink-0 mt-0.5" style={{ background: `${e.color}22`, color: e.color, boxShadow: `inset 0 0 0 1px ${e.color}44` }}>
+                            AKTIV
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="px-4 py-2.5 border-t border-white/5 text-[10px] font-mono text-zinc-500 tracking-wider flex items-center justify-between">
+                  <span>Sist deploy: 24 APR 18:42</span>
+                  <span className="text-zinc-600">v2.4.1</span>
+                </div>
+              </div>
+            )}
           </div>
 
-          <button
-            className="flex items-center gap-1.5 px-2.5 h-7 rounded-md transition group"
-            style={{
-              background: "rgba(255,255,255,0.03)",
-              boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)",
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; }}
-            data-testid="btn-source-filter"
-            aria-label="Filtrer på kilde"
-          >
-            <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-400" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 4h10M5 8h6M7 12h2" />
-            </svg>
-            <span className="text-[11px] font-medium text-zinc-200">Alle kilder</span>
-            <span
-              className="text-[9px] font-mono font-semibold tabular-nums px-1.5 py-0.5 rounded"
-              style={{ background: "rgba(255,255,255,0.08)", color: "#fafafa" }}
+          {/* Source filter */}
+          <div ref={sourcesRef} className="relative">
+            <button
+              type="button"
+              onClick={() => { setSourcesOpen((o) => !o); setEnvOpen(false); }}
+              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md transition group"
+              style={{
+                background: sourcesOpen ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.03)",
+                boxShadow: sourcesOpen ? "inset 0 0 0 1px rgba(255,255,255,0.14)" : "inset 0 0 0 1px rgba(255,255,255,0.06)",
+              }}
+              onMouseEnter={(e) => { if (!sourcesOpen) e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
+              onMouseLeave={(e) => { if (!sourcesOpen) e.currentTarget.style.background = "rgba(255,255,255,0.03)"; }}
+              data-testid="btn-source-filter"
+              aria-haspopup="menu"
+              aria-expanded={sourcesOpen}
+              aria-label="Filtrer på kilde"
             >
-              8
-            </span>
-            <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-500" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M5 6l3 3 3-3" />
-            </svg>
-          </button>
+              <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-400" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 4h10M5 8h6M7 12h2" />
+              </svg>
+              <span className="text-[11px] font-medium text-zinc-200">
+                {enabledCount === SOURCES.length ? "Alle kilder" : enabledCount === 0 ? "Ingen kilder" : "Kilder"}
+              </span>
+              <span
+                className="text-[9px] font-mono font-semibold tabular-nums px-1.5 py-0.5 rounded"
+                style={{
+                  background: enabledCount === 0 ? "rgba(244,63,94,0.18)" : "rgba(255,255,255,0.08)",
+                  color: enabledCount === 0 ? "#fda4af" : "#fafafa",
+                }}
+              >
+                {enabledCount}
+              </span>
+              <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-500" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 6l3 3 3-3" />
+              </svg>
+            </button>
 
+            {sourcesOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-[calc(100%+6px)] w-[380px] rounded-lg overflow-hidden z-50"
+                style={{
+                  background: "linear-gradient(180deg, #0e0e13 0%, #08080c 100%)",
+                  boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08), 0 18px 50px -10px rgba(0,0,0,0.7), 0 0 0 1px rgba(0,0,0,0.4)",
+                  backdropFilter: "blur(20px)",
+                }}
+                data-testid="menu-sources"
+              >
+                <div className="px-4 py-3 border-b border-white/5">
+                  <div className="flex items-center justify-between mb-2">
+                    <div>
+                      <div className="text-[9px] font-mono tracking-[0.2em] text-zinc-500 uppercase">Filter</div>
+                      <div className="text-[12px] text-zinc-200 mt-0.5">Vis data fra kilder</div>
+                    </div>
+                    <div className="text-[10px] font-mono tabular-nums text-zinc-400">
+                      <span className="text-white font-semibold">{enabledCount}</span>
+                      <span className="text-zinc-600"> / {SOURCES.length}</span>
+                    </div>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={sourceQuery}
+                      onChange={(e) => setSourceQuery(e.target.value)}
+                      placeholder="Søk kilder…"
+                      className="w-full pl-7 pr-2 py-1.5 text-[11px] rounded font-mono bg-white/[0.04] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:bg-white/[0.07]"
+                      style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}
+                      data-testid="input-source-search"
+                    />
+                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500 text-[11px]">⌕</span>
+                  </div>
+                </div>
+
+                <div className="max-h-[340px] overflow-y-auto py-1">
+                  {filteredSources.length === 0 && (
+                    <div className="px-4 py-6 text-center text-[11px] text-zinc-500">Ingen treff for «{sourceQuery}»</div>
+                  )}
+                  {filteredSources.map((s) => {
+                    const on = enabledSources.has(s.key);
+                    const st = STATUS_CFG[s.status];
+                    return (
+                      <button
+                        key={s.key}
+                        type="button"
+                        onClick={() => toggleSource(s.key)}
+                        className="w-full text-left px-3 py-2 transition flex items-center gap-2.5 hover:bg-white/[0.04]"
+                        data-testid={`source-toggle-${s.key}`}
+                        role="menuitemcheckbox"
+                        aria-checked={on}
+                      >
+                        <span
+                          className="w-4 h-4 rounded shrink-0 grid place-items-center transition"
+                          style={{
+                            background: on ? "#fafafa" : "transparent",
+                            boxShadow: on ? "0 0 0 1px #fafafa" : "inset 0 0 0 1px rgba(255,255,255,0.18)",
+                          }}
+                          aria-hidden="true"
+                        >
+                          {on && (
+                            <svg viewBox="0 0 12 12" className="w-3 h-3 text-zinc-900" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M2.5 6.5l2.5 2.5 5-5.5" />
+                            </svg>
+                          )}
+                        </span>
+                        <span
+                          className="w-6 h-6 rounded grid place-items-center text-[10px] font-bold text-white shrink-0"
+                          style={{ background: s.markBg, opacity: on ? 1 : 0.5 }}
+                          aria-hidden="true"
+                        >
+                          {s.mark}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className={`block text-[12px] truncate ${on ? "text-zinc-100" : "text-zinc-500"}`}>{s.label}</span>
+                          <span className={`block text-[10px] truncate ${on ? "text-zinc-500" : "text-zinc-600"}`}>{s.sub}</span>
+                        </span>
+                        <span className="flex items-center gap-1 shrink-0">
+                          <span className="w-1.5 h-1.5 rounded-full" style={{ background: st.dot, boxShadow: `0 0 4px ${st.dot}` }} />
+                          <span className="text-[9px] font-mono tracking-wider uppercase" style={{ color: st.dot }}>{st.label}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="border-t border-white/5 px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEnabledSources(new Set(SOURCES.map((s) => s.key)))}
+                      className="text-[10px] font-mono tracking-wider uppercase px-2 py-1 rounded text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
+                      data-testid="btn-sources-all"
+                    >
+                      Velg alle
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEnabledSources(new Set())}
+                      className="text-[10px] font-mono tracking-wider uppercase px-2 py-1 rounded text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
+                      data-testid="btn-sources-none"
+                    >
+                      Tøm
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSourcesOpen(false)}
+                    className="text-[10px] font-mono font-semibold tracking-wider uppercase px-2.5 py-1 rounded transition"
+                    style={{
+                      background: "linear-gradient(180deg, rgba(255,255,255,0.95), rgba(255,255,255,0.85))",
+                      color: "#0a0a0d",
+                      boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
+                    }}
+                    data-testid="btn-sources-apply"
+                  >
+                    Bruk filter
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Command palette trigger */}
           <button
+            type="button"
+            onClick={() => { setPaletteOpen(true); setPaletteQuery(""); setPaletteIdx(0); }}
             className="flex items-center gap-1.5 px-2.5 h-7 rounded-md transition group"
             style={{
               background: "rgba(255,255,255,0.03)",
@@ -372,7 +752,7 @@ export function NerveShell({
             onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
             onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; }}
             data-testid="btn-cmd-palette"
-            aria-label="Kommando-palett"
+            aria-label="Åpne kommando-palett"
           >
             <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-400" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M5 3.5a1.5 1.5 0 1 0 0 3h6a1.5 1.5 0 1 0 0-3M5 9.5a1.5 1.5 0 1 0 0 3h6a1.5 1.5 0 1 0 0-3" />
@@ -682,6 +1062,117 @@ export function NerveShell({
         <main className="flex-1 px-8 py-6 space-y-6">{children}</main>
       </div>
       </div>
+
+      {/* Command palette overlay */}
+      {paletteOpen && (
+        <div
+          ref={paletteOverlayRef}
+          className="fixed inset-0 z-[100] flex items-start justify-center pt-[12vh] px-4"
+          style={{ background: "rgba(5,5,8,0.55)", backdropFilter: "blur(6px)" }}
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setPaletteOpen(false); }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Kommando-palett"
+          data-testid="overlay-palette"
+        >
+          <div
+            className="w-full max-w-[640px] rounded-xl overflow-hidden"
+            style={{
+              background: "linear-gradient(180deg, #0e0e13 0%, #08080c 100%)",
+              boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08), 0 30px 80px -20px rgba(0,0,0,0.8), 0 0 0 1px rgba(0,0,0,0.5)",
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 px-4 py-3 border-b border-white/5">
+              <span className="text-zinc-500 text-base" aria-hidden="true">⌕</span>
+              <input
+                ref={paletteInputRef}
+                type="text"
+                value={paletteQuery}
+                onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIdx(0); }}
+                placeholder="Søk eller hopp til…"
+                className="flex-1 bg-transparent text-[14px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none font-mono"
+                data-testid="input-palette-query"
+              />
+              <kbd className="text-[9px] font-mono text-zinc-400 bg-white/[0.06] rounded px-1.5 py-0.5 leading-none" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)" }}>esc</kbd>
+            </div>
+
+            <div className="max-h-[55vh] overflow-y-auto py-2">
+              {flatPalette.length === 0 && (
+                <div className="px-4 py-8 text-center">
+                  <div className="text-[12px] text-zinc-400">Ingen treff for «{paletteQuery}»</div>
+                  <div className="text-[10px] text-zinc-600 mt-1 font-mono">Prøv: «kampanje», «kunde», «ny ordre»</div>
+                </div>
+              )}
+              {(() => {
+                let lastGroup = "";
+                let runningIdx = -1;
+                return flatPalette.map(({ groupLabel, item }) => {
+                  runningIdx += 1;
+                  const showHeader = groupLabel !== lastGroup;
+                  lastGroup = groupLabel;
+                  const active = runningIdx === paletteIdx;
+                  const hubColor = item.hub ? HUBS.find((h) => h.key === item.hub)?.color : undefined;
+                  const kindIcon = item.kind === "action" ? "+" : item.kind === "customer" ? "○" : "→";
+                  return (
+                    <div key={item.id}>
+                      {showHeader && (
+                        <div className="px-4 pt-3 pb-1 text-[9px] font-mono tracking-[0.25em] text-zinc-600 uppercase">{groupLabel}</div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPaletteOpen(false)}
+                        onMouseEnter={() => setPaletteIdx(runningIdx)}
+                        className="w-full text-left px-3 mx-1 my-0.5 py-2 rounded-md flex items-center gap-3 transition"
+                        style={{
+                          background: active ? "rgba(255,255,255,0.06)" : "transparent",
+                          boxShadow: active ? "inset 0 0 0 1px rgba(255,255,255,0.08)" : "none",
+                        }}
+                        data-testid={`palette-item-${item.id}`}
+                        role="option"
+                        aria-selected={active}
+                      >
+                        <span
+                          className="w-7 h-7 rounded grid place-items-center text-[12px] shrink-0 font-mono"
+                          style={{
+                            background: hubColor ? `${hubColor}1f` : "rgba(255,255,255,0.06)",
+                            color: hubColor || "#a1a1aa",
+                            boxShadow: hubColor ? `inset 0 0 0 1px ${hubColor}33` : "inset 0 0 0 1px rgba(255,255,255,0.06)",
+                          }}
+                          aria-hidden="true"
+                        >
+                          {kindIcon}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[13px] text-zinc-100 truncate">{item.label}</span>
+                          {item.sub && <span className="block text-[10px] text-zinc-500 truncate font-mono">{item.sub}</span>}
+                        </span>
+                        {item.shortcut && (
+                          <kbd className="text-[9px] font-mono text-zinc-400 bg-white/[0.04] rounded px-1.5 py-0.5 leading-none shrink-0" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>
+                            {item.shortcut}
+                          </kbd>
+                        )}
+                        {active && (
+                          <span className="text-[9px] font-mono text-zinc-500 shrink-0 ml-1">↵</span>
+                        )}
+                      </button>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+
+            <div className="border-t border-white/5 px-4 py-2.5 flex items-center justify-between text-[10px] font-mono text-zinc-500 tracking-wider">
+              <div className="flex items-center gap-3">
+                <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↑↓</kbd> naviger</span>
+                <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>↵</kbd> velg</span>
+                <span className="flex items-center gap-1"><kbd className="bg-white/[0.05] rounded px-1 py-0.5" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}>esc</kbd> lukk</span>
+              </div>
+              <span className="tracking-[0.2em] text-zinc-600">matrixCORE</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
