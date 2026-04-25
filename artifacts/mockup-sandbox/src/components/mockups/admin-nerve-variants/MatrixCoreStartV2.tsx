@@ -395,38 +395,38 @@ export default function MatrixCoreStartV2() {
 
         {/* AI-puls — ÉN kritisk anbefaling */}
         <div
-          className="mt-3 rounded-lg px-5 py-4 border-l-4 text-slate-100"
+          className="mt-3 rounded-lg px-5 py-4 border border-slate-200 border-l-4 text-slate-800"
           style={{
-            background: "linear-gradient(180deg, #0f172a 0%, #020617 100%)",
+            background: `linear-gradient(180deg, #ffffff 0%, ${accent.hex}0a 100%)`,
             borderLeftColor: accent.hex,
-            boxShadow: `0 8px 24px -12px ${accent.hex}66`,
+            boxShadow: `0 8px 24px -16px ${accent.hex}55`,
           }}
         >
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-md grid place-items-center shrink-0" style={{ background: accent.hex, boxShadow: `0 0 12px ${accent.hex}88` }}>
-              <span className="text-slate-900 font-bold text-base">◇</span>
+            <div className="w-9 h-9 rounded-md grid place-items-center shrink-0" style={{ background: accent.hex, boxShadow: `0 0 12px ${accent.hex}55` }}>
+              <span className="text-white font-bold text-base">◇</span>
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-[10px] uppercase tracking-[0.18em] font-bold" style={{ color: accent.hex }}>AI-puls — det viktigste akkurat nå</span>
-                <span className="text-[9px] px-1.5 py-0.5 bg-rose-500/20 text-rose-300 uppercase tracking-wider font-semibold rounded">Kritisk</span>
-                <span className="ml-auto text-[10px] text-slate-400 font-mono">+ 4 forslag i tiltaks-køen</span>
+                <span className="text-[9px] px-1.5 py-0.5 bg-rose-100 text-rose-700 uppercase tracking-wider font-semibold rounded border border-rose-200">Kritisk</span>
+                <span className="ml-auto text-[10px] text-slate-500 font-mono">+ 4 forslag i tiltaks-køen</span>
               </div>
-              <p className="text-[14px] leading-snug text-slate-100">
-                Kostnad per ordre steg <strong className="text-white">23%</strong> siste uke — hovedårsaken er
-                Meta-kampanje <strong className="text-white">«Sommer-2026 · Var B»</strong> med CTR 0,6% og
+              <p className="text-[14px] leading-snug text-slate-700">
+                Kostnad per ordre steg <strong className="text-slate-900">23%</strong> siste uke — hovedårsaken er
+                Meta-kampanje <strong className="text-slate-900">«Sommer-2026 · Var B»</strong> med CTR 0,6% og
                 CPA 1 240 kr (mål: 700 kr). Foreslår å pause varianten og flytte budsjettet til Var A
-                (CPA 580 kr) — <strong className="text-white">spar 6 800 kr i resten av perioden</strong>.
+                (CPA 580 kr) — <strong className="text-slate-900">spar 6 800 kr i resten av perioden</strong>.
               </p>
               <div className="flex items-center gap-2 mt-3">
-                <button className="text-[12px] px-3 py-1.5 font-semibold rounded text-slate-900" style={{ background: accent.hex }}>
+                <button className="text-[12px] px-3 py-1.5 font-semibold rounded text-white" style={{ background: accent.hex }}>
                   Utfør tiltak
                 </button>
-                <button className="text-[12px] px-3 py-1.5 rounded border border-slate-700 text-slate-200 hover:bg-slate-800">
+                <button className="text-[12px] px-3 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-50">
                   Se full analyse
                 </button>
-                <button className="text-[12px] px-3 py-1.5 rounded text-slate-400 hover:text-slate-200">Utsett</button>
-                <button className="text-[12px] px-3 py-1.5 rounded text-slate-500 hover:text-slate-300 ml-auto">Avvis</button>
+                <button className="text-[12px] px-3 py-1.5 rounded text-slate-500 hover:text-slate-800">Utsett</button>
+                <button className="text-[12px] px-3 py-1.5 rounded text-slate-500 hover:text-slate-800 ml-auto">Avvis</button>
               </div>
             </div>
           </div>
