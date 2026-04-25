@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useCallback } from "react";
 import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, StatusPill, Sparkline, ACCENTS } from "./_shell";
 import { ArtikkelEditorFullskjermOverlay, ArtikkelRecord } from "./ArtikkelEditorFullskjerm";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.violet;
 
@@ -60,7 +61,14 @@ const artikler: Row[] = [
 const filterChips = ["Alle (142)", "Publisert (102)", "Utkast (28)", "Til review (12)", "AI-generert (38)"];
 
 export default function Artikler() {
-  const [valgtArtikkel, setValgtArtikkel] = useState<ArtikkelRecord | null>(null);
+  const resolveArtikkel = useCallback((id: string): ArtikkelRecord | null => {
+    if (id === "ny-artikkel") return { id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" };
+    const idx = Number(id);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= artikler.length) return null;
+    const r = artikler[idx];
+    return { id: String(idx), tittel: r.t, forfatter: r.forf, status: r.status };
+  }, []);
+  const [valgtArtikkel, setValgtArtikkel] = useOverlayParam<ArtikkelRecord>("artikkel", resolveArtikkel);
   return (
     <>
     <NerveShell
@@ -75,7 +83,7 @@ export default function Artikler() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-articles">↧ Eksporter liste</button>
-          <button onClick={() => setValgtArtikkel({ id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" })} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-article">+ Ny artikkel</button>
+          <button onClick={() => setValgtArtikkel({ id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" }, "ny-artikkel")} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-article">+ Ny artikkel</button>
         </>
       }
     >
@@ -151,7 +159,7 @@ export default function Artikler() {
           </thead>
           <tbody>
             {artikler.map((r, i) => (
-              <tr key={i} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60 cursor-pointer" onClick={() => setValgtArtikkel({ id: String(i), tittel: r.t, forfatter: r.forf, status: r.status })} data-testid={`row-article-${i}`}>
+              <tr key={i} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60 cursor-pointer" onClick={() => setValgtArtikkel({ id: String(i), tittel: r.t, forfatter: r.forf, status: r.status }, String(i))} data-testid={`row-article-${i}`}>
                 <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.t}</td>
                 <td>
                   <div className="flex items-center gap-2">

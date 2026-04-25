@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS } from "./_shell";
 import { NyOrdreModalOverlay } from "./NyOrdreModal";
 import { OrdreDetaljDrawerOverlay, OrdreRecord } from "./OrdreDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.blue;
 
@@ -52,7 +53,12 @@ const filterChips: { label: string; count: number; active?: boolean }[] = [
 
 export default function Ordre() {
   const [showNyOrdre, setShowNyOrdre] = useState(false);
-  const [valgtOrdre, setValgtOrdre] = useState<OrdreRecord | null>(null);
+  const resolveOrdre = useCallback((id: string): OrdreRecord | null => {
+    const o = orders.find((x) => x.id.replace("#", "") === id);
+    if (!o) return null;
+    return { id: o.id, kunde: o.kunde, tid: o.tid, belop: o.belop, status: o.status };
+  }, []);
+  const [valgtOrdre, setValgtOrdre] = useOverlayParam<OrdreRecord>("ordre", resolveOrdre);
   return (
     <>
     <NerveShell
@@ -131,7 +137,7 @@ export default function Ordre() {
                   <span className={`inline-grid place-items-center w-5 h-5 rounded text-[10px] font-bold text-white ${o.plattform === "S" ? "bg-[#95BF47]" : "bg-[#7F54B3]"}`}>{o.plattform}</span>
                 </td>
                 <td className="text-right">
-                  <button onClick={() => setValgtOrdre({ id: o.id, kunde: o.kunde, tid: o.tid, belop: o.belop, status: o.status })} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id.replace("#", "")}`}>Vis →</button>
+                  <button onClick={() => setValgtOrdre({ id: o.id, kunde: o.kunde, tid: o.tid, belop: o.belop, status: o.status }, o.id.replace("#", ""))} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id.replace("#", "")}`}>Vis →</button>
                 </td>
               </tr>
             ))}

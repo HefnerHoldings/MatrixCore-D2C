@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useCallback } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
 import { Kunde360DrawerOverlay, KundeRecord } from "./Kunde360Drawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.cyan;
 
@@ -9,8 +10,23 @@ const nav = nettbutikkNav("kunder");
 const nyeKunder = [12, 18, 24, 22, 28, 35, 31, 42, 38, 48, 52, 61];
 const mnd = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];
 
+const toppKunder = [
+  { n: "Ingrid Halvorsen", i: "IH", s: "VIP", o: 38, ltv: "84 200", aov: "2 215", sist: "2 d", t: [10,12,14,18,22,24,28], col: "ok" },
+  { n: "Kristian Berg", i: "KB", s: "VIP", o: 32, ltv: "71 800", aov: "2 244", sist: "5 d", t: [22,20,18,22,24,26,28], col: "ok" },
+  { n: "Maja Solheim", i: "MS", s: "Loyal", o: 24, ltv: "48 350", aov: "2 014", sist: "1 d", t: [8,10,14,18,22,26,30], col: "ok" },
+  { n: "Petter Lien", i: "PL", s: "Loyal", o: 19, ltv: "32 600", aov: "1 716", sist: "12 d", t: [18,16,14,16,12,10,12], col: "warn" },
+  { n: "Eskild Knutsen", i: "EK", s: "Risiko", o: 14, ltv: "28 400", aov: "2 028", sist: "94 d", t: [22,18,14,10,8,6,4], col: "crit" },
+  { n: "Sara Nguyen", i: "SN", s: "Ny", o: 3, ltv: "5 850", aov: "1 950", sist: "3 d", t: [0,0,0,2,3,3,3], col: "info" },
+];
+
 export default function KundeVerkstedet() {
-  const [valgtKunde, setValgtKunde] = useState<KundeRecord | null>(null);
+  const resolveKunde = useCallback((id: string): KundeRecord | null => {
+    if (id === "nytt-segment") return { id: "nytt-segment", navn: "Nytt segment", initialer: "++", segment: "Segment-bygger" };
+    const r = toppKunder.find((x) => x.i === id);
+    if (!r) return null;
+    return { id: r.i, navn: r.n, initialer: r.i, segment: r.s };
+  }, []);
+  const [valgtKunde, setValgtKunde] = useOverlayParam<KundeRecord>("kunde", resolveKunde);
   return (
     <>
     <NerveShell
@@ -25,7 +41,7 @@ export default function KundeVerkstedet() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export">↧ Eksporter</button>
-          <button onClick={() => setValgtKunde({ id: "nytt-segment", navn: "Nytt segment", initialer: "++", segment: "Segment-bygger" })} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-segment">◎ Bygg segment</button>
+          <button onClick={() => setValgtKunde({ id: "nytt-segment", navn: "Nytt segment", initialer: "++", segment: "Segment-bygger" }, "nytt-segment")} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-segment">◎ Bygg segment</button>
         </>
       }
     >
@@ -66,15 +82,8 @@ export default function KundeVerkstedet() {
               </tr>
             </thead>
             <tbody>
-              {[
-                { n: "Ingrid Halvorsen", i: "IH", s: "VIP", o: 38, ltv: "84 200", aov: "2 215", sist: "2 d", t: [10,12,14,18,22,24,28], col: "ok" },
-                { n: "Kristian Berg", i: "KB", s: "VIP", o: 32, ltv: "71 800", aov: "2 244", sist: "5 d", t: [22,20,18,22,24,26,28], col: "ok" },
-                { n: "Maja Solheim", i: "MS", s: "Loyal", o: 24, ltv: "48 350", aov: "2 014", sist: "1 d", t: [8,10,14,18,22,26,30], col: "ok" },
-                { n: "Petter Lien", i: "PL", s: "Loyal", o: 19, ltv: "32 600", aov: "1 716", sist: "12 d", t: [18,16,14,16,12,10,12], col: "warn" },
-                { n: "Eskild Knutsen", i: "EK", s: "Risiko", o: 14, ltv: "28 400", aov: "2 028", sist: "94 d", t: [22,18,14,10,8,6,4], col: "crit" },
-                { n: "Sara Nguyen", i: "SN", s: "Ny", o: 3, ltv: "5 850", aov: "1 950", sist: "3 d", t: [0,0,0,2,3,3,3], col: "info" },
-              ].map((r, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60" onClick={() => setValgtKunde({ id: r.i, navn: r.n, initialer: r.i, segment: r.s })} data-testid={`row-kunde-${r.i}`}>
+              {toppKunder.map((r, i) => (
+                <tr key={i} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60" onClick={() => setValgtKunde({ id: r.i, navn: r.n, initialer: r.i, segment: r.s }, r.i)} data-testid={`row-kunde-${r.i}`}>
                   <td className="py-2.5">
                     <div className="flex items-center gap-2">
                       <div className={`w-7 h-7 rounded-full ${accent.bg} text-white text-[10px] grid place-items-center font-semibold`}>{r.i}</div>
