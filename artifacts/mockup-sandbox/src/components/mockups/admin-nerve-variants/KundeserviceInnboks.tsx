@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS } from "./_shell";
+import { SakDetaljDrawerOverlay, SakRecord } from "./SakDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.blue;
 
@@ -111,7 +114,14 @@ function Stars({ n }: { n: number }) {
 }
 
 export default function KundeserviceInnboks() {
+  const resolveSak = useCallback((id: string): SakRecord | null => {
+    const s = saker.find((x) => x.id === id);
+    if (!s) return null;
+    return { id: s.id, navn: s.navn, initialer: s.initialer, kanal: s.kanal, preview: s.preview, tag: s.tag, ventet: s.ventet, prioritet: s.prioritet, tildelt: s.tildelt };
+  }, []);
+  const [valgtSak, setValgtSak] = useOverlayParam<SakRecord>("sak", resolveSak);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -230,6 +240,8 @@ export default function KundeserviceInnboks() {
             {saker.map((s) => (
               <li key={s.id}>
                 <button
+                  type="button"
+                  onClick={() => setValgtSak({ id: s.id, navn: s.navn, initialer: s.initialer, kanal: s.kanal, preview: s.preview, tag: s.tag, ventet: s.ventet, prioritet: s.prioritet, tildelt: s.tildelt }, s.id)}
                   className={`w-full text-left px-3 py-3 rounded-md flex items-start gap-3 ${s.selected ? `${accent.soft}` : "hover:bg-slate-50"}`}
                   data-testid={`sak-${s.id}`}
                 >
@@ -332,5 +344,7 @@ export default function KundeserviceInnboks() {
         </Card>
       </div>
     </NerveShell>
+    {valgtSak && <SakDetaljDrawerOverlay record={valgtSak} onClose={() => setValgtSak(null)} />}
+    </>
   );
 }

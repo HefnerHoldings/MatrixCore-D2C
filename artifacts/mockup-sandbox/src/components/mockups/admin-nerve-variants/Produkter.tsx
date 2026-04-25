@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { ProduktDetaljDrawerOverlay, ProduktRecord } from "./ProduktDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.blue;
 
@@ -59,7 +62,14 @@ function lagerLabel(t: Product["tone"], lager: string): string {
 }
 
 export default function Produkter() {
+  const resolveProdukt = useCallback((id: string): ProduktRecord | null => {
+    const p = produkter.find((x) => x.id === id);
+    if (!p) return null;
+    return { id: p.id, navn: p.navn, sku: p.sku, pris: p.pris, lager: p.lager, initialer: p.initialer, grad: p.grad };
+  }, []);
+  const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -122,7 +132,13 @@ export default function Produkter() {
       >
         <div className="grid grid-cols-4 gap-3">
           {produkter.map((p) => (
-            <div key={p.id} className="border border-slate-200 rounded-md p-3 hover:border-slate-300 transition" data-testid={`card-produkt-${p.id}`}>
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setValgtProdukt({ id: p.id, navn: p.navn, sku: p.sku, pris: p.pris, lager: p.lager, initialer: p.initialer, grad: p.grad }, p.id)}
+              className="text-left border border-slate-200 rounded-md p-3 hover:border-slate-300 transition bg-white"
+              data-testid={`card-produkt-${p.id}`}
+            >
               <div className={`w-full aspect-square rounded-md bg-gradient-to-br ${p.grad} grid place-items-center mb-3`}>
                 <span className="text-white text-2xl font-bold tracking-tight drop-shadow-sm">{p.initialer}</span>
               </div>
@@ -140,7 +156,7 @@ export default function Produkter() {
                   );
                 })}
               </div>
-            </div>
+            </button>
           ))}
         </div>
       </Card>
@@ -170,5 +186,7 @@ export default function Produkter() {
         </Card>
       </div>
     </NerveShell>
+    {valgtProdukt && <ProduktDetaljDrawerOverlay record={valgtProdukt} onClose={() => setValgtProdukt(null)} />}
+    </>
   );
 }

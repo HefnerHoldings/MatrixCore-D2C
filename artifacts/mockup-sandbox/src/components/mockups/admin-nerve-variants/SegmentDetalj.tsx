@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, NavSection, KpiCard, Card, ACCENTS } from "./_shell";
+import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.pink;
 
@@ -47,7 +50,14 @@ const kampanjer: { kode: string; navn: string }[] = [
 ];
 
 export default function SegmentDetalj() {
+  const resolveKampanje = useCallback((id: string): KampanjeRecord | null => {
+    const k = kampanjer.find((x) => x.kode === id);
+    if (!k) return null;
+    return { kode: k.kode, navn: k.navn };
+  }, []);
+  const [valgtKampanje, setValgtKampanje] = useOverlayParam<KampanjeRecord>("kampanje", resolveKampanje);
   return (
+    <>
     <NerveShell
       activeHub="marked"
       brand="Royal Tan"
@@ -110,12 +120,19 @@ export default function SegmentDetalj() {
           <Card title="Brukt i kampanjer">
             <ul className="space-y-2 text-[12px]">
               {kampanjer.map((k, i) => (
-                <li key={i} className="flex items-center justify-between border border-slate-200 rounded px-2.5 py-2" data-testid={`kampanje-${k.kode}`}>
-                  <div>
-                    <div className="font-mono text-[11px] text-slate-800">{k.kode}</div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">{k.navn}</div>
-                  </div>
-                  <span className={`${accent.text} text-[11px] font-medium`}>→</span>
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={() => setValgtKampanje({ kode: k.kode, navn: k.navn }, k.kode)}
+                    className="w-full flex items-center justify-between border border-slate-200 rounded px-2.5 py-2 hover:border-slate-300 hover:bg-slate-50 text-left"
+                    data-testid={`kampanje-${k.kode}`}
+                  >
+                    <div>
+                      <div className="font-mono text-[11px] text-slate-800">{k.kode}</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">{k.navn}</div>
+                    </div>
+                    <span className={`${accent.text} text-[11px] font-medium`}>→</span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -123,5 +140,7 @@ export default function SegmentDetalj() {
         </div>
       </div>
     </NerveShell>
+    {valgtKampanje && <KampanjeDetaljDrawerOverlay record={valgtKampanje} onClose={() => setValgtKampanje(null)} />}
+    </>
   );
 }

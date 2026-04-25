@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { AnmeldelseDetaljDrawerOverlay, AnmeldelseRecord } from "./AnmeldelseDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.blue;
 
@@ -100,7 +103,14 @@ const perProduktLabels = [
 ];
 
 export default function Anmeldelser() {
+  const resolveAnmeldelse = useCallback((id: string): AnmeldelseRecord | null => {
+    const idx = parseInt(id, 10);
+    if (isNaN(idx) || idx < 0 || idx >= anmeldelser.length) return null;
+    return { id: String(idx), ...anmeldelser[idx] };
+  }, []);
+  const [valgtAnmeldelse, setValgtAnmeldelse] = useOverlayParam<AnmeldelseRecord>("anmeldelse", resolveAnmeldelse);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -154,7 +164,12 @@ export default function Anmeldelser() {
         >
           <ul className="space-y-3">
             {anmeldelser.map((r, i) => (
-              <li key={i} className="border border-slate-100 rounded-lg p-3.5 bg-white" data-testid={`review-card-${i}`}>
+              <li
+                key={i}
+                className="border border-slate-100 rounded-lg p-3.5 bg-white cursor-pointer hover:border-slate-200 transition"
+                onClick={() => setValgtAnmeldelse({ id: String(i), ...r }, String(i))}
+                data-testid={`review-card-${i}`}
+              >
                 <div className="flex items-start justify-between gap-3 mb-2">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
@@ -176,9 +191,15 @@ export default function Anmeldelser() {
                 </div>
                 <p className="text-[13px] text-slate-700 leading-relaxed mb-3">{r.tekst}</p>
                 <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
-                  <button className="text-[11px] bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid={`btn-godkjenn-${i}`}>✓ Godkjenn</button>
-                  <button className="text-[11px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid={`btn-avvis-${i}`}>✕ Avvis</button>
-                  <button className={`text-[11px] ${accent.text} ml-auto hover:underline`} data-testid={`btn-svar-${i}`}>Svar kunden →</button>
+                  <button onClick={(e) => e.stopPropagation()} className="text-[11px] bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid={`btn-godkjenn-${i}`}>✓ Godkjenn</button>
+                  <button onClick={(e) => e.stopPropagation()} className="text-[11px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid={`btn-avvis-${i}`}>✕ Avvis</button>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setValgtAnmeldelse({ id: String(i), ...r }, String(i)); }}
+                    className={`text-[11px] ${accent.text} ml-auto hover:underline`}
+                    data-testid={`btn-svar-${i}`}
+                  >
+                    Svar kunden →
+                  </button>
                 </div>
               </li>
             ))}
@@ -250,5 +271,7 @@ export default function Anmeldelser() {
         </Card>
       </div>
     </NerveShell>
+    {valgtAnmeldelse && <AnmeldelseDetaljDrawerOverlay record={valgtAnmeldelse} onClose={() => setValgtAnmeldelse(null)} />}
+    </>
   );
 }
