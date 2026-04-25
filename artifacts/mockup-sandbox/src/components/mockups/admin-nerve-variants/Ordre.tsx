@@ -1,4 +1,7 @@
+import { useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS } from "./_shell";
+import { NyOrdreModalOverlay } from "./NyOrdreModal";
+import { OrdreDetaljDrawerOverlay } from "./OrdreDetaljDrawer";
 
 const accent = ACCENTS.blue;
 
@@ -48,7 +51,10 @@ const filterChips: { label: string; count: number; active?: boolean }[] = [
 ];
 
 export default function Ordre() {
+  const [showNyOrdre, setShowNyOrdre] = useState(false);
+  const [showDetalj, setShowDetalj] = useState(false);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -61,7 +67,7 @@ export default function Ordre() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-csv">↧ Eksporter CSV</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-ordre">+ Ny manuell ordre</button>
+          <button onClick={() => setShowNyOrdre(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-ordre">+ Ny manuell ordre</button>
         </>
       }
     >
@@ -125,7 +131,7 @@ export default function Ordre() {
                   <span className={`inline-grid place-items-center w-5 h-5 rounded text-[10px] font-bold text-white ${o.plattform === "S" ? "bg-[#95BF47]" : "bg-[#7F54B3]"}`}>{o.plattform}</span>
                 </td>
                 <td className="text-right">
-                  <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id.replace("#", "")}`}>Vis →</button>
+                  <button onClick={() => setShowDetalj(true)} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id.replace("#", "")}`}>Vis →</button>
                 </td>
               </tr>
             ))}
@@ -163,5 +169,8 @@ export default function Ordre() {
         </Card>
       </div>
     </NerveShell>
+    {showNyOrdre && <NyOrdreModalOverlay onClose={() => setShowNyOrdre(false)} />}
+    {showDetalj && <OrdreDetaljDrawerOverlay onClose={() => setShowDetalj(false)} />}
+    </>
   );
 }

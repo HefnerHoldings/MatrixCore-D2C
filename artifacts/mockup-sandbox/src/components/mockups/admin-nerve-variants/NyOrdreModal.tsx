@@ -1,3 +1,5 @@
+import { useEscClose } from "./_shell";
+
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -32,19 +34,19 @@ const betalingsmetoder = [
   { id: "mobilepay",  navn: "MobilePay",  sub: "DK / FI",                   valgt: false },
 ];
 
-export default function NyOrdreModal() {
+export function NyOrdreModalOverlay({ onClose }: { onClose: () => void }) {
+  useEscClose(onClose);
   return (
-    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
-      <FadedParent />
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
-      <div className="relative z-10 min-h-screen grid place-items-center p-8">
-        <div className="bg-white rounded-lg shadow-2xl w-full max-w-3xl border border-slate-200" data-testid="modal-ny-ordre">
+    <div className="fixed inset-0 z-50" data-testid="overlay-ny-ordre">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-ny-ordre" />
+      <div className="relative z-10 min-h-screen grid place-items-center p-8 pointer-events-none">
+        <div className="bg-white rounded-lg shadow-2xl w-full max-w-3xl border border-slate-200 pointer-events-auto" data-testid="modal-ny-ordre">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900" data-testid="text-modal-tittel">Ny ordre</div>
               <div className="text-[12px] text-slate-500 mt-0.5">Manuell registrering — ordren opprettes på Royal Tan AS</div>
             </div>
-            <button className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>
 
           <div className="px-6 py-5 space-y-5">
@@ -140,11 +142,20 @@ export default function NyOrdreModal() {
           </div>
 
           <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
-            <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
             <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-opprett-ordre">Opprett ordre</button>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+export default function NyOrdreModal() {
+  return (
+    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <FadedParent />
+      <NyOrdreModalOverlay onClose={() => {}} />
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { useEscClose } from "./_shell";
+
 const verktoy = [
   { id: "b",  ikon: "B",  navn: "Bold" },
   { id: "i",  ikon: "I",  navn: "Italic" },
@@ -20,11 +22,12 @@ const alvorTone: Record<string, string> = {
   info:     "bg-blue-50 text-blue-700 border-blue-200",
 };
 
-export default function ArtikkelEditorFullskjerm() {
+function EditorBody({ onClose }: { onClose: () => void }) {
+  useEscClose(onClose);
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col" style={{ fontFamily: "Inter, system-ui, sans-serif" }} data-testid="page-artikkel-editor">
       <header className="h-14 bg-white border-b border-slate-200 flex items-center px-4 gap-4">
-        <button className="text-sm text-slate-600 hover:text-slate-900 flex items-center gap-2" data-testid="btn-tilbake">
+        <button onClick={onClose} className="text-sm text-slate-600 hover:text-slate-900 flex items-center gap-2" data-testid="btn-tilbake">
           <span className="inline-block rotate-180 text-base">→</span>
           <span>Tilbake til Artikler</span>
         </button>
@@ -123,10 +126,22 @@ export default function ArtikkelEditorFullskjerm() {
         <div className="text-[11px] text-slate-500">Royal Tan — Innhold & SEO — Sist redigert av Solveig Eide</div>
         <div className="flex items-center gap-2">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">Forhåndsvis</button>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">Lagre utkast</button>
+          <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">Lagre utkast</button>
           <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-publiser">Publiser</button>
         </div>
       </footer>
     </div>
   );
+}
+
+export function ArtikkelEditorFullskjermOverlay({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-50" data-testid="overlay-artikkel-editor">
+      <EditorBody onClose={onClose} />
+    </div>
+  );
+}
+
+export default function ArtikkelEditorFullskjerm() {
+  return <EditorBody onClose={() => {}} />;
 }

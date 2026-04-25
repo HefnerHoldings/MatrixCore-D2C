@@ -1,3 +1,5 @@
+import { useEscClose } from "./_shell";
+
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -30,11 +32,11 @@ const tidslinje = [
   { tid: "—",     tekst: "Sendt",    ferdig: false },
 ];
 
-export default function OrdreDetaljDrawer() {
+export function OrdreDetaljDrawerOverlay({ onClose }: { onClose: () => void }) {
+  useEscClose(onClose);
   return (
-    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
-      <FadedParent />
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
+    <div className="fixed inset-0 z-50" data-testid="overlay-ordre-detalj">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-ordre-detalj" />
       <div className="absolute right-0 top-0 bottom-0 w-[640px] bg-white shadow-2xl border-l border-slate-200 flex flex-col" data-testid="drawer-ordre-detalj">
         <div className="px-6 py-4 border-b border-slate-200">
           <div className="flex items-start justify-between">
@@ -45,7 +47,7 @@ export default function OrdreDetaljDrawer() {
               </div>
               <div className="text-[12px] text-slate-500 mt-1">24 apr 2026 — 14:23 — Royal Tan AS</div>
             </div>
-            <button className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
           </div>
           <div className="mt-3 flex items-center gap-3 p-3 rounded-md bg-slate-50 border border-slate-200">
             <div className="w-8 h-8 rounded-full bg-amber-100 grid place-items-center text-amber-700 text-xs font-semibold">AB</div>
@@ -124,9 +126,18 @@ export default function OrdreDetaljDrawer() {
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-refunder">Refunder ↶</button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-paa-nytt">Send på nytt</button>
-          <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
+          <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+export default function OrdreDetaljDrawer() {
+  return (
+    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <FadedParent />
+      <OrdreDetaljDrawerOverlay onClose={() => {}} />
     </div>
   );
 }

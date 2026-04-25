@@ -1,3 +1,5 @@
+import { useEscClose } from "./_shell";
+
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -19,13 +21,13 @@ const produkter = [
   { navn: "Bronze Glow Drops",     sub: "30 ml — Custom mix",   pris: "kr 349", grad: "from-yellow-200 to-amber-500" },
 ];
 
-export default function EpostForhaandsvisningModal() {
+export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => void }) {
+  useEscClose(onClose);
   return (
-    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
-      <FadedParent />
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
-      <div className="relative z-10 min-h-screen grid place-items-center p-8">
-        <div className="bg-white rounded-lg shadow-2xl w-full max-w-4xl border border-slate-200" data-testid="modal-epost-forhandsvisning">
+    <div className="fixed inset-0 z-50" data-testid="overlay-epost-forhandsvisning">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-epost-forhandsvisning" />
+      <div className="relative z-10 min-h-screen grid place-items-center p-8 pointer-events-none">
+        <div className="bg-white rounded-lg shadow-2xl w-full max-w-4xl border border-slate-200 pointer-events-auto" data-testid="modal-epost-forhandsvisning">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">Forhåndsvisning: Velkomstmail-flow / Steg 2</div>
@@ -37,7 +39,7 @@ export default function EpostForhaandsvisningModal() {
                 <button className="text-[12px] px-3 py-1.5 text-slate-600 hover:bg-slate-50" data-testid="btn-device-mobil">◐ Mobil</button>
               </div>
               <span className="text-[12px] text-slate-500 tabular-nums" data-testid="text-zoom">100 %</span>
-              <button className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
+              <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
             </div>
           </div>
 
@@ -113,11 +115,20 @@ export default function EpostForhaandsvisningModal() {
             </div>
             <div className="flex gap-2">
               <button className="text-sm border border-slate-200 bg-white rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-test">Send test ✉</button>
-              <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
+              <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
             </div>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+export default function EpostForhaandsvisningModal() {
+  return (
+    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <FadedParent />
+      <EpostForhaandsvisningModalOverlay onClose={() => {}} />
     </div>
   );
 }

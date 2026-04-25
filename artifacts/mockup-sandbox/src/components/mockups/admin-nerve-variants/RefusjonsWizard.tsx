@@ -1,3 +1,5 @@
+import { useEscClose } from "./_shell";
+
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -28,13 +30,13 @@ const metoder = [
   { id: "kreditt", navn: "Kreditnota",                sub: "Brukes på neste ordre",      valgt: false },
 ];
 
-export default function RefusjonsWizard() {
+export function RefusjonsWizardOverlay({ onClose }: { onClose: () => void }) {
+  useEscClose(onClose);
   return (
-    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
-      <FadedParent />
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
-      <div className="relative z-10 min-h-screen grid place-items-center p-8">
-        <div className="bg-white rounded-lg shadow-2xl w-full max-w-2xl border border-slate-200" data-testid="modal-refusjon-wizard">
+    <div className="fixed inset-0 z-50" data-testid="overlay-refusjon-wizard">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-refusjon-wizard" />
+      <div className="relative z-10 min-h-screen grid place-items-center p-8 pointer-events-none">
+        <div className="bg-white rounded-lg shadow-2xl w-full max-w-2xl border border-slate-200 pointer-events-auto" data-testid="modal-refusjon-wizard">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">Refunder ordre — Steg 2 av 3</div>
@@ -42,7 +44,7 @@ export default function RefusjonsWizard() {
                 <span className="font-mono">#RT-10847</span> — Anna Bergersen — totalsum kr 1 890
               </div>
             </div>
-            <button className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>
 
           <div className="px-6 py-5 space-y-5">
@@ -110,12 +112,21 @@ export default function RefusjonsWizard() {
               <span className="text-[11px] text-slate-500 ml-2">Steg 2 av 3</span>
             </div>
             <div className="flex gap-2">
-              <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-tilbake">Tilbake</button>
+              <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-tilbake">Tilbake</button>
               <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-neste">Neste →</button>
             </div>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+export default function RefusjonsWizard() {
+  return (
+    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <FadedParent />
+      <RefusjonsWizardOverlay onClose={() => {}} />
     </div>
   );
 }

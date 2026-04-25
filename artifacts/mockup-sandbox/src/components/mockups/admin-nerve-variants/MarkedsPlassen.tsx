@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { KampanjeWizardOverlay } from "./KampanjeWizard";
 
 const accent = ACCENTS.pink;
 
@@ -40,7 +42,9 @@ const mnd = ["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","
 const dager = ["Man","Tir","Ons","Tor","Fre","Lør","Søn"];
 
 export default function MarkedsPlassen() {
+  const [showWizard, setShowWizard] = useState(false);
   return (
+    <>
     <NerveShell
       activeHub="marked"
       brand="Royal Tan"
@@ -53,7 +57,7 @@ export default function MarkedsPlassen() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-budget">$ Budsjett-modus</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new">+ Lansér kampanje</button>
+          <button onClick={() => setShowWizard(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new">+ Lansér kampanje</button>
         </>
       }
     >
@@ -173,5 +177,7 @@ export default function MarkedsPlassen() {
         </Card>
       </div>
     </NerveShell>
+    {showWizard && <KampanjeWizardOverlay onClose={() => setShowWizard(false)} />}
+    </>
   );
 }

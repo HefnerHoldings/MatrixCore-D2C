@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, Donut, StatusPill, ACCENTS } from "./_shell";
+import { RefusjonsWizardOverlay } from "./RefusjonsWizard";
 
 const accent = ACCENTS.blue;
 
@@ -71,7 +73,9 @@ const filterChips: { label: string; count: number; active?: boolean }[] = [
 ];
 
 export default function Refusjoner() {
+  const [showWizard, setShowWizard] = useState(false);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -84,7 +88,7 @@ export default function Refusjoner() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-csv">↧ Eksporter CSV</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-manual-refund">+ Manuell refusjon</button>
+          <button onClick={() => setShowWizard(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-manual-refund">+ Manuell refusjon</button>
         </>
       }
     >
@@ -149,7 +153,7 @@ export default function Refusjoner() {
                 <td className="pl-4"><StatusPill tone={statusTone[r.status]}>{r.status}</StatusPill></td>
                 <td className={`text-[12px] ${restockTone[r.restock]}`}>{r.restock}</td>
                 <td className="text-right">
-                  <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${r.id}`}>Vis →</button>
+                  <button onClick={() => setShowWizard(true)} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${r.id}`}>Vis →</button>
                 </td>
               </tr>
             ))}
@@ -190,5 +194,7 @@ export default function Refusjoner() {
         </Card>
       </div>
     </NerveShell>
+    {showWizard && <RefusjonsWizardOverlay onClose={() => setShowWizard(false)} />}
+    </>
   );
 }

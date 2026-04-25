@@ -1,3 +1,5 @@
+import { useEscClose } from "./_shell";
+
 function FadedParent() {
   return (
     <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
@@ -29,19 +31,19 @@ const retryAlternativer = [
   "Ingen retry",
 ];
 
-export default function WebhookSkaperModal() {
+export function WebhookSkaperModalOverlay({ onClose }: { onClose: () => void }) {
+  useEscClose(onClose);
   return (
-    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
-      <FadedParent />
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
-      <div className="relative z-10 min-h-screen grid place-items-center p-8">
-        <div className="bg-white rounded-lg shadow-2xl w-full max-w-2xl border border-slate-200" data-testid="modal-webhook-skaper">
+    <div className="fixed inset-0 z-50" data-testid="overlay-webhook-skaper">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-webhook-skaper" />
+      <div className="relative z-10 min-h-screen grid place-items-center p-8 pointer-events-none">
+        <div className="bg-white rounded-lg shadow-2xl w-full max-w-2xl border border-slate-200 pointer-events-auto" data-testid="modal-webhook-skaper">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">Ny webhook</div>
               <div className="text-[12px] text-slate-500 mt-0.5">Send hendelser fra Royal Tan til en ekstern tjeneste</div>
             </div>
-            <button className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>
 
           <div className="px-6 py-5 space-y-4">
@@ -110,11 +112,20 @@ export default function WebhookSkaperModal() {
           </div>
 
           <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
-            <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
             <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lagre-webhook">Lagre webhook</button>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+export default function WebhookSkaperModal() {
+  return (
+    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <FadedParent />
+      <WebhookSkaperModalOverlay onClose={() => {}} />
     </div>
   );
 }

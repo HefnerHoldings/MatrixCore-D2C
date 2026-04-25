@@ -1728,6 +1728,16 @@ export function Donut({ value, label, sub, color = "#2563EB", size = 140 }: { va
   );
 }
 
+export function useEscClose(onClose: () => void) {
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+}
+
 export function StatusPill({ tone, children }: { tone: "ok" | "warn" | "crit" | "info" | "neutral"; children: ReactNode }) {
   const map = {
     ok: "bg-emerald-50 text-emerald-700",

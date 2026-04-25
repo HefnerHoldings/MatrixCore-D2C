@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { ACCENTS, AiInsightRow, Bars, Card, KpiCard, NavSection, NerveShell, StatusPill } from "./_shell";
+import { WebhookSkaperModalOverlay } from "./WebhookSkaperModal";
 
 const accent = ACCENTS.emerald;
 
@@ -67,7 +69,9 @@ const feilPerHook = [8, 4, 2, 1, 1];
 const feilLabels  = ["Klaviyo profil", "Klaviyo opened", "Twilio SMS", "Shopify ordre", "Meta leads"];
 
 export default function Webhooks() {
+  const [showSkaper, setShowSkaper] = useState(false);
   return (
+    <>
     <NerveShell
       activeHub="koblinger"
       brand="Royal Tan"
@@ -80,7 +84,7 @@ export default function Webhooks() {
       headerActions={
         <>
           <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-test-webhook">◎ Test webhook</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-webhook">+ Ny webhook</button>
+          <button onClick={() => setShowSkaper(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-webhook">+ Ny webhook</button>
         </>
       }
     >
@@ -212,5 +216,7 @@ export default function Webhooks() {
         </Card>
       </div>
     </NerveShell>
+    {showSkaper && <WebhookSkaperModalOverlay onClose={() => setShowSkaper(false)} />}
+    </>
   );
 }

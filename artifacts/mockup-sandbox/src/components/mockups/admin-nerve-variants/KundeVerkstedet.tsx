@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { Kunde360DrawerOverlay } from "./Kunde360Drawer";
 
 const accent = ACCENTS.cyan;
 
@@ -8,7 +10,9 @@ const nyeKunder = [12, 18, 24, 22, 28, 35, 31, 42, 38, 48, 52, 61];
 const mnd = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];
 
 export default function KundeVerkstedet() {
+  const [showKunde360, setShowKunde360] = useState(false);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -21,7 +25,7 @@ export default function KundeVerkstedet() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export">↧ Eksporter</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-segment">◎ Bygg segment</button>
+          <button onClick={() => setShowKunde360(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-segment">◎ Bygg segment</button>
         </>
       }
     >
@@ -70,7 +74,7 @@ export default function KundeVerkstedet() {
                 { n: "Eskild Knutsen", i: "EK", s: "Risiko", o: 14, ltv: "28 400", aov: "2 028", sist: "94 d", t: [22,18,14,10,8,6,4], col: "crit" },
                 { n: "Sara Nguyen", i: "SN", s: "Ny", o: 3, ltv: "5 850", aov: "1 950", sist: "3 d", t: [0,0,0,2,3,3,3], col: "info" },
               ].map((r, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0">
+                <tr key={i} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60" onClick={() => setShowKunde360(true)} data-testid={`row-kunde-${r.i}`}>
                   <td className="py-2.5">
                     <div className="flex items-center gap-2">
                       <div className={`w-7 h-7 rounded-full ${accent.bg} text-white text-[10px] grid place-items-center font-semibold`}>{r.i}</div>
@@ -157,5 +161,7 @@ export default function KundeVerkstedet() {
         </div>
       </Card>
     </NerveShell>
+    {showKunde360 && <Kunde360DrawerOverlay onClose={() => setShowKunde360(false)} />}
+    </>
   );
 }

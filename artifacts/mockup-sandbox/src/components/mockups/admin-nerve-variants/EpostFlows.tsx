@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { EpostForhaandsvisningModalOverlay } from "./EpostForhaandsvisningModal";
 
 const accent = ACCENTS.pink;
 
@@ -91,7 +93,9 @@ const ytelseRader = [
 ];
 
 export default function EpostFlows() {
+  const [showForhaandsvisning, setShowForhaandsvisning] = useState(false);
   return (
+    <>
     <NerveShell
       activeHub="marked"
       brand="Royal Tan"
@@ -103,8 +107,8 @@ export default function EpostFlows() {
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-templates">▤ Maler</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-flow">+ Ny flow</button>
+          <button onClick={() => setShowForhaandsvisning(true)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-templates">▤ Maler</button>
+          <button onClick={() => setShowForhaandsvisning(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-flow">+ Ny flow</button>
         </>
       }
     >
@@ -158,7 +162,7 @@ export default function EpostFlows() {
                 <div className="text-[11px] text-slate-500">Inntekt 30d</div>
                 <div className={`text-sm font-semibold ${accent.text} tabular-nums`}>{f.inntekt}</div>
               </div>
-              <button className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-flow-${i}`}>Rediger →</button>
+              <button onClick={() => setShowForhaandsvisning(true)} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-flow-${i}`}>Rediger →</button>
             </li>
           ))}
         </ul>
@@ -208,5 +212,7 @@ export default function EpostFlows() {
         </Card>
       </div>
     </NerveShell>
+    {showForhaandsvisning && <EpostForhaandsvisningModalOverlay onClose={() => setShowForhaandsvisning(false)} />}
+    </>
   );
 }
