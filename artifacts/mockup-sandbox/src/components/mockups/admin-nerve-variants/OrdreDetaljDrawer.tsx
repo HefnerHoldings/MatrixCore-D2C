@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
 import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime } from "./_hubPersistence";
 import { useMockApiResource } from "@/lib/useMockApi";
+import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 
 function FadedParent() {
   return (
@@ -334,7 +335,8 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   // Brukerlagrede notater per ordre-id (synkes mot serveren slik at andre
   // brukere ser samme notater når de åpner ordren).
   const NAVAERENDE_BRUKER = "Silje Larsen";
-  const ER_ADMIN = true;
+  const [demoRolle] = useDemoRolle();
+  const ER_ADMIN = demoRolle === "admin";
   const [notater, setNotater] = useState<Notat[]>([]);
   const [utkast, setUtkast] = useState("");
   const [sistLagret, setSistLagret] = useState<string | null>(null);
@@ -425,6 +427,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-ordre-detalj">
+      <DemoRolleToggle navaerendeBruker={NAVAERENDE_BRUKER} />
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-ordre-detalj" />
       <div className="absolute right-0 top-0 bottom-0 w-[640px] bg-white shadow-2xl border-l border-slate-200 flex flex-col" data-testid="drawer-ordre-detalj">
         <div className="px-6 py-4 border-b border-slate-200">
@@ -596,6 +599,9 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                                   Slett
                                 </button>
                               </div>
+                            )}
+                            {!visKnapper && (
+                              <LaastForklaring forfatter={n.av} testid={`laast-notat-${i}`} />
                             )}
                           </div>
                           {erBekreft && (

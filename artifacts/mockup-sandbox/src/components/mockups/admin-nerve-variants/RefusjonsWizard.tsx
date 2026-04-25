@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
 import { loadRefundComment, saveRefundComment, nowHM, nowDateTime } from "./_hubPersistence";
 import { useMockApiResource } from "@/lib/useMockApi";
+import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 
 function FadedParent() {
   return (
@@ -197,7 +198,8 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   // Persistert per refusjon-id på serveren: aktivt utkast + lagret historikk.
   // Andre brukere som åpner samme refusjon ser samme utkast og kommentarer.
   const NAVAERENDE_BRUKER = "Silje Larsen";
-  const ER_ADMIN = true;
+  const [demoRolle] = useDemoRolle();
+  const ER_ADMIN = demoRolle === "admin";
   const [kommentar, setKommentar] = useState<string>(detalj.kommentar);
   const [historikk, setHistorikk] = useState<KommentarHistorikk[]>([]);
   const [sistLagret, setSistLagret] = useState<string | null>(null);
@@ -210,14 +212,25 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   useEffect(() => {
     let avbrutt = false;
     setKommentar(detalj.kommentar);
-    setHistorikk([]);
+    // Seed-historikk fra annen forfatter slik at vanlig bruker ser låst rad
+    // umiddelbart (demonstrasjon av rolle-toggle). Brukes kun som default
+    // når serveren ikke har lagrede kommentarer for denne refusjonen.
+    const seedHistorikk: KommentarHistorikk[] = [
+      {
+        id: "k-seed-0",
+        tekst: "Lager-team har bekreftet at produktet er kassert.",
+        av: "Henrik Vatn",
+        tid: "23 apr 09:14",
+      },
+    ];
+    setHistorikk(seedHistorikk);
     setSistLagret(null);
     setLagringsFeil(null);
     setRedigerer(null);
     setRedigerUtkast("");
     setBekreftSlett(null);
     setKlarLastet(false);
-    loadRefundComment(r.id, { utkast: detalj.kommentar, historikk: [] }).then(
+    loadRefundComment(r.id, { utkast: detalj.kommentar, historikk: seedHistorikk }).then(
       (data) => {
         if (avbrutt) return;
         // Migrer evt. eldre poster uten id slik at rediger/slett kan adressere dem unikt.
@@ -309,6 +322,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-refusjon-wizard">
+      <DemoRolleToggle navaerendeBruker={NAVAERENDE_BRUKER} />
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-refusjon-wizard" />
       <div className="relative z-10 min-h-screen grid place-items-center p-8 pointer-events-none">
         <div className="bg-white rounded-lg shadow-2xl w-full max-w-2xl border border-slate-200 pointer-events-auto" data-testid="modal-refusjon-wizard">
@@ -479,6 +493,9 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                                       Slett
                                     </button>
                                   </div>
+                                )}
+                                {!visKnapper && (
+                                  <LaastForklaring forfatter={h.av} testid={`laast-kommentar-${i}`} />
                                 )}
                               </div>
                               {erBekreft && (
