@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
 import { loadRefundComment, saveRefundComment, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
-import { useMockApiResource } from "@/lib/useMockApi";
+import { useMockApiResource, useMockApiMutation } from "@/lib/useMockApi";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 
 function FadedParent() {
@@ -186,12 +186,12 @@ type KommentarHistorikk = { id: string; tekst: string; av: string; tid: string; 
 export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => void; record?: RefusjonRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
-  const apiState = useMockApiResource<RefusjonDetalj>("refunds", r.id, {
+  const resourceState = useMockApiResource<RefusjonDetalj>("refunds", r.id, {
     refetchIntervalMs: 3000,
   });
   const detalj: RefusjonDetalj =
-    apiState.status === "ready"
-      ? apiState.data
+    resourceState.status === "ready"
+      ? resourceState.data
       : detaljerByRefusjon[r.id] ?? fallbackDetalj(r);
   const stegTekst = `Steg ${detalj.steg} av 3`;
 
@@ -208,6 +208,8 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   const [redigerUtkast, setRedigerUtkast] = useState("");
   const [bekreftSlett, setBekreftSlett] = useState<string | null>(null);
   const [klarLastet, setKlarLastet] = useState<boolean>(false);
+  const [bekreftet, setBekreftet] = useState<string | null>(null);
+  const { state: apiState, mutate, reset } = useMockApiMutation<unknown>("refunds", r.id);
 
   useEffect(() => {
     let avbrutt = false;
@@ -230,6 +232,8 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
     setRedigerUtkast("");
     setBekreftSlett(null);
     setKlarLastet(false);
+    setBekreftet(null);
+    reset();
     loadRefundComment(r.id, { utkast: detalj.kommentar, historikk: seedHistorikk }).then(
       (data) => {
         if (avbrutt) return;
@@ -247,7 +251,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
     };
     // detalj.kommentar er stabil per r.id; trygt å utelate fra deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [r.id]);
+  }, [r.id, reset]);
 
   // Auto-lagre utkast (debounced) slik at det overlever lukking av wizard
   // og blir synlig for andre brukere som åpner samme refusjon.
@@ -279,9 +283,45 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
     return true;
   };
 
+  const apiKommentarFeil =
+    apiState.status === "error"
+      ? apiState.fieldErrors.kommentar ?? null
+      : null;
+  const apiLinjerFeil =
+    apiState.status === "error"
+      ? apiState.fieldErrors.linjer ?? null
+      : null;
+  const apiArsakFeil =
+    apiState.status === "error"
+      ? apiState.fieldErrors.arsakValgt ?? null
+      : null;
+  const apiGenerellFeil =
+    apiState.status === "error"
+      ? apiState.fieldErrors._root ?? (Object.keys(apiState.fieldErrors).length === 0 ? apiState.message : null)
+      : null;
+
+  const sendTilApi = async () => {
+    setBekreftet(null);
+    const body = {
+      linjer: detalj.linjer,
+      refusjonSum: detalj.refusjonSum,
+      arsakValgt: detalj.arsakValgt,
+      metodeValgt: detalj.metodeValgt,
+      steg: 3,
+      kommentar,
+    };
+    const result = await mutate("PUT", body);
+    if (result.ok) {
+      setBekreftet(`Refusjon bekreftet ${nowHM()}.`);
+    }
+    return result;
+  };
+
+
   const lagreKommentar = async () => {
     const tekst = kommentar.trim();
     if (!tekst) return;
+    const tidligereHistorikk = historikk;
     const ny: KommentarHistorikk = {
       id: `k-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       tekst,
@@ -290,6 +330,21 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
       ts: nowTs(),
     };
     if (!(await persisterHistorikk([...historikk, ny]))) return;
+
+    const body = {
+      linjer: detalj.linjer,
+      refusjonSum: detalj.refusjonSum,
+      arsakValgt: detalj.arsakValgt,
+      metodeValgt: detalj.metodeValgt,
+      steg: detalj.steg,
+      kommentar: tekst,
+    };
+    const result = await mutate("PUT", body);
+    if (!result.ok) {
+      // Rull tilbake optimistisk lokal historikk når API-validering feiler
+      await persisterHistorikk(tidligereHistorikk);
+      setLagringsFeil(result.fieldErrors.kommentar ?? result.message);
+    }
   };
 
   const startRediger = (id: string, tekst: string) => {
@@ -342,7 +397,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
           <div className="px-6 py-5 space-y-5">
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Velg linjer å refundere</div>
-              <ul className="border border-slate-200 rounded-md divide-y divide-slate-100">
+              <ul className={`border rounded-md divide-y divide-slate-100 ${apiLinjerFeil ? "border-rose-300" : "border-slate-200"}`}>
                 {detalj.linjer.map((l) => (
                   <li key={l.id} className="flex items-center gap-3 px-3 py-2.5" data-testid={`row-linje-${l.id}`}>
                     <input type="checkbox" defaultChecked={l.valgt} className="w-4 h-4 rounded border-slate-300" data-testid={`checkbox-${l.id}`} />
@@ -355,6 +410,9 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                   </li>
                 ))}
               </ul>
+              {apiLinjerFeil && (
+                <div className="mt-1 text-[12px] text-rose-700" data-testid="text-linjer-feil">{apiLinjerFeil}</div>
+              )}
               <div className="flex items-center justify-between mt-3 px-3 py-2 rounded-md bg-slate-50 border border-slate-200">
                 <span className="text-sm text-slate-700">Beregnet refusjon</span>
                 <span className="text-base font-semibold text-slate-900 tabular-nums" data-testid="text-refusjon-sum">{detalj.refusjonSum}</span>
@@ -363,9 +421,12 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
 
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Refusjons-årsak</div>
-              <select key={r.id} defaultValue={detalj.arsakValgt} className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400" data-testid="select-arsak">
+              <select key={r.id} defaultValue={detalj.arsakValgt} className={`w-full text-sm border rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 ${apiArsakFeil ? "border-rose-300 bg-rose-50/40" : "border-slate-200"}`} data-testid="select-arsak">
                 {arsaker.map((a) => <option key={a}>{a}</option>)}
               </select>
+              {apiArsakFeil && (
+                <div className="mt-1 text-[12px] text-rose-700" data-testid="text-arsak-feil">{apiArsakFeil}</div>
+              )}
             </section>
 
             <section>
@@ -403,23 +464,23 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                 value={kommentar}
                 onChange={(e) => setKommentar(e.target.value)}
                 placeholder="Eksempel: Vi beklager at produktet kom skadet — full refusjon utbetales i dag."
-                className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+                className={`w-full text-sm border rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none ${apiKommentarFeil ? "border-rose-300 bg-rose-50/40" : "border-slate-200"}`}
                 data-testid="textarea-kommentar"
               />
-              {lagringsFeil && (
+              {(lagringsFeil || apiKommentarFeil) && (
                 <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" data-testid="text-kommentar-feil">
-                  {lagringsFeil}
+                  {lagringsFeil ?? apiKommentarFeil}
                 </div>
               )}
               <div className="flex justify-end mt-2">
                 <button
                   type="button"
                   onClick={lagreKommentar}
-                  disabled={kommentar.trim().length === 0}
+                  disabled={kommentar.trim().length === 0 || apiState.status === "saving"}
                   className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
                   data-testid="btn-lagre-kommentar"
                 >
-                  Lagre kommentar i historikk
+                  {apiState.status === "saving" ? "Lagrer…" : "Lagre kommentar i historikk"}
                 </button>
               </div>
 
@@ -533,6 +594,21 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
             </section>
           </div>
 
+          {(apiGenerellFeil || bekreftet) && (
+            <div className="px-6 pb-3">
+              {apiGenerellFeil && (
+                <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" data-testid="text-api-feil">
+                  {apiGenerellFeil}
+                </div>
+              )}
+              {bekreftet && (
+                <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] text-emerald-700" data-testid="text-bekreftelse">
+                  ✓ {bekreftet}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex items-center justify-between px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
             <div className="flex items-center gap-2 text-slate-400" data-testid="progress-steps">
               <span className={`text-sm ${detalj.steg >= 1 ? "text-slate-900" : ""}`}>{detalj.steg > 1 ? "✓" : detalj.steg === 1 ? "●" : "◯"}</span>
@@ -542,7 +618,15 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
             </div>
             <div className="flex gap-2">
               <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-tilbake">Tilbake</button>
-              <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-neste">{detalj.steg === 3 ? "Bekreft refusjon" : "Neste →"}</button>
+              <button
+                type="button"
+                onClick={detalj.steg === 3 ? sendTilApi : undefined}
+                disabled={apiState.status === "saving"}
+                className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                data-testid="btn-neste"
+              >
+                {apiState.status === "saving" ? "Sender…" : detalj.steg === 3 ? "Bekreft refusjon" : "Neste →"}
+              </button>
             </div>
           </div>
         </div>

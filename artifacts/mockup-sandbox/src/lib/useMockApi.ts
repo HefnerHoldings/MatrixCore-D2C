@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type ApiState<T> =
   | { status: "loading" }
@@ -11,10 +11,28 @@ export type UseMockApiOptions = {
   revalidateOnFocus?: boolean;
 };
 
+export type FieldErrors = Record<string, string>;
+
+export type MutationState<T> =
+  | { status: "idle" }
+  | { status: "saving" }
+  | { status: "success"; data: T; savedAt: number }
+  | { status: "error"; message: string; fieldErrors: FieldErrors };
+
+export type MutationMethod = "POST" | "PUT" | "DELETE";
+
+export type MutationResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; message: string; fieldErrors: FieldErrors };
+
 function joinBase(path: string): string {
   if (typeof window === "undefined") return path;
   const base = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
   return `${base}${path}`;
+}
+
+function buildUrl(entity: string, id: string): string {
+  return joinBase(`/__mock-api/${entity}/${encodeURIComponent(id)}`);
 }
 
 export function useMockApiResource<T>(
@@ -49,11 +67,9 @@ export function useMockApiResource<T>(
     setState({ status: "loading" });
     lastSerializedRef.current = null;
 
-    const url = joinBase(`/__mock-api/${entity}/${encodeURIComponent(id)}`);
-
     const doFetch = async (silent: boolean) => {
       try {
-        const res = await fetch(url, { headers: { Accept: "application/json" } });
+        const res = await fetch(buildUrl(entity, id), { headers: { Accept: "application/json" } });
         if (cancelledRef.current) return;
 
         if (res.status === 404) {
@@ -136,4 +152,92 @@ export function useMockApiResource<T>(
   }, [entity, id, revalidateOnFocus]);
 
   return state;
+}
+
+export async function mockApiSend<T>(
+  entity: string,
+  id: string,
+  method: MutationMethod,
+  body?: unknown,
+): Promise<MutationResult<T>> {
+  let res: Response;
+  try {
+    res = await fetch(buildUrl(entity, id), {
+      method,
+      headers: {
+        Accept: "application/json",
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : "Nettverksfeil",
+      fieldErrors: {},
+    };
+  }
+
+  let payload: unknown = null;
+  const text = await res.text().catch(() => "");
+  if (text.length > 0) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (!res.ok) {
+    const errPayload =
+      payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+    const message =
+      typeof errPayload.error === "string"
+        ? (errPayload.error as string)
+        : `${res.status} ${res.statusText}`;
+    const fieldErrors =
+      errPayload.fieldErrors && typeof errPayload.fieldErrors === "object"
+        ? (errPayload.fieldErrors as FieldErrors)
+        : {};
+    return { ok: false, message, fieldErrors };
+  }
+
+  return { ok: true, data: payload as T };
+}
+
+export function useMockApiMutation<T>(entity: string, id: string | null | undefined) {
+  const [state, setState] = useState<MutationState<T>>({ status: "idle" });
+  const reqIdRef = useRef(0);
+
+  const mutate = useCallback(
+    async (method: MutationMethod, body?: unknown): Promise<MutationResult<T>> => {
+      if (!id) {
+        const message = "Mangler id — kan ikke lagre.";
+        setState({ status: "error", message, fieldErrors: {} });
+        return { ok: false, message, fieldErrors: {} };
+      }
+      const reqId = ++reqIdRef.current;
+      setState({ status: "saving" });
+      const result = await mockApiSend<T>(entity, id, method, body);
+      if (reqId !== reqIdRef.current) return result;
+      if (result.ok) {
+        setState({ status: "success", data: result.data, savedAt: Date.now() });
+      } else {
+        setState({
+          status: "error",
+          message: result.message,
+          fieldErrors: result.fieldErrors,
+        });
+      }
+      return result;
+    },
+    [entity, id],
+  );
+
+  const reset = useCallback(() => {
+    reqIdRef.current++;
+    setState({ status: "idle" });
+  }, []);
+
+  return { state, mutate, reset };
 }
