@@ -19,19 +19,6 @@ function FadedParent() {
   );
 }
 
-const linjer = [
-  { navn: "Self-Tan Mousse Light", antall: 2, sum: "kr 698" },
-  { navn: "Bronze Glow Drops",     antall: 1, sum: "kr 349" },
-  { navn: "After-Sun Balm",        antall: 1, sum: "kr 489" },
-];
-
-const tidslinje = [
-  { tid: "14:23", tekst: "Mottatt",  ferdig: true },
-  { tid: "14:24", tekst: "Betalt",   ferdig: true },
-  { tid: "15:10", tekst: "Plukket",  ferdig: true },
-  { tid: "—",     tekst: "Sendt",    ferdig: false },
-];
-
 export type OrdreRecord = {
   id: string;
   kunde: string;
@@ -41,13 +28,232 @@ export type OrdreRecord = {
   initialer?: string;
 };
 
+type Linje = { navn: string; antall: number; sum: string };
+type Tidssteg = { tid: string; tekst: string; ferdig: boolean };
+type Notat = { tekst: string; av: string; tid: string };
+type Adresse = { gate: string; postnr: string; by: string; frakt: string };
+type Kontakt = { epost: string; tlf: string };
+type Betaling = { metode: string; ref: string };
+
+type OrdreDetalj = {
+  linjer: Linje[];
+  tidslinje: Tidssteg[];
+  notater: Notat[];
+  betaling: Betaling;
+  adresse: Adresse;
+  kontakt: Kontakt;
+};
+
 const standardRecord: OrdreRecord = {
   id: "#RT-10847",
   kunde: "Anna Bergersen",
-  tid: "24 apr 2026 — 14:23 — Royal Tan AS",
+  tid: "24 apr 2026 — 14:23",
   belop: "kr 1 890",
   status: "Betalt",
   initialer: "AB",
+};
+
+const detaljerByOrdre: Record<string, OrdreDetalj> = {
+  "#RT-10847": {
+    linjer: [
+      { navn: "Self-Tan Mousse Light", antall: 2, sum: "kr 698" },
+      { navn: "Bronze Glow Drops",     antall: 1, sum: "kr 349" },
+      { navn: "After-Sun Balm",        antall: 1, sum: "kr 489" },
+    ],
+    tidslinje: [
+      { tid: "14:23", tekst: "Mottatt", ferdig: true },
+      { tid: "14:24", tekst: "Betalt",  ferdig: true },
+      { tid: "15:10", tekst: "Plukket", ferdig: true },
+      { tid: "—",     tekst: "Sendt",   ferdig: false },
+    ],
+    notater: [
+      { tekst: "«Kunden ba om ekstra innpakning — sett gavekort i pakken.»", av: "Henrik Vatn", tid: "24 apr 14:48" },
+    ],
+    betaling: { metode: "Vipps", ref: "VPS-9F12" },
+    adresse:  { gate: "Storgata 12", postnr: "0184", by: "Oslo", frakt: "Posten — bedrift" },
+    kontakt:  { epost: "anna.b@example.no", tlf: "+47 928 14 502" },
+  },
+  "#4892": {
+    linjer: [
+      { navn: "SPF50 Mineral",         antall: 1, sum: "kr 489" },
+      { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
+      { navn: "Tan Eraser Mitt",       antall: 1, sum: "kr 402" },
+    ],
+    tidslinje: [
+      { tid: "i dag 10:48", tekst: "Mottatt", ferdig: true },
+      { tid: "i dag 10:48", tekst: "Betalt",  ferdig: true },
+      { tid: "—", tekst: "Plukket", ferdig: false },
+      { tid: "—", tekst: "Sendt",   ferdig: false },
+    ],
+    notater: [
+      { tekst: "Ny kunde — flagget for velkomstpakke i pakken.", av: "Solveig Eide", tid: "i dag 10:50" },
+    ],
+    betaling: { metode: "Vipps", ref: "VPS-A12F" },
+    adresse:  { gate: "Tordenskiolds gate 4", postnr: "0160", by: "Oslo", frakt: "Posten — hjemlevering" },
+    kontakt:  { epost: "anna.bergersen@gmail.com", tlf: "+47 928 14 502" },
+  },
+  "#4891": {
+    linjer: [
+      { navn: "Bronze Glow Drops", antall: 1, sum: "kr 349" },
+      { navn: "After-Sun Balm",    antall: 1, sum: "kr 340" },
+    ],
+    tidslinje: [
+      { tid: "i dag 10:42", tekst: "Mottatt", ferdig: true },
+      { tid: "i dag 10:42", tekst: "Betalt",  ferdig: true },
+      { tid: "—", tekst: "Plukket", ferdig: false },
+      { tid: "—", tekst: "Sendt",   ferdig: false },
+    ],
+    notater: [],
+    betaling: { metode: "Klarna", ref: "KLA-7821" },
+    adresse:  { gate: "Bergensveien 22", postnr: "5003", by: "Bergen", frakt: "Posten — pakke i postkasse" },
+    kontakt:  { epost: "marius.olsen@hotmail.no", tlf: "+47 415 22 901" },
+  },
+  "#4890": {
+    linjer: [
+      { navn: "Self-Tan Mousse Light", antall: 2, sum: "kr 698" },
+      { navn: "SPF50 Mineral",         antall: 1, sum: "kr 489" },
+      { navn: "Bronze Glow Drops",     antall: 1, sum: "kr 349" },
+      { navn: "After-Sun Balm",        antall: 1, sum: "kr 489" },
+      { navn: "Tinted Moisturizer",    antall: 1, sum: "kr 455" },
+    ],
+    tidslinje: [
+      { tid: "i dag 10:36", tekst: "Mottatt", ferdig: true },
+      { tid: "i dag 10:36", tekst: "Betalt",  ferdig: true },
+      { tid: "i dag 11:02", tekst: "Plukket", ferdig: true },
+      { tid: "—", tekst: "Sendt", ferdig: false },
+    ],
+    notater: [
+      { tekst: "Stor ordre — pakk i to esker for å unngå skade på pumpe.", av: "Henrik Vatn", tid: "i dag 11:05" },
+    ],
+    betaling: { metode: "Vipps", ref: "VPS-B991" },
+    adresse:  { gate: "Sjøgata 18", postnr: "9008", by: "Tromsø", frakt: "PostNord — næringspakke" },
+    kontakt:  { epost: "ingrid.h@royaltan.no", tlf: "+47 906 71 044" },
+  },
+  "#4889": {
+    linjer: [
+      { navn: "After-Sun Balm", antall: 1, sum: "kr 489" },
+    ],
+    tidslinje: [
+      { tid: "i dag 10:28", tekst: "Mottatt", ferdig: true },
+      { tid: "i dag 10:29", tekst: "Betalt",  ferdig: true },
+      { tid: "i dag 10:55", tekst: "Plukket", ferdig: true },
+      { tid: "—", tekst: "Sendt", ferdig: false },
+    ],
+    notater: [],
+    betaling: { metode: "Kort (Visa)", ref: "VIS-5544" },
+    adresse:  { gate: "Skippergata 7", postnr: "4006", by: "Stavanger", frakt: "Posten — pakkeboks" },
+    kontakt:  { epost: "lars.pedersen@outlook.com", tlf: "+47 922 17 388" },
+  },
+  "#4888": {
+    linjer: [
+      { navn: "Spray Tan Original",    antall: 1, sum: "kr 790" },
+      { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
+      { navn: "Bronze Glow Drops",     antall: 1, sum: "kr 349" },
+      { navn: "Tinted Moisturizer",    antall: 1, sum: "kr 402" },
+    ],
+    tidslinje: [
+      { tid: "i dag 10:20", tekst: "Mottatt", ferdig: true },
+      { tid: "i dag 10:20", tekst: "Betalt",  ferdig: true },
+      { tid: "i dag 11:14", tekst: "Plukket", ferdig: true },
+      { tid: "—", tekst: "Sendt", ferdig: false },
+    ],
+    notater: [
+      { tekst: "Bedriftsordre — vedlegg PDF-faktura ved utsending.", av: "Marius Olsen", tid: "i dag 10:33" },
+    ],
+    betaling: { metode: "Faktura (14 dager)", ref: "FAK-22188" },
+    adresse:  { gate: "Karl Johans gate 9", postnr: "0154", by: "Oslo", frakt: "Bring — bedrift" },
+    kontakt:  { epost: "kari@nordmanngruppen.no", tlf: "+47 22 99 11 02" },
+  },
+  "#4887": {
+    linjer: [
+      { navn: "Bronze Glow Drops", antall: 1, sum: "kr 349" },
+      { navn: "Solskin Oil",       antall: 1, sum: "kr 641" },
+    ],
+    tidslinje: [
+      { tid: "i dag 09:55", tekst: "Mottatt", ferdig: true },
+      { tid: "i dag 09:56", tekst: "Betalt",  ferdig: true },
+      { tid: "i dag 10:30", tekst: "Plukket", ferdig: true },
+      { tid: "i dag 11:48", tekst: "Sendt",   ferdig: true },
+    ],
+    notater: [
+      { tekst: "Send sporings-SMS når PostNord scanner pakken.", av: "Henrik Vatn", tid: "i dag 11:50" },
+    ],
+    betaling: { metode: "Vipps", ref: "VPS-CC04" },
+    adresse:  { gate: "Vågsgaten 14", postnr: "5003", by: "Bergen", frakt: "PostNord — pakke til døra" },
+    kontakt:  { epost: "solveig.eide@gmail.com", tlf: "+47 938 10 277" },
+  },
+  "#4886": {
+    linjer: [
+      { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
+      { navn: "Tinted Moisturizer",    antall: 1, sum: "kr 590" },
+      { navn: "After-Sun Balm",        antall: 1, sum: "kr 531" },
+    ],
+    tidslinje: [
+      { tid: "i dag 09:32", tekst: "Mottatt", ferdig: true },
+      { tid: "i dag 09:33", tekst: "Betalt",  ferdig: true },
+      { tid: "i dag 10:11", tekst: "Plukket", ferdig: true },
+      { tid: "i dag 11:24", tekst: "Sendt",   ferdig: true },
+    ],
+    notater: [],
+    betaling: { metode: "Vipps", ref: "VPS-D102" },
+    adresse:  { gate: "Strømsveien 88", postnr: "2010", by: "Strømmen", frakt: "Posten — hjemlevering" },
+    kontakt:  { epost: "henrik.vatn@royaltan.no", tlf: "+47 911 02 718" },
+  },
+  "#4885": {
+    linjer: [
+      { navn: "Spray Tan Original", antall: 1, sum: "kr 690" },
+    ],
+    tidslinje: [
+      { tid: "i dag 08:40", tekst: "Mottatt", ferdig: true },
+      { tid: "i dag 08:40", tekst: "Betalt",  ferdig: true },
+      { tid: "i dag 09:50", tekst: "Plukket", ferdig: true },
+      { tid: "i dag 10:55", tekst: "Sendt",   ferdig: true },
+    ],
+    notater: [
+      { tekst: "Kunden vil ha pakken i postkasse — ingen signatur.", av: "Marte Lie", tid: "i dag 08:42" },
+    ],
+    betaling: { metode: "Klarna", ref: "KLA-7912" },
+    adresse:  { gate: "Møllergata 33", postnr: "0179", by: "Oslo", frakt: "Posten — uten signatur" },
+    kontakt:  { epost: "marte.lie@gmail.com", tlf: "+47 932 88 401" },
+  },
+  "#4884": {
+    linjer: [
+      { navn: "After-Sun Balm",     antall: 1, sum: "kr 489" },
+      { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 691" },
+    ],
+    tidslinje: [
+      { tid: "i går 14:11", tekst: "Mottatt", ferdig: true },
+      { tid: "i går 14:11", tekst: "Betalt",  ferdig: true },
+      { tid: "i går 16:02", tekst: "Plukket", ferdig: true },
+      { tid: "i går 17:48", tekst: "Sendt",   ferdig: true },
+      { tid: "i dag 09:14", tekst: "Levert",  ferdig: true },
+    ],
+    notater: [],
+    betaling: { metode: "Vipps", ref: "VPS-E518" },
+    adresse:  { gate: "Stavanger torg 2", postnr: "4006", by: "Stavanger", frakt: "PostNord — levert i postkasse" },
+    kontakt:  { epost: "jonas.strand@gmail.com", tlf: "+47 416 27 880" },
+  },
+  "#4883": {
+    linjer: [
+      { navn: "SPF50 Mineral",         antall: 2, sum: "kr 978" },
+      { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
+      { navn: "After-Sun Balm",        antall: 1, sum: "kr 489" },
+      { navn: "Tinted Moisturizer",    antall: 1, sum: "kr 194" },
+    ],
+    tidslinje: [
+      { tid: "for 3 d 11:02", tekst: "Mottatt", ferdig: true },
+      { tid: "for 3 d 11:02", tekst: "Betalt",  ferdig: true },
+      { tid: "for 3 d 14:18", tekst: "Plukket", ferdig: true },
+      { tid: "for 3 d 16:30", tekst: "Sendt",   ferdig: true },
+      { tid: "i går 09:20",   tekst: "Retur registrert", ferdig: true },
+    ],
+    notater: [
+      { tekst: "SPF50 Mineral kom skadet — refusjon RET-1042 åpnet.", av: "Henrik Vatn", tid: "i går 10:05" },
+    ],
+    betaling: { metode: "Vipps (delvis refundert)", ref: "VPS-F701" },
+    adresse:  { gate: "Nordnesgaten 11", postnr: "5005", by: "Bergen", frakt: "Bring — returnert" },
+    kontakt:  { epost: "camilla.berg@hotmail.no", tlf: "+47 988 02 145" },
+  },
 };
 
 function statusToneClass(status?: string) {
@@ -72,11 +278,49 @@ function initialer(navn: string) {
     .toUpperCase();
 }
 
+function hash(str: string) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
+function fallbackDetalj(r: OrdreRecord): OrdreDetalj {
+  const fallbackLinjer: Linje[] = [
+    { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
+    { navn: "After-Sun Balm",        antall: 1, sum: "kr 489" },
+  ];
+  const status = r.status ?? "Betalt";
+  const tidslinje: Tidssteg[] = [
+    { tid: r.tid ?? "i dag",        tekst: "Mottatt", ferdig: true },
+    { tid: r.tid ?? "i dag",        tekst: "Betalt",  ferdig: true },
+    { tid: status === "Ny" ? "—" : "i dag", tekst: "Plukket", ferdig: status !== "Ny" },
+    { tid: status === "Sendt" || status === "Levert" || status === "Returnert" ? "i dag" : "—", tekst: "Sendt", ferdig: status === "Sendt" || status === "Levert" || status === "Returnert" },
+  ];
+  if (status === "Levert" || status === "Returnert") {
+    tidslinje.push({ tid: "i går", tekst: status === "Returnert" ? "Retur registrert" : "Levert", ferdig: true });
+  }
+  const slugNavn = r.kunde.toLowerCase().replace(/\s+/g, ".").replace(/[^a-z.]/g, "");
+  const tlfRest = (1000000 + (hash(r.kunde) % 9000000)).toString();
+  return {
+    linjer: fallbackLinjer,
+    tidslinje,
+    notater: [],
+    betaling: { metode: "Vipps", ref: `VPS-${(hash(r.id) % 9999).toString().padStart(4, "0")}` },
+    adresse:  { gate: "Storgata 12", postnr: "0184", by: "Oslo", frakt: "Posten — pakke til døra" },
+    kontakt:  { epost: `${slugNavn}@example.no`, tlf: `+47 ${tlfRest.slice(0, 3)} ${tlfRest.slice(3, 5)} ${tlfRest.slice(5, 7)}` },
+  };
+}
+
 export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: OrdreRecord }) {
   useEscClose(onClose);
   const r: OrdreRecord = record ?? standardRecord;
   const init = r.initialer ?? initialer(r.kunde);
-  const tidLinje = r.tid ? `${r.tid} — Royal Tan AS` : standardRecord.tid;
+  const tidLinje = r.tid ? `${r.tid} — Royal Tan AS` : `${standardRecord.tid} — Royal Tan AS`;
+  const detalj = detaljerByOrdre[r.id] ?? fallbackDetalj(r);
+  const refusjonNotat = r.status === "Returnert"
+    ? "Refundert delvis — se RET-1042 for detaljer."
+    : null;
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-ordre-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-ordre-detalj" />
@@ -96,7 +340,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             <div className="w-8 h-8 rounded-full bg-amber-100 grid place-items-center text-amber-700 text-xs font-semibold">{init}</div>
             <div className="flex-1">
               <div className="text-sm font-medium text-slate-800" data-testid="text-kunde">{r.kunde}</div>
-              <div className="text-[11px] text-slate-500">anna.b@example.no — +47 928 14 502</div>
+              <div className="text-[11px] text-slate-500" data-testid="text-kontakt">{detalj.kontakt.epost} — {detalj.kontakt.tlf}</div>
             </div>
             <button className="text-[11px] text-slate-600 hover:underline" data-testid="link-kunde360">Vis kunde 360 →</button>
           </div>
@@ -106,7 +350,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Produktlinjer</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-              {linjer.map((l, i) => (
+              {detalj.linjer.map((l, i) => (
                 <li key={i} className="flex items-center justify-between px-3 py-2.5" data-testid={`row-linje-${i}`}>
                   <div>
                     <div className="text-sm text-slate-800">{l.navn}</div>
@@ -122,18 +366,18 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Betaling</div>
               <div className="rounded-md border border-slate-200 p-3 text-sm">
-                <div className="flex justify-between"><span className="text-slate-500">Metode</span><span className="font-medium text-slate-800">Vipps</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Metode</span><span className="font-medium text-slate-800" data-testid="text-betalingsmetode">{detalj.betaling.metode}</span></div>
                 <div className="flex justify-between mt-1"><span className="text-slate-500">Sum</span><span className="font-semibold tabular-nums" data-testid="text-belop">{r.belop ?? "kr 1 890"}</span></div>
-                <div className="flex justify-between mt-1"><span className="text-slate-500">Ref.</span><span className="font-mono text-[12px] text-slate-700">VPS-9F12</span></div>
+                <div className="flex justify-between mt-1"><span className="text-slate-500">Ref.</span><span className="font-mono text-[12px] text-slate-700" data-testid="text-betalingsref">{detalj.betaling.ref}</span></div>
               </div>
             </section>
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Leveringsadresse</div>
               <div className="rounded-md border border-slate-200 p-3 text-sm leading-snug text-slate-700" data-testid="text-leveringsadresse">
                 <div className="font-medium text-slate-900">{r.kunde}</div>
-                <div>Storgata 12</div>
-                <div>0184 Oslo</div>
-                <div className="text-[11px] text-slate-500 mt-1">Posten — bedrift</div>
+                <div>{detalj.adresse.gate}</div>
+                <div>{detalj.adresse.postnr} {detalj.adresse.by}</div>
+                <div className="text-[11px] text-slate-500 mt-1">{detalj.adresse.frakt}</div>
               </div>
             </section>
           </div>
@@ -141,7 +385,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tidslinje</div>
             <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
-              {tidslinje.map((t, i) => (
+              {detalj.tidslinje.map((t, i) => (
                 <li key={i} className="relative" data-testid={`step-${i}`}>
                   <span className={`absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] ${t.ferdig ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>
                     {t.ferdig ? "✓" : "◯"}
@@ -158,10 +402,25 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Interne notater</div>
-            <div className="rounded-md border border-slate-200 p-3 text-sm space-y-2">
-              <div className="text-slate-700">«Kunden ba om ekstra innpakning — sett gavekort i pakken.»</div>
-              <div className="text-[11px] text-slate-500">Henrik Vatn — 24 apr 14:48</div>
-            </div>
+            {detalj.notater.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-notat-tom">
+                Ingen interne notater på denne ordren ennå.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {detalj.notater.map((n, i) => (
+                  <div key={i} className="rounded-md border border-slate-200 p-3 text-sm space-y-2" data-testid={`notat-${i}`}>
+                    <div className="text-slate-700">{n.tekst}</div>
+                    <div className="text-[11px] text-slate-500">{n.av} — {n.tid}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {refusjonNotat && (
+              <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" data-testid="text-refusjon-notat">
+                {refusjonNotat}
+              </div>
+            )}
             <textarea rows={2} placeholder="Skriv et internt notat" className="mt-2 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none" data-testid="textarea-notat" />
           </section>
         </div>

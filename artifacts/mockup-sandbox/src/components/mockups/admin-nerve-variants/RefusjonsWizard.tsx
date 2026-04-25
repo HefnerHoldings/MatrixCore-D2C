@@ -16,25 +16,27 @@ function FadedParent() {
   );
 }
 
-const linjer = [
-  { id: "l1", navn: "Self-Tan Mousse Light", maxAnt: 2, antall: "2", belop: "kr 698", valgt: true  },
-  { id: "l2", navn: "Bronze Glow Drops",     maxAnt: 1, antall: "0", belop: "kr 0",   valgt: false },
-  { id: "l3", navn: "After-Sun Balm",        maxAnt: 1, antall: "0", belop: "kr 0",   valgt: false },
-];
+const arsaker = ["Velg årsak", "Defekt produkt", "Feilbestilling", "Ombestemt", "Allergi", "Feil farge", "Feil størrelse", "Annet"];
 
-const arsaker = ["Velg årsak", "Defekt produkt", "Feilbestilling", "Ombestemt", "Annet"];
+type Linje = { id: string; navn: string; maxAnt: number; antall: string; belop: string; valgt: boolean };
+type MetodeId = "vipps" | "kort" | "kreditt";
 
-const metoder = [
-  { id: "vipps",   navn: "Vipps tilbakebetaling", sub: "Automatisk — 1–2 virkedager", valgt: true  },
-  { id: "kort",    navn: "Tilbakebetaling til kort", sub: "Manuell behandling",        valgt: false },
-  { id: "kreditt", navn: "Kreditnota",                sub: "Brukes på neste ordre",      valgt: false },
-];
+type RefusjonDetalj = {
+  linjer: Linje[];
+  refusjonSum: string;
+  arsakValgt: string;
+  metodeValgt: MetodeId;
+  steg: 1 | 2 | 3;
+  kommentar: string;
+};
 
 export type RefusjonRecord = {
   id: string;
   ordre: string;
   kunde: string;
   belop: string;
+  arsak?: string;
+  produkt?: string;
 };
 
 const standardRecord: RefusjonRecord = {
@@ -44,9 +46,143 @@ const standardRecord: RefusjonRecord = {
   belop: "kr 1 890",
 };
 
+const detaljerByRefusjon: Record<string, RefusjonDetalj> = {
+  "RET-1042": {
+    linjer: [
+      { id: "l1", navn: "SPF50 Mineral",         maxAnt: 1, antall: "1", belop: "kr 489", valgt: true  },
+      { id: "l2", navn: "Self-Tan Mousse Light", maxAnt: 1, antall: "0", belop: "kr 0",   valgt: false },
+      { id: "l3", navn: "Tan Eraser Mitt",       maxAnt: 1, antall: "0", belop: "kr 0",   valgt: false },
+    ],
+    refusjonSum: "kr 489",
+    arsakValgt: "Defekt produkt",
+    metodeValgt: "vipps",
+    steg: 2,
+    kommentar: "Vi beklager — pumpen var skadet ved levering. Full refusjon utbetales i dag.",
+  },
+  "RET-1041": {
+    linjer: [
+      { id: "l1", navn: "Self-Tan Mousse Light", maxAnt: 1, antall: "1", belop: "kr 690", valgt: true },
+      { id: "l2", navn: "Bronze Glow Drops",     maxAnt: 1, antall: "0", belop: "kr 0",   valgt: false },
+    ],
+    refusjonSum: "kr 690",
+    arsakValgt: "Feil farge",
+    metodeValgt: "vipps",
+    steg: 2,
+    kommentar: "Du kan bytte til Bronze Glow Drops uten frakt — gi beskjed innen fredag.",
+  },
+  "RET-1040": {
+    linjer: [
+      { id: "l1", navn: "Bronze Glow Drops", maxAnt: 1, antall: "1", belop: "kr 990", valgt: true },
+    ],
+    refusjonSum: "kr 990",
+    arsakValgt: "Ombestemt",
+    metodeValgt: "kreditt",
+    steg: 3,
+    kommentar: "Kreditnota lagt til konto — gjelder neste ordre.",
+  },
+  "RET-1039": {
+    linjer: [
+      { id: "l1", navn: "After-Sun Balm", maxAnt: 1, antall: "1", belop: "kr 489", valgt: true },
+    ],
+    refusjonSum: "kr 489",
+    arsakValgt: "Allergi",
+    metodeValgt: "vipps",
+    steg: 2,
+    kommentar: "Vi beklager hud-reaksjonen — full refusjon utbetales og produktet kasseres.",
+  },
+  "RET-1038": {
+    linjer: [
+      { id: "l1", navn: "Tinted Moisturizer", maxAnt: 1, antall: "1", belop: "kr 590", valgt: true },
+    ],
+    refusjonSum: "kr 590",
+    arsakValgt: "Feil farge",
+    metodeValgt: "vipps",
+    steg: 3,
+    kommentar: "Refundert til Vipps 23 apr.",
+  },
+  "RET-1037": {
+    linjer: [
+      { id: "l1", navn: "SPF50 Mineral", maxAnt: 1, antall: "1", belop: "kr 489", valgt: true },
+    ],
+    refusjonSum: "kr 489",
+    arsakValgt: "Defekt produkt",
+    metodeValgt: "vipps",
+    steg: 3,
+    kommentar: "Refundert — produktet kassert pga. brudd i emballasje.",
+  },
+  "RET-1036": {
+    linjer: [
+      { id: "l1", navn: "Spray Tan Original", maxAnt: 1, antall: "1", belop: "kr 790", valgt: true },
+    ],
+    refusjonSum: "kr 790",
+    arsakValgt: "Ombestemt",
+    metodeValgt: "vipps",
+    steg: 3,
+    kommentar: "Angrerett innenfor 14 dager — full refusjon.",
+  },
+  "RET-1035": {
+    linjer: [
+      { id: "l1", navn: "Tan Eraser Mitt", maxAnt: 1, antall: "1", belop: "kr 290", valgt: true },
+    ],
+    refusjonSum: "kr 290",
+    arsakValgt: "Feil størrelse",
+    metodeValgt: "kreditt",
+    steg: 3,
+    kommentar: "Erstatningsprodukt sendt — kreditnota brukt.",
+  },
+  "RET-1034": {
+    linjer: [
+      { id: "l1", navn: "Solskin Oil Travel", maxAnt: 1, antall: "1", belop: "kr 380", valgt: true },
+    ],
+    refusjonSum: "kr 0",
+    arsakValgt: "Defekt produkt",
+    metodeValgt: "kort",
+    steg: 2,
+    kommentar: "Avvist — produkt ikke i originalemballasje. Kontakt kunde for avklaring.",
+  },
+  "RET-1033": {
+    linjer: [
+      { id: "l1", navn: "After-Sun Balm Refill", maxAnt: 1, antall: "1", belop: "kr 320", valgt: true },
+    ],
+    refusjonSum: "kr 320",
+    arsakValgt: "Ombestemt",
+    metodeValgt: "vipps",
+    steg: 3,
+    kommentar: "Refundert 22 apr.",
+  },
+};
+
+function fallbackDetalj(r: RefusjonRecord): RefusjonDetalj {
+  const linje: Linje = {
+    id: "l1",
+    navn: r.produkt ?? "Produktlinje",
+    maxAnt: 1,
+    antall: "1",
+    belop: r.belop,
+    valgt: true,
+  };
+  return {
+    linjer: [linje],
+    refusjonSum: r.belop,
+    arsakValgt: r.arsak ?? "Velg årsak",
+    metodeValgt: "vipps",
+    steg: 2,
+    kommentar: "",
+  };
+}
+
+const metodeMeta: Record<MetodeId, { navn: string; sub: string }> = {
+  vipps:   { navn: "Vipps tilbakebetaling",       sub: "Automatisk — 1–2 virkedager" },
+  kort:    { navn: "Tilbakebetaling til kort",    sub: "Manuell behandling"           },
+  kreditt: { navn: "Kreditnota",                  sub: "Brukes på neste ordre"        },
+};
+
 export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => void; record?: RefusjonRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
+  const detalj = detaljerByRefusjon[r.id] ?? fallbackDetalj(r);
+  const stegTekst = `Steg ${detalj.steg} av 3`;
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-refusjon-wizard">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-refusjon-wizard" />
@@ -55,7 +191,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900" data-testid="text-refusjon-tittel">
-                Refunder <span className="font-mono">{r.id}</span> — Steg 2 av 3
+                Refunder <span className="font-mono">{r.id}</span> — {stegTekst}
               </div>
               <div className="text-[12px] text-slate-500 mt-0.5">
                 <span className="font-mono">{r.ordre}</span> — {r.kunde} — totalsum {r.belop}
@@ -68,7 +204,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Velg linjer å refundere</div>
               <ul className="border border-slate-200 rounded-md divide-y divide-slate-100">
-                {linjer.map((l) => (
+                {detalj.linjer.map((l) => (
                   <li key={l.id} className="flex items-center gap-3 px-3 py-2.5" data-testid={`row-linje-${l.id}`}>
                     <input type="checkbox" defaultChecked={l.valgt} className="w-4 h-4 rounded border-slate-300" data-testid={`checkbox-${l.id}`} />
                     <div className="flex-1">
@@ -82,13 +218,13 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
               </ul>
               <div className="flex items-center justify-between mt-3 px-3 py-2 rounded-md bg-slate-50 border border-slate-200">
                 <span className="text-sm text-slate-700">Beregnet refusjon</span>
-                <span className="text-base font-semibold text-slate-900 tabular-nums" data-testid="text-refusjon-sum">kr 698</span>
+                <span className="text-base font-semibold text-slate-900 tabular-nums" data-testid="text-refusjon-sum">{detalj.refusjonSum}</span>
               </div>
             </section>
 
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Refusjons-årsak</div>
-              <select className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400" data-testid="select-arsak">
+              <select key={r.id} defaultValue={detalj.arsakValgt} className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400" data-testid="select-arsak">
                 {arsaker.map((a) => <option key={a}>{a}</option>)}
               </select>
             </section>
@@ -96,24 +232,30 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Refusjons-metode</div>
               <div className="space-y-2">
-                {metoder.map((m) => (
-                  <label key={m.id} className={`flex items-center gap-3 p-2.5 rounded-md border cursor-pointer ${m.valgt ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:bg-slate-50"}`} data-testid={`radio-metode-${m.id}`}>
-                    <span className={`w-3.5 h-3.5 rounded-full border ${m.valgt ? "border-slate-900" : "border-slate-300"} grid place-items-center`}>
-                      {m.valgt && <span className="w-2 h-2 rounded-full bg-slate-900" />}
-                    </span>
-                    <div className="flex-1">
-                      <div className="text-sm text-slate-800">{m.navn}</div>
-                      <div className="text-[11px] text-slate-500">{m.sub}</div>
-                    </div>
-                  </label>
-                ))}
+                {(Object.keys(metodeMeta) as MetodeId[]).map((id) => {
+                  const m = metodeMeta[id];
+                  const valgt = detalj.metodeValgt === id;
+                  return (
+                    <label key={id} className={`flex items-center gap-3 p-2.5 rounded-md border cursor-pointer ${valgt ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:bg-slate-50"}`} data-testid={`radio-metode-${id}`}>
+                      <span className={`w-3.5 h-3.5 rounded-full border ${valgt ? "border-slate-900" : "border-slate-300"} grid place-items-center`}>
+                        {valgt && <span className="w-2 h-2 rounded-full bg-slate-900" />}
+                      </span>
+                      <div className="flex-1">
+                        <div className="text-sm text-slate-800">{m.navn}</div>
+                        <div className="text-[11px] text-slate-500">{m.sub}</div>
+                      </div>
+                    </label>
+                  );
+                })}
               </div>
             </section>
 
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kommentar (synlig for kunde)</div>
               <textarea
+                key={r.id}
                 rows={2}
+                defaultValue={detalj.kommentar}
                 placeholder="Eksempel: Vi beklager at produktet kom skadet — full refusjon utbetales i dag."
                 className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
                 data-testid="textarea-kommentar"
@@ -123,14 +265,14 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
 
           <div className="flex items-center justify-between px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
             <div className="flex items-center gap-2 text-slate-400" data-testid="progress-steps">
-              <span className="text-sm">◯</span>
-              <span className="text-sm text-slate-900">●</span>
-              <span className="text-sm">◯</span>
-              <span className="text-[11px] text-slate-500 ml-2">Steg 2 av 3</span>
+              <span className={`text-sm ${detalj.steg >= 1 ? "text-slate-900" : ""}`}>{detalj.steg > 1 ? "✓" : detalj.steg === 1 ? "●" : "◯"}</span>
+              <span className={`text-sm ${detalj.steg >= 2 ? "text-slate-900" : ""}`}>{detalj.steg > 2 ? "✓" : detalj.steg === 2 ? "●" : "◯"}</span>
+              <span className={`text-sm ${detalj.steg >= 3 ? "text-slate-900" : ""}`}>{detalj.steg === 3 ? "●" : "◯"}</span>
+              <span className="text-[11px] text-slate-500 ml-2">{stegTekst}</span>
             </div>
             <div className="flex gap-2">
               <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-tilbake">Tilbake</button>
-              <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-neste">Neste →</button>
+              <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-neste">{detalj.steg === 3 ? "Bekreft refusjon" : "Neste →"}</button>
             </div>
           </div>
         </div>
