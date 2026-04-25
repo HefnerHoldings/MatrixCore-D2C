@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { ChangeEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 
 export type NavSection = {
@@ -143,6 +143,36 @@ const STATUS_PILL: Record<Property["status"], { label: string; dot: string; bg: 
   paused: { label: "Pauset", dot: "#f59e0b", bg: "rgba(245,158,11,0.16)",  fg: "#fcd34d" },
 };
 
+// Synthesizes a default "meta image" for a property — a small brand-tinted SVG
+// that stands in for the site's og:image / favicon in the mockup. In a real
+// implementation this is replaced by a fetch of the live og:image from the
+// property's domain. The user can override per property by uploading their own
+// image (see customIcons state in NerveShell).
+function synthesizeMetaIcon(w: Property): string {
+  const id = w.key.replace(/[^a-z0-9]/g, "");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">`
+    + `<defs>`
+    + `<linearGradient id="g${id}" x1="0" y1="0" x2="1" y2="1">`
+    + `<stop offset="0%" stop-color="${w.color}"/>`
+    + `<stop offset="100%" stop-color="#0e0e13"/>`
+    + `</linearGradient>`
+    + `<radialGradient id="s${id}" cx="0.3" cy="0.25" r="0.7">`
+    + `<stop offset="0%" stop-color="rgba(255,255,255,0.28)"/>`
+    + `<stop offset="100%" stop-color="rgba(255,255,255,0)"/>`
+    + `</radialGradient>`
+    + `</defs>`
+    + `<rect width="64" height="64" rx="12" fill="url(#g${id})"/>`
+    + `<rect width="64" height="64" rx="12" fill="url(#s${id})"/>`
+    + `<text x="32" y="40" font-family="Inter, system-ui, sans-serif" font-weight="800" font-size="22" fill="white" text-anchor="middle" letter-spacing="-0.5">${w.initials}</text>`
+    + `</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+const DEFAULT_META_ICONS: Record<WorkspaceKey, string> = WORKSPACES.reduce((acc, w) => {
+  acc[w.key] = synthesizeMetaIcon(w);
+  return acc;
+}, {} as Record<WorkspaceKey, string>);
+
 type EnvKey = "prod" | "staging" | "dev";
 const ENVS: { key: EnvKey; label: string; host: string; desc: string; color: string; warn?: string }[] = [
   { key: "prod",    label: "PROD",    host: "royal-tan.no",          desc: "Live · 8 kilder synket nå",                color: "#10b981" },
@@ -237,6 +267,54 @@ export function NerveShell({
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceKey>("royal-tan");
   const [workspaceQuery, setWorkspaceQuery] = useState("");
   const [workspaceFilter, setWorkspaceFilter] = useState<"all" | PropertyKind>("all");
+  // Per-property uploaded image overrides. When a key is absent, the property
+  // falls back to its default meta image (DEFAULT_META_ICONS).
+  const [customIcons, setCustomIcons] = useState<Partial<Record<WorkspaceKey, string>>>({});
+  const [uploadTarget, setUploadTarget] = useState<WorkspaceKey | null>(null);
+  const iconFileInputRef = useRef<HTMLInputElement>(null);
+
+  const getPropertyIcon = (w: Property): string => customIcons[w.key] ?? DEFAULT_META_ICONS[w.key];
+  const hasCustomIcon = (w: Property): boolean => customIcons[w.key] !== undefined;
+
+  const triggerIconUpload = (key: WorkspaceKey) => {
+    setUploadTarget(key);
+    requestAnimationFrame(() => iconFileInputRef.current?.click());
+  };
+
+  const handleIconFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const target = uploadTarget;
+    e.target.value = "";
+    if (!file || !target) {
+      setUploadTarget(null);
+      return;
+    }
+    // Guardrail: reject files above ~2 MB to avoid bloating state with massive
+    // base64 data URLs. Real implementation would resize/compress server-side.
+    const MAX_BYTES = 2 * 1024 * 1024;
+    if (file.size > MAX_BYTES) {
+      setUploadTarget(null);
+      window.alert("Bildet er for stort (maks 2 MB). Velg et mindre bilde.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCustomIcons((prev) => ({ ...prev, [target]: reader.result as string }));
+      }
+      setUploadTarget(null);
+    };
+    reader.onerror = () => setUploadTarget(null);
+    reader.readAsDataURL(file);
+  };
+
+  const clearCustomIcon = (key: WorkspaceKey) => {
+    setCustomIcons((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
 
   const envRef = useRef<HTMLDivElement>(null);
   const sourcesRef = useRef<HTMLDivElement>(null);
@@ -394,14 +472,17 @@ export function NerveShell({
           >
             <div className="relative shrink-0 ml-0.5">
               <div
-                className="w-7 h-7 rounded-md grid place-items-center text-white text-[11px] font-bold"
-                style={{
-                  background: `linear-gradient(135deg, ${workspace.color} 0%, #18181b 130%)`,
-                  boxShadow: `inset 0 0 0 1px ${workspace.color}55, 0 4px 10px -4px ${workspace.color}aa`,
-                }}
+                className="w-7 h-7 rounded-md overflow-hidden bg-zinc-900"
+                style={{ boxShadow: `inset 0 0 0 1px ${workspace.color}55, 0 4px 10px -4px ${workspace.color}aa` }}
                 aria-hidden="true"
               >
-                {workspace.initials}
+                <img
+                  src={getPropertyIcon(workspace)}
+                  alt=""
+                  className="w-full h-full object-cover"
+                  draggable={false}
+                  data-testid={`img-property-icon-trigger-${workspace.key}`}
+                />
               </div>
               {/* Platform badge — bottom-right corner */}
               <span
@@ -511,10 +592,13 @@ export function NerveShell({
                       {items.map((w) => {
                         const active = w.key === activeWorkspace;
                         const pill = STATUS_PILL[w.status];
+                        const isCustom = hasCustomIcon(w);
                         return (
-                          <button
+                          <div
                             key={w.key}
-                            type="button"
+                            role="menuitemradio"
+                            aria-checked={active}
+                            tabIndex={0}
                             onClick={() => {
                               // Property selection does not change the active env —
                               // env is a separate, intentional choice (avoids silently
@@ -522,25 +606,67 @@ export function NerveShell({
                               setActiveWorkspace(w.key);
                               setWorkspaceOpen(false);
                             }}
-                            className="w-full text-left px-3 py-2.5 transition flex items-center gap-3 hover:bg-white/[0.04] group"
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setActiveWorkspace(w.key);
+                                setWorkspaceOpen(false);
+                              }
+                            }}
+                            className="w-full text-left px-3 py-2.5 transition flex items-center gap-3 hover:bg-white/[0.04] group cursor-pointer focus:outline-none focus:bg-white/[0.05]"
                             data-testid={`workspace-option-${w.key}`}
-                            role="menuitemradio"
-                            aria-checked={active}
                           >
-                            {/* Avatar with platform badge */}
+                            {/* Avatar — meta image (default) or uploaded override, with platform badge + hover upload affordance */}
                             <div className="relative shrink-0">
                               <div
-                                className="w-9 h-9 rounded-md grid place-items-center text-white text-[10.5px] font-bold"
-                                style={{
-                                  background: `linear-gradient(135deg, ${w.color} 0%, #18181b 130%)`,
-                                  boxShadow: `inset 0 0 0 1px ${w.color}55, 0 4px 10px -4px ${w.color}aa`,
-                                }}
+                                className="w-9 h-9 rounded-md overflow-hidden bg-zinc-900"
+                                style={{ boxShadow: `inset 0 0 0 1px ${w.color}55, 0 4px 10px -4px ${w.color}aa` }}
                                 aria-hidden="true"
                               >
-                                {w.initials}
+                                <img
+                                  src={getPropertyIcon(w)}
+                                  alt=""
+                                  className="w-full h-full object-cover"
+                                  draggable={false}
+                                  data-testid={`img-property-icon-${w.key}`}
+                                />
                               </div>
+                              {/* Upload overlay — appears on row hover */}
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); triggerIconUpload(w.key); }}
+                                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}
+                                className="absolute inset-0 rounded-md grid place-items-center opacity-0 group-hover:opacity-100 transition focus:opacity-100 focus:outline-none"
+                                style={{ background: "rgba(8,8,12,0.72)" }}
+                                title={isCustom ? "Bytt bilde" : "Last opp eget bilde (default: nettstedets meta-bilde)"}
+                                aria-label={isCustom ? `Bytt bilde for ${w.name}` : `Last opp eget bilde for ${w.name}`}
+                                data-testid={`btn-upload-icon-${w.key}`}
+                              >
+                                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M2.5 12.5V13a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5v-.5" />
+                                  <path d="M8 10V2.5M5 5.5L8 2.5l3 3" />
+                                </svg>
+                              </button>
+                              {/* Reset to default — only when a custom image is set */}
+                              {isCustom && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); clearCustomIcon(w.key); }}
+                                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}
+                                  className="absolute -top-1 -left-1 w-3.5 h-3.5 rounded-full grid place-items-center opacity-0 group-hover:opacity-100 transition focus:opacity-100 focus:outline-none"
+                                  style={{ background: "#18181b", boxShadow: "0 0 0 1.5px #0e0e13, inset 0 0 0 1px rgba(255,255,255,0.18)" }}
+                                  title="Tilbakestill til meta-bilde"
+                                  aria-label={`Tilbakestill bilde for ${w.name}`}
+                                  data-testid={`btn-reset-icon-${w.key}`}
+                                >
+                                  <svg viewBox="0 0 8 8" className="w-2 h-2 text-zinc-300" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+                                    <path d="M2 2l4 4M6 2l-4 4" />
+                                  </svg>
+                                </button>
+                              )}
+                              {/* Platform badge — bottom-right */}
                               <span
-                                className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded grid place-items-center text-[8px] font-bold text-white"
+                                className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded grid place-items-center text-[8px] font-bold text-white pointer-events-none"
                                 style={{ background: w.platformColor, boxShadow: "0 0 0 1.5px #0e0e13" }}
                                 aria-hidden="true"
                                 title={w.platform}
@@ -560,6 +686,15 @@ export function NerveShell({
                                   <span className="w-1 h-1 rounded-full" style={{ background: pill.dot }} />
                                   {pill.label}
                                 </span>
+                                {isCustom && (
+                                  <span
+                                    className="text-[8.5px] font-mono tracking-wider px-1 py-0.5 rounded shrink-0 uppercase"
+                                    style={{ background: "rgba(255,255,255,0.06)", color: "#a1a1aa", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)" }}
+                                    title="Bruker eget opplastet bilde"
+                                  >
+                                    Egen
+                                  </span>
+                                )}
                               </span>
                               <span className="flex items-center gap-1.5 mt-0.5 text-[10.5px] font-mono text-zinc-500 truncate">
                                 <span className="truncate">{w.domain}</span>
@@ -585,7 +720,7 @@ export function NerveShell({
                                 <span className="block text-[9px] text-zinc-600">{w.metricLabel}</span>
                               </span>
                             </span>
-                          </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -613,6 +748,16 @@ export function NerveShell({
               </div>
             </div>
           )}
+          {/* Hidden file input — shared by all per-property upload buttons */}
+          <input
+            ref={iconFileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif"
+            className="hidden"
+            onChange={handleIconFileChange}
+            data-testid="input-property-icon-file"
+            aria-hidden="true"
+          />
         </div>
 
         {/* Divider */}
