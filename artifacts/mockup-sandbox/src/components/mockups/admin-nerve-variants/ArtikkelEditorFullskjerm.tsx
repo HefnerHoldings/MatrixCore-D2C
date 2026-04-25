@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from "react";
 import { useEscClose } from "./_shell";
+import { loadJSON, saveJSON, nowHM } from "./_hubPersistence";
 
 const verktoy = [
   { id: "b",  ikon: "B",  navn: "Bold" },
@@ -274,11 +276,82 @@ function kvalitetTextClass(tone: ArtikkelDetalj["kvalitetTone"]) {
   }
 }
 
+type ArtikkelUtkast = { tittel: string; avsnitt: string[] };
+
 function EditorBody({ onClose, record }: { onClose: () => void; record?: ArtikkelRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
   const detalj = detaljerByArtikkel[r.id] ?? standardDetalj;
   const dashOffset = `${detalj.kvalitetScore} 100`;
+
+  const utkastNokkel = `artikkel-utkast:${r.id}`;
+  const seedUtkast: ArtikkelUtkast = { tittel: r.tittel, avsnitt: detalj.avsnitt };
+
+  const [tittel, setTittel] = useState<string>(r.tittel);
+  const [avsnitt, setAvsnitt] = useState<string[]>(detalj.avsnitt);
+  const [sistLagret, setSistLagret] = useState<string>(detalj.sistLagret);
+  const [dirty, setDirty] = useState<boolean>(false);
+  const [lagringsFeil, setLagringsFeil] = useState<string | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Last lagret utkast for denne artikkel-id-en (overlever oppdatering).
+  useEffect(() => {
+    const lagret = loadJSON<ArtikkelUtkast | null>(utkastNokkel, null);
+    if (lagret) {
+      setTittel(lagret.tittel);
+      setAvsnitt(lagret.avsnitt);
+      const meta = loadJSON<{ tid: string } | null>(`${utkastNokkel}:meta`, null);
+      if (meta?.tid) setSistLagret(meta.tid);
+    } else {
+      setTittel(seedUtkast.tittel);
+      setAvsnitt(seedUtkast.avsnitt);
+      setSistLagret(detalj.sistLagret);
+    }
+    setDirty(false);
+    setLagringsFeil(null);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r.id]);
+
+  const lagreNa = (nyTittel: string, nyttAvsnitt: string[]) => {
+    const tid = nowHM();
+    const ok = saveJSON<ArtikkelUtkast>(utkastNokkel, { tittel: nyTittel, avsnitt: nyttAvsnitt })
+      && saveJSON(`${utkastNokkel}:meta`, { tid });
+    if (!ok) {
+      setLagringsFeil("Kunne ikke lagre utkast lokalt — endringer er kun i minnet.");
+      return;
+    }
+    setLagringsFeil(null);
+    setSistLagret(tid);
+    setDirty(false);
+  };
+
+  // Debounced auto-lagring 800 ms etter siste endring.
+  useEffect(() => {
+    if (!dirty) return;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => lagreNa(tittel, avsnitt), 800);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tittel, avsnitt, dirty]);
+
+  const oppdaterTittel = (v: string) => {
+    setTittel(v);
+    setDirty(true);
+  };
+  const oppdaterAvsnitt = (i: number, v: string) => {
+    setAvsnitt((prev) => {
+      const next = [...prev];
+      next[i] = v;
+      return next;
+    });
+    setDirty(true);
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col" style={{ fontFamily: "Inter, system-ui, sans-serif" }} data-testid="page-artikkel-editor">
       <header className="h-14 bg-white border-b border-slate-200 flex items-center px-4 gap-4">
@@ -288,9 +361,9 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
         </button>
         <div className="flex-1 flex items-center gap-3 max-w-3xl">
           <input
-            key={r.id}
             type="text"
-            defaultValue={r.tittel}
+            value={tittel}
+            onChange={(e) => oppdaterTittel(e.target.value)}
             className="flex-1 text-base font-semibold text-slate-900 bg-transparent border-0 focus:outline-none focus:ring-0"
             data-testid="input-tittel"
           />
@@ -298,7 +371,17 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
         <div className="flex items-center gap-3">
           <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${statusPillTone(r.status)}`} data-testid="status-utkast">{r.status ?? "Utkast"}</span>
           <span className="text-[11px] text-slate-500 flex items-center gap-1.5" data-testid="text-lagret">
-            <span className="text-emerald-600">✓</span> Lagret {detalj.sistLagret}
+            {lagringsFeil ? (
+              <span className="text-rose-600" title={lagringsFeil}>⚠ Ikke lagret</span>
+            ) : dirty ? (
+              <>
+                <span className="text-amber-600">●</span> Lagrer …
+              </>
+            ) : (
+              <>
+                <span className="text-emerald-600">✓</span> Lagret {sistLagret}
+              </>
+            )}
           </span>
         </div>
       </header>
@@ -319,11 +402,16 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
 
         <main className="flex-1 overflow-auto bg-slate-50">
           <div className="max-w-3xl mx-auto py-12 px-12 bg-white min-h-full shadow-sm border-x border-slate-200">
-            <article className="prose prose-slate max-w-none" data-testid="article-body">
-              {detalj.avsnitt.map((p, i) => (
-                <p key={i} className={`text-base text-slate-800 leading-relaxed${i > 0 ? " mt-4" : ""}`} data-testid={`paragraph-${i}`}>
-                  {p}
-                </p>
+            <article className="prose prose-slate max-w-none space-y-1" data-testid="article-body">
+              {avsnitt.map((p, i) => (
+                <textarea
+                  key={i}
+                  value={p}
+                  onChange={(e) => oppdaterAvsnitt(i, e.target.value)}
+                  rows={Math.max(2, Math.ceil(p.length / 80))}
+                  className={`block w-full text-base text-slate-800 leading-relaxed bg-transparent border-0 focus:outline-none focus:ring-1 focus:ring-slate-300 rounded px-1 py-1 resize-none${i > 0 ? " mt-3" : ""}`}
+                  data-testid={`paragraph-${i}`}
+                />
               ))}
             </article>
           </div>
@@ -384,7 +472,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
         <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? "Solveig Eide"}</div>
         <div className="flex items-center gap-2">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">Forhåndsvis</button>
-          <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">Lagre utkast</button>
+          <button onClick={() => lagreNa(tittel, avsnitt)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">Lagre utkast</button>
           <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-publiser">Publiser</button>
         </div>
       </footer>

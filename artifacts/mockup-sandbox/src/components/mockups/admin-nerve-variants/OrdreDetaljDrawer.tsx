@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
+import { loadJSON, saveJSON, nowHM, nowDateTime } from "./_hubPersistence";
 
 function FadedParent() {
   return (
@@ -321,6 +323,37 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     ? "Refundert delvis — se RET-1042 for detaljer."
     : null;
 
+  // Brukerlagrede notater per ordre-id (overlever lukking av drawer).
+  const lagringsNokkel = `ordre-notater:${r.id}`;
+  const [lagredeNotater, setLagredeNotater] = useState<Notat[]>([]);
+  const [utkast, setUtkast] = useState("");
+  const [sistLagret, setSistLagret] = useState<string | null>(null);
+  const [lagringsFeil, setLagringsFeil] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLagredeNotater(loadJSON<Notat[]>(lagringsNokkel, []));
+    setUtkast("");
+    setSistLagret(null);
+    setLagringsFeil(null);
+  }, [lagringsNokkel]);
+
+  const lagreNotat = () => {
+    const tekst = utkast.trim();
+    if (!tekst) return;
+    const nytt: Notat = { tekst, av: "Silje Larsen", tid: nowDateTime() };
+    const oppdatert = [...lagredeNotater, nytt];
+    if (!saveJSON(lagringsNokkel, oppdatert)) {
+      setLagringsFeil("Kunne ikke lagre notat lokalt — prøv igjen.");
+      return;
+    }
+    setLagringsFeil(null);
+    setLagredeNotater(oppdatert);
+    setSistLagret(nowHM());
+    setUtkast("");
+  };
+
+  const alleNotater: Notat[] = [...detalj.notater, ...lagredeNotater];
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-ordre-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-ordre-detalj" />
@@ -386,7 +419,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tidslinje</div>
             <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
               {detalj.tidslinje.map((t, i) => (
-                <li key={i} className="relative" data-testid={`step-${i}`}>
+                <li key={`step-${i}`} className="relative" data-testid={`step-${i}`}>
                   <span className={`absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] ${t.ferdig ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>
                     {t.ferdig ? "✓" : "◯"}
                   </span>
@@ -397,18 +430,33 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                   <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
                 </li>
               ))}
+              {lagredeNotater.map((n, i) => (
+                <li key={`tidslinje-notat-${i}`} className="relative" data-testid={`step-notat-${i}`}>
+                  <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-amber-500 text-white">✎</span>
+                  <div className="text-sm text-slate-800">Internt notat lagt til</div>
+                  <div className="text-[11px] text-slate-500">{n.av} — {n.tid}</div>
+                  <div className="text-[12px] text-slate-600 mt-0.5 italic">«{n.tekst}»</div>
+                </li>
+              ))}
             </ol>
           </section>
 
           <section>
-            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Interne notater</div>
-            {detalj.notater.length === 0 ? (
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">Interne notater</div>
+              {sistLagret && (
+                <div className="text-[11px] text-emerald-700 flex items-center gap-1" data-testid="text-notat-lagret">
+                  <span>✓</span> Lagret {sistLagret}
+                </div>
+              )}
+            </div>
+            {alleNotater.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-notat-tom">
                 Ingen interne notater på denne ordren ennå.
               </div>
             ) : (
               <div className="space-y-2">
-                {detalj.notater.map((n, i) => (
+                {alleNotater.map((n, i) => (
                   <div key={i} className="rounded-md border border-slate-200 p-3 text-sm space-y-2" data-testid={`notat-${i}`}>
                     <div className="text-slate-700">{n.tekst}</div>
                     <div className="text-[11px] text-slate-500">{n.av} — {n.tid}</div>
@@ -421,7 +469,36 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 {refusjonNotat}
               </div>
             )}
-            <textarea rows={2} placeholder="Skriv et internt notat" className="mt-2 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none" data-testid="textarea-notat" />
+            <textarea
+              rows={2}
+              value={utkast}
+              onChange={(e) => setUtkast(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  lagreNotat();
+                }
+              }}
+              placeholder="Skriv et internt notat — ⌘+Enter for å lagre"
+              className="mt-2 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+              data-testid="textarea-notat"
+            />
+            {lagringsFeil && (
+              <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" data-testid="text-notat-feil">
+                {lagringsFeil}
+              </div>
+            )}
+            <div className="flex justify-end mt-2">
+              <button
+                type="button"
+                onClick={lagreNotat}
+                disabled={utkast.trim().length === 0}
+                className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                data-testid="btn-lagre-notat"
+              >
+                Lagre notat
+              </button>
+            </div>
           </section>
         </div>
 

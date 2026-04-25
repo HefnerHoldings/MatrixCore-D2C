@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
+import { loadJSON, saveJSON, nowHM, nowDateTime } from "./_hubPersistence";
 
 function FadedParent() {
   return (
@@ -177,11 +179,50 @@ const metodeMeta: Record<MetodeId, { navn: string; sub: string }> = {
   kreditt: { navn: "Kreditnota",                  sub: "Brukes på neste ordre"        },
 };
 
+type KommentarHistorikk = { tekst: string; av: string; tid: string };
+
 export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => void; record?: RefusjonRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
   const detalj = detaljerByRefusjon[r.id] ?? fallbackDetalj(r);
   const stegTekst = `Steg ${detalj.steg} av 3`;
+
+  // Persistert per refusjon-id: aktivt utkast + lagret historikk.
+  const utkastNokkel = `refusjon-kommentar:${r.id}`;
+  const historikkNokkel = `refusjon-historikk:${r.id}`;
+  const [kommentar, setKommentar] = useState<string>(detalj.kommentar);
+  const [historikk, setHistorikk] = useState<KommentarHistorikk[]>([]);
+  const [sistLagret, setSistLagret] = useState<string | null>(null);
+  const [lagringsFeil, setLagringsFeil] = useState<string | null>(null);
+
+  useEffect(() => {
+    setKommentar(loadJSON<string>(utkastNokkel, detalj.kommentar));
+    setHistorikk(loadJSON<KommentarHistorikk[]>(historikkNokkel, []));
+    setSistLagret(null);
+    setLagringsFeil(null);
+    // detalj.kommentar er stabil per r.id; trygt å utelate fra deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r.id]);
+
+  // Auto-lagre utkast slik at det overlever lukking av wizard.
+  useEffect(() => {
+    if (!saveJSON(utkastNokkel, kommentar)) {
+      setLagringsFeil("Kunne ikke lagre utkast lokalt — endringer beholdes kun i minnet.");
+    }
+  }, [utkastNokkel, kommentar]);
+
+  const lagreKommentar = () => {
+    const tekst = kommentar.trim();
+    if (!tekst) return;
+    const oppdatert = [...historikk, { tekst, av: "Silje Larsen", tid: nowDateTime() }];
+    if (!saveJSON(historikkNokkel, oppdatert)) {
+      setLagringsFeil("Kunne ikke lagre kommentar lokalt — prøv igjen.");
+      return;
+    }
+    setLagringsFeil(null);
+    setHistorikk(oppdatert);
+    setSistLagret(nowHM());
+  };
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-refusjon-wizard">
@@ -251,15 +292,52 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
             </section>
 
             <section>
-              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kommentar (synlig for kunde)</div>
+              <div className="flex items-center justify-between mb-2">
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase">Kommentar (synlig for kunde)</div>
+                {sistLagret && (
+                  <div className="text-[11px] text-emerald-700 flex items-center gap-1" data-testid="text-kommentar-lagret">
+                    <span>✓</span> Lagret {sistLagret}
+                  </div>
+                )}
+              </div>
               <textarea
-                key={r.id}
                 rows={2}
-                defaultValue={detalj.kommentar}
+                value={kommentar}
+                onChange={(e) => setKommentar(e.target.value)}
                 placeholder="Eksempel: Vi beklager at produktet kom skadet — full refusjon utbetales i dag."
                 className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
                 data-testid="textarea-kommentar"
               />
+              {lagringsFeil && (
+                <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700" data-testid="text-kommentar-feil">
+                  {lagringsFeil}
+                </div>
+              )}
+              <div className="flex justify-end mt-2">
+                <button
+                  type="button"
+                  onClick={lagreKommentar}
+                  disabled={kommentar.trim().length === 0}
+                  className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                  data-testid="btn-lagre-kommentar"
+                >
+                  Lagre kommentar i historikk
+                </button>
+              </div>
+
+              {historikk.length > 0 && (
+                <div className="mt-3">
+                  <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kommentar-historikk</div>
+                  <div className="space-y-2">
+                    {historikk.map((h, i) => (
+                      <div key={i} className="rounded-md border border-slate-200 p-3 text-sm" data-testid={`historikk-kommentar-${i}`}>
+                        <div className="text-slate-700">{h.tekst}</div>
+                        <div className="text-[11px] text-slate-500 mt-1">{h.av} — {h.tid}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
           </div>
 
