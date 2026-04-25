@@ -35,6 +35,45 @@ function buildUrl(entity: string, id: string): string {
   return joinBase(`/__mock-api/${entity}/${encodeURIComponent(id)}`);
 }
 
+type InvalidationListener = () => void;
+const invalidationListeners = new Map<string, Set<InvalidationListener>>();
+
+function invalidationKey(entity: string, id: string): string {
+  return `${entity}/${id}`;
+}
+
+function subscribeInvalidation(
+  entity: string,
+  id: string,
+  fn: InvalidationListener,
+): () => void {
+  const key = invalidationKey(entity, id);
+  let set = invalidationListeners.get(key);
+  if (!set) {
+    set = new Set();
+    invalidationListeners.set(key, set);
+  }
+  set.add(fn);
+  return () => {
+    const current = invalidationListeners.get(key);
+    if (!current) return;
+    current.delete(fn);
+    if (current.size === 0) invalidationListeners.delete(key);
+  };
+}
+
+function notifyInvalidation(entity: string, id: string): void {
+  const set = invalidationListeners.get(invalidationKey(entity, id));
+  if (!set || set.size === 0) return;
+  for (const fn of Array.from(set)) {
+    try {
+      fn();
+    } catch {
+      // svelg listener-feil — én abonnent skal ikke kunne velte de andre
+    }
+  }
+}
+
 export function useMockApiResource<T>(
   entity: string,
   id: string | null | undefined,
@@ -151,6 +190,13 @@ export function useMockApiResource<T>(
     };
   }, [entity, id, revalidateOnFocus]);
 
+  useEffect(() => {
+    if (!id) return;
+    return subscribeInvalidation(entity, id, () => {
+      fetcherRef.current?.(true);
+    });
+  }, [entity, id]);
+
   return state;
 }
 
@@ -202,6 +248,7 @@ export async function mockApiSend<T>(
     return { ok: false, message, fieldErrors };
   }
 
+  notifyInvalidation(entity, id);
   return { ok: true, data: payload as T };
 }
 
