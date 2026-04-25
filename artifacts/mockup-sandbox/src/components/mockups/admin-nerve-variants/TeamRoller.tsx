@@ -1,0 +1,233 @@
+import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, NavSection } from "./_shell";
+
+const accent = ACCENTS.cyan;
+
+const nav: NavSection[] = [
+  { label: "MATRIXCORE", items: [
+    { id: "start", label: "Start", icon: <span>⌂</span>, dot: true },
+    { id: "sok", label: "Global søk", icon: <span>⌕</span> },
+    { id: "varsler", label: "Varsler", icon: <span>◔</span>, badge: 7 },
+  ]},
+  { label: "HUBS", items: [
+    { id: "hub-nett", label: "Nettbutikk", icon: <span>$</span>, badge: "24" },
+    { id: "hub-innhold", label: "Innhold & SEO", icon: <span>✎</span>, badge: "3" },
+    { id: "hub-marked", label: "Markedsføring", icon: <span>◎</span> },
+    { id: "hub-kobl", label: "Koblinger", icon: <span>⊕</span>, badge: "8" },
+  ]},
+  { label: "VERKTØY", items: [
+    { id: "ai", label: "AI-assistent", icon: <span>◇</span> },
+    { id: "rapport", label: "Rapport-bygger", icon: <span>≡</span> },
+    { id: "auto", label: "Automatiseringer", icon: <span>↻</span>, badge: "12" },
+  ]},
+  { label: "ADMIN", items: [
+    { id: "team", label: "Team & roller", icon: <span>◉</span>, active: true },
+    { id: "innst", label: "Innstillinger", icon: <span>⚙</span> },
+  ]},
+];
+
+const tabs = [
+  "Organisasjon",
+  "Team & roller",
+  "AI-modeller",
+  "Varsler",
+  "Sikkerhet",
+  "Fakturering",
+  "Datapersonvern",
+];
+
+type Role = "Admin" | "Redaktør" | "Analytiker" | "Lese";
+
+type Member = {
+  name: string;
+  email: string;
+  role: Role;
+  last: string;
+  mfa: boolean;
+};
+
+const members: Member[] = [
+  { name: "Silje Larsen",     email: "silje@royal-tan.no",     role: "Admin",      last: "for 4 min",    mfa: true  },
+  { name: "Marius Olsen",     email: "marius@royal-tan.no",    role: "Admin",      last: "for 28 min",   mfa: true  },
+  { name: "Anna Bergersen",   email: "anna@royal-tan.no",      role: "Redaktør",   last: "for 1 t",      mfa: true  },
+  { name: "Henrik Vatn",      email: "henrik@royal-tan.no",    role: "Analytiker", last: "for 3 t",      mfa: true  },
+  { name: "Solveig Eide",     email: "solveig@royal-tan.no",   role: "Redaktør",   last: "i går 16:42",  mfa: false },
+  { name: "Ingrid Halvorsen", email: "ingrid@royal-tan.no",    role: "Lese",       last: "i går 09:18",  mfa: true  },
+  { name: "Kari Nordmann",    email: "kari@royal-tan.no",      role: "Redaktør",   last: "for 2 d",      mfa: true  },
+  { name: "Lars Pedersen",    email: "lars@royal-tan.no",      role: "Analytiker", last: "for 4 d",      mfa: true  },
+  { name: "Marte Lie",        email: "marte@royal-tan.no",     role: "Redaktør",   last: "for 8 d",      mfa: true  },
+  { name: "Jonas Strand",     email: "jonas@royal-tan.no",     role: "Lese",       last: "for 14 d",     mfa: true  },
+  { name: "Camilla Berg",     email: "camilla@royal-tan.no",   role: "Redaktør",   last: "for 22 d",     mfa: true  },
+  { name: "Vegard Holm",      email: "vegard@royal-tan.no",    role: "Analytiker", last: "for 32 d",     mfa: true  },
+];
+
+const roleTone: Record<Role, "info" | "warn" | "ok" | "neutral"> = {
+  Admin: "warn",
+  Redaktør: "info",
+  Analytiker: "ok",
+  Lese: "neutral",
+};
+
+const initials = (name: string) =>
+  name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+
+const memberColors = ["#0891B2", "#7C3AED", "#DB2777", "#059669", "#F59E0B", "#3B82F6", "#A855F7", "#EC4899", "#10B981", "#6366F1", "#F43F5E", "#0EA5E9"];
+
+const roles: Role[] = ["Admin", "Redaktør", "Analytiker", "Lese"];
+const areas = ["Nettbutikk", "Innhold", "Marked", "Koblinger", "Innstillinger", "AI"];
+
+type Cell = "yes" | "no" | "read";
+
+const matrix: Record<Role, Cell[]> = {
+  "Admin":      ["yes", "yes",  "yes",  "yes",  "yes",  "yes"],
+  "Redaktør":   ["yes", "yes",  "yes",  "no",   "no",   "yes"],
+  "Analytiker": ["read","read", "read", "read", "no",   "yes"],
+  "Lese":       ["read","read", "read", "no",   "no",   "no"],
+};
+
+function CellGlyph({ c }: { c: Cell }) {
+  if (c === "yes")  return <span className="text-emerald-600 font-semibold">✓</span>;
+  if (c === "read") return <span className="text-slate-500 text-[10px] tracking-wider uppercase">leser</span>;
+  return <span className="text-slate-300">—</span>;
+}
+
+export default function TeamRoller() {
+  return (
+    <NerveShell
+      activeHub="matrixcore"
+      brand="Royal Tan"
+      productName="MATRIXCORE"
+      pageCrumbs={["MatrixCore", "Team & roller"]}
+      pageTitle="Team & roller"
+      pageSubtitle="Medlemmer, roller og tilganger på tvers av alle 4 hubs"
+      nav={nav}
+      accent={accent}
+      headerActions={
+        <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-invite-member">+ Inviter medlem</button>
+      }
+    >
+      <div>
+        <div className="text-[22px] font-semibold text-slate-900">Team & roller</div>
+        <div className="text-sm text-slate-500 mt-0.5">12 aktive medlemmer · 4 roller · 8 åpne invitasjoner venter på aksept</div>
+      </div>
+
+      <div className="border-b border-slate-200">
+        <div className="flex gap-6 -mb-px">
+          {tabs.map((t, i) => {
+            const active = i === 1;
+            return (
+              <button
+                key={t}
+                className={`text-[13px] py-3 border-b-2 transition ${active ? `${accent.text} border-cyan-500 font-semibold` : "text-slate-500 border-transparent hover:text-slate-700"}`}
+                data-testid={`tab-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+              >
+                {t}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-4 gap-4">
+        <KpiCard accent={accent} label="MEDLEMMER"   value="12"  sub="aktive brukere"           delta="+2 denne mnd"    deltaTone="up"      icon="◉" />
+        <KpiCard accent={accent} label="ROLLER"      value="4"   sub="Admin · Redaktør · Analytiker · Lese" icon="◈" />
+        <KpiCard accent={accent} label="ÅPNE INVITER" value="8"  sub="venter aksept"            delta="3 over 7 dager"  deltaTone="down"    icon="✉" />
+        <KpiCard accent={accent} label="MFA-DEKNING" value="92%" sub="11 av 12 brukere"         delta="+8pp denne uka"  deltaTone="up"      icon="◎" />
+      </div>
+
+      <AiInsightRow
+        items={[
+          { tone: "advarsel", label: "MFA-GAP",  text: "Solveig Eide mangler MFA — minn på aktivering",                       sub: "Send påminnelse direkte fra medlem-raden — eller blokker innlogging fra ukjente nettverk." },
+          { tone: "mulighet", label: "STILLE",   text: "3 medlemmer har ikke logget inn på 30 dager — vurder rolle-rydding", sub: "Marte Lie, Jonas Strand og Camilla Berg har vært inaktive — frigjør lisens eller send velkomst-tilbake." },
+        ]}
+      />
+
+      <div className="grid grid-cols-12 gap-4">
+        <Card title="Medlemmer" subtitle="12 av 12 brukere" className="col-span-7"
+          action={
+            <input
+              type="text"
+              placeholder="Søk i medlemmer…"
+              className="text-[12px] border border-slate-200 rounded-md px-2 py-1 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+              data-testid="input-search-members"
+            />
+          }
+        >
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2">Medlem</th>
+                <th className="text-left">Rolle</th>
+                <th className="text-left">Siste pålogging</th>
+                <th className="text-center">MFA</th>
+                <th className="text-right"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((m, i) => (
+                <tr key={m.email} className="border-b border-slate-50 last:border-0" data-testid={`row-member-${i}`}>
+                  <td className="py-2.5">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="w-8 h-8 rounded-full grid place-items-center text-white text-[11px] font-semibold shrink-0"
+                        style={{ background: memberColors[i % memberColors.length] }}
+                      >
+                        {initials(m.name)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-slate-800 truncate">{m.name}</div>
+                        <div className="text-[11px] text-slate-500 truncate">{m.email}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td><StatusPill tone={roleTone[m.role]}>{m.role}</StatusPill></td>
+                  <td className="text-[11px] text-slate-500 font-mono whitespace-nowrap">{m.last}</td>
+                  <td className="text-center">
+                    {m.mfa
+                      ? <span className="inline-grid place-items-center w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold" aria-label="MFA aktiv">✓</span>
+                      : <span className="inline-grid place-items-center w-5 h-5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold" aria-label="MFA mangler">!</span>}
+                  </td>
+                  <td className="text-right">
+                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-member-${i}`}>Rediger →</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+
+        <Card title="Roller & tilganger" subtitle="Hva hver rolle kan gjøre" className="col-span-5">
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2 w-24">Rolle</th>
+                {areas.map((a) => (
+                  <th key={a} className="text-center font-medium">{a}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {roles.map((r) => (
+                <tr key={r} className="border-b border-slate-50 last:border-0" data-testid={`row-role-${r.toLowerCase()}`}>
+                  <td className="py-2.5"><StatusPill tone={roleTone[r]}>{r}</StatusPill></td>
+                  {matrix[r].map((c, i) => (
+                    <td key={i} className="text-center" data-testid={`cell-${r.toLowerCase()}-${areas[i].toLowerCase()}`}>
+                      <CellGlyph c={c} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-1"><span className="text-emerald-600 font-semibold">✓</span> Full</span>
+              <span className="flex items-center gap-1"><span className="text-slate-500 text-[10px] uppercase tracking-wider">leser</span> Kun lese</span>
+              <span className="flex items-center gap-1"><span className="text-slate-300">—</span> Ingen</span>
+            </div>
+            <button className={`text-[11px] ${accent.text} hover:underline`} data-testid="btn-edit-roles">Rediger roller →</button>
+          </div>
+        </Card>
+      </div>
+    </NerveShell>
+  );
+}
