@@ -40,8 +40,8 @@ const standardRecord: ProduktRecord = {
   grad: "from-amber-200 to-amber-500",
 };
 
-function fullSideUrl() {
-  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/ProduktDetalj`;
+function fullSideUrl(r: ProduktRecord) {
+  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/ProduktDetalj?id=${encodeURIComponent(r.sku)}`;
 }
 
 export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: ProduktRecord }) {
@@ -67,7 +67,7 @@ export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <a
-              href={fullSideUrl()}
+              href={fullSideUrl(r)}
               target="_blank"
               rel="noreferrer"
               className="text-[11px] text-blue-600 hover:underline px-2 py-1"

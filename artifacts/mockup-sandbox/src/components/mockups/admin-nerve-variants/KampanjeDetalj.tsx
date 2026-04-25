@@ -57,15 +57,44 @@ const annonser = [
   { n: "Sommer-tilbud — statisk", t: "Bilde", ctr: "1.2%", roas: "1.4x", status: "crit" as const, grad: "from-slate-200 to-slate-400" },
 ];
 
+type KampanjeInfo = { kort: string; navn: string; kanal: string };
+
+const defaultKampanje: KampanjeInfo = {
+  kort: "Sommer 2026",
+  navn: "Sommer 2026 — Bronze Glow",
+  kanal: "Meta + Instagram",
+};
+
+const kampanjeKatalog: Record<string, KampanjeInfo> = {
+  "SOMMER2026":                defaultKampanje,
+  "SOMMER-2026-BRONZE-GLOW":   defaultKampanje,
+  "VAR2026":                   { kort: "Vår 2026",       navn: "Vår-kampanje 2026",      kanal: "Meta + Instagram" },
+  "VELKOMST20":                { kort: "Velkomst",       navn: "Velkomstrabatt VIP",      kanal: "E-post + SMS" },
+  "BRONZE-GLOW":               { kort: "Bronze Glow",    navn: "Bronze Glow lansering",   kanal: "Meta + Instagram" },
+  "MOUSSE-LIGHT-Q2":           { kort: "Mousse Light",   navn: "Mousse Light — Q2",       kanal: "Meta + TikTok" },
+  "DROPS-ALLTID-P":            { kort: "Drops",          navn: "Drops — alltid på",       kanal: "Meta + Google" },
+  "AFTER-SUN-BUNDLE":          { kort: "After-sun",      navn: "After-sun bundle",        kanal: "Google" },
+  "UGC-ALLTID-P":              { kort: "UGC",            navn: "UGC alltid på",           kanal: "TikTok" },
+  "BRAND-ALWAYS-ON":           { kort: "Brand",          navn: "Brand always-on",         kanal: "Meta" },
+  "VINTER-RESTANSE":           { kort: "Vinter-restanse",navn: "Vinter-restanse",         kanal: "Meta" },
+};
+
+function readId(): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get("id");
+}
+
 export default function KampanjeDetalj() {
+  const id = readId();
+  const info: KampanjeInfo = (id && kampanjeKatalog[id]) || defaultKampanje;
   return (
     <NerveShell
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Markedsføring", "Kampanjer", "Sommer 2026"]}
-      pageTitle="Sommer 2026 — Bronze Glow"
-      pageSubtitle="Kampanje aktiv siden 12. mar 2026 — Meta + Instagram, mål: konvertering"
+      pageCrumbs={["Markedsføring", "Kampanjer", info.kort]}
+      pageTitle={info.navn}
+      pageSubtitle={`Kampanje aktiv siden 12. mar 2026 — ${info.kanal}, mål: konvertering`}
       nav={nav}
       accent={accent}
       headerActions={

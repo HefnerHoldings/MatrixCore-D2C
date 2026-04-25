@@ -48,8 +48,8 @@ const aiCheckTone: Record<AnmeldelseRecord["ai"], { bg: string; fg: string; reas
   "Banneord": { bg: "bg-rose-50",    fg: "text-rose-700",    reason: "Inneholder banneord eller upassende språk. Anbefales avvist." },
 };
 
-function fullSideUrl() {
-  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/Anmeldelser`;
+function fullSideUrl(r: AnmeldelseRecord) {
+  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/Anmeldelser?anmeldelse=${encodeURIComponent(r.id)}`;
 }
 
 export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: AnmeldelseRecord }) {
@@ -76,7 +76,7 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <a
-              href={fullSideUrl()}
+              href={fullSideUrl(r)}
               target="_blank"
               rel="noreferrer"
               className="text-[11px] text-blue-600 hover:underline px-2 py-1"

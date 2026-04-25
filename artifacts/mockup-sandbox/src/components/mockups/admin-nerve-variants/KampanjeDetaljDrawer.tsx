@@ -36,8 +36,8 @@ const standardRecord: KampanjeRecord = {
   spend: "kr 12 800",
 };
 
-function fullSideUrl() {
-  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/KampanjeDetalj`;
+function fullSideUrl(r: KampanjeRecord) {
+  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/KampanjeDetalj?id=${encodeURIComponent(r.kode)}`;
 }
 
 export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: KampanjeRecord }) {
@@ -61,7 +61,7 @@ export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () =
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <a
-              href={fullSideUrl()}
+              href={fullSideUrl(r)}
               target="_blank"
               rel="noreferrer"
               className="text-[11px] text-pink-600 hover:underline px-2 py-1"

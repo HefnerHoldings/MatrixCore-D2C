@@ -50,8 +50,8 @@ const prioTone: Record<SakRecord["prioritet"], "crit" | "warn" | "info"> = {
   "Lav":     "info",
 };
 
-function fullSideUrl() {
-  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/KundeserviceInnboks`;
+function fullSideUrl(r: SakRecord) {
+  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/KundeserviceInnboks?sak=${encodeURIComponent(r.id)}`;
 }
 
 export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: SakRecord }) {
@@ -73,7 +73,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <a
-              href={fullSideUrl()}
+              href={fullSideUrl(r)}
               target="_blank"
               rel="noreferrer"
               className="text-[11px] text-blue-600 hover:underline px-2 py-1"

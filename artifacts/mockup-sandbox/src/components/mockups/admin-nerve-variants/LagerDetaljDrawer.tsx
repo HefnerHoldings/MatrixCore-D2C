@@ -38,8 +38,8 @@ const standardRecord: LagerRecord = {
   kritisk: true,
 };
 
-function fullSideUrl() {
-  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/Lager`;
+function fullSideUrl(r: LagerRecord) {
+  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/Lager?lager=${encodeURIComponent(r.sku)}`;
 }
 
 export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: LagerRecord }) {
@@ -63,7 +63,7 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <a
-              href={fullSideUrl()}
+              href={fullSideUrl(r)}
               target="_blank"
               rel="noreferrer"
               className="text-[11px] text-blue-600 hover:underline px-2 py-1"
