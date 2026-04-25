@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 
 export type NavSection = {
   label: string;
@@ -146,10 +147,11 @@ const STATUS_CFG: Record<SourceStatus, { dot: string; label: string }> = {
 };
 
 /**
- * MatrixCORE platform logo (WordmarkRule design).
- * Pure typographic wordmark: bold "Matrix" + light, spaced "CORE",
- * underlined by a teal/emerald rule with vertical end-ticks.
- * No icon/mark — the rule is the only graphical element.
+ * MatrixCORE admin sidebar logo.
+ * Wraps the canonical `WordmarkRule` primitive and adds an optional
+ * `productName` slot underneath (e.g. "MATRIXCORE", "KOBLINGER", "MATRIX").
+ * Single source of truth for the wordmark design lives in
+ * `matrixcore-logos/WordmarkRule.tsx`.
  */
 export function MatrixCoreLogo({
   size = 32,
@@ -164,62 +166,12 @@ export function MatrixCoreLogo({
   className?: string;
   variant?: "dark" | "light";
 }) {
-  // Sizing scales loosely off `size` so we keep one knob from the call sites.
-  const matrixPx = Math.round(size * 0.62); // e.g. 32 → 20px "Matrix"
-  const corePx   = Math.round(size * 0.40); // e.g. 32 → 13px "CORE"
-  const ruleH    = 10;                      // SVG strip with end-ticks
   const productPx = Math.max(8, Math.round(size * 0.30));
-
-  const isDark = variant === "dark";
-  const matrixColor  = isDark ? "#fafafa" : "#0a0a0a";
-  const coreColor    = isDark ? "#71717a" : "#71717a";
-  const ruleColor    = "#10b981"; // teal/emerald accent
-  const productColor = isDark ? "#52525b" : "#a1a1aa";
+  const productColor = variant === "dark" ? "#52525b" : "#a1a1aa";
 
   return (
-    <div
-      className={`flex flex-col items-start ${className}`}
-      role="img"
-      aria-label={`MatrixCORE${productName ? ` — ${productName}` : ""}`}
-    >
-      {withWordmark && (
-        <div
-          className="flex items-baseline leading-none whitespace-nowrap"
-          style={{ letterSpacing: "0", gap: Math.round(size * 0.18) }}
-        >
-          <span style={{ fontSize: matrixPx, fontWeight: 700, color: matrixColor, letterSpacing: "-0.01em" }}>
-            Matrix
-          </span>
-          <span
-            style={{
-              fontSize: corePx,
-              fontWeight: 400,
-              color: coreColor,
-              letterSpacing: "0.22em",
-              fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-            }}
-          >
-            CORE
-          </span>
-        </div>
-      )}
-
-      {/* Teal underline rule with vertical end-ticks — sits under "Matrix" + ~half of "CORE" */}
-      {withWordmark && (
-        <svg
-          width={Math.round(size * 4.4)}
-          height={ruleH}
-          viewBox={`0 0 ${Math.round(size * 4.4)} ${ruleH}`}
-          aria-hidden="true"
-          style={{ marginTop: Math.round(size * 0.10), marginLeft: 0, display: "block" }}
-        >
-          {/* horizontal rule */}
-          <line x1="1" x2={Math.round(size * 4.4) - 1} y1="5" y2="5" stroke={ruleColor} strokeWidth="1.6" strokeLinecap="round" />
-          {/* end ticks */}
-          <line x1="1.5" x2="1.5" y1="0" y2="10" stroke={ruleColor} strokeWidth="1.6" strokeLinecap="round" />
-          <line x1={Math.round(size * 4.4) - 1.5} x2={Math.round(size * 4.4) - 1.5} y1="0" y2="10" stroke={ruleColor} strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      )}
+    <div className={`flex flex-col items-start ${className}`}>
+      {withWordmark && <WordmarkRule size={size} variant={variant} />}
 
       {productName && (
         <div
