@@ -1,0 +1,76 @@
+import { useCallback } from "react";
+import { useLocation } from "wouter";
+
+export type HubKey = "v1" | "v2" | "v3" | "v4" | "v5";
+
+type NavTarget =
+  | { kind: "tab"; hub: HubKey }
+  | { kind: "page"; component: string };
+
+export const NAV_ID_MAP: Record<string, NavTarget> = {
+  puls: { kind: "tab", hub: "v1" },
+  kunder: { kind: "tab", hub: "v2" },
+  abo: { kind: "tab", hub: "v3" },
+  plass: { kind: "tab", hub: "v4" },
+  studio: { kind: "tab", hub: "v5" },
+  rapport: { kind: "page", component: "RapportBygger" },
+  ordre: { kind: "page", component: "Ordre" },
+  ref: { kind: "page", component: "Refusjoner" },
+  svindel: { kind: "page", component: "SvindelSenter" },
+  rabatt: { kind: "page", component: "Rabatter" },
+  prod: { kind: "page", component: "Produkter" },
+  lager: { kind: "page", component: "Lager" },
+  anm: { kind: "page", component: "Anmeldelser" },
+  review: { kind: "page", component: "Anmeldelser" },
+  seg: { kind: "page", component: "Malgrupper" },
+  malg: { kind: "page", component: "Malgrupper" },
+  "nytt-segment": { kind: "page", component: "SegmentBygger" },
+  innboks: { kind: "page", component: "KundeserviceInnboks" },
+  rma: { kind: "page", component: "Returbehandling" },
+  loyal: { kind: "page", component: "Lojalitetsprogram" },
+  gavekort: { kind: "page", component: "Gavekort" },
+  ai: { kind: "page", component: "AiAssistent" },
+  ann: { kind: "page", component: "Annonser" },
+  art: { kind: "page", component: "Artikler" },
+  attr: { kind: "page", component: "Attribusjon" },
+  auto: { kind: "page", component: "Automatiseringer" },
+  epost: { kind: "page", component: "EpostFlows" },
+  kalender: { kind: "page", component: "Publiseringsplan" },
+  lp: { kind: "page", component: "LandingsBygger" },
+  media: { kind: "page", component: "Mediebibliotek" },
+  radar: { kind: "page", component: "SeoRadar" },
+  sider: { kind: "page", component: "Sider" },
+  ko: { kind: "page", component: "KoblingerHub" },
+  google: { kind: "page", component: "KoblingerHub" },
+  meta: { kind: "page", component: "KoblingerHub" },
+  tiktok: { kind: "page", component: "KoblingerHub" },
+  kamp: { kind: "page", component: "KampanjeWizard" },
+  // Intentionally unmapped (no dedicated component exists yet — buttons will be silent no-ops):
+  // - sms (SMS-flows)
+  // - aff (Affiliater)
+};
+
+export type AdminNavOptions = {
+  currentHub?: HubKey;
+  onTabSwitch?: (hub: HubKey) => void;
+};
+
+export function useAdminNavSelect(opts: AdminNavOptions = {}) {
+  const [, setLocation] = useLocation();
+  return useCallback(
+    (id: string) => {
+      const target = NAV_ID_MAP[id];
+      if (!target) return;
+      if (target.kind === "tab") {
+        if (opts.onTabSwitch && opts.currentHub === target.hub) return;
+        if (opts.onTabSwitch) {
+          opts.onTabSwitch(target.hub);
+        }
+        setLocation(`/admin?v=${target.hub}`);
+        return;
+      }
+      setLocation(`/admin/p/${target.component}`);
+    },
+    [opts.currentHub, opts.onTabSwitch, setLocation],
+  );
+}

@@ -1,10 +1,17 @@
-import { ChangeEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { ChangeEvent, ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
 import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 
 export type NavSection = {
   label: string;
   items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean }[];
 };
+
+export type NerveNavSelectHandler = (id: string) => void;
+const NerveNavSelectContext = createContext<NerveNavSelectHandler | null>(null);
+export const NerveNavSelectProvider = NerveNavSelectContext.Provider;
+export function useNerveNavSelect(): NerveNavSelectHandler | null {
+  return useContext(NerveNavSelectContext);
+}
 
 export type NerveAccent = {
   hex: string;
@@ -310,6 +317,7 @@ export function NerveShell({
   notifications?: number;
   children: ReactNode;
 }) {
+  const onNavSelect = useNerveNavSelect();
   // Interactive state for hub-strip pop-overs
   const [envOpen, setEnvOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -1191,6 +1199,8 @@ export function NerveShell({
                   <li key={it.id}>
                     <button
                       data-testid={`nav-${it.id}`}
+                      type="button"
+                      onClick={onNavSelect ? () => onNavSelect(it.id) : undefined}
                       className={`group relative w-full flex items-center gap-3 px-3 py-2 rounded-md text-[13px] transition-all ${
                         it.active
                           ? "text-white"
