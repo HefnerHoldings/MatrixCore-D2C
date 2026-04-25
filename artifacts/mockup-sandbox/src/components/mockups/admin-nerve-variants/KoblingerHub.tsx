@@ -94,6 +94,7 @@ function StateChip({ s }: { s: string }) {
 export default function KoblingerHub() {
   return (
     <NerveShell
+      activeHub="koblinger"
       brand="Royal Tan"
       productName="KOBLINGER"
       pageCrumbs={["MatrixCore", "Koblinger", "Oversikt"]}

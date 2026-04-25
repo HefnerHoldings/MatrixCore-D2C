@@ -46,6 +46,7 @@ const mnd = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt
 export default function AbonnementsMotoren() {
   return (
     <NerveShell
+      activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Abo-motor", "Hovedoversikt"]}

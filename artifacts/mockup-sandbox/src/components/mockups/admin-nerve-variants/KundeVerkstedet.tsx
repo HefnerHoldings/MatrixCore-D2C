@@ -47,6 +47,7 @@ const mnd = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt
 export default function KundeVerkstedet() {
   return (
     <NerveShell
+      activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Kundeverksted", "Hovedoversikt"]}
