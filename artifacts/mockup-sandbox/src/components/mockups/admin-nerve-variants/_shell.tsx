@@ -13,6 +13,13 @@ export function useNerveNavSelect(): NerveNavSelectHandler | null {
   return useContext(NerveNavSelectContext);
 }
 
+export type NerveHubSelectHandler = (hub: HubKey) => void;
+const NerveHubSelectContext = createContext<NerveHubSelectHandler | null>(null);
+export const NerveHubSelectProvider = NerveHubSelectContext.Provider;
+export function useNerveHubSelect(): NerveHubSelectHandler | null {
+  return useContext(NerveHubSelectContext);
+}
+
 export type NerveAccent = {
   hex: string;
   bg: string;
@@ -318,6 +325,7 @@ export function NerveShell({
   children: ReactNode;
 }) {
   const onNavSelect = useNerveNavSelect();
+  const onHubSelect = useNerveHubSelect();
   // Interactive state for hub-strip pop-overs
   const [envOpen, setEnvOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -834,6 +842,8 @@ export function NerveShell({
             return (
               <button
                 key={h.key}
+                type="button"
+                onClick={onHubSelect ? () => onHubSelect(h.key) : undefined}
                 className="relative group flex items-center gap-2 px-3.5 transition-colors"
                 style={{ color: isActive ? "#ffffff" : "rgba(228,228,231,0.6)" }}
                 onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.color = "rgba(255,255,255,0.9)"; }}

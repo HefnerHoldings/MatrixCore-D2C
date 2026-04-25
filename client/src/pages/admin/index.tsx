@@ -1,8 +1,8 @@
 import { Suspense, lazy, useEffect, useMemo, useState, type ComponentType } from "react";
 import { useLocation } from "wouter";
-import { NerveNavSelectProvider } from "@admin-nerve/_shell";
+import { NerveHubSelectProvider, NerveNavSelectProvider } from "@admin-nerve/_shell";
 import { AdminAuthGate } from "./AdminAuthGate";
-import { useAdminNavSelect, type HubKey } from "./navBridge";
+import { useAdminHubStripSelect, useAdminNavSelect, type HubKey } from "./navBridge";
 
 const STORAGE_KEY = "admin.activeHub.v1";
 
@@ -120,6 +120,10 @@ function AdminShell(_props: AdminDashboardProps) {
     currentHub: activeHub,
     onTabSwitch: setActiveHub,
   });
+  const handleHubSelect = useAdminHubStripSelect({
+    currentHub: activeHub,
+    onTabSwitch: setActiveHub,
+  });
 
   return (
     <div
@@ -184,7 +188,9 @@ function AdminShell(_props: AdminDashboardProps) {
           }
         >
           <NerveNavSelectProvider value={handleNavSelect}>
-            <ActiveHub />
+            <NerveHubSelectProvider value={handleHubSelect}>
+              <ActiveHub />
+            </NerveHubSelectProvider>
           </NerveNavSelectProvider>
         </Suspense>
       </div>
