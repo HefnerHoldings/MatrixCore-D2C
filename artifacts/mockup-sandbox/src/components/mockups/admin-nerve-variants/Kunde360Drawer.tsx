@@ -46,8 +46,23 @@ const interaksjoner = [
   { ikon: "★", tekst: "La igjen 5-stjerners anmeldelse",       tid: "for 4 dager" },
 ];
 
-export function Kunde360DrawerOverlay({ onClose }: { onClose: () => void }) {
+export type KundeRecord = {
+  id: string;
+  navn: string;
+  initialer: string;
+  segment?: string;
+};
+
+const standardRecord: KundeRecord = {
+  id: "AB",
+  navn: "Anna Bergersen",
+  initialer: "AB",
+  segment: "VIP",
+};
+
+export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void; record?: KundeRecord }) {
   useEscClose(onClose);
+  const r = record ?? standardRecord;
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-kunde-360">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-kunde-360" />
@@ -55,10 +70,12 @@ export function Kunde360DrawerOverlay({ onClose }: { onClose: () => void }) {
         <div className="px-6 py-5 border-b border-slate-200">
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-amber-100 grid place-items-center text-amber-700 text-base font-semibold">AB</div>
+              <div className="w-12 h-12 rounded-full bg-amber-100 grid place-items-center text-amber-700 text-base font-semibold" data-testid="text-kunde-initialer">{r.initialer}</div>
               <div>
-                <div className="text-base font-semibold text-slate-900" data-testid="text-kunde-navn">Anna Bergersen</div>
-                <div className="text-[12px] text-slate-500 mt-0.5">anna.b@example.no — Kunde siden 14 jun 2024</div>
+                <div className="text-base font-semibold text-slate-900" data-testid="text-kunde-navn">{r.navn}</div>
+                <div className="text-[12px] text-slate-500 mt-0.5">
+                  Kunde-id: <span className="font-mono">{r.id}</span>{r.segment ? ` — ${r.segment}` : ""}
+                </div>
               </div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>

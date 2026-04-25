@@ -32,8 +32,51 @@ const tidslinje = [
   { tid: "—",     tekst: "Sendt",    ferdig: false },
 ];
 
-export function OrdreDetaljDrawerOverlay({ onClose }: { onClose: () => void }) {
+export type OrdreRecord = {
+  id: string;
+  kunde: string;
+  tid?: string;
+  belop?: string;
+  status?: string;
+  initialer?: string;
+};
+
+const standardRecord: OrdreRecord = {
+  id: "#RT-10847",
+  kunde: "Anna Bergersen",
+  tid: "24 apr 2026 — 14:23 — Royal Tan AS",
+  belop: "kr 1 890",
+  status: "Betalt",
+  initialer: "AB",
+};
+
+function statusToneClass(status?: string) {
+  switch (status) {
+    case "Ny":        return "bg-blue-50 text-blue-700";
+    case "Behandles": return "bg-amber-50 text-amber-700";
+    case "Sendt":     return "bg-emerald-50 text-emerald-700";
+    case "Levert":    return "bg-slate-100 text-slate-700";
+    case "Returnert": return "bg-rose-50 text-rose-700";
+    case "Betalt":    return "bg-emerald-50 text-emerald-700";
+    default:          return "bg-emerald-50 text-emerald-700";
+  }
+}
+
+function initialer(navn: string) {
+  return navn
+    .split(" ")
+    .map((n) => n[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+}
+
+export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: OrdreRecord }) {
   useEscClose(onClose);
+  const r: OrdreRecord = record ?? standardRecord;
+  const init = r.initialer ?? initialer(r.kunde);
+  const tidLinje = r.tid ? `${r.tid} — Royal Tan AS` : standardRecord.tid;
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-ordre-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-ordre-detalj" />
@@ -42,17 +85,17 @@ export function OrdreDetaljDrawerOverlay({ onClose }: { onClose: () => void }) {
           <div className="flex items-start justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <div className="text-base font-semibold text-slate-900 font-mono" data-testid="text-ordre-nr">Ordre #RT-10847</div>
-                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700" data-testid="status-ordre">Betalt</span>
+                <div className="text-base font-semibold text-slate-900 font-mono" data-testid="text-ordre-nr">Ordre {r.id}</div>
+                <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${statusToneClass(r.status)}`} data-testid="status-ordre">{r.status ?? "Betalt"}</span>
               </div>
-              <div className="text-[12px] text-slate-500 mt-1">24 apr 2026 — 14:23 — Royal Tan AS</div>
+              <div className="text-[12px] text-slate-500 mt-1">{tidLinje}</div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
           </div>
           <div className="mt-3 flex items-center gap-3 p-3 rounded-md bg-slate-50 border border-slate-200">
-            <div className="w-8 h-8 rounded-full bg-amber-100 grid place-items-center text-amber-700 text-xs font-semibold">AB</div>
+            <div className="w-8 h-8 rounded-full bg-amber-100 grid place-items-center text-amber-700 text-xs font-semibold">{init}</div>
             <div className="flex-1">
-              <div className="text-sm font-medium text-slate-800" data-testid="text-kunde">Anna Bergersen</div>
+              <div className="text-sm font-medium text-slate-800" data-testid="text-kunde">{r.kunde}</div>
               <div className="text-[11px] text-slate-500">anna.b@example.no — +47 928 14 502</div>
             </div>
             <button className="text-[11px] text-slate-600 hover:underline" data-testid="link-kunde360">Vis kunde 360 →</button>
@@ -80,14 +123,14 @@ export function OrdreDetaljDrawerOverlay({ onClose }: { onClose: () => void }) {
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Betaling</div>
               <div className="rounded-md border border-slate-200 p-3 text-sm">
                 <div className="flex justify-between"><span className="text-slate-500">Metode</span><span className="font-medium text-slate-800">Vipps</span></div>
-                <div className="flex justify-between mt-1"><span className="text-slate-500">Sum</span><span className="font-semibold tabular-nums" data-testid="text-belop">kr 1 890</span></div>
+                <div className="flex justify-between mt-1"><span className="text-slate-500">Sum</span><span className="font-semibold tabular-nums" data-testid="text-belop">{r.belop ?? "kr 1 890"}</span></div>
                 <div className="flex justify-between mt-1"><span className="text-slate-500">Ref.</span><span className="font-mono text-[12px] text-slate-700">VPS-9F12</span></div>
               </div>
             </section>
             <section>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Leveringsadresse</div>
               <div className="rounded-md border border-slate-200 p-3 text-sm leading-snug text-slate-700" data-testid="text-leveringsadresse">
-                <div className="font-medium text-slate-900">Anna Bergersen</div>
+                <div className="font-medium text-slate-900">{r.kunde}</div>
                 <div>Storgata 12</div>
                 <div>0184 Oslo</div>
                 <div className="text-[11px] text-slate-500 mt-1">Posten — bedrift</div>

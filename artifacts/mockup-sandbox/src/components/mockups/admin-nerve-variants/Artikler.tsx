@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, StatusPill, Sparkline, ACCENTS } from "./_shell";
-import { ArtikkelEditorFullskjermOverlay } from "./ArtikkelEditorFullskjerm";
+import { ArtikkelEditorFullskjermOverlay, ArtikkelRecord } from "./ArtikkelEditorFullskjerm";
 
 const accent = ACCENTS.violet;
 
@@ -60,7 +60,7 @@ const artikler: Row[] = [
 const filterChips = ["Alle (142)", "Publisert (102)", "Utkast (28)", "Til review (12)", "AI-generert (38)"];
 
 export default function Artikler() {
-  const [showEditor, setShowEditor] = useState(false);
+  const [valgtArtikkel, setValgtArtikkel] = useState<ArtikkelRecord | null>(null);
   return (
     <>
     <NerveShell
@@ -75,7 +75,7 @@ export default function Artikler() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-articles">↧ Eksporter liste</button>
-          <button onClick={() => setShowEditor(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-article">+ Ny artikkel</button>
+          <button onClick={() => setValgtArtikkel({ id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" })} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-article">+ Ny artikkel</button>
         </>
       }
     >
@@ -151,7 +151,7 @@ export default function Artikler() {
           </thead>
           <tbody>
             {artikler.map((r, i) => (
-              <tr key={i} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60 cursor-pointer" onClick={() => setShowEditor(true)} data-testid={`row-article-${i}`}>
+              <tr key={i} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60 cursor-pointer" onClick={() => setValgtArtikkel({ id: String(i), tittel: r.t, forfatter: r.forf, status: r.status })} data-testid={`row-article-${i}`}>
                 <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.t}</td>
                 <td>
                   <div className="flex items-center gap-2">
@@ -188,7 +188,7 @@ export default function Artikler() {
       </Card>
       </div>
     </NerveShell>
-    {showEditor && <ArtikkelEditorFullskjermOverlay onClose={() => setShowEditor(false)} />}
+    {valgtArtikkel && <ArtikkelEditorFullskjermOverlay record={valgtArtikkel} onClose={() => setValgtArtikkel(null)} />}
     </>
   );
 }

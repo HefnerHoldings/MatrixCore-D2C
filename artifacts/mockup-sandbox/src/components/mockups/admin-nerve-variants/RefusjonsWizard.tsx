@@ -30,8 +30,23 @@ const metoder = [
   { id: "kreditt", navn: "Kreditnota",                sub: "Brukes på neste ordre",      valgt: false },
 ];
 
-export function RefusjonsWizardOverlay({ onClose }: { onClose: () => void }) {
+export type RefusjonRecord = {
+  id: string;
+  ordre: string;
+  kunde: string;
+  belop: string;
+};
+
+const standardRecord: RefusjonRecord = {
+  id: "RET-1042",
+  ordre: "#RT-10847",
+  kunde: "Anna Bergersen",
+  belop: "kr 1 890",
+};
+
+export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => void; record?: RefusjonRecord }) {
   useEscClose(onClose);
+  const r = record ?? standardRecord;
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-refusjon-wizard">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-refusjon-wizard" />
@@ -39,9 +54,11 @@ export function RefusjonsWizardOverlay({ onClose }: { onClose: () => void }) {
         <div className="bg-white rounded-lg shadow-2xl w-full max-w-2xl border border-slate-200 pointer-events-auto" data-testid="modal-refusjon-wizard">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
-              <div className="text-base font-semibold text-slate-900">Refunder ordre — Steg 2 av 3</div>
+              <div className="text-base font-semibold text-slate-900" data-testid="text-refusjon-tittel">
+                Refunder <span className="font-mono">{r.id}</span> — Steg 2 av 3
+              </div>
               <div className="text-[12px] text-slate-500 mt-0.5">
-                <span className="font-mono">#RT-10847</span> — Anna Bergersen — totalsum kr 1 890
+                <span className="font-mono">{r.ordre}</span> — {r.kunde} — totalsum {r.belop}
               </div>
             </div>
             <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>

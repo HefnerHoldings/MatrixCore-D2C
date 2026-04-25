@@ -22,8 +22,33 @@ const alvorTone: Record<string, string> = {
   info:     "bg-blue-50 text-blue-700 border-blue-200",
 };
 
-function EditorBody({ onClose }: { onClose: () => void }) {
+export type ArtikkelRecord = {
+  id: string;
+  tittel: string;
+  forfatter?: string;
+  status?: string;
+};
+
+const standardRecord: ArtikkelRecord = {
+  id: "Ny",
+  tittel: "Slik velger du riktig sjattering for din hudtype",
+  forfatter: "Solveig Eide",
+  status: "Utkast",
+};
+
+function statusPillTone(status?: string) {
+  switch (status) {
+    case "Publisert":  return "bg-emerald-50 text-emerald-700";
+    case "Til review": return "bg-amber-50 text-amber-700";
+    case "Planlagt":   return "bg-blue-50 text-blue-700";
+    case "Utkast":
+    default:           return "bg-slate-100 text-slate-700";
+  }
+}
+
+function EditorBody({ onClose, record }: { onClose: () => void; record?: ArtikkelRecord }) {
   useEscClose(onClose);
+  const r = record ?? standardRecord;
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col" style={{ fontFamily: "Inter, system-ui, sans-serif" }} data-testid="page-artikkel-editor">
       <header className="h-14 bg-white border-b border-slate-200 flex items-center px-4 gap-4">
@@ -33,14 +58,15 @@ function EditorBody({ onClose }: { onClose: () => void }) {
         </button>
         <div className="flex-1 flex items-center gap-3 max-w-3xl">
           <input
+            key={r.id}
             type="text"
-            defaultValue="Slik velger du riktig sjattering for din hudtype"
+            defaultValue={r.tittel}
             className="flex-1 text-base font-semibold text-slate-900 bg-transparent border-0 focus:outline-none focus:ring-0"
             data-testid="input-tittel"
           />
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-700" data-testid="status-utkast">Utkast</span>
+          <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${statusPillTone(r.status)}`} data-testid="status-utkast">{r.status ?? "Utkast"}</span>
           <span className="text-[11px] text-slate-500 flex items-center gap-1.5" data-testid="text-lagret">
             <span className="text-emerald-600">✓</span> Lagret 14:32
           </span>
@@ -123,7 +149,7 @@ function EditorBody({ onClose }: { onClose: () => void }) {
       </div>
 
       <footer className="h-14 bg-white border-t border-slate-200 flex items-center justify-between px-4">
-        <div className="text-[11px] text-slate-500">Royal Tan — Innhold & SEO — Sist redigert av Solveig Eide</div>
+        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? "Solveig Eide"}</div>
         <div className="flex items-center gap-2">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">Forhåndsvis</button>
           <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">Lagre utkast</button>
@@ -134,10 +160,10 @@ function EditorBody({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function ArtikkelEditorFullskjermOverlay({ onClose }: { onClose: () => void }) {
+export function ArtikkelEditorFullskjermOverlay({ onClose, record }: { onClose: () => void; record?: ArtikkelRecord }) {
   return (
     <div className="fixed inset-0 z-50 bg-slate-50" data-testid="overlay-artikkel-editor">
-      <EditorBody onClose={onClose} />
+      <EditorBody onClose={onClose} record={record} />
     </div>
   );
 }
