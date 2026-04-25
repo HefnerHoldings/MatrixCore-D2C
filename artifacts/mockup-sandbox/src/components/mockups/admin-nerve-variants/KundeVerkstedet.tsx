@@ -1,45 +1,8 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
-const nav = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "kundeverk", label: "Kundeverksted", icon: <span>◧</span>, active: true, dot: true },
-      { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-      { id: "ai", label: "AI-senter", icon: <span>◎</span> },
-    ],
-  },
-  {
-    label: "KUNDE",
-    items: [
-      { id: "kunder", label: "Alle kunder", icon: <span>◉</span>, badge: "1.4k" },
-      { id: "segment", label: "Segmenter", icon: <span>◐</span> },
-      { id: "rfm", label: "RFM-analyse", icon: <span>▦</span> },
-      { id: "lojalitet", label: "Lojalitet", icon: <span>★</span> },
-    ],
-  },
-  {
-    label: "ORDRE",
-    items: [
-      { id: "ordre", label: "Aktive ordre", icon: <span>▤</span>, badge: 24 },
-      { id: "retur", label: "Returer & krav", icon: <span>↺</span>, badge: 7 },
-      { id: "frakt", label: "Frakt & sporing", icon: <span>↗</span> },
-    ],
-  },
-  {
-    label: "STØTTE",
-    items: [
-      { id: "henv", label: "Henvendelser", icon: <span>✉</span>, badge: 12 },
-      { id: "vurdering", label: "Vurderinger", icon: <span>★</span> },
-    ],
-  },
-  {
-    label: "SYSTEM",
-    items: [{ id: "innstilling", label: "Innstillinger", icon: <span>⚙</span> }],
-  },
-];
+const nav = nettbutikkNav("kunder");
 
 const nyeKunder = [12, 18, 24, 22, 28, 35, 31, 42, 38, 48, 52, 61];
 const mnd = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];

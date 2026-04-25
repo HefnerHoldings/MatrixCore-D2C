@@ -24,6 +24,62 @@ export const ACCENTS: Record<string, NerveAccent> = {
 
 export type HubKey = "matrixcore" | "nettbutikk" | "innhold" | "marked" | "koblinger";
 
+/**
+ * Unified navigation for the Nettbutikk hub.
+ *
+ * Every page that sets `activeHub="nettbutikk"` should call this helper with
+ * the id of its current page so the sidebar is identical across the hub.
+ * Pass `null` (or omit) when no item should be marked active.
+ *
+ * IDs are stable contracts — do not rename them without updating callers.
+ */
+export function nettbutikkNav(activeId?: string | null): NavSection[] {
+  const isActive = (id: string) => id === activeId;
+  return [
+    {
+      label: "OVERSIKT",
+      items: [
+        { id: "puls",     label: "Butikk-puls",        icon: <span>⌂</span>, active: isActive("puls"), dot: true },
+        { id: "rapport",  label: "Rapporter",          icon: <span>≡</span>, active: isActive("rapport") },
+      ],
+    },
+    {
+      label: "SALG",
+      items: [
+        { id: "ordre",    label: "Ordre",              icon: <span>$</span>, badge: 24,  active: isActive("ordre") },
+        { id: "abo",      label: "Abonnementer",       icon: <span>↻</span>, badge: 312, active: isActive("abo") },
+        { id: "ref",      label: "Refusjoner",         icon: <span>↶</span>, badge: 3,   active: isActive("ref") },
+        { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, badge: 6,   active: isActive("svindel") },
+        { id: "rabatt",   label: "Rabatter & koder",   icon: <span>%</span>, active: isActive("rabatt") },
+      ],
+    },
+    {
+      label: "KATALOG",
+      items: [
+        { id: "prod",     label: "Produkter",          icon: <span>▣</span>, active: isActive("prod") },
+        { id: "lager",    label: "Lager",              icon: <span>▦</span>, badge: 2,  active: isActive("lager") },
+        { id: "anm",      label: "Anmeldelser",        icon: <span>★</span>, badge: 7,  active: isActive("anm") },
+      ],
+    },
+    {
+      label: "KUNDER",
+      items: [
+        { id: "kunder",   label: "Kunder",             icon: <span>◉</span>, active: isActive("kunder") },
+        { id: "seg",      label: "Segmenter",          icon: <span>◐</span>, active: isActive("seg") },
+      ],
+    },
+    {
+      label: "KUNDESERVICE",
+      items: [
+        { id: "innboks",  label: "Kundeservice-innboks", icon: <span>✉</span>, badge: 18,  active: isActive("innboks") },
+        { id: "rma",      label: "Returbehandling",      icon: <span>↶</span>, badge: 7,   active: isActive("rma") },
+        { id: "loyal",    label: "Lojalitetsprogram",    icon: <span>★</span>,             active: isActive("loyal") },
+        { id: "gavekort", label: "Gavekort",             icon: <span>◈</span>, badge: 124, active: isActive("gavekort") },
+      ],
+    },
+  ];
+}
+
 const HubIcon = ({ hub, className = "w-3.5 h-3.5" }: { hub: HubKey; className?: string }) => {
   const common = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   switch (hub) {

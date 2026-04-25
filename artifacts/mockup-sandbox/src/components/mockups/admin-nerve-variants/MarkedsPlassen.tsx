@@ -6,35 +6,30 @@ const nav = [
   {
     label: "OVERSIKT",
     items: [
-      { id: "marked", label: "Markedsplass", icon: <span>◧</span>, active: true, dot: true },
-      { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-      { id: "ai", label: "AI-senter", icon: <span>◎</span> },
+      { id: "plass", label: "Markedsplassen", icon: <span>⌂</span>, active: true, dot: true },
+      { id: "attr", label: "Attribusjon", icon: <span>≡</span> },
+      { id: "rapport", label: "Rapporter", icon: <span>▤</span> },
     ],
   },
   {
-    label: "KAMPANJE",
+    label: "KAMPANJER",
     items: [
-      { id: "aktive", label: "Aktive kampanjer", icon: <span>◉</span>, badge: 14 },
-      { id: "planlagt", label: "Planlagt", icon: <span>↻</span>, badge: 6 },
-      { id: "ferdig", label: "Avsluttet", icon: <span>✓</span> },
+      { id: "kamp", label: "Kampanjer", icon: <span>◎</span>, badge: 14 },
+      { id: "ann", label: "Annonser", icon: <span>★</span>, badge: 87 },
+      { id: "malg", label: "Målgrupper", icon: <span>◐</span> },
+      { id: "studio", label: "Ad-creative-studio", icon: <span>✎</span>, badge: 12 },
       { id: "kalender", label: "Markedsføringskalender", icon: <span>▣</span> },
     ],
   },
   {
     label: "KANALER",
     items: [
-      { id: "google", label: "Google Ads", icon: <span>G</span> },
       { id: "meta", label: "Meta Ads", icon: <span>M</span>, badge: "!" },
+      { id: "google", label: "Google Ads", icon: <span>G</span> },
       { id: "tiktok", label: "TikTok", icon: <span>T</span> },
-      { id: "epost", label: "E-post", icon: <span>✉</span> },
-      { id: "sms", label: "SMS", icon: <span>≡</span> },
-    ],
-  },
-  {
-    label: "MÅLGRUPPER",
-    items: [
-      { id: "publikum", label: "Målgrupper", icon: <span>◐</span> },
-      { id: "lookalike", label: "Lignende publikum", icon: <span>≈</span> },
+      { id: "epost", label: "E-post & flows", icon: <span>✉</span>, badge: 8 },
+      { id: "sms", label: "SMS", icon: <span>◇</span> },
+      { id: "aff", label: "Affiliater", icon: <span>⊕</span> },
     ],
   },
 ];

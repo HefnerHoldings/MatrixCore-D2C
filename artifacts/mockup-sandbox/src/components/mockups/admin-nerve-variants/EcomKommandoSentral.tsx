@@ -1,48 +1,8 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
 
 const accent = ACCENTS.blue;
 
-const nav = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "puls", label: "Butikk-puls", icon: <span>◧</span>, active: true, dot: true },
-      { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-      { id: "ai", label: "AI-senter", icon: <span>◎</span> },
-    ],
-  },
-  {
-    label: "HANDEL",
-    items: [
-      { id: "ordrer", label: "Ordre", icon: <span>▤</span>, badge: 24 },
-      { id: "produkt", label: "Produkter", icon: <span>▣</span> },
-      { id: "lager", label: "Lager", icon: <span>▦</span>, badge: "!" },
-      { id: "frakt", label: "Frakt & retur", icon: <span>↗</span> },
-    ],
-  },
-  {
-    label: "KUNDE",
-    items: [
-      { id: "kunder", label: "Kunder", icon: <span>◉</span> },
-      { id: "vurdering", label: "Vurderinger", icon: <span>★</span> },
-      { id: "kupong", label: "Kuponger", icon: <span>%</span> },
-    ],
-  },
-  {
-    label: "ØKONOMI",
-    items: [
-      { id: "salg", label: "Salgsrapport", icon: <span>$</span> },
-      { id: "regnskap", label: "Regnskap", icon: <span>∑</span> },
-      { id: "mva", label: "MVA", icon: <span>%</span> },
-    ],
-  },
-  {
-    label: "SYSTEM",
-    items: [
-      { id: "innstilling", label: "Innstillinger", icon: <span>⚙</span> },
-    ],
-  },
-];
+const nav = nettbutikkNav("puls");
 
 const omsetning = [120, 132, 128, 141, 138, 152, 159, 168, 162, 178, 185, 192];
 const ordreBars = [42, 58, 64, 71, 88, 96, 38];
