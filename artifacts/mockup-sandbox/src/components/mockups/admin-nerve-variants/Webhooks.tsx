@@ -1,4 +1,8 @@
+import { useCallback, useState } from "react";
 import { ACCENTS, AiInsightRow, Bars, Card, KpiCard, NavSection, NerveShell, StatusPill } from "./_shell";
+import { WebhookSkaperModalOverlay } from "./WebhookSkaperModal";
+import { WebhookDetaljDrawerOverlay, WebhookRecord } from "./WebhookDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.emerald;
 
@@ -67,7 +71,29 @@ const feilPerHook = [8, 4, 2, 1, 1];
 const feilLabels  = ["Klaviyo profil", "Klaviyo opened", "Twilio SMS", "Shopify ordre", "Meta leads"];
 
 export default function Webhooks() {
+  const [showSkaper, setShowSkaper] = useState(false);
+  const buildHook = (idx: number): WebhookRecord => {
+    const h = webhooks[idx];
+    return {
+      id: String(idx),
+      navn: h.navn,
+      url: h.url,
+      events: h.events.map((e) => e.label),
+      leveringer24: h.leveringer24,
+      suksess: h.suksess,
+      latens: h.latens,
+      sist: h.sist,
+      status: h.status,
+    };
+  };
+  const resolveHook = useCallback((id: string): WebhookRecord | null => {
+    const idx = parseInt(id, 10);
+    if (isNaN(idx) || idx < 0 || idx >= webhooks.length) return null;
+    return buildHook(idx);
+  }, []);
+  const [valgtHook, setValgtHook] = useOverlayParam<WebhookRecord>("webhook", resolveHook);
   return (
+    <>
     <NerveShell
       activeHub="koblinger"
       brand="Royal Tan"
@@ -80,7 +106,7 @@ export default function Webhooks() {
       headerActions={
         <>
           <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-test-webhook">◎ Test webhook</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-webhook">+ Ny webhook</button>
+          <button onClick={() => setShowSkaper(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-webhook">+ Ny webhook</button>
         </>
       }
     >
@@ -127,7 +153,12 @@ export default function Webhooks() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {webhooks.map((h, i) => (
-                <tr key={h.navn} className="hover:bg-slate-50 transition" data-testid={`row-webhook-${i}`}>
+                <tr
+                  key={h.navn}
+                  className="cursor-pointer hover:bg-slate-50 transition"
+                  onClick={() => setValgtHook(buildHook(i), String(i))}
+                  data-testid={`row-webhook-${i}`}
+                >
                   <td className="py-2.5 font-medium text-slate-800">{h.navn}</td>
                   <td className="py-2.5 font-mono text-[11px] text-slate-500 max-w-[220px] truncate">{h.url}</td>
                   <td className="py-2.5">
@@ -212,5 +243,8 @@ export default function Webhooks() {
         </Card>
       </div>
     </NerveShell>
+    {showSkaper && <WebhookSkaperModalOverlay onClose={() => setShowSkaper(false)} />}
+    {valgtHook && <WebhookDetaljDrawerOverlay record={valgtHook} onClose={() => setValgtHook(null)} />}
+    </>
   );
 }

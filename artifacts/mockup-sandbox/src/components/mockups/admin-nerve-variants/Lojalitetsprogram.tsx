@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, ACCENTS } from "./_shell";
+import { MedlemDetaljDrawerOverlay, MedlemRecord } from "./MedlemDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.blue;
 
@@ -54,8 +57,27 @@ const belonninger = [
   { navn: "Surprise-pakke",              poeng: 1800, tilgjengelig: "Pauset",     innloest: 0,    paa: false },
 ];
 
+const slugifyMedlem = (n: string) => n.replace(/\s+/g, "-").toLowerCase();
+
 export default function Lojalitetsprogram() {
+  const buildMedlem = (m: Medlem): MedlemRecord => ({
+    id: slugifyMedlem(m.navn),
+    navn: m.navn,
+    initialer: m.initialer,
+    niva: m.niva,
+    poeng: m.poeng,
+    livstid: m.livstid,
+    siste: m.siste,
+    progress: m.progress,
+    nesteNiva: m.nesteNiva,
+  });
+  const resolveMedlem = useCallback((id: string): MedlemRecord | null => {
+    const m = topp.find((x) => slugifyMedlem(x.navn) === id);
+    return m ? buildMedlem(m) : null;
+  }, []);
+  const [valgtMedlem, setValgtMedlem] = useOverlayParam<MedlemRecord>("medlem", resolveMedlem);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -132,7 +154,12 @@ export default function Lojalitetsprogram() {
             </thead>
             <tbody>
               {topp.map((m) => (
-                <tr key={m.navn} className="border-b border-slate-50 last:border-0" data-testid={`row-medlem-${m.navn.replace(/\s+/g, "-").toLowerCase()}`}>
+                <tr
+                  key={m.navn}
+                  className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
+                  onClick={() => setValgtMedlem(buildMedlem(m), slugifyMedlem(m.navn))}
+                  data-testid={`row-medlem-${slugifyMedlem(m.navn)}`}
+                >
                   <td className="py-2.5">
                     <div className="flex items-center gap-2">
                       <div className={`w-7 h-7 rounded-full ${accent.bg} text-white text-[10px] grid place-items-center font-semibold`}>{m.initialer}</div>
@@ -195,5 +222,7 @@ export default function Lojalitetsprogram() {
         </Card>
       </div>
     </NerveShell>
+    {valgtMedlem && <MedlemDetaljDrawerOverlay record={valgtMedlem} onClose={() => setValgtMedlem(null)} />}
+    </>
   );
 }

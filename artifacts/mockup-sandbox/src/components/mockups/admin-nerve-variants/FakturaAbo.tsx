@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, NavSection } from "./_shell";
+import { FakturaDetaljDrawerOverlay, FakturaRecord } from "./FakturaDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.cyan;
 
@@ -87,7 +90,14 @@ function Switch({ on, idx }: { on: boolean; idx: number }) {
 }
 
 export default function FakturaAbo() {
+  const buildFaktura = (f: FakturaRow): FakturaRecord => ({ id: f.nr, ...f });
+  const resolveFaktura = useCallback((id: string): FakturaRecord | null => {
+    const f = fakturaer.find((x) => x.nr === id);
+    return f ? buildFaktura(f) : null;
+  }, []);
+  const [valgtFaktura, setValgtFaktura] = useOverlayParam<FakturaRecord>("faktura", resolveFaktura);
   return (
+    <>
     <NerveShell
       activeHub="matrixcore"
       brand="Royal Tan"
@@ -157,7 +167,12 @@ export default function FakturaAbo() {
             </thead>
             <tbody>
               {fakturaer.map((f, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-faktura-${i}`}>
+                <tr
+                  key={i}
+                  className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
+                  onClick={() => setValgtFaktura(buildFaktura(f), f.nr)}
+                  data-testid={`row-faktura-${i}`}
+                >
                   <td className="py-2.5 font-mono text-[12px] text-slate-700">{f.nr}</td>
                   <td className="text-slate-600 text-[12px]">{f.periode}</td>
                   <td className="text-right tabular-nums font-semibold text-slate-800">{f.belop}</td>
@@ -247,5 +262,7 @@ export default function FakturaAbo() {
         </Card>
       </div>
     </NerveShell>
+    {valgtFaktura && <FakturaDetaljDrawerOverlay record={valgtFaktura} onClose={() => setValgtFaktura(null)} />}
+    </>
   );
 }

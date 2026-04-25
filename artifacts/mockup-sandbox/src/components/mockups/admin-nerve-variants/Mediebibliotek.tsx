@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { NerveShell, NavSection, AiInsightRow, Card, ACCENTS } from "./_shell";
+import { BulkOpplasterModalOverlay } from "./BulkOpplasterModal";
 
 const accent = ACCENTS.violet;
 
@@ -65,7 +67,9 @@ const typeBadgeBg: Record<MediaTile["type"], string> = {
 };
 
 export default function Mediebibliotek() {
+  const [showOpplaster, setShowOpplaster] = useState(false);
   return (
+    <>
     <NerveShell
       activeHub="innhold"
       brand="Royal Tan"
@@ -78,7 +82,7 @@ export default function Mediebibliotek() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-new-folder">+ Ny mappe</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-upload-media">⊕ Last opp</button>
+          <button onClick={() => setShowOpplaster(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-upload-media">⊕ Last opp</button>
         </>
       }
     >
@@ -91,6 +95,7 @@ export default function Mediebibliotek() {
         <div className="grid grid-cols-12 gap-5">
           <div className="col-span-7">
             <div
+              onClick={() => setShowOpplaster(true)}
               className="border-2 border-dashed border-slate-300 rounded-lg p-8 text-center cursor-pointer hover:border-violet-400 transition"
               data-testid="dropzone-upload"
             >
@@ -221,5 +226,7 @@ export default function Mediebibliotek() {
       </Card>
       </div>
     </NerveShell>
+    {showOpplaster && <BulkOpplasterModalOverlay onClose={() => setShowOpplaster(false)} />}
+    </>
   );
 }

@@ -1,0 +1,105 @@
+{
+  "RET-1042": {
+    "linjer": [
+      { "id": "l1", "navn": "SPF50 Mineral",         "maxAnt": 1, "antall": "1", "belop": "kr 489", "valgt": true  },
+      { "id": "l2", "navn": "Self-Tan Mousse Light", "maxAnt": 1, "antall": "0", "belop": "kr 0",   "valgt": false },
+      { "id": "l3", "navn": "Tan Eraser Mitt",       "maxAnt": 1, "antall": "0", "belop": "kr 0",   "valgt": false }
+    ],
+    "refusjonSum": "kr 489",
+    "arsakValgt": "Defekt produkt",
+    "metodeValgt": "vipps",
+    "steg": 2,
+    "kommentar": "Vi beklager — pumpen var skadet ved levering. Full refusjon utbetales i dag."
+  },
+  "RET-1041": {
+    "linjer": [
+      { "id": "l1", "navn": "Self-Tan Mousse Light", "maxAnt": 1, "antall": "1", "belop": "kr 690", "valgt": true },
+      { "id": "l2", "navn": "Bronze Glow Drops",     "maxAnt": 1, "antall": "0", "belop": "kr 0",   "valgt": false }
+    ],
+    "refusjonSum": "kr 690",
+    "arsakValgt": "Feil farge",
+    "metodeValgt": "vipps",
+    "steg": 2,
+    "kommentar": "Du kan bytte til Bronze Glow Drops uten frakt — gi beskjed innen fredag."
+  },
+  "RET-1040": {
+    "linjer": [
+      { "id": "l1", "navn": "Bronze Glow Drops", "maxAnt": 1, "antall": "1", "belop": "kr 990", "valgt": true }
+    ],
+    "refusjonSum": "kr 990",
+    "arsakValgt": "Ombestemt",
+    "metodeValgt": "kreditt",
+    "steg": 3,
+    "kommentar": "Kreditnota lagt til konto — gjelder neste ordre."
+  },
+  "RET-1039": {
+    "linjer": [
+      { "id": "l1", "navn": "After-Sun Balm", "maxAnt": 1, "antall": "1", "belop": "kr 489", "valgt": true }
+    ],
+    "refusjonSum": "kr 489",
+    "arsakValgt": "Allergi",
+    "metodeValgt": "vipps",
+    "steg": 2,
+    "kommentar": "Vi beklager hud-reaksjonen — full refusjon utbetales og produktet kasseres."
+  },
+  "RET-1038": {
+    "linjer": [
+      { "id": "l1", "navn": "Tinted Moisturizer", "maxAnt": 1, "antall": "1", "belop": "kr 590", "valgt": true }
+    ],
+    "refusjonSum": "kr 590",
+    "arsakValgt": "Feil farge",
+    "metodeValgt": "vipps",
+    "steg": 3,
+    "kommentar": "Refundert til Vipps 23 apr."
+  },
+  "RET-1037": {
+    "linjer": [
+      { "id": "l1", "navn": "SPF50 Mineral", "maxAnt": 1, "antall": "1", "belop": "kr 489", "valgt": true }
+    ],
+    "refusjonSum": "kr 489",
+    "arsakValgt": "Defekt produkt",
+    "metodeValgt": "vipps",
+    "steg": 3,
+    "kommentar": "Refundert — produktet kassert pga. brudd i emballasje."
+  },
+  "RET-1036": {
+    "linjer": [
+      { "id": "l1", "navn": "Spray Tan Original", "maxAnt": 1, "antall": "1", "belop": "kr 790", "valgt": true }
+    ],
+    "refusjonSum": "kr 790",
+    "arsakValgt": "Ombestemt",
+    "metodeValgt": "vipps",
+    "steg": 3,
+    "kommentar": "Angrerett innenfor 14 dager — full refusjon."
+  },
+  "RET-1035": {
+    "linjer": [
+      { "id": "l1", "navn": "Tan Eraser Mitt", "maxAnt": 1, "antall": "1", "belop": "kr 290", "valgt": true }
+    ],
+    "refusjonSum": "kr 290",
+    "arsakValgt": "Feil størrelse",
+    "metodeValgt": "kreditt",
+    "steg": 3,
+    "kommentar": "Erstatningsprodukt sendt — kreditnota brukt."
+  },
+  "RET-1034": {
+    "linjer": [
+      { "id": "l1", "navn": "Solskin Oil Travel", "maxAnt": 1, "antall": "1", "belop": "kr 380", "valgt": true }
+    ],
+    "refusjonSum": "kr 0",
+    "arsakValgt": "Defekt produkt",
+    "metodeValgt": "kort",
+    "steg": 2,
+    "kommentar": "Avvist — produkt ikke i originalemballasje. Kontakt kunde for avklaring."
+  },
+  "RET-1033": {
+    "linjer": [
+      { "id": "l1", "navn": "After-Sun Balm Refill", "maxAnt": 1, "antall": "1", "belop": "kr 320", "valgt": true }
+    ],
+    "refusjonSum": "kr 320",
+    "arsakValgt": "Ombestemt",
+    "metodeValgt": "vipps",
+    "steg": 3,
+    "kommentar": "Refundert 22 apr."
+  }
+}

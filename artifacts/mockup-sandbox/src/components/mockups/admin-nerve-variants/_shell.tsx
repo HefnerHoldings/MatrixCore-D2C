@@ -1728,6 +1728,62 @@ export function Donut({ value, label, sub, color = "#2563EB", size = 140 }: { va
   );
 }
 
+// Module-level counter so simultaneous overlays (e.g. a drawer that opens a
+// modal on top) all share one body-scroll lock. We only touch
+// `document.body.style.overflow` on the 0↔1 transitions, and we remember the
+// caller's original value so unrelated styles are preserved on restore.
+//
+// On desktop browsers (Windows/Linux) that reserve a permanent vertical
+// scrollbar gutter, switching `overflow` to `hidden` removes the scrollbar and
+// causes the page content to jump horizontally by the scrollbar's width. We
+// compensate by adding an equivalent `padding-right` to the body while the
+// lock is active, so the content stays in place. The compensation is computed
+// at lock time as the difference between `window.innerWidth` and
+// `document.documentElement.clientWidth`, which is 0 when no scrollbar is
+// present (e.g. mobile/overlay scrollbars), so the fix is a no-op there.
+let overlayLockCount = 0;
+let overlayLockPrevOverflow: string | null = null;
+let overlayLockPrevPaddingRight: string | null = null;
+
+export function useEscClose(onClose: () => void) {
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  // Lock background scroll while any overlay using this hook is mounted.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (overlayLockCount === 0) {
+      const scrollbarWidth =
+        window.innerWidth - document.documentElement.clientWidth;
+      overlayLockPrevOverflow = document.body.style.overflow;
+      overlayLockPrevPaddingRight = document.body.style.paddingRight;
+      if (scrollbarWidth > 0) {
+        const currentPaddingRight = parseFloat(
+          window.getComputedStyle(document.body).paddingRight || "0",
+        );
+        document.body.style.paddingRight = `${currentPaddingRight + scrollbarWidth}px`;
+      }
+      document.body.style.overflow = "hidden";
+    }
+    overlayLockCount += 1;
+    return () => {
+      overlayLockCount -= 1;
+      if (overlayLockCount <= 0) {
+        overlayLockCount = 0;
+        document.body.style.overflow = overlayLockPrevOverflow ?? "";
+        document.body.style.paddingRight = overlayLockPrevPaddingRight ?? "";
+        overlayLockPrevOverflow = null;
+        overlayLockPrevPaddingRight = null;
+      }
+    };
+  }, []);
+}
+
 export function StatusPill({ tone, children }: { tone: "ok" | "warn" | "crit" | "info" | "neutral"; children: ReactNode }) {
   const map = {
     ok: "bg-emerald-50 text-emerald-700",

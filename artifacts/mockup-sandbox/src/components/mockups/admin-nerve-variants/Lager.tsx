@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, StatusPill, ACCENTS } from "./_shell";
+import { LagerDetaljDrawerOverlay, LagerRecord } from "./LagerDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.blue;
 
@@ -46,7 +49,14 @@ const lagerverdi = [3.8, 3.85, 3.9, 3.92, 3.95, 4.0, 4.05, 4.1, 4.08, 4.12, 4.15
 const dagLabels = ["1", "5", "10", "15", "20", "25", "30"];
 
 export default function Lager() {
+  const resolveLager = useCallback((id: string): LagerRecord | null => {
+    const r = lavtLager.find((x) => x.sku === id);
+    if (!r) return null;
+    return { sku: r.sku, produkt: r.produkt, beholdning: r.beholdning, maks: r.maks, lager: r.lager, hastighet: r.hastighet, eta: r.eta, kritisk: r.kritisk };
+  }, []);
+  const [valgtLager, setValgtLager] = useOverlayParam<LagerRecord>("lager", resolveLager);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -100,7 +110,12 @@ export default function Lager() {
               {lavtLager.map((r, i) => {
                 const pct = Math.round((r.beholdning / r.maks) * 100);
                 return (
-                  <tr key={i} className={`border-b border-slate-50 last:border-0 ${r.kritisk ? "bg-rose-50/40" : ""}`} data-testid={`row-lager-${r.sku}`}>
+                  <tr
+                    key={i}
+                    className={`border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 ${r.kritisk ? "bg-rose-50/40" : ""}`}
+                    onClick={() => setValgtLager({ sku: r.sku, produkt: r.produkt, beholdning: r.beholdning, maks: r.maks, lager: r.lager, hastighet: r.hastighet, eta: r.eta, kritisk: r.kritisk }, r.sku)}
+                    data-testid={`row-lager-${r.sku}`}
+                  >
                     <td className="py-2.5 font-medium text-slate-800">{r.produkt}</td>
                     <td className="text-slate-500 text-xs">{r.sku}</td>
                     <td className="min-w-[120px]">
@@ -120,7 +135,14 @@ export default function Lager() {
                       <span className={r.kritisk ? "text-rose-600 font-medium" : "text-slate-500"}>{r.eta}</span>
                     </td>
                     <td className="text-right">
-                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-bestill-${r.sku}`}>Bestill →</button>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setValgtLager({ sku: r.sku, produkt: r.produkt, beholdning: r.beholdning, maks: r.maks, lager: r.lager, hastighet: r.hastighet, eta: r.eta, kritisk: r.kritisk }, r.sku); }}
+                        className={`text-[11px] ${accent.text} font-medium hover:underline`}
+                        data-testid={`btn-bestill-${r.sku}`}
+                      >
+                        Bestill →
+                      </button>
                     </td>
                   </tr>
                 );
@@ -155,5 +177,7 @@ export default function Lager() {
         </div>
       </Card>
     </NerveShell>
+    {valgtLager && <LagerDetaljDrawerOverlay record={valgtLager} onClose={() => setValgtLager(null)} />}
+    </>
   );
 }

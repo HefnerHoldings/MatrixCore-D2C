@@ -1,4 +1,11 @@
+import { useCallback } from "react";
 import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
+
+function kampanjeKode(navn: string): string {
+  return navn.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
 
 const accent = ACCENTS.pink;
 
@@ -110,7 +117,14 @@ const trotte: TrottRow[] = [
 ];
 
 export default function Annonser() {
+  const resolveKampanje = useCallback((id: string): KampanjeRecord | null => {
+    const c = creatives.find((cr) => kampanjeKode(cr.kampanje) === id);
+    if (!c) return null;
+    return { kode: id.toUpperCase(), navn: c.kampanje, kanal: c.kanal };
+  }, []);
+  const [valgtKampanje, setValgtKampanje] = useOverlayParam<KampanjeRecord>("kampanje", resolveKampanje);
   return (
+    <>
     <NerveShell
       activeHub="marked"
       brand="Royal Tan"
@@ -201,7 +215,14 @@ export default function Annonser() {
               </div>
               <div className="p-3">
                 <div className="text-[12px] font-semibold text-slate-800 truncate" title={c.navn}>{c.navn}</div>
-                <button className={`text-[10px] ${accent.text} truncate block hover:underline`} data-testid={`link-campaign-${i}`}>{c.kampanje} →</button>
+                <button
+                  type="button"
+                  onClick={() => setValgtKampanje({ kode: kampanjeKode(c.kampanje).toUpperCase(), navn: c.kampanje, kanal: c.kanal }, kampanjeKode(c.kampanje))}
+                  className={`text-[10px] ${accent.text} truncate block hover:underline`}
+                  data-testid={`link-campaign-${i}`}
+                >
+                  {c.kampanje} →
+                </button>
                 <div className="flex items-center justify-between mt-2">
                   <StatusPill tone={c.status === "ok" ? "ok" : c.status === "warn" ? "warn" : "crit"}>{c.statusLabel}</StatusPill>
                   <span className="text-[10px] text-slate-500">Frek <span className="font-semibold text-slate-700 tabular-nums">{c.frekvens}</span></span>
@@ -254,5 +275,7 @@ export default function Annonser() {
         </Card>
       </div>
     </NerveShell>
+    {valgtKampanje && <KampanjeDetaljDrawerOverlay record={valgtKampanje} onClose={() => setValgtKampanje(null)} />}
+    </>
   );
 }

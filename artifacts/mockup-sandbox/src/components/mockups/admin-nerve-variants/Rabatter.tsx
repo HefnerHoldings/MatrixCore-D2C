@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS } from "./_shell";
+import { RabattKodeDetaljDrawerOverlay, RabattKodeRecord } from "./RabattKodeDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.blue;
 
@@ -75,7 +78,14 @@ const filterChips: { label: string; count: number; active?: boolean }[] = [
 ];
 
 export default function Rabatter() {
+  const buildKode = (k: CodeRow): RabattKodeRecord => ({ id: k.kode, ...k });
+  const resolveKode = useCallback((id: string): RabattKodeRecord | null => {
+    const k = koder.find((x) => x.kode === id);
+    return k ? buildKode(k) : null;
+  }, []);
+  const [valgtKode, setValgtKode] = useOverlayParam<RabattKodeRecord>("kode", resolveKode);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -143,7 +153,12 @@ export default function Rabatter() {
           </thead>
           <tbody>
             {koder.map((k) => (
-              <tr key={k.kode} className="border-b border-slate-50 last:border-0" data-testid={`row-kode-${k.kode}`}>
+              <tr
+                key={k.kode}
+                className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
+                onClick={() => setValgtKode(buildKode(k), k.kode)}
+                data-testid={`row-kode-${k.kode}`}
+              >
                 <td className="py-2.5 font-mono text-[12px] font-semibold text-slate-800">{k.kode}</td>
                 <td><span className={`text-[11px] font-medium px-2 py-0.5 rounded ${typeChip[k.type]}`}>{k.type}</span></td>
                 <td className="text-slate-700 tabular-nums">{k.verdi}</td>
@@ -204,5 +219,7 @@ export default function Rabatter() {
         </Card>
       </div>
     </NerveShell>
+    {valgtKode && <RabattKodeDetaljDrawerOverlay record={valgtKode} onClose={() => setValgtKode(null)} />}
+    </>
   );
 }

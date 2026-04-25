@@ -4,6 +4,8 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 import { mockupPreviewPlugin } from "./mockupPreviewPlugin";
+import { mockApiPlugin } from "./mockApiPlugin";
+import { hubApiPlugin } from "./hubApiPlugin";
 
 const rawPort = process.env.PORT;
 
@@ -31,6 +33,8 @@ export default defineConfig({
   base: basePath,
   plugins: [
     mockupPreviewPlugin(),
+    mockApiPlugin(),
+    hubApiPlugin(),
     react(),
     tailwindcss(),
     runtimeErrorOverlay(),

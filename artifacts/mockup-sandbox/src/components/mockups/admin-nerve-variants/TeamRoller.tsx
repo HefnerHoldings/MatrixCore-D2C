@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, AiInsightRow, Card, Donut, StatusPill, ACCENTS, NavSection } from "./_shell";
+import { TeamMedlemDetaljDrawerOverlay, TeamMedlemRecord } from "./TeamMedlemDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.cyan;
 
@@ -91,7 +94,23 @@ function CellGlyph({ c }: { c: Cell }) {
 }
 
 export default function TeamRoller() {
+  const buildMember = (m: Member, idx: number): TeamMedlemRecord => ({
+    id: m.email,
+    name: m.name,
+    email: m.email,
+    role: m.role,
+    last: m.last,
+    mfa: m.mfa,
+    initials: initials(m.name),
+    color: memberColors[idx % memberColors.length],
+  });
+  const resolveMember = useCallback((id: string): TeamMedlemRecord | null => {
+    const idx = members.findIndex((x) => x.email === id);
+    return idx >= 0 ? buildMember(members[idx], idx) : null;
+  }, []);
+  const [valgtMedlem, setValgtMedlem] = useOverlayParam<TeamMedlemRecord>("medlem", resolveMember);
   return (
+    <>
     <NerveShell
       activeHub="matrixcore"
       brand="Royal Tan"
@@ -187,7 +206,12 @@ export default function TeamRoller() {
             </thead>
             <tbody>
               {members.map((m, i) => (
-                <tr key={m.email} className="border-b border-slate-50 last:border-0" data-testid={`row-member-${i}`}>
+                <tr
+                  key={m.email}
+                  className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
+                  onClick={() => setValgtMedlem(buildMember(m, i), m.email)}
+                  data-testid={`row-member-${i}`}
+                >
                   <td className="py-2.5">
                     <div className="flex items-center gap-3">
                       <div
@@ -252,5 +276,7 @@ export default function TeamRoller() {
         </Card>
       </div>
     </NerveShell>
+    {valgtMedlem && <TeamMedlemDetaljDrawerOverlay record={valgtMedlem} onClose={() => setValgtMedlem(null)} />}
+    </>
   );
 }

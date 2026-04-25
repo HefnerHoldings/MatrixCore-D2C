@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, ACCENTS, NavSection } from "./_shell";
+import { AiPolicyDetaljDrawerOverlay, AiPolicyRecord } from "./AiPolicyDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.cyan;
 
@@ -103,8 +106,22 @@ function Slider({ value, max, idx }: { value: number; max: number; idx: string }
   );
 }
 
+const slugifyPolicy = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
 export default function AiPolicies() {
+  const buildPolicy = (p: Policy): AiPolicyRecord => ({
+    id: slugifyPolicy(p.bruksomrade),
+    bruksomrade: p.bruksomrade,
+    modell: p.modell,
+    begrensninger: p.begrensninger,
+  });
+  const resolvePolicy = useCallback((id: string): AiPolicyRecord | null => {
+    const p = policies.find((x) => slugifyPolicy(x.bruksomrade) === id);
+    return p ? buildPolicy(p) : null;
+  }, []);
+  const [valgtPolicy, setValgtPolicy] = useOverlayParam<AiPolicyRecord>("policy", resolvePolicy);
   return (
+    <>
     <NerveShell
       activeHub="matrixcore"
       brand="Royal Tan"
@@ -163,7 +180,12 @@ export default function AiPolicies() {
         >
           <ul className="divide-y divide-slate-100">
             {policies.map((p, i) => (
-              <li key={i} className="py-3" data-testid={`policy-row-${i}`}>
+              <li
+                key={i}
+                className="py-3 cursor-pointer hover:bg-slate-50 -mx-3 px-3 rounded transition"
+                onClick={() => setValgtPolicy(buildPolicy(p), slugifyPolicy(p.bruksomrade))}
+                data-testid={`policy-row-${i}`}
+              >
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[10px] tracking-wider text-violet-600 font-mono">BR</span>
                   <span className="text-[11px] px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-100 font-medium">{p.bruksomrade}</span>
@@ -252,5 +274,7 @@ export default function AiPolicies() {
         </Card>
       </div>
     </NerveShell>
+    {valgtPolicy && <AiPolicyDetaljDrawerOverlay record={valgtPolicy} onClose={() => setValgtPolicy(null)} />}
+    </>
   );
 }
