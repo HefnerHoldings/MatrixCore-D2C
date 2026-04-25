@@ -21,6 +21,16 @@ export const ACCENTS: Record<string, NerveAccent> = {
   violet: { hex: "#7C3AED", bg: "bg-violet-600", text: "text-violet-600", ring: "ring-violet-500", soft: "bg-violet-50" },
 };
 
+export type HubKey = "matrixcore" | "nettbutikk" | "innhold" | "marked" | "koblinger";
+
+export const HUBS: { key: HubKey; label: string; icon: string; color: string }[] = [
+  { key: "matrixcore", label: "MatrixCore",     icon: "◈", color: "#0F172A" },
+  { key: "nettbutikk", label: "Nettbutikk",     icon: "$", color: "#2563EB" },
+  { key: "innhold",    label: "Innhold & SEO",  icon: "✎", color: "#7C3AED" },
+  { key: "marked",     label: "Markedsføring",  icon: "◎", color: "#DB2777" },
+  { key: "koblinger",  label: "Koblinger",      icon: "⊕", color: "#059669" },
+];
+
 export function NerveShell({
   brand,
   productName,
@@ -29,6 +39,7 @@ export function NerveShell({
   pageSubtitle,
   nav,
   accent,
+  activeHub,
   headerActions,
   liveLabel = "LIVE",
   user = { name: "Silje Larsen", role: "Daglig leder", initials: "SL" },
@@ -42,6 +53,7 @@ export function NerveShell({
   pageSubtitle: string;
   nav: NavSection[];
   accent: NerveAccent;
+  activeHub?: HubKey;
   headerActions?: ReactNode;
   liveLabel?: string;
   user?: { name: string; role: string; initials: string };
@@ -206,6 +218,64 @@ export function NerveShell({
 
       {/* Main */}
       <div className="flex-1 min-w-0 flex flex-col">
+        {/* Hub-strip — global hub-velger (OS-style menu bar) */}
+        <div
+          className="relative flex items-center gap-1 px-6 h-10 shrink-0"
+          style={{
+            background: "linear-gradient(180deg, #0a0a0d 0%, #050507 100%)",
+            boxShadow: "inset 0 -1px 0 rgba(255,255,255,0.04)",
+          }}
+        >
+          {/* Faint scanline texture */}
+          <div
+            aria-hidden
+            className="absolute inset-0 pointer-events-none opacity-[0.05]"
+            style={{ backgroundImage: "repeating-linear-gradient(180deg, rgba(255,255,255,0.6) 0px, rgba(255,255,255,0.6) 1px, transparent 1px, transparent 3px)" }}
+          />
+          <div className="text-[9px] tracking-[0.25em] text-zinc-500 font-mono uppercase mr-3 relative z-10">HUB</div>
+          {HUBS.map((h) => {
+            const isActive = activeHub === h.key;
+            return (
+              <button
+                key={h.key}
+                className="relative flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[10px] font-mono tracking-[0.1em] uppercase transition-all z-10"
+                style={{
+                  color: isActive ? "#ffffff" : "rgba(244,244,245,0.55)",
+                  background: isActive ? `linear-gradient(180deg, ${h.color}ee 0%, ${h.color}aa 100%)` : "transparent",
+                  boxShadow: isActive
+                    ? `inset 0 0 0 1px ${h.color}, 0 0 14px -2px ${h.color}cc, inset 0 1px 0 rgba(255,255,255,0.18)`
+                    : "none",
+                }}
+                onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = "rgba(255,255,255,0.05)"; }}
+                onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = "transparent"; }}
+                data-testid={`hub-tab-${h.key}`}
+              >
+                <span className="text-[12px]" style={{ color: isActive ? "#fff" : h.color }}>{h.icon}</span>
+                <span className="font-semibold">{h.label}</span>
+                {isActive && (
+                  <span
+                    aria-hidden
+                    className="absolute -bottom-px left-2 right-2 h-px"
+                    style={{ background: "#fff", boxShadow: `0 0 8px ${h.color}` }}
+                  />
+                )}
+              </button>
+            );
+          })}
+
+          {/* Right side — workspace + env + source filter */}
+          <div className="ml-auto flex items-center gap-3 text-[9px] font-mono tracking-[0.2em] uppercase relative z-10">
+            <span className="text-zinc-500">WORKSPACE: <span className="text-zinc-200">ROYAL TAN</span></span>
+            <span className="text-zinc-700">│</span>
+            <span className="text-zinc-500">ENV: <span className="text-emerald-400" style={{ textShadow: "0 0 6px rgba(16,185,129,0.6)" }}>● PROD</span></span>
+            <span className="text-zinc-700">│</span>
+            <button className="text-zinc-500 hover:text-zinc-200 transition flex items-center gap-1">
+              SOURCE: <span className="text-zinc-200">ALLE KILDER</span>
+              <span className="text-zinc-600">▾</span>
+            </button>
+          </div>
+        </div>
+
         {/* Top bar */}
         <header
           className="relative px-8 py-3.5 flex items-center gap-6"

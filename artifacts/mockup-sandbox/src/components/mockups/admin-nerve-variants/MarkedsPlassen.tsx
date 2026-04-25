@@ -47,6 +47,7 @@ const dager = ["Man","Tir","Ons","Tor","Fre","Lør","Søn"];
 export default function MarkedsPlassen() {
   return (
     <NerveShell
+      activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Markedsplass", "Hovedoversikt"]}

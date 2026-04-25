@@ -52,6 +52,7 @@ const mnd = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt
 export default function EcomKommandoSentral() {
   return (
     <NerveShell
+      activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Butikk-puls", "Hovedoversikt"]}

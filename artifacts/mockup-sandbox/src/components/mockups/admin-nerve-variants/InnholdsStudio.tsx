@@ -48,6 +48,7 @@ const mnd = ["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","
 export default function InnholdsStudio() {
   return (
     <NerveShell
+      activeHub="innhold"
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Innholds-studio", "Hovedoversikt"]}

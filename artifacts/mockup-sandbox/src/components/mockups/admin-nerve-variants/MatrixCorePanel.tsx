@@ -115,6 +115,7 @@ const healthRows: { name: string; state: HealthState; n: string }[] = [
 export default function MatrixCorePanel() {
   return (
     <NerveShell
+      activeHub="matrixcore"
       brand="Royal Tan"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Start"]}
