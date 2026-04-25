@@ -5,9 +5,9 @@
  * teal/emerald rule with vertical end-ticks on each side.
  * No icon, no glyph — the rule is the only graphical element.
  *
- * Used as a reusable primitive across the system. The admin-shell logo
- * (`MatrixCoreLogo` in `_shell.tsx`) wraps this and adds an optional
- * `productName` slot underneath.
+ * Used as a reusable primitive across the system. The admin-shell sidebar
+ * in `_shell.tsx` consumes this directly — this is the single source of
+ * truth for the wordmark design.
  */
 export function WordmarkRule({
   size = 40,

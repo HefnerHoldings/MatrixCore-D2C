@@ -146,50 +146,6 @@ const STATUS_CFG: Record<SourceStatus, { dot: string; label: string }> = {
   off:  { dot: "#71717a", label: "Av" },
 };
 
-/**
- * MatrixCORE admin sidebar logo.
- * Wraps the canonical `WordmarkRule` primitive and adds an optional
- * `productName` slot underneath (e.g. "MATRIXCORE", "KOBLINGER", "MATRIX").
- * Single source of truth for the wordmark design lives in
- * `matrixcore-logos/WordmarkRule.tsx`.
- */
-export function MatrixCoreLogo({
-  size = 32,
-  withWordmark = true,
-  productName,
-  className = "",
-  variant = "dark",
-}: {
-  size?: number;
-  withWordmark?: boolean;
-  productName?: string;
-  className?: string;
-  variant?: "dark" | "light";
-}) {
-  const productPx = Math.max(8, Math.round(size * 0.30));
-  const productColor = variant === "dark" ? "#52525b" : "#a1a1aa";
-
-  return (
-    <div className={`flex flex-col items-start ${className}`}>
-      {withWordmark && <WordmarkRule size={size} variant={variant} />}
-
-      {productName && (
-        <div
-          className="font-mono uppercase truncate max-w-[180px]"
-          style={{
-            fontSize: productPx,
-            color: productColor,
-            letterSpacing: "0.3em",
-            marginTop: Math.round(size * 0.12),
-          }}
-        >
-          {productName}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function NerveShell({
   brand,
   productName,
@@ -831,9 +787,9 @@ export function NerveShell({
           style={{ backgroundImage: "repeating-linear-gradient(180deg, rgba(255,255,255,0.6) 0px, rgba(255,255,255,0.6) 1px, transparent 1px, transparent 3px)" }}
         />
 
-        {/* Brand — matrixCORE platform logo */}
+        {/* Brand — matrixCORE platform logo (canonical WordmarkRule, see matrixcore-logos/) */}
         <div className="relative px-5 pt-5 pb-5 border-b border-white/5">
-          <MatrixCoreLogo productName={productName} />
+          <WordmarkRule size={32} variant="dark" />
         </div>
 
         {/* Nav */}
