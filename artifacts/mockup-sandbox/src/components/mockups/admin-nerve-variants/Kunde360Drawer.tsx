@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useEscClose } from "./_shell";
-import { useMockApiResource } from "@/lib/useMockApi";
+import { useMockApiMutation, useMockApiResource } from "@/lib/useMockApi";
 import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
 
 function FadedParent() {
@@ -127,7 +127,25 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
   const state = useMockApiResource<RawKundeDetalj>("customers", r.id, {
     refetchIntervalMs: 3000,
   });
-  const detalj = state.status === "ready" ? mapDetalj(state.data) : null;
+  const [optimistiskEkstra, setOptimistiskEkstra] = useState<Hendelse[]>([]);
+  const [notatTekst, setNotatTekst] = useState<string>("");
+  const [notatBekreft, setNotatBekreft] = useState<string | null>(null);
+  const { state: notatState, mutate: lagreNotat, reset: nullstillNotat } = useMockApiMutation<RawKundeDetalj>(
+    "customers",
+    r.id,
+  );
+
+  useEffect(() => {
+    setOptimistiskEkstra([]);
+    setNotatTekst("");
+    setNotatBekreft(null);
+    nullstillNotat();
+  }, [r.id, nullstillNotat]);
+
+  const grunnDetalj = state.status === "ready" ? mapDetalj(state.data) : null;
+  const detalj: KundeDetalj | null = grunnDetalj
+    ? { ...grunnDetalj, interaksjoner: [...optimistiskEkstra, ...grunnDetalj.interaksjoner] }
+    : null;
   const visteOrdrer = detalj?.ordrer.slice(0, 4) ?? [];
 
   const [aktivFane, setAktivFane] = useState<"detaljer" | "aktivitet">("detaljer");
@@ -225,6 +243,32 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
     if (avsenderFilter !== "alle" && e.av !== avsenderFilter) return false;
     return true;
   }), [aktivitet, typeFilter, avsenderFilter]);
+
+  const notatFeil =
+    notatState.status === "error"
+      ? notatState.fieldErrors.interaksjoner ?? notatState.fieldErrors._root ?? notatState.message
+      : null;
+
+  const sendNotat = async () => {
+    const tekst = notatTekst.trim();
+    if (!tekst || state.status !== "ready") return;
+    const nyttNotat: Hendelse = { ikon: "✎", tekst, tid: "akkurat nå" };
+    const tidligereEkstra = optimistiskEkstra;
+    setOptimistiskEkstra([nyttNotat, ...tidligereEkstra]);
+    setNotatBekreft(null);
+
+    const oppdatertBody = {
+      ...state.data,
+      interaksjoner: [nyttNotat, ...state.data.interaksjoner],
+    };
+    const result = await lagreNotat("PUT", oppdatertBody);
+    if (result.ok) {
+      setNotatTekst("");
+      setNotatBekreft("Notat lagt til.");
+    } else {
+      setOptimistiskEkstra(tidligereEkstra);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-kunde-360">
@@ -344,7 +388,43 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
               </section>
 
               <section>
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Siste interaksjoner</div>
+                <div className="flex items-center justify-between mb-2">
+                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">Siste interaksjoner</div>
+                  {notatBekreft && (
+                    <div className="text-[11px] text-emerald-700 flex items-center gap-1" data-testid="text-notat-lagret">
+                      <span>✓</span> {notatBekreft}
+                    </div>
+                  )}
+                </div>
+
+                <div className="mb-3 rounded-md border border-slate-200 p-3 bg-slate-50/60" data-testid="form-legg-til-notat">
+                  <label className="text-[11px] text-slate-500 block mb-1">Legg til internt notat</label>
+                  <textarea
+                    rows={2}
+                    value={notatTekst}
+                    onChange={(e) => setNotatTekst(e.target.value)}
+                    placeholder="F.eks. «Ringt kunde — bekreftet ny adresse»."
+                    className={`w-full text-sm border rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none ${notatFeil ? "border-rose-300 bg-rose-50/40" : "border-slate-200 bg-white"}`}
+                    data-testid="textarea-notat"
+                  />
+                  {notatFeil && (
+                    <div className="mt-2 text-[12px] text-rose-700" data-testid="text-notat-feil">
+                      {notatFeil}
+                    </div>
+                  )}
+                  <div className="flex justify-end mt-2">
+                    <button
+                      type="button"
+                      onClick={sendNotat}
+                      disabled={notatTekst.trim().length === 0 || notatState.status === "saving"}
+                      className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                      data-testid="btn-legg-til-notat"
+                    >
+                      {notatState.status === "saving" ? "Lagrer…" : "Legg til notat"}
+                    </button>
+                  </div>
+                </div>
+
                 {detalj.interaksjoner.length === 0 ? (
                   <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-interaksjoner-tom">
                     Ingen interaksjoner registrert.

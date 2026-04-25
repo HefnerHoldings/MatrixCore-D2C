@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useEscClose } from "./_shell";
 import { loadArticleDraft, saveArticleDraft, loadJSON, saveJSON, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
-import { useMockApiResource } from "@/lib/useMockApi";
+import { useMockApiResource, useMockApiMutation } from "@/lib/useMockApi";
 
 const verktoy = [
   { id: "b",  ikon: "B",  navn: "Bold" },
@@ -290,12 +290,12 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
   useEscClose(onClose);
   const r = record ?? standardRecord;
 
-  const apiState = useMockApiResource<ArtikkelDetalj>("articles", r.id, {
+  const resourceState = useMockApiResource<ArtikkelDetalj>("articles", r.id, {
     refetchIntervalMs: 3000,
   });
   const detalj: ArtikkelDetalj =
-    apiState.status === "ready"
-      ? apiState.data
+    resourceState.status === "ready"
+      ? resourceState.data
       : detaljerByArtikkel[r.id] ?? standardDetalj;
   const dashOffset = `${detalj.kvalitetScore} 100`;
 
@@ -310,6 +310,17 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
   const [hasLocalDraft, setHasLocalDraft] = useState<boolean>(false);
   const [lagringsFeil, setLagringsFeil] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { state: apiState, mutate, reset } = useMockApiMutation<unknown>("articles", r.id);
+
+  const apiTittelFeil =
+    apiState.status === "error" ? apiState.fieldErrors.tittel ?? null : null;
+  const apiAvsnittFeil =
+    apiState.status === "error" ? apiState.fieldErrors.avsnitt ?? null : null;
+  const apiGenerellFeil =
+    apiState.status === "error"
+      ? apiState.fieldErrors._root ??
+        (Object.keys(apiState.fieldErrors).length === 0 ? apiState.message : null)
+      : null;
 
   // Last lagret utkast fra serveren for denne artikkel-id-en. Andre brukere
   // som åpner samme artikkel ser samme utkast.
@@ -331,22 +342,23 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
         setHasLocalDraft(false);
       }
     });
+    reset();
     return () => {
       avbrutt = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [r.id]);
+  }, [r.id, reset]);
 
   // Når mock-API-en returnerer ferskere innhold (annen fane redigerer
   // samme artikkel) — synk inn endringene, men bare hvis brukeren ikke
   // har et lokalt utkast eller usavede endringer som vil bli overskrevet.
   useEffect(() => {
-    if (apiState.status !== "ready") return;
+    if (resourceState.status !== "ready") return;
     if (hasLocalDraft || dirty) return;
-    setAvsnitt(apiState.data.avsnitt);
-    setSistLagret(apiState.data.sistLagret);
-  }, [apiState, hasLocalDraft, dirty]);
+    setAvsnitt(resourceState.data.avsnitt);
+    setSistLagret(resourceState.data.sistLagret);
+  }, [resourceState, hasLocalDraft, dirty]);
 
   const lagreNa = async (nyTittel: string, nyttAvsnitt: string[]) => {
     const tid = nowHM();
@@ -372,6 +384,18 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
     setSistLagret(tid);
     setDirty(false);
     setHasLocalDraft(true);
+
+    // Send også til mock API slik at endringer kommer tilbake hvis noen henter
+    // artikkelen senere i samme økt (in-memory på serveren).
+    await mutate("PUT", {
+      tittel: nyTittel,
+      avsnitt: nyttAvsnitt,
+      kvalitetScore: detalj.kvalitetScore,
+      kvalitetTone: detalj.kvalitetTone,
+      kvalitetTekst: detalj.kvalitetTekst,
+      svakheter: detalj.svakheter,
+      sistLagret: tid,
+    });
   };
 
   // Debounced auto-lagring 800 ms etter siste endring.
@@ -410,16 +434,18 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
             type="text"
             value={tittel}
             onChange={(e) => oppdaterTittel(e.target.value)}
-            className="flex-1 text-base font-semibold text-slate-900 bg-transparent border-0 focus:outline-none focus:ring-0"
+            className={`flex-1 text-base font-semibold text-slate-900 bg-transparent border-0 focus:outline-none focus:ring-1 rounded px-1 ${apiTittelFeil ? "ring-1 ring-rose-300" : "focus:ring-slate-300"}`}
             data-testid="input-tittel"
           />
         </div>
         <div className="flex items-center gap-3">
           <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${statusPillTone(r.status)}`} data-testid="status-utkast">{r.status ?? "Utkast"}</span>
           <span className="text-[11px] text-slate-500 flex items-center gap-1.5" data-testid="text-lagret">
-            {lagringsFeil ? (
+            {apiState.status === "error" ? (
+              <span className="text-rose-600" title={apiState.message} data-testid="text-api-feil-pill">⚠ Validering feilet</span>
+            ) : lagringsFeil ? (
               <span className="text-rose-600" title={lagringsFeil}>⚠ Ikke lagret</span>
-            ) : dirty ? (
+            ) : dirty || apiState.status === "saving" ? (
               <>
                 <span className="text-amber-600">●</span> Lagrer …
               </>
@@ -431,6 +457,16 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
           </span>
         </div>
       </header>
+
+      {(apiTittelFeil || apiAvsnittFeil || apiGenerellFeil) && (
+        <div className="px-4 py-2 bg-rose-50 border-b border-rose-200" data-testid="banner-api-feil">
+          <ul className="text-[12px] text-rose-700 space-y-0.5">
+            {apiTittelFeil && <li data-testid="text-tittel-feil">Tittel: {apiTittelFeil}</li>}
+            {apiAvsnittFeil && <li data-testid="text-avsnitt-feil">Innhold: {apiAvsnittFeil}</li>}
+            {apiGenerellFeil && <li>{apiGenerellFeil}</li>}
+          </ul>
+        </div>
+      )}
 
       <div className="flex-1 flex overflow-hidden">
         <aside className="w-12 bg-white border-r border-slate-200 flex flex-col items-center py-4 gap-1.5">

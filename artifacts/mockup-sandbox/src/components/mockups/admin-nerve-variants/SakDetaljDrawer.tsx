@@ -1,4 +1,5 @@
 import { useEscClose, StatusPill } from "./_shell";
+import { getSakDrawerData } from "./drawerData";
 
 function FadedParent() {
   return (
@@ -49,22 +50,14 @@ const prioTone: Record<SakRecord["prioritet"], "crit" | "warn" | "info"> = {
   "Lav":     "info",
 };
 
-type Melding = { fra: "kunde" | "agent"; tid: string; tekst: string };
-
-function fullSideUrl() {
-  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/KundeserviceInnboks`;
+function fullSideUrl(r: SakRecord) {
+  return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/KundeserviceInnboks?sak=${encodeURIComponent(r.id)}`;
 }
 
 export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: SakRecord }) {
   useEscClose(onClose);
   const r: SakRecord = record ?? standardRecord;
-  const fornavn = r.navn.split(" ")[0];
-  const trad: Melding[] = [
-    { fra: "kunde", tid: "12:14", tekst: r.preview },
-    { fra: "agent", tid: "12:42", tekst: `Hei ${fornavn}! Beklager forsinkelsen. Jeg sjekker bestillingen din nå og kommer tilbake innen 30 min.` },
-    { fra: "kunde", tid: "16:22", tekst: "Tusen takk! Trengte den til helgen så håper det går." },
-  ];
-  const aiUtkast = `Hei ${fornavn}! Sporings-link ble dessverre ikke sendt automatisk. Pakken din (${r.id}) er nå hos Posten — link: postnord.no/spor/RT-2812. Den leveres tirsdag 28. apr. Beklager bryderiet! Mvh Royal Tan`;
+  const data = getSakDrawerData(r);
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-sak-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-sak-detalj" />
@@ -80,7 +73,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <a
-              href={fullSideUrl()}
+              href={fullSideUrl(r)}
               target="_blank"
               rel="noreferrer"
               className="text-[11px] text-blue-600 hover:underline px-2 py-1"
@@ -98,22 +91,22 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               <div className="w-10 h-10 rounded-full bg-blue-100 grid place-items-center text-blue-700 text-xs font-semibold shrink-0">{r.initialer}</div>
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-medium text-slate-900 truncate">{r.navn}</div>
-                <div className="text-[11px] text-slate-500 truncate">ingrid.halvorsen@email.no · +47 952 14 882</div>
+                <div className="text-[11px] text-slate-500 truncate" data-testid="text-kontakt-info">{data.kontakt.epost} · {data.kontakt.telefon}</div>
               </div>
-              <span className="text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-700">VIP</span>
+              <span className="text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-700">{data.klubb === "Platina" ? "VIP" : data.klubb.toUpperCase()}</span>
             </div>
             <div className="grid grid-cols-3 gap-2 mt-3 text-center">
               <div>
                 <div className="text-[9px] tracking-wider text-slate-500 uppercase">Klubb</div>
-                <div className="text-sm font-semibold text-slate-800 mt-0.5">Gull</div>
+                <div className="text-sm font-semibold text-slate-800 mt-0.5" data-testid="text-klubb">{data.klubb}</div>
               </div>
               <div>
                 <div className="text-[9px] tracking-wider text-slate-500 uppercase">Ordre</div>
-                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5">14</div>
+                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5" data-testid="text-ordre-antall">{data.ordreAntall}</div>
               </div>
               <div>
                 <div className="text-[9px] tracking-wider text-slate-500 uppercase">CLV</div>
-                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5">kr 8 420</div>
+                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5" data-testid="text-clv">{data.clv}</div>
               </div>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
@@ -128,7 +121,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Samtale</div>
             <ul className="space-y-2">
-              {trad.map((m, i) => (
+              {data.samtale.map((m, i) => (
                 <li
                   key={i}
                   className={`flex ${m.fra === "kunde" ? "justify-start" : "justify-end"}`}
@@ -150,7 +143,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               </span>
               <span className="text-[10px] text-slate-500">Sonnet · varm tone</span>
             </div>
-            <p className="text-[13px] text-slate-800 leading-relaxed bg-white border border-blue-100 rounded-md p-2.5" data-testid="text-ai-utkast">{aiUtkast}</p>
+            <p className="text-[13px] text-slate-800 leading-relaxed bg-white border border-blue-100 rounded-md p-2.5" data-testid="text-ai-utkast">{data.aiUtkast}</p>
             <div className="flex items-center justify-end gap-1.5 mt-2">
               <button className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-1" data-testid="btn-ai-avvis">Avvis</button>
               <button className="text-[11px] text-slate-700 hover:text-slate-900 px-2 py-1" data-testid="btn-ai-rediger">Rediger</button>
@@ -171,7 +164,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Interne notater</div>
             <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-[12px] text-amber-900" data-testid="text-internt-notat">
-              <span className="font-semibold">AB</span> for 1 t — Sjekket sporing — pakken ligger på terminal i Oslo, sendt videre i dag.
+              <span className="font-semibold">{data.internt.initialer}</span> {data.internt.tid} — {data.internt.tekst}
             </div>
           </section>
         </div>

@@ -19,15 +19,42 @@ const spec: { k: string; v: string }[] = [
   { k: "INCI",         v: "Aqua, Glycerin, DHA, Erythrulose, Caprylyl Glycol" },
 ];
 
+type ProduktInfo = { navn: string; sku: string; sub: string };
+
+const defaultInfo: ProduktInfo = {
+  navn: "Self-Tan Mousse Light",
+  sku: "RT-MS-100",
+  sub: "SKU: RT-MS-100 — Lager 142 — kr 349",
+};
+
+const produktKatalog: Record<string, ProduktInfo> = {
+  "RT-MS-100": defaultInfo,
+  "RT-ST-200": { navn: "Self-Tan Mousse Light", sku: "RT-ST-200", sub: "SKU: RT-ST-200 — På lager — kr 489" },
+  "RT-BG-030": { navn: "Bronze Glow Drops",     sku: "RT-BG-030", sub: "SKU: RT-BG-030 — På lager — kr 690" },
+  "RT-AS-150": { navn: "After-Sun Balm",        sku: "RT-AS-150", sub: "SKU: RT-AS-150 — Få igjen — kr 390" },
+  "RT-SO-100": { navn: "Solskin Oil",           sku: "RT-SO-100", sub: "SKU: RT-SO-100 — På lager — kr 590" },
+  "RT-SP-080": { navn: "SPF50 Mineral",         sku: "RT-SP-080", sub: "SKU: RT-SP-080 — Tom — kr 549" },
+  "RT-TM-050": { navn: "Tinted Moisturizer",    sku: "RT-TM-050", sub: "SKU: RT-TM-050 — På lager — kr 429" },
+  "RT-SD-200": { navn: "Self-Tan Mousse Dark",  sku: "RT-SD-200", sub: "SKU: RT-SD-200 — På lager — kr 489" },
+  "RT-TE-001": { navn: "Tan Eraser Mitt",       sku: "RT-TE-001", sub: "SKU: RT-TE-001 — Få igjen — kr 219" },
+};
+
+function readId(): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get("id");
+}
+
 export default function ProduktDetalj() {
+  const id = readId();
+  const info: ProduktInfo = (id && produktKatalog[id]) || defaultInfo;
   return (
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Produkter", "Self-Tan Mousse Light"]}
-      pageTitle="Self-Tan Mousse Light"
-      pageSubtitle="SKU: RT-MS-100 — Lager 142 — kr 349"
+      pageCrumbs={["Nettbutikk", "Produkter", info.navn]}
+      pageTitle={info.navn}
+      pageSubtitle={info.sub}
       nav={nav}
       accent={accent}
       headerActions={

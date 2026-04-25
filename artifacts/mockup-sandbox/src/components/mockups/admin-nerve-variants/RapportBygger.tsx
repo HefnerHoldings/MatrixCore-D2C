@@ -47,7 +47,7 @@ const tableRows = [
 
 const filterChips = ["Periode: Siste 30 d", "Plattform: Alle", "Valuta: NOK", "Eksklusive returnerte"];
 
-const recipientChips = ["silje@royal-tan.no", "marius@royal-tan.no", "+ legg til"];
+const recipientChips = ["silje@royal-tan.no", "marius@royal-tan.no", "⊕ legg til"];
 
 export default function RapportBygger() {
   return (
