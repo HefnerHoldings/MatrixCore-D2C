@@ -1,0 +1,114 @@
+type RecLine = { tekst: string; sum: string };
+
+const linjer: RecLine[] = [
+  { tekst: "Self-Tan Mousse Light    2 x 349,00", sum: "698,00" },
+  { tekst: "Bronze Glow Drops        1 x 349,00", sum: "349,00" },
+  { tekst: "After-Sun Balm           1 x 269,00", sum: "269,00" },
+  { tekst: "Frakt",                                 sum: "79,00"  },
+];
+
+const totaler: RecLine[] = [
+  { tekst: "Subtotal", sum: "1 395,00" },
+  { tekst: "MVA 25 %", sum: "349,00"   },
+  { tekst: "Frakt",    sum: "79,00"    },
+];
+
+function Sep() { return <div className="my-2 text-slate-400 text-[11px] tracking-tight">----------------------------</div>; }
+
+function Row({ l }: { l: RecLine }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 text-[11px] leading-tight">
+      <span className="whitespace-pre">{l.tekst}</span>
+      <span className="tabular-nums">{l.sum}</span>
+    </div>
+  );
+}
+
+export default function KvitteringMal() {
+  return (
+    <div className="min-h-screen bg-slate-200 py-8 px-6" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <div className="max-w-[320px] mx-auto mb-4 flex items-center justify-between bg-white rounded-md border border-slate-200 px-3 py-2 shadow-sm">
+        <div className="text-[11px] text-slate-600 font-mono">RT-10847.txt</div>
+        <div className="flex items-center gap-1.5">
+          <button className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 flex items-center gap-1" data-testid="btn-last-ned">
+            <span aria-hidden>▤</span> Last ned
+          </button>
+          <button className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50" data-testid="btn-skriv-ut">Skriv ut</button>
+          <button className="text-[11px] bg-slate-900 text-white rounded-md px-2 py-1" data-testid="btn-lukk">Lukk</button>
+        </div>
+      </div>
+
+      <div
+        className="mx-auto bg-white shadow-xl border border-slate-300 font-mono text-slate-900 px-5 py-6"
+        style={{ width: 320, minHeight: 860 }}
+        data-testid="paper-kvittering"
+      >
+        <div className="flex flex-col items-center text-center">
+          <span className="w-8 h-8 rounded-md bg-slate-900 text-white grid place-items-center text-sm" aria-hidden>◧</span>
+          <div className="mt-2 text-[12px] font-bold tracking-widest">ROYAL TAN AS</div>
+          <div className="text-[10px] text-slate-600 leading-tight mt-1">
+            Storgata 1<br />
+            0184 Oslo, NO<br />
+            MVA 924 188 762
+          </div>
+        </div>
+
+        <Sep />
+
+        <div className="text-[11px] leading-tight">
+          <div data-testid="text-ordre-id">Ordre #RT-10847</div>
+          <div className="tabular-nums">24.04.2026 14:23</div>
+          <div>Kasse: Nettbutikk</div>
+          <div>Selger: Selvbetjent</div>
+        </div>
+
+        <Sep />
+
+        <div className="space-y-1">
+          {linjer.map((l, i) => <Row key={i} l={l} />)}
+        </div>
+
+        <Sep />
+
+        <div className="space-y-1">
+          {totaler.map((l, i) => <Row key={i} l={l} />)}
+          <div className="flex items-baseline justify-between gap-3 text-[12px] font-bold">
+            <span>TOTAL</span>
+            <span className="tabular-nums" data-testid="text-kvittering-total">1 890,00</span>
+          </div>
+        </div>
+
+        <Sep />
+
+        <div className="text-[11px] leading-tight">
+          <div>Betalt med Vipps</div>
+          <div data-testid="text-trans-id">Trans-ID: VPP-2026-748321</div>
+        </div>
+
+        <Sep />
+
+        <div className="flex flex-col items-center mt-1">
+          <div
+            className="w-[120px] h-[120px] grid place-items-center text-white"
+            style={{
+              background:
+                "repeating-conic-gradient(#0f172a 0% 12.5%, #ffffff 12.5% 25%) 50% 50% / 18px 18px",
+              border: "4px solid #0f172a",
+            }}
+            aria-label="QR-kode"
+            data-testid="img-qr-kode"
+          >
+            <span aria-hidden className="text-[20px] tracking-widest">◧ ◧</span>
+          </div>
+          <div className="text-[10px] text-slate-500 mt-1.5">Skann for sporing</div>
+        </div>
+
+        <div className="text-center text-[11px] mt-4 leading-tight">
+          <div>Takk for handelen <span aria-hidden>★</span></div>
+          <div className="text-slate-600 mt-1">Bytte: 30 dager med kvittering</div>
+          <div className="text-slate-700 mt-1">royal-tan.no</div>
+        </div>
+      </div>
+    </div>
+  );
+}

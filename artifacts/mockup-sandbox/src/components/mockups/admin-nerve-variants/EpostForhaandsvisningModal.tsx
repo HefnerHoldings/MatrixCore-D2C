@@ -1,0 +1,123 @@
+function FadedParent() {
+  return (
+    <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
+      <div className="h-12 bg-zinc-900" />
+      <div className="flex">
+        <div className="w-56 h-screen bg-white border-r border-slate-200" />
+        <div className="flex-1 p-8 space-y-3">
+          <div className="h-6 w-72 bg-slate-200 rounded" />
+          <div className="h-32 bg-white rounded border border-slate-200" />
+          <div className="h-48 bg-white rounded border border-slate-200" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const produkter = [
+  { navn: "Self-Tan Mousse Light", sub: "200 ml — Light shade", pris: "kr 349", grad: "from-amber-200 to-orange-400" },
+  { navn: "Bronze Glow Drops",     sub: "30 ml — Custom mix",   pris: "kr 349", grad: "from-yellow-200 to-amber-500" },
+];
+
+export default function EpostForhaandsvisningModal() {
+  return (
+    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <FadedParent />
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
+      <div className="relative z-10 min-h-screen grid place-items-center p-8">
+        <div className="bg-white rounded-lg shadow-2xl w-full max-w-4xl border border-slate-200" data-testid="modal-epost-forhandsvisning">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+            <div>
+              <div className="text-base font-semibold text-slate-900">Forhåndsvisning: Velkomstmail-flow / Steg 2</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">Royal Tan — 1 248 mottakere matcher segmentet «Nye kunder, 0 ordre»</div>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="flex border border-slate-200 rounded-md overflow-hidden">
+                <button className="text-[12px] px-3 py-1.5 bg-slate-900 text-white font-semibold" data-testid="btn-device-desktop">◧ Desktop</button>
+                <button className="text-[12px] px-3 py-1.5 text-slate-600 hover:bg-slate-50" data-testid="btn-device-mobil">◐ Mobil</button>
+              </div>
+              <span className="text-[12px] text-slate-500 tabular-nums" data-testid="text-zoom">100 %</span>
+              <button className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
+            </div>
+          </div>
+
+          <div className="px-6 py-5 bg-slate-100">
+            <div className="rounded-lg bg-white border border-slate-200 shadow-sm overflow-hidden max-w-2xl mx-auto" data-testid="card-epost">
+              <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/60 text-[12px] space-y-1">
+                <div className="flex gap-2"><span className="text-slate-500 w-16">Emne:</span><span className="font-semibold text-slate-900" data-testid="text-emne">Velkommen til Royal Tan, Anna ★</span></div>
+                <div className="flex gap-2"><span className="text-slate-500 w-16">Fra:</span><span className="text-slate-700">Royal Tan &lt;hei@royal-tan.no&gt;</span></div>
+                <div className="flex gap-2"><span className="text-slate-500 w-16">Til:</span><span className="text-slate-700">anna.b@example.no</span></div>
+              </div>
+
+              <div className="bg-zinc-900 px-6 py-5 text-center">
+                <div className="text-[10px] tracking-[0.3em] text-amber-300 font-semibold">ROYAL TAN</div>
+                <div className="text-[18px] font-serif text-white mt-1 italic">Den naturlige bronsen, hjemme.</div>
+                <div className="mx-auto mt-2 h-px w-12 bg-amber-400" />
+              </div>
+
+              <div className="px-6 py-6">
+                <div className="text-[15px] font-semibold text-slate-900">Hei Anna,</div>
+                <p className="text-[13px] text-slate-700 leading-relaxed mt-3">
+                  Tusen takk for at du har meldt deg på! Jeg heter Silje Larsen og jeg er daglig leder
+                  i Royal Tan. Vi laget denne serien for at du skal kunne få en jevn, varm bronse
+                  uten sol — formulert i Norge, testet på nordisk hud.
+                </p>
+                <p className="text-[13px] text-slate-700 leading-relaxed mt-3">
+                  Som velkomst får du <span className="font-semibold text-slate-900">15 % rabatt</span> på din
+                  første flaske. Bare bruk koden <span className="font-mono bg-amber-50 text-amber-800 px-1.5 py-0.5 rounded">VELKOMMEN15</span> i kassen.
+                </p>
+
+                <div className="grid grid-cols-2 gap-3 mt-5">
+                  {produkter.map((p, i) => (
+                    <div key={i} className="rounded-md border border-slate-200 overflow-hidden" data-testid={`card-produkt-${i}`}>
+                      <div className={`aspect-[4/3] bg-gradient-to-br ${p.grad}`} />
+                      <div className="p-3">
+                        <div className="text-[13px] font-semibold text-slate-900">{p.navn}</div>
+                        <div className="text-[11px] text-slate-500">{p.sub}</div>
+                        <div className="text-[13px] font-semibold text-slate-900 mt-1.5 tabular-nums">{p.pris}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-6 text-center">
+                  <button className="inline-block bg-zinc-900 text-amber-100 text-[13px] font-semibold tracking-wide px-6 py-2.5 rounded" data-testid="btn-cta-bestill">
+                    Bestill første flaske →
+                  </button>
+                </div>
+
+                <div className="text-[11px] text-slate-500 mt-6">
+                  Med vennlig hilsen,<br />
+                  Silje Larsen — Daglig leder, Royal Tan AS
+                </div>
+              </div>
+
+              <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/60 text-[10px] text-slate-500 leading-relaxed text-center">
+                <div>Royal Tan AS — Storgata 12, 0184 Oslo — org.nr 928 142 502</div>
+                <div className="mt-1.5">
+                  Du får denne e-posten fordi du meldte deg på vårt nyhetsbrev. <a className="underline" data-testid="link-avmelding">Meld av</a>.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
+            <div className="flex items-center gap-2 flex-1 max-w-md">
+              <label className="text-[12px] text-slate-600 whitespace-nowrap">Send test til:</label>
+              <input
+                type="text"
+                defaultValue="marius@royal-tan.no"
+                className="flex-1 text-sm border border-slate-200 rounded-md px-3 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                data-testid="input-test-mottaker"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button className="text-sm border border-slate-200 bg-white rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-test">Send test ✉</button>
+              <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
