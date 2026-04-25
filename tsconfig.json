@@ -1,5 +1,12 @@
 {
-  "include": ["client/src/**/*", "shared/**/*", "server/**/*"],
+  "include": [
+    "client/src/**/*",
+    "shared/**/*",
+    "server/**/*",
+    "artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/**/*",
+    "artifacts/mockup-sandbox/src/components/mockups/matrixcore-logos/**/*",
+    "artifacts/mockup-sandbox/src/lib/**/*"
+  ],
   "exclude": ["node_modules", "build", "dist", "**/*.test.ts"],
   "compilerOptions": {
     "incremental": true,
@@ -19,7 +26,10 @@
     "types": ["node", "vite/client"],
     "paths": {
       "@/*": ["./client/src/*"],
-      "@shared/*": ["./shared/*"]
+      "@shared/*": ["./shared/*"],
+      "@admin-nerve/*": ["./artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/*"],
+      "@admin-nerve-lib/*": ["./artifacts/mockup-sandbox/src/lib/*"],
+      "@admin-nerve-mockups/*": ["./artifacts/mockup-sandbox/src/components/mockups/*"]
     }
   }
 }
