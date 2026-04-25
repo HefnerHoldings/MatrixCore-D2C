@@ -179,7 +179,7 @@ const metodeMeta: Record<MetodeId, { navn: string; sub: string }> = {
   kreditt: { navn: "Kreditnota",                  sub: "Brukes på neste ordre"        },
 };
 
-type KommentarHistorikk = { tekst: string; av: string; tid: string };
+type KommentarHistorikk = { id: string; tekst: string; av: string; tid: string; endret?: string };
 
 export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => void; record?: RefusjonRecord }) {
   useEscClose(onClose);
@@ -190,16 +190,29 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   // Persistert per refusjon-id: aktivt utkast + lagret historikk.
   const utkastNokkel = `refusjon-kommentar:${r.id}`;
   const historikkNokkel = `refusjon-historikk:${r.id}`;
+  const NAVAERENDE_BRUKER = "Silje Larsen";
+  const ER_ADMIN = true;
   const [kommentar, setKommentar] = useState<string>(detalj.kommentar);
   const [historikk, setHistorikk] = useState<KommentarHistorikk[]>([]);
   const [sistLagret, setSistLagret] = useState<string | null>(null);
   const [lagringsFeil, setLagringsFeil] = useState<string | null>(null);
+  const [redigerer, setRedigerer] = useState<string | null>(null);
+  const [redigerUtkast, setRedigerUtkast] = useState("");
+  const [bekreftSlett, setBekreftSlett] = useState<string | null>(null);
 
   useEffect(() => {
     setKommentar(loadJSON<string>(utkastNokkel, detalj.kommentar));
-    setHistorikk(loadJSON<KommentarHistorikk[]>(historikkNokkel, []));
+    const lagret = loadJSON<KommentarHistorikk[]>(historikkNokkel, []);
+    // Migrer evt. eldre poster uten id slik at rediger/slett kan adressere dem unikt.
+    const medId = lagret.map((h, i) =>
+      h.id ? h : { ...h, id: `k-${i}-${h.tid}` }
+    );
+    setHistorikk(medId);
     setSistLagret(null);
     setLagringsFeil(null);
+    setRedigerer(null);
+    setRedigerUtkast("");
+    setBekreftSlett(null);
     // detalj.kommentar er stabil per r.id; trygt å utelate fra deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r.id]);
@@ -211,18 +224,59 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
     }
   }, [utkastNokkel, kommentar]);
 
-  const lagreKommentar = () => {
-    const tekst = kommentar.trim();
-    if (!tekst) return;
-    const oppdatert = [...historikk, { tekst, av: "Silje Larsen", tid: nowDateTime() }];
+  const persisterHistorikk = (oppdatert: KommentarHistorikk[]): boolean => {
     if (!saveJSON(historikkNokkel, oppdatert)) {
       setLagringsFeil("Kunne ikke lagre kommentar lokalt — prøv igjen.");
-      return;
+      return false;
     }
     setLagringsFeil(null);
     setHistorikk(oppdatert);
+    return true;
+  };
+
+  const lagreKommentar = () => {
+    const tekst = kommentar.trim();
+    if (!tekst) return;
+    const ny: KommentarHistorikk = {
+      id: `k-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      tekst,
+      av: NAVAERENDE_BRUKER,
+      tid: nowDateTime(),
+    };
+    if (!persisterHistorikk([...historikk, ny])) return;
     setSistLagret(nowHM());
   };
+
+  const startRediger = (id: string, tekst: string) => {
+    setRedigerer(id);
+    setRedigerUtkast(tekst);
+    setBekreftSlett(null);
+  };
+
+  const avbrytRediger = () => {
+    setRedigerer(null);
+    setRedigerUtkast("");
+  };
+
+  const lagreRediger = (id: string) => {
+    const tekst = redigerUtkast.trim();
+    if (!tekst) return;
+    const oppdatert = historikk.map((h) =>
+      h.id === id ? { ...h, tekst, endret: nowHM() } : h
+    );
+    if (!persisterHistorikk(oppdatert)) return;
+    setSistLagret(nowHM());
+    avbrytRediger();
+  };
+
+  const slettKommentar = (id: string) => {
+    const oppdatert = historikk.filter((h) => h.id !== id);
+    if (!persisterHistorikk(oppdatert)) return;
+    setSistLagret(nowHM());
+    setBekreftSlett(null);
+  };
+
+  const kanRedigere = (h: KommentarHistorikk) => ER_ADMIN || h.av === NAVAERENDE_BRUKER;
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-refusjon-wizard">
@@ -329,12 +383,103 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                 <div className="mt-3">
                   <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Kommentar-historikk</div>
                   <div className="space-y-2">
-                    {historikk.map((h, i) => (
-                      <div key={i} className="rounded-md border border-slate-200 p-3 text-sm" data-testid={`historikk-kommentar-${i}`}>
-                        <div className="text-slate-700">{h.tekst}</div>
-                        <div className="text-[11px] text-slate-500 mt-1">{h.av} — {h.tid}</div>
-                      </div>
-                    ))}
+                    {historikk.map((h, i) => {
+                      const erRediger = redigerer === h.id;
+                      const erBekreft = bekreftSlett === h.id;
+                      const visKnapper = kanRedigere(h);
+                      return (
+                        <div key={h.id} className="rounded-md border border-slate-200 p-3 text-sm space-y-2" data-testid={`historikk-kommentar-${i}`}>
+                          {erRediger ? (
+                            <>
+                              <textarea
+                                rows={2}
+                                value={redigerUtkast}
+                                onChange={(e) => setRedigerUtkast(e.target.value)}
+                                className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+                                data-testid={`textarea-rediger-kommentar-${i}`}
+                              />
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={avbrytRediger}
+                                  className="text-[12px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                                  data-testid={`btn-avbryt-rediger-kommentar-${i}`}
+                                >
+                                  Avbryt
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => lagreRediger(h.id)}
+                                  disabled={redigerUtkast.trim().length === 0}
+                                  className="text-[12px] bg-slate-900 text-white rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                                  data-testid={`btn-lagre-rediger-kommentar-${i}`}
+                                >
+                                  Lagre endring
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="text-slate-700" data-testid={`text-kommentar-tekst-${i}`}>{h.tekst}</div>
+                              <div className="flex items-center justify-between">
+                                <div className="text-[11px] text-slate-500">
+                                  {h.av} — {h.tid}
+                                  {h.endret && (
+                                    <span className="ml-1 text-slate-400" data-testid={`text-kommentar-redigert-${i}`}>
+                                      · Redigert {h.endret}
+                                    </span>
+                                  )}
+                                </div>
+                                {visKnapper && !erBekreft && (
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => startRediger(h.id, h.tekst)}
+                                      className="text-[11px] text-slate-600 hover:text-slate-900 hover:underline"
+                                      data-testid={`btn-rediger-kommentar-${i}`}
+                                    >
+                                      Rediger
+                                    </button>
+                                    <span className="text-slate-300">·</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setBekreftSlett(h.id)}
+                                      className="text-[11px] text-rose-600 hover:text-rose-800 hover:underline"
+                                      data-testid={`btn-slett-kommentar-${i}`}
+                                    >
+                                      Slett
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                              {erBekreft && (
+                                <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 flex items-center justify-between" data-testid={`bekreft-slett-kommentar-${i}`}>
+                                  <span>Slett denne kommentaren permanent?</span>
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setBekreftSlett(null)}
+                                      className="text-[12px] border border-rose-200 rounded px-2 py-1 hover:bg-rose-100"
+                                      data-testid={`btn-avbryt-slett-kommentar-${i}`}
+                                    >
+                                      Avbryt
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => slettKommentar(h.id)}
+                                      className="text-[12px] bg-rose-600 text-white rounded px-2 py-1 hover:bg-rose-700"
+                                      data-testid={`btn-bekreft-slett-kommentar-${i}`}
+                                    >
+                                      Slett
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

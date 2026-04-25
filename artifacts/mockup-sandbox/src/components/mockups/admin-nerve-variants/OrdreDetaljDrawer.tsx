@@ -32,7 +32,7 @@ export type OrdreRecord = {
 
 type Linje = { navn: string; antall: number; sum: string };
 type Tidssteg = { tid: string; tekst: string; ferdig: boolean };
-type Notat = { tekst: string; av: string; tid: string };
+type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string };
 type Adresse = { gate: string; postnr: string; by: string; frakt: string };
 type Kontakt = { epost: string; tlf: string };
 type Betaling = { metode: string; ref: string };
@@ -324,35 +324,86 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     : null;
 
   // Brukerlagrede notater per ordre-id (overlever lukking av drawer).
-  const lagringsNokkel = `ordre-notater:${r.id}`;
-  const [lagredeNotater, setLagredeNotater] = useState<Notat[]>([]);
+  const lagringsNokkel = `ordre-notater-v2:${r.id}`;
+  const NAVAERENDE_BRUKER = "Silje Larsen";
+  const ER_ADMIN = true;
+  const [notater, setNotater] = useState<Notat[]>([]);
   const [utkast, setUtkast] = useState("");
   const [sistLagret, setSistLagret] = useState<string | null>(null);
   const [lagringsFeil, setLagringsFeil] = useState<string | null>(null);
+  const [redigerer, setRedigerer] = useState<string | null>(null);
+  const [redigerUtkast, setRedigerUtkast] = useState("");
+  const [bekreftSlett, setBekreftSlett] = useState<string | null>(null);
 
   useEffect(() => {
-    setLagredeNotater(loadJSON<Notat[]>(lagringsNokkel, []));
+    const seed: Notat[] = detalj.notater.map((n, i) => ({ ...n, id: `seed-${i}` }));
+    const lagret = loadJSON<Notat[] | null>(lagringsNokkel, null);
+    setNotater(lagret ?? seed);
     setUtkast("");
     setSistLagret(null);
     setLagringsFeil(null);
+    setRedigerer(null);
+    setRedigerUtkast("");
+    setBekreftSlett(null);
+    // detalj.notater er stabil per r.id
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lagringsNokkel]);
+
+  const persisterNotater = (oppdatert: Notat[]): boolean => {
+    if (!saveJSON(lagringsNokkel, oppdatert)) {
+      setLagringsFeil("Kunne ikke lagre notat lokalt — prøv igjen.");
+      return false;
+    }
+    setLagringsFeil(null);
+    setNotater(oppdatert);
+    return true;
+  };
 
   const lagreNotat = () => {
     const tekst = utkast.trim();
     if (!tekst) return;
-    const nytt: Notat = { tekst, av: "Silje Larsen", tid: nowDateTime() };
-    const oppdatert = [...lagredeNotater, nytt];
-    if (!saveJSON(lagringsNokkel, oppdatert)) {
-      setLagringsFeil("Kunne ikke lagre notat lokalt — prøv igjen.");
-      return;
-    }
-    setLagringsFeil(null);
-    setLagredeNotater(oppdatert);
+    const nytt: Notat = {
+      id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      tekst,
+      av: NAVAERENDE_BRUKER,
+      tid: nowDateTime(),
+    };
+    if (!persisterNotater([...notater, nytt])) return;
     setSistLagret(nowHM());
     setUtkast("");
   };
 
-  const alleNotater: Notat[] = [...detalj.notater, ...lagredeNotater];
+  const startRediger = (id: string, tekst: string) => {
+    setRedigerer(id);
+    setRedigerUtkast(tekst);
+    setBekreftSlett(null);
+  };
+
+  const avbrytRediger = () => {
+    setRedigerer(null);
+    setRedigerUtkast("");
+  };
+
+  const lagreRediger = (id: string) => {
+    const tekst = redigerUtkast.trim();
+    if (!tekst) return;
+    const oppdatert = notater.map((n) =>
+      n.id === id ? { ...n, tekst, endret: nowHM() } : n
+    );
+    if (!persisterNotater(oppdatert)) return;
+    setSistLagret(nowHM());
+    avbrytRediger();
+  };
+
+  const slettNotat = (id: string) => {
+    const oppdatert = notater.filter((n) => n.id !== id);
+    if (!persisterNotater(oppdatert)) return;
+    setSistLagret(nowHM());
+    setBekreftSlett(null);
+  };
+
+  const kanRedigere = (n: Notat) => ER_ADMIN || n.av === NAVAERENDE_BRUKER;
+  const tidslinjeNotater = notater.filter((n) => n.av === NAVAERENDE_BRUKER);
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-ordre-detalj">
@@ -430,11 +481,14 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                   <div className="text-[11px] text-slate-500 tabular-nums">{t.tid}</div>
                 </li>
               ))}
-              {lagredeNotater.map((n, i) => (
-                <li key={`tidslinje-notat-${i}`} className="relative" data-testid={`step-notat-${i}`}>
+              {tidslinjeNotater.map((n, i) => (
+                <li key={`tidslinje-notat-${n.id ?? i}`} className="relative" data-testid={`step-notat-${i}`}>
                   <span className="absolute -left-[22px] top-0.5 w-3 h-3 rounded-full grid place-items-center text-[8px] bg-amber-500 text-white">✎</span>
                   <div className="text-sm text-slate-800">Internt notat lagt til</div>
-                  <div className="text-[11px] text-slate-500">{n.av} — {n.tid}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {n.av} — {n.tid}
+                    {n.endret && <span className="ml-1 text-slate-400">· Redigert {n.endret}</span>}
+                  </div>
                   <div className="text-[12px] text-slate-600 mt-0.5 italic">«{n.tekst}»</div>
                 </li>
               ))}
@@ -450,18 +504,110 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 </div>
               )}
             </div>
-            {alleNotater.length === 0 ? (
+            {notater.length === 0 ? (
               <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-notat-tom">
                 Ingen interne notater på denne ordren ennå.
               </div>
             ) : (
               <div className="space-y-2">
-                {alleNotater.map((n, i) => (
-                  <div key={i} className="rounded-md border border-slate-200 p-3 text-sm space-y-2" data-testid={`notat-${i}`}>
-                    <div className="text-slate-700">{n.tekst}</div>
-                    <div className="text-[11px] text-slate-500">{n.av} — {n.tid}</div>
-                  </div>
-                ))}
+                {notater.map((n, i) => {
+                  const id = n.id ?? `idx-${i}`;
+                  const erRediger = redigerer === id;
+                  const erBekreft = bekreftSlett === id;
+                  const visKnapper = kanRedigere(n);
+                  return (
+                    <div key={id} className="rounded-md border border-slate-200 p-3 text-sm space-y-2" data-testid={`notat-${i}`}>
+                      {erRediger ? (
+                        <>
+                          <textarea
+                            rows={2}
+                            value={redigerUtkast}
+                            onChange={(e) => setRedigerUtkast(e.target.value)}
+                            className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+                            data-testid={`textarea-rediger-notat-${i}`}
+                          />
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={avbrytRediger}
+                              className="text-[12px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                              data-testid={`btn-avbryt-rediger-notat-${i}`}
+                            >
+                              Avbryt
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => lagreRediger(id)}
+                              disabled={redigerUtkast.trim().length === 0}
+                              className="text-[12px] bg-slate-900 text-white rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                              data-testid={`btn-lagre-rediger-notat-${i}`}
+                            >
+                              Lagre endring
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-slate-700" data-testid={`text-notat-tekst-${i}`}>{n.tekst}</div>
+                          <div className="flex items-center justify-between">
+                            <div className="text-[11px] text-slate-500">
+                              {n.av} — {n.tid}
+                              {n.endret && (
+                                <span className="ml-1 text-slate-400" data-testid={`text-notat-redigert-${i}`}>
+                                  · Redigert {n.endret}
+                                </span>
+                              )}
+                            </div>
+                            {visKnapper && !erBekreft && (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => startRediger(id, n.tekst)}
+                                  className="text-[11px] text-slate-600 hover:text-slate-900 hover:underline"
+                                  data-testid={`btn-rediger-notat-${i}`}
+                                >
+                                  Rediger
+                                </button>
+                                <span className="text-slate-300">·</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setBekreftSlett(id)}
+                                  className="text-[11px] text-rose-600 hover:text-rose-800 hover:underline"
+                                  data-testid={`btn-slett-notat-${i}`}
+                                >
+                                  Slett
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                          {erBekreft && (
+                            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 flex items-center justify-between" data-testid={`bekreft-slett-notat-${i}`}>
+                              <span>Slett dette notatet permanent?</span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setBekreftSlett(null)}
+                                  className="text-[12px] border border-rose-200 rounded px-2 py-1 hover:bg-rose-100"
+                                  data-testid={`btn-avbryt-slett-notat-${i}`}
+                                >
+                                  Avbryt
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => slettNotat(id)}
+                                  className="text-[12px] bg-rose-600 text-white rounded px-2 py-1 hover:bg-rose-700"
+                                  data-testid={`btn-bekreft-slett-notat-${i}`}
+                                >
+                                  Slett
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
             {refusjonNotat && (
