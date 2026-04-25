@@ -51,34 +51,117 @@ export function NerveShell({
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       {/* Sidebar */}
-      <aside className="w-[220px] shrink-0 bg-slate-900 text-slate-100 min-h-screen flex flex-col">
-        <div className="px-5 pt-6 pb-5 border-b border-slate-800">
-          <div className="text-white font-semibold tracking-tight text-lg leading-tight">{brand}</div>
-          <div className="text-[10px] tracking-[0.3em] text-slate-400 mt-1">{productName}</div>
+      <aside
+        className="w-[240px] shrink-0 text-zinc-100 min-h-screen flex flex-col relative overflow-hidden"
+        style={{
+          background:
+            "radial-gradient(120% 80% at 0% 0%, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0) 60%), linear-gradient(180deg, #050507 0%, #0a0a0f 35%, #08080c 100%)",
+          boxShadow: "inset -1px 0 0 rgba(255,255,255,0.04)",
+        }}
+      >
+        {/* Ambient glow that follows the accent color */}
+        <div
+          aria-hidden
+          className="absolute -top-24 -left-16 w-72 h-72 rounded-full opacity-30 blur-3xl pointer-events-none"
+          style={{ background: `radial-gradient(closest-side, ${accent.hex}55, transparent)` }}
+        />
+        <div
+          aria-hidden
+          className="absolute -bottom-20 -right-10 w-56 h-56 rounded-full opacity-20 blur-3xl pointer-events-none"
+          style={{ background: `radial-gradient(closest-side, ${accent.hex}33, transparent)` }}
+        />
+        {/* Right edge hairline gradient */}
+        <div
+          aria-hidden
+          className="absolute top-0 right-0 bottom-0 w-px pointer-events-none"
+          style={{ background: `linear-gradient(180deg, transparent 0%, ${accent.hex}55 30%, ${accent.hex}55 70%, transparent 100%)` }}
+        />
+        {/* Faint scanline texture */}
+        <div
+          aria-hidden
+          className="absolute inset-0 pointer-events-none opacity-[0.04]"
+          style={{ backgroundImage: "repeating-linear-gradient(180deg, rgba(255,255,255,0.6) 0px, rgba(255,255,255,0.6) 1px, transparent 1px, transparent 3px)" }}
+        />
+
+        {/* Brand */}
+        <div className="relative px-5 pt-6 pb-5 border-b border-white/5">
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-9 h-9 rounded-md grid place-items-center text-white font-bold text-sm shadow-lg"
+              style={{
+                background: `linear-gradient(135deg, ${accent.hex} 0%, #18181b 100%)`,
+                boxShadow: `0 0 0 1px ${accent.hex}55, 0 8px 24px -10px ${accent.hex}aa`,
+              }}
+            >
+              {brand.slice(0, 1)}
+            </div>
+            <div>
+              <div className="text-white font-semibold tracking-tight text-[15px] leading-tight">{brand}</div>
+              <div className="text-[9px] tracking-[0.35em] text-zinc-500 mt-0.5 font-mono">{productName}</div>
+            </div>
+          </div>
         </div>
-        <nav className="flex-1 overflow-y-auto py-4">
+
+        {/* Nav */}
+        <nav className="relative flex-1 overflow-y-auto py-4">
           {nav.map((section) => (
             <div key={section.label} className="mb-5">
-              <div className="px-5 text-[10px] tracking-[0.2em] text-slate-500 mb-2">{section.label}</div>
-              <ul>
+              <div className="px-5 text-[9px] tracking-[0.3em] text-zinc-600 mb-2 font-mono">{section.label}</div>
+              <ul className="px-2.5 space-y-0.5">
                 {section.items.map((it) => (
                   <li key={it.id}>
                     <button
                       data-testid={`nav-${it.id}`}
-                      className={`w-full flex items-center gap-3 px-5 py-2 text-sm transition ${
+                      className={`group relative w-full flex items-center gap-3 px-3 py-2 rounded-md text-[13px] transition-all ${
                         it.active
-                          ? `${accent.bg} text-white`
-                          : "text-slate-300 hover:bg-slate-800"
+                          ? "text-white"
+                          : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
                       }`}
+                      style={
+                        it.active
+                          ? {
+                              background: `linear-gradient(90deg, ${accent.hex}25 0%, ${accent.hex}08 60%, transparent 100%)`,
+                              boxShadow: `inset 0 0 0 1px ${accent.hex}40, 0 4px 18px -8px ${accent.hex}80`,
+                            }
+                          : undefined
+                      }
                     >
-                      <span className="w-4 h-4 flex items-center justify-center opacity-90">{it.icon}</span>
-                      <span className="flex-1 text-left">{it.label}</span>
+                      {/* Left rail highlight */}
+                      {it.active && (
+                        <span
+                          aria-hidden
+                          className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-r"
+                          style={{
+                            background: `linear-gradient(180deg, ${accent.hex} 0%, ${accent.hex}66 100%)`,
+                            boxShadow: `0 0 8px ${accent.hex}, 0 0 14px ${accent.hex}80`,
+                          }}
+                        />
+                      )}
+                      <span
+                        className={`w-5 h-5 grid place-items-center text-[12px] ${it.active ? "" : "opacity-70 group-hover:opacity-100"}`}
+                        style={it.active ? { color: accent.hex, filter: `drop-shadow(0 0 6px ${accent.hex}aa)` } : undefined}
+                      >
+                        {it.icon}
+                      </span>
+                      <span className="flex-1 text-left tracking-tight">{it.label}</span>
                       {it.badge != null && (
-                        <span className={`text-[10px] ${it.active ? "bg-white/20" : "bg-slate-800"} text-white rounded px-1.5 py-0.5`}>
+                        <span
+                          className="text-[9px] px-1.5 py-0.5 rounded-sm font-mono tabular-nums"
+                          style={
+                            it.active
+                              ? { background: `${accent.hex}30`, color: "#fff", boxShadow: `inset 0 0 0 1px ${accent.hex}55` }
+                              : { background: "rgba(255,255,255,0.06)", color: "rgb(161 161 170)" }
+                          }
+                        >
                           {it.badge}
                         </span>
                       )}
-                      {it.dot && <span className="w-1.5 h-1.5 rounded-full bg-white/90" />}
+                      {it.dot && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{ background: accent.hex, boxShadow: `0 0 8px ${accent.hex}, 0 0 14px ${accent.hex}80` }}
+                        />
+                      )}
                     </button>
                   </li>
                 ))}
@@ -86,9 +169,38 @@ export function NerveShell({
             </div>
           ))}
         </nav>
-        <div className="px-5 py-3 border-t border-slate-800 text-[10px] text-emerald-400 flex items-center gap-2">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          Alle systemer operative
+
+        {/* System status footer */}
+        <div className="relative px-5 py-3.5 border-t border-white/5 bg-black/20 backdrop-blur-sm">
+          <div className="flex items-center justify-between text-[10px]">
+            <div className="flex items-center gap-2 text-emerald-400 font-mono tracking-wider">
+              <span className="relative flex w-1.5 h-1.5">
+                <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
+                <span className="relative w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              </span>
+              SYSTEM ONLINE
+            </div>
+            <div className="text-zinc-600 font-mono">v2.4.1</div>
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-1">
+            {[78, 92, 64].map((v, i) => (
+              <div key={i} className="space-y-0.5">
+                <div className="text-[8px] text-zinc-600 font-mono tracking-wider">
+                  {["CPU", "MEM", "I/O"][i]}
+                </div>
+                <div className="h-1 bg-white/[0.05] rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${v}%`,
+                      background: `linear-gradient(90deg, ${accent.hex}, ${accent.hex}88)`,
+                      boxShadow: `0 0 6px ${accent.hex}80`,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </aside>
 
