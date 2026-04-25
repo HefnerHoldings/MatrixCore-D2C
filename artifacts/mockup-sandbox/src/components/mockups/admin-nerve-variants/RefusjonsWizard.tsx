@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
 import { loadJSON, saveJSON, nowHM, nowDateTime } from "./_hubPersistence";
+import { useMockApiResource } from "@/lib/useMockApi";
 
 function FadedParent() {
   return (
@@ -184,7 +185,13 @@ type KommentarHistorikk = { id: string; tekst: string; av: string; tid: string; 
 export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => void; record?: RefusjonRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
-  const detalj = detaljerByRefusjon[r.id] ?? fallbackDetalj(r);
+  const apiState = useMockApiResource<RefusjonDetalj>("refunds", r.id, {
+    refetchIntervalMs: 3000,
+  });
+  const detalj: RefusjonDetalj =
+    apiState.status === "ready"
+      ? apiState.data
+      : detaljerByRefusjon[r.id] ?? fallbackDetalj(r);
   const stegTekst = `Steg ${detalj.steg} av 3`;
 
   // Persistert per refusjon-id: aktivt utkast + lagret historikk.

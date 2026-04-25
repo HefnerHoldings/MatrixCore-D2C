@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
 import { loadJSON, saveJSON, nowHM, nowDateTime } from "./_hubPersistence";
+import { useMockApiResource } from "@/lib/useMockApi";
 
 function FadedParent() {
   return (
@@ -318,7 +319,14 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const r: OrdreRecord = record ?? standardRecord;
   const init = r.initialer ?? initialer(r.kunde);
   const tidLinje = r.tid ? `${r.tid} — Royal Tan AS` : `${standardRecord.tid} — Royal Tan AS`;
-  const detalj = detaljerByOrdre[r.id] ?? fallbackDetalj(r);
+
+  const apiState = useMockApiResource<OrdreDetalj>("orders", r.id, {
+    refetchIntervalMs: 3000,
+  });
+  const detalj: OrdreDetalj =
+    apiState.status === "ready"
+      ? apiState.data
+      : detaljerByOrdre[r.id] ?? fallbackDetalj(r);
   const refusjonNotat = r.status === "Returnert"
     ? "Refundert delvis — se RET-1042 for detaljer."
     : null;

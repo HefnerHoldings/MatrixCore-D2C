@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useEscClose } from "./_shell";
 import { loadJSON, saveJSON, nowHM } from "./_hubPersistence";
+import { useMockApiResource } from "@/lib/useMockApi";
 
 const verktoy = [
   { id: "b",  ikon: "B",  navn: "Bold" },
@@ -281,16 +282,23 @@ type ArtikkelUtkast = { tittel: string; avsnitt: string[] };
 function EditorBody({ onClose, record }: { onClose: () => void; record?: ArtikkelRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
-  const detalj = detaljerByArtikkel[r.id] ?? standardDetalj;
+
+  const apiState = useMockApiResource<ArtikkelDetalj>("articles", r.id, {
+    refetchIntervalMs: 3000,
+  });
+  const detalj: ArtikkelDetalj =
+    apiState.status === "ready"
+      ? apiState.data
+      : detaljerByArtikkel[r.id] ?? standardDetalj;
   const dashOffset = `${detalj.kvalitetScore} 100`;
 
   const utkastNokkel = `artikkel-utkast:${r.id}`;
-  const seedUtkast: ArtikkelUtkast = { tittel: r.tittel, avsnitt: detalj.avsnitt };
 
   const [tittel, setTittel] = useState<string>(r.tittel);
   const [avsnitt, setAvsnitt] = useState<string[]>(detalj.avsnitt);
   const [sistLagret, setSistLagret] = useState<string>(detalj.sistLagret);
   const [dirty, setDirty] = useState<boolean>(false);
+  const [hasLocalDraft, setHasLocalDraft] = useState<boolean>(false);
   const [lagringsFeil, setLagringsFeil] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -300,12 +308,14 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
     if (lagret) {
       setTittel(lagret.tittel);
       setAvsnitt(lagret.avsnitt);
+      setHasLocalDraft(true);
       const meta = loadJSON<{ tid: string } | null>(`${utkastNokkel}:meta`, null);
       if (meta?.tid) setSistLagret(meta.tid);
     } else {
-      setTittel(seedUtkast.tittel);
-      setAvsnitt(seedUtkast.avsnitt);
+      setTittel(r.tittel);
+      setAvsnitt(detalj.avsnitt);
       setSistLagret(detalj.sistLagret);
+      setHasLocalDraft(false);
     }
     setDirty(false);
     setLagringsFeil(null);
@@ -314,6 +324,16 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r.id]);
+
+  // Når mock-API-en returnerer ferskere innhold (annen fane redigerer
+  // samme artikkel) — synk inn endringene, men bare hvis brukeren ikke
+  // har et lokalt utkast eller usavede endringer som vil bli overskrevet.
+  useEffect(() => {
+    if (apiState.status !== "ready") return;
+    if (hasLocalDraft || dirty) return;
+    setAvsnitt(apiState.data.avsnitt);
+    setSistLagret(apiState.data.sistLagret);
+  }, [apiState, hasLocalDraft, dirty]);
 
   const lagreNa = (nyTittel: string, nyttAvsnitt: string[]) => {
     const tid = nowHM();

@@ -88,7 +88,9 @@ function SkeletonBlock({ className = "" }: { className?: string }) {
 export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void; record?: KundeRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
-  const state = useMockApiResource<RawKundeDetalj>("customers", r.id);
+  const state = useMockApiResource<RawKundeDetalj>("customers", r.id, {
+    refetchIntervalMs: 3000,
+  });
   const detalj = state.status === "ready" ? mapDetalj(state.data) : null;
   const visteOrdrer = detalj?.ordrer.slice(0, 4) ?? [];
 
