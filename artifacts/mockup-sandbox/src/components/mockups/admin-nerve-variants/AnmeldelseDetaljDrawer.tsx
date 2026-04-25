@@ -1,4 +1,5 @@
 import { useEscClose, StatusPill } from "./_shell";
+import { getAnmeldelseDrawerData } from "./drawerData";
 
 function FadedParent() {
   return (
@@ -47,17 +48,6 @@ const aiCheckTone: Record<AnmeldelseRecord["ai"], { bg: string; fg: string; reas
   "Banneord": { bg: "bg-rose-50",    fg: "text-rose-700",    reason: "Inneholder banneord eller upassende språk. Anbefales avvist." },
 };
 
-const kundeOrdre = [
-  { id: "RT-2812", produkt: "Self-Tan Mousse Light",  dato: "12. apr 2026" },
-  { id: "RT-2614", produkt: "Tan Mitt Premium",       dato: "02. mar 2026" },
-  { id: "RT-2487", produkt: "Bronze Glow Body Oil",   dato: "18. feb 2026" },
-];
-
-const tidligereAnmeldelser: { rating: number; produkt: string; dato: string }[] = [
-  { rating: 5, produkt: "Tan Mitt Premium",     dato: "for 6 uker" },
-  { rating: 4, produkt: "Bronze Glow Body Oil", dato: "for 9 uker" },
-];
-
 function fullSideUrl() {
   return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/Anmeldelser`;
 }
@@ -66,10 +56,7 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
   useEscClose(onClose);
   const r: AnmeldelseRecord = record ?? standardRecord;
   const ai = aiCheckTone[r.ai];
-  const fornavn = r.navn.split(" ")[0];
-  const aiUtkast = r.ai === "Banneord"
-    ? `Hei ${fornavn}! Takk for at du tok deg tid. Vi forstår at opplevelsen ikke ble som forventet og vil gjerne høre mer — vårt team tar kontakt direkte. Mvh Royal Tan`
-    : `Hei ${fornavn}! Tusen takk for tilbakemeldingen — så fint å høre at du er fornøyd. Vi setter stor pris på at du tok deg tid til å dele opplevelsen. Mvh Royal Tan`;
+  const data = getAnmeldelseDrawerData(r);
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-anmeldelse-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-anmeldelse-detalj" />
@@ -122,15 +109,15 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
             <div className="rounded-md border border-slate-200 p-3 grid grid-cols-3 gap-2 text-center">
               <div>
                 <div className="text-[9px] tracking-wider text-slate-500 uppercase">Status</div>
-                <div className="text-sm font-semibold text-slate-800 mt-0.5">VIP</div>
+                <div className="text-sm font-semibold text-slate-800 mt-0.5" data-testid="text-kunde-status">{data.kunde.status}</div>
               </div>
               <div>
                 <div className="text-[9px] tracking-wider text-slate-500 uppercase">Ordre</div>
-                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5">12</div>
+                <div className="text-sm font-semibold text-slate-800 tabular-nums mt-0.5" data-testid="text-kunde-ordre">{data.kunde.ordre}</div>
               </div>
               <div>
                 <div className="text-[9px] tracking-wider text-slate-500 uppercase">Snitt rating</div>
-                <div className="text-sm font-semibold text-amber-500 mt-0.5">4,7 ★</div>
+                <div className="text-sm font-semibold text-amber-500 mt-0.5" data-testid="text-kunde-rating">{data.kunde.snittRating}</div>
               </div>
             </div>
           </section>
@@ -138,7 +125,7 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Siste ordre</div>
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
-              {kundeOrdre.map((o, i) => (
+              {data.ordre.map((o, i) => (
                 <li key={i} className="flex items-center justify-between px-3 py-2 text-[12px]" data-testid={`row-ordre-${o.id}`}>
                   <span className="font-mono text-slate-700">{o.id}</span>
                   <span className="text-slate-700 truncate flex-1 mx-3 text-right">{o.produkt}</span>
@@ -151,7 +138,7 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
           <section>
             <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Tidligere anmeldelser</div>
             <ul className="space-y-1.5">
-              {tidligereAnmeldelser.map((a, i) => (
+              {data.tidligere.map((a, i) => (
                 <li key={i} className="flex items-center justify-between text-[12px] px-3 py-2 border border-slate-100 rounded-md" data-testid={`row-tidligere-${i}`}>
                   <span className="text-amber-500">{"★".repeat(a.rating)}<span className="text-slate-200">{"★".repeat(5 - a.rating)}</span></span>
                   <span className="text-slate-700 truncate flex-1 mx-3">{a.produkt}</span>
@@ -168,7 +155,8 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
             </div>
             <textarea
               rows={4}
-              defaultValue={aiUtkast}
+              key={r.id}
+              defaultValue={data.aiUtkast}
               className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
               data-testid="textarea-svar"
             />
