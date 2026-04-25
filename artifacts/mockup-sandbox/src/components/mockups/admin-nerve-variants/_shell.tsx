@@ -106,10 +106,161 @@ export function NerveShell({
   children: ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 flex" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      {/* Hub-strip — global hub-velger (spans full width above everything) */}
+      <div
+        className="relative flex items-stretch h-12 shrink-0 px-3 z-20"
+        style={{
+          background: "linear-gradient(180deg, #0b0b0f 0%, #0a0a0d 100%)",
+          boxShadow: "inset 0 -1px 0 rgba(255,255,255,0.06), 0 1px 0 rgba(0,0,0,0.4)",
+        }}
+      >
+        {/* Workspace switcher */}
+        <button
+          className="relative z-10 flex items-center gap-2.5 pr-3 mr-2 hover:bg-white/[0.04] transition rounded-md group"
+          style={{ width: "228px" }}
+          data-testid="btn-workspace"
+          aria-label="Bytt arbeidsområde"
+        >
+          <div
+            className="w-7 h-7 rounded-md grid place-items-center text-white text-[11px] font-bold shrink-0 ml-0.5"
+            style={{
+              background: "linear-gradient(135deg, #18181b 0%, #27272a 100%)",
+              boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08), 0 4px 10px -4px rgba(0,0,0,0.6)",
+            }}
+          >
+            <span style={{ background: "linear-gradient(135deg, #fff, #a1a1aa)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>RT</span>
+          </div>
+          <div className="flex flex-col items-start min-w-0">
+            <div className="text-[11.5px] font-semibold text-zinc-100 leading-none tracking-tight">Royal Tan</div>
+            <div className="text-[9px] text-zinc-500 font-medium tracking-wide mt-0.5">AS · norge</div>
+          </div>
+          <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400 transition ml-auto" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 6l3 3 3-3" />
+          </svg>
+        </button>
+
+        {/* Divider */}
+        <div className="self-center w-px h-6 bg-white/[0.06] mr-1" />
+
+        {/* Hub tabs */}
+        <div className="relative z-10 flex items-stretch">
+          {HUBS.map((h) => {
+            const isActive = activeHub === h.key;
+            return (
+              <button
+                key={h.key}
+                className="relative group flex items-center gap-2 px-3.5 transition-colors"
+                style={{ color: isActive ? "#ffffff" : "rgba(228,228,231,0.6)" }}
+                onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.color = "rgba(255,255,255,0.9)"; }}
+                onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.color = "rgba(228,228,231,0.6)"; }}
+                data-testid={`hub-tab-${h.key}`}
+              >
+                {!isActive && (
+                  <span
+                    aria-hidden
+                    className="absolute inset-y-2 inset-x-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity"
+                    style={{ background: "rgba(255,255,255,0.04)" }}
+                  />
+                )}
+                <span
+                  className="relative z-10 transition-colors"
+                  style={{ color: isActive ? h.color : undefined }}
+                >
+                  <HubIcon hub={h.key} />
+                </span>
+                <span className="relative z-10 text-[12.5px] font-medium tracking-tight">
+                  {h.label}
+                </span>
+                {isActive && (
+                  <>
+                    <span
+                      aria-hidden
+                      className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full"
+                      style={{
+                        background: `linear-gradient(90deg, transparent, ${h.color} 20%, ${h.color} 80%, transparent)`,
+                        boxShadow: `0 0 10px ${h.color}, 0 0 20px ${h.color}80`,
+                      }}
+                    />
+                    <span
+                      aria-hidden
+                      className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full"
+                      style={{ background: h.color, boxShadow: `0 0 8px ${h.color}` }}
+                    />
+                  </>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right side cluster */}
+        <div className="ml-auto relative z-10 flex items-center gap-1.5">
+          <div
+            className="flex items-center gap-1.5 px-2.5 h-7 rounded-md"
+            style={{
+              background: "linear-gradient(180deg, rgba(16,185,129,0.12), rgba(16,185,129,0.06))",
+              boxShadow: "inset 0 0 0 1px rgba(16,185,129,0.25)",
+            }}
+          >
+            <span className="relative flex w-1.5 h-1.5">
+              <span className="absolute inset-0 rounded-full animate-ping opacity-60" style={{ background: "#10b981" }} />
+              <span className="relative w-1.5 h-1.5 rounded-full" style={{ background: "#10b981", boxShadow: "0 0 6px #10b981" }} />
+            </span>
+            <span className="text-[10px] font-mono font-semibold tracking-[0.1em] text-emerald-300">PROD</span>
+          </div>
+
+          <button
+            className="flex items-center gap-1.5 px-2.5 h-7 rounded-md transition group"
+            style={{
+              background: "rgba(255,255,255,0.03)",
+              boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)",
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; }}
+            data-testid="btn-source-filter"
+            aria-label="Filtrer på kilde"
+          >
+            <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-400" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 4h10M5 8h6M7 12h2" />
+            </svg>
+            <span className="text-[11px] font-medium text-zinc-200">Alle kilder</span>
+            <span
+              className="text-[9px] font-mono font-semibold tabular-nums px-1.5 py-0.5 rounded"
+              style={{ background: "rgba(255,255,255,0.08)", color: "#fafafa" }}
+            >
+              8
+            </span>
+            <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-500" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M5 6l3 3 3-3" />
+            </svg>
+          </button>
+
+          <button
+            className="flex items-center gap-1.5 px-2.5 h-7 rounded-md transition group"
+            style={{
+              background: "rgba(255,255,255,0.03)",
+              boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)",
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; }}
+            data-testid="btn-cmd-palette"
+            aria-label="Kommando-palett"
+          >
+            <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-400" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M5 3.5a1.5 1.5 0 1 0 0 3h6a1.5 1.5 0 1 0 0-3M5 9.5a1.5 1.5 0 1 0 0 3h6a1.5 1.5 0 1 0 0-3" />
+            </svg>
+            <span className="text-[11px] font-medium text-zinc-200">Hopp til</span>
+            <kbd className="text-[9px] font-mono text-zinc-300 bg-white/10 rounded px-1 py-0.5 leading-none">⌘K</kbd>
+          </button>
+        </div>
+      </div>
+
+      {/* Body — sidebar + main */}
+      <div className="flex flex-1 min-h-0">
       {/* Sidebar */}
       <aside
-        className="w-[240px] shrink-0 text-zinc-100 min-h-screen flex flex-col relative overflow-hidden"
+        className="w-[240px] shrink-0 text-zinc-100 flex flex-col relative overflow-hidden"
         style={{
           background:
             "radial-gradient(120% 80% at 0% 0%, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0) 60%), linear-gradient(180deg, #050507 0%, #0a0a0f 35%, #08080c 100%)",
@@ -263,156 +414,6 @@ export function NerveShell({
 
       {/* Main */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Hub-strip — global hub-velger (modern command bar) */}
-        <div
-          className="relative flex items-stretch h-12 shrink-0 px-3"
-          style={{
-            background: "linear-gradient(180deg, #0b0b0f 0%, #0a0a0d 100%)",
-            boxShadow: "inset 0 -1px 0 rgba(255,255,255,0.06), 0 1px 0 rgba(0,0,0,0.4)",
-          }}
-        >
-          {/* Workspace switcher */}
-          <button
-            className="relative z-10 flex items-center gap-2.5 pr-3 mr-2 hover:bg-white/[0.04] transition rounded-md group"
-            data-testid="btn-workspace"
-          >
-            <div
-              className="w-7 h-7 rounded-md grid place-items-center text-white text-[11px] font-bold shrink-0"
-              style={{
-                background: "linear-gradient(135deg, #18181b 0%, #27272a 100%)",
-                boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08), 0 4px 10px -4px rgba(0,0,0,0.6)",
-              }}
-            >
-              <span style={{ background: "linear-gradient(135deg, #fff, #a1a1aa)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>RT</span>
-            </div>
-            <div className="flex flex-col items-start min-w-0">
-              <div className="text-[11.5px] font-semibold text-zinc-100 leading-none tracking-tight">Royal Tan</div>
-              <div className="text-[9px] text-zinc-500 font-medium tracking-wide mt-0.5">AS · norge</div>
-            </div>
-            <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400 transition" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M5 6l3 3 3-3" />
-            </svg>
-          </button>
-
-          {/* Divider */}
-          <div className="self-center w-px h-6 bg-white/[0.06] mr-1" />
-
-          {/* Hub tabs */}
-          <div className="relative z-10 flex items-stretch">
-            {HUBS.map((h) => {
-              const isActive = activeHub === h.key;
-              return (
-                <button
-                  key={h.key}
-                  className="relative group flex items-center gap-2 px-3.5 transition-colors"
-                  style={{ color: isActive ? "#ffffff" : "rgba(228,228,231,0.6)" }}
-                  onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.color = "rgba(255,255,255,0.9)"; }}
-                  onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.color = "rgba(228,228,231,0.6)"; }}
-                  data-testid={`hub-tab-${h.key}`}
-                >
-                  {/* Soft hover bg (non-active) */}
-                  {!isActive && (
-                    <span
-                      aria-hidden
-                      className="absolute inset-y-2 inset-x-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity"
-                      style={{ background: "rgba(255,255,255,0.04)" }}
-                    />
-                  )}
-                  <span
-                    className="relative z-10 transition-colors"
-                    style={{ color: isActive ? h.color : undefined }}
-                  >
-                    <HubIcon hub={h.key} />
-                  </span>
-                  <span className="relative z-10 text-[12.5px] font-medium tracking-tight">
-                    {h.label}
-                  </span>
-                  {/* Active indicator — bottom bar with glow */}
-                  {isActive && (
-                    <>
-                      <span
-                        aria-hidden
-                        className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full"
-                        style={{
-                          background: `linear-gradient(90deg, transparent, ${h.color} 20%, ${h.color} 80%, transparent)`,
-                          boxShadow: `0 0 10px ${h.color}, 0 0 20px ${h.color}80`,
-                        }}
-                      />
-                      <span
-                        aria-hidden
-                        className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full"
-                        style={{ background: h.color, boxShadow: `0 0 8px ${h.color}` }}
-                      />
-                    </>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right side cluster */}
-          <div className="ml-auto relative z-10 flex items-center gap-1.5">
-            {/* Environment badge */}
-            <div
-              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md"
-              style={{
-                background: "linear-gradient(180deg, rgba(16,185,129,0.12), rgba(16,185,129,0.06))",
-                boxShadow: "inset 0 0 0 1px rgba(16,185,129,0.25)",
-              }}
-            >
-              <span className="relative flex w-1.5 h-1.5">
-                <span className="absolute inset-0 rounded-full animate-ping opacity-60" style={{ background: "#10b981" }} />
-                <span className="relative w-1.5 h-1.5 rounded-full" style={{ background: "#10b981", boxShadow: "0 0 6px #10b981" }} />
-              </span>
-              <span className="text-[10px] font-mono font-semibold tracking-[0.1em] text-emerald-300">PROD</span>
-            </div>
-
-            {/* Source filter */}
-            <button
-              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md transition group"
-              style={{
-                background: "rgba(255,255,255,0.03)",
-                boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)",
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; }}
-              data-testid="btn-source-filter"
-            >
-              <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-400" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3 4h10M5 8h6M7 12h2" />
-              </svg>
-              <span className="text-[11px] font-medium text-zinc-200">Alle kilder</span>
-              <span
-                className="text-[9px] font-mono font-semibold tabular-nums px-1.5 py-0.5 rounded"
-                style={{ background: "rgba(255,255,255,0.08)", color: "#fafafa" }}
-              >
-                8
-              </span>
-              <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-500" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M5 6l3 3 3-3" />
-              </svg>
-            </button>
-
-            {/* Quick command (⌘K) hint */}
-            <button
-              className="flex items-center gap-1.5 px-2.5 h-7 rounded-md transition group"
-              style={{
-                background: "rgba(255,255,255,0.03)",
-                boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)",
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; }}
-              data-testid="btn-cmd-palette"
-            >
-              <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-400" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M5 3.5a1.5 1.5 0 1 0 0 3h6a1.5 1.5 0 1 0 0-3M5 9.5a1.5 1.5 0 1 0 0 3h6a1.5 1.5 0 1 0 0-3" />
-              </svg>
-              <span className="text-[11px] font-medium text-zinc-200">Hopp til</span>
-              <kbd className="text-[9px] font-mono text-zinc-300 bg-white/10 rounded px-1 py-0.5 leading-none">⌘K</kbd>
-            </button>
-          </div>
-        </div>
-
         {/* Top bar */}
         <header
           className="relative px-8 py-3.5 flex items-center gap-6"
@@ -566,6 +567,7 @@ export function NerveShell({
 
         {/* Content */}
         <main className="flex-1 px-8 py-6 space-y-6">{children}</main>
+      </div>
       </div>
     </div>
   );
