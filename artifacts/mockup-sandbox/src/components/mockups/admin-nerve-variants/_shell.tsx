@@ -20,6 +20,13 @@ export function useNerveHubSelect(): NerveHubSelectHandler | null {
   return useContext(NerveHubSelectContext);
 }
 
+export type NervePaletteSelectHandler = (item: PaletteItem) => void;
+const NervePaletteSelectContext = createContext<NervePaletteSelectHandler | null>(null);
+export const NervePaletteSelectProvider = NervePaletteSelectContext.Provider;
+export function useNervePaletteSelect(): NervePaletteSelectHandler | null {
+  return useContext(NervePaletteSelectContext);
+}
+
 export type NerveAccent = {
   hex: string;
   bg: string;
@@ -262,7 +269,7 @@ const SOURCES: { key: string; label: string; sub: string; status: SourceStatus; 
   { key: "twilio",   label: "Twilio (SMS)",  sub: "OTP + varsler · 432 sendt",             status: "ok",   mark: "T", markBg: "#F22F46" },
 ];
 
-type PaletteItem = { id: string; label: string; sub?: string; shortcut?: string; hub?: HubKey; kind: "page" | "action" | "customer" };
+export type PaletteItem = { id: string; label: string; sub?: string; shortcut?: string; hub?: HubKey; kind: "page" | "action" | "customer" };
 const PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
   { group: "Nylig", items: [
     { id: "p-butikk",  label: "Butikk-puls",     sub: "Nettbutikk · Hovedoversikt",         shortcut: "⌘1", hub: "nettbutikk", kind: "page" },
@@ -326,6 +333,7 @@ export function NerveShell({
 }) {
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
+  const onPaletteSelect = useNervePaletteSelect();
   // Interactive state for hub-strip pop-overs
   const [envOpen, setEnvOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -455,6 +463,8 @@ export function NerveShell({
         setPaletteIdx((i) => Math.max(i - 1, 0));
       } else if (e.key === "Enter") {
         e.preventDefault();
+        const selected = flatPalette[paletteIdx];
+        if (selected && onPaletteSelect) onPaletteSelect(selected.item);
         setPaletteOpen(false);
       } else if (e.key === "Tab") {
         // Focus trap inside palette modal
@@ -478,7 +488,7 @@ export function NerveShell({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [paletteOpen, flatPalette.length]);
+  }, [paletteOpen, flatPalette, paletteIdx, onPaletteSelect]);
 
   // Click outside to close env/sources/workspace dropdowns
   useEffect(() => {
@@ -1529,7 +1539,10 @@ export function NerveShell({
                       )}
                       <button
                         type="button"
-                        onClick={() => setPaletteOpen(false)}
+                        onClick={() => {
+                          if (onPaletteSelect) onPaletteSelect(item);
+                          setPaletteOpen(false);
+                        }}
                         onMouseEnter={() => setPaletteIdx(runningIdx)}
                         className="w-full text-left px-3 mx-1 my-0.5 py-2 rounded-md flex items-center gap-3 transition"
                         style={{

@@ -1,8 +1,16 @@
 import { Suspense, lazy, useMemo, type ComponentType } from "react";
 import { useRoute, Link } from "wouter";
-import { NerveHubSelectProvider, NerveNavSelectProvider } from "@admin-nerve/_shell";
+import {
+  NerveHubSelectProvider,
+  NerveNavSelectProvider,
+  NervePaletteSelectProvider,
+} from "@admin-nerve/_shell";
 import { AdminAuthGate } from "./AdminAuthGate";
-import { useAdminHubStripSelect, useAdminNavSelect } from "./navBridge";
+import {
+  useAdminHubStripSelect,
+  useAdminNavSelect,
+  useAdminPaletteSelect,
+} from "./navBridge";
 
 type ModuleLoader = () => Promise<{ default: ComponentType<unknown> }>;
 
@@ -35,6 +43,7 @@ function AdminPageBody() {
   const name = params?.component ?? "";
   const handleNavSelect = useAdminNavSelect();
   const handleHubSelect = useAdminHubStripSelect();
+  const handlePaletteSelect = useAdminPaletteSelect();
 
   const Component = useMemo(() => {
     if (!name || !isAllowedComponentName(name)) return null;
@@ -100,7 +109,9 @@ function AdminPageBody() {
         >
           <NerveNavSelectProvider value={handleNavSelect}>
             <NerveHubSelectProvider value={handleHubSelect}>
-              <Component />
+              <NervePaletteSelectProvider value={handlePaletteSelect}>
+                <Component />
+              </NervePaletteSelectProvider>
             </NerveHubSelectProvider>
           </NerveNavSelectProvider>
         </Suspense>
