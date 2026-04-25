@@ -106,3 +106,14 @@ Per-campaign control hub at `/admin/markedsforing/kampanjer/:id` (`KampanjeHub.t
 
 ## Unified Automation Wizard (Apr 2026)
 Four legacy "generer"-CTAer i Autopilot er konsolidert til én 4-stegs `AutomationWizard` (`client/src/components/admin/AutomationWizard.tsx`) med tre moduser: `weekly` (ukentlig batch), `campaign` (topic-cluster-serie), `single` (én artikkel). Wizard-flyt: (1) modusvelger, (2) brief auto-utfylt fra `pipeline_settings` + aktive `ai_feedback_rules` med "Tilpass detaljert →"-deeplink til `BlueprintEditor`, (3) opp til 4 forslag fra `GET /api/admin/automation/suggestions` (autoChecked styres av API), (4) sammendrag + "Start nå"/"Planlegg til [tidspunkt]". Ved bekreft: `POST /api/admin/schedule-runs` (oppretter run-rad med `mode`/`settings_snapshot`/`cost_estimated_nok`) → `POST /api/admin/automation/suggestions/accept` → dispatch til eksisterende generer-endepunkt (`/api/admin/content-plan/generate-week` for weekly, `/api/admin/content-plan-items/:id/generate-now` for single, loop over cluster-medlemmer for campaign). Entry points: `WeekSummary` i `AutopilotSeksjon.tsx` ("Start automatisering"-knapp) og `PlansSubTab` i `ContentPlanTab-plans.tsx` ("Generer ny plan"-knapp + per-rad "Generer nå"). Blueprint-roundtrip: `BlueprintEditor.tsx` leser `?from=wizard&runDraftId=…`, viser "Tilbake til wizard"-CTA i header, og persisterer blueprint-snapshot til `sessionStorage[wizardRunDraft:${runDraftId}:blueprint]` ved Lagre. Wizard rehydrerer wizard-state fra `sessionStorage[wizardRunDraft:${runDraftId}]` når den åpnes med `?wizard=open&runDraftId=…&step=4&mode=single` på autopilot-siden. Nye DB-kolonner: `schedule_runs.mode` (text), `schedule_runs.settings_snapshot` (jsonb), `schedule_runs.cost_estimated_nok` (real) — definert i `shared/schema/content.ts` og applisert via direkte `ALTER TABLE` (`db:push` trigget interaktiv prompt). Ny ruteregistrering: `server/routes/schedule-runs.ts` registrert i `server/routes.ts` etter `registerAutomationSuggestionRoutes`.
+
+## Admin mockup canvas — komplett 5-hub-oversikt
+Kanvas-tavla viser nå hele matrixCORE-admin organisert i 5 hub-rader (22 sider totalt) under seksjons-tittelen "Komplett admin — alle hubs og sider" på y≈18500:
+
+- **MatrixCore** (5 sider): Sentralpanel, Start (3-lags), Varsler, AI-assistent, Innstillinger
+- **Nettbutikk** (6 sider): Butikk-puls, Kunder, Abonnementer, Ordre, Produkter, Lager
+- **Innhold & SEO** (4 sider): Innholds-studio, Artikler, SEO-radar, Mediebibliotek
+- **Markedsføring** (4 sider): Markedsplassen, Kampanje-detalj, E-post & flows, Målgrupper
+- **Koblinger** (3 sider): Koblinger-hub, Kilde-detalj (Shopify), Sync-logg
+
+Alle sider deler `NerveShell` fra `artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/_shell.tsx` og bruker hub-spesifikke ACCENTS-farger (cyan/blue/violet/pink/emerald). 14 nye mockup-filer ble lagt til i samme mappe i parallell.
