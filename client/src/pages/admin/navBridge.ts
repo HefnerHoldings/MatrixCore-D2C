@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useLocation } from "wouter";
-import type { HubKey as NerveShellHubKey } from "@admin-nerve/_shell";
+import type { HubKey as NerveShellHubKey, PaletteItem } from "@admin-nerve/_shell";
 
 export type HubKey = "v1" | "v2" | "v3" | "v4" | "v5";
 export type NerveHubKey = NerveShellHubKey;
@@ -108,5 +108,39 @@ export function useAdminHubStripSelect(opts: AdminNavOptions = {}) {
       setLocation(`/admin/p/${target.component}`);
     },
     [opts.currentHub, opts.onTabSwitch, setLocation],
+  );
+}
+
+// Kommando-paletten (cmd+k): handlinger og kunde-snarveier mappes til sider.
+const PALETTE_ACTION_MAP: Record<string, string> = {
+  "a-ordre": "NyOrdreModal",
+  "a-artikkel": "ArtikkelEditorFullskjerm",
+  "a-kampanje": "KampanjeWizard",
+  "a-kobling": "KoblingerHub",
+};
+
+export function useAdminPaletteSelect(opts: AdminNavOptions = {}) {
+  const [, setLocation] = useLocation();
+  const hubStripSelect = useAdminHubStripSelect(opts);
+  return useCallback(
+    (item: PaletteItem) => {
+      // "page" med hub: rut via samme hub-strip-mapping for konsistens
+      if (item.kind === "page" && item.hub) {
+        hubStripSelect(item.hub);
+        return;
+      }
+      // "action": forhåndsdefinert komponent-mapping
+      if (item.kind === "action") {
+        const component = PALETTE_ACTION_MAP[item.id];
+        if (component) setLocation(`/admin/p/${component}`);
+        return;
+      }
+      // "customer": gå til kundedetaljer (mock — alle peker til samme demo)
+      if (item.kind === "customer") {
+        setLocation("/admin/p/KundeDetalj");
+        return;
+      }
+    },
+    [hubStripSelect, setLocation],
   );
 }
