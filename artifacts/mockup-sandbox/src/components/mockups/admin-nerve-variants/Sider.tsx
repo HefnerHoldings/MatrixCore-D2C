@@ -11,6 +11,7 @@ const nav: NavSection[] = [
   { label: "INNHOLD", items: [
     { id: "art", label: "Artikler", icon: <span>≡</span>, badge: 142 },
     { id: "sider", label: "Sider", icon: <span>▤</span>, badge: 28, active: true },
+    { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
     { id: "prod", label: "Produkt-tekster", icon: <span>▣</span> },
     { id: "media", label: "Mediebibliotek", icon: <span>◧</span> },
   ]},
