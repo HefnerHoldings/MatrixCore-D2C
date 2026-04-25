@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useEscClose } from "./_shell";
-import { loadJSON, saveJSON, nowHM } from "./_hubPersistence";
+import { loadArticleDraft, saveArticleDraft, nowHM } from "./_hubPersistence";
 import { useMockApiResource } from "@/lib/useMockApi";
 
 const verktoy = [
@@ -292,7 +292,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       : detaljerByArtikkel[r.id] ?? standardDetalj;
   const dashOffset = `${detalj.kvalitetScore} 100`;
 
-  const utkastNokkel = `artikkel-utkast:${r.id}`;
+  const seedUtkast: ArtikkelUtkast = { tittel: r.tittel, avsnitt: detalj.avsnitt };
 
   const [tittel, setTittel] = useState<string>(r.tittel);
   const [avsnitt, setAvsnitt] = useState<string[]>(detalj.avsnitt);
@@ -302,24 +302,28 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
   const [lagringsFeil, setLagringsFeil] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Last lagret utkast for denne artikkel-id-en (overlever oppdatering).
+  // Last lagret utkast fra serveren for denne artikkel-id-en. Andre brukere
+  // som åpner samme artikkel ser samme utkast.
   useEffect(() => {
-    const lagret = loadJSON<ArtikkelUtkast | null>(utkastNokkel, null);
-    if (lagret) {
-      setTittel(lagret.tittel);
-      setAvsnitt(lagret.avsnitt);
-      setHasLocalDraft(true);
-      const meta = loadJSON<{ tid: string } | null>(`${utkastNokkel}:meta`, null);
-      if (meta?.tid) setSistLagret(meta.tid);
-    } else {
-      setTittel(r.tittel);
-      setAvsnitt(detalj.avsnitt);
-      setSistLagret(detalj.sistLagret);
-      setHasLocalDraft(false);
-    }
+    let avbrutt = false;
     setDirty(false);
     setLagringsFeil(null);
+    loadArticleDraft(r.id).then((lagret) => {
+      if (avbrutt) return;
+      if (lagret) {
+        setTittel(lagret.utkast.tittel);
+        setAvsnitt(lagret.utkast.avsnitt);
+        if (lagret.meta?.tid) setSistLagret(lagret.meta.tid);
+        setHasLocalDraft(true);
+      } else {
+        setTittel(seedUtkast.tittel);
+        setAvsnitt(seedUtkast.avsnitt);
+        setSistLagret(detalj.sistLagret);
+        setHasLocalDraft(false);
+      }
+    });
     return () => {
+      avbrutt = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -335,17 +339,20 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
     setSistLagret(apiState.data.sistLagret);
   }, [apiState, hasLocalDraft, dirty]);
 
-  const lagreNa = (nyTittel: string, nyttAvsnitt: string[]) => {
+  const lagreNa = async (nyTittel: string, nyttAvsnitt: string[]) => {
     const tid = nowHM();
-    const ok = saveJSON<ArtikkelUtkast>(utkastNokkel, { tittel: nyTittel, avsnitt: nyttAvsnitt })
-      && saveJSON(`${utkastNokkel}:meta`, { tid });
+    const ok = await saveArticleDraft(r.id, {
+      utkast: { tittel: nyTittel, avsnitt: nyttAvsnitt },
+      meta: { tid },
+    });
     if (!ok) {
-      setLagringsFeil("Kunne ikke lagre utkast lokalt — endringer er kun i minnet.");
+      setLagringsFeil("Kunne ikke lagre utkast på server — endringer er kun i minnet.");
       return;
     }
     setLagringsFeil(null);
     setSistLagret(tid);
     setDirty(false);
+    setHasLocalDraft(true);
   };
 
   // Debounced auto-lagring 800 ms etter siste endring.

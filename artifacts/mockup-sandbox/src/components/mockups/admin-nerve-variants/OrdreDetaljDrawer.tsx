@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
-import { loadJSON, saveJSON, nowHM, nowDateTime } from "./_hubPersistence";
+import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime } from "./_hubPersistence";
 import { useMockApiResource } from "@/lib/useMockApi";
 
 function FadedParent() {
@@ -331,8 +331,8 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     ? "Refundert delvis — se RET-1042 for detaljer."
     : null;
 
-  // Brukerlagrede notater per ordre-id (overlever lukking av drawer).
-  const lagringsNokkel = `ordre-notater-v2:${r.id}`;
+  // Brukerlagrede notater per ordre-id (synkes mot serveren slik at andre
+  // brukere ser samme notater når de åpner ordren).
   const NAVAERENDE_BRUKER = "Silje Larsen";
   const ER_ADMIN = true;
   const [notater, setNotater] = useState<Notat[]>([]);
@@ -344,30 +344,43 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const [bekreftSlett, setBekreftSlett] = useState<string | null>(null);
 
   useEffect(() => {
+    let avbrutt = false;
     const seed: Notat[] = detalj.notater.map((n, i) => ({ ...n, id: `seed-${i}` }));
-    const lagret = loadJSON<Notat[] | null>(lagringsNokkel, null);
-    setNotater(lagret ?? seed);
+    setNotater(seed);
     setUtkast("");
     setSistLagret(null);
     setLagringsFeil(null);
     setRedigerer(null);
     setRedigerUtkast("");
     setBekreftSlett(null);
+    loadOrderNotes(r.id).then((lagret) => {
+      if (avbrutt) return;
+      if (lagret && lagret.length > 0) {
+        setNotater(lagret as Notat[]);
+      } else {
+        setNotater(seed);
+      }
+    });
+    return () => {
+      avbrutt = true;
+    };
     // detalj.notater er stabil per r.id
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lagringsNokkel]);
+  }, [r.id]);
 
-  const persisterNotater = (oppdatert: Notat[]): boolean => {
-    if (!saveJSON(lagringsNokkel, oppdatert)) {
-      setLagringsFeil("Kunne ikke lagre notat lokalt — prøv igjen.");
+  const persisterNotater = async (oppdatert: Notat[]): Promise<boolean> => {
+    const ok = await saveOrderNotes(r.id, oppdatert);
+    if (!ok) {
+      setLagringsFeil("Kunne ikke lagre notat på server — prøv igjen.");
       return false;
     }
     setLagringsFeil(null);
     setNotater(oppdatert);
+    setSistLagret(nowHM());
     return true;
   };
 
-  const lagreNotat = () => {
+  const lagreNotat = async () => {
     const tekst = utkast.trim();
     if (!tekst) return;
     const nytt: Notat = {
@@ -376,8 +389,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
       av: NAVAERENDE_BRUKER,
       tid: nowDateTime(),
     };
-    if (!persisterNotater([...notater, nytt])) return;
-    setSistLagret(nowHM());
+    if (!(await persisterNotater([...notater, nytt]))) return;
     setUtkast("");
   };
 
@@ -392,21 +404,19 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
     setRedigerUtkast("");
   };
 
-  const lagreRediger = (id: string) => {
+  const lagreRediger = async (id: string) => {
     const tekst = redigerUtkast.trim();
     if (!tekst) return;
     const oppdatert = notater.map((n) =>
       n.id === id ? { ...n, tekst, endret: nowHM() } : n
     );
-    if (!persisterNotater(oppdatert)) return;
-    setSistLagret(nowHM());
+    if (!(await persisterNotater(oppdatert))) return;
     avbrytRediger();
   };
 
-  const slettNotat = (id: string) => {
+  const slettNotat = async (id: string) => {
     const oppdatert = notater.filter((n) => n.id !== id);
-    if (!persisterNotater(oppdatert)) return;
-    setSistLagret(nowHM());
+    if (!(await persisterNotater(oppdatert))) return;
     setBekreftSlett(null);
   };
 

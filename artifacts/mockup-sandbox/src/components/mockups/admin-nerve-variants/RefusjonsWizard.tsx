@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
-import { loadJSON, saveJSON, nowHM, nowDateTime } from "./_hubPersistence";
+import { loadRefundComment, saveRefundComment, nowHM, nowDateTime } from "./_hubPersistence";
 import { useMockApiResource } from "@/lib/useMockApi";
 
 function FadedParent() {
@@ -194,9 +194,8 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
       : detaljerByRefusjon[r.id] ?? fallbackDetalj(r);
   const stegTekst = `Steg ${detalj.steg} av 3`;
 
-  // Persistert per refusjon-id: aktivt utkast + lagret historikk.
-  const utkastNokkel = `refusjon-kommentar:${r.id}`;
-  const historikkNokkel = `refusjon-historikk:${r.id}`;
+  // Persistert per refusjon-id på serveren: aktivt utkast + lagret historikk.
+  // Andre brukere som åpner samme refusjon ser samme utkast og kommentarer.
   const NAVAERENDE_BRUKER = "Silje Larsen";
   const ER_ADMIN = true;
   const [kommentar, setKommentar] = useState<string>(detalj.kommentar);
@@ -206,42 +205,68 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   const [redigerer, setRedigerer] = useState<string | null>(null);
   const [redigerUtkast, setRedigerUtkast] = useState("");
   const [bekreftSlett, setBekreftSlett] = useState<string | null>(null);
+  const [klarLastet, setKlarLastet] = useState<boolean>(false);
 
   useEffect(() => {
-    setKommentar(loadJSON<string>(utkastNokkel, detalj.kommentar));
-    const lagret = loadJSON<KommentarHistorikk[]>(historikkNokkel, []);
-    // Migrer evt. eldre poster uten id slik at rediger/slett kan adressere dem unikt.
-    const medId = lagret.map((h, i) =>
-      h.id ? h : { ...h, id: `k-${i}-${h.tid}` }
-    );
-    setHistorikk(medId);
+    let avbrutt = false;
+    setKommentar(detalj.kommentar);
+    setHistorikk([]);
     setSistLagret(null);
     setLagringsFeil(null);
     setRedigerer(null);
     setRedigerUtkast("");
     setBekreftSlett(null);
+    setKlarLastet(false);
+    loadRefundComment(r.id, { utkast: detalj.kommentar, historikk: [] }).then(
+      (data) => {
+        if (avbrutt) return;
+        // Migrer evt. eldre poster uten id slik at rediger/slett kan adressere dem unikt.
+        const medId: KommentarHistorikk[] = (data.historikk as KommentarHistorikk[]).map(
+          (h, i) => (h.id ? h : { ...h, id: `k-${i}-${h.tid}` }),
+        );
+        setKommentar(data.utkast);
+        setHistorikk(medId);
+        setKlarLastet(true);
+      },
+    );
+    return () => {
+      avbrutt = true;
+    };
     // detalj.kommentar er stabil per r.id; trygt å utelate fra deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [r.id]);
 
-  // Auto-lagre utkast slik at det overlever lukking av wizard.
+  // Auto-lagre utkast (debounced) slik at det overlever lukking av wizard
+  // og blir synlig for andre brukere som åpner samme refusjon.
   useEffect(() => {
-    if (!saveJSON(utkastNokkel, kommentar)) {
-      setLagringsFeil("Kunne ikke lagre utkast lokalt — endringer beholdes kun i minnet.");
-    }
-  }, [utkastNokkel, kommentar]);
+    if (!klarLastet) return;
+    let avbrutt = false;
+    const t = setTimeout(async () => {
+      const ok = await saveRefundComment(r.id, { utkast: kommentar, historikk });
+      if (avbrutt) return;
+      if (!ok) {
+        setLagringsFeil("Kunne ikke lagre utkast på server — endringer beholdes kun i minnet.");
+      }
+    }, 500);
+    return () => {
+      avbrutt = true;
+      clearTimeout(t);
+    };
+  }, [r.id, kommentar, historikk, klarLastet]);
 
-  const persisterHistorikk = (oppdatert: KommentarHistorikk[]): boolean => {
-    if (!saveJSON(historikkNokkel, oppdatert)) {
-      setLagringsFeil("Kunne ikke lagre kommentar lokalt — prøv igjen.");
+  const persisterHistorikk = async (oppdatert: KommentarHistorikk[]): Promise<boolean> => {
+    const ok = await saveRefundComment(r.id, { utkast: kommentar, historikk: oppdatert });
+    if (!ok) {
+      setLagringsFeil("Kunne ikke lagre kommentar på server — prøv igjen.");
       return false;
     }
     setLagringsFeil(null);
     setHistorikk(oppdatert);
+    setSistLagret(nowHM());
     return true;
   };
 
-  const lagreKommentar = () => {
+  const lagreKommentar = async () => {
     const tekst = kommentar.trim();
     if (!tekst) return;
     const ny: KommentarHistorikk = {
@@ -250,8 +275,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
       av: NAVAERENDE_BRUKER,
       tid: nowDateTime(),
     };
-    if (!persisterHistorikk([...historikk, ny])) return;
-    setSistLagret(nowHM());
+    if (!(await persisterHistorikk([...historikk, ny]))) return;
   };
 
   const startRediger = (id: string, tekst: string) => {
@@ -265,21 +289,19 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
     setRedigerUtkast("");
   };
 
-  const lagreRediger = (id: string) => {
+  const lagreRediger = async (id: string) => {
     const tekst = redigerUtkast.trim();
     if (!tekst) return;
     const oppdatert = historikk.map((h) =>
       h.id === id ? { ...h, tekst, endret: nowHM() } : h
     );
-    if (!persisterHistorikk(oppdatert)) return;
-    setSistLagret(nowHM());
+    if (!(await persisterHistorikk(oppdatert))) return;
     avbrytRediger();
   };
 
-  const slettKommentar = (id: string) => {
+  const slettKommentar = async (id: string) => {
     const oppdatert = historikk.filter((h) => h.id !== id);
-    if (!persisterHistorikk(oppdatert)) return;
-    setSistLagret(nowHM());
+    if (!(await persisterHistorikk(oppdatert))) return;
     setBekreftSlett(null);
   };
 
