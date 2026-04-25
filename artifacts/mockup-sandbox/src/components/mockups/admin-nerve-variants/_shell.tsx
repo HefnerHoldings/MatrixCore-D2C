@@ -207,50 +207,147 @@ export function NerveShell({
       {/* Main */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top bar */}
-        <header className="bg-white border-b border-slate-200 px-8 py-4 flex items-center gap-6">
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 text-[11px] text-slate-500">
-              <span>⌂</span>
+        <header
+          className="relative px-8 py-3.5 flex items-center gap-6"
+          style={{
+            background: "linear-gradient(180deg, #ffffff 0%, #fafafa 100%)",
+            boxShadow: "0 1px 0 rgba(0,0,0,0.04), 0 4px 24px -12px rgba(0,0,0,0.06)",
+          }}
+        >
+          {/* Bottom hairline with accent gradient */}
+          <div
+            aria-hidden
+            className="absolute left-0 right-0 bottom-0 h-px pointer-events-none"
+            style={{
+              background: `linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.06) 8%, rgba(0,0,0,0.06) 92%, transparent 100%)`,
+            }}
+          />
+          <div
+            aria-hidden
+            className="absolute left-0 bottom-0 h-px pointer-events-none"
+            style={{
+              width: "180px",
+              background: `linear-gradient(90deg, ${accent.hex}cc 0%, ${accent.hex}55 60%, transparent 100%)`,
+              boxShadow: `0 0 12px ${accent.hex}80`,
+            }}
+          />
+
+          <div className="flex-1 min-w-0 relative">
+            <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono tracking-wider uppercase">
+              <span className="opacity-60">⌂</span>
               {pageCrumbs.map((c, i) => (
-                <span key={i} className="flex items-center gap-2">
-                  <span className="text-slate-300">›</span>
-                  <span className={i === pageCrumbs.length - 1 ? "text-slate-700" : ""}>{c}</span>
+                <span key={i} className="flex items-center gap-1.5">
+                  <span className="text-slate-300">/</span>
+                  <span className={i === pageCrumbs.length - 1 ? "text-slate-700 font-semibold" : ""}>{c}</span>
                 </span>
               ))}
+              <span className="ml-2 text-slate-300">·</span>
+              <span className="text-slate-400">ID: <span className="text-slate-600">RT-{(Math.abs(pageTitle.split("").reduce((a,c)=>a+c.charCodeAt(0),0)) % 9000 + 1000)}</span></span>
             </div>
             <div className="flex items-center gap-3 mt-1">
-              <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">{pageTitle}</h1>
-              <span className={`inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider ${accent.text} bg-slate-100 px-2 py-0.5 rounded-full`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${accent.bg} animate-pulse`} />
+              <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 leading-none">{pageTitle}</h1>
+              <span
+                className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.15em] font-mono font-semibold px-2.5 py-1 rounded-md"
+                style={{
+                  color: accent.hex,
+                  background: `${accent.hex}10`,
+                  boxShadow: `inset 0 0 0 1px ${accent.hex}30, 0 0 12px -4px ${accent.hex}80`,
+                }}
+              >
+                <span className="relative flex w-1.5 h-1.5">
+                  <span className="absolute inset-0 rounded-full animate-ping opacity-75" style={{ background: accent.hex }} />
+                  <span className="relative w-1.5 h-1.5 rounded-full" style={{ background: accent.hex, boxShadow: `0 0 6px ${accent.hex}` }} />
+                </span>
                 {liveLabel}
               </span>
+              <span className="text-[10px] text-slate-400 font-mono tracking-wider">
+                <span className="text-emerald-600">●</span> 99.98% UPTIME
+              </span>
             </div>
-            <div className="text-xs text-slate-500 mt-0.5">{pageSubtitle}</div>
+            <div className="text-[11px] text-slate-500 mt-1">{pageSubtitle}</div>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="text-[11px] text-slate-500 mr-2">fredag 24. april 2026 — 19:42</div>
-            <div className="relative">
+
+          <div className="flex items-center gap-2.5 relative">
+            {/* Clock + date in mono */}
+            <div className="flex flex-col items-end mr-1">
+              <div className="text-[11px] text-slate-700 font-mono font-semibold tabular-nums tracking-wider">
+                <span className="text-slate-400">[</span>
+                19:42:08
+                <span className="text-slate-400">]</span>
+              </div>
+              <div className="text-[9px] text-slate-400 font-mono tracking-[0.15em] uppercase">FRE 24 APR 2026</div>
+            </div>
+
+            {/* Terminal-style search with kbd hint */}
+            <div className="relative group">
               <input
                 placeholder="Søk i systemet…"
-                className="pl-8 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-md w-56 focus:outline-none focus:ring-2 focus:ring-slate-300"
+                className="pl-8 pr-14 py-2 text-[13px] bg-slate-50/80 border border-slate-200 rounded-md w-64 font-mono placeholder:text-slate-400 focus:outline-none focus:bg-white transition-all"
+                style={{
+                  boxShadow: "inset 0 1px 2px rgba(0,0,0,0.03)",
+                }}
+                onFocus={(e) => { e.currentTarget.style.boxShadow = `inset 0 1px 2px rgba(0,0,0,0.03), 0 0 0 3px ${accent.hex}20, 0 0 0 1px ${accent.hex}80`; }}
+                onBlur={(e) => { e.currentTarget.style.boxShadow = "inset 0 1px 2px rgba(0,0,0,0.03)"; }}
               />
-              <span className="absolute left-2.5 top-1.5 text-slate-400 text-sm">⌕</span>
+              <span className="absolute left-2.5 top-2 text-slate-400 text-sm">⌕</span>
+              <kbd className="absolute right-2 top-1.5 text-[9px] font-mono text-slate-400 bg-white border border-slate-200 rounded px-1.5 py-0.5 shadow-sm">
+                ⌘K
+              </kbd>
             </div>
-            <button className="relative w-8 h-8 grid place-items-center rounded-md hover:bg-slate-100" data-testid="btn-help">?</button>
-            <button className="relative w-8 h-8 grid place-items-center rounded-md hover:bg-slate-100" data-testid="btn-notif">
-              <span>🔔</span>
+
+            {/* Help button */}
+            <button
+              className="relative w-9 h-9 grid place-items-center rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition border border-transparent hover:border-slate-200 font-mono text-sm"
+              data-testid="btn-help"
+            >?</button>
+
+            {/* Notifications with glow ring */}
+            <button
+              className="relative w-9 h-9 grid place-items-center rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition border border-transparent hover:border-slate-200"
+              data-testid="btn-notif"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+              </svg>
               {notifications > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 bg-rose-500 text-white text-[9px] rounded-full w-4 h-4 grid place-items-center">
+                <span
+                  className="absolute -top-0.5 -right-0.5 text-white text-[9px] rounded-full w-4 h-4 grid place-items-center font-bold font-mono"
+                  style={{
+                    background: "linear-gradient(135deg, #f43f5e, #e11d48)",
+                    boxShadow: "0 0 0 2px white, 0 0 8px rgba(244, 63, 94, 0.6)",
+                  }}
+                >
                   {notifications}
                 </span>
               )}
             </button>
-            <div className="flex items-center gap-2 pl-3 border-l border-slate-200">
-              <div className={`w-8 h-8 rounded-full ${accent.bg} text-white text-xs grid place-items-center font-semibold`}>{user.initials}</div>
-              <div className="text-xs">
-                <div className="font-medium text-slate-800 leading-tight">{user.name}</div>
-                <div className="text-slate-500 leading-tight">{user.role}</div>
+
+            {/* Vertical divider */}
+            <div className="w-px h-9 bg-gradient-to-b from-transparent via-slate-200 to-transparent mx-1" />
+
+            {/* User chip with glow ring */}
+            <div className="flex items-center gap-2.5 pr-1">
+              <div className="relative">
+                <div
+                  className="w-9 h-9 rounded-md text-white text-xs grid place-items-center font-bold font-mono tracking-wider"
+                  style={{
+                    background: `linear-gradient(135deg, ${accent.hex} 0%, #18181b 120%)`,
+                    boxShadow: `0 0 0 1px ${accent.hex}66, 0 4px 14px -4px ${accent.hex}aa`,
+                  }}
+                >
+                  {user.initials}
+                </div>
+                <span
+                  className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white"
+                  style={{ background: "#10b981", boxShadow: "0 0 6px #10b981" }}
+                />
               </div>
+              <div className="text-xs leading-tight">
+                <div className="font-semibold text-slate-800 tracking-tight">{user.name}</div>
+                <div className="text-slate-500 text-[10px] font-mono tracking-wider uppercase">{user.role}</div>
+              </div>
+              <span className="text-slate-300 text-xs ml-1">▾</span>
             </div>
           </div>
         </header>
