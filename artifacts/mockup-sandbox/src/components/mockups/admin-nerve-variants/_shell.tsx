@@ -76,6 +76,23 @@ export const HUBS: { key: HubKey; label: string; color: string }[] = [
   { key: "koblinger",  label: "Koblinger",      color: "#10B981" },
 ];
 
+type WorkspaceKey = "royal-tan" | "nordic-glow" | "solskinn-beauty" | "stellar-tan-demo";
+const WORKSPACES: {
+  key: WorkspaceKey;
+  initials: string;
+  name: string;
+  org: string;
+  role: string;
+  members: string;
+  color: string;
+  defaultEnv: "PROD" | "STAGING" | "DEV";
+}[] = [
+  { key: "royal-tan",        initials: "RT", name: "Royal Tan",        org: "AS · Norge",    role: "Daglig leder", members: "12 brukere", color: "#D4AF37", defaultEnv: "PROD" },
+  { key: "nordic-glow",      initials: "NG", name: "Nordic Glow",      org: "AB · Sverige",  role: "Admin",        members: "8 brukere",  color: "#3B82F6", defaultEnv: "PROD" },
+  { key: "solskinn-beauty",  initials: "SB", name: "Solskinn Beauty",  org: "ApS · Danmark", role: "Innholds­ansvarlig", members: "5 brukere",  color: "#EC4899", defaultEnv: "STAGING" },
+  { key: "stellar-tan-demo", initials: "ST", name: "Stellar Tan",      org: "Demo · sandbox", role: "Eier",         members: "1 bruker",   color: "#8B5CF6", defaultEnv: "DEV" },
+];
+
 type EnvKey = "prod" | "staging" | "dev";
 const ENVS: { key: EnvKey; label: string; host: string; desc: string; color: string; warn?: string }[] = [
   { key: "prod",    label: "PROD",    host: "royal-tan.no",          desc: "Live · 8 kilder synket nå",                color: "#10b981" },
@@ -293,14 +310,18 @@ export function NerveShell({
   const [activeEnv, setActiveEnv] = useState<EnvKey>("prod");
   const [enabledSources, setEnabledSources] = useState<Set<string>>(new Set(SOURCES.map((s) => s.key)));
   const [sourceQuery, setSourceQuery] = useState("");
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceKey>("royal-tan");
 
   const envRef = useRef<HTMLDivElement>(null);
   const sourcesRef = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const paletteInputRef = useRef<HTMLInputElement>(null);
   const paletteOverlayRef = useRef<HTMLDivElement>(null);
   const paletteTriggerRef = useRef<HTMLElement | null>(null);
 
   const env = ENVS.find((e) => e.key === activeEnv) || ENVS[0];
+  const workspace = WORKSPACES.find((w) => w.key === activeWorkspace) || WORKSPACES[0];
   const enabledCount = enabledSources.size;
 
   const filteredSources = SOURCES.filter((s) =>
@@ -334,6 +355,7 @@ export function NerveShell({
         setPaletteOpen(false);
         setEnvOpen(false);
         setSourcesOpen(false);
+        setWorkspaceOpen(false);
         return;
       }
       if (!paletteOpen) return;
@@ -370,16 +392,17 @@ export function NerveShell({
     return () => window.removeEventListener("keydown", handler);
   }, [paletteOpen, flatPalette.length]);
 
-  // Click outside to close env/sources dropdowns
+  // Click outside to close env/sources/workspace dropdowns
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       const t = e.target as Node;
       if (envOpen && envRef.current && !envRef.current.contains(t)) setEnvOpen(false);
       if (sourcesOpen && sourcesRef.current && !sourcesRef.current.contains(t)) setSourcesOpen(false);
+      if (workspaceOpen && workspaceRef.current && !workspaceRef.current.contains(t)) setWorkspaceOpen(false);
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [envOpen, sourcesOpen]);
+  }, [envOpen, sourcesOpen, workspaceOpen]);
 
   // Auto-focus palette input on open; restore focus to trigger on close
   useEffect(() => {
@@ -414,29 +437,121 @@ export function NerveShell({
         }}
       >
         {/* Workspace switcher */}
-        <button
-          className="relative z-10 flex items-center gap-2.5 pr-3 mr-2 hover:bg-white/[0.04] transition rounded-md group"
-          style={{ width: "228px" }}
-          data-testid="btn-workspace"
-          aria-label="Bytt arbeidsområde"
-        >
-          <div
-            className="w-7 h-7 rounded-md grid place-items-center text-white text-[11px] font-bold shrink-0 ml-0.5"
+        <div ref={workspaceRef} className="relative z-10 self-center mr-2">
+          <button
+            type="button"
+            onClick={() => { setWorkspaceOpen((o) => !o); setEnvOpen(false); setSourcesOpen(false); }}
+            className="flex items-center gap-2.5 pr-3 pl-1 py-1.5 transition rounded-md group"
             style={{
-              background: "linear-gradient(135deg, #18181b 0%, #27272a 100%)",
-              boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08), 0 4px 10px -4px rgba(0,0,0,0.6)",
+              width: "228px",
+              background: workspaceOpen ? "rgba(255,255,255,0.06)" : "transparent",
+              boxShadow: workspaceOpen ? "inset 0 0 0 1px rgba(255,255,255,0.10)" : "inset 0 0 0 1px transparent",
             }}
+            onMouseEnter={(e) => { if (!workspaceOpen) e.currentTarget.style.background = "rgba(255,255,255,0.04)"; }}
+            onMouseLeave={(e) => { if (!workspaceOpen) e.currentTarget.style.background = "transparent"; }}
+            data-testid="btn-workspace"
+            aria-haspopup="menu"
+            aria-expanded={workspaceOpen}
+            aria-label={`Bytt arbeidsområde — nå: ${workspace.name}`}
           >
-            <span style={{ background: "linear-gradient(135deg, #fff, #a1a1aa)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>RT</span>
-          </div>
-          <div className="flex flex-col items-start min-w-0">
-            <div className="text-[11.5px] font-semibold text-zinc-100 leading-none tracking-tight">Royal Tan</div>
-            <div className="text-[9px] text-zinc-500 font-medium tracking-wide mt-0.5">AS · norge</div>
-          </div>
-          <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400 transition ml-auto" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M5 6l3 3 3-3" />
-          </svg>
-        </button>
+            <div
+              className="w-7 h-7 rounded-md grid place-items-center text-white text-[11px] font-bold shrink-0 ml-0.5"
+              style={{
+                background: `linear-gradient(135deg, ${workspace.color} 0%, #18181b 130%)`,
+                boxShadow: `inset 0 0 0 1px ${workspace.color}55, 0 4px 10px -4px ${workspace.color}aa`,
+              }}
+              aria-hidden="true"
+            >
+              {workspace.initials}
+            </div>
+            <div className="flex flex-col items-start min-w-0">
+              <div className="text-[11.5px] font-semibold text-zinc-100 leading-none tracking-tight truncate w-full">{workspace.name}</div>
+              <div className="text-[9px] text-zinc-500 font-medium tracking-wide mt-0.5 truncate w-full">{workspace.org}</div>
+            </div>
+            <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400 transition ml-auto shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M5 6l3 3 3-3" />
+            </svg>
+          </button>
+
+          {workspaceOpen && (
+            <div
+              role="menu"
+              className="absolute left-0 top-[calc(100%+6px)] w-[340px] rounded-lg overflow-hidden z-50"
+              style={{
+                background: "linear-gradient(180deg, #0e0e13 0%, #08080c 100%)",
+                boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08), 0 18px 50px -10px rgba(0,0,0,0.7), 0 0 0 1px rgba(0,0,0,0.4)",
+                backdropFilter: "blur(20px)",
+              }}
+              data-testid="menu-workspace"
+            >
+              <div className="px-4 py-3 border-b border-white/5">
+                <div className="text-[9px] font-mono tracking-[0.2em] text-zinc-500 uppercase">Arbeidsområde</div>
+                <div className="text-[12px] text-zinc-200 mt-0.5">Bytt aktivt arbeidsområde</div>
+              </div>
+              <div className="py-1.5 max-h-[360px] overflow-y-auto">
+                {WORKSPACES.map((w) => {
+                  const active = w.key === activeWorkspace;
+                  const envColor = w.defaultEnv === "PROD" ? "#10b981" : w.defaultEnv === "STAGING" ? "#f59e0b" : "#3b82f6";
+                  return (
+                    <button
+                      key={w.key}
+                      type="button"
+                      onClick={() => { setActiveWorkspace(w.key); setWorkspaceOpen(false); }}
+                      className="w-full text-left px-3 py-2.5 transition flex items-center gap-3 hover:bg-white/[0.04]"
+                      data-testid={`workspace-option-${w.key}`}
+                      role="menuitemradio"
+                      aria-checked={active}
+                    >
+                      <div
+                        className="w-8 h-8 rounded-md grid place-items-center text-white text-[11px] font-bold shrink-0"
+                        style={{
+                          background: `linear-gradient(135deg, ${w.color} 0%, #18181b 130%)`,
+                          boxShadow: `inset 0 0 0 1px ${w.color}55, 0 4px 10px -4px ${w.color}aa`,
+                        }}
+                        aria-hidden="true"
+                      >
+                        {w.initials}
+                      </div>
+                      <span className="flex-1 min-w-0">
+                        <span className="flex items-center gap-2">
+                          <span className="text-[12.5px] font-semibold text-zinc-100 tracking-tight truncate">{w.name}</span>
+                          <span className="text-[9px] font-mono tracking-wider px-1 py-0.5 rounded shrink-0" style={{ background: `${envColor}1f`, color: envColor, boxShadow: `inset 0 0 0 1px ${envColor}33` }}>
+                            {w.defaultEnv}
+                          </span>
+                        </span>
+                        <span className="block text-[10px] text-zinc-500 mt-0.5 truncate">
+                          {w.org} · {w.role} · {w.members}
+                        </span>
+                      </span>
+                      {active && (
+                        <span className="text-[9px] font-mono font-semibold tracking-[0.15em] px-1.5 py-0.5 rounded shrink-0" style={{ background: `${w.color}22`, color: w.color, boxShadow: `inset 0 0 0 1px ${w.color}44` }}>
+                          AKTIV
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="border-t border-white/5 px-2 py-2 flex items-center gap-1">
+                <button
+                  type="button"
+                  className="flex-1 flex items-center gap-2 px-2.5 py-1.5 rounded text-[11px] text-zinc-200 hover:bg-white/[0.06] transition text-left"
+                  data-testid="btn-workspace-new"
+                >
+                  <span className="w-5 h-5 rounded grid place-items-center text-zinc-300" style={{ background: "rgba(255,255,255,0.06)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.10)" }} aria-hidden="true">+</span>
+                  Nytt arbeidsområde
+                </button>
+                <button
+                  type="button"
+                  className="px-2.5 py-1.5 rounded text-[10px] font-mono tracking-wider uppercase text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] transition"
+                  data-testid="btn-workspace-manage"
+                >
+                  Administrer
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Divider */}
         <div className="self-center w-px h-6 bg-white/[0.06] mr-1" />
