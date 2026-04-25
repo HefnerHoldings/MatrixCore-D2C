@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { GavekortDetaljDrawerOverlay, GavekortRecord } from "./GavekortDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.blue;
 
@@ -77,7 +80,14 @@ const innstillingToggles = [
 ];
 
 export default function Gavekort() {
+  const buildKort = (k: Kort): GavekortRecord => ({ id: k.kode, ...k });
+  const resolveKort = useCallback((id: string): GavekortRecord | null => {
+    const k = kort.find((x) => x.kode === id);
+    return k ? buildKort(k) : null;
+  }, []);
+  const [valgtKort, setValgtKort] = useOverlayParam<GavekortRecord>("gavekort", resolveKort);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -132,7 +142,12 @@ export default function Gavekort() {
             </thead>
             <tbody>
               {kort.map((k) => (
-                <tr key={k.kode} className="border-b border-slate-50 last:border-0" data-testid={`row-kort-${k.kode}`}>
+                <tr
+                  key={k.kode}
+                  className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
+                  onClick={() => setValgtKort(buildKort(k), k.kode)}
+                  data-testid={`row-kort-${k.kode}`}
+                >
                   <td className="py-2.5 font-mono text-[12px] text-slate-800">{k.kode}</td>
                   <td className="text-slate-500 text-[12px] tabular-nums">{k.kjopt}</td>
                   <td className="text-slate-700 text-[13px]">{k.kjoper}</td>
@@ -259,5 +274,7 @@ export default function Gavekort() {
         </Card>
       </div>
     </NerveShell>
+    {valgtKort && <GavekortDetaljDrawerOverlay record={valgtKort} onClose={() => setValgtKort(null)} />}
+    </>
   );
 }

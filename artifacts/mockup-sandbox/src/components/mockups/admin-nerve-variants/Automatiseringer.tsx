@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, NavSection } from "./_shell";
+import { AutomatiseringRegelDrawerOverlay, AutomatiseringRegelRecord } from "./AutomatiseringRegelDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.cyan;
 
@@ -93,7 +96,15 @@ function Toggle({ on, idx }: { on: boolean; idx: number }) {
 }
 
 export default function Automatiseringer() {
+  const buildRegel = (idx: number): AutomatiseringRegelRecord => ({ id: String(idx), ...rules[idx] });
+  const resolveRegel = useCallback((id: string): AutomatiseringRegelRecord | null => {
+    const idx = parseInt(id, 10);
+    if (isNaN(idx) || idx < 0 || idx >= rules.length) return null;
+    return buildRegel(idx);
+  }, []);
+  const [valgtRegel, setValgtRegel] = useOverlayParam<AutomatiseringRegelRecord>("regel", resolveRegel);
   return (
+    <>
     <NerveShell
       activeHub="matrixcore"
       brand="Royal Tan"
@@ -163,7 +174,12 @@ export default function Automatiseringer() {
             </thead>
             <tbody>
               {rules.map((r, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0 align-top" data-testid={`row-rule-${i}`}>
+                <tr
+                  key={i}
+                  className="border-b border-slate-50 last:border-0 align-top cursor-pointer hover:bg-slate-50 transition"
+                  onClick={() => setValgtRegel(buildRegel(i), String(i))}
+                  data-testid={`row-rule-${i}`}
+                >
                   <td className="py-3 font-medium text-slate-800">{r.navn}</td>
                   <td className="py-3"><Pipeline trigger={r.trigger} betingelse={r.betingelse} handling={r.handling} /></td>
                   <td className="py-3 text-right tabular-nums">{r.kjor7d}</td>
@@ -205,5 +221,7 @@ export default function Automatiseringer() {
         </Card>
       </div>
     </NerveShell>
+    {valgtRegel && <AutomatiseringRegelDrawerOverlay record={valgtRegel} onClose={() => setValgtRegel(null)} />}
+    </>
   );
 }

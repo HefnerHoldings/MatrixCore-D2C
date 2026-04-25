@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { ACCENTS, AiInsightRow, Card, KpiCard, LineChart, NavSection, NerveShell, StatusPill } from "./_shell";
+import { ApiNokkelDetaljDrawerOverlay, ApiNokkelRecord } from "./ApiNokkelDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.emerald;
 
@@ -71,7 +74,31 @@ const secEvents: SecEvent[] = [
 const seTone = (tone: SecEvent["tone"]) => (tone === "crit" ? "text-rose-600" : tone === "warn" ? "text-amber-600" : "text-emerald-600");
 
 export default function ApiNokler() {
+  const buildNokkel = (idx: number): ApiNokkelRecord => {
+    const k = keys[idx];
+    return {
+      id: String(idx),
+      navn: k.navn,
+      masked: k.masked,
+      scopes: k.scopes,
+      sist: k.sist,
+      kall7: k.kall7,
+      ownerName: k.owner.name,
+      ownerInitials: k.owner.initials,
+      ownerColor: k.owner.color,
+      opprettet: k.opprettet,
+      alder: k.alder,
+      status: k.status,
+    };
+  };
+  const resolveNokkel = useCallback((id: string): ApiNokkelRecord | null => {
+    const idx = parseInt(id, 10);
+    if (isNaN(idx) || idx < 0 || idx >= keys.length) return null;
+    return buildNokkel(idx);
+  }, []);
+  const [valgtNokkel, setValgtNokkel] = useOverlayParam<ApiNokkelRecord>("nokkel", resolveNokkel);
   return (
+    <>
     <NerveShell
       activeHub="koblinger"
       brand="Royal Tan"
@@ -131,7 +158,12 @@ export default function ApiNokler() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {keys.map((k, i) => (
-                <tr key={k.navn} className="hover:bg-slate-50 transition" data-testid={`row-key-${i}`}>
+                <tr
+                  key={k.navn}
+                  className="cursor-pointer hover:bg-slate-50 transition"
+                  onClick={() => setValgtNokkel(buildNokkel(i), String(i))}
+                  data-testid={`row-key-${i}`}
+                >
                   <td className="py-2.5 font-medium text-slate-800">{k.navn}</td>
                   <td className="py-2.5 font-mono text-[11px] text-slate-500">{k.masked}</td>
                   <td className="py-2.5">
@@ -212,5 +244,7 @@ export default function ApiNokler() {
         </Card>
       </div>
     </NerveShell>
+    {valgtNokkel && <ApiNokkelDetaljDrawerOverlay record={valgtNokkel} onClose={() => setValgtNokkel(null)} />}
+    </>
   );
 }

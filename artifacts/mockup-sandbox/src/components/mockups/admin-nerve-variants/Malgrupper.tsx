@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, Donut, ACCENTS } from "./_shell";
+import { MalgruppeSegmentDetaljDrawerOverlay, MalgruppeSegmentRecord } from "./MalgruppeSegmentDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.pink;
 
@@ -72,7 +75,18 @@ const platformLabel: Record<string, string> = {
 };
 
 export default function Malgrupper() {
+  const buildSegment = (idx: number): MalgruppeSegmentRecord => {
+    const s = segmenter[idx];
+    return { id: String(idx), navn: s.n, regel: s.regel, antall: s.antall, plattformer: s.plattformer, sist: s.sist };
+  };
+  const resolveSegment = useCallback((id: string): MalgruppeSegmentRecord | null => {
+    const idx = parseInt(id, 10);
+    if (isNaN(idx) || idx < 0 || idx >= segmenter.length) return null;
+    return buildSegment(idx);
+  }, []);
+  const [valgtSegment, setValgtSegment] = useOverlayParam<MalgruppeSegmentRecord>("segment", resolveSegment);
   return (
+    <>
     <NerveShell
       activeHub="marked"
       brand="Royal Tan"
@@ -127,7 +141,12 @@ export default function Malgrupper() {
             </thead>
             <tbody>
               {segmenter.map((s, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-segment-${i}`}>
+                <tr
+                  key={i}
+                  className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
+                  onClick={() => setValgtSegment(buildSegment(i), String(i))}
+                  data-testid={`row-segment-${i}`}
+                >
                   <td className="py-2.5 font-medium text-slate-800">{s.n}</td>
                   <td className="text-[11px] text-slate-500">{s.regel}</td>
                   <td className="text-right tabular-nums font-semibold text-slate-800">{s.antall.toLocaleString("no-NO")}</td>
@@ -214,5 +233,7 @@ export default function Malgrupper() {
         </div>
       </Card>
     </NerveShell>
+    {valgtSegment && <MalgruppeSegmentDetaljDrawerOverlay record={valgtSegment} onClose={() => setValgtSegment(null)} />}
+    </>
   );
 }

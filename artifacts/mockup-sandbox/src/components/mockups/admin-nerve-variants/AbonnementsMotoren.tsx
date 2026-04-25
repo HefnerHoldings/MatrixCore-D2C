@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { ChurnRisikoDetaljDrawerOverlay, ChurnRisikoRecord } from "./ChurnRisikoDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.emerald;
 
@@ -9,8 +12,34 @@ const churnSer = [6.2, 5.8, 5.4, 5.1, 4.9, 4.7, 4.4, 4.2, 4.1, 3.9, 3.7, 3.5];
 const planFordeling = [62, 78, 84, 96, 108, 124, 142, 158, 172, 186, 196, 218];
 const mnd = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];
 
+const churnRows: { n: string; i: string; p: string; siden: string; risk: number; col: "crit" | "warn" | "info"; arsak: string; t: number[]; grep: string }[] = [
+  { n: "Eskild Knutsen", i: "EK", p: "Premium",  siden: "14 mnd", risk: 88, col: "crit", arsak: "Ikke logget inn 67d", t: [22,18,14,8,4,2,1], grep: "Ring + 1 mnd gratis" },
+  { n: "Trine Wessel",   i: "TW", p: "Standard", siden: "8 mnd",  risk: 74, col: "warn", arsak: "2 betalings-feil",   t: [18,18,16,14,12,10,8], grep: "Oppdater kort + e-post" },
+  { n: "Marius Olsen",   i: "MO", p: "Standard", siden: "5 mnd",  risk: 68, col: "warn", arsak: "Lav bruk",             t: [14,12,10,8,6,4,4],   grep: "Onboarding-video" },
+  { n: "Lillian Aas",    i: "LA", p: "Basic",    siden: "3 mnd",  risk: 52, col: "info", arsak: "Spurte om kansellering", t: [10,8,8,6,4,4,2],  grep: "15% rabatt-tilbud" },
+];
+
 export default function AbonnementsMotoren() {
+  const resolveChurn = useCallback((id: string): ChurnRisikoRecord | null => {
+    const idx = parseInt(id, 10);
+    if (isNaN(idx) || idx < 0 || idx >= churnRows.length) return null;
+    const r = churnRows[idx];
+    return {
+      id: String(idx),
+      navn: r.n,
+      initialer: r.i,
+      plan: r.p,
+      siden: r.siden,
+      risiko: r.risk,
+      tone: r.col,
+      arsak: r.arsak,
+      trend: r.t,
+      grep: r.grep,
+    };
+  }, []);
+  const [valgtChurn, setValgtChurn] = useOverlayParam<ChurnRisikoRecord>("churn", resolveChurn);
   return (
+    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -116,13 +145,24 @@ export default function AbonnementsMotoren() {
             </tr>
           </thead>
           <tbody>
-            {[
-              { n: "Eskild Knutsen", i: "EK", p: "Premium", siden: "14 mnd", risk: 88, col: "crit", arsak: "Ikke logget inn 67d", t: [22,18,14,8,4,2,1], grep: "Ring + 1 mnd gratis" },
-              { n: "Trine Wessel", i: "TW", p: "Standard", siden: "8 mnd", risk: 74, col: "warn", arsak: "2 betalings-feil", t: [18,18,16,14,12,10,8], grep: "Oppdater kort + e-post" },
-              { n: "Marius Olsen", i: "MO", p: "Standard", siden: "5 mnd", risk: 68, col: "warn", arsak: "Lav bruk", t: [14,12,10,8,6,4,4], grep: "Onboarding-video" },
-              { n: "Lillian Aas", i: "LA", p: "Basic", siden: "3 mnd", risk: 52, col: "info", arsak: "Spurte om kansellering", t: [10,8,8,6,4,4,2], grep: "15% rabatt-tilbud" },
-            ].map((r, i) => (
-              <tr key={i} className="border-b border-slate-50 last:border-0">
+            {churnRows.map((r, i) => (
+              <tr
+                key={i}
+                className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
+                onClick={() => setValgtChurn({
+                  id: String(i),
+                  navn: r.n,
+                  initialer: r.i,
+                  plan: r.p,
+                  siden: r.siden,
+                  risiko: r.risk,
+                  tone: r.col,
+                  arsak: r.arsak,
+                  trend: r.t,
+                  grep: r.grep,
+                }, String(i))}
+                data-testid={`row-churn-${i}`}
+              >
                 <td className="py-2.5">
                   <div className="flex items-center gap-2">
                     <div className={`w-7 h-7 rounded-full ${accent.bg} text-white text-[10px] grid place-items-center font-semibold`}>{r.i}</div>
@@ -143,5 +183,7 @@ export default function AbonnementsMotoren() {
         </table>
       </Card>
     </NerveShell>
+    {valgtChurn && <ChurnRisikoDetaljDrawerOverlay record={valgtChurn} onClose={() => setValgtChurn(null)} />}
+    </>
   );
 }

@@ -1,4 +1,7 @@
+import { useCallback } from "react";
 import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { AdVariantDetaljDrawerOverlay, AdVariantRecord } from "./AdVariantDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.pink;
 
@@ -130,7 +133,15 @@ const modellCtr = [3.4, 2.8, 3.1, 4.2];
 const modellGen = [42, 38, 36, 26];
 
 export default function AdCreativeStudio() {
+  const buildVariant = (idx: number): AdVariantRecord => ({ id: String(idx), ...varianter[idx] });
+  const resolveVariant = useCallback((id: string): AdVariantRecord | null => {
+    const idx = parseInt(id, 10);
+    if (isNaN(idx) || idx < 0 || idx >= varianter.length) return null;
+    return buildVariant(idx);
+  }, []);
+  const [valgtVariant, setValgtVariant] = useOverlayParam<AdVariantRecord>("variant", resolveVariant);
   return (
+    <>
     <NerveShell
       activeHub="marked"
       brand="Royal Tan"
@@ -262,7 +273,12 @@ export default function AdCreativeStudio() {
         >
           <div className="grid grid-cols-3 gap-3">
             {varianter.map((v, i) => (
-              <div key={i} className="border border-slate-200 rounded-md overflow-hidden bg-white" data-testid={`card-variant-${i}`}>
+              <div
+                key={i}
+                className="border border-slate-200 rounded-md overflow-hidden bg-white cursor-pointer hover:shadow-md hover:border-slate-300 transition"
+                onClick={() => setValgtVariant(buildVariant(i), String(i))}
+                data-testid={`card-variant-${i}`}
+              >
                 <div className={`relative aspect-video bg-gradient-to-br ${v.grad} grid place-items-center`}>
                   <span className={`absolute top-2 left-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${plattformChip[v.plattform]}`}>{v.plattform}</span>
                   <span className="absolute top-2 right-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded bg-white/85 text-slate-700">AI {v.score.toFixed(1)}</span>
@@ -416,5 +432,7 @@ export default function AdCreativeStudio() {
         </Card>
       </div>
     </NerveShell>
+    {valgtVariant && <AdVariantDetaljDrawerOverlay record={valgtVariant} onClose={() => setValgtVariant(null)} />}
+    </>
   );
 }

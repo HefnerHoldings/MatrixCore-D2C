@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
 import { EpostForhaandsvisningModalOverlay } from "./EpostForhaandsvisningModal";
+import { EpostFlowDetaljDrawerOverlay, EpostFlowRecord } from "./EpostFlowDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.pink;
 
@@ -94,6 +96,16 @@ const ytelseRader = [
 
 export default function EpostFlows() {
   const [showForhaandsvisning, setShowForhaandsvisning] = useState(false);
+  const buildFlow = (idx: number): EpostFlowRecord => {
+    const f = flows[idx];
+    return { id: String(idx), navn: f.n, steps: f.steps, antall: f.antall, inntekt: f.inntekt, status: f.status, statusLabel: f.statusLabel };
+  };
+  const resolveFlow = useCallback((id: string): EpostFlowRecord | null => {
+    const idx = parseInt(id, 10);
+    if (isNaN(idx) || idx < 0 || idx >= flows.length) return null;
+    return buildFlow(idx);
+  }, []);
+  const [valgtFlow, setValgtFlow] = useOverlayParam<EpostFlowRecord>("flow", resolveFlow);
   return (
     <>
     <NerveShell
@@ -138,7 +150,12 @@ export default function EpostFlows() {
       >
         <ul className="divide-y divide-slate-100">
           {flows.map((f, i) => (
-            <li key={i} className="py-3.5 flex items-center gap-4" data-testid={`row-flow-${i}`}>
+            <li
+              key={i}
+              className="py-3.5 flex items-center gap-4 cursor-pointer hover:bg-slate-50 -mx-3 px-3 rounded transition"
+              onClick={() => setValgtFlow(buildFlow(i), String(i))}
+              data-testid={`row-flow-${i}`}
+            >
               <div className="w-9 h-9 rounded-md bg-pink-50 text-pink-600 grid place-items-center text-sm shrink-0">↻</div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
@@ -213,6 +230,7 @@ export default function EpostFlows() {
       </div>
     </NerveShell>
     {showForhaandsvisning && <EpostForhaandsvisningModalOverlay onClose={() => setShowForhaandsvisning(false)} />}
+    {valgtFlow && <EpostFlowDetaljDrawerOverlay record={valgtFlow} onClose={() => setValgtFlow(null)} />}
     </>
   );
 }
