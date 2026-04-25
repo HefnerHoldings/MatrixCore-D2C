@@ -1728,6 +1728,13 @@ export function Donut({ value, label, sub, color = "#2563EB", size = 140 }: { va
   );
 }
 
+// Module-level counter so simultaneous overlays (e.g. a drawer that opens a
+// modal on top) all share one body-scroll lock. We only touch
+// `document.body.style.overflow` on the 0↔1 transitions, and we remember the
+// caller's original value so unrelated styles are preserved on restore.
+let overlayLockCount = 0;
+let overlayLockPrevOverflow: string | null = null;
+
 export function useEscClose(onClose: () => void) {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -1736,6 +1743,24 @@ export function useEscClose(onClose: () => void) {
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
+
+  // Lock background scroll while any overlay using this hook is mounted.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (overlayLockCount === 0) {
+      overlayLockPrevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    overlayLockCount += 1;
+    return () => {
+      overlayLockCount -= 1;
+      if (overlayLockCount <= 0) {
+        overlayLockCount = 0;
+        document.body.style.overflow = overlayLockPrevOverflow ?? "";
+        overlayLockPrevOverflow = null;
+      }
+    };
+  }, []);
 }
 
 export function StatusPill({ tone, children }: { tone: "ok" | "warn" | "crit" | "info" | "neutral"; children: ReactNode }) {
