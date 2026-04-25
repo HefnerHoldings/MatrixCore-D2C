@@ -1,7 +1,9 @@
 import { useCallback } from "react";
 import { useLocation } from "wouter";
+import type { HubKey as NerveShellHubKey } from "@admin-nerve/_shell";
 
 export type HubKey = "v1" | "v2" | "v3" | "v4" | "v5";
+export type NerveHubKey = NerveShellHubKey;
 
 type NavTarget =
   | { kind: "tab"; hub: HubKey }
@@ -60,6 +62,40 @@ export function useAdminNavSelect(opts: AdminNavOptions = {}) {
   return useCallback(
     (id: string) => {
       const target = NAV_ID_MAP[id];
+      if (!target) return;
+      if (target.kind === "tab") {
+        if (opts.onTabSwitch && opts.currentHub === target.hub) return;
+        if (opts.onTabSwitch) {
+          opts.onTabSwitch(target.hub);
+        }
+        setLocation(`/admin?v=${target.hub}`);
+        return;
+      }
+      setLocation(`/admin/p/${target.component}`);
+    },
+    [opts.currentHub, opts.onTabSwitch, setLocation],
+  );
+}
+
+// Hub-strip i toppen av NerveShell: matrixcore / nettbutikk / innhold / marked / koblinger.
+// Mapper til admin-shellens fane-system eller en dedikert side.
+type HubStripTarget =
+  | { kind: "tab"; hub: HubKey }
+  | { kind: "page"; component: string };
+
+const HUB_STRIP_MAP: Record<NerveHubKey, HubStripTarget> = {
+  matrixcore: { kind: "page", component: "MatrixCorePanel" },
+  nettbutikk: { kind: "tab", hub: "v1" },
+  innhold: { kind: "tab", hub: "v5" },
+  marked: { kind: "tab", hub: "v4" },
+  koblinger: { kind: "page", component: "KoblingerHub" },
+};
+
+export function useAdminHubStripSelect(opts: AdminNavOptions = {}) {
+  const [, setLocation] = useLocation();
+  return useCallback(
+    (hub: NerveHubKey) => {
+      const target = HUB_STRIP_MAP[hub];
       if (!target) return;
       if (target.kind === "tab") {
         if (opts.onTabSwitch && opts.currentHub === target.hub) return;
