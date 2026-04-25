@@ -1,4 +1,4 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, ACCENTS, NavSection } from "./_shell";
+import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, NavSection } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
@@ -63,7 +63,7 @@ export default function RapportBygger() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-save-report">✓ Lagre</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-export-pdf">↧ Eksporter PDF</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-export-pdf">▤ Eksporter PDF</button>
         </>
       }
     >
@@ -73,11 +73,69 @@ export default function RapportBygger() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE RAPPORTER"      value="18" sub="i biblioteket"           delta="+3 denne mnd"   deltaTone="up"      icon="≡" />
-        <KpiCard accent={accent} label="GENERERT I DAG"        value="14" sub="manuelt + planlagt"      delta="+4 vs i går"    deltaTone="up"      icon="↻" />
-        <KpiCard accent={accent} label="GJ.SNITT GENERERINGSTID" value="8s" sub="for siste 30 rapporter" delta="-2s vs forrige uke" deltaTone="up" icon="◎" />
-        <KpiCard accent={accent} label="AI-FORESLÅTTE"         value="6"  sub="basert på dine vaner"   delta="2 nye i dag"    deltaTone="neutral" icon="◇" />
+        {[
+          { slug: "salg-mnd",   title: "Salg-månedsrapport", desc: "Inntekt, ROAS, topp-produkter",        used: "Brukt 24x", bar: "bg-cyan-500" },
+          { slug: "roas-kanal", title: "ROAS pr kanal",       desc: "Meta vs Google vs TikTok vs E-post",   used: "Brukt 18x", bar: "bg-pink-500" },
+          { slug: "innhold",    title: "Innhold-ytelse",      desc: "Topp-artikler, SEO-vekst, AI-bidrag",  used: "Brukt 12x", bar: "bg-violet-500" },
+          { slug: "kohort",     title: "Kunde-kohort",        desc: "MRR-bevegelse, churn, LTV",            used: "Brukt 9x",  bar: "bg-blue-500" },
+        ].map((m) => (
+          <div key={m.slug} className="relative bg-white rounded-lg border border-slate-200 overflow-hidden p-4 pl-5" data-testid={`card-mal-${m.slug}`}>
+            <span className={`absolute left-0 top-0 bottom-0 w-1 ${m.bar}`} />
+            <div className="text-sm font-semibold text-slate-800">{m.title}</div>
+            <div className="text-[12px] text-slate-500 mt-1 leading-snug">{m.desc}</div>
+            <div className="flex items-center justify-between mt-3">
+              <span className="text-[10px] tracking-wider text-slate-400 uppercase">{m.used}</span>
+              <button className={`text-[11px] ${accent.bg} text-white rounded px-2.5 py-1`} data-testid={`btn-bruk-mal-${m.slug}`}>Bruk mal</button>
+            </div>
+          </div>
+        ))}
       </div>
+
+      <Card title="Mine planlagte rapporter" subtitle="5 aktive leveranser" className="col-span-12"
+        action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-new-schedule">+ Ny planlagt →</button>}
+      >
+        <table className="w-full text-sm">
+          <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+            <tr>
+              <th className="text-left py-2">Navn</th>
+              <th className="text-left">Tidsplan</th>
+              <th className="text-left">Mottakere</th>
+              <th className="text-left">Format</th>
+              <th className="text-left">Siste sendt</th>
+              <th className="text-right">Handling</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              { name: "Salg-månedsrapport",       schedule: "Månedlig 1. kl 07:00",  recipients: ["AB", "MO", "SE"], extra: 0, format: "PDF",   tone: "info" as const,    last: "1 apr 07:02" },
+              { name: "ROAS pr kanal — uke",      schedule: "Hver mandag 08:00",     recipients: ["MO", "HV"],       extra: 2, format: "Excel", tone: "ok" as const,      last: "29 apr 08:00" },
+              { name: "Topp-artikler ukentlig",   schedule: "Hver fredag 16:00",     recipients: ["AB", "IH"],       extra: 0, format: "PDF",   tone: "info" as const,    last: "26 apr 16:00" },
+              { name: "Lager — lavbeholdning",    schedule: "Daglig 06:30",          recipients: ["LP", "MO"],       extra: 4, format: "CSV",   tone: "neutral" as const, last: "30 apr 06:30" },
+              { name: "Kunde-kohort kvartal",     schedule: "Kvartalsvis 1. kl 09",  recipients: ["AB"],             extra: 0, format: "Excel", tone: "ok" as const,      last: "1 apr 09:01" },
+            ].map((r, i) => (
+              <tr key={r.name} className="border-b border-slate-50 last:border-0" data-testid={`row-schedule-${i}`}>
+                <td className="py-3 font-medium text-slate-800">{r.name}</td>
+                <td className="text-[12px] text-slate-600">{r.schedule}</td>
+                <td>
+                  <div className="flex items-center">
+                    <div className="flex -space-x-1.5">
+                      {r.recipients.map((init, j) => (
+                        <span key={j} className="w-6 h-6 rounded-full bg-slate-200 border-2 border-white grid place-items-center text-[9px] font-semibold text-slate-700">{init}</span>
+                      ))}
+                    </div>
+                    {r.extra > 0 && <span className="ml-1.5 text-[11px] text-slate-500">+{r.extra}</span>}
+                  </div>
+                </td>
+                <td><StatusPill tone={r.tone}>{r.format}</StatusPill></td>
+                <td className="text-[11px] text-slate-500 font-mono">{r.last}</td>
+                <td className="text-right">
+                  <button className={`text-[11px] ${accent.text}`} data-testid={`btn-edit-schedule-${i}`}>Rediger →</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
 
       <AiInsightRow
         items={[
@@ -105,7 +163,7 @@ export default function RapportBygger() {
                       className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50 cursor-grab"
                       data-testid={`field-${g.label.toLowerCase()}-${i}`}
                     >
-                      <span className="text-slate-400 text-[10px] font-mono select-none">⋮⋮</span>
+                      <span className="text-slate-400 text-[10px] font-mono select-none">≡</span>
                       <span className="flex-1">{f}</span>
                       <span className={`text-[9px] tracking-wider px-1 py-0.5 rounded ${g.soft} ${g.color}`}>{g.label.charAt(0)}</span>
                     </li>
@@ -126,7 +184,7 @@ export default function RapportBygger() {
                 className={`text-[11px] px-2.5 py-1 rounded-full ${accent.soft} ${accent.text} font-medium`}
                 data-testid={`chip-filter-${i}`}
               >
-                {c} <button className="ml-1 text-slate-400" data-testid={`btn-remove-chip-${i}`}>×</button>
+                {c} <button className="ml-1 text-slate-400" data-testid={`btn-remove-chip-${i}`}>!</button>
               </span>
             ))}
             <button className="text-[11px] px-2.5 py-1 rounded-full border border-dashed border-slate-300 text-slate-500 hover:bg-slate-50" data-testid="btn-add-filter">+ Legg til filter</button>

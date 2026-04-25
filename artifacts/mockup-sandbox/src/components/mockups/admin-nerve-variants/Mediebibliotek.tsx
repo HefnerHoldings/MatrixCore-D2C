@@ -1,4 +1,4 @@
-import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, ACCENTS } from "./_shell";
+import { NerveShell, NavSection, AiInsightRow, Card, ACCENTS } from "./_shell";
 
 const accent = ACCENTS.violet;
 
@@ -78,7 +78,7 @@ export default function Mediebibliotek() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-new-folder">+ Ny mappe</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-upload-media">↥ Last opp</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-upload-media">⊕ Last opp</button>
         </>
       }
     >
@@ -87,12 +87,53 @@ export default function Mediebibliotek() {
         <div className="text-sm text-slate-500 mt-0.5">1 248 bilder, 87 videoer, 4,2 GB total lagring — 142 ressurser ikke brukt på publisert innhold.</div>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="BILDER" value="1 248" sub="JPG + PNG" delta="+42 siste 7 d" deltaTone="up" icon="◧" />
-        <KpiCard accent={accent} label="VIDEOER" value="87" sub="MP4 + WebM" delta="+6 siste 7 d" deltaTone="up" icon="▶" />
-        <KpiCard accent={accent} label="TOTAL LAGRING" value="4,2 GB" sub="av 50 GB plan" delta="8 % brukt" deltaTone="neutral" icon="▦" />
-        <KpiCard accent={accent} label="IKKE BRUKT" value="142" sub="ingen referanser" delta="opprydding mulig" deltaTone="down" icon="!" />
-      </div>
+      <Card title="">
+        <div className="grid grid-cols-12 gap-5">
+          <div className="col-span-7">
+            <div
+              className="border-2 border-dashed border-slate-300 rounded-lg p-8 text-center cursor-pointer hover:border-violet-400 transition"
+              data-testid="dropzone-upload"
+            >
+              <div className="text-sm font-medium text-slate-700">⊕ Slipp filer her — eller klikk for å bla</div>
+              <div className="text-[11px] text-slate-500 mt-2">Støtter PNG, JPG, MP4, SVG, AI-generert (PSD ved import). Maks 100 MB per fil.</div>
+            </div>
+          </div>
+
+          <div className="col-span-5 flex flex-col gap-4">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase">Lagring</div>
+                <button className={`text-[11px] ${accent.text} hover:underline`} data-testid="link-buy-storage">Kjøp mer plass</button>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div className="h-full bg-violet-500" style={{ width: "49.6%" }} />
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1.5">12,4 GB / 25 GB · 49,6%</div>
+            </div>
+
+            <div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Type</div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: "Alle 412", slug: "alle", active: true },
+                  { label: "Bilder 287", slug: "bilder", active: false },
+                  { label: "Videoer 38", slug: "videoer", active: false },
+                  { label: "Vektor 64", slug: "vektor", active: false },
+                  { label: "AI-generert 23", slug: "ai", active: false },
+                ].map((c) => (
+                  <button
+                    key={c.slug}
+                    className={`text-[11px] px-2.5 py-1 rounded-full border transition ${c.active ? "bg-violet-500 text-white border-violet-500 font-semibold" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                    data-testid={`chip-type-${c.slug}`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </Card>
 
       <AiInsightRow
         items={[
@@ -155,7 +196,7 @@ export default function Mediebibliotek() {
                   </span>
                 )}
                 {t.type === "MP4" && (
-                  <span className="absolute inset-0 grid place-items-center text-white/90 text-2xl">▶</span>
+                  <span className="absolute inset-0 grid place-items-center text-white/90 text-2xl">●</span>
                 )}
                 <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition" />
               </div>
@@ -172,7 +213,7 @@ export default function Mediebibliotek() {
         <div className="flex items-center justify-between mt-5 pt-4 border-t border-slate-100 text-[11px] text-slate-500">
           <span>Viser 18 av 1 335 ressurser</span>
           <div className="flex items-center gap-1">
-            <button className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-50" data-testid="btn-media-prev">← Forrige</button>
+            <button className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-50" data-testid="btn-media-prev">↶ Forrige</button>
             <span className="px-2">Side 1 / 75</span>
             <button className={`px-2 py-1 rounded ${accent.bg} text-white`} data-testid="btn-media-next">Neste →</button>
           </div>

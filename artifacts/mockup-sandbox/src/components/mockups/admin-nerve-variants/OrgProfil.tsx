@@ -1,4 +1,4 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, NavSection } from "./_shell";
+import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, NavSection } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
@@ -95,17 +95,62 @@ export default function OrgProfil() {
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="ORG-NAVN" value="Royal Tan AS" sub="aksjeselskap" icon="◈" />
-        <KpiCard accent={accent} label="ORG.NR"   value="923 456 789" sub="MVA-registrert" icon="≡" />
-        <KpiCard accent={accent} label="LOKALER"  value="3" sub="Norge · Sverige · Danmark" delta="+0 denne mnd" deltaTone="neutral" icon="⌂" />
-        <KpiCard accent={accent} label="ETABLERT" value="2019" sub="6 år i drift" delta="grunnlagt 14. mar 2019" deltaTone="neutral" icon="★" />
-      </div>
+      <Card
+        title="Royal Tan — Visuell identitet"
+        action={<button className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-download-brand-kit">▤ Last ned brand-kit (PDF)</button>}
+      >
+        <div className="flex items-center gap-8">
+          <div className="flex flex-col items-start gap-2">
+            <div
+              className="w-24 h-24 rounded-xl grid place-items-center text-white text-2xl font-semibold tracking-wider"
+              style={{ background: "linear-gradient(135deg, #0891B2 0%, #059669 100%)" }}
+              data-testid="brand-logo-mark"
+            >
+              RT
+            </div>
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase">Logo (mark)</div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase">Palett</div>
+            <div className="flex gap-2">
+              {[
+                { hex: "#0891B2", label: "Primær" },
+                { hex: "#7C3AED", label: "Sekundær" },
+                { hex: "#059669", label: "Aksent" },
+                { hex: "#0F172A", label: "Mørk" },
+                { hex: "#F8FAFC", label: "Lys" },
+              ].map((c, i) => (
+                <div key={c.hex} className="flex flex-col items-center gap-1" data-testid={`brand-swatch-${i}`}>
+                  <div
+                    className="w-[60px] h-[60px] rounded-lg border border-slate-200"
+                    style={{ background: c.hex }}
+                  />
+                  <div className="text-[10px] font-mono text-slate-700">{c.hex}</div>
+                  <div className="text-[9px] text-slate-500 tracking-wider uppercase">{c.label}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1 ml-auto">
+            <div className="text-[28px] font-bold text-slate-900 leading-tight">Royal Tan</div>
+            <div className="text-[14px] italic text-slate-500">Premium tan, Norsk håndverk</div>
+            <div className="text-[11px] tracking-wider uppercase text-slate-500 mt-1">Inter / Display</div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2 mt-5">
+          <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 text-slate-600" data-testid="chip-brand-meta-0">Sist oppdatert 18 mar 2026</span>
+          <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 text-slate-600" data-testid="chip-brand-meta-1">5 kanaler bruker kit</span>
+          <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-100 text-slate-600" data-testid="chip-brand-meta-2">Brand-godkjent versjon 2.4</span>
+        </div>
+      </Card>
 
       <AiInsightRow
         items={[
           { tone: "mulighet", label: "MULIGHET · BRAND-KIT", text: "Brand-kit kan oppdateres med ny logo-variant for sommerkampanjen 2026", sub: "AI har generert 3 forslag basert på eksisterende fargepalett. Forhåndsvis i Brand-kit-panelet." },
-          { tone: "advarsel", label: "ADVARSEL · ORG-IKON", text: "2 lokaler mangler oppdatert org-ikon (Sverige · Danmark)",                               sub: "Last opp 512×512 PNG for korrekt visning i fakturaer og kvitteringer." },
+          { tone: "advarsel", label: "ADVARSEL · ORG-IKON", text: "2 lokaler mangler oppdatert org-ikon (Sverige · Danmark)",                               sub: "Last opp 512x512 PNG for korrekt visning i fakturaer og kvitteringer." },
         ]}
       />
 
@@ -158,7 +203,7 @@ export default function OrgProfil() {
                 <label className="col-span-4 text-[11px] tracking-wider text-slate-500 uppercase">Logo</label>
                 <div className="col-span-8 flex items-center gap-3">
                   <div className="w-16 h-16 rounded-md border border-slate-200 grid place-items-center bg-slate-900 text-white text-sm font-semibold tracking-wider">RT</div>
-                  <button className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-upload-logo">↥ Last opp ny</button>
+                  <button className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-upload-logo">⊕ Last opp ny</button>
                   <span className="text-[11px] text-slate-500">PNG/SVG · maks 2 MB</span>
                 </div>
               </div>
@@ -168,7 +213,7 @@ export default function OrgProfil() {
                 <div className="col-span-8 flex items-center gap-2">
                   <div className="w-8 h-8 rounded-md border border-slate-200" style={{ background: "#D4AF37" }} />
                   <input type="text" defaultValue="#D4AF37" className="text-sm font-mono border border-slate-200 rounded-md px-3 py-1.5 w-32 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-primary-color" />
-                  <button className="text-[11px] text-slate-500 hover:text-slate-700" data-testid="btn-pick-primary">Velg ↗</button>
+                  <button className="text-[11px] text-slate-500 hover:text-slate-700" data-testid="btn-pick-primary">Velg →</button>
                 </div>
               </div>
 
@@ -177,7 +222,7 @@ export default function OrgProfil() {
                 <div className="col-span-8 flex items-center gap-2">
                   <div className="w-8 h-8 rounded-md border border-slate-200" style={{ background: "#0E0E13" }} />
                   <input type="text" defaultValue="#0E0E13" className="text-sm font-mono border border-slate-200 rounded-md px-3 py-1.5 w-32 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-secondary-color" />
-                  <button className="text-[11px] text-slate-500 hover:text-slate-700" data-testid="btn-pick-secondary">Velg ↗</button>
+                  <button className="text-[11px] text-slate-500 hover:text-slate-700" data-testid="btn-pick-secondary">Velg →</button>
                 </div>
               </div>
             </div>
@@ -185,7 +230,7 @@ export default function OrgProfil() {
         </Card>
 
         <Card title="Brand-kit" subtitle="Forhåndsvisning av merkevaren" className="col-span-5"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-download-brandkit">↧ Last ned PDF</button>}
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-download-brandkit">▤ Last ned PDF</button>}
         >
           <div className="space-y-5">
             <div className="bg-slate-50 rounded-md p-5 grid place-items-center">
@@ -213,7 +258,7 @@ export default function OrgProfil() {
               </div>
             </div>
 
-            <button className="w-full text-sm border border-slate-200 rounded-md py-2 hover:bg-slate-50" data-testid="btn-download-brandkit-pdf">↧ Last ned brand-kit (PDF)</button>
+            <button className="w-full text-sm border border-slate-200 rounded-md py-2 hover:bg-slate-50" data-testid="btn-download-brandkit-pdf">▤ Last ned brand-kit (PDF)</button>
           </div>
         </Card>
 

@@ -1,4 +1,4 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, NavSection } from "./_shell";
+import { NerveShell, AiInsightRow, Card, ACCENTS, NavSection } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
@@ -103,11 +103,59 @@ export default function AiAssistent() {
         <div className="text-sm text-slate-500 mt-0.5">Modell: GPT-5 · kontekst: Markedsføring-hub · royal-tan.no · siste 7 dager</div>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="SAMTALER I DAG" value="28" sub="snitt 4/t" delta="+18% vs i går" deltaTone="up" icon="◇" />
-        <KpiCard accent={accent} label="AUTO-FULLFØRT" value="14" sub="50% av samtalene" delta="+4 vs i går" deltaTone="up" icon="✓" />
-        <KpiCard accent={accent} label="KOSTNAD" value="84" sub="NOK i dag" delta="-12% vs snitt" deltaTone="up" icon="$" />
-        <KpiCard accent={accent} label="GJENNOMSNITT-RESPONS" value="1.4s" sub="P95: 2.8s" delta="-0.3s denne uka" deltaTone="up" icon="◎" />
+      <div className="grid grid-cols-12 gap-4">
+        <div className="col-span-8 rounded-lg border border-slate-200 bg-gradient-to-br from-cyan-50 to-white p-6">
+          <div className="text-[20px] font-semibold text-slate-900">Hva vil du spørre om?</div>
+          <div className="text-[12px] text-slate-500 mt-0.5">Velg et forslag — eller skriv ditt eget under</div>
+          <div className="grid grid-cols-3 gap-2 mt-4">
+            {[
+              "Hvorfor falt salget i går?",
+              "Lag en sommer-bronze kampanje",
+              "Vis konkurrent-bevegelse i SEO siste uke",
+              "Hvilke kunder bør jeg vinne tilbake?",
+              "Oppsummer alle varsler fra i dag",
+              "Generer artikkel-utkast om vinter-tan",
+            ].map((p, i) => (
+              <button
+                key={i}
+                className="text-left text-[12px] px-3 py-2.5 rounded-md border border-slate-200 bg-white hover:border-cyan-300 hover:bg-cyan-50 transition text-slate-700"
+                data-testid={`chip-prompt-${i}`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+          <div className="mt-5 bg-white border border-slate-200 rounded-lg p-2 flex items-center gap-2">
+            <input
+              type="text"
+              placeholder="Spør om hva som helst — Ctrl K"
+              className="flex-1 text-sm bg-transparent outline-none placeholder:text-slate-400 px-2"
+              data-testid="input-ask"
+            />
+            <span className="text-[10px] font-mono text-slate-400 border border-slate-200 rounded px-1.5 py-0.5">Ctrl K</span>
+            <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-send-prompt">Send →</button>
+          </div>
+        </div>
+
+        <Card title="Siste samtaler" subtitle="5 nyeste" className="col-span-4"
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-conversations">Vis alle →</button>}
+        >
+          <ul className="divide-y divide-slate-100 -my-2">
+            {[
+              { title: "Sommer-2026 status",        snippet: "Kampanjen ligger 18 % over mål …",        time: "for 12 min" },
+              { title: "Pause dårligste annonse",   snippet: "After-Sun Static pauset · Bronze +30 %",  time: "for 38 min" },
+              { title: "Topp-5 produkter (7 d)",    snippet: "Bronze Glow Drops leder med 412 ordre",   time: "for 2 t" },
+              { title: "Kunder å vinne tilbake",    snippet: "184 kunder uten kjøp på 60 dager",        time: "i går 15:24" },
+              { title: "Ukesrapport til styret",    snippet: "PDF generert · sendt til 4 mottakere",    time: "i går 09:12" },
+            ].map((c, i) => (
+              <li key={i} className="py-2.5 cursor-pointer hover:bg-slate-50 -mx-2 px-2 rounded" data-testid={`conv-${i}`}>
+                <div className="text-sm font-medium text-slate-800 truncate">{c.title}</div>
+                <div className="text-[11px] text-slate-500 truncate">{c.snippet}</div>
+                <div className="text-[10px] text-slate-400 mt-0.5 font-mono">{c.time}</div>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </div>
 
       <AiInsightRow

@@ -1,4 +1,4 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, NavSection } from "./_shell";
+import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, NavSection } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
@@ -25,14 +25,15 @@ const nav: NavSection[] = [
   ]},
 ];
 
-const tabs = [
-  "Oversikt",
-  "Org-profil",
-  "Faktura & abo",
-  "Domener & lokaler",
-  "Audit-logg",
-  "AI-policies",
-  "Team & roller",
+const quickNav = [
+  { slug: "org-profil",    icon: "⌂", label: "Org-profil",        status: "Royal Tan AS · 3 lokaler" },
+  { slug: "faktura-abo",   icon: "$", label: "Faktura & abo",     status: "Enterprise · neste 1 mai" },
+  { slug: "domener",       icon: "◎", label: "Domener & lokaler", status: "4 domener · DK SSL utløper" },
+  { slug: "audit-logg",    icon: "≡", label: "Audit-logg",        status: "1 248 hendelser siste 7d" },
+  { slug: "ai-policies",   icon: "◔", label: "AI-policies",       status: "12 aktive · kr 4 280/mnd" },
+  { slug: "team-roller",   icon: "◉", label: "Team & roller",     status: "12 brukere · 4 admin" },
+  { slug: "sikkerhet",     icon: "⚙", label: "Sikkerhet",         status: "MFA aktiv · 2 nye enheter" },
+  { slug: "personvern",    icon: "▤", label: "Datapersonvern",    status: "GDPR-OK · 3 forespørsler" },
 ];
 
 const orgFields = [
@@ -95,28 +96,18 @@ export default function Innstillinger() {
         <div className="text-sm text-slate-500 mt-0.5">Sentrale verdier som gjelder for alle 4 hubs og alle eiendommer</div>
       </div>
 
-      <div className="border-b border-slate-200">
-        <div className="flex gap-6 -mb-px">
-          {tabs.map((t, i) => {
-            const active = i === 0;
-            return (
-              <button
-                key={t}
-                className={`text-[13px] py-3 border-b-2 transition ${active ? `${accent.text} border-cyan-500 font-semibold` : "text-slate-500 border-transparent hover:text-slate-700"}`}
-                data-testid={`tab-${t.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-              >
-                {t}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="MEDLEMMER" value="12" sub="aktive brukere" delta="+2 denne mnd" deltaTone="up" icon="◉" />
-        <KpiCard accent={accent} label="ROLLER" value="4" sub="Admin · Redaktør · Analytiker · Lese" icon="◈" />
-        <KpiCard accent={accent} label="ÅPNE INVITER" value="8" sub="venter aksept" delta="3 over 7 dager" deltaTone="down" icon="✉" />
-        <KpiCard accent={accent} label="MFA-DEKNING" value="92%" sub="11 av 12 brukere" delta="+8pp denne uka" deltaTone="up" icon="◎" />
+      <div className="grid grid-cols-4 gap-3">
+        {quickNav.map((q) => (
+          <button
+            key={q.slug}
+            className="text-left rounded-lg border border-slate-200 hover:border-cyan-300 cursor-pointer p-4 bg-white transition"
+            data-testid={`card-quicknav-${q.slug}`}
+          >
+            <div className={`w-8 h-8 rounded-full ${accent.soft} ${accent.text} grid place-items-center text-base mb-2`}>{q.icon}</div>
+            <div className="text-sm font-semibold text-slate-800">{q.label}</div>
+            <div className="text-xs text-slate-500 mt-0.5">{q.status}</div>
+          </button>
+        ))}
       </div>
 
       <AiInsightRow

@@ -1,4 +1,4 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, NavSection } from "./_shell";
+import { NerveShell, AiInsightRow, Card, Donut, StatusPill, ACCENTS, NavSection } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
@@ -127,11 +127,34 @@ export default function TeamRoller() {
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="MEDLEMMER"   value="12"  sub="aktive brukere"           delta="+2 denne mnd"    deltaTone="up"      icon="◉" />
-        <KpiCard accent={accent} label="ROLLER"      value="4"   sub="Admin · Redaktør · Analytiker · Lese" icon="◈" />
-        <KpiCard accent={accent} label="ÅPNE INVITER" value="8"  sub="venter aksept"            delta="3 over 7 dager"  deltaTone="down"    icon="✉" />
-        <KpiCard accent={accent} label="MFA-DEKNING" value="92%" sub="11 av 12 brukere"         delta="+8pp denne uka"  deltaTone="up"      icon="◎" />
+      <div className="grid grid-cols-12 gap-4">
+        <Card className="col-span-4">
+          <div className="flex flex-col items-center justify-center py-2">
+            <Donut value={100} label="12" sub="medlemmer" color={accent.hex} size={140} />
+            <div className="text-[11px] text-slate-500 mt-3">Sist innlogget 4 min siden</div>
+          </div>
+        </Card>
+        <div className="col-span-8 grid grid-cols-2 gap-3">
+          {[
+            { slug: "admin",      label: "Admin",      count: 2, desc: "Full tilgang",         bg: "bg-cyan-50",    border: "border-cyan-200",    text: "text-cyan-700"    },
+            { slug: "redaktor",   label: "Redaktør",   count: 4, desc: "Innhold + kampanjer",  bg: "bg-blue-50",    border: "border-blue-200",    text: "text-blue-700"    },
+            { slug: "analytiker", label: "Analytiker", count: 3, desc: "Lese + rapport",       bg: "bg-emerald-50", border: "border-emerald-200", text: "text-emerald-700" },
+            { slug: "lese",       label: "Lese",       count: 3, desc: "Kun lese-tilgang",     bg: "bg-slate-50",   border: "border-slate-200",   text: "text-slate-700"   },
+          ].map((r) => (
+            <button
+              key={r.slug}
+              data-testid={`chip-role-${r.slug}`}
+              title={r.desc}
+              className={`flex items-center gap-3 rounded-lg border ${r.border} ${r.bg} px-4 text-left h-16 hover:shadow-sm transition`}
+            >
+              <div className={`text-2xl font-semibold tabular-nums ${r.text}`}>{r.count}</div>
+              <div className="min-w-0">
+                <div className={`text-sm font-semibold ${r.text}`}>{r.label}</div>
+                <div className="text-[11px] text-slate-500 truncate">{r.desc}</div>
+              </div>
+            </button>
+          ))}
+        </div>
       </div>
 
       <AiInsightRow

@@ -1,4 +1,4 @@
-import { ACCENTS, AiInsightRow, Card, KpiCard, NavSection, NerveShell, StatusPill } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, NavSection, NerveShell, StatusPill } from "./_shell";
 
 const accent = ACCENTS.emerald;
 
@@ -67,13 +67,13 @@ const skopes = [
 
 const mapping = [
   { from: "order.id", to: "orders.external_id", transform: "direkte" },
-  { from: "order.total_price", to: "orders.amount_nok", transform: "× 1 (NOK)" },
+  { from: "order.total_price", to: "orders.amount_nok", transform: "1:1 (NOK)" },
   { from: "order.created_at", to: "orders.placed_at", transform: "ISO 8601 → UTC" },
   { from: "order.customer.email", to: "customers.email", transform: "lowercase + trim" },
   { from: "order.shipping_address.zip", to: "addresses.postnummer", transform: "padding 4 siffer" },
   { from: "order.line_items[].sku", to: "order_lines.sku", transform: "direkte" },
   { from: "product.id", to: "products.external_id", transform: "direkte" },
-  { from: "product.variant.price", to: "products.price_nok", transform: "× 1 (NOK)" },
+  { from: "product.variant.price", to: "products.price_nok", transform: "1:1 (NOK)" },
   { from: "customer.tags", to: "customers.segments", transform: "splitt på komma" },
   { from: "fulfillment.tracking_number", to: "shipments.tracking_no", transform: "direkte" },
 ];
@@ -124,43 +124,55 @@ export default function KildeDetalj() {
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        <KpiCard
-          accent={accent}
-          label="SISTE SYNC"
-          value="for 2 min"
-          sub="produkter + ordre"
-          delta="neste om 8 min"
-          deltaTone="neutral"
-          icon="↻"
-        />
-        <KpiCard
-          accent={accent}
-          label="OPPETID 30D"
-          value="99,92%"
-          sub="2 mindre avbrudd"
-          delta="+0,04 pp vs forrige mnd"
-          deltaTone="up"
-          icon="✓"
-        />
-        <KpiCard
-          accent={accent}
-          label="EVENTS SISTE TIME"
-          value="184"
-          sub="snitt 142 / time"
-          delta="+30% vs snitt"
-          deltaTone="up"
-          icon="≡"
-        />
-        <KpiCard
-          accent={accent}
-          label="FEILRATE"
-          value="0,04%"
-          sub="0 av 184 siste time"
-          delta="−0,02 pp denne uka"
-          deltaTone="up"
-          icon="!"
-        />
+      <div className="rounded-lg border border-slate-200 border-l-4 border-l-emerald-500 bg-gradient-to-r from-emerald-50 to-white p-6">
+        <div className="grid grid-cols-4 gap-6">
+          <div data-testid="banner-col-status">
+            <div className="flex items-start gap-3">
+              <span
+                className="w-4 h-4 rounded-full bg-emerald-500 mt-1.5 shrink-0"
+                style={{ boxShadow: "0 0 8px #10B981" }}
+                aria-hidden="true"
+              />
+              <div>
+                <div className="text-xl font-semibold text-slate-900 leading-tight">Tilkoblet</div>
+                <div className="text-[12px] text-slate-500 mt-0.5">Stabil siden 12 dager</div>
+                <span className="inline-block mt-2 text-[10px] font-mono tracking-wider px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">PRODUKSJON</span>
+              </div>
+            </div>
+          </div>
+
+          <div data-testid="banner-col-sync">
+            <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">Siste sync</div>
+            <div className="text-lg font-semibold text-slate-900 mt-1 leading-none">for 2 min</div>
+            <div className="text-[12px] text-slate-600 mt-1">produkter + ordre</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Neste om 8 min</div>
+            <button
+              className="mt-2 text-[11px] font-medium text-emerald-700 border border-emerald-300 rounded px-2.5 py-1 hover:bg-emerald-50"
+              data-testid="btn-force-sync"
+            >
+              ↻ Tving sync nå
+            </button>
+          </div>
+
+          <div data-testid="banner-col-helse">
+            <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Helse</div>
+            <ul className="space-y-1 text-[12px] text-slate-700">
+              <li><span className="text-slate-500">Latency:</span> <span className="font-mono">142 ms</span> <span className="text-slate-400">(snitt 7d)</span></li>
+              <li><span className="text-slate-500">Oppetid:</span> <span className="font-mono">99,92 %</span></li>
+              <li><span className="text-slate-500">Feil siste 24t:</span> <span className="font-mono">0</span></li>
+            </ul>
+          </div>
+
+          <div data-testid="banner-col-versjon">
+            <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Versjon</div>
+            <ul className="space-y-1 text-[12px] text-slate-700">
+              <li>Shopify Plus 2024-04</li>
+              <li>API <span className="font-mono">v2024-04</span></li>
+              <li>Webhooks: <span className="font-mono">8 aktive</span></li>
+              <li>Felt-mapping: <span className="font-mono">47/47</span> <span className="text-emerald-600">✓</span></li>
+            </ul>
+          </div>
+        </div>
       </div>
 
       <AiInsightRow items={aiInsights} />
@@ -207,7 +219,7 @@ export default function KildeDetalj() {
                   className="text-[11px] px-2 py-1 border border-slate-300 rounded hover:bg-slate-50 font-mono tracking-wider"
                   data-testid="btn-copy-webhook"
                 >
-                  ⎘ Kopier
+                  ▤ Kopier
                 </button>
               </dd>
             </div>
@@ -236,7 +248,7 @@ export default function KildeDetalj() {
           title="Helsestatus"
           subtitle="Sjekker hver 60. sekund"
           action={
-            <span className={`text-[11px] ${accent.text} font-mono tracking-wider`}>4 OK · 1 ▲</span>
+            <span className={`text-[11px] ${accent.text} font-mono tracking-wider`}>4 OK · 1 !</span>
           }
         >
           <ul className="space-y-3">
