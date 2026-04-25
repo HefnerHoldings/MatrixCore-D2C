@@ -1,6 +1,48 @@
+import { useMemo, useState } from "react";
 import { NerveShell, NavSection, KpiCard, Card, Donut, ACCENTS } from "./_shell";
+import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
 
 const accent = ACCENTS.violet;
+
+const ARTIKKEL_ID = "0";
+
+type AktivitetType = "endring" | "notat" | "kommentar";
+type AktivitetEntry = {
+  type: AktivitetType;
+  ts: number;
+  tid: string;
+  av: string;
+  tittel: string;
+  detalj?: string;
+};
+
+type LagretHistorikk = { tid: string; ts: number; av: string; tittel: string; ord: number };
+
+const typePillTone: Record<AktivitetType, string> = {
+  notat:     "bg-amber-50 text-amber-700",
+  kommentar: "bg-violet-50 text-violet-700",
+  endring:   "bg-slate-100 text-slate-700",
+};
+
+const typeLabel: Record<AktivitetType, string> = {
+  notat:     "Notat",
+  kommentar: "Kommentar",
+  endring:   "Endring",
+};
+
+const typeIkon: Record<AktivitetType, string> = {
+  notat:     "✎",
+  kommentar: "❝",
+  endring:   "↻",
+};
+
+const seedAktivitet: AktivitetEntry[] = [
+  { type: "endring", ts: parseTidToTs("18 apr 2026 10:12"), tid: "18 apr 2026 10:12", av: "Henrik Vatn",  tittel: "Publisert artikkel",                detalj: "Versjon 1.0 — godkjent for produksjon." },
+  { type: "kommentar", ts: parseTidToTs("17 apr 2026 14:08"), tid: "17 apr 2026 14:08", av: "Marius Olsen", tittel: "Bra struktur — godkjent for publisering.", detalj: "Review-kommentar fra redaksjonsmøte." },
+  { type: "notat",  ts: parseTidToTs("16 apr 2026 09:21"), tid: "16 apr 2026 09:21", av: "Solveig Eide", tittel: "Husk å oppdatere intern lenke til Bronze Glow Drops",   detalj: "Redaktør-notat under arbeid." },
+  { type: "endring", ts: parseTidToTs("16 apr 2026 09:18"), tid: "16 apr 2026 09:18", av: "Solveig Eide", tittel: "Sendt til review",                  detalj: "Andre utkast — 612 ord." },
+  { type: "endring", ts: parseTidToTs("12 apr 2026 13:42"), tid: "12 apr 2026 13:42", av: "Henrik Vatn",  tittel: "Opprettet utkast",                  detalj: "Første utkast — 380 ord." },
+];
 
 const nav: NavSection[] = [
   { label: "OVERSIKT", items: [
@@ -24,7 +66,7 @@ const nav: NavSection[] = [
   ]},
 ];
 
-const faner = ["Innhold", "Bilder", "SEO", "Kilder", "Lenker", "Ytelse", "AI-historie", "Varianter"];
+const faner = ["Innhold", "Bilder", "SEO", "Kilder", "Lenker", "Ytelse", "Aktivitet", "AI-historie", "Varianter"];
 
 const svakheter: { tekst: string }[] = [
   { tekst: "Mangler intern lenke til Bronze Glow Drops" },
@@ -33,6 +75,41 @@ const svakheter: { tekst: string }[] = [
 ];
 
 export default function ArtikkelDetalj() {
+  const [aktivFane, setAktivFane] = useState<string>("Innhold");
+  const [typeFilter, setTypeFilter] = useState<"alle" | AktivitetType>("alle");
+  const [avsenderFilter, setAvsenderFilter] = useState<string>("alle");
+
+  const aktivitet = useMemo<AktivitetEntry[]>(() => {
+    const lagret = loadJSON<LagretHistorikk[]>(`artikkel-historikk:${ARTIKKEL_ID}`, []);
+    const fraEditor: AktivitetEntry[] = lagret.map((h) => ({
+      type: "endring",
+      ts: h.ts ?? parseTidToTs(h.tid),
+      tid: h.tid,
+      av: h.av,
+      tittel: `Lagret utkast «${h.tittel}»`,
+      detalj: `${h.ord} ord — versjon lagret automatisk fra editor.`,
+    }));
+    return [...fraEditor, ...seedAktivitet].sort((a, b) => b.ts - a.ts);
+  }, []);
+
+  const tellPerType = useMemo(() => {
+    const t: Record<AktivitetType, number> = { notat: 0, kommentar: 0, endring: 0 };
+    aktivitet.forEach((e) => { t[e.type] += 1; });
+    return t;
+  }, [aktivitet]);
+
+  const avsendere = useMemo(() => {
+    const set = new Set<string>();
+    aktivitet.forEach((e) => set.add(e.av));
+    return Array.from(set).sort();
+  }, [aktivitet]);
+
+  const filtrert = useMemo(() => aktivitet.filter((e) => {
+    if (typeFilter !== "alle" && e.type !== typeFilter) return false;
+    if (avsenderFilter !== "alle" && e.av !== avsenderFilter) return false;
+    return true;
+  }), [aktivitet, typeFilter, avsenderFilter]);
+
   return (
     <NerveShell
       activeHub="innhold"
@@ -60,18 +137,76 @@ export default function ArtikkelDetalj() {
 
       <div className="bg-white rounded-lg border border-slate-200 px-4">
         <div className="flex gap-1 flex-wrap">
-          {faner.map((f, i) => (
-            <button
-              key={f}
-              className={`text-[12px] px-3 py-3 border-b-2 transition ${i === 0 ? `${accent.text} border-violet-600 font-semibold` : "border-transparent text-slate-500 hover:text-slate-800"}`}
-              data-testid={`tab-artikkel-${f.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-            >
-              {f}{i === 0 ? " ●" : ""}
-            </button>
-          ))}
+          {faner.map((f) => {
+            const aktiv = aktivFane === f;
+            return (
+              <button
+                key={f}
+                onClick={() => setAktivFane(f)}
+                className={`text-[12px] px-3 py-3 border-b-2 transition ${aktiv ? `${accent.text} border-violet-600 font-semibold` : "border-transparent text-slate-500 hover:text-slate-800"}`}
+                data-testid={`tab-artikkel-${f.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+              >
+                {f}{aktiv ? " ●" : ""}{f === "Aktivitet" && aktivitet.length ? ` (${aktivitet.length})` : ""}
+              </button>
+            );
+          })}
         </div>
       </div>
 
+      {aktivFane === "Aktivitet" ? (
+        <Card title="Aktivitets-tidslinje" subtitle="Utkast-versjoner, redaktør-notater og review-kommentarer">
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            <span className="text-[11px] tracking-wider text-slate-500 uppercase mr-1">Filter</span>
+            {([
+              { id: "alle",      label: `Alle (${aktivitet.length})`,            tone: "bg-slate-900 text-white" },
+              { id: "endring",   label: `Endringer (${tellPerType.endring})`,    tone: typePillTone.endring },
+              { id: "notat",     label: `Notater (${tellPerType.notat})`,        tone: typePillTone.notat },
+              { id: "kommentar", label: `Kommentarer (${tellPerType.kommentar})`, tone: typePillTone.kommentar },
+            ] as const).map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setTypeFilter(f.id)}
+                className={`text-[11px] px-2.5 py-1 rounded-full border transition ${typeFilter === f.id ? `${f.tone} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                data-testid={`filter-artikkel-type-${f.id}`}
+              >
+                {f.label}
+              </button>
+            ))}
+            <select
+              value={avsenderFilter}
+              onChange={(e) => setAvsenderFilter(e.target.value)}
+              className="ml-auto text-[11px] border border-slate-200 rounded-md px-2 py-1 bg-white text-slate-700"
+              data-testid="filter-artikkel-avsender"
+            >
+              <option value="alle">Alle avsendere</option>
+              {avsendere.map((a) => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+          </div>
+
+          {filtrert.length === 0 ? (
+            <div className="rounded-md border border-dashed border-slate-200 p-4 text-[12px] text-slate-500" data-testid="text-aktivitet-artikkel-tom">
+              Ingen hendelser matcher valgte filtre.
+            </div>
+          ) : (
+            <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
+              {filtrert.map((e, i) => (
+                <li key={i} className="relative" data-testid={`aktivitet-artikkel-${i}`}>
+                  <span className={`absolute -left-[22px] top-0.5 w-4 h-4 rounded-full grid place-items-center text-[10px] ${typePillTone[e.type]}`}>{typeIkon[e.type]}</span>
+                  <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${typePillTone[e.type]}`}>{typeLabel[e.type]}</span>
+                    <span className="text-[11px] text-slate-500">Slik velger du riktig sjattering for nordisk hud</span>
+                  </div>
+                  <div className="text-sm text-slate-800 break-words">{e.tittel}</div>
+                  {e.detalj && <div className="text-[11px] text-slate-500 mt-0.5">{e.detalj}</div>}
+                  <div className="text-[11px] text-slate-500 mt-0.5">Sist redigert av {e.av} — {e.ts ? formatTidShort(e.ts) : e.tid}</div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+      ) : (
       <div className="grid grid-cols-12 gap-4">
         <Card title="Artikkel-utdrag" subtitle="Forhåndsvisning av første tre avsnitt" className="col-span-9">
           <div className="space-y-3 text-[13px] text-slate-700 leading-relaxed">
@@ -97,6 +232,7 @@ export default function ArtikkelDetalj() {
           </Card>
         </div>
       </div>
+      )}
     </NerveShell>
   );
 }

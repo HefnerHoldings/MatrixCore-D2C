@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useEscClose } from "./_shell";
-import { loadArticleDraft, saveArticleDraft, nowHM } from "./_hubPersistence";
+import { loadArticleDraft, saveArticleDraft, loadJSON, saveJSON, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { useMockApiResource } from "@/lib/useMockApi";
 
 const verktoy = [
@@ -278,6 +278,13 @@ function kvalitetTextClass(tone: ArtikkelDetalj["kvalitetTone"]) {
 }
 
 type ArtikkelUtkast = { tittel: string; avsnitt: string[] };
+export type ArtikkelHistorikkEntry = { tid: string; ts: number; av: string; tittel: string; ord: number };
+
+const MAX_HISTORIKK = 10;
+
+function ordTeller(avsnitt: string[]): number {
+  return avsnitt.reduce((acc, p) => acc + p.trim().split(/\s+/).filter(Boolean).length, 0);
+}
 
 function EditorBody({ onClose, record }: { onClose: () => void; record?: ArtikkelRecord }) {
   useEscClose(onClose);
@@ -292,7 +299,9 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       : detaljerByArtikkel[r.id] ?? standardDetalj;
   const dashOffset = `${detalj.kvalitetScore} 100`;
 
+  const historikkNokkel = `artikkel-historikk:${r.id}`;
   const seedUtkast: ArtikkelUtkast = { tittel: r.tittel, avsnitt: detalj.avsnitt };
+  const forfatterNavn = r.forfatter ?? "Solveig Eide";
 
   const [tittel, setTittel] = useState<string>(r.tittel);
   const [avsnitt, setAvsnitt] = useState<string[]>(detalj.avsnitt);
@@ -349,6 +358,16 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       setLagringsFeil("Kunne ikke lagre utkast på server — endringer er kun i minnet.");
       return;
     }
+    const tidligere = loadJSON<ArtikkelHistorikkEntry[]>(historikkNokkel, []);
+    const ny: ArtikkelHistorikkEntry = {
+      tid: nowDateTime(),
+      ts: nowTs(),
+      av: forfatterNavn,
+      tittel: nyTittel,
+      ord: ordTeller(nyttAvsnitt),
+    };
+    const oppdatert = [...tidligere, ny].slice(-MAX_HISTORIKK);
+    saveJSON(historikkNokkel, oppdatert);
     setLagringsFeil(null);
     setSistLagret(tid);
     setDirty(false);

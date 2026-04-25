@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
-import { loadRefundComment, saveRefundComment, nowHM, nowDateTime } from "./_hubPersistence";
+import { loadRefundComment, saveRefundComment, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { useMockApiResource } from "@/lib/useMockApi";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 
@@ -181,7 +181,7 @@ const metodeMeta: Record<MetodeId, { navn: string; sub: string }> = {
   kreditt: { navn: "Kreditnota",                  sub: "Brukes på neste ordre"        },
 };
 
-type KommentarHistorikk = { id: string; tekst: string; av: string; tid: string; endret?: string };
+type KommentarHistorikk = { id: string; tekst: string; av: string; tid: string; endret?: string; ts?: number };
 
 export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => void; record?: RefusjonRecord }) {
   useEscClose(onClose);
@@ -287,6 +287,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
       tekst,
       av: NAVAERENDE_BRUKER,
       tid: nowDateTime(),
+      ts: nowTs(),
     };
     if (!(await persisterHistorikk([...historikk, ny]))) return;
   };

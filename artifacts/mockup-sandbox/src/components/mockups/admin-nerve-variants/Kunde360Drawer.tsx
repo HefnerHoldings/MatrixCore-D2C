@@ -1,5 +1,7 @@
+import { useEffect, useMemo, useState } from "react";
 import { useEscClose } from "./_shell";
 import { useMockApiResource } from "@/lib/useMockApi";
+import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
 
 function FadedParent() {
   return (
@@ -81,9 +83,43 @@ function mapDetalj(raw: RawKundeDetalj): KundeDetalj {
   };
 }
 
+type RefusjonLink = { id: string; ordre: string; produkt: string; arsak: string; tid: string };
+
+const refusjonerByKunde: Record<string, RefusjonLink[]> = {
+  "AB": [{ id: "RET-1042", ordre: "#4892", produkt: "SPF50 Mineral", arsak: "Skadet", tid: "23 apr 2026" }],
+  "IH": [{ id: "RET-1037", ordre: "#4879", produkt: "SPF50 Mineral", arsak: "Skadet", tid: "20 apr 2026" }],
+};
+
 function SkeletonBlock({ className = "" }: { className?: string }) {
   return <div className={`bg-slate-100 rounded animate-pulse ${className}`} />;
 }
+
+type AktivitetType = "notat" | "kommentar" | "endring";
+type AktivitetEntry = {
+  type: AktivitetType;
+  ikon: string;
+  ts: number;
+  tid: string;
+  av: string;
+  tittel: string;
+  sub?: string;
+  kontekst: string;
+};
+
+type LagretNotat = { tekst: string; av: string; tid: string; ts?: number };
+type LagretKommentar = { tekst: string; av: string; tid: string; ts?: number };
+
+const typePillTone: Record<AktivitetType, string> = {
+  notat:     "bg-amber-50 text-amber-700",
+  kommentar: "bg-violet-50 text-violet-700",
+  endring:   "bg-slate-100 text-slate-700",
+};
+
+const typeLabel: Record<AktivitetType, string> = {
+  notat:     "Notat",
+  kommentar: "Kommentar",
+  endring:   "Endring",
+};
 
 export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void; record?: KundeRecord }) {
   useEscClose(onClose);
@@ -93,6 +129,102 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
   });
   const detalj = state.status === "ready" ? mapDetalj(state.data) : null;
   const visteOrdrer = detalj?.ordrer.slice(0, 4) ?? [];
+
+  const [aktivFane, setAktivFane] = useState<"detaljer" | "aktivitet">("detaljer");
+  const [typeFilter, setTypeFilter] = useState<"alle" | AktivitetType>("alle");
+  const [avsenderFilter, setAvsenderFilter] = useState<string>("alle");
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // Last persisterte data på nytt når fanen åpnes (henter notater/kommentarer
+  // som ble lagret i andre overlay i mellomtiden).
+  useEffect(() => {
+    if (aktivFane === "aktivitet") setReloadKey((k) => k + 1);
+  }, [aktivFane]);
+
+  const aktivitet = useMemo<AktivitetEntry[]>(() => {
+    const acc: AktivitetEntry[] = [];
+    const now = Date.now();
+    if (!detalj) return acc;
+
+    for (const o of detalj.ordrer) {
+      const notater = loadJSON<LagretNotat[]>(`ordre-notater:${o.id}`, []);
+      notater.forEach((n) => {
+        acc.push({
+          type: "notat",
+          ikon: "✎",
+          ts: n.ts ?? parseTidToTs(n.tid, now) ?? 0,
+          tid: n.tid,
+          av: n.av,
+          tittel: n.tekst,
+          kontekst: `Ordre ${o.id}`,
+        });
+      });
+    }
+
+    const refLinks = refusjonerByKunde[r.id] ?? [];
+    for (const ref of refLinks) {
+      const hist = loadJSON<LagretKommentar[]>(`refusjon-historikk:${ref.id}`, []);
+      hist.forEach((h) => {
+        acc.push({
+          type: "kommentar",
+          ikon: "❝",
+          ts: h.ts ?? parseTidToTs(h.tid, now) ?? 0,
+          tid: h.tid,
+          av: h.av,
+          tittel: h.tekst,
+          kontekst: `Refusjon ${ref.id} — ${ref.produkt}`,
+        });
+      });
+    }
+
+    detalj.interaksjoner.forEach((it, i) => {
+      const ts = parseTidToTs(it.tid, now);
+      acc.push({
+        type: "endring",
+        ikon: it.ikon,
+        ts: ts || (now - (i + 1) * 3_600_000),
+        tid: it.tid,
+        av: "System",
+        tittel: it.tekst,
+        kontekst: r.navn,
+      });
+    });
+
+    detalj.ordrer.forEach((o, i) => {
+      const ts = parseTidToTs(o.dato, now) || (now - (i + 1) * 86_400_000);
+      acc.push({
+        type: "endring",
+        ikon: "$",
+        ts,
+        tid: o.dato,
+        av: "Ordresystem",
+        tittel: `Status «${o.status}» på ${o.id}`,
+        sub: `Beløp ${o.belop}`,
+        kontekst: `Ordre ${o.id}`,
+      });
+    });
+
+    return acc.sort((a, b) => b.ts - a.ts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r.id, detalj, reloadKey]);
+
+  const tellPerType = useMemo(() => {
+    const t: Record<AktivitetType, number> = { notat: 0, kommentar: 0, endring: 0 };
+    aktivitet.forEach((e) => { t[e.type] += 1; });
+    return t;
+  }, [aktivitet]);
+
+  const avsendere = useMemo(() => {
+    const set = new Set<string>();
+    aktivitet.forEach((e) => set.add(e.av));
+    return Array.from(set).sort();
+  }, [aktivitet]);
+
+  const filtrert = useMemo(() => aktivitet.filter((e) => {
+    if (typeFilter !== "alle" && e.type !== typeFilter) return false;
+    if (avsenderFilter !== "alle" && e.av !== avsenderFilter) return false;
+    return true;
+  }), [aktivitet, typeFilter, avsenderFilter]);
 
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-kunde-360">
@@ -140,6 +272,25 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
           )}
         </div>
 
+        <div className="px-6 pt-3 border-b border-slate-200 bg-white">
+          <div className="flex gap-1">
+            {([
+              { id: "detaljer",  label: "Detaljer" },
+              { id: "aktivitet", label: `Aktivitet${aktivitet.length ? ` (${aktivitet.length})` : ""}` },
+            ] as const).map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setAktivFane(f.id)}
+                className={`text-[12px] px-3 py-2 border-b-2 transition ${aktivFane === f.id ? "border-amber-600 text-amber-700 font-semibold" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+                data-testid={`tab-kunde-${f.id}`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {aktivFane === "detaljer" && (
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
           {state.status === "loading" && (
             <div className="space-y-3" data-testid="state-laster">
@@ -222,6 +373,68 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
             </>
           )}
         </div>
+        )}
+
+        {aktivFane === "aktivitet" && (
+        <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-aktivitet">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] tracking-wider text-slate-500 uppercase mr-1">Filter</span>
+            {([
+              { id: "alle",      label: `Alle (${aktivitet.length})`,            tone: "bg-slate-900 text-white" },
+              { id: "notat",     label: `Notater (${tellPerType.notat})`,        tone: typePillTone.notat },
+              { id: "kommentar", label: `Kommentarer (${tellPerType.kommentar})`, tone: typePillTone.kommentar },
+              { id: "endring",   label: `Endringer (${tellPerType.endring})`,    tone: typePillTone.endring },
+            ] as const).map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setTypeFilter(f.id)}
+                className={`text-[11px] px-2.5 py-1 rounded-full border transition ${typeFilter === f.id ? `${f.tone} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                data-testid={`filter-type-${f.id}`}
+              >
+                {f.label}
+              </button>
+            ))}
+            <select
+              value={avsenderFilter}
+              onChange={(e) => setAvsenderFilter(e.target.value)}
+              className="ml-auto text-[11px] border border-slate-200 rounded-md px-2 py-1 bg-white text-slate-700"
+              data-testid="filter-avsender"
+            >
+              <option value="alle">Alle avsendere</option>
+              {avsendere.map((a) => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+          </div>
+
+          {filtrert.length === 0 ? (
+            <div className="rounded-md border border-dashed border-slate-200 p-4 text-[12px] text-slate-500" data-testid="text-aktivitet-tom">
+              {aktivitet.length === 0
+                ? "Ingen registrert aktivitet for denne kunden ennå."
+                : "Ingen hendelser matcher valgte filtre."}
+            </div>
+          ) : (
+            <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
+              {filtrert.map((e, i) => (
+                <li key={i} className="relative" data-testid={`aktivitet-${i}`}>
+                  <span className={`absolute -left-[22px] top-0.5 w-4 h-4 rounded-full grid place-items-center text-[10px] ${typePillTone[e.type]}`}>{e.ikon}</span>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${typePillTone[e.type]}`}>{typeLabel[e.type]}</span>
+                        <span className="text-[11px] text-slate-500">{e.kontekst}</span>
+                      </div>
+                      <div className="text-sm text-slate-800 break-words">{e.tittel}</div>
+                      {e.sub && <div className="text-[11px] text-slate-500 mt-0.5">{e.sub}</div>}
+                      <div className="text-[11px] text-slate-500 mt-0.5">{e.av} — {e.ts ? formatTidShort(e.ts) : e.tid}</div>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+        )}
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-epost">Send e-post ✉</button>

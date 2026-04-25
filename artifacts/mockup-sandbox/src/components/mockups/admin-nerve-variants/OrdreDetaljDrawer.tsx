@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useEscClose } from "./_shell";
-import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime } from "./_hubPersistence";
+import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { useMockApiResource } from "@/lib/useMockApi";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 
@@ -34,7 +34,7 @@ export type OrdreRecord = {
 
 type Linje = { navn: string; antall: number; sum: string };
 type Tidssteg = { tid: string; tekst: string; ferdig: boolean };
-type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string };
+type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string; ts?: number };
 type Adresse = { gate: string; postnr: string; by: string; frakt: string };
 type Kontakt = { epost: string; tlf: string };
 type Betaling = { metode: string; ref: string };
@@ -390,6 +390,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
       tekst,
       av: NAVAERENDE_BRUKER,
       tid: nowDateTime(),
+      ts: nowTs(),
     };
     if (!(await persisterNotater([...notater, nytt]))) return;
     setUtkast("");
