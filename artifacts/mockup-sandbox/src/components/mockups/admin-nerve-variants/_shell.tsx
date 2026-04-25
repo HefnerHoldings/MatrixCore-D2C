@@ -1738,3 +1738,5 @@ export function StatusPill({ tone, children }: { tone: "ok" | "warn" | "crit" | 
   };
   return <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${map[tone]}`}>{children}</span>;
 }
+
+export type { ReactNode } from "react";

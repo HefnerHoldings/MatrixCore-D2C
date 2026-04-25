@@ -1,5 +1,4 @@
-import { ReactNode } from "react";
-import { NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, NavSection } from "./_shell";
+import { NerveShell, AiInsightRow, Card, ACCENTS, NavSection, ReactNode } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
@@ -85,13 +84,6 @@ const filterCounts = [
   { id: "produkter", label: "Produkter", count: 12, accent: "text-emerald-700" },
 ];
 
-const dateChips = [
-  { id: "alle", label: "All tid", active: true },
-  { id: "24t",  label: "Siste 24 t" },
-  { id: "7d",   label: "Siste 7 d" },
-  { id: "30d",  label: "Siste 30 d" },
-];
-
 function ResultGroup({ source, count, rows }: { source: Source; count: number; rows: ResultRow[] }) {
   const cfg = sourceCfg[source];
   const sourceTitle = source.charAt(0) + source.slice(1).toLowerCase();
@@ -149,38 +141,52 @@ export default function GlobalSok() {
         <div className="text-sm text-slate-500 mt-0.5">248 treff i alle 5 kilder · sortert etter relevans</div>
       </div>
 
-      <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
-        <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-2">Søk i alt</label>
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-base">⌕</span>
-            <input
-              type="text"
-              defaultValue="sommer 2026"
-              className="w-full text-base bg-white border border-slate-300 rounded-md pl-10 pr-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
-              data-testid="input-global-search"
-            />
-          </div>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2.5`} data-testid="btn-run-search">Søk</button>
+      <div className="bg-white border border-slate-200 rounded-lg p-6">
+        <div className="relative">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-2xl">⌕</span>
+          <input
+            type="text"
+            defaultValue="sommer 2026"
+            placeholder="Søk på tvers av alle hubs — ordre, kunder, artikler, kampanjer, produkter ..."
+            className="w-full h-16 text-base bg-white border-2 border-slate-300 rounded-xl pl-12 pr-20 focus:outline-none focus:border-cyan-500"
+            data-testid="input-global-search"
+          />
+          <span className="absolute right-4 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-500 bg-slate-100 border border-slate-200 rounded px-2 py-1">Ctrl K</span>
         </div>
-        <div className="flex items-center gap-1.5 mt-3 flex-wrap">
-          {dateChips.map((c) => (
+
+        <div className="flex items-center gap-1.5 mt-4 flex-wrap">
+          {[
+            { id: "alle", label: "Alle", count: "1 248", active: true },
+            { id: "ordre", label: "Ordre", count: "142" },
+            { id: "kunder", label: "Kunder", count: "412" },
+            { id: "artikler", label: "Artikler", count: "184" },
+            { id: "kampanjer", label: "Kampanjer", count: "28" },
+            { id: "produkter", label: "Produkter", count: "87" },
+            { id: "sider", label: "Sider", count: "47" },
+            { id: "annet", label: "Annet", count: "348" },
+          ].map((c) => (
             <button
               key={c.id}
-              className={`text-[11px] px-2.5 py-1 rounded-full border ${c.active ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-500 bg-white hover:bg-slate-100"}`}
-              data-testid={`chip-date-${c.id}`}
+              className={`text-[12px] px-3 py-1.5 rounded-full border transition ${c.active ? `${accent.bg} text-white border-transparent font-semibold` : "border-slate-200 text-slate-600 bg-white hover:bg-slate-50"}`}
+              data-testid={`chip-type-${c.id}`}
             >
-              {c.label}
+              {c.label} <span className={`tabular-nums font-mono ${c.active ? "opacity-80" : "text-slate-400"}`}>{c.count}</span>
             </button>
           ))}
         </div>
-      </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="TREFF TOTALT" value="248" sub="i alle kilder"               delta="0,28 sek søketid"      deltaTone="neutral" icon="⌕" />
-        <KpiCard accent={accent} label="ORDRE"        value="18"  sub="kr 24 580 samlet verdi"     delta="14 siste 7 d"          deltaTone="up"      icon="$" />
-        <KpiCard accent={accent} label="ARTIKLER"     value="32"  sub="22 publisert · 10 utkast"   delta="+8 denne mnd"          deltaTone="up"      icon="✎" />
-        <KpiCard accent={accent} label="KAMPANJER"    value="14"  sub="6 aktive · 8 planlagte"     delta="2 går live i mai"      deltaTone="up"      icon="◎" />
+        <div className="flex items-center gap-1.5 mt-3 flex-wrap">
+          <span className="text-[10px] tracking-wider text-slate-500 uppercase font-mono mr-1">Siste søk:</span>
+          {["anna bergersen", "self-tan mousse", "#4892", "ROAS desember", "vipps utbetaling", "logo brand-kit"].map((q, i) => (
+            <button
+              key={i}
+              className="text-[12px] px-3 py-1 rounded-full border border-slate-200 text-slate-600 bg-slate-50 hover:bg-slate-100"
+              data-testid={`chip-recent-${i}`}
+            >
+              {q}
+            </button>
+          ))}
+        </div>
       </div>
 
       <AiInsightRow

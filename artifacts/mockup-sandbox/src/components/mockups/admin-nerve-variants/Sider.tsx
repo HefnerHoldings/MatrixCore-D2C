@@ -1,4 +1,4 @@
-import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, Sparkline, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, NavSection, AiInsightRow, Card, Sparkline, StatusPill, ACCENTS } from "./_shell";
 
 const accent = ACCENTS.violet;
 
@@ -102,7 +102,7 @@ export default function Sider() {
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-import-page">↧ Importer side</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-import-page">⊕ Importer side</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-page">+ Ny side</button>
         </>
       }
@@ -112,11 +112,27 @@ export default function Sider() {
         <div className="text-sm text-slate-500 mt-0.5">22 publisert, 4 utkast, 2 A/B-tester aktive på landingssider.</div>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="SIDER"       value="28" sub="totalt i katalog"    delta="+3 siste mnd"    deltaTone="up"   icon="▤" />
-        <KpiCard accent={accent} label="PUBLISERTE"  value="22" sub="live i prod"         delta="+2 siste 7 d"    deltaTone="up"   icon="✓" />
-        <KpiCard accent={accent} label="UTKAST"      value="4"  sub="venter på godkjenning" delta="+1 siste 24 t" deltaTone="neutral" icon="▤" />
-        <KpiCard accent={accent} label="A/B-TESTER"  value="2"  sub="aktive på landingssider" delta="+1 denne uka" deltaTone="up"   icon="◎" />
+      <div className="flex gap-2 flex-wrap">
+        {[
+          { slug: "alle",        label: "Alle",          count: 47, active: true  },
+          { slug: "hovedsider",  label: "Hovedsider",    count: 4,  active: false },
+          { slug: "landingssider", label: "Landingssider", count: 18, active: false },
+          { slug: "juridiske",   label: "Juridiske",     count: 6,  active: false },
+          { slug: "hjelp-faq",   label: "Hjelp & FAQ",   count: 7,  active: false },
+          { slug: "ai-genererte", label: "AI-genererte", count: 12, active: false },
+        ].map((c) => (
+          <button
+            key={c.slug}
+            data-testid={`chip-filter-${c.slug}`}
+            className={`rounded-full px-4 py-2 text-[13px] font-medium border transition ${
+              c.active
+                ? "bg-violet-500 text-white border-violet-500"
+                : "border-slate-200 text-slate-700 bg-white hover:border-violet-300"
+            }`}
+          >
+            {c.label} <span className={`ml-1 tabular-nums ${c.active ? "text-violet-100" : "text-slate-400"}`}>({c.count})</span>
+          </button>
+        ))}
       </div>
 
       <AiInsightRow

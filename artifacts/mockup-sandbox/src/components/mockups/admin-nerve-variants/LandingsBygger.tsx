@@ -1,4 +1,4 @@
-import { ACCENTS, AiInsightRow, Card, KpiCard, NavSection, NerveShell } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, NavSection, NerveShell, StatusPill } from "./_shell";
 
 const accent = ACCENTS.violet;
 
@@ -36,7 +36,7 @@ const bibliotek: Block[] = [
   { id: "test",   navn: "Vitnesbyrd",    ikon: "★", beskrivelse: "Sitater fra kunder" },
   { id: "faq",    navn: "Vanlige spørsmål", ikon: "≡", beskrivelse: "Spørsmål og svar i accordion" },
   { id: "pris",   navn: "Pris",          ikon: "$", beskrivelse: "Pakker og pris-bokser" },
-  { id: "cta",    navn: "CTA",           ikon: "↗", beskrivelse: "Avsluttende handling" },
+  { id: "cta",    navn: "CTA",           ikon: "→", beskrivelse: "Avsluttende handling" },
 ];
 
 type CanvasBlock = { id: string; navn: string; ikon: string; preview: string; aktiv?: boolean };
@@ -46,7 +46,7 @@ const kanvas: CanvasBlock[] = [
   { id: "2", navn: "Vitnesbyrd",  ikon: "★", preview: "3 kunde-sitater · Anna B., Marius O., Solveig E." },
   { id: "3", navn: "Bilde + tekst", ikon: "▤", preview: "«Slik virker Bronze Glow Drops» — produkt-shot" },
   { id: "4", navn: "Quiz",        ikon: "◇", preview: "4 spørsmål → produkt-anbefaling" },
-  { id: "5", navn: "CTA",         ikon: "↗", preview: "«Kom i gang — fri frakt over 599 kr»" },
+  { id: "5", navn: "CTA",         ikon: "→", preview: "«Kom i gang — fri frakt over 599 kr»" },
 ];
 
 export default function LandingsBygger() {
@@ -63,7 +63,7 @@ export default function LandingsBygger() {
       headerActions={
         <>
           <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-preview-lp">◎ Forhåndsvis</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-publish-lp">↗ Publiser</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-publish-lp">→ Publiser</button>
         </>
       }
     >
@@ -72,12 +72,80 @@ export default function LandingsBygger() {
         <div className="text-sm text-slate-500 mt-0.5">Utkast · 5 av 18 blokker · sist endret av Solveig E. for 14 min siden.</div>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="PUBLISERTE LP"      value="18"    sub="4 i utkast · 2 i A/B"        delta="+3 denne mnd"   deltaTone="up"   icon="▦" />
-        <KpiCard accent={accent} label="KONVERTERING-SNITT" value="3,8 %" sub="snitt over alle aktive LP"    delta="+0,4 pp MoM"    deltaTone="up"   icon="◎" />
-        <KpiCard accent={accent} label="A/B-TESTER"          value="4"     sub="2 har statistisk signifikans" delta="2 nye denne uka" deltaTone="up"   icon="◇" />
-        <KpiCard accent={accent} label="TOPP-LP-KONV"        value="7,2 %" sub="VIP-klubb innmelding"         delta="+1,8 pp vs snitt" deltaTone="up" icon="↗" />
+      <div className="grid grid-cols-5 gap-3">
+        {[
+          { slug: "blank",       label: "Start fra blank",    bg: "bg-white border-2 border-dashed border-violet-300",          icon: "⊕", text: "Tom side",              textColor: "text-violet-600" },
+          { slug: "produkt",     label: "Produkt-lansering",  bg: "bg-gradient-to-br from-amber-200 to-orange-400",             icon: "★", text: "Self-Tan Mousse Light", textColor: "text-white" },
+          { slug: "sesong",      label: "Sesong-kampanje",    bg: "bg-gradient-to-br from-cyan-300 to-blue-500",                icon: "◎", text: "Sommer 2026",           textColor: "text-white" },
+          { slug: "webinar",     label: "Webinar-påmelding",  bg: "bg-gradient-to-br from-emerald-300 to-emerald-600",          icon: "▤", text: "Live event",            textColor: "text-white" },
+          { slug: "blackfriday", label: "Black Friday",       bg: "bg-gradient-to-br from-slate-800 to-slate-950",              icon: "%", text: "BF Edition",            textColor: "text-amber-300" },
+        ].map((m) => (
+          <button
+            key={m.slug}
+            className="rounded-lg overflow-hidden border border-slate-200 bg-white text-left hover:border-violet-400 transition"
+            data-testid={`card-mal-${m.slug}`}
+          >
+            <div className={`h-24 ${m.bg} grid place-items-center`}>
+              <div className="text-center px-2">
+                <div className={`text-2xl ${m.textColor}`}>{m.icon}</div>
+                <div className={`text-[11px] font-semibold ${m.textColor} mt-0.5 leading-tight`}>{m.text}</div>
+              </div>
+            </div>
+            <div className="px-3 py-2 text-[12px] font-semibold text-slate-800">{m.label}</div>
+          </button>
+        ))}
       </div>
+
+      <Card
+        title="Pågående utkast"
+        subtitle="6 sider under arbeid"
+        action={
+          <button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-new-draft">+ NY SIDE</button>
+        }
+      >
+        <table className="w-full text-sm">
+          <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+            <tr>
+              <th className="text-left py-2 font-medium">Side-navn</th>
+              <th className="text-left py-2 font-medium">Sist redigert</th>
+              <th className="text-left py-2 font-medium">Status</th>
+              <th className="text-left py-2 font-medium">A/B-test</th>
+              <th className="text-right py-2 font-medium"></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {[
+              { navn: "Sommer 2026 — Bronze Glow",            redaktor: "Solveig Eide",    init: "SE", tid: "for 14 min",  status: "Utkast",   tone: "neutral" as const, ab: "Ja",  abNote: "+12 % løft B" },
+              { navn: "VIP-klubb innmelding",                 redaktor: "Marius Olsen",    init: "MO", tid: "for 2 t",     status: "Live",     tone: "ok" as const,      ab: "Ja",  abNote: "+18 % løft B" },
+              { navn: "Self-Tan Mousse Light — lansering",    redaktor: "Anna Bergersen",  init: "AB", tid: "i går",       status: "Review",   tone: "info" as const,    ab: "Nei", abNote: "—" },
+              { navn: "Bronze Glow Drops — produkt-LP",       redaktor: "Henrik Vatn",     init: "HV", tid: "for 3 d",     status: "Godkjent", tone: "ok" as const,      ab: "Nei", abNote: "—" },
+              { navn: "Express Bronze Tan — sommer-tilbud",   redaktor: "Ingrid Halvorsen",init: "IH", tid: "for 5 d",     status: "Utkast",   tone: "neutral" as const, ab: "Ja",  abNote: "−2 % løft B" },
+              { navn: "Black Friday 2026",                    redaktor: "Lars Pedersen",   init: "LP", tid: "for 1 uke",   status: "Utkast",   tone: "neutral" as const, ab: "Nei", abNote: "—" },
+            ].map((r, i) => (
+              <tr key={i} className="hover:bg-slate-50 transition" data-testid={`row-draft-${i}`}>
+                <td className="py-2.5 font-medium text-slate-800">{r.navn}</td>
+                <td className="py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-full bg-violet-100 text-violet-700 grid place-items-center text-[10px] font-semibold">{r.init}</span>
+                    <span className="text-[12px] text-slate-700">{r.redaktor}</span>
+                    <span className="text-[11px] text-slate-400">{r.tid}</span>
+                  </div>
+                </td>
+                <td className="py-2.5">
+                  <StatusPill tone={r.tone}>{r.status}</StatusPill>
+                </td>
+                <td className="py-2.5 text-[12px] text-slate-600">
+                  <span className={r.ab === "Ja" ? "text-violet-700 font-semibold" : "text-slate-400"}>{r.ab}</span>
+                  <span className="text-slate-400 ml-2">{r.abNote}</span>
+                </td>
+                <td className="py-2.5 text-right">
+                  <button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid={`btn-open-draft-${i}`}>ÅPNE →</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
 
       <AiInsightRow
         items={[
@@ -95,7 +163,7 @@ export default function LandingsBygger() {
                 className="flex items-start gap-2 px-2 py-2 rounded border border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-grab transition"
                 data-testid={`block-library-${b.id}`}
               >
-                <span className="text-slate-400 text-[12px] font-mono pt-0.5 select-none" aria-hidden="true">⋮⋮</span>
+                <span className="text-slate-400 text-[12px] font-mono pt-0.5 select-none" aria-hidden="true">≡</span>
                 <div className="w-7 h-7 rounded bg-slate-100 grid place-items-center text-slate-600 text-[14px] shrink-0">{b.ikon}</div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[12px] font-semibold text-slate-800 leading-tight">{b.navn}</div>
@@ -142,22 +210,22 @@ export default function LandingsBygger() {
                       data-testid={`btn-block-up-${i}`}
                       aria-label="Flytt opp"
                     >
-                      ↑
+                      <span className="text-[10px] font-mono">Opp</span>
                     </button>
                     <button
-                      className="w-7 h-7 rounded border border-slate-200 grid place-items-center text-slate-500 hover:bg-slate-50 disabled:opacity-30"
+                      className="w-9 h-7 rounded border border-slate-200 grid place-items-center text-slate-500 hover:bg-slate-50 disabled:opacity-30"
                       disabled={i === kanvas.length - 1}
                       data-testid={`btn-block-down-${i}`}
                       aria-label="Flytt ned"
                     >
-                      ↓
+                      <span className="text-[10px] font-mono">Ned</span>
                     </button>
                     <button
                       className="w-7 h-7 rounded border border-rose-200 grid place-items-center text-rose-500 hover:bg-rose-50"
                       data-testid={`btn-block-delete-${i}`}
                       aria-label="Slett blokk"
                     >
-                      ✕
+                      !
                     </button>
                   </div>
                 </div>

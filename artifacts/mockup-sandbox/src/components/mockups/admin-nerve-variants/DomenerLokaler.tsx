@@ -1,4 +1,4 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, Sparkline, StatusPill, ACCENTS, NavSection } from "./_shell";
+import { NerveShell, AiInsightRow, Card, Sparkline, StatusPill, ACCENTS, NavSection } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
@@ -100,7 +100,7 @@ export default function DomenerLokaler() {
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-import-dns">↥ Importer DNS-sone</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-import-dns">⊕ Importer DNS-sone</button>
           <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-add-domain">+ Legg til domene</button>
         </>
       }
@@ -128,10 +128,53 @@ export default function DomenerLokaler() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="DOMENER"        value="4" sub="2 hoved · 2 omdirigeringer" delta="+1 denne mnd" deltaTone="up"      icon="◈" />
-        <KpiCard accent={accent} label="AKTIVE LOKALER" value="3" sub="NO · SE · DK"               delta="+0 siste 6 mnd" deltaTone="neutral" icon="⌂" />
-        <KpiCard accent={accent} label="SPRÅK"          value="3" sub="bokmål · svenska · dansk"   delta="2 forslag aktiv" deltaTone="neutral" icon="≡" />
-        <KpiCard accent={accent} label="VALUTAER"       value="3" sub="NOK · SEK · DKK"            delta="live-rate aktiv" deltaTone="up"      icon="$" />
+        <div className="bg-white rounded-lg border border-slate-200 p-4" data-testid="card-locale-no">
+          <div className="flex items-start justify-between mb-3">
+            <div className="w-8 h-8 rounded-md bg-cyan-600 text-white grid place-items-center text-[11px] font-semibold tracking-wider">NO</div>
+            <StatusPill tone="ok">Aktiv</StatusPill>
+          </div>
+          <div className="text-sm font-semibold text-slate-900">Norge</div>
+          <div className="text-[12px] text-slate-700 font-mono mt-1">royal-tan.no</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">NOK · Bokmål</div>
+          <div className="text-[11px] text-slate-500">Vipps + Klarna</div>
+          <div className="text-[11px] text-slate-500 mt-3 pt-2 border-t border-slate-100">Neste: SEO-audit 2 mai</div>
+        </div>
+
+        <div className="bg-white rounded-lg border border-slate-200 p-4" data-testid="card-locale-se">
+          <div className="flex items-start justify-between mb-3">
+            <div className="w-8 h-8 rounded-md bg-cyan-600 text-white grid place-items-center text-[11px] font-semibold tracking-wider">SE</div>
+            <StatusPill tone="ok">Aktiv</StatusPill>
+          </div>
+          <div className="text-sm font-semibold text-slate-900">Sverige</div>
+          <div className="text-[12px] text-slate-700 font-mono mt-1">royal-tan.se</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">SEK · Svenska</div>
+          <div className="text-[11px] text-slate-500">Klarna + Swish</div>
+          <div className="text-[11px] text-slate-500 mt-3 pt-2 border-t border-slate-100">Neste: Lager-påfyll 28 apr</div>
+        </div>
+
+        <div className="bg-white rounded-lg border border-slate-200 p-4" data-testid="card-locale-dk">
+          <div className="flex items-start justify-between mb-3">
+            <div className="w-8 h-8 rounded-md bg-cyan-600 text-white grid place-items-center text-[11px] font-semibold tracking-wider">DK</div>
+            <StatusPill tone="warn">SSL utløper 14d</StatusPill>
+          </div>
+          <div className="text-sm font-semibold text-slate-900">Danmark</div>
+          <div className="text-[12px] text-slate-700 font-mono mt-1">royal-tan.dk</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">DKK · Dansk</div>
+          <div className="text-[11px] text-slate-500">MobilePay + Kort</div>
+          <div className="text-[11px] text-slate-500 mt-3 pt-2 border-t border-slate-100">Neste: Forny SSL</div>
+        </div>
+
+        <div className="bg-white rounded-lg border border-slate-200 p-4" data-testid="card-locale-fi">
+          <div className="flex items-start justify-between mb-3">
+            <div className="w-8 h-8 rounded-md bg-slate-400 text-white grid place-items-center text-[11px] font-semibold tracking-wider">FI</div>
+            <StatusPill tone="neutral">Forslag</StatusPill>
+          </div>
+          <div className="text-sm font-semibold text-slate-900">Suomi (FI) — forslag</div>
+          <div className="text-[12px] text-slate-700 font-mono mt-1">royal-tan.fi (ledig)</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">EUR · Suomi</div>
+          <div className="text-[11px] text-slate-500">—</div>
+          <div className="text-[11px] text-slate-500 mt-3 pt-2 border-t border-slate-100">Estimat: kr 142k/år</div>
+        </div>
       </div>
 
       <AiInsightRow
