@@ -24,6 +24,7 @@ const nav = [
     label: "PUBLISERING",
     items: [
       { id: "art", label: "Artikler", icon: <span>≡</span> },
+      { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
       { id: "prod", label: "Produkt-tekster", icon: <span>▣</span> },
       { id: "epost", label: "E-post-mal", icon: <span>✉</span> },
       { id: "sosial", label: "Sosial-posts", icon: <span>◐</span> },

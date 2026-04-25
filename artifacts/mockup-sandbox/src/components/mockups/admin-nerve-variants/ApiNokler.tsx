@@ -18,12 +18,6 @@ const nav: NavSection[] = [
       { id: "api", label: "API-nøkler", icon: <span>◈</span>, active: true },
     ],
   },
-  {
-    label: "BYGG",
-    items: [
-      { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
-    ],
-  },
 ];
 
 type Owner = { name: string; initials: string; color: string };

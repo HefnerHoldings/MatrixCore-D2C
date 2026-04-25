@@ -18,12 +18,6 @@ const nav: NavSection[] = [
       { id: "api", label: "API-nøkler", icon: <span>◈</span> },
     ],
   },
-  {
-    label: "BYGG",
-    items: [
-      { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
-    ],
-  },
 ];
 
 const sourceMeta: Record<string, { label: string; mark: string; color: string }> = {

@@ -1,27 +1,38 @@
 import { ACCENTS, AiInsightRow, Card, KpiCard, NavSection, NerveShell } from "./_shell";
 
-const accent = ACCENTS.emerald;
+const accent = ACCENTS.violet;
 
 const nav: NavSection[] = [
   {
     label: "OVERSIKT",
     items: [
-      { id: "hub", label: "Koblinger-hub", icon: <span>⌂</span>, dot: true },
-      { id: "logg", label: "Sync-logg", icon: <span>≡</span>, badge: 1248 },
+      { id: "studio", label: "Innholds-studio", icon: <span>◧</span>, dot: true },
+      { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
+      { id: "ai", label: "AI-senter", icon: <span>◎</span> },
     ],
   },
   {
-    label: "KILDER",
+    label: "INNHOLD",
     items: [
-      { id: "kilder", label: "Alle kilder", icon: <span>⊕</span>, badge: 8 },
-      { id: "webhooks", label: "Webhooks", icon: <span>◇</span>, badge: 12 },
-      { id: "api", label: "API-nøkler", icon: <span>◈</span> },
-    ],
-  },
-  {
-    label: "BYGG",
-    items: [
+      { id: "art", label: "Artikler", icon: <span>≡</span>, badge: 142 },
+      { id: "sider", label: "Sider", icon: <span>▤</span>, badge: 28 },
       { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span>, active: true },
+      { id: "prod", label: "Produkt-tekster", icon: <span>▣</span> },
+      { id: "media", label: "Mediebibliotek", icon: <span>◧</span> },
+    ],
+  },
+  {
+    label: "GENERERING",
+    items: [
+      { id: "ko", label: "Generering-kø", icon: <span>↻</span>, badge: 14 },
+      { id: "review", label: "Til review", icon: <span>!</span>, badge: 12 },
+    ],
+  },
+  {
+    label: "SEO",
+    items: [
+      { id: "radar", label: "SEO-radar", icon: <span>◎</span> },
+      { id: "kalender", label: "Publiseringsplan", icon: <span>▤</span> },
     ],
   },
 ];
@@ -52,10 +63,10 @@ const kanvas: CanvasBlock[] = [
 export default function LandingsBygger() {
   return (
     <NerveShell
-      activeHub="koblinger"
+      activeHub="innhold"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Koblinger", "Landingsside-bygger"]}
+      pageCrumbs={["Innhold & SEO", "Landingsside-bygger"]}
       pageTitle="Landingsside-bygger"
       pageSubtitle="Dra-og-slipp-bygger for kampanje-sider — med AI-utfylling og A/B-tester"
       nav={nav}
@@ -118,13 +129,13 @@ export default function LandingsBygger() {
                 key={b.id}
                 className={`relative rounded-md border-2 p-3 transition ${
                   b.aktiv
-                    ? "border-emerald-500 bg-emerald-50/40 shadow-sm"
+                    ? "border-violet-500 bg-violet-50/40 shadow-sm"
                     : "border-slate-200 bg-white hover:border-slate-300"
                 }`}
                 data-testid={`canvas-block-${i}`}
               >
                 <div className="flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded grid place-items-center text-[14px] shrink-0 ${b.aktiv ? "bg-emerald-500 text-white" : "bg-slate-100 text-slate-600"}`}>
+                  <div className={`w-8 h-8 rounded grid place-items-center text-[14px] shrink-0 ${b.aktiv ? "bg-violet-500 text-white" : "bg-slate-100 text-slate-600"}`}>
                     {b.ikon}
                   </div>
                   <div className="flex-1 min-w-0">
@@ -163,7 +174,7 @@ export default function LandingsBygger() {
                 </div>
 
                 {b.aktiv && (
-                  <div className="mt-3 pt-3 border-t border-emerald-200 grid grid-cols-3 gap-3 text-[11px]">
+                  <div className="mt-3 pt-3 border-t border-violet-200 grid grid-cols-3 gap-3 text-[11px]">
                     <div>
                       <div className="text-[9px] tracking-[0.15em] uppercase font-mono text-slate-500">Bakgrunn</div>
                       <div className="font-medium text-slate-800 mt-0.5">Bilde + gradient</div>
@@ -193,7 +204,7 @@ export default function LandingsBygger() {
                   <input
                     type="text"
                     defaultValue="/sommer-2026"
-                    className="w-full text-[12px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full text-[12px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
                     data-testid="input-slug"
                   />
                 </label>
@@ -202,7 +213,7 @@ export default function LandingsBygger() {
                   <input
                     type="text"
                     defaultValue="Sommer 2026 — Bronze Glow"
-                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
                     data-testid="input-title-tag"
                   />
                 </label>
@@ -211,7 +222,7 @@ export default function LandingsBygger() {
                   <textarea
                     rows={2}
                     defaultValue="Bygg en jevn, naturlig brunfarge i sommer — med Bronze Glow Drops og Self-Tan Mousse Light."
-                    className="w-full text-[11px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full text-[11px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
                     data-testid="input-meta"
                   />
                 </label>
@@ -237,7 +248,7 @@ export default function LandingsBygger() {
                   <input
                     type="text"
                     defaultValue="Sommer 2026 — bygg din bronse uten sol"
-                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
                     data-testid="input-hero-title"
                   />
                 </label>
@@ -246,7 +257,7 @@ export default function LandingsBygger() {
                   <input
                     type="text"
                     defaultValue="Bronze Glow Drops + Self-Tan Mousse — testet av Solveig E."
-                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
                     data-testid="input-hero-sub"
                   />
                 </label>
@@ -255,7 +266,7 @@ export default function LandingsBygger() {
                   <input
                     type="text"
                     defaultValue="https://cdn.royal-tan.no/lp/sommer26/hero.jpg"
-                    className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
                     data-testid="input-hero-image"
                   />
                 </label>
@@ -264,7 +275,7 @@ export default function LandingsBygger() {
                   <input
                     type="text"
                     defaultValue="Bestill nå — fri frakt"
-                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full text-[12px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
                     data-testid="input-hero-cta"
                   />
                 </label>
@@ -273,7 +284,7 @@ export default function LandingsBygger() {
                   <input
                     type="text"
                     defaultValue="/sommer-2026/bestill"
-                    className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
                     data-testid="input-hero-link"
                   />
                 </label>
@@ -284,7 +295,7 @@ export default function LandingsBygger() {
                     <input
                       type="text"
                       defaultValue="#F5E6C8"
-                      className="flex-1 text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="flex-1 text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
                       data-testid="input-hero-bg"
                     />
                   </div>

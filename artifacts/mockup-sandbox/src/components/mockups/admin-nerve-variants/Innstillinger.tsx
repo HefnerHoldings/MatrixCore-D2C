@@ -26,13 +26,13 @@ const nav: NavSection[] = [
 ];
 
 const tabs = [
-  "Organisasjon",
+  "Oversikt",
+  "Org-profil",
+  "Faktura & abo",
+  "Domener & lokaler",
+  "Audit-logg",
+  "AI-policies",
   "Team & roller",
-  "AI-modeller",
-  "Varsler",
-  "Sikkerhet",
-  "Fakturering",
-  "Datapersonvern",
 ];
 
 const orgFields = [

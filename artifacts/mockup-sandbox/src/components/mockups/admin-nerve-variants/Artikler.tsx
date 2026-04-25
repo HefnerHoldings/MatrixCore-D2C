@@ -16,6 +16,7 @@ const nav = [
     items: [
       { id: "art", label: "Artikler", icon: <span>≡</span>, badge: 142, active: true },
       { id: "sider", label: "Sider", icon: <span>▤</span> },
+      { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
       { id: "prod", label: "Produkt-tekster", icon: <span>▣</span> },
       { id: "media", label: "Mediebibliotek", icon: <span>◧</span> },
     ],
