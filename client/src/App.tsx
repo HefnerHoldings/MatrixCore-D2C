@@ -45,6 +45,7 @@ const ErfaringerPage = lazy(() => import("@/pages/erfaringer"));
 const VideoomtalePage = lazy(() => import("@/pages/videoomtale"));
 const VilkarProduktomtalerPage = lazy(() => import("@/pages/vilkar-produktomtaler"));
 import AdminDashboard from "@/pages/admin/index";
+const AdminPage = lazy(() => import("@/pages/admin/Page"));
 const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
 const RapportPage = lazy(() => import("@/pages/RapportPage"));
@@ -283,6 +284,15 @@ function Router() {
             <AdminErrorBoundary>
               <Suspense fallback={<AdminLoader />}>
                 <AdminDashboard initialTab="kunder" initialCustomerHubId={params.id} />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        <Route path="/admin/p/:component">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminPage />
               </Suspense>
             </AdminErrorBoundary>
           )}

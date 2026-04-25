@@ -142,6 +142,24 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
     nullstillNotat();
   }, [r.id, nullstillNotat]);
 
+  // Når serveren har bekreftet et optimistisk notat (refetch tar det med i
+  // `interaksjoner`), fjerner vi den optimistiske kopien for å unngå at
+  // notatet vises to ganger. Vi matcher på de feltene som lagres uendret.
+  useEffect(() => {
+    if (state.status !== "ready") return;
+    const serverInteraksjoner = state.data.interaksjoner ?? [];
+    if (serverInteraksjoner.length === 0) return;
+    setOptimistiskEkstra((tidligere) => {
+      if (tidligere.length === 0) return tidligere;
+      const filtrert = tidligere.filter(
+        (opt) => !serverInteraksjoner.some(
+          (s) => s.tekst === opt.tekst && s.tid === opt.tid && s.ikon === opt.ikon,
+        ),
+      );
+      return filtrert.length === tidligere.length ? tidligere : filtrert;
+    });
+  }, [state]);
+
   const grunnDetalj = state.status === "ready" ? mapDetalj(state.data) : null;
   const detalj: KundeDetalj | null = grunnDetalj
     ? { ...grunnDetalj, interaksjoner: [...optimistiskEkstra, ...grunnDetalj.interaksjoner] }
