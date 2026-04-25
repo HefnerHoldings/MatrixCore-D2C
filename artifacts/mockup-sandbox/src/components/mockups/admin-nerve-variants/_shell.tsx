@@ -77,9 +77,20 @@ export const HUBS: { key: HubKey; label: string; color: string }[] = [
   { key: "koblinger",  label: "Koblinger",      color: "#10B981" },
 ];
 
-type WorkspaceKey = "royal-tan" | "nordic-glow" | "solskinn-beauty" | "stellar-tan-demo";
-const WORKSPACES: {
+type PropertyKind = "shop" | "landing" | "brand";
+type WorkspaceKey =
+  | "royal-tan"
+  | "nordic-glow"
+  | "solskinn-beauty"
+  | "stellar-tan-demo"
+  | "lp-sommer-2026"
+  | "lp-vip-klubb"
+  | "lp-ng-black-week"
+  | "brand-royal-tan";
+
+type Property = {
   key: WorkspaceKey;
+  kind: PropertyKind;
   initials: string;
   name: string;
   org: string;
@@ -87,12 +98,50 @@ const WORKSPACES: {
   members: string;
   color: string;
   defaultEnv: "PROD" | "STAGING" | "DEV";
-}[] = [
-  { key: "royal-tan",        initials: "RT", name: "Royal Tan",        org: "AS · Norge",    role: "Daglig leder", members: "12 brukere", color: "#D4AF37", defaultEnv: "PROD" },
-  { key: "nordic-glow",      initials: "NG", name: "Nordic Glow",      org: "AB · Sverige",  role: "Admin",        members: "8 brukere",  color: "#3B82F6", defaultEnv: "PROD" },
-  { key: "solskinn-beauty",  initials: "SB", name: "Solskinn Beauty",  org: "ApS · Danmark", role: "Innholds­ansvarlig", members: "5 brukere",  color: "#EC4899", defaultEnv: "STAGING" },
-  { key: "stellar-tan-demo", initials: "ST", name: "Stellar Tan",      org: "Demo · sandbox", role: "Eier",         members: "1 bruker",   color: "#8B5CF6", defaultEnv: "DEV" },
+  /** Live URL for the property — what you actually go look at. */
+  domain: string;
+  /** Hosting / commerce platform — drives the badge on the avatar. */
+  platform: string;
+  platformMark: string;
+  platformColor: string;
+  /** Headline metric shown in the switcher list. */
+  metricLabel: string;
+  metricValue: string;
+  /** Publish status of the property itself (not the admin env). */
+  status: "live" | "draft" | "paused";
+};
+
+const WORKSPACES: Property[] = [
+  // Nettbutikker
+  { key: "royal-tan",        kind: "shop",    initials: "RT",  name: "Royal Tan",                org: "AS · Norge",    role: "Daglig leder",       members: "12 brukere", color: "#D4AF37", defaultEnv: "PROD",    domain: "royaltan.no",                  platform: "Shopify",     platformMark: "S", platformColor: "#95BF47", metricLabel: "ordre i dag",      metricValue: "234",         status: "live"  },
+  { key: "nordic-glow",      kind: "shop",    initials: "NG",  name: "Nordic Glow",              org: "AB · Sverige",  role: "Admin",              members: "8 brukere",  color: "#3B82F6", defaultEnv: "PROD",    domain: "nordicglow.se",                platform: "Shopify",     platformMark: "S", platformColor: "#95BF47", metricLabel: "ordre i dag",      metricValue: "87",          status: "live"  },
+  { key: "solskinn-beauty",  kind: "shop",    initials: "SB",  name: "Solskinn Beauty",          org: "ApS · Danmark", role: "Innholds­ansvarlig", members: "5 brukere",  color: "#EC4899", defaultEnv: "PROD",    domain: "solskinnbeauty.dk",            platform: "WooCommerce", platformMark: "W", platformColor: "#7F54B3", metricLabel: "ordre i dag",      metricValue: "42",          status: "live"  },
+  { key: "stellar-tan-demo", kind: "shop",    initials: "ST",  name: "Stellar Tan",              org: "Demo · sandbox", role: "Eier",              members: "1 bruker",   color: "#8B5CF6", defaultEnv: "DEV",     domain: "stellartan.dev",               platform: "Shopify",     platformMark: "S", platformColor: "#95BF47", metricLabel: "syntetiske data",  metricValue: "—",           status: "draft" },
+  // Landingssider
+  { key: "lp-sommer-2026",   kind: "landing", initials: "S26", name: "Sommer 2026 — Bronse",     org: "Royal Tan",     role: "Daglig leder",       members: "3 brukere",  color: "#F59E0B", defaultEnv: "PROD",    domain: "royaltan.no/sommer-2026",      platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "konvertering",     metricValue: "4,2 %",       status: "live"  },
+  { key: "lp-vip-klubb",     kind: "landing", initials: "VIP", name: "VIP-klubb innmelding",     org: "Royal Tan",     role: "Daglig leder",       members: "3 brukere",  color: "#10B981", defaultEnv: "PROD",    domain: "royaltan.no/vip",              platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "innmeldinger i dag", metricValue: "18",         status: "live"  },
+  { key: "lp-ng-black-week", kind: "landing", initials: "BW",  name: "Black Week — Nordic Glow", org: "Nordic Glow",   role: "Admin",              members: "2 brukere",  color: "#6366F1", defaultEnv: "STAGING", domain: "nordicglow.se/black-week",     platform: "Shopify",     platformMark: "S", platformColor: "#95BF47", metricLabel: "lanseres",         metricValue: "om 3 dager",  status: "draft" },
+  // Merkevareside
+  { key: "brand-royal-tan",  kind: "brand",   initials: "RT",  name: "Royal Tan — om-side",      org: "Royal Tan AS",  role: "Daglig leder",       members: "4 brukere",  color: "#A855F7", defaultEnv: "PROD",    domain: "om.royaltan.no",               platform: "Webflow",     platformMark: "W", platformColor: "#146EF5", metricLabel: "besøk i dag",      metricValue: "1 248",       status: "live"  },
 ];
+
+const KIND_LABEL: Record<PropertyKind, string> = {
+  shop:    "Nettbutikk",
+  landing: "Landingsside",
+  brand:   "Merkevareside",
+};
+const KIND_PLURAL: Record<PropertyKind, string> = {
+  shop:    "Nettbutikker",
+  landing: "Landingssider",
+  brand:   "Merkevaresider",
+};
+const KIND_ORDER: PropertyKind[] = ["shop", "landing", "brand"];
+
+const STATUS_PILL: Record<Property["status"], { label: string; dot: string; bg: string; fg: string }> = {
+  live:   { label: "Live",   dot: "#10b981", bg: "rgba(16,185,129,0.14)",  fg: "#6ee7b7" },
+  draft:  { label: "Utkast", dot: "#71717a", bg: "rgba(113,113,122,0.18)", fg: "#d4d4d8" },
+  paused: { label: "Pauset", dot: "#f59e0b", bg: "rgba(245,158,11,0.16)",  fg: "#fcd34d" },
+};
 
 type EnvKey = "prod" | "staging" | "dev";
 const ENVS: { key: EnvKey; label: string; host: string; desc: string; color: string; warn?: string }[] = [
@@ -186,6 +235,8 @@ export function NerveShell({
   const [sourceQuery, setSourceQuery] = useState("");
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceKey>("royal-tan");
+  const [workspaceQuery, setWorkspaceQuery] = useState("");
+  const [workspaceFilter, setWorkspaceFilter] = useState<"all" | PropertyKind>("all");
 
   const envRef = useRef<HTMLDivElement>(null);
   const sourcesRef = useRef<HTMLDivElement>(null);
@@ -201,6 +252,19 @@ export function NerveShell({
   const filteredSources = SOURCES.filter((s) =>
     !sourceQuery ? true : (s.label + " " + s.sub).toLowerCase().includes(sourceQuery.toLowerCase())
   );
+
+  // Property-switcher filter pipeline — kind-tab + free-text search across name/domain/org.
+  const filteredProperties = WORKSPACES.filter((w) => {
+    if (workspaceFilter !== "all" && w.kind !== workspaceFilter) return false;
+    if (!workspaceQuery) return true;
+    const q = workspaceQuery.toLowerCase();
+    return (w.name + " " + w.domain + " " + w.org).toLowerCase().includes(q);
+  });
+  const kindCounts: Record<PropertyKind, number> = {
+    shop:    WORKSPACES.filter((w) => w.kind === "shop").length,
+    landing: WORKSPACES.filter((w) => w.kind === "landing").length,
+    brand:   WORKSPACES.filter((w) => w.kind === "brand").length,
+  };
 
   // Flat palette list filtered by query
   const flatPalette: { groupLabel: string; item: PaletteItem }[] = [];
@@ -326,21 +390,32 @@ export function NerveShell({
             data-testid="btn-workspace"
             aria-haspopup="menu"
             aria-expanded={workspaceOpen}
-            aria-label={`Bytt arbeidsområde — nå: ${workspace.name}`}
+            aria-label={`Bytt side eller butikk — nå: ${workspace.name} (${workspace.domain})`}
           >
-            <div
-              className="w-7 h-7 rounded-md grid place-items-center text-white text-[11px] font-bold shrink-0 ml-0.5"
-              style={{
-                background: `linear-gradient(135deg, ${workspace.color} 0%, #18181b 130%)`,
-                boxShadow: `inset 0 0 0 1px ${workspace.color}55, 0 4px 10px -4px ${workspace.color}aa`,
-              }}
-              aria-hidden="true"
-            >
-              {workspace.initials}
+            <div className="relative shrink-0 ml-0.5">
+              <div
+                className="w-7 h-7 rounded-md grid place-items-center text-white text-[11px] font-bold"
+                style={{
+                  background: `linear-gradient(135deg, ${workspace.color} 0%, #18181b 130%)`,
+                  boxShadow: `inset 0 0 0 1px ${workspace.color}55, 0 4px 10px -4px ${workspace.color}aa`,
+                }}
+                aria-hidden="true"
+              >
+                {workspace.initials}
+              </div>
+              {/* Platform badge — bottom-right corner */}
+              <span
+                className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded grid place-items-center text-[7px] font-bold text-white"
+                style={{ background: workspace.platformColor, boxShadow: "0 0 0 1.5px #0b0b0f" }}
+                aria-hidden="true"
+                title={workspace.platform}
+              >
+                {workspace.platformMark}
+              </span>
             </div>
             <div className="flex flex-col items-start min-w-0">
               <div className="text-[11.5px] font-semibold text-zinc-100 leading-none tracking-tight truncate w-full">{workspace.name}</div>
-              <div className="text-[9px] text-zinc-500 font-medium tracking-wide mt-0.5 truncate w-full">{workspace.org}</div>
+              <div className="text-[9px] text-zinc-500 font-mono tracking-tight mt-0.5 truncate w-full">{workspace.domain}</div>
             </div>
             <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400 transition ml-auto shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M5 6l3 3 3-3" />
@@ -350,7 +425,7 @@ export function NerveShell({
           {workspaceOpen && (
             <div
               role="menu"
-              className="absolute left-0 top-[calc(100%+6px)] w-[340px] rounded-lg overflow-hidden z-50"
+              className="absolute left-0 top-[calc(100%+6px)] w-[440px] rounded-lg overflow-hidden z-50"
               style={{
                 background: "linear-gradient(180deg, #0e0e13 0%, #08080c 100%)",
                 boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08), 0 18px 50px -10px rgba(0,0,0,0.7), 0 0 0 1px rgba(0,0,0,0.4)",
@@ -358,54 +433,167 @@ export function NerveShell({
               }}
               data-testid="menu-workspace"
             >
+              {/* Header — title + result count + search */}
               <div className="px-4 py-3 border-b border-white/5">
-                <div className="text-[9px] font-mono tracking-[0.2em] text-zinc-500 uppercase">Arbeidsområde</div>
-                <div className="text-[12px] text-zinc-200 mt-0.5">Bytt aktivt arbeidsområde</div>
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <div className="text-[9px] font-mono tracking-[0.2em] text-zinc-500 uppercase">Hopp til</div>
+                    <div className="text-[12px] text-zinc-200 mt-0.5">Mine sider og butikker</div>
+                  </div>
+                  <div className="text-[10px] font-mono tabular-nums text-zinc-400">
+                    <span className="text-white font-semibold">{filteredProperties.length}</span>
+                    <span className="text-zinc-600"> / {WORKSPACES.length}</span>
+                  </div>
+                </div>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={workspaceQuery}
+                    onChange={(e) => setWorkspaceQuery(e.target.value)}
+                    placeholder="Søk på navn eller domene…"
+                    className="w-full pl-7 pr-2 py-1.5 text-[11px] rounded font-mono bg-white/[0.04] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:bg-white/[0.07]"
+                    style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.06)" }}
+                    data-testid="input-workspace-search"
+                  />
+                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-zinc-500 text-[11px]">⌕</span>
+                </div>
               </div>
-              <div className="py-1.5 max-h-[360px] overflow-y-auto">
-                {WORKSPACES.map((w) => {
-                  const active = w.key === activeWorkspace;
-                  const envColor = w.defaultEnv === "PROD" ? "#10b981" : w.defaultEnv === "STAGING" ? "#f59e0b" : "#3b82f6";
+
+              {/* Filter tabs — kind */}
+              <div className="flex items-center gap-1 px-2 py-2 border-b border-white/5 overflow-x-auto">
+                {([
+                  { k: "all" as const,     label: "Alle",          n: WORKSPACES.length },
+                  { k: "shop" as const,    label: "Nettbutikker",  n: kindCounts.shop },
+                  { k: "landing" as const, label: "Landingssider", n: kindCounts.landing },
+                  { k: "brand" as const,   label: "Merkevare",     n: kindCounts.brand },
+                ]).map((t) => {
+                  const isOn = workspaceFilter === t.k;
                   return (
                     <button
-                      key={w.key}
+                      key={t.k}
                       type="button"
-                      onClick={() => { setActiveWorkspace(w.key); setWorkspaceOpen(false); }}
-                      className="w-full text-left px-3 py-2.5 transition flex items-center gap-3 hover:bg-white/[0.04]"
-                      data-testid={`workspace-option-${w.key}`}
-                      role="menuitemradio"
-                      aria-checked={active}
+                      onClick={() => setWorkspaceFilter(t.k)}
+                      className={`shrink-0 px-2.5 py-1 rounded text-[11px] transition flex items-center gap-1.5 ${
+                        isOn
+                          ? "text-white"
+                          : "text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]"
+                      }`}
+                      style={isOn ? { background: "rgba(255,255,255,0.10)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.14)" } : undefined}
+                      data-testid={`workspace-filter-${t.k}`}
+                      aria-pressed={isOn}
                     >
-                      <div
-                        className="w-8 h-8 rounded-md grid place-items-center text-white text-[11px] font-bold shrink-0"
-                        style={{
-                          background: `linear-gradient(135deg, ${w.color} 0%, #18181b 130%)`,
-                          boxShadow: `inset 0 0 0 1px ${w.color}55, 0 4px 10px -4px ${w.color}aa`,
-                        }}
-                        aria-hidden="true"
-                      >
-                        {w.initials}
-                      </div>
-                      <span className="flex-1 min-w-0">
-                        <span className="flex items-center gap-2">
-                          <span className="text-[12.5px] font-semibold text-zinc-100 tracking-tight truncate">{w.name}</span>
-                          <span className="text-[9px] font-mono tracking-wider px-1 py-0.5 rounded shrink-0" style={{ background: `${envColor}1f`, color: envColor, boxShadow: `inset 0 0 0 1px ${envColor}33` }}>
-                            {w.defaultEnv}
-                          </span>
-                        </span>
-                        <span className="block text-[10px] text-zinc-500 mt-0.5 truncate">
-                          {w.org} · {w.role} · {w.members}
-                        </span>
-                      </span>
-                      {active && (
-                        <span className="text-[9px] font-mono font-semibold tracking-[0.15em] px-1.5 py-0.5 rounded shrink-0" style={{ background: `${w.color}22`, color: w.color, boxShadow: `inset 0 0 0 1px ${w.color}44` }}>
-                          AKTIV
-                        </span>
-                      )}
+                      <span className="font-medium">{t.label}</span>
+                      <span className={`text-[9px] font-mono tabular-nums ${isOn ? "text-zinc-300" : "text-zinc-600"}`}>{t.n}</span>
                     </button>
                   );
                 })}
               </div>
+
+              {/* List — grouped by kind when "Alle" is on, otherwise flat */}
+              <div className="py-1.5 max-h-[420px] overflow-y-auto">
+                {filteredProperties.length === 0 && (
+                  <div className="px-4 py-8 text-center text-[11px] text-zinc-500">
+                    Ingen treff for «{workspaceQuery}»
+                  </div>
+                )}
+                {KIND_ORDER.map((kind) => {
+                  const items = filteredProperties.filter((w) => w.kind === kind);
+                  if (items.length === 0) return null;
+                  const showHeader = workspaceFilter === "all";
+                  return (
+                    <div key={kind} className="mb-1 last:mb-0">
+                      {showHeader && (
+                        <div className="px-4 pt-2 pb-1.5 text-[9px] font-mono tracking-[0.22em] text-zinc-600 uppercase flex items-center justify-between">
+                          <span>{KIND_PLURAL[kind]}</span>
+                          <span className="text-zinc-700">{items.length}</span>
+                        </div>
+                      )}
+                      {items.map((w) => {
+                        const active = w.key === activeWorkspace;
+                        const pill = STATUS_PILL[w.status];
+                        return (
+                          <button
+                            key={w.key}
+                            type="button"
+                            onClick={() => {
+                              // Property selection does not change the active env —
+                              // env is a separate, intentional choice (avoids silently
+                              // moving a STAGING/DEV session into PROD on switch).
+                              setActiveWorkspace(w.key);
+                              setWorkspaceOpen(false);
+                            }}
+                            className="w-full text-left px-3 py-2.5 transition flex items-center gap-3 hover:bg-white/[0.04] group"
+                            data-testid={`workspace-option-${w.key}`}
+                            role="menuitemradio"
+                            aria-checked={active}
+                          >
+                            {/* Avatar with platform badge */}
+                            <div className="relative shrink-0">
+                              <div
+                                className="w-9 h-9 rounded-md grid place-items-center text-white text-[10.5px] font-bold"
+                                style={{
+                                  background: `linear-gradient(135deg, ${w.color} 0%, #18181b 130%)`,
+                                  boxShadow: `inset 0 0 0 1px ${w.color}55, 0 4px 10px -4px ${w.color}aa`,
+                                }}
+                                aria-hidden="true"
+                              >
+                                {w.initials}
+                              </div>
+                              <span
+                                className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded grid place-items-center text-[8px] font-bold text-white"
+                                style={{ background: w.platformColor, boxShadow: "0 0 0 1.5px #0e0e13" }}
+                                aria-hidden="true"
+                                title={w.platform}
+                              >
+                                {w.platformMark}
+                              </span>
+                            </div>
+
+                            {/* Body — name + status pill / domain */}
+                            <span className="flex-1 min-w-0">
+                              <span className="flex items-center gap-2">
+                                <span className="text-[12.5px] font-semibold text-zinc-100 tracking-tight truncate">{w.name}</span>
+                                <span
+                                  className="text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded shrink-0 flex items-center gap-1"
+                                  style={{ background: pill.bg, color: pill.fg }}
+                                >
+                                  <span className="w-1 h-1 rounded-full" style={{ background: pill.dot }} />
+                                  {pill.label}
+                                </span>
+                              </span>
+                              <span className="flex items-center gap-1.5 mt-0.5 text-[10.5px] font-mono text-zinc-500 truncate">
+                                <span className="truncate">{w.domain}</span>
+                                <svg viewBox="0 0 12 12" className="w-2.5 h-2.5 text-zinc-600 opacity-0 group-hover:opacity-100 transition shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="M4.5 2.5h5v5M9.5 2.5L4 8M2.5 4v5.5h5.5" />
+                                </svg>
+                              </span>
+                            </span>
+
+                            {/* Right rail — active badge or metric */}
+                            <span className="flex flex-col items-end gap-1 shrink-0 min-w-[88px]">
+                              {active ? (
+                                <span className="text-[9px] font-mono font-semibold tracking-[0.15em] px-1.5 py-0.5 rounded" style={{ background: `${w.color}22`, color: w.color, boxShadow: `inset 0 0 0 1px ${w.color}44` }}>
+                                  AKTIV
+                                </span>
+                              ) : (
+                                <span className="text-[9px] font-mono tracking-wider uppercase text-zinc-700 group-hover:text-zinc-400 transition">
+                                  Hopp →
+                                </span>
+                              )}
+                              <span className="text-[10px] tabular-nums text-right leading-tight">
+                                <span className="text-zinc-200 font-mono font-semibold">{w.metricValue}</span>
+                                <span className="block text-[9px] text-zinc-600">{w.metricLabel}</span>
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Footer — add new + manage */}
               <div className="border-t border-white/5 px-2 py-2 flex items-center gap-1">
                 <button
                   type="button"
@@ -413,7 +601,7 @@ export function NerveShell({
                   data-testid="btn-workspace-new"
                 >
                   <span className="w-5 h-5 rounded grid place-items-center text-zinc-300" style={{ background: "rgba(255,255,255,0.06)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.10)" }} aria-hidden="true">+</span>
-                  Nytt arbeidsområde
+                  Legg til ny side eller butikk
                 </button>
                 <button
                   type="button"
