@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import { ReactNode, useId } from "react";
 
 export type NavSection = {
   label: string;
@@ -75,6 +75,133 @@ export const HUBS: { key: HubKey; label: string; color: string }[] = [
   { key: "marked",     label: "Markedsføring",  color: "#EC4899" },
   { key: "koblinger",  label: "Koblinger",      color: "#10B981" },
 ];
+
+/**
+ * matrixCORE platform logo.
+ * Mark visualizes the architecture: 4 outlined cells (the hubs) connected to a glowing central core.
+ * Wordmark uses light "matrix" + bold "CORE" — same visual rhythm as MacBook Pro / AirPods Pro / etc.
+ */
+export function MatrixCoreLogo({
+  size = 32,
+  withWordmark = true,
+  productName,
+  className = "",
+}: {
+  size?: number;
+  withWordmark?: boolean;
+  productName?: string;
+  className?: string;
+}) {
+  const reactId = useId().replace(/:/g, "");
+  const uid = `mc-${reactId}`;
+  const s = size;
+  const c = s / 2;
+  const outerCell = s * 0.18;
+  const coreCell = s * 0.30;
+  const off = s * 0.34;
+
+  return (
+    <div
+      className={`flex items-center gap-2.5 ${className}`}
+      role="img"
+      aria-label={`matrixCORE${productName ? ` — ${productName}` : ""}`}
+    >
+      {/* Mark — encased in a refined dark tile */}
+      <div
+        className="relative grid place-items-center rounded-md shrink-0"
+        style={{
+          width: s + 8,
+          height: s + 8,
+          background: "linear-gradient(135deg, #1c1c1f 0%, #0a0a0d 100%)",
+          boxShadow:
+            "inset 0 0 0 1px rgba(255,255,255,0.08), inset 0 -10px 16px -10px rgba(255,255,255,0.05), 0 8px 22px -10px rgba(0,0,0,0.7)",
+        }}
+      >
+        <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} style={{ overflow: "visible" }} aria-hidden="true">
+          <defs>
+            <filter id={`${uid}-glow`} x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="1.2" result="b" />
+              <feMerge>
+                <feMergeNode in="b" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <linearGradient id={`${uid}-core`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fafafa" />
+              <stop offset="100%" stopColor="#a1a1aa" />
+            </linearGradient>
+          </defs>
+
+          {/* Connection lines from each cardinal cell to the core */}
+          <g stroke="#52525b" strokeWidth="0.9" strokeLinecap="round" opacity="0.85">
+            <line x1={c} y1={c - off + outerCell / 2} x2={c} y2={c - coreCell / 2} />
+            <line x1={c} y1={c + coreCell / 2} x2={c} y2={c + off - outerCell / 2} />
+            <line x1={c - off + outerCell / 2} y1={c} x2={c - coreCell / 2} y2={c} />
+            <line x1={c + coreCell / 2} y1={c} x2={c + off - outerCell / 2} y2={c} />
+          </g>
+
+          {/* 4 outer cells (cardinal positions = the 4 hubs) */}
+          {([
+            [0, -off],
+            [off, 0],
+            [0, off],
+            [-off, 0],
+          ] as const).map(([dx, dy], i) => (
+            <rect
+              key={i}
+              x={c + dx - outerCell / 2}
+              y={c + dy - outerCell / 2}
+              width={outerCell}
+              height={outerCell}
+              rx={outerCell * 0.22}
+              fill="#27272a"
+              stroke="#71717a"
+              strokeWidth="1"
+            />
+          ))}
+
+          {/* Glowing center core */}
+          <rect
+            x={c - coreCell / 2}
+            y={c - coreCell / 2}
+            width={coreCell}
+            height={coreCell}
+            rx={coreCell * 0.22}
+            fill={`url(#${uid}-core)`}
+            filter={`url(#${uid}-glow)`}
+          />
+          {/* Inner highlight on core for tactile depth */}
+          <rect
+            x={c - coreCell / 2 + 1.5}
+            y={c - coreCell / 2 + 1.5}
+            width={coreCell - 3}
+            height={coreCell * 0.35}
+            rx={coreCell * 0.18}
+            fill="rgba(255,255,255,0.35)"
+          />
+        </svg>
+      </div>
+
+      {/* Wordmark */}
+      {withWordmark && (
+        <div className="flex flex-col items-start min-w-0">
+          <div
+            className="flex items-baseline leading-none whitespace-nowrap"
+            style={{ letterSpacing: "-0.025em" }}
+          >
+            <span className="text-[15px] font-light text-zinc-400">matrix</span>
+            <span className="text-[15px] font-bold text-white">CORE</span>
+          </div>
+          {productName && (
+            <div className="text-[9px] tracking-[0.3em] text-zinc-600 mt-1.5 font-mono uppercase truncate max-w-[150px]">
+              {productName}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function NerveShell({
   brand,
@@ -291,23 +418,9 @@ export function NerveShell({
           style={{ backgroundImage: "repeating-linear-gradient(180deg, rgba(255,255,255,0.6) 0px, rgba(255,255,255,0.6) 1px, transparent 1px, transparent 3px)" }}
         />
 
-        {/* Brand */}
-        <div className="relative px-5 pt-6 pb-5 border-b border-white/5">
-          <div className="flex items-center gap-2.5">
-            <div
-              className="w-9 h-9 rounded-md grid place-items-center text-white font-bold text-sm shadow-lg"
-              style={{
-                background: `linear-gradient(135deg, ${accent.hex} 0%, #18181b 100%)`,
-                boxShadow: `0 0 0 1px ${accent.hex}55, 0 8px 24px -10px ${accent.hex}aa`,
-              }}
-            >
-              {brand.slice(0, 1)}
-            </div>
-            <div>
-              <div className="text-white font-semibold tracking-tight text-[15px] leading-tight">{brand}</div>
-              <div className="text-[9px] tracking-[0.35em] text-zinc-500 mt-0.5 font-mono">{productName}</div>
-            </div>
-          </div>
+        {/* Brand — matrixCORE platform logo */}
+        <div className="relative px-5 pt-5 pb-5 border-b border-white/5">
+          <MatrixCoreLogo productName={productName} />
         </div>
 
         {/* Nav */}
