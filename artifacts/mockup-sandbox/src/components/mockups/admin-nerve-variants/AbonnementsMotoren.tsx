@@ -1,42 +1,8 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
 
 const accent = ACCENTS.emerald;
 
-const nav = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "motor", label: "Abo-motor", icon: <span>◧</span>, active: true, dot: true },
-      { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-      { id: "ai", label: "AI-senter", icon: <span>◎</span> },
-    ],
-  },
-  {
-    label: "ABONNEMENT",
-    items: [
-      { id: "aktive", label: "Aktive abonnent", icon: <span>◉</span>, badge: 842 },
-      { id: "planer", label: "Abo-planer", icon: <span>▣</span> },
-      { id: "fornyelse", label: "Fornyelser", icon: <span>↻</span>, badge: 38 },
-      { id: "pause", label: "Pauset & avsluttet", icon: <span>‖</span> },
-    ],
-  },
-  {
-    label: "INNTEKT",
-    items: [
-      { id: "mrr", label: "MRR & ARR", icon: <span>$</span> },
-      { id: "fakt", label: "Fakturering", icon: <span>≡</span> },
-      { id: "betal", label: "Betalingsfeil", icon: <span>!</span>, badge: 5 },
-    ],
-  },
-  {
-    label: "RETENSJON",
-    items: [
-      { id: "churn", label: "Churn-analyse", icon: <span>↘</span> },
-      { id: "winback", label: "Win-back", icon: <span>↺</span> },
-      { id: "tilbud", label: "Lojalitetstilbud", icon: <span>★</span> },
-    ],
-  },
-];
+const nav = nettbutikkNav("abo");
 
 const mrrSer = [148, 156, 162, 171, 178, 188, 195, 204, 211, 222, 231, 241];
 const churnSer = [6.2, 5.8, 5.4, 5.1, 4.9, 4.7, 4.4, 4.2, 4.1, 3.9, 3.7, 3.5];

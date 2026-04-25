@@ -1,28 +1,8 @@
-import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS } from "./_shell";
 
 const accent = ACCENTS.blue;
 
-const nav: NavSection[] = [
-  { label: "OVERSIKT", items: [
-    { id: "puls", label: "Butikk-puls", icon: <span>⌂</span>, dot: true },
-    { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-  ]},
-  { label: "SALG", items: [
-    { id: "ordre", label: "Ordre", icon: <span>$</span>, badge: 24 },
-    { id: "abo", label: "Abonnementer", icon: <span>↻</span>, badge: 312 },
-    { id: "ref", label: "Refusjoner", icon: <span>↶</span>, badge: 3 },
-    { id: "rabatt", label: "Rabatter & koder", icon: <span>%</span>, active: true },
-  ]},
-  { label: "KATALOG", items: [
-    { id: "prod", label: "Produkter", icon: <span>▣</span> },
-    { id: "lager", label: "Lager", icon: <span>▦</span>, badge: 2 },
-    { id: "anm", label: "Anmeldelser", icon: <span>★</span>, badge: 7 },
-  ]},
-  { label: "KUNDER", items: [
-    { id: "kunder", label: "Kunder", icon: <span>◉</span> },
-    { id: "seg", label: "Segmenter", icon: <span>◐</span> },
-  ]},
-];
+const nav = nettbutikkNav("rabatt");
 
 type Type = "%" | "kr" | "Frakt-fri" | "1+1";
 const typeChip: Record<Type, string> = {

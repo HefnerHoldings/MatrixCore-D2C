@@ -18,6 +18,7 @@ const nav: NavSection[] = [
   { label: "GENERERING", items: [
     { id: "ko", label: "Generering-kø", icon: <span>↻</span>, badge: 14 },
     { id: "review", label: "Til review", icon: <span>!</span>, badge: 12 },
+    { id: "auto", label: "Innholds-automatikk", icon: <span>↻</span>, badge: 8 },
   ]},
   { label: "SEO", items: [
     { id: "radar", label: "SEO-radar", icon: <span>◎</span> },
