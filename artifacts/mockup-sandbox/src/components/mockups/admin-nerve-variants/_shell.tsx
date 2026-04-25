@@ -1,4 +1,4 @@
-import { ReactNode, useId, useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 
 export type NavSection = {
   label: string;
@@ -146,126 +146,92 @@ const STATUS_CFG: Record<SourceStatus, { dot: string; label: string }> = {
 };
 
 /**
- * matrixCORE platform logo.
- * Mark visualizes the architecture: 4 outlined cells (the hubs) connected to a glowing central core.
- * Wordmark uses light "matrix" + bold "CORE" — same visual rhythm as MacBook Pro / AirPods Pro / etc.
+ * MatrixCORE platform logo (WordmarkRule design).
+ * Pure typographic wordmark: bold "Matrix" + light, spaced "CORE",
+ * underlined by a teal/emerald rule with vertical end-ticks.
+ * No icon/mark — the rule is the only graphical element.
  */
 export function MatrixCoreLogo({
   size = 32,
   withWordmark = true,
   productName,
   className = "",
+  variant = "dark",
 }: {
   size?: number;
   withWordmark?: boolean;
   productName?: string;
   className?: string;
+  variant?: "dark" | "light";
 }) {
-  const reactId = useId().replace(/:/g, "");
-  const uid = `mc-${reactId}`;
-  const s = size;
-  const c = s / 2;
-  const outerCell = s * 0.18;
-  const coreCell = s * 0.30;
-  const off = s * 0.34;
+  // Sizing scales loosely off `size` so we keep one knob from the call sites.
+  const matrixPx = Math.round(size * 0.62); // e.g. 32 → 20px "Matrix"
+  const corePx   = Math.round(size * 0.40); // e.g. 32 → 13px "CORE"
+  const ruleH    = 10;                      // SVG strip with end-ticks
+  const productPx = Math.max(8, Math.round(size * 0.30));
+
+  const isDark = variant === "dark";
+  const matrixColor  = isDark ? "#fafafa" : "#0a0a0a";
+  const coreColor    = isDark ? "#71717a" : "#71717a";
+  const ruleColor    = "#10b981"; // teal/emerald accent
+  const productColor = isDark ? "#52525b" : "#a1a1aa";
 
   return (
     <div
-      className={`flex items-center gap-2.5 ${className}`}
+      className={`flex flex-col items-start ${className}`}
       role="img"
-      aria-label={`matrixCORE${productName ? ` — ${productName}` : ""}`}
+      aria-label={`MatrixCORE${productName ? ` — ${productName}` : ""}`}
     >
-      {/* Mark — encased in a refined dark tile */}
-      <div
-        className="relative grid place-items-center rounded-md shrink-0"
-        style={{
-          width: s + 8,
-          height: s + 8,
-          background: "linear-gradient(135deg, #1c1c1f 0%, #0a0a0d 100%)",
-          boxShadow:
-            "inset 0 0 0 1px rgba(255,255,255,0.08), inset 0 -10px 16px -10px rgba(255,255,255,0.05), 0 8px 22px -10px rgba(0,0,0,0.7)",
-        }}
-      >
-        <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} style={{ overflow: "visible" }} aria-hidden="true">
-          <defs>
-            <filter id={`${uid}-glow`} x="-50%" y="-50%" width="200%" height="200%">
-              <feGaussianBlur stdDeviation="1.2" result="b" />
-              <feMerge>
-                <feMergeNode in="b" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <linearGradient id={`${uid}-core`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fafafa" />
-              <stop offset="100%" stopColor="#a1a1aa" />
-            </linearGradient>
-          </defs>
-
-          {/* Connection lines from each cardinal cell to the core */}
-          <g stroke="#52525b" strokeWidth="0.9" strokeLinecap="round" opacity="0.85">
-            <line x1={c} y1={c - off + outerCell / 2} x2={c} y2={c - coreCell / 2} />
-            <line x1={c} y1={c + coreCell / 2} x2={c} y2={c + off - outerCell / 2} />
-            <line x1={c - off + outerCell / 2} y1={c} x2={c - coreCell / 2} y2={c} />
-            <line x1={c + coreCell / 2} y1={c} x2={c + off - outerCell / 2} y2={c} />
-          </g>
-
-          {/* 4 outer cells (cardinal positions = the 4 hubs) */}
-          {([
-            [0, -off],
-            [off, 0],
-            [0, off],
-            [-off, 0],
-          ] as const).map(([dx, dy], i) => (
-            <rect
-              key={i}
-              x={c + dx - outerCell / 2}
-              y={c + dy - outerCell / 2}
-              width={outerCell}
-              height={outerCell}
-              rx={outerCell * 0.22}
-              fill="#27272a"
-              stroke="#71717a"
-              strokeWidth="1"
-            />
-          ))}
-
-          {/* Glowing center core */}
-          <rect
-            x={c - coreCell / 2}
-            y={c - coreCell / 2}
-            width={coreCell}
-            height={coreCell}
-            rx={coreCell * 0.22}
-            fill={`url(#${uid}-core)`}
-            filter={`url(#${uid}-glow)`}
-          />
-          {/* Inner highlight on core for tactile depth */}
-          <rect
-            x={c - coreCell / 2 + 1.5}
-            y={c - coreCell / 2 + 1.5}
-            width={coreCell - 3}
-            height={coreCell * 0.35}
-            rx={coreCell * 0.18}
-            fill="rgba(255,255,255,0.35)"
-          />
-        </svg>
-      </div>
-
-      {/* Wordmark */}
       {withWordmark && (
-        <div className="flex flex-col items-start min-w-0">
-          <div
-            className="flex items-baseline leading-none whitespace-nowrap"
-            style={{ letterSpacing: "-0.025em" }}
+        <div
+          className="flex items-baseline leading-none whitespace-nowrap"
+          style={{ letterSpacing: "0", gap: Math.round(size * 0.18) }}
+        >
+          <span style={{ fontSize: matrixPx, fontWeight: 700, color: matrixColor, letterSpacing: "-0.01em" }}>
+            Matrix
+          </span>
+          <span
+            style={{
+              fontSize: corePx,
+              fontWeight: 400,
+              color: coreColor,
+              letterSpacing: "0.22em",
+              fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+            }}
           >
-            <span className="text-[15px] font-light text-zinc-400">matrix</span>
-            <span className="text-[15px] font-bold text-white">CORE</span>
-          </div>
-          {productName && (
-            <div className="text-[9px] tracking-[0.3em] text-zinc-600 mt-1.5 font-mono uppercase truncate max-w-[150px]">
-              {productName}
-            </div>
-          )}
+            CORE
+          </span>
+        </div>
+      )}
+
+      {/* Teal underline rule with vertical end-ticks — sits under "Matrix" + ~half of "CORE" */}
+      {withWordmark && (
+        <svg
+          width={Math.round(size * 4.4)}
+          height={ruleH}
+          viewBox={`0 0 ${Math.round(size * 4.4)} ${ruleH}`}
+          aria-hidden="true"
+          style={{ marginTop: Math.round(size * 0.10), marginLeft: 0, display: "block" }}
+        >
+          {/* horizontal rule */}
+          <line x1="1" x2={Math.round(size * 4.4) - 1} y1="5" y2="5" stroke={ruleColor} strokeWidth="1.6" strokeLinecap="round" />
+          {/* end ticks */}
+          <line x1="1.5" x2="1.5" y1="0" y2="10" stroke={ruleColor} strokeWidth="1.6" strokeLinecap="round" />
+          <line x1={Math.round(size * 4.4) - 1.5} x2={Math.round(size * 4.4) - 1.5} y1="0" y2="10" stroke={ruleColor} strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      )}
+
+      {productName && (
+        <div
+          className="font-mono uppercase truncate max-w-[180px]"
+          style={{
+            fontSize: productPx,
+            color: productColor,
+            letterSpacing: "0.3em",
+            marginTop: Math.round(size * 0.12),
+          }}
+        >
+          {productName}
         </div>
       )}
     </div>
