@@ -1,4 +1,4 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, innholdNav } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 
 const accent = ACCENTS.violet;
 
@@ -80,6 +80,8 @@ const regler: Regel[] = [
 ];
 
 export default function InnholdsAutomatikk() {
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   return (
     <NerveShell
       activeHub="innhold"
@@ -111,9 +113,9 @@ export default function InnholdsAutomatikk() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · SESONG", text: "Auto-pipeline for sesong-keywords ville produsert 12 artikler", sub: "AI har sett etterspørsel rundt «vinter-bronze» og «julegave-self-tan» — start pipeline for å fange trafikk." },
-          { tone: "advarsel", label: "ADVARSEL · KVALITET", text: "3 pipelines har høy avvisningsrate over 40 %", sub: "RSS-import, Konkurrent-gap og Ukentlig oppsummering — vurder bytte av modell eller juster prompt-mal." },
-          { tone: "mulighet", label: "INFO · KOSTNAD", text: "Claude Haiku-bytte sparte kr 1 240 denne uken", sub: "Bytte fra Sonnet til Haiku på lav-kompleksitet-pipelines holdt godkjennings-rate stabil." },
+          { tone: "mulighet", label: "MULIGHET · SESONG", text: "Auto-pipeline for sesong-keywords ville produsert 12 artikler", sub: "AI har sett etterspørsel rundt «vinter-bronze» og «julegave-self-tan» — start pipeline for å fange trafikk.", onClick: goto("art"), testId: "ai-auto-0" },
+          { tone: "advarsel", label: "ADVARSEL · KVALITET", text: "3 pipelines har høy avvisningsrate over 40 %", sub: "RSS-import, Konkurrent-gap og Ukentlig oppsummering — vurder bytte av modell eller juster prompt-mal.", onClick: goto("review"), testId: "ai-auto-1" },
+          { tone: "mulighet", label: "INFO · KOSTNAD", text: "Claude Haiku-bytte sparte kr 1 240 denne uken", sub: "Bytte fra Sonnet til Haiku på lav-kompleksitet-pipelines holdt godkjennings-rate stabil.", onClick: goto("rapport"), testId: "ai-auto-2" },
         ]}
       />
 

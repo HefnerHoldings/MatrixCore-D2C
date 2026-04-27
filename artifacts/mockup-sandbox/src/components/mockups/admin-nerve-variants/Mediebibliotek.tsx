@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { NerveShell, AiInsightRow, Card, ACCENTS, innholdNav } from "./_shell";
+import { NerveShell, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 import { BulkOpplasterModalOverlay } from "./BulkOpplasterModal";
 
 const accent = ACCENTS.violet;
@@ -44,6 +44,8 @@ const typeBadgeBg: Record<MediaTile["type"], string> = {
 };
 
 export default function Mediebibliotek() {
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const [showOpplaster, setShowOpplaster] = useState(false);
   return (
     <>
@@ -119,8 +121,8 @@ export default function Mediebibliotek() {
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "UBRUKTE RESSURSER", text: "142 filer (820 MB) har ingen referanser — eldste er 14 mnd gammel", sub: "Arkiver eller slett for å frigi plass og rydde opp i søk-resultater." },
-          { tone: "mulighet", label: "AI-BATCH KLAR", text: "32 nye produktbilder generert av AI venter godkjenning", sub: "Royal Tan kampanje-pakke — 8 hero, 16 lifestyle, 8 detalj. Klar for publisering." },
+          { tone: "advarsel", label: "UBRUKTE RESSURSER", text: "142 filer (820 MB) har ingen referanser — eldste er 14 mnd gammel", sub: "Arkiver eller slett for å frigi plass og rydde opp i søk-resultater.", onClick: goto("rapport"), testId: "ai-media-0" },
+          { tone: "mulighet", label: "AI-BATCH KLAR", text: "32 nye produktbilder generert av AI venter godkjenning", sub: "Royal Tan kampanje-pakke — 8 hero, 16 lifestyle, 8 detalj. Klar for publisering.", onClick: goto("review"), testId: "ai-media-1" },
         ]}
       />
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useEscClose, NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, innholdNav } from "./_shell";
+import { useEscClose, NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 
 const accent = ACCENTS.violet;
 
@@ -126,6 +126,8 @@ const aktiveTester = [
 ];
 
 export default function AbTestOppsetter() {
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const [showOverlay, setShowOverlay] = useState(false);
   return (
     <>
@@ -156,8 +158,8 @@ export default function AbTestOppsetter() {
 
         <AiInsightRow
           items={[
-            { tone: "mulighet", label: "TEST FORESLÅTT", text: "Test 'Få 20%' vs 'Få første flaske' på produkt-CTA — basert på 3 vinnende tester med rabatt-fokus", sub: "Estimert minimum utvalg: 1 200 sesjoner per variant · 8-12 dager." },
-            { tone: "advarsel", label: "TEST UTEN SIGNIFIKANS", text: "Hero-CTA-test (AB-2402) har kjørt 5 d uten klar vinner", sub: "Vurder å forlenge til 14 d eller stoppe og prøve større variasjon." },
+            { tone: "mulighet", label: "TEST FORESLÅTT", text: "Test 'Få 20%' vs 'Få første flaske' på produkt-CTA — basert på 3 vinnende tester med rabatt-fokus", sub: "Estimert minimum utvalg: 1 200 sesjoner per variant · 8-12 dager.", onClick: goto("lp"), testId: "ai-abtest-0" },
+            { tone: "advarsel", label: "TEST UTEN SIGNIFIKANS", text: "Hero-CTA-test (AB-2402) har kjørt 5 d uten klar vinner", sub: "Vurder å forlenge til 14 d eller stoppe og prøve større variasjon.", onClick: goto("rapport"), testId: "ai-abtest-1" },
           ]}
         />
 

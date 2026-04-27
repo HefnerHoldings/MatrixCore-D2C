@@ -1,4 +1,4 @@
-import { NerveShell, AiInsightRow, Card, Sparkline, StatusPill, ACCENTS, innholdNav } from "./_shell";
+import { NerveShell, AiInsightRow, Card, Sparkline, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 
 const accent = ACCENTS.violet;
 
@@ -67,6 +67,8 @@ const maler: Mal[] = [
 ];
 
 export default function Sider() {
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   return (
     <NerveShell
       activeHub="innhold"
@@ -114,8 +116,8 @@ export default function Sider() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · LP", text: "Sommer 2026-LP konverterer 7,2 % — dupliser malen til Black Week", sub: "Estimert +18 % konvertering for Black Week med samme hero-mønster og badge-stil." },
-          { tone: "advarsel", label: "ADVARSEL · SEO", text: "Slik fungerer det-siden mangler strukturert data for FAQ", sub: "AI har skissert FAQPage-JSON-LD — godkjenn for å forbedre rike søkeresultater-trefning." },
+          { tone: "mulighet", label: "MULIGHET · LP", text: "Sommer 2026-LP konverterer 7,2 % — dupliser malen til Black Week", sub: "Estimert +18 % konvertering for Black Week med samme hero-mønster og badge-stil.", onClick: goto("lp"), testId: "ai-sider-0" },
+          { tone: "advarsel", label: "ADVARSEL · SEO", text: "Slik fungerer det-siden mangler strukturert data for FAQ", sub: "AI har skissert FAQPage-JSON-LD — godkjenn for å forbedre rike søkeresultater-trefning.", onClick: goto("radar"), testId: "ai-sider-1" },
         ]}
       />
 

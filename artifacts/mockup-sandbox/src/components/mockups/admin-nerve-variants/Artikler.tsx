@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useSearch } from "wouter";
-import { NerveShell, innholdNav, KpiCard, AiInsightRow, Card, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { NerveShell, innholdNav, KpiCard, AiInsightRow, Card, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { ArtikkelEditorFullskjermOverlay, ArtikkelRecord } from "./ArtikkelEditorFullskjerm";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -120,6 +120,8 @@ export default function Artikler() {
     return { id: String(idx), tittel: r.t, forfatter: r.forf, status: r.status };
   }, []);
   const [valgtArtikkel, setValgtArtikkel] = useOverlayParam<ArtikkelRecord>("artikkel", resolveArtikkel);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   return (
     <>
     <NerveShell
@@ -152,8 +154,8 @@ export default function Artikler() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "INNHOLDS-GAP", text: "«spray tan vs lotion» har 1 240 søk/mnd — vi har ingen artikkel", sub: "Generer artikkel — estimert +18 % organisk trafikk på 30 dager." },
-          { tone: "advarsel", label: "REVIEW-KØ", text: "3 AI-utkast er over SLA-frist (>24 t)", sub: "Tildel til Solveig E. — hun har ledig kapasitet i ettermiddag." },
+          { tone: "mulighet", label: "INNHOLDS-GAP", text: "«spray tan vs lotion» har 1 240 søk/mnd — vi har ingen artikkel", sub: "Generer artikkel — estimert +18 % organisk trafikk på 30 dager.", onClick: goto("auto"), testId: "ai-artikler-0" },
+          { tone: "advarsel", label: "REVIEW-KØ", text: "3 AI-utkast er over SLA-frist (>24 t)", sub: "Tildel til Solveig E. — hun har ledig kapasitet i ettermiddag.", onClick: goto("review"), testId: "ai-artikler-1" },
         ]}
       />
 
