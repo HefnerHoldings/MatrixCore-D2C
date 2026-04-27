@@ -1,20 +1,7 @@
-import { useEscClose } from "./_shell";
+import { useState } from "react";
+import { useEscClose, NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, innholdNav } from "./_shell";
 
-function FadedParent() {
-  return (
-    <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
-      <div className="h-12 bg-zinc-900" />
-      <div className="flex">
-        <div className="w-56 h-screen bg-white border-r border-slate-200" />
-        <div className="flex-1 p-8 space-y-4">
-          <div className="h-6 w-72 bg-slate-200 rounded" />
-          <div className="h-32 bg-white rounded border border-slate-200" />
-          <div className="h-48 bg-white rounded border border-slate-200" />
-        </div>
-      </div>
-    </div>
-  );
-}
+const accent = ACCENTS.violet;
 
 export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
   useEscClose(onClose);
@@ -131,11 +118,83 @@ export function AbTestOppsetterOverlay({ onClose }: { onClose: () => void }) {
   );
 }
 
+const aktiveTester = [
+  { id: "AB-2401", navn: "Velkomst-rabatt 10% vs 15%", side: "/velkomst", status: "Kjører", dager: 8, vinner: "B leder +12%", konv: "3.4% / 3.8%" },
+  { id: "AB-2402", navn: "Hero-CTA tekst (Kjøp nå vs Få 20%)", side: "/produkter/self-tan-mousse-light", status: "Kjører", dager: 5, vinner: "Inkonklusivt", konv: "2.8% / 2.7%" },
+  { id: "AB-2403", navn: "Produkt-bilde — modell vs flatlay", side: "/produkter/glow-serum", status: "Kjører", dager: 12, vinner: "A leder +8%", konv: "4.2% / 3.9%" },
+  { id: "AB-2404", navn: "Pris-presentasjon (kr 690 vs kr 552 -20%)", side: "/produkter/bronze-bar", status: "Avsluttet", dager: 21, vinner: "B vant 95% sign.", konv: "2.1% / 2.6%" },
+];
+
 export default function AbTestOppsetter() {
+  const [showOverlay, setShowOverlay] = useState(false);
   return (
-    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
-      <FadedParent />
-      <AbTestOppsetterOverlay onClose={() => {}} />
-    </div>
+    <>
+      <NerveShell
+        activeHub="innhold"
+        brand="Royal Tan"
+        productName="MATRIX"
+        pageCrumbs={["Innhold & SEO", "A/B-test-oppsetter"]}
+        pageTitle="A/B-test-oppsetter"
+        pageSubtitle="3 tester kjører · 1 avsluttet siste 30 dager"
+        nav={innholdNav("abtest")}
+        accent={accent}
+        headerActions={
+          <button onClick={() => setShowOverlay(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-abtest">+ Ny A/B-test</button>
+        }
+      >
+        <div>
+          <div className="text-[22px] font-semibold text-slate-900">Test varianter mot hverandre</div>
+          <div className="text-sm text-slate-500 mt-0.5">Velg en test fra listen, eller start en ny — vinn med data, ikke magefølelse.</div>
+        </div>
+
+        <div className="grid grid-cols-4 gap-4">
+          <KpiCard accent={accent} label="AKTIVE TESTER" value="3" sub="kjører nå" delta="+1 denne uken" deltaTone="up" icon="◐" />
+          <KpiCard accent={accent} label="AVSLUTTET 30 DG" value="4" sub="3 vunnet · 1 ingen sign." delta="+18% løft snitt" deltaTone="up" icon="✓" />
+          <KpiCard accent={accent} label="SNITT KJØRETID" value="14d" sub="til signifikans" delta="-2d vs forrige" deltaTone="up" icon="↻" />
+          <KpiCard accent={accent} label="LØFT FRA VINNERE" value="+9.2%" sub="snitt konv-økning" delta="+1.4pp MoM" deltaTone="up" icon="◎" />
+        </div>
+
+        <AiInsightRow
+          items={[
+            { tone: "mulighet", label: "TEST FORESLÅTT", text: "Test 'Få 20%' vs 'Få første flaske' på produkt-CTA — basert på 3 vinnende tester med rabatt-fokus", sub: "Estimert minimum utvalg: 1 200 sesjoner per variant · 8-12 dager." },
+            { tone: "advarsel", label: "TEST UTEN SIGNIFIKANS", text: "Hero-CTA-test (AB-2402) har kjørt 5 d uten klar vinner", sub: "Vurder å forlenge til 14 d eller stoppe og prøve større variasjon." },
+          ]}
+        />
+
+        <Card
+          title="A/B-tester"
+          subtitle="Aktive og nylig avsluttede"
+          action={<button onClick={() => setShowOverlay(true)} className={`text-[11px] ${accent.text}`} data-testid="btn-new-abtest-from-list">+ Start ny test →</button>}
+        >
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2">Test</th>
+                <th className="text-left">Side</th>
+                <th className="text-left">Status</th>
+                <th className="text-right">Dager</th>
+                <th className="text-left">Vinner</th>
+                <th className="text-right">Konv. A / B</th>
+              </tr>
+            </thead>
+            <tbody>
+              {aktiveTester.map((t) => (
+                <tr key={t.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50" data-testid={`row-abtest-${t.id}`}>
+                  <td className="py-2.5 text-slate-800 font-medium" data-testid={`text-abtest-navn-${t.id}`}>{t.navn}</td>
+                  <td className="text-slate-500 font-mono text-[11px]">{t.side}</td>
+                  <td>
+                    <span className={`text-[10px] px-2 py-0.5 rounded ${t.status === "Kjører" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`} data-testid={`text-abtest-status-${t.id}`}>{t.status}</span>
+                  </td>
+                  <td className="text-right tabular-nums text-slate-600" data-testid={`text-abtest-dager-${t.id}`}>{t.dager}</td>
+                  <td className={`text-[12px] font-medium ${t.vinner.startsWith("Inkonklusivt") ? "text-slate-500" : accent.text}`} data-testid={`text-abtest-vinner-${t.id}`}>{t.vinner}</td>
+                  <td className="text-right tabular-nums text-slate-700">{t.konv}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      </NerveShell>
+      {showOverlay && <AbTestOppsetterOverlay onClose={() => setShowOverlay(false)} />}
+    </>
   );
 }
