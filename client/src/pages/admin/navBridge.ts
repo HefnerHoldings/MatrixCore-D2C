@@ -7,63 +7,128 @@ export type NerveHubKey = NerveShellHubKey;
 
 type NavTarget =
   | { kind: "tab"; hub: HubKey }
-  | { kind: "page"; component: string }
-  | { kind: "root" };
+  | { kind: "page"; component: string; params?: Record<string, string> }
+  | { kind: "root" }
+  | { kind: "overlayParam"; param: string; value: string }
+  | { kind: "noop" };
 
-export const NAV_ID_MAP: Record<string, NavTarget> = {
-  puls: { kind: "tab", hub: "v1" },
-  kunder: { kind: "tab", hub: "v2" },
-  abo: { kind: "tab", hub: "v3" },
-  plass: { kind: "tab", hub: "v4" },
-  studio: { kind: "tab", hub: "v5" },
-  // Globale rail-snarveier som finnes på sub-sider (matrixcore-seksjonen)
-  start: { kind: "root" },
-  varsler: { kind: "page", component: "Varsler" },
-  // Hub-snarveier på sub-sider (samme mål som top-hub-stripen)
-  "hub-nett": { kind: "tab", hub: "v1" },
-  "hub-innhold": { kind: "tab", hub: "v5" },
-  "hub-marked": { kind: "tab", hub: "v4" },
-  "hub-kobl": { kind: "page", component: "KoblingerHub" },
-  // Verktøy-seksjonen
-  rapport: { kind: "page", component: "RapportBygger" },
-  ordre: { kind: "page", component: "Ordre" },
-  ref: { kind: "page", component: "Refusjoner" },
-  svindel: { kind: "page", component: "SvindelSenter" },
-  rabatt: { kind: "page", component: "Rabatter" },
-  prod: { kind: "page", component: "Produkter" },
-  lager: { kind: "page", component: "Lager" },
-  anm: { kind: "page", component: "Anmeldelser" },
-  review: { kind: "page", component: "Anmeldelser" },
-  seg: { kind: "page", component: "Malgrupper" },
-  malg: { kind: "page", component: "Malgrupper" },
-  "nytt-segment": { kind: "page", component: "SegmentBygger" },
-  innboks: { kind: "page", component: "KundeserviceInnboks" },
-  rma: { kind: "page", component: "Returbehandling" },
-  loyal: { kind: "page", component: "Lojalitetsprogram" },
-  gavekort: { kind: "page", component: "Gavekort" },
-  ai: { kind: "page", component: "AiAssistent" },
-  ann: { kind: "page", component: "Annonser" },
-  art: { kind: "page", component: "Artikler" },
-  attr: { kind: "page", component: "Attribusjon" },
-  auto: { kind: "page", component: "Automatiseringer" },
-  epost: { kind: "page", component: "EpostFlows" },
-  kalender: { kind: "page", component: "Publiseringsplan" },
-  lp: { kind: "page", component: "LandingsBygger" },
-  media: { kind: "page", component: "Mediebibliotek" },
-  radar: { kind: "page", component: "SeoRadar" },
-  sider: { kind: "page", component: "Sider" },
-  ko: { kind: "page", component: "KoblingerHub" },
-  google: { kind: "page", component: "KoblingerHub" },
-  meta: { kind: "page", component: "KoblingerHub" },
-  tiktok: { kind: "page", component: "KoblingerHub" },
-  kamp: { kind: "page", component: "KampanjeWizard" },
-  // Admin-seksjonen
-  team: { kind: "page", component: "TeamRoller" },
-  innst: { kind: "page", component: "Innstillinger" },
-  // Intentionally unmapped (no dedicated component exists yet — buttons will be silent no-ops):
-  // - sms (SMS-flows)
-  // - aff (Affiliater)
-  // - sok (Global søk — bør åpne cmd+k-paletten; krever egen context)
+// Hierarkisk nav-id-mapping per NerveShell-hub. Hver hub har sin egen sub-map
+// for å unngå id-kollisjoner (f.eks. `studio` betyr Ad-creative i marked-hub
+// men Innholds-studio i innhold-hub; `prod` betyr Produkter i nettbutikk-hub
+// men Produkt-tekster i innhold-hub osv.).
+//
+// `_global` er fallback for id-er som er like uansett hub (matrixcore-rail,
+// hub-snarveier, admin-seksjon).
+const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> = {
+  _global: {
+    // matrixcore-rail på sub-sider
+    start: { kind: "root" },
+    "global-sok": { kind: "page", component: "GlobalSok" },
+    varsler: { kind: "page", component: "Varsler" },
+    // hub-snarveier (samme mål som top-hub-stripen)
+    "hub-nett": { kind: "tab", hub: "v1" },
+    "hub-innhold": { kind: "tab", hub: "v5" },
+    "hub-marked": { kind: "tab", hub: "v4" },
+    "hub-kobl": { kind: "page", component: "KoblingerHub" },
+    // admin-seksjonen
+    team: { kind: "page", component: "TeamRoller" },
+    innst: { kind: "page", component: "Innstillinger" },
+    // tilbake til matrixcore
+    core: { kind: "page", component: "MatrixCorePanel" },
+  },
+  matrixcore: {
+    // hub-tiles
+    puls: { kind: "tab", hub: "v1" },
+    kunder: { kind: "tab", hub: "v2" },
+    abo: { kind: "tab", hub: "v3" },
+    plass: { kind: "tab", hub: "v4" },
+    studio: { kind: "tab", hub: "v5" },
+    // verktøy-seksjonen
+    ai: { kind: "page", component: "AiAssistent" },
+    rapport: { kind: "page", component: "RapportBygger" },
+    auto: { kind: "page", component: "Automatiseringer" },
+    // organisasjon & sikkerhet
+    "org-profil": { kind: "page", component: "OrgProfil" },
+    "dom-lok": { kind: "page", component: "DomenerLokaler" },
+    sso: { kind: "page", component: "SsoKonfig" },
+    "ai-pol": { kind: "page", component: "AiPolicies" },
+    audit: { kind: "page", component: "AuditLogg" },
+    "fakt-abo": { kind: "page", component: "FakturaAbo" },
+  },
+  nettbutikk: {
+    // sidebar (nettbutikkNav i _shell.tsx)
+    puls: { kind: "tab", hub: "v1" },
+    rapport: { kind: "page", component: "RapportBygger" },
+    ordre: { kind: "page", component: "Ordre" },
+    abo: { kind: "tab", hub: "v3" },
+    ref: { kind: "page", component: "Refusjoner" },
+    svindel: { kind: "page", component: "SvindelSenter" },
+    rabatt: { kind: "page", component: "Rabatter" },
+    prod: { kind: "page", component: "Produkter" },
+    lager: { kind: "page", component: "Lager" },
+    anm: { kind: "page", component: "Anmeldelser" },
+    review: { kind: "page", component: "Anmeldelser" },
+    kunder: { kind: "tab", hub: "v2" },
+    // Hub-lokal segment-drawer (åpner over inneværende side via ?segment=0).
+    seg: { kind: "overlayParam", param: "segment", value: "0" },
+    innboks: { kind: "page", component: "KundeserviceInnboks" },
+    rma: { kind: "page", component: "Returbehandling" },
+    loyal: { kind: "page", component: "Lojalitetsprogram" },
+    gavekort: { kind: "page", component: "Gavekort" },
+  },
+  innhold: {
+    studio: { kind: "tab", hub: "v5" },
+    rapport: { kind: "page", component: "RapportBygger" },
+    ai: { kind: "page", component: "AiAssistent" },
+    art: { kind: "page", component: "Artikler" },
+    sider: { kind: "page", component: "Sider" },
+    lp: { kind: "page", component: "LandingsBygger" },
+    // I innhold-hub betyr `prod` produkt-TEKSTER (artikler-listen filtrert på type=produkt).
+    prod: { kind: "page", component: "Artikler", params: { filter: "produkt" } },
+    media: { kind: "page", component: "Mediebibliotek" },
+    // I innhold-hub betyr `ko` generering-KØ (artikler-listen filtrert på status=ko).
+    ko: { kind: "page", component: "Artikler", params: { filter: "ko" } },
+    // I innhold-hub betyr `review` til-review-køen (artikler-listen filtrert på status=review).
+    review: { kind: "page", component: "Artikler", params: { filter: "review" } },
+    auto: { kind: "page", component: "InnholdsAutomatikk" },
+    radar: { kind: "page", component: "SeoRadar" },
+    kalender: { kind: "page", component: "Publiseringsplan" },
+  },
+  marked: {
+    plass: { kind: "tab", hub: "v4" },
+    attr: { kind: "page", component: "Attribusjon" },
+    rapport: { kind: "page", component: "RapportBygger" },
+    // `kamp` har ingen dedikert liste-side — Markedsplassen er listen.
+    // Hovedinngang til wizard er + Lansér kampanje-knappen i MarkedsPlassen.
+    kamp: { kind: "tab", hub: "v4" },
+    ann: { kind: "page", component: "Annonser" },
+    malg: { kind: "page", component: "Malgrupper" },
+    studio: { kind: "page", component: "AdCreativeStudio" },
+    kalender: { kind: "page", component: "Publiseringsplan" },
+    meta: { kind: "page", component: "KoblingerHub" },
+    google: { kind: "page", component: "KoblingerHub" },
+    tiktok: { kind: "page", component: "KoblingerHub" },
+    epost: { kind: "page", component: "EpostFlows" },
+    // sms / aff har ingen dedikerte komponenter ennå — silent no-op.
+  },
+  koblinger: {
+    // Alle interne nav-id-er håndteres som faner i KoblingerHub. TAB_ALIAS
+    // i komponenten plukker dem opp og bytter aktiv intern tab — inkl.
+    // webhooks / apinokler / synclog som rendrer Webhooks/ApiNokler/SyncLogg
+    // EMBEDDED inline i samme NerveShell.
+    oversikt: { kind: "noop" },
+    kilder: { kind: "noop" },
+    butikker: { kind: "noop" },
+    landings: { kind: "noop" },
+    import: { kind: "noop" },
+    domener: { kind: "noop" },
+    tracking: { kind: "noop" },
+    feil: { kind: "noop" },
+    ny: { kind: "noop" },
+    webhooks: { kind: "noop" },
+    apinokler: { kind: "noop" },
+    synclog: { kind: "noop" },
+  },
 };
 
 export type AdminNavOptions = {
@@ -71,12 +136,21 @@ export type AdminNavOptions = {
   onTabSwitch?: (hub: HubKey) => void;
 };
 
+function lookupNavTarget(id: string, currentNerveHub?: NerveHubKey): NavTarget | undefined {
+  if (currentNerveHub) {
+    const hubMap = HUB_NAV_MAPS[currentNerveHub];
+    if (hubMap && id in hubMap) return hubMap[id];
+  }
+  return HUB_NAV_MAPS._global[id];
+}
+
 export function useAdminNavSelect(opts: AdminNavOptions = {}) {
   const [, setLocation] = useLocation();
   return useCallback(
-    (id: string) => {
-      const target = NAV_ID_MAP[id];
+    (id: string, currentNerveHub?: NerveHubKey) => {
+      const target = lookupNavTarget(id, currentNerveHub);
       if (!target) return;
+      if (target.kind === "noop") return;
       if (target.kind === "tab") {
         if (opts.onTabSwitch && opts.currentHub === target.hub) return;
         if (opts.onTabSwitch) {
@@ -89,7 +163,24 @@ export function useAdminNavSelect(opts: AdminNavOptions = {}) {
         setLocation("/admin");
         return;
       }
-      setLocation(`/admin/p/${target.component}`);
+      if (target.kind === "overlayParam") {
+        if (typeof window === "undefined") return;
+        const url = new URL(window.location.href);
+        url.searchParams.set(target.param, target.value);
+        window.history.pushState(
+          { __overlayOwned: target.param },
+          "",
+          url.pathname + url.search + url.hash,
+        );
+        // useOverlayParam-hook lytter på popstate — trigger en syntetisk event
+        // slik at drawer-host åpnes umiddelbart.
+        window.dispatchEvent(new PopStateEvent("popstate"));
+        return;
+      }
+      const query = target.params
+        ? "?" + new URLSearchParams(target.params).toString()
+        : "";
+      setLocation(`/admin/p/${target.component}${query}`);
     },
     [opts.currentHub, opts.onTabSwitch, setLocation],
   );
@@ -130,10 +221,11 @@ export function useAdminHubStripSelect(opts: AdminNavOptions = {}) {
 }
 
 // Kommando-paletten (cmd+k): handlinger og kunde-snarveier mappes til sider.
+// `a-kampanje` ruter til SAMME inline-wizard som MarkedsPlassen + Lansér-knapp
+// (single entry-point) — ikke til en separat /admin/p/KampanjeWizard-side.
 const PALETTE_ACTION_MAP: Record<string, string> = {
   "a-ordre": "NyOrdreModal",
   "a-artikkel": "ArtikkelEditorFullskjerm",
-  "a-kampanje": "KampanjeWizard",
   "a-kobling": "KoblingerHub",
 };
 
@@ -147,8 +239,15 @@ export function useAdminPaletteSelect(opts: AdminNavOptions = {}) {
         hubStripSelect(item.hub);
         return;
       }
-      // "action": forhåndsdefinert komponent-mapping
+      // "action": forhåndsdefinert komponent-mapping (med spesialtilfelle for kampanje-wizard)
       if (item.kind === "action") {
+        if (item.id === "a-kampanje") {
+          // Bytt til marked-tab og signaliser at MarkedsPlassen skal åpne
+          // wizard inline ved montering (?wizard=kampanje).
+          if (opts.onTabSwitch) opts.onTabSwitch("v4");
+          setLocation("/admin?v=v4&wizard=kampanje");
+          return;
+        }
         const component = PALETTE_ACTION_MAP[item.id];
         if (component) setLocation(`/admin/p/${component}`);
         return;
@@ -159,6 +258,6 @@ export function useAdminPaletteSelect(opts: AdminNavOptions = {}) {
         return;
       }
     },
-    [hubStripSelect, setLocation],
+    [hubStripSelect, opts.onTabSwitch, setLocation],
   );
 }

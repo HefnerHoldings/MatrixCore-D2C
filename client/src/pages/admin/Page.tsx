@@ -6,6 +6,7 @@ import {
   NervePaletteSelectProvider,
 } from "@admin-nerve/_shell";
 import { AdminAuthGate } from "./AdminAuthGate";
+import AdminSegmentOverlayHost from "./AdminSegmentOverlayHost";
 import {
   useAdminHubStripSelect,
   useAdminNavSelect,
@@ -97,6 +98,7 @@ function AdminPageBody() {
           <NerveHubSelectProvider value={handleHubSelect}>
             <NervePaletteSelectProvider value={handlePaletteSelect}>
               <Component />
+              <AdminSegmentOverlayHost />
             </NervePaletteSelectProvider>
           </NerveHubSelectProvider>
         </NerveNavSelectProvider>

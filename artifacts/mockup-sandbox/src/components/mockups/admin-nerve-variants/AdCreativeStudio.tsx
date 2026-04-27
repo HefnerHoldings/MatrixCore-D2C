@@ -1,6 +1,7 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
 import { AdVariantDetaljDrawerOverlay, AdVariantRecord } from "./AdVariantDetaljDrawer";
+import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
 import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.pink;
@@ -140,6 +141,7 @@ export default function AdCreativeStudio() {
     return buildVariant(idx);
   }, []);
   const [valgtVariant, setValgtVariant] = useOverlayParam<AdVariantRecord>("variant", resolveVariant);
+  const [visAbTest, setVisAbTest] = useState(false);
   return (
     <>
     <NerveShell
@@ -298,7 +300,7 @@ export default function AdCreativeStudio() {
                   </div>
                   <div className="flex gap-1 mt-3">
                     <button className="flex-1 text-[10px] bg-emerald-50 text-emerald-700 rounded px-2 py-1 hover:bg-emerald-100" data-testid={`btn-approve-${i}`}>✓ Godkjenn</button>
-                    <button className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-abtest-${i}`}>◐ A/B</button>
+                    <button onClick={() => setVisAbTest(true)} className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-abtest-${i}`}>◐ A/B</button>
                     <button className="flex-1 text-[10px] border border-slate-200 text-slate-500 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-discard-${i}`}>Forkast</button>
                   </div>
                 </div>
@@ -433,6 +435,7 @@ export default function AdCreativeStudio() {
       </div>
     </NerveShell>
     {valgtVariant && <AdVariantDetaljDrawerOverlay record={valgtVariant} onClose={() => setValgtVariant(null)} />}
+    {visAbTest && <AbTestOppsetterOverlay onClose={() => setVisAbTest(false)} />}
     </>
   );
 }

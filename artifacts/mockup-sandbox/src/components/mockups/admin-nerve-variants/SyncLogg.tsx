@@ -97,40 +97,30 @@ function FilterDropdown({ label, value, testid }: FilterDropdownProps) {
   );
 }
 
-export default function SyncLogg() {
+export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {}) {
   return (
-    <NerveShell
-      activeHub="koblinger"
-      brand="Royal Tan"
-      productName="MATRIX"
-      pageCrumbs={["Koblinger", "Sync-logg"]}
-      pageTitle="Sync-logg"
-      pageSubtitle="Sanntids-events fra alle tilkoblede kilder"
-      nav={nav}
-      accent={accent}
-      headerActions={
-        <>
-          <button
-            className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
-            data-testid="btn-export-log"
-          >
-            ↧ Eksporter logg
-          </button>
-          <button
-            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
-            data-testid="btn-replay-failed"
-          >
-            ↻ Spill av feilede
-          </button>
-        </>
-      }
-    >
-      <div>
-        <div className="text-[22px] font-semibold text-slate-900">Sync-logg</div>
-        <div className="text-sm text-slate-500 mt-0.5">
-          Lever-tid og status for hvert event som flyter mellom Royal Tan og koblede plattformer.
+    <>
+      {embedded ? (
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[22px] font-semibold text-slate-900">Sync-logg</div>
+            <div className="text-sm text-slate-500 mt-0.5">
+              Lever-tid og status for hvert event som flyter mellom Royal Tan og koblede plattformer.
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export-log">↧ Eksporter logg</button>
+            <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-replay-failed">↻ Spill av feilede</button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div>
+          <div className="text-[22px] font-semibold text-slate-900">Sync-logg</div>
+          <div className="text-sm text-slate-500 mt-0.5">
+            Lever-tid og status for hvert event som flyter mellom Royal Tan og koblede plattformer.
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard
@@ -301,6 +291,23 @@ export default function SyncLogg() {
           </ul>
         </Card>
       </div>
+    </>
+  );
+}
+
+export default function SyncLogg() {
+  return (
+    <NerveShell
+      activeHub="koblinger"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Koblinger", "Sync-logg"]}
+      pageTitle="Sync-logg"
+      pageSubtitle="Sanntids-events fra alle tilkoblede kilder"
+      nav={nav}
+      accent={accent}
+    >
+      <SyncLoggPanel />
     </NerveShell>
   );
 }

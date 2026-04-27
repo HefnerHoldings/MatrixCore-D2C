@@ -1,6 +1,32 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useSearch } from "wouter";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
 import { KampanjeWizardOverlay } from "./KampanjeWizard";
+import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
+import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
+import { useOverlayParam } from "./useOverlayParam";
+
+const aktiveKampanjer = [
+  { n: "Bronze Glow Sommer 26", k: "TikTok", spend: "8 400", inn: "48 700", roas: "5.8x", t: [12,14,18,22,26,32,36], col: "ok" as const },
+  { n: "After-sun Bundle Push", k: "Meta", spend: "12 300", inn: "58 200", roas: "4.7x", t: [22,24,28,30,32,30,32], col: "ok" as const },
+  { n: "Selvbruning Q2 — retargeting", k: "Google", spend: "6 800", inn: "28 900", roas: "4.2x", t: [16,18,20,22,24,26,28], col: "ok" as const },
+  { n: "Lojalitets-rabatt mai", k: "E-post", spend: "1 200", inn: "14 800", roas: "12.3x", t: [4,8,12,18,24,28,32], col: "ok" as const },
+  { n: "Spray Tan Brand awareness", k: "Meta", spend: "5 800", inn: "8 700", roas: "1.5x", t: [16,14,12,10,8,8,8], col: "warn" as const },
+  { n: "Selvbruning Sommer Search", k: "Google", spend: "3 700", inn: "0", roas: "0x", t: [22,18,14,10,6,4,0], col: "crit" as const },
+];
+
+function buildKampanje(idx: number): KampanjeRecord {
+  const r = aktiveKampanjer[idx];
+  return {
+    kode: `K${String(idx + 1).padStart(3, "0")}`,
+    navn: r.n,
+    kanal: r.k,
+    status: r.col,
+    statusLabel: r.col === "crit" ? "Pauset" : r.col === "warn" ? "Trenger grep" : "Aktiv",
+    roas: r.roas,
+    spend: `kr ${r.spend}`,
+  };
+}
 
 const accent = ACCENTS.pink;
 
@@ -43,6 +69,28 @@ const dager = ["Man","Tir","Ons","Tor","Fre","Lør","Søn"];
 
 export default function MarkedsPlassen() {
   const [showWizard, setShowWizard] = useState(false);
+  const [showAbTest, setShowAbTest] = useState(false);
+  const resolveKampanje = useCallback((id: string): KampanjeRecord | null => {
+    const idx = parseInt(id, 10);
+    if (isNaN(idx) || idx < 0 || idx >= aktiveKampanjer.length) return null;
+    return buildKampanje(idx);
+  }, []);
+  const [valgtKampanje, setValgtKampanje] = useOverlayParam<KampanjeRecord>("kampanje", resolveKampanje);
+  // Cmd+K «Ny kampanje»-action og deeplinks åpner wizard inline via
+  // ?wizard=kampanje. wouter sin useSearch reagerer både ved første mount OG
+  // ved enhver setLocation/pushState/popstate, så gjentatte cmd+k-trykk
+  // åpner wizard på nytt selv om komponenten allerede er montert på v4.
+  const search = useSearch();
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(search);
+    if (params.get("wizard") !== "kampanje") return;
+    setShowWizard(true);
+    params.delete("wizard");
+    const next = params.toString();
+    const url = window.location.pathname + (next ? `?${next}` : "") + window.location.hash;
+    window.history.replaceState({}, "", url);
+  }, [search]);
   return (
     <>
     <NerveShell
@@ -57,6 +105,7 @@ export default function MarkedsPlassen() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-budget">$ Budsjett-modus</button>
+          <button onClick={() => setShowAbTest(true)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-new-abtest">+ Ny A/B-test</button>
           <button onClick={() => setShowWizard(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new">+ Lansér kampanje</button>
         </>
       }
@@ -123,15 +172,13 @@ export default function MarkedsPlassen() {
             </tr>
           </thead>
           <tbody>
-            {[
-              { n: "Bronze Glow Sommer 26", k: "TikTok", spend: "8 400", inn: "48 700", roas: "5.8x", t: [12,14,18,22,26,32,36], col: "ok" as const },
-              { n: "After-sun Bundle Push", k: "Meta", spend: "12 300", inn: "58 200", roas: "4.7x", t: [22,24,28,30,32,30,32], col: "ok" as const },
-              { n: "Selvbruning Q2 — retargeting", k: "Google", spend: "6 800", inn: "28 900", roas: "4.2x", t: [16,18,20,22,24,26,28], col: "ok" as const },
-              { n: "Lojalitets-rabatt mai", k: "E-post", spend: "1 200", inn: "14 800", roas: "12.3x", t: [4,8,12,18,24,28,32], col: "ok" as const },
-              { n: "Spray Tan Brand awareness", k: "Meta", spend: "5 800", inn: "8 700", roas: "1.5x", t: [16,14,12,10,8,8,8], col: "warn" as const },
-              { n: "Selvbruning Sommer Search", k: "Google", spend: "3 700", inn: "0", roas: "0x", t: [22,18,14,10,6,4,0], col: "crit" as const },
-            ].map((r, i) => (
-              <tr key={i} className="border-b border-slate-50 last:border-0">
+            {aktiveKampanjer.map((r, i) => (
+              <tr
+                key={i}
+                className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60"
+                onClick={() => setValgtKampanje(buildKampanje(i), String(i))}
+                data-testid={`row-kampanje-${i}`}
+              >
                 <td className="py-2.5 font-medium text-slate-800">{r.n}</td>
                 <td className="text-slate-500">{r.k}</td>
                 <td><StatusPill tone={r.col === "crit" ? "crit" : r.col === "warn" ? "warn" : "ok"}>{r.col === "crit" ? "Pauset" : r.col === "warn" ? "Trenger grep" : "Aktiv"}</StatusPill></td>
@@ -142,7 +189,7 @@ export default function MarkedsPlassen() {
                 </td>
                 <td className="text-right"><div className="inline-block"><Sparkline data={r.t} color={accent.hex} /></div></td>
                 <td className="text-right">
-                  <button className={`text-[10px] ${accent.bg} text-white px-2 py-1 rounded`}>Optimaliser</button>
+                  <button onClick={(e) => e.stopPropagation()} className={`text-[10px] ${accent.bg} text-white px-2 py-1 rounded`} data-testid={`btn-optimaliser-${i}`}>Optimaliser</button>
                 </td>
               </tr>
             ))}
@@ -178,6 +225,8 @@ export default function MarkedsPlassen() {
       </div>
     </NerveShell>
     {showWizard && <KampanjeWizardOverlay onClose={() => setShowWizard(false)} />}
+    {showAbTest && <AbTestOppsetterOverlay onClose={() => setShowAbTest(false)} />}
+    {valgtKampanje && <KampanjeDetaljDrawerOverlay record={valgtKampanje} onClose={() => setValgtKampanje(null)} />}
     </>
   );
 }

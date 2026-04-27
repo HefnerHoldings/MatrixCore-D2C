@@ -6,7 +6,7 @@ export type NavSection = {
   items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean }[];
 };
 
-export type NerveNavSelectHandler = (id: string) => void;
+export type NerveNavSelectHandler = (id: string, currentHub?: HubKey) => void;
 const NerveNavSelectContext = createContext<NerveNavSelectHandler | null>(null);
 export const NerveNavSelectProvider = NerveNavSelectContext.Provider;
 export function useNerveNavSelect(): NerveNavSelectHandler | null {
@@ -1220,7 +1220,7 @@ export function NerveShell({
                     <button
                       data-testid={`nav-${it.id}`}
                       type="button"
-                      onClick={onNavSelect ? () => onNavSelect(it.id) : undefined}
+                      onClick={onNavSelect ? () => onNavSelect(it.id, activeHub) : undefined}
                       className={`group relative w-full flex items-center gap-3 px-3 py-2 rounded-md text-[13px] transition-all ${
                         it.active
                           ? "text-white"

@@ -32,6 +32,17 @@ const nav: NavSection[] = [
     ],
   },
   {
+    label: "ORGANISASJON & SIKKERHET",
+    items: [
+      { id: "org-profil", label: "Org-profil", icon: <span>◍</span> },
+      { id: "dom-lok", label: "Domener & lokaler", icon: <span>⌂</span> },
+      { id: "sso", label: "SSO & MFA", icon: <span>⛨</span> },
+      { id: "ai-pol", label: "AI-policies", icon: <span>◇</span> },
+      { id: "audit", label: "Audit-logg", icon: <span>≣</span> },
+      { id: "fakt-abo", label: "Faktura & abonnement", icon: <span>$</span> },
+    ],
+  },
+  {
     label: "ADMIN",
     items: [
       { id: "team", label: "Team & roller", icon: <span>◉</span> },
