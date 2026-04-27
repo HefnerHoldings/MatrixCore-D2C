@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useLocation, useSearch } from "wouter";
 
 type RecLine = { tekst: string; sum: string };
@@ -36,10 +36,92 @@ function Row({ l }: { l: RecLine }) {
   );
 }
 
+function buildKvitteringTekst(ordreId: string): string {
+  const w = 32;
+  const sep = "-".repeat(w);
+  const center = (s: string) => {
+    const pad = Math.max(0, Math.floor((w - s.length) / 2));
+    return " ".repeat(pad) + s;
+  };
+  const between = (left: string, right: string) => {
+    const space = Math.max(1, w - left.length - right.length);
+    return left + " ".repeat(space) + right;
+  };
+  const lines: string[] = [];
+  lines.push(center("ROYAL TAN AS"));
+  lines.push(center("Storgata 1"));
+  lines.push(center("0184 Oslo, NO"));
+  lines.push(center("MVA 924 188 762"));
+  lines.push(sep);
+  lines.push(`Ordre #${ordreId}`);
+  lines.push("24.04.2026 14:23");
+  lines.push("Kasse: Nettbutikk");
+  lines.push("Selger: Selvbetjent");
+  lines.push(sep);
+  for (const l of linjer) lines.push(between(l.tekst, l.sum));
+  lines.push(sep);
+  for (const l of totaler) lines.push(between(l.tekst, l.sum));
+  lines.push(between("TOTAL", "1 890,00"));
+  lines.push(sep);
+  lines.push("Betalt med Vipps");
+  lines.push("Trans-ID: VPP-2026-748321");
+  lines.push(sep);
+  lines.push(center("Takk for handelen *"));
+  lines.push(center("Bytte: 30 dager med kvittering"));
+  lines.push(center("royal-tan.no"));
+  lines.push("");
+  return lines.join("\n");
+}
+
+function downloadTextFile(filename: string, content: string) {
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export default function KvitteringMal() {
   const search = useSearch();
   const ordreId = useMemo(() => readOrdreFromSearch(search), [search]);
   const [, setLocation] = useLocation();
+
+  useEffect(() => {
+    const styleId = "kvittering-print-style";
+    if (document.getElementById(styleId)) return;
+    const style = document.createElement("style");
+    style.id = styleId;
+    style.textContent = `
+      @media print {
+        @page { size: 320px auto; margin: 0; }
+        html, body { background: #ffffff !important; margin: 0 !important; padding: 0 !important; }
+        body * { visibility: hidden !important; }
+        [data-testid="paper-kvittering"], [data-testid="paper-kvittering"] * { visibility: visible !important; }
+        [data-testid="paper-kvittering"] {
+          position: absolute !important;
+          left: 0 !important;
+          top: 0 !important;
+          width: 320px !important;
+          min-height: 0 !important;
+          margin: 0 !important;
+          padding: 24px 20px !important;
+          box-shadow: none !important;
+          border: 0 !important;
+          background: #ffffff !important;
+          color: #000000 !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+    return () => {
+      const existing = document.getElementById(styleId);
+      if (existing) existing.remove();
+    };
+  }, []);
 
   function handleClose() {
     if (typeof window !== "undefined" && window.history.length > 1) {
@@ -49,15 +131,24 @@ export default function KvitteringMal() {
     setLocation("/admin/p/Ordre");
   }
 
+  function handleLastNed() {
+    const tekst = buildKvitteringTekst(ordreId);
+    downloadTextFile(`Kvittering-${ordreId}.txt`, tekst);
+  }
+
+  function handleSkrivUt() {
+    if (typeof window !== "undefined") window.print();
+  }
+
   return (
     <div className="min-h-screen bg-slate-200 py-8 px-6" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <div className="max-w-[320px] mx-auto mb-4 flex items-center justify-between bg-white rounded-md border border-slate-200 px-3 py-2 shadow-sm">
         <div className="text-[11px] text-slate-600 font-mono" data-testid="text-fil-navn">{ordreId}.txt</div>
         <div className="flex items-center gap-1.5">
-          <button className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 flex items-center gap-1" data-testid="btn-last-ned">
+          <button onClick={handleLastNed} className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 flex items-center gap-1" data-testid="btn-last-ned">
             <span aria-hidden>▤</span> Last ned
           </button>
-          <button className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50" data-testid="btn-skriv-ut">Skriv ut</button>
+          <button onClick={handleSkrivUt} className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50" data-testid="btn-skriv-ut">Skriv ut</button>
           <button onClick={handleClose} className="text-[11px] bg-slate-900 text-white rounded-md px-2 py-1" data-testid="btn-lukk">Lukk</button>
         </div>
       </div>

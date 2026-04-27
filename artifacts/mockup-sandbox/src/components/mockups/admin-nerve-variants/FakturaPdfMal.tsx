@@ -251,6 +251,183 @@ function SuksessToast({ epost, onClose }: { epost: string; onClose: () => void }
   );
 }
 
+async function lastNedFakturaPdf(fakturaNr: string) {
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+
+  const pageW = 210;
+  const margin = 18;
+  const slate900: [number, number, number] = [15, 23, 42];
+  const slate800: [number, number, number] = [30, 41, 59];
+  const slate700: [number, number, number] = [51, 65, 85];
+  const slate600: [number, number, number] = [71, 85, 105];
+  const slate500: [number, number, number] = [100, 116, 139];
+  const slate200: [number, number, number] = [226, 232, 240];
+  const white: [number, number, number] = [255, 255, 255];
+
+  let y = margin;
+
+  doc.setFillColor(...slate900);
+  doc.roundedRect(margin, y, 9, 9, 1.2, 1.2, "F");
+  doc.setTextColor(...white);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.text("R", margin + 4.5, y + 6.2, { align: "center" });
+
+  doc.setTextColor(...slate900);
+  doc.setFontSize(12);
+  doc.text("ROYAL TAN AS", margin + 13, y + 4.5);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...slate600);
+  doc.setFontSize(8.5);
+  doc.text("Storgata 1", margin + 13, y + 9);
+  doc.text("0184 Oslo, NO", margin + 13, y + 12.5);
+  doc.text("Org.nr 924 188 762 MVA", margin + 13, y + 16);
+
+  doc.setTextColor(...slate900);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(24);
+  doc.text("FAKTURA", pageW - margin, y + 6, { align: "right" });
+
+  doc.setFontSize(8.5);
+  const labelX = pageW - margin - 32;
+  const valueX = pageW - margin;
+  doc.setTextColor(...slate500);
+  doc.text("Faktura-nr", labelX, y + 13, { align: "left" });
+  doc.text("Fakturadato", labelX, y + 17, { align: "left" });
+  doc.text("Forfallsdato", labelX, y + 21, { align: "left" });
+  doc.setTextColor(...slate900);
+  doc.setFont("courier", "normal");
+  doc.text(fakturaNr, valueX, y + 13, { align: "right" });
+  doc.text("24.04.2026", valueX, y + 17, { align: "right" });
+  doc.text("08.05.2026", valueX, y + 21, { align: "right" });
+
+  y += 36;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.setTextColor(...slate500);
+  doc.text("TIL", margin, y);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.5);
+  doc.setTextColor(...slate900);
+  doc.text("Anna Bergersen", margin, y + 5);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(...slate600);
+  doc.text("Storgata 12", margin, y + 9.5);
+  doc.text("0184 Oslo", margin, y + 13);
+  doc.text("anna.b@example.no", margin, y + 16.5);
+
+  y += 26;
+
+  const colBeskX = margin;
+  const colAntallX = pageW - margin - 70;
+  const colPrisX = pageW - margin - 48;
+  const colMvaX = pageW - margin - 26;
+  const colSumX = pageW - margin;
+
+  doc.setFontSize(7.5);
+  doc.setTextColor(...slate500);
+  doc.text("BESKRIVELSE", colBeskX, y);
+  doc.text("ANTALL", colAntallX, y, { align: "right" });
+  doc.text("PRIS", colPrisX, y, { align: "right" });
+  doc.text("MVA", colMvaX, y, { align: "right" });
+  doc.text("SUM", colSumX, y, { align: "right" });
+
+  doc.setDrawColor(...slate900);
+  doc.setLineWidth(0.5);
+  doc.line(margin, y + 1.5, pageW - margin, y + 1.5);
+
+  y += 6;
+  doc.setFontSize(9.5);
+  doc.setDrawColor(...slate200);
+  doc.setLineWidth(0.2);
+  for (const l of linjer) {
+    doc.setTextColor(...slate800);
+    doc.setFont("helvetica", "normal");
+    doc.text(l.beskrivelse, colBeskX, y);
+    doc.setTextColor(...slate700);
+    doc.text(String(l.antall), colAntallX, y, { align: "right" });
+    doc.text(l.pris, colPrisX, y, { align: "right" });
+    doc.setTextColor(...slate500);
+    doc.text(l.mva, colMvaX, y, { align: "right" });
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(...slate900);
+    doc.text(l.sum, colSumX, y, { align: "right" });
+    doc.line(margin, y + 2.5, pageW - margin, y + 2.5);
+    y += 7;
+  }
+
+  y += 4;
+  const totalsLabelX = pageW - margin - 50;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(...slate500);
+  doc.text("Subtotal", totalsLabelX, y);
+  doc.setTextColor(...slate700);
+  doc.text("kr 1 395", colSumX, y, { align: "right" });
+  y += 5;
+  doc.setTextColor(...slate500);
+  doc.text("MVA 25 %", totalsLabelX, y);
+  doc.setTextColor(...slate700);
+  doc.text("kr 349", colSumX, y, { align: "right" });
+  y += 5;
+  doc.setTextColor(...slate500);
+  doc.text("Frakt", totalsLabelX, y);
+  doc.setTextColor(...slate700);
+  doc.text("kr 79", colSumX, y, { align: "right" });
+  y += 3;
+
+  doc.setDrawColor(...slate900);
+  doc.setLineWidth(0.5);
+  doc.line(totalsLabelX, y, pageW - margin, y);
+  y += 5;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(...slate900);
+  doc.text("Total", totalsLabelX, y);
+  doc.setFontSize(14);
+  doc.text("kr 1 890", colSumX, y + 0.5, { align: "right" });
+
+  y += 12;
+
+  doc.setDrawColor(...slate200);
+  doc.setFillColor(248, 250, 252);
+  doc.setLineWidth(0.2);
+  doc.roundedRect(margin, y, pageW - 2 * margin, 18, 1.5, 1.5, "FD");
+
+  const piX1 = margin + 5;
+  const piX2 = margin + (pageW - 2 * margin) / 3 + 5;
+  const piX3 = margin + (2 * (pageW - 2 * margin)) / 3 + 5;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7);
+  doc.setTextColor(...slate500);
+  doc.text("KONTO", piX1, y + 6);
+  doc.text("KID", piX2, y + 6);
+  doc.text("BANK", piX3, y + 6);
+  doc.setFont("courier", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(...slate800);
+  doc.text("1234.56.78901", piX1, y + 12);
+  doc.text("248104781", piX2, y + 12);
+  doc.setFont("helvetica", "normal");
+  doc.text("Sparebank 1", piX3, y + 12);
+
+  y += 30;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(...slate700);
+  doc.text("Takk for handelen", pageW / 2, y, { align: "center" });
+  doc.setTextColor(...slate500);
+  doc.text("Spørsmål: hei@royal-tan.no", pageW / 2, y + 4.5, { align: "center" });
+  doc.setFont("courier", "normal");
+  doc.text("royal-tan.no", pageW / 2, y + 9, { align: "center" });
+
+  doc.save(`Faktura-${fakturaNr}.pdf`);
+}
+
 export default function FakturaPdfMal() {
   const search = useSearch();
   const fakturaNr = useMemo(() => readFakturaNrFromSearch(search), [search]);
@@ -258,6 +435,38 @@ export default function FakturaPdfMal() {
   const [modalApen, setModalApen] = useState(false);
   const [toast, setToast] = useState<{ epost: string } | null>(null);
   const hendelser = useFakturaHendelser(fakturaNr);
+
+  useEffect(() => {
+    const styleId = "faktura-print-style";
+    if (document.getElementById(styleId)) return;
+    const style = document.createElement("style");
+    style.id = styleId;
+    style.textContent = `
+      @media print {
+        @page { size: A4; margin: 0; }
+        html, body { background: #ffffff !important; margin: 0 !important; padding: 0 !important; }
+        body * { visibility: hidden !important; }
+        [data-testid="paper-faktura"], [data-testid="paper-faktura"] * { visibility: visible !important; }
+        [data-testid="paper-faktura"] {
+          position: absolute !important;
+          left: 0 !important;
+          top: 0 !important;
+          width: 210mm !important;
+          min-height: 297mm !important;
+          margin: 0 !important;
+          padding: 18mm !important;
+          box-shadow: none !important;
+          border: 0 !important;
+          background: #ffffff !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+    return () => {
+      const existing = document.getElementById(styleId);
+      if (existing) existing.remove();
+    };
+  }, []);
 
   function handleClose() {
     if (typeof window !== "undefined" && window.history.length > 1) {
@@ -276,15 +485,23 @@ export default function FakturaPdfMal() {
     setToast({ epost });
   }
 
+  function handleLastNed() {
+    void lastNedFakturaPdf(fakturaNr);
+  }
+
+  function handleSkrivUt() {
+    if (typeof window !== "undefined") window.print();
+  }
+
   return (
     <div className="min-h-screen bg-slate-200 py-8 px-6" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <div className="max-w-[680px] mx-auto mb-4 flex items-center justify-between bg-white rounded-md border border-slate-200 px-4 py-2 shadow-sm">
         <div className="text-[12px] text-slate-600 font-mono" data-testid="text-fil-navn">Faktura {fakturaNr}.pdf</div>
         <div className="flex items-center gap-1.5">
-          <button className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 flex items-center gap-1" data-testid="btn-last-ned">
+          <button onClick={handleLastNed} className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 flex items-center gap-1" data-testid="btn-last-ned">
             <span aria-hidden>▤</span> Last ned
           </button>
-          <button className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50" data-testid="btn-skriv-ut">Skriv ut</button>
+          <button onClick={handleSkrivUt} className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50" data-testid="btn-skriv-ut">Skriv ut</button>
           <button
             onClick={() => setModalApen(true)}
             className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 flex items-center gap-1"
