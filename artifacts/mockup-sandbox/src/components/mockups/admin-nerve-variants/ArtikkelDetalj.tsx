@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { NerveShell, NavSection, KpiCard, Card, Donut, ACCENTS } from "./_shell";
+import { NerveShell, KpiCard, Card, Donut, ACCENTS, innholdNav } from "./_shell";
 import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
 
 const accent = ACCENTS.violet;
@@ -44,27 +44,6 @@ const seedAktivitet: AktivitetEntry[] = [
   { type: "endring", ts: parseTidToTs("12 apr 2026 13:42"), tid: "12 apr 2026 13:42", av: "Henrik Vatn",  tittel: "Opprettet utkast",                  detalj: "Første utkast — 380 ord." },
 ];
 
-const nav: NavSection[] = [
-  { label: "OVERSIKT", items: [
-    { id: "studio", label: "Innholds-studio", icon: <span>◧</span>, dot: true },
-    { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-    { id: "ai", label: "AI-senter", icon: <span>◎</span> },
-  ]},
-  { label: "INNHOLD", items: [
-    { id: "art", label: "Artikler", icon: <span>≡</span>, badge: 142, active: true },
-    { id: "sider", label: "Sider", icon: <span>▤</span>, badge: 28 },
-    { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
-    { id: "media", label: "Mediebibliotek", icon: <span>◧</span> },
-  ]},
-  { label: "GENERERING", items: [
-    { id: "ko", label: "Generering-kø", icon: <span>↻</span>, badge: 14 },
-    { id: "review", label: "Til review", icon: <span>!</span>, badge: 12 },
-  ]},
-  { label: "SEO", items: [
-    { id: "radar", label: "SEO-radar", icon: <span>◎</span> },
-    { id: "kalender", label: "Publiseringsplan", icon: <span>▤</span> },
-  ]},
-];
 
 const faner = ["Innhold", "Bilder", "SEO", "Kilder", "Lenker", "Ytelse", "Aktivitet", "AI-historie", "Varianter"];
 
@@ -118,7 +97,7 @@ export default function ArtikkelDetalj() {
       pageCrumbs={["Innhold & SEO", "Artikler", "Sjattering"]}
       pageTitle="Slik velger du riktig sjattering for nordisk hud"
       pageSubtitle="Henrik Vatn — Publisert 18. apr 2026 — 1 248 visninger"
-      nav={nav}
+      nav={innholdNav("art")}
       accent={accent}
       headerActions={
         <>

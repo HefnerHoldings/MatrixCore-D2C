@@ -1,29 +1,7 @@
-import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, NavSection } from "./_shell";
+import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
-const nav: NavSection[] = [
-  { label: "MATRIXCORE", items: [
-    { id: "start", label: "Start", icon: <span>⌂</span>, dot: true },
-    { id: "sok", label: "Global søk", icon: <span>⌕</span> },
-    { id: "varsler", label: "Varsler", icon: <span>◔</span>, badge: 7 },
-  ]},
-  { label: "HUBS", items: [
-    { id: "hub-nett", label: "Nettbutikk", icon: <span>$</span>, badge: "24" },
-    { id: "hub-innhold", label: "Innhold & SEO", icon: <span>✎</span>, badge: "3" },
-    { id: "hub-marked", label: "Markedsføring", icon: <span>◎</span> },
-    { id: "hub-kobl", label: "Koblinger", icon: <span>⊕</span>, badge: "8" },
-  ]},
-  { label: "VERKTØY", items: [
-    { id: "ai", label: "AI-assistent", icon: <span>◇</span> },
-    { id: "rapport", label: "Rapport-bygger", icon: <span>≡</span>, active: true },
-    { id: "auto", label: "Automatiseringer", icon: <span>↻</span>, badge: "12" },
-  ]},
-  { label: "ADMIN", items: [
-    { id: "team", label: "Team & roller", icon: <span>◉</span> },
-    { id: "innst", label: "Innstillinger", icon: <span>⚙</span> },
-  ]},
-];
 
 type FieldGroup = { label: string; color: string; soft: string; fields: string[] };
 
@@ -58,7 +36,7 @@ export default function RapportBygger() {
       pageCrumbs={["MatrixCore", "Rapport-bygger"]}
       pageTitle="Rapport-bygger"
       pageSubtitle="Bygg, lagre og planlegg rapporter på tvers av alle hubs"
-      nav={nav}
+      nav={matrixcoreNav("rapport")}
       accent={accent}
       headerActions={
         <>

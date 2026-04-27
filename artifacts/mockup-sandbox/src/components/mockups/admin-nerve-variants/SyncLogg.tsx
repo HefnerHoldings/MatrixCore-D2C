@@ -1,24 +1,7 @@
-import { ACCENTS, AiInsightRow, Bars, Card, KpiCard, LineChart, NavSection, NerveShell, StatusPill } from "./_shell";
+import { ACCENTS, AiInsightRow, Bars, Card, KpiCard, LineChart, NerveShell, StatusPill, koblingerNav } from "./_shell";
 
 const accent = ACCENTS.emerald;
 
-const nav: NavSection[] = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "hub", label: "Koblinger-hub", icon: <span>⌂</span>, dot: true },
-      { id: "logg", label: "Sync-logg", icon: <span>≡</span>, badge: 1248, active: true },
-    ],
-  },
-  {
-    label: "KILDER",
-    items: [
-      { id: "kilder", label: "Alle kilder", icon: <span>⊕</span>, badge: 8 },
-      { id: "webhooks", label: "Webhooks", icon: <span>◇</span>, badge: 12 },
-      { id: "api", label: "API-nøkler", icon: <span>◈</span> },
-    ],
-  },
-];
 
 const sourceMeta: Record<string, { label: string; mark: string; color: string }> = {
   shopify: { label: "Shopify", mark: "S", color: "#95BF47" },
@@ -304,7 +287,7 @@ export default function SyncLogg() {
       pageCrumbs={["Koblinger", "Sync-logg"]}
       pageTitle="Sync-logg"
       pageSubtitle="Sanntids-events fra alle tilkoblede kilder"
-      nav={nav}
+      nav={koblingerNav("synclog")}
       accent={accent}
     >
       <SyncLoggPanel />

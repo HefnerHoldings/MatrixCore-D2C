@@ -1,28 +1,7 @@
-import { NerveShell, NavSection, Card, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, Card, StatusPill, ACCENTS, koblingerNav } from "./_shell";
 
 const accent = ACCENTS.emerald;
 
-const nav: NavSection[] = [
-  { label: "OVERSIKT", items: [
-    { id: "hub",    label: "Koblinger-hub", icon: <span>⌂</span>, dot: true },
-    { id: "kilder", label: "Kilder",        icon: <span>≡</span>, badge: 8 },
-    { id: "logg",   label: "Sync-logg",     icon: <span>↻</span>, active: true },
-  ]},
-  { label: "INTEGRASJONER", items: [
-    { id: "shop",  label: "Shopify",   icon: <span>S</span>, badge: "!" },
-    { id: "klar",  label: "Klarna",    icon: <span>K</span> },
-    { id: "vipp",  label: "Vipps",     icon: <span>V</span> },
-    { id: "mail",  label: "Mailchimp", icon: <span>M</span>, badge: "!" },
-    { id: "ga4",   label: "GA4",       icon: <span>G</span>, badge: "!" },
-    { id: "meta",  label: "Meta CAPI", icon: <span>M</span> },
-    { id: "post",  label: "Posten",    icon: <span>P</span> },
-    { id: "gsc",   label: "GSC",       icon: <span>G</span> },
-  ]},
-  { label: "VARSLER", items: [
-    { id: "varsler", label: "Varselsenter", icon: <span>!</span>, badge: 3 },
-    { id: "webhook", label: "Webhooks",     icon: <span>⊕</span> },
-  ]},
-];
 
 type SyncStatus = "ok" | "warn" | "crit";
 type SyncRad = {
@@ -67,7 +46,7 @@ export default function SyncLoggStaleData() {
       pageCrumbs={["Koblinger", "Sync-logg"]}
       pageTitle="Sync-logg"
       pageSubtitle="Siste sync 2t 14m siden — varsel sendt"
-      nav={nav}
+      nav={koblingerNav("synclog")}
       accent={accent}
     >
       <div className="bg-amber-50 border border-amber-200 rounded-lg p-5" data-testid="banner-stale-data">

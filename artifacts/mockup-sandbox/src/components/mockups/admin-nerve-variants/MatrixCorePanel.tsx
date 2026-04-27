@@ -1,55 +1,10 @@
-import { ACCENTS, AiInsightRow, Card, NavSection, NerveShell, Sparkline, StatusPill } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav } from "./_shell";
 
 type TrendTone = "up" | "down" | "neutral";
 type HealthState = "ok" | "warn" | "crit" | "info" | "neutral";
 
 const accent = ACCENTS.blue;
 
-const nav: NavSection[] = [
-  {
-    label: "MATRIXCORE",
-    items: [
-      { id: "start", label: "Start", icon: <span>⌂</span>, active: true, dot: true },
-      { id: "global-sok", label: "Global søk", icon: <span>⌕</span> },
-      { id: "varsler", label: "Varsler", icon: <span>◔</span>, badge: 7 },
-    ],
-  },
-  {
-    label: "HUBS",
-    items: [
-      { id: "hub-nett", label: "Nettbutikk", icon: <span>$</span>, badge: "24" },
-      { id: "hub-innhold", label: "Innhold & SEO", icon: <span>✎</span>, badge: "3" },
-      { id: "hub-marked", label: "Markedsføring", icon: <span>◎</span> },
-      { id: "hub-kobl", label: "Koblinger", icon: <span>⊕</span>, badge: "8" },
-    ],
-  },
-  {
-    label: "VERKTØY",
-    items: [
-      { id: "ai", label: "AI-assistent", icon: <span>◇</span> },
-      { id: "rapport", label: "Rapport-bygger", icon: <span>≡</span> },
-      { id: "auto", label: "Automatiseringer", icon: <span>↻</span>, badge: "12" },
-    ],
-  },
-  {
-    label: "ORGANISASJON & SIKKERHET",
-    items: [
-      { id: "org-profil", label: "Org-profil", icon: <span>◍</span> },
-      { id: "dom-lok", label: "Domener & lokaler", icon: <span>⌂</span> },
-      { id: "sso", label: "SSO & MFA", icon: <span>⛨</span> },
-      { id: "ai-pol", label: "AI-policies", icon: <span>◇</span> },
-      { id: "audit", label: "Audit-logg", icon: <span>≣</span> },
-      { id: "fakt-abo", label: "Faktura & abonnement", icon: <span>$</span> },
-    ],
-  },
-  {
-    label: "ADMIN",
-    items: [
-      { id: "team", label: "Team & roller", icon: <span>◉</span> },
-      { id: "innst", label: "Innstillinger", icon: <span>⚙</span> },
-    ],
-  },
-];
 
 type HubStat = { label: string; value: string; sub: string; trend: string; tone: TrendTone };
 type HubTile = { id: string; name: string; tag: string; color: string; soft: string; stats: HubStat[]; spark: number[]; breadcrumb: string };
@@ -132,7 +87,7 @@ export default function MatrixCorePanel() {
       pageCrumbs={["MatrixCore", "Start"]}
       pageTitle="God kveld, Silje"
       pageSubtitle="Status fra alle 4 hubs — sanntid"
-      nav={nav}
+      nav={matrixcoreNav("start")}
       accent={accent}
       liveLabel="ALLE HUBS LIVE"
       headerActions={

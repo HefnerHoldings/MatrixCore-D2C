@@ -101,6 +101,195 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
   ];
 }
 
+type ActiveMatch = string | ((id: string) => boolean) | null | undefined;
+
+function matcher(active: ActiveMatch): (id: string) => boolean {
+  if (typeof active === "function") return active;
+  if (typeof active === "string") return (id) => id === active;
+  return () => false;
+}
+
+/**
+ * Unified navigation for the Innhold & SEO hub.
+ * IDs are stable contracts — do not rename without updating callers.
+ * Pass a string for single-id active state, or a predicate for tab-alias logic.
+ */
+export function innholdNav(active?: ActiveMatch): NavSection[] {
+  const isActive = matcher(active);
+  return [
+    {
+      label: "OVERSIKT",
+      items: [
+        { id: "studio",   label: "Innholds-studio",     icon: <span>◧</span>, active: isActive("studio"), dot: isActive("studio") },
+        { id: "rapport",  label: "Rapporter",           icon: <span>≡</span>, active: isActive("rapport") },
+      ],
+    },
+    {
+      label: "INNHOLD",
+      items: [
+        { id: "art",      label: "Artikler",            icon: <span>≡</span>, badge: 142, active: isActive("art") },
+        { id: "sider",    label: "Sider",               icon: <span>▤</span>, badge: 28,  active: isActive("sider") },
+        { id: "lp",       label: "Landingsside-bygger", icon: <span>▦</span>, active: isActive("lp") },
+        { id: "prod",     label: "Produkt-tekster",     icon: <span>▣</span>, active: isActive("prod") },
+        { id: "media",    label: "Mediebibliotek",      icon: <span>◧</span>, active: isActive("media") },
+      ],
+    },
+    {
+      label: "AI-PRODUKSJON",
+      items: [
+        { id: "ko",       label: "Generering-kø",       icon: <span>↻</span>, badge: 14, active: isActive("ko") },
+        { id: "review",   label: "Til review",          icon: <span>!</span>, badge: 12, active: isActive("review") },
+        { id: "auto",     label: "Innholds-automatikk", icon: <span>↻</span>, badge: 8,  active: isActive("auto") },
+      ],
+    },
+    {
+      label: "SEO",
+      items: [
+        { id: "radar",    label: "SEO-radar",           icon: <span>◎</span>, active: isActive("radar") },
+        { id: "kalender", label: "Publiseringsplan",    icon: <span>▤</span>, active: isActive("kalender") },
+      ],
+    },
+    {
+      label: "A/B-TESTING",
+      items: [
+        { id: "abtest",   label: "A/B-test-oppsetter",  icon: <span>◐</span>, active: isActive("abtest") },
+      ],
+    },
+  ];
+}
+
+/**
+ * Unified navigation for the Markedsføring hub.
+ * IDs are stable contracts — do not rename without updating callers.
+ * Pass a string for single-id active state, or a predicate for tab-alias logic.
+ */
+export function markedNav(active?: ActiveMatch): NavSection[] {
+  const isActive = matcher(active);
+  return [
+    {
+      label: "OVERSIKT",
+      items: [
+        { id: "plass",    label: "Markedsplassen",         icon: <span>⌂</span>, active: isActive("plass"), dot: isActive("plass") },
+        { id: "attr",     label: "Attribusjon",            icon: <span>≡</span>, active: isActive("attr") },
+        { id: "rapport",  label: "Rapporter",              icon: <span>▤</span>, active: isActive("rapport") },
+      ],
+    },
+    {
+      label: "KAMPANJER",
+      items: [
+        { id: "kamp",     label: "Kampanjer",              icon: <span>◎</span>, badge: 14, active: isActive("kamp") },
+        { id: "ann",      label: "Annonser",               icon: <span>★</span>, badge: 87, active: isActive("ann") },
+        { id: "malg",     label: "Målgrupper",             icon: <span>◐</span>, active: isActive("malg") },
+        { id: "studio",   label: "Ad-creative-studio",     icon: <span>✎</span>, badge: 12, active: isActive("studio") },
+        { id: "kalender", label: "Markedsføringskalender", icon: <span>▣</span>, active: isActive("kalender") },
+      ],
+    },
+    {
+      label: "E-POST & SMS",
+      items: [
+        { id: "epost",    label: "E-post-flows",           icon: <span>✉</span>, badge: 8, active: isActive("epost") },
+        { id: "sms",      label: "SMS-flows",              icon: <span>◇</span>, active: isActive("sms") },
+        { id: "mal",      label: "Mal-bibliotek",          icon: <span>▤</span>, active: isActive("mal") },
+      ],
+    },
+  ];
+}
+
+/**
+ * Unified navigation for the Koblinger hub.
+ * IDs are stable contracts — do not rename without updating callers.
+ * Pass a string for single-id active state, or a predicate for tab-alias logic.
+ */
+export function koblingerNav(active?: ActiveMatch): NavSection[] {
+  const isActive = matcher(active);
+  return [
+    {
+      label: "OVERSIKT",
+      items: [
+        { id: "oversikt",  label: "Koblinger-hub",      icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
+      ],
+    },
+    {
+      label: "KILDER",
+      items: [
+        { id: "butikker",  label: "Butikker",           icon: <span>$</span>,  badge: 4, active: isActive("butikker") },
+        { id: "landings",  label: "Landingssider",      icon: <span>▦</span>,  badge: 4, active: isActive("landings") },
+        { id: "kanaler",   label: "Kanaler",            icon: <span>⊕</span>,  badge: 5, active: isActive("kanaler") },
+        { id: "import",    label: "CSV-import",         icon: <span>→</span>,  active: isActive("import") },
+      ],
+    },
+    {
+      label: "INFRASTRUKTUR",
+      items: [
+        { id: "webhooks",  label: "Webhooks",           icon: <span>↻</span>,  badge: 14, active: isActive("webhooks") },
+        { id: "apinokler", label: "API-nøkler",         icon: <span>⌕</span>,  active: isActive("apinokler") },
+        { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },
+      ],
+    },
+    {
+      label: "SYNK & FEIL",
+      items: [
+        { id: "synclog",   label: "Sync-logg",          icon: <span>↻</span>,  badge: 1248, active: isActive("synclog") },
+        { id: "feil",      label: "Feilrapport",        icon: <span>!</span>,  badge: 1, active: isActive("feil") },
+      ],
+    },
+  ];
+}
+
+/**
+ * Unified navigation for the MatrixCore hub.
+ * IDs are stable contracts — do not rename without updating callers.
+ * Pass a string for single-id active state, or a predicate for tab-alias logic.
+ *
+ * The HUBS group is intentionally NOT here — hub switching belongs to the
+ * top hub-strip, putting it in the sidebar would duplicate that affordance.
+ */
+export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
+  const isActive = matcher(active);
+  return [
+    {
+      label: "OVERSIKT",
+      items: [
+        { id: "start",     label: "Start",               icon: <span>⌂</span>, active: isActive("start"), dot: isActive("start") },
+        { id: "sok",       label: "Global søk",          icon: <span>⌕</span>, active: isActive("sok") },
+        { id: "varsler",   label: "Varsler",             icon: <span>◔</span>, badge: 7, active: isActive("varsler") },
+        { id: "aktivitet", label: "Aktivitets-strøm",    icon: <span>≡</span>, active: isActive("aktivitet") },
+      ],
+    },
+    {
+      label: "VERKTØY",
+      items: [
+        { id: "ai",        label: "AI-assistent",        icon: <span>◇</span>, active: isActive("ai") },
+        { id: "rapport",   label: "Rapport-bygger",      icon: <span>≡</span>, active: isActive("rapport") },
+        { id: "auto",      label: "Automatiseringer",    icon: <span>↻</span>, badge: 12, active: isActive("auto") },
+      ],
+    },
+    {
+      label: "ORGANISASJON",
+      items: [
+        { id: "org-profil", label: "Org-profil",          icon: <span>◉</span>, active: isActive("org-profil") },
+        { id: "dom-lok",    label: "Domener & lokaler",   icon: <span>⌂</span>, active: isActive("dom-lok") },
+        { id: "fakt-abo",   label: "Faktura & abonnement", icon: <span>$</span>, active: isActive("fakt-abo") },
+        { id: "sso",        label: "SSO & MFA",           icon: <span>✓</span>, active: isActive("sso") },
+        { id: "team",       label: "Team & roller",       icon: <span>◐</span>, active: isActive("team") },
+      ],
+    },
+    {
+      label: "SIKKERHET",
+      items: [
+        { id: "ai-pol",    label: "AI-policies",         icon: <span>◇</span>, active: isActive("ai-pol") },
+        { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
+      ],
+    },
+    {
+      label: "KONTO",
+      items: [
+        { id: "innst",     label: "Innstillinger",       icon: <span>⚙</span>, active: isActive("innst") },
+      ],
+    },
+  ];
+}
+
 const HubIcon = ({ hub, className = "w-3.5 h-3.5" }: { hub: HubKey; className?: string }) => {
   const common = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   switch (hub) {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ACCENTS, AiInsightRow, Card, KpiCard, NavSection, NerveNavSelectProvider, NerveShell, StatusPill, useNerveNavSelect } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NerveNavSelectProvider, NerveShell, StatusPill, koblingerNav, useNerveNavSelect } from "./_shell";
 import { WebhooksPanel } from "./Webhooks";
 import { ApiNoklerPanel } from "./ApiNokler";
 import { SyncLoggPanel } from "./SyncLogg";
@@ -11,63 +11,19 @@ type KoblingerTab = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog"
 // Alle interne nav-id-er håndteres som faner i denne hub-en. Webhooks /
 // API-nøkler / Sync-logg rendrer de eksisterende panel-komponentene
 // EMBEDDED inline i samme NerveShell — ingen redirect til standalone-sider.
+// TAB_ALIAS mapper hvert sidebar-id (definert i koblingerNav) til en lokal tab.
 const TAB_ALIAS: Record<string, KoblingerTab> = {
   oversikt: "oversikt",
-  ny: "oversikt",
   butikker: "kilder",
   landings: "kilder",
+  kanaler: "kilder",
   import: "kilder",
-  kilder: "kilder",
-  domener: "kilder",
-  tracking: "kilder",
   webhooks: "webhooks",
   apinokler: "apinokler",
+  tracking: "kilder",
   synclog: "synclog",
   feil: "synclog",
 };
-
-function buildNav(activeTab: KoblingerTab): NavSection[] {
-  const isActive = (id: string) => TAB_ALIAS[id] === activeTab;
-  return [
-    {
-      label: "KOBLINGER",
-      items: [
-        { id: "oversikt", label: "Oversikt", icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
-        { id: "ny", label: "Legg til ny", icon: <span>+</span> },
-      ],
-    },
-    {
-      label: "KILDER",
-      items: [
-        { id: "butikker", label: "Butikker", icon: <span>$</span>, badge: 4, active: isActive("butikker") },
-        { id: "landings", label: "Landingssider", icon: <span>▦</span>, badge: 4, active: isActive("landings") },
-        { id: "import", label: "CSV-import", icon: <span>↑</span>, active: isActive("import") },
-      ],
-    },
-    {
-      label: "INFRASTRUKTUR",
-      items: [
-        { id: "domener", label: "Domener", icon: <span>◎</span>, badge: 6, active: isActive("domener") },
-        { id: "webhooks", label: "Webhooks", icon: <span>⇆</span>, badge: 14, active: isActive("webhooks") },
-        { id: "apinokler", label: "API-nøkler", icon: <span>⌕</span>, active: isActive("apinokler") },
-        { id: "tracking", label: "Sporings-snippets", icon: <span>≣</span>, active: isActive("tracking") },
-      ],
-    },
-    {
-      label: "LOGG",
-      items: [
-        { id: "synclog", label: "Sync-logg", icon: <span>⟳</span>, active: isActive("synclog") },
-        { id: "feil", label: "Feilrapport", icon: <span>!</span>, badge: 1, active: isActive("feil") },
-      ],
-    },
-    {
-      label: "TILBAKE",
-      items: [
-        { id: "core", label: "MatrixCore Start", icon: <span>↩</span> },
-      ],
-    },
-  ];
-}
 
 const koblinger = [
   { id: "royal", name: "Royal Tan AS", platform: "WooCommerce", domain: "royaltan.no", status: "ok", last: "for 12 sek", events: "8 240", color: "#7B57AB" },
@@ -129,7 +85,10 @@ const TAB_TITLES: Record<KoblingerTab, { crumb: string; title: string; subtitle:
 export default function KoblingerHub() {
   const [activeTab, setActiveTab] = useState<KoblingerTab>("oversikt");
   const parentNavSelect = useNerveNavSelect();
-  const nav = useMemo(() => buildNav(activeTab), [activeTab]);
+  const nav = useMemo(
+    () => koblingerNav((id: string) => TAB_ALIAS[id] === activeTab),
+    [activeTab],
+  );
 
   const handleNavSelect = (id: string, currentHub?: Parameters<NonNullable<typeof parentNavSelect>>[1]) => {
     if (id in TAB_ALIAS) {
