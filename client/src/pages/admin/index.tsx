@@ -1,5 +1,4 @@
 import { Suspense, lazy, useEffect, useMemo, useState, type ComponentType } from "react";
-import { useLocation } from "wouter";
 import {
   NerveHubSelectProvider,
   NerveNavSelectProvider,
@@ -94,7 +93,6 @@ export default function AdminDashboard(props: AdminDashboardProps = {}) {
 }
 
 function AdminShell(_props: AdminDashboardProps) {
-  const [, setLocation] = useLocation();
   const [activeHub, setActiveHub] = useState<HubKey>(() => readInitialHub());
 
   useEffect(() => {
@@ -120,12 +118,6 @@ function AdminShell(_props: AdminDashboardProps) {
 
   const ActiveHub = useMemo(() => HUB_COMPONENTS[activeHub], [activeHub]);
 
-  function selectHub(next: HubKey) {
-    if (next === activeHub) return;
-    setActiveHub(next);
-    setLocation(`/admin?v=${next}`);
-  }
-
   const handleNavSelect = useAdminNavSelect({
     currentHub: activeHub,
     onTabSwitch: setActiveHub,
@@ -144,51 +136,28 @@ function AdminShell(_props: AdminDashboardProps) {
       className="admin-nerve-scope flex h-screen w-screen flex-col bg-[#0B1220] text-slate-100"
       data-testid="admin-shell-root"
     >
-      <nav
-        className="flex shrink-0 items-stretch border-b border-slate-800 bg-[#0E1626]"
-        aria-label="Hub-faner"
-        data-testid="admin-shell-tabs"
+      {/*
+        NerveShell-hub-stripen (matrixcore / nettbutikk / innhold / marked /
+        koblinger) er hovednavigeringen mellom hubs — den ligger inne i
+        ActiveHub-komponenten og oppdaterer seg via hub-strip-handler.
+        Admin-shellen viser kun en TYNN status-strip her oppe (merke + status)
+        for å unngå dobbel-rad-forvirring der V1–V5-knappene tidligere bytta
+        seg når man brukte sidemenyen.
+      */}
+      <div
+        className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-[#0E1626] px-4 py-1.5"
+        data-testid="admin-shell-statusbar"
       >
-        <div className="flex items-center gap-3 border-r border-slate-800 px-4 text-[11px] uppercase tracking-[0.18em] text-slate-400">
+        <div className="flex items-center gap-3 text-[11px] uppercase tracking-[0.18em] text-slate-400">
           <span className="text-slate-300">◧ matrixCORE</span>
           <span className="text-slate-600">/</span>
           <span className="text-slate-500">admin</span>
         </div>
-        <ul className="flex flex-1 items-stretch">
-          {HUBS.map((hub) => {
-            const isActive = hub.key === activeHub;
-            return (
-              <li key={hub.key} className="flex">
-                <button
-                  type="button"
-                  onClick={() => selectHub(hub.key)}
-                  aria-current={isActive ? "page" : undefined}
-                  data-testid={`tab-hub-${hub.key}`}
-                  className={`relative flex items-center gap-2 px-5 text-[13px] tracking-wide transition-colors ${
-                    isActive
-                      ? "bg-[#0B1220] text-slate-100"
-                      : "text-slate-400 hover:bg-[#101a2c] hover:text-slate-200"
-                  }`}
-                >
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-500">
-                    {hub.short}
-                  </span>
-                  <span>{hub.label}</span>
-                  {isActive ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-3 -bottom-px h-px bg-slate-100"
-                    />
-                  ) : null}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="hidden items-center gap-2 px-4 text-[11px] text-slate-500 sm:flex">
+        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+          <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
           <span>↻ live</span>
         </div>
-      </nav>
+      </div>
 
       <div className="min-h-0 flex-1 overflow-auto" data-testid={`hub-content-${activeHub}`}>
         <Suspense
