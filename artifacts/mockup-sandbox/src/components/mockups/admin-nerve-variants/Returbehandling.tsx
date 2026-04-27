@@ -1,4 +1,4 @@
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, Sparkline, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, Sparkline, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 
 const accent = ACCENTS.blue;
 
@@ -71,6 +71,8 @@ const policyToggles = [
 ];
 
 export default function Returbehandling() {
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <NerveShell
       activeHub="nettbutikk"
@@ -102,9 +104,9 @@ export default function Returbehandling() {
 
       <AiInsightRow
         items={[
-          { tone: "kritisk",  label: "KRITISK · KATALOG", text: "Batch B-2412 av Self-Tan Mousse Light har 12% retur-rate — over 3x normalt", sub: "Stopp salg på batchen og varsle leverandør Solskinn Lab innen kvelden." },
-          { tone: "mulighet", label: "MULIGHET · DRIFT", text: "Auto-godkjenn returer under kr 500 ville spart 6 t/uke for KS-team", sub: "57 av 124 saker siste 30 d kvalifiserer — risiko-modell viser 0,3% feilrate." },
-          { tone: "advarsel", label: "INFO · MARKED",    text: "Returer fra royal-tan.se økte 18% etter siste batch-leveranse", sub: "Sjekk om svenske Klarna-policy har påvirket forventninger til frakt-frist." },
+          { tone: "kritisk",  label: "KRITISK · KATALOG", text: "Batch B-2412 av Self-Tan Mousse Light har 12% retur-rate — over 3x normalt", sub: "Stopp salg på batchen og varsle leverandør Solskinn Lab innen kvelden.", onClick: goto("prod"), testId: "ai-rma-0" },
+          { tone: "mulighet", label: "MULIGHET · DRIFT", text: "Auto-godkjenn returer under kr 500 ville spart 6 t/uke for KS-team", sub: "57 av 124 saker siste 30 d kvalifiserer — risiko-modell viser 0,3% feilrate.", onClick: goto("rapport"), testId: "ai-rma-1" },
+          { tone: "advarsel", label: "INFO · MARKED",    text: "Returer fra royal-tan.se økte 18% etter siste batch-leveranse", sub: "Sjekk om svenske Klarna-policy har påvirket forventninger til frakt-frist.", onClick: goto("rapport"), testId: "ai-rma-2" },
         ]}
       />
 

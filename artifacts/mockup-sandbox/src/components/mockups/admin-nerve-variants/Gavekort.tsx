@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { GavekortDetaljDrawerOverlay, GavekortRecord } from "./GavekortDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -86,6 +86,8 @@ export default function Gavekort() {
     return k ? buildKort(k) : null;
   }, []);
   const [valgtKort, setValgtKort] = useOverlayParam<GavekortRecord>("gavekort", resolveKort);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -118,9 +120,9 @@ export default function Gavekort() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · KAMPANJE", text: "Julen øker gavekort-salg 4x — start kampanje 15. november for maks effekt", sub: "Anbefaler eget landingside med limited-edition design og bonus-poeng for kjøp over kr 1 000." },
-          { tone: "advarsel", label: "ADVARSEL · DORMANT",  text: "3 kort har vært ubrukt over 18 måneder — totalt kr 2 480 i ubrukt saldo", sub: "Send påminnelse til mottakere før utløp og tilby bonus 100 pt ved bruk." },
-          { tone: "kritisk",  label: "INFO · KANAL",        text: "Digitale gavekort har 1,8x høyere innløsings-rate enn fysiske", sub: "Vurder å fase ut PDF-utskrift og standardisere på e-post-versjon." },
+          { tone: "mulighet", label: "MULIGHET · KAMPANJE", text: "Julen øker gavekort-salg 4x — start kampanje 15. november for maks effekt", sub: "Anbefaler eget landingside med limited-edition design og bonus-poeng for kjøp over kr 1 000.", onClick: goto("rapport"), testId: "ai-gavekort-0" },
+          { tone: "advarsel", label: "ADVARSEL · DORMANT",  text: "3 kort har vært ubrukt over 18 måneder — totalt kr 2 480 i ubrukt saldo", sub: "Send påminnelse til mottakere før utløp og tilby bonus 100 pt ved bruk.", onClick: goto("kunder"), testId: "ai-gavekort-1" },
+          { tone: "kritisk",  label: "INFO · KANAL",        text: "Digitale gavekort har 1,8x høyere innløsings-rate enn fysiske", sub: "Vurder å fase ut PDF-utskrift og standardisere på e-post-versjon.", onClick: goto("rapport"), testId: "ai-gavekort-2" },
         ]}
       />
 
