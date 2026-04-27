@@ -23,7 +23,7 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
   _global: {
     // matrixcore-rail på sub-sider
     start: { kind: "root" },
-    "global-sok": { kind: "page", component: "GlobalSok" },
+    sok: { kind: "page", component: "GlobalSok" },
     varsler: { kind: "page", component: "Varsler" },
     // hub-snarveier (samme mål som top-hub-stripen)
     "hub-nett": { kind: "tab", hub: "v1" },
@@ -95,6 +95,7 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     auto: { kind: "page", component: "InnholdsAutomatikk" },
     radar: { kind: "page", component: "SeoRadar" },
     kalender: { kind: "page", component: "Publiseringsplan" },
+    abtest: { kind: "page", component: "AbTestOppsetter" },
   },
   marked: {
     plass: { kind: "tab", hub: "v4" },
@@ -111,7 +112,8 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     google: { kind: "page", component: "KoblingerHub" },
     tiktok: { kind: "page", component: "KoblingerHub" },
     epost: { kind: "page", component: "EpostFlows" },
-    // sms / aff har ingen dedikerte komponenter ennå — silent no-op.
+    sms: { kind: "page", component: "SmsFlows" },
+    mal: { kind: "page", component: "MalBibliotek" },
   },
   koblinger: {
     // Alle interne nav-id-er håndteres som faner i KoblingerHub. TAB_ALIAS
