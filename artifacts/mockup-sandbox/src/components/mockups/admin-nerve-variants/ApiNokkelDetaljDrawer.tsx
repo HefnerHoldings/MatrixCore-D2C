@@ -52,7 +52,7 @@ const standardRecord: ApiNokkelRecord = {
 const statusTone: Record<ApiNokkelRecord["status"], { fg: string; label: string }> = {
   ok: { fg: "text-emerald-600", label: "● aktiv" },
   warn: { fg: "text-amber-600", label: "▲ rotér snart" },
-  crit: { fg: "text-rose-600", label: "✕ blokkér" },
+  crit: { fg: "text-rose-600", label: "! blokkér" },
 };
 
 export function ApiNokkelDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: ApiNokkelRecord }) {

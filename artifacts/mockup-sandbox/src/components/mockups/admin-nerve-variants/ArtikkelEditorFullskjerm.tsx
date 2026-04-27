@@ -85,7 +85,7 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
       "[AI-utkast] Bronze Glow Drops er en konsentrert dråpe-formulering som blandes inn i din vanlige fuktighetskrem.",
       "[AI-utkast] Bruksanvisning: 2–4 dråper i én pumpe krem, masser inn jevnt over ansiktet. Vask hender umiddelbart.",
       "[AI-utkast] Resultat sees etter 3–4 timer og varer i 4–6 dager. Bygg gradvis ved å øke dråpe-mengde dag for dag.",
-      "⚠ Trenger menneskelig review: faktasjekk at «4–6 dager» stemmer med produktdata-arkene fra labb.",
+      "! Trenger menneskelig review: faktasjekk at «4–6 dager» stemmer med produktdata-arkene fra labb.",
     ],
     kvalitetScore: 64, kvalitetTone: "warn", kvalitetTekst: "Trenger gjennomgang",
     svakheter: [
@@ -144,7 +144,7 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
       "[AI-utkast] Self-Tan Mousse Light gir naturlig glød og bygges trygt opp dag for dag.",
       "[AI-utkast] Aktive ingredienser: DHA 4 %, aloe vera, vitamin E.",
       "[AI-utkast] Påføring: bruk Tan Application Mitt for jevn dekning. Vent 4 timer før dusj.",
-      "⚠ Trenger menneskelig review: faktasjekk DHA-prosent mot ferdig produkt.",
+      "! Trenger menneskelig review: faktasjekk DHA-prosent mot ferdig produkt.",
     ],
     kvalitetScore: 70, kvalitetTone: "warn", kvalitetTekst: "Trenger gjennomgang",
     svakheter: [
@@ -442,9 +442,9 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
           <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${statusPillTone(r.status)}`} data-testid="status-utkast">{r.status ?? "Utkast"}</span>
           <span className="text-[11px] text-slate-500 flex items-center gap-1.5" data-testid="text-lagret">
             {apiState.status === "error" ? (
-              <span className="text-rose-600" title={apiState.message} data-testid="text-api-feil-pill">⚠ Validering feilet</span>
+              <span className="text-rose-600" title={apiState.message} data-testid="text-api-feil-pill">! Validering feilet</span>
             ) : lagringsFeil ? (
-              <span className="text-rose-600" title={lagringsFeil}>⚠ Ikke lagret</span>
+              <span className="text-rose-600" title={lagringsFeil}>! Ikke lagret</span>
             ) : dirty || apiState.status === "saving" ? (
               <>
                 <span className="text-amber-600">●</span> Lagrer …

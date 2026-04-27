@@ -110,7 +110,7 @@ export default function Varsler() {
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="ULESTE" value="7" sub="2 over 1 t gamle" delta="-3 vs i går" deltaTone="up" icon="◔" />
-        <KpiCard accent={accent} label="KRITISKE" value="2" sub="krever handling nå" delta="+1 siste time" deltaTone="down" icon="⚠" />
+        <KpiCard accent={accent} label="KRITISKE" value="2" sub="krever handling nå" delta="+1 siste time" deltaTone="down" icon="!" />
         <KpiCard accent={accent} label="AUTO-LØST I DAG" value="18" sub="av 28 totalt" delta="64% rate" deltaTone="up" icon="✓" />
         <KpiCard accent={accent} label="MED-SVAR-SLA" value="92%" sub="snitt-tid 4 min" delta="+4pp denne uka" deltaTone="up" icon="◎" />
       </div>

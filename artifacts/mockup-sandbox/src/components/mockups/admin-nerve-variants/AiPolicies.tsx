@@ -163,7 +163,7 @@ export default function AiPolicies() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE POLICIES"     value="12"       sub="2 utkast venter"        delta="+2 denne mnd"   deltaTone="up"   icon="◇" />
         <KpiCard accent={accent} label="MND-FORBRUK"         value="kr 4 280" sub="68% av plan-tak"        delta="+12% vs forrige mnd" deltaTone="down" icon="$" />
-        <KpiCard accent={accent} label="BLOKKERTE 7d"        value="14"       sub="policies forhindret kjøring" delta="+4 vs forrige uke" deltaTone="up"   icon="⚠" />
+        <KpiCard accent={accent} label="BLOKKERTE 7d"        value="14"       sub="policies forhindret kjøring" delta="+4 vs forrige uke" deltaTone="up"   icon="!" />
         <KpiCard accent={accent} label="AUTO-GODKJENT-RATE"  value="84%"      sub="av alle AI-utdata"      delta="+6pp denne uka" deltaTone="up"   icon="✓" />
       </div>
 

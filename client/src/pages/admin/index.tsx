@@ -140,7 +140,7 @@ function AdminShell(_props: AdminDashboardProps) {
 
   return (
     <div
-      className="flex h-screen w-screen flex-col bg-[#0B1220] text-slate-100"
+      className="admin-nerve-scope flex h-screen w-screen flex-col bg-[#0B1220] text-slate-100"
       data-testid="admin-shell-root"
     >
       <nav

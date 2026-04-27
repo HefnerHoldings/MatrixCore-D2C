@@ -327,3 +327,44 @@
   table { page-break-inside: avoid; }
   .border { border-color: #d6d3d1 !important; }
 }
+
+/* =========================================================================
+ * Admin Nerve scope — isolate the admin-shell from the public Royal Tan
+ * luxury globals leaking from `@layer base`:
+ *   * { @apply border-border }  — gold default border-color
+ *   body { bg-background text-foreground } — dark bg, off-white inherited text
+ *   h1..h6 { @apply font-serif tracking-tight text-primary } — gold Playfair
+ * Wrappers `client/src/pages/admin/{index,Page}.tsx` add `.admin-nerve-scope`.
+ *
+ * Cascade strategy:
+ *   - The scope element gets explicit `background`/`color`/`font-family` so
+ *     the body's dark theme cannot inherit through. Note: the scope element
+ *     also has Tailwind utilities like `bg-[#0B1220]` and `text-slate-100`
+ *     in `index.tsx`/`Page.tsx`. Since this CSS is unlayered and comes after
+ *     `@import "tailwindcss"`, it wins on the scope element itself. This is
+ *     intentionally fine because the inner NerveShell renders its own
+ *     `bg-slate-50` wrapper that paints over the entire viewport, so the
+ *     outer wrapper's color never shows.
+ *   - Border-color reset uses `:where()` (zero specificity) so it only beats
+ *     the global `* { border-border }` (also zero specificity, but our rule
+ *     comes later) and loses to any explicit Tailwind `border-slate-800`,
+ *     `border-white/5`, etc. — preserving NerveShell's intentional borders.
+ *   - h1-h6 reset only touches what the global rule sets (font/letter/color)
+ *     and leaves `font-weight` to the UA default (bold). The color override
+ *     uses `:where()` so explicit `text-XXX` utilities still win.
+ * ========================================================================= */
+.admin-nerve-scope {
+  color: rgb(30 41 59); /* slate-800 — blocks inherited text-foreground */
+  background: rgb(248 250 252); /* slate-50 — blocks inherited bg-background */
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+:where(.admin-nerve-scope *, .admin-nerve-scope *::before, .admin-nerve-scope *::after) {
+  border-color: rgb(228 228 231); /* zinc-200 — beats global `* { border-border }` only */
+}
+.admin-nerve-scope :is(h1, h2, h3, h4, h5, h6) {
+  font-family: inherit;
+  letter-spacing: normal;
+}
+:where(.admin-nerve-scope :is(h1, h2, h3, h4, h5, h6)) {
+  color: inherit; /* zero specificity — `text-XXX` utilities still win */
+}

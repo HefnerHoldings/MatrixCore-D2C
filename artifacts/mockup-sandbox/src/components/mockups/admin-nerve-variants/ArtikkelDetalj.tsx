@@ -32,7 +32,7 @@ const typeLabel: Record<AktivitetType, string> = {
 
 const typeIkon: Record<AktivitetType, string> = {
   notat:     "✎",
-  kommentar: "❝",
+  kommentar: "◈",
   endring:   "↻",
 };
 

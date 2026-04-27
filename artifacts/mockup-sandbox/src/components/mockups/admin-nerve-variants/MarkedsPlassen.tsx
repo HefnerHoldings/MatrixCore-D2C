@@ -159,8 +159,8 @@ export default function MarkedsPlassen() {
         >
           <div className="grid grid-cols-3 gap-3">
             {[
-              { n: "Bronze Glow video 02", k: "TikTok", ctr: "4.8%", roas: "5.8x", img: "🎬" },
-              { n: "After-sun karusell", k: "Meta", ctr: "3.2%", roas: "4.7x", img: "🖼" },
+              { n: "Bronze Glow video 02", k: "TikTok", ctr: "4.8%", roas: "5.8x", img: "▣" },
+              { n: "After-sun karusell", k: "Meta", ctr: "3.2%", roas: "4.7x", img: "▦" },
               { n: "Lojalitets-e-post mai", k: "E-post", ctr: "12%", roas: "12.3x", img: "✉" },
             ].map((c, i) => (
               <div key={i} className="border border-slate-200 rounded-md p-3">

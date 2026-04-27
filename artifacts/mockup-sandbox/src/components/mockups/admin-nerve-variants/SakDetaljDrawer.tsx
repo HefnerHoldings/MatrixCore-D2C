@@ -139,7 +139,7 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
           <section className="rounded-md border border-blue-200 bg-blue-50 p-3">
             <div className="flex items-center justify-between mb-2">
               <span className="text-[10px] font-semibold tracking-wider text-blue-700 uppercase flex items-center gap-1.5">
-                <span>✦</span> AI-utkast
+                <span>★</span> AI-utkast
               </span>
               <span className="text-[10px] text-slate-500">Sonnet · varm tone</span>
             </div>

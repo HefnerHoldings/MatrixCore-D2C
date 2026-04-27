@@ -192,7 +192,7 @@ export default function Anmeldelser() {
                 <p className="text-[13px] text-slate-700 leading-relaxed mb-3">{r.tekst}</p>
                 <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
                   <button onClick={(e) => e.stopPropagation()} className="text-[11px] bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid={`btn-godkjenn-${i}`}>✓ Godkjenn</button>
-                  <button onClick={(e) => e.stopPropagation()} className="text-[11px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid={`btn-avvis-${i}`}>✕ Avvis</button>
+                  <button onClick={(e) => e.stopPropagation()} className="text-[11px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid={`btn-avvis-${i}`}>! Avvis</button>
                   <button
                     onClick={(e) => { e.stopPropagation(); setValgtAnmeldelse({ id: String(i), ...r }, String(i)); }}
                     className={`text-[11px] ${accent.text} ml-auto hover:underline`}

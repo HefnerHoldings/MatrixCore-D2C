@@ -187,7 +187,7 @@ export default function ApiNokler() {
                   </td>
                   <td className="py-2.5">
                     <StatusPill tone={k.status}>
-                      {k.status === "ok" ? "● aktiv" : k.status === "warn" ? "▲ rotér snart" : "✕ blokkér"}
+                      {k.status === "ok" ? "● aktiv" : k.status === "warn" ? "▲ rotér snart" : "! blokkér"}
                     </StatusPill>
                   </td>
                   <td className="py-2.5 text-right">
