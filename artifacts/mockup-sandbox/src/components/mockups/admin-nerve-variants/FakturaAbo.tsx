@@ -3,6 +3,7 @@ import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, NavSectio
 import { FakturaDetaljDrawerOverlay, FakturaRecord, fakturaer, fakturaerByNr } from "./FakturaDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { formatHendelseTidKort, useAlleFakturaHendelser } from "./fakturaHendelser";
+import { fakturaMottakere } from "./fakturaMottakere";
 
 const accent = ACCENTS.cyan;
 
@@ -45,13 +46,6 @@ const betalingsmetoder = [
   { type: "Visa **** 4242",   sub: "Utløper 12/27 · primær",       primary: true  },
   { type: "Apple Pay",        sub: "Backup · @silje@royal-tan.no", primary: false },
   { type: "Faktura-EHF",      sub: "Bedrifts-faktura · 14 dgr",    primary: false },
-];
-
-const fakturaMottakere = [
-  { navn: "Silje Larsen",   epost: "silje@royal-tan.no",    type: "Faktura",  paa: true  },
-  { navn: "Marius Olsen",   epost: "marius@royal-tan.no",   type: "Faktura",  paa: true  },
-  { navn: "Henrik Vatn",    epost: "regnskap@royal-tan.no", type: "Faktura",  paa: true  },
-  { navn: "Anna Bergersen", epost: "anna@royal-tan.no",     type: "Kvittering", paa: false },
 ];
 
 function ProgressBar({ brukt, tak }: { brukt: number; tak: number }) {
@@ -172,7 +166,7 @@ export default function FakturaAbo() {
                       {senesteHendelse && (
                         <button
                           type="button"
-                          onClick={(e) => { e.stopPropagation(); setValgtFaktura(buildFaktura(f), f.nr); }}
+                          onClick={(e) => { e.stopPropagation(); setValgtFaktura(f, f.nr); }}
                           title={`${radHendelser.length} hendelse${radHendelser.length === 1 ? "" : "r"} · siste ${senesteHendelse.tekst}`}
                           className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-1.5 py-0.5 hover:bg-emerald-100 transition"
                           data-testid={`badge-hendelse-${i}`}

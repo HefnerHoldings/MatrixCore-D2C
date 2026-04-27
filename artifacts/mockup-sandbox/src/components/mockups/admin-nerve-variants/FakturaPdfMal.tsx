@@ -17,6 +17,7 @@ import {
   type FakturaLinje,
   type FakturaRecord,
 } from "./FakturaDetaljDrawer";
+import { fakturaMottakere, type FakturaMottaker } from "./fakturaMottakere";
 
 const MOTTAKER_EPOST = "faktura@royaltan.no";
 
@@ -65,28 +66,78 @@ function fakturaDatoFra(forfall: string): string {
 
 const EPOST_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const KUNDE_ID = "kunde";
+const PAUSE_MS = 400;
+const SEND_LATENCY_MIN_MS = 700;
+const SEND_LATENCY_MAX_MS = 900;
+
+type SendMottaker = {
+  id: string;
+  navn: string;
+  epost: string;
+  rolle: "Kunde" | "Intern";
+};
+
+type ResultatStatus = "ventende" | "aktiv" | "sendt" | "feilet";
+
+type Resultat = SendMottaker & { status: ResultatStatus };
+
 type SendStatus =
   | { kind: "idle" }
-  | { kind: "sending" }
-  | { kind: "feil"; melding: string };
+  | { kind: "validering"; melding: string }
+  | { kind: "sending"; resultater: Resultat[] }
+  | { kind: "feil"; melding: string; resultater: Resultat[] };
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function mockSend(epost: string): Promise<void> {
+  const latency = SEND_LATENCY_MIN_MS + Math.random() * (SEND_LATENCY_MAX_MS - SEND_LATENCY_MIN_MS);
+  return new Promise((resolve, reject) => {
+    window.setTimeout(() => {
+      // Demo-regel for å vise feil-flyten: e-poster som inneholder "fail" feiler.
+      if (/fail/i.test(epost)) {
+        reject(new Error(`Mailserveren avviste adressen ${epost}.`));
+      } else {
+        resolve();
+      }
+    }, latency);
+  });
+}
 
 function SendEpostModal({
   fakturaNr,
   mottakerNavn,
   defaultEpost,
   onClose,
-  onSent,
+  onMottakerSendt,
+  onAlleSendt,
 }: {
   fakturaNr: string;
   mottakerNavn: string;
   defaultEpost: string;
   onClose: () => void;
-  onSent: (epost: string) => void;
+  onMottakerSendt: (m: SendMottaker) => void;
+  onAlleSendt: (mottakere: SendMottaker[]) => void;
 }) {
-  const [epost, setEpost] = useState(defaultEpost);
+  const interneFakturaMottakere = useMemo<FakturaMottaker[]>(
+    () => fakturaMottakere.filter((m) => m.type === "Faktura"),
+    [],
+  );
+
+  const [kundeEpost, setKundeEpost] = useState(defaultEpost);
+  const [valgteIder, setValgteIder] = useState<Set<string>>(() => {
+    const s = new Set<string>([KUNDE_ID]);
+    interneFakturaMottakere.forEach((m, i) => {
+      if (m.paa) s.add(`intern-${i}`);
+    });
+    return s;
+  });
   const [status, setStatus] = useState<SendStatus>({ kind: "idle" });
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const timerRef = useRef<number | null>(null);
+  const cancelledRef = useRef(false);
+
   const sender = status.kind === "sending";
   const senderRef = useRef(sender);
   senderRef.current = sender;
@@ -101,25 +152,122 @@ function SendEpostModal({
     inputRef.current?.focus();
     inputRef.current?.select();
     return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      cancelledRef.current = true;
     };
   }, []);
-  const trimmet = epost.trim();
-  const epostGyldig = EPOST_REGEX.test(trimmet);
+
+  const trimmetKundeEpost = kundeEpost.trim();
+  const kundeEpostGyldig = EPOST_REGEX.test(trimmetKundeEpost);
+  const kundeValgt = valgteIder.has(KUNDE_ID);
+
+  function toggleValgt(id: string) {
+    setValgteIder((prev) => {
+      const neste = new Set(prev);
+      if (neste.has(id)) neste.delete(id);
+      else neste.add(id);
+      return neste;
+    });
+    if (status.kind === "validering") setStatus({ kind: "idle" });
+  }
+
+  function byggMottakerListe(): SendMottaker[] {
+    const liste: SendMottaker[] = [];
+    if (valgteIder.has(KUNDE_ID)) {
+      liste.push({ id: KUNDE_ID, navn: mottakerNavn, epost: trimmetKundeEpost, rolle: "Kunde" });
+    }
+    interneFakturaMottakere.forEach((m, i) => {
+      const id = `intern-${i}`;
+      if (valgteIder.has(id)) {
+        liste.push({ id, navn: m.navn, epost: m.epost, rolle: "Intern" });
+      }
+    });
+    return liste;
+  }
+
+  async function kjorSekvens(initiale: Resultat[]) {
+    cancelledRef.current = false;
+    let arbeidsliste = initiale;
+    setStatus({ kind: "sending", resultater: arbeidsliste });
+
+    for (let i = 0; i < arbeidsliste.length; i++) {
+      if (cancelledRef.current) return;
+      const aktiv = arbeidsliste[i];
+      if (aktiv.status === "sendt") continue;
+      arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "aktiv" as const } : r));
+      setStatus({ kind: "sending", resultater: arbeidsliste });
+
+      try {
+        await mockSend(aktiv.epost);
+      } catch (err) {
+        if (cancelledRef.current) return;
+        const melding = err instanceof Error ? err.message : "Ukjent feil under utsending.";
+        arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "feilet" as const } : r));
+        setStatus({ kind: "feil", melding, resultater: arbeidsliste });
+        return;
+      }
+      if (cancelledRef.current) return;
+
+      arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "sendt" as const } : r));
+      onMottakerSendt({ id: aktiv.id, navn: aktiv.navn, epost: aktiv.epost, rolle: aktiv.rolle });
+      setStatus({ kind: "sending", resultater: arbeidsliste });
+
+      const finnesGjenstaende = arbeidsliste.some((r) => r.status === "ventende");
+      if (finnesGjenstaende) {
+        await sleep(PAUSE_MS);
+        if (cancelledRef.current) return;
+      }
+    }
+
+    const sendte = arbeidsliste
+      .filter((r) => r.status === "sendt")
+      .map(({ status: _s, ...rest }) => rest);
+    onAlleSendt(sendte);
+  }
 
   function handleSend() {
     if (sender) return;
-    if (!epostGyldig) {
-      setStatus({ kind: "feil", melding: "Skriv inn en gyldig e-postadresse." });
+    if (kundeValgt && !kundeEpostGyldig) {
+      setStatus({ kind: "validering", melding: "Skriv inn en gyldig e-postadresse for kunden." });
       inputRef.current?.focus();
       return;
     }
-    setStatus({ kind: "sending" });
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null;
-      onSent(trimmet);
-    }, 900);
+    const liste = byggMottakerListe();
+    if (liste.length === 0) {
+      setStatus({ kind: "validering", melding: "Velg minst én mottaker." });
+      return;
+    }
+    void kjorSekvens(liste.map((m) => ({ ...m, status: "ventende" as const })));
   }
+
+  function handleProvPaaNytt() {
+    if (status.kind !== "feil") return;
+    const gjenstaende = status.resultater.filter((r) => r.status === "feilet" || r.status === "ventende");
+    if (gjenstaende.length === 0) return;
+    // Behold de allerede sendte i resultatlisten slik at brukeren ser hele bildet,
+    // men kjør kun de gjenstående på nytt.
+    const sendteFra = status.resultater.filter((r) => r.status === "sendt");
+    const ny: Resultat[] = [
+      ...sendteFra,
+      ...gjenstaende.map((r) => ({ ...r, status: "ventende" as const })),
+    ];
+    void kjorSekvens(ny);
+  }
+
+  const valgtAntall = valgteIder.size;
+  const sendKnappTekst = valgtAntall <= 1 ? "Send faktura" : `Send til ${valgtAntall} mottakere`;
+  const harFeil = status.kind === "feil";
+  const visResultater = status.kind === "sending" || status.kind === "feil";
+  const aktivResultat = status.kind === "sending" ? status.resultater.find((r) => r.status === "aktiv") : null;
+  const sendtAntallVisning = visResultater
+    ? status.resultater.filter((r) => r.status === "sendt").length
+    : 0;
+  const totalAntallVisning = visResultater ? status.resultater.length : 0;
+  const aktivIndeks = visResultater && aktivResultat
+    ? status.resultater.findIndex((r) => r.id === aktivResultat.id) + 1
+    : 0;
+  const progressPct = totalAntallVisning > 0
+    ? Math.round((sendtAntallVisning / totalAntallVisning) * 100)
+    : 0;
 
   return (
     <div className="fixed inset-0 z-[60]" data-testid="overlay-send-epost">
@@ -145,50 +293,142 @@ function SendEpostModal({
             </div>
           </div>
 
-          <div className="px-5 py-4 space-y-4">
-            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5">
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase">Mottaker</div>
-              <div className="text-[13px] font-semibold text-slate-900 mt-0.5" data-testid="text-mottaker-navn">
-                {mottakerNavn}
-              </div>
-              <div className="text-[11px] text-slate-500">Kunde på fakturaen</div>
+          <div className="px-5 py-4 space-y-4 max-h-[70vh] overflow-y-auto">
+            <div>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1.5">Mottakere</div>
+              <ul className="rounded-md border border-slate-200 divide-y divide-slate-100 bg-white" data-testid="list-mottakere">
+                <li className="px-3 py-2.5 flex items-start gap-2.5" data-testid="row-mottaker-kunde">
+                  <input
+                    type="checkbox"
+                    checked={kundeValgt}
+                    disabled={sender}
+                    onChange={() => toggleValgt(KUNDE_ID)}
+                    className="mt-1 accent-cyan-600"
+                    data-testid="checkbox-mottaker-kunde"
+                    aria-label={`Velg kunde ${mottakerNavn}`}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] font-semibold text-slate-900" data-testid="text-mottaker-navn">{mottakerNavn}</span>
+                      <span className="text-[10px] tracking-wider uppercase text-cyan-700 bg-cyan-50 border border-cyan-100 rounded px-1.5 py-0.5">Kunde</span>
+                    </div>
+                    <input
+                      ref={inputRef}
+                      type="email"
+                      value={kundeEpost}
+                      disabled={sender || !kundeValgt}
+                      onChange={(e) => {
+                        setKundeEpost(e.target.value);
+                        if (status.kind === "validering") setStatus({ kind: "idle" });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleSend();
+                        }
+                      }}
+                      className={`mt-1.5 w-full text-[12px] border rounded-md px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-cyan-200 font-mono ${
+                        status.kind === "validering" && kundeValgt && !kundeEpostGyldig
+                          ? "border-rose-400 bg-rose-50"
+                          : "border-slate-200"
+                      } ${sender || !kundeValgt ? "opacity-60" : ""}`}
+                      data-testid="input-mottaker-epost"
+                      aria-invalid={status.kind === "validering" && kundeValgt && !kundeEpostGyldig}
+                    />
+                    <div className="text-[10px] text-slate-500 mt-1">Du kan overstyre adressen før utsending.</div>
+                  </div>
+                </li>
+
+                {interneFakturaMottakere.map((m, i) => {
+                  const id = `intern-${i}`;
+                  const valgt = valgteIder.has(id);
+                  return (
+                    <li
+                      key={id}
+                      className="px-3 py-2.5 flex items-center gap-2.5"
+                      data-testid={`row-mottaker-intern-${i}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={valgt}
+                        disabled={sender}
+                        onChange={() => toggleValgt(id)}
+                        className="accent-cyan-600"
+                        data-testid={`checkbox-mottaker-intern-${i}`}
+                        aria-label={`Velg ${m.navn}`}
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[13px] text-slate-900 truncate">{m.navn}</div>
+                        <div className="text-[11px] text-slate-500 font-mono truncate">{m.epost}</div>
+                      </div>
+                      <span className="text-[10px] tracking-wider uppercase text-slate-500 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5">Intern</span>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
 
-            <label className="block">
-              <span className="text-[11px] tracking-wider text-slate-500 uppercase">E-postadresse</span>
-              <input
-                ref={inputRef}
-                type="email"
-                value={epost}
-                disabled={sender}
-                onChange={(e) => {
-                  setEpost(e.target.value);
-                  if (status.kind === "feil") setStatus({ kind: "idle" });
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleSend();
-                  }
-                }}
-                className={`mt-1 w-full text-[13px] border rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-cyan-200 ${
-                  status.kind === "feil" ? "border-rose-400 bg-rose-50" : "border-slate-200"
-                } ${sender ? "opacity-60" : ""}`}
-                data-testid="input-mottaker-epost"
-                aria-invalid={status.kind === "feil"}
-              />
-              <span className="block text-[11px] text-slate-500 mt-1">
-                Du kan overstyre adressen før utsending.
-              </span>
-            </label>
-
-            {status.kind === "feil" && (
+            {status.kind === "validering" && (
               <div
                 className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-2"
                 data-testid="text-send-feil"
                 role="alert"
               >
                 {status.melding}
+              </div>
+            )}
+
+            {visResultater && (
+              <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-3" data-testid="panel-send-progresjon">
+                {status.kind === "sending" && aktivResultat && (
+                  <div className="flex items-center gap-2 text-[12px] text-slate-700" data-testid="text-aktiv-mottaker">
+                    <span
+                      aria-hidden
+                      className="inline-block w-3 h-3 border-2 border-cyan-200 border-t-cyan-600 rounded-full animate-spin"
+                    />
+                    <span>
+                      Sender til <span className="font-medium text-slate-900">{aktivResultat.navn}</span>
+                      {" "}<span className="tabular-nums text-slate-500">({aktivIndeks}/{totalAntallVisning})</span>…
+                    </span>
+                  </div>
+                )}
+                {status.kind === "feil" && (
+                  <div
+                    className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-2 py-1.5 mb-2"
+                    data-testid="text-sekvens-feil"
+                    role="alert"
+                  >
+                    {status.melding}
+                  </div>
+                )}
+                <div className="mt-2 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-cyan-500 transition-all"
+                    style={{ width: `${progressPct}%` }}
+                    data-testid="progress-bar"
+                  />
+                </div>
+                <ul className="mt-3 space-y-1" data-testid="list-resultater">
+                  {status.resultater.map((r, i) => {
+                    const ikon = r.status === "sendt" ? "✓" : r.status === "feilet" ? "✗" : r.status === "aktiv" ? "…" : "○";
+                    const farge = r.status === "sendt"
+                      ? "text-emerald-700 bg-emerald-50 border-emerald-100"
+                      : r.status === "feilet"
+                        ? "text-rose-700 bg-rose-50 border-rose-200"
+                        : r.status === "aktiv"
+                          ? "text-cyan-700 bg-cyan-50 border-cyan-100"
+                          : "text-slate-500 bg-white border-slate-200";
+                    const etikett = r.status === "sendt" ? "Sendt" : r.status === "feilet" ? "Feilet" : r.status === "aktiv" ? "Sender" : "Venter";
+                    return (
+                      <li key={r.id} className="flex items-center gap-2 text-[12px]" data-testid={`resultat-${i}`}>
+                        <span className={`w-5 h-5 grid place-items-center rounded-full border ${farge} text-[11px]`} aria-hidden>{ikon}</span>
+                        <span className="text-slate-800 font-medium">{r.navn}</span>
+                        <span className="text-slate-500 font-mono truncate">{r.epost}</span>
+                        <span className="ml-auto text-[10px] tracking-wider uppercase text-slate-500" data-testid={`resultat-status-${i}`}>{etikett}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
           </div>
@@ -203,27 +443,38 @@ function SendEpostModal({
             >
               Avbryt
             </button>
-            <button
-              type="button"
-              onClick={handleSend}
-              disabled={sender}
-              className="text-[12px] bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700 disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-1.5"
-              data-testid="btn-bekreft-send"
-            >
-              {sender ? (
-                <>
-                  <span
-                    aria-hidden
-                    className="inline-block w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin"
-                  />
-                  Sender …
-                </>
-              ) : (
-                <>
-                  <span aria-hidden>✉</span> Send faktura
-                </>
-              )}
-            </button>
+            {harFeil ? (
+              <button
+                type="button"
+                onClick={handleProvPaaNytt}
+                className="text-[12px] bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700 flex items-center gap-1.5"
+                data-testid="btn-prov-paa-nytt"
+              >
+                <span aria-hidden>↻</span> Prøv på nytt
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSend}
+                disabled={sender || valgtAntall === 0}
+                className="text-[12px] bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700 disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-1.5"
+                data-testid="btn-bekreft-send"
+              >
+                {sender ? (
+                  <>
+                    <span
+                      aria-hidden
+                      className="inline-block w-3 h-3 border-2 border-white/40 border-t-white rounded-full animate-spin"
+                    />
+                    Sender …
+                  </>
+                ) : (
+                  <>
+                    <span aria-hidden>✉</span> {sendKnappTekst}
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -256,11 +507,12 @@ function HendelserPanel({ hendelser }: { hendelser: FakturaHendelse[] }) {
   );
 }
 
-function SuksessToast({ epost, onClose }: { epost: string; onClose: () => void }) {
+function SuksessToast({ mottakere, onClose }: { mottakere: SendMottaker[]; onClose: () => void }) {
   useEffect(() => {
     const t = window.setTimeout(onClose, 4000);
     return () => window.clearTimeout(t);
   }, [onClose]);
+  const flereMottakere = mottakere.length > 1;
   return (
     <div
       className="fixed right-6 bottom-6 z-[70] flex items-stretch gap-3 bg-white rounded-lg shadow-xl border border-emerald-100 w-[360px] overflow-hidden"
@@ -282,9 +534,20 @@ function SuksessToast({ epost, onClose }: { epost: string; onClose: () => void }
             Lukk
           </button>
         </div>
-        <div className="text-[12px] text-slate-600 mt-0.5">
-          PDF sendt til <span className="font-medium text-slate-800" data-testid="text-toast-mottaker">{epost}</span>.
-        </div>
+        {flereMottakere ? (
+          <div className="text-[12px] text-slate-600 mt-0.5" data-testid="text-toast-melding">
+            Faktura sendt til{" "}
+            <span className="font-medium text-slate-800" data-testid="text-toast-antall">{mottakere.length} mottakere</span>.
+          </div>
+        ) : (
+          <div className="text-[12px] text-slate-600 mt-0.5" data-testid="text-toast-melding">
+            PDF sendt til{" "}
+            <span className="font-medium text-slate-800" data-testid="text-toast-mottaker">
+              {mottakere[0]?.epost ?? ""}
+            </span>
+            .
+          </div>
+        )}
       </div>
     </div>
   );
@@ -479,7 +742,7 @@ export default function FakturaPdfMal() {
   const search = useSearch();
   const [, setLocation] = useLocation();
   const [modalApen, setModalApen] = useState(false);
-  const [toast, setToast] = useState<{ epost: string } | null>(null);
+  const [toast, setToast] = useState<{ mottakere: SendMottaker[] } | null>(null);
 
   useEffect(() => {
     const styleId = "faktura-print-style";
@@ -538,13 +801,17 @@ export default function FakturaPdfMal() {
     setLocation("/admin/p/FakturaAbo");
   }
 
-  function handleSendBekreftet(epost: string) {
+  function handleMottakerSendt(m: SendMottaker) {
     appendHendelse(fakturaNr, {
       type: "epost-sendt",
-      tekst: `Faktura sendt på e-post til ${epost}`,
+      tekst: m.navn ? `Sendt til ${m.navn} (${m.epost})` : `Sendt til ${m.epost}`,
     });
+  }
+
+  function handleAlleSendt(mottakere: SendMottaker[]) {
     setModalApen(false);
-    setToast({ epost });
+    if (mottakere.length === 0) return;
+    setToast({ mottakere });
   }
 
   function handleLastNed() {
@@ -692,11 +959,12 @@ export default function FakturaPdfMal() {
           mottakerNavn={fakturaMottaker.navn}
           defaultEpost={MOTTAKER_EPOST}
           onClose={() => setModalApen(false)}
-          onSent={handleSendBekreftet}
+          onMottakerSendt={handleMottakerSendt}
+          onAlleSendt={handleAlleSendt}
         />
       )}
 
-      {toast && <SuksessToast epost={toast.epost} onClose={() => setToast(null)} />}
+      {toast && <SuksessToast mottakere={toast.mottakere} onClose={() => setToast(null)} />}
     </div>
   );
 }
