@@ -1,26 +1,7 @@
-import { NerveShell, NavSection, Card, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
-const nav: NavSection[] = [
-  { label: "MATRIXCORE", items: [
-    { id: "start",   label: "Start",       icon: <span>⌂</span> },
-    { id: "sok",     label: "Global søk",  icon: <span>⌕</span> },
-    { id: "varsler", label: "Varsler",     icon: <span>◔</span>, badge: 7 },
-  ]},
-  { label: "HUBS", items: [
-    { id: "hub-nett",    label: "Nettbutikk",      icon: <span>$</span>,  badge: "24" },
-    { id: "hub-innhold", label: "Innhold & SEO",   icon: <span>✎</span>,  badge: "3" },
-    { id: "hub-marked",  label: "Markedsføring",   icon: <span>◎</span> },
-    { id: "hub-kobl",    label: "Koblinger",       icon: <span>⊕</span>,  badge: "8" },
-  ]},
-  { label: "ADMIN", items: [
-    { id: "team",  label: "Team & roller",       icon: <span>◉</span> },
-    { id: "sso",   label: "SSO og pålogging",    icon: <span>◇</span>, active: true, dot: true },
-    { id: "audit", label: "Audit-logg",          icon: <span>≡</span> },
-    { id: "innst", label: "Innstillinger",       icon: <span>⚙</span> },
-  ]},
-];
 
 type IdP = { slug: string; navn: string; aktiv: boolean };
 const idps: IdP[] = [
@@ -44,7 +25,7 @@ export default function SsoKonfig() {
       pageCrumbs={["MatrixCore", "SSO og pålogging"]}
       pageTitle="SSO og pålogging"
       pageSubtitle="Konfigurer Single Sign-On for ditt team"
-      nav={nav}
+      nav={matrixcoreNav("sso")}
       accent={accent}
       headerActions={
         <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-vis-dokumentasjon">▤ Dokumentasjon</button>

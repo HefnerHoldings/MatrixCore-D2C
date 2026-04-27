@@ -1,28 +1,11 @@
 import { useCallback, useState } from "react";
-import { ACCENTS, AiInsightRow, Bars, Card, KpiCard, NavSection, NerveShell, StatusPill } from "./_shell";
+import { ACCENTS, AiInsightRow, Bars, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
 import { WebhookSkaperModalOverlay } from "./WebhookSkaperModal";
 import { WebhookDetaljDrawerOverlay, WebhookRecord } from "./WebhookDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.emerald;
 
-const nav: NavSection[] = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "hub", label: "Koblinger-hub", icon: <span>⌂</span>, dot: true },
-      { id: "logg", label: "Sync-logg", icon: <span>≡</span>, badge: 1248 },
-    ],
-  },
-  {
-    label: "KILDER",
-    items: [
-      { id: "kilder", label: "Alle kilder", icon: <span>⊕</span>, badge: 8 },
-      { id: "webhooks", label: "Webhooks", icon: <span>◇</span>, badge: 12, active: true },
-      { id: "api", label: "API-nøkler", icon: <span>◈</span> },
-    ],
-  },
-];
 
 type EventChip = { label: string };
 type Hook = {
@@ -266,7 +249,7 @@ export default function Webhooks() {
       pageCrumbs={["Koblinger", "Webhooks"]}
       pageTitle="Webhooks"
       pageSubtitle="Sanntids-hendelser fra koblede plattformer — leveringer, latens og feil"
-      nav={nav}
+      nav={koblingerNav("webhooks")}
       accent={accent}
     >
       <WebhooksPanel />

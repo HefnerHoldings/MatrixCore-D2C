@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearch } from "wouter";
-import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, markedNav } from "./_shell";
 import { KampanjeWizardOverlay } from "./KampanjeWizard";
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
 import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
@@ -29,38 +29,6 @@ function buildKampanje(idx: number): KampanjeRecord {
 }
 
 const accent = ACCENTS.pink;
-
-const nav = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "plass", label: "Markedsplassen", icon: <span>⌂</span>, active: true, dot: true },
-      { id: "attr", label: "Attribusjon", icon: <span>≡</span> },
-      { id: "rapport", label: "Rapporter", icon: <span>▤</span> },
-    ],
-  },
-  {
-    label: "KAMPANJER",
-    items: [
-      { id: "kamp", label: "Kampanjer", icon: <span>◎</span>, badge: 14 },
-      { id: "ann", label: "Annonser", icon: <span>★</span>, badge: 87 },
-      { id: "malg", label: "Målgrupper", icon: <span>◐</span> },
-      { id: "studio", label: "Ad-creative-studio", icon: <span>✎</span>, badge: 12 },
-      { id: "kalender", label: "Markedsføringskalender", icon: <span>▣</span> },
-    ],
-  },
-  {
-    label: "KANALER",
-    items: [
-      { id: "meta", label: "Meta Ads", icon: <span>M</span>, badge: "!" },
-      { id: "google", label: "Google Ads", icon: <span>G</span> },
-      { id: "tiktok", label: "TikTok", icon: <span>T</span> },
-      { id: "epost", label: "E-post & flows", icon: <span>✉</span>, badge: 8 },
-      { id: "sms", label: "SMS", icon: <span>◇</span> },
-      { id: "aff", label: "Affiliater", icon: <span>⊕</span> },
-    ],
-  },
-];
 
 const roasSer = [2.8, 3.1, 2.9, 3.4, 3.2, 3.6, 3.8, 4.1, 3.9, 4.3, 4.2, 4.5];
 const spendBars = [42, 38, 56, 64, 72, 84, 38];
@@ -100,7 +68,7 @@ export default function MarkedsPlassen() {
       pageCrumbs={["Markedsplass", "Hovedoversikt"]}
       pageTitle="Markedsplassen"
       pageSubtitle="Aktive kampanjer, ROAS og kanal-mix — sanntid"
-      nav={nav}
+      nav={markedNav("plass")}
       accent={accent}
       headerActions={
         <>

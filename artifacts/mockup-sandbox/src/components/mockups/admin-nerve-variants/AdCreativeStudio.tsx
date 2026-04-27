@@ -1,42 +1,11 @@
 import { useCallback, useState } from "react";
-import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { AdVariantDetaljDrawerOverlay, AdVariantRecord } from "./AdVariantDetaljDrawer";
 import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
 import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.pink;
 
-const nav: NavSection[] = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "plass", label: "Markedsplassen", icon: <span>⌂</span>, dot: true },
-      { id: "attr", label: "Attribusjon", icon: <span>≡</span> },
-      { id: "rapport", label: "Rapporter", icon: <span>▤</span> },
-    ],
-  },
-  {
-    label: "KAMPANJER",
-    items: [
-      { id: "kamp", label: "Kampanjer", icon: <span>◎</span>, badge: 14 },
-      { id: "ann", label: "Annonser", icon: <span>★</span>, badge: 87 },
-      { id: "malg", label: "Målgrupper", icon: <span>◐</span> },
-      { id: "studio", label: "Ad-creative-studio", icon: <span>✎</span>, badge: 12, active: true },
-      { id: "kalender", label: "Markedsføringskalender", icon: <span>▣</span> },
-    ],
-  },
-  {
-    label: "KANALER",
-    items: [
-      { id: "meta", label: "Meta Ads", icon: <span>M</span>, badge: "!" },
-      { id: "google", label: "Google Ads", icon: <span>G</span> },
-      { id: "tiktok", label: "TikTok", icon: <span>T</span> },
-      { id: "epost", label: "E-post & flows", icon: <span>✉</span>, badge: 8 },
-      { id: "sms", label: "SMS", icon: <span>◇</span> },
-      { id: "aff", label: "Affiliater", icon: <span>⊕</span> },
-    ],
-  },
-];
 
 type Plattform = "Meta" | "Google" | "TikTok";
 
@@ -151,7 +120,7 @@ export default function AdCreativeStudio() {
       pageCrumbs={["Markedsføring", "Ad-creative-studio"]}
       pageTitle="Ad-creative-studio"
       pageSubtitle="AI-genererte annonse-forslag for Meta, Google og TikTok — fra brief til oppload"
-      nav={nav}
+      nav={markedNav("studio")}
       accent={accent}
       headerActions={
         <>

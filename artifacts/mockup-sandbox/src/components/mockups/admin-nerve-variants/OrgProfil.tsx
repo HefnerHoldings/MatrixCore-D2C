@@ -1,29 +1,7 @@
-import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, NavSection } from "./_shell";
+import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
-const nav: NavSection[] = [
-  { label: "MATRIXCORE", items: [
-    { id: "start", label: "Start", icon: <span>⌂</span>, dot: true },
-    { id: "sok", label: "Global søk", icon: <span>⌕</span> },
-    { id: "varsler", label: "Varsler", icon: <span>◔</span>, badge: 7 },
-  ]},
-  { label: "HUBS", items: [
-    { id: "hub-nett", label: "Nettbutikk", icon: <span>$</span>, badge: "24" },
-    { id: "hub-innhold", label: "Innhold & SEO", icon: <span>✎</span>, badge: "3" },
-    { id: "hub-marked", label: "Markedsføring", icon: <span>◎</span> },
-    { id: "hub-kobl", label: "Koblinger", icon: <span>⊕</span>, badge: "8" },
-  ]},
-  { label: "VERKTØY", items: [
-    { id: "ai", label: "AI-assistent", icon: <span>◇</span> },
-    { id: "rapport", label: "Rapport-bygger", icon: <span>≡</span> },
-    { id: "auto", label: "Automatiseringer", icon: <span>↻</span>, badge: "12" },
-  ]},
-  { label: "ADMIN", items: [
-    { id: "team", label: "Team & roller", icon: <span>◉</span> },
-    { id: "innst", label: "Innstillinger", icon: <span>⚙</span>, active: true },
-  ]},
-];
 
 const tabs = ["Oversikt", "Org-profil", "Faktura & abo", "Domener & lokaler", "Audit-logg", "AI-policies", "Team & roller"];
 const activeTab = "Org-profil";
@@ -64,7 +42,7 @@ export default function OrgProfil() {
       pageCrumbs={["MatrixCore", "Innstillinger", "Org-profil"]}
       pageTitle="Org-profil"
       pageSubtitle="Selskap, merkevare og sosiale kanaler — sentrale identitets-data"
-      nav={nav}
+      nav={matrixcoreNav("org-profil")}
       accent={accent}
       headerActions={
         <>

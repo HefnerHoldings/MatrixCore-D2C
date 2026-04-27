@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useSearch } from "wouter";
-import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { NerveShell, innholdNav, KpiCard, AiInsightRow, Card, StatusPill, Sparkline, ACCENTS } from "./_shell";
 import { ArtikkelEditorFullskjermOverlay, ArtikkelRecord } from "./ArtikkelEditorFullskjerm";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -65,33 +65,6 @@ function parseFilter(search: string): ArtikkelFilter {
   return "alle";
 }
 
-function buildNav(activeId: string): NavSection[] {
-  const isActive = (id: string) => id === activeId;
-  return [
-    { label: "OVERSIKT", items: [
-      { id: "studio", label: "Innholds-studio", icon: <span>◧</span>, dot: !activeId.length },
-      { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-      { id: "ai", label: "AI-senter", icon: <span>◎</span> },
-    ]},
-    { label: "INNHOLD", items: [
-      { id: "art", label: "Artikler", icon: <span>≡</span>, badge: 142, active: isActive("art") },
-      { id: "sider", label: "Sider", icon: <span>▤</span>, badge: 28 },
-      { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
-      { id: "prod", label: "Produkt-tekster", icon: <span>▣</span>, active: isActive("prod") },
-      { id: "media", label: "Mediebibliotek", icon: <span>◧</span> },
-    ]},
-    { label: "GENERERING", items: [
-      { id: "ko", label: "Generering-kø", icon: <span>↻</span>, badge: 14, active: isActive("ko") },
-      { id: "review", label: "Til review", icon: <span>!</span>, badge: 12, active: isActive("review") },
-      { id: "auto", label: "Innholds-automatikk", icon: <span>↻</span>, badge: 8 },
-    ]},
-    { label: "SEO", items: [
-      { id: "radar", label: "SEO-radar", icon: <span>◎</span> },
-      { id: "kalender", label: "Publiseringsplan", icon: <span>▤</span> },
-    ]},
-  ];
-}
-
 type Tone = "ok" | "warn" | "crit" | "info" | "neutral";
 type Row = {
   t: string;
@@ -137,7 +110,7 @@ export default function Artikler() {
     () => (meta.match ? artikler.filter(meta.match) : artikler),
     [meta],
   );
-  const navItems = useMemo(() => buildNav(meta.navId), [meta.navId]);
+  const navItems = useMemo(() => innholdNav(meta.navId), [meta.navId]);
 
   const resolveArtikkel = useCallback((id: string): ArtikkelRecord | null => {
     if (id === "ny-artikkel") return { id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" };

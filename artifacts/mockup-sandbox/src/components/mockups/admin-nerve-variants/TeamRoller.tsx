@@ -1,32 +1,10 @@
 import { useCallback } from "react";
-import { NerveShell, AiInsightRow, Card, Donut, StatusPill, ACCENTS, NavSection } from "./_shell";
+import { NerveShell, AiInsightRow, Card, Donut, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { TeamMedlemDetaljDrawerOverlay, TeamMedlemRecord } from "./TeamMedlemDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.cyan;
 
-const nav: NavSection[] = [
-  { label: "MATRIXCORE", items: [
-    { id: "start", label: "Start", icon: <span>⌂</span>, dot: true },
-    { id: "sok", label: "Global søk", icon: <span>⌕</span> },
-    { id: "varsler", label: "Varsler", icon: <span>◔</span>, badge: 7 },
-  ]},
-  { label: "HUBS", items: [
-    { id: "hub-nett", label: "Nettbutikk", icon: <span>$</span>, badge: "24" },
-    { id: "hub-innhold", label: "Innhold & SEO", icon: <span>✎</span>, badge: "3" },
-    { id: "hub-marked", label: "Markedsføring", icon: <span>◎</span> },
-    { id: "hub-kobl", label: "Koblinger", icon: <span>⊕</span>, badge: "8" },
-  ]},
-  { label: "VERKTØY", items: [
-    { id: "ai", label: "AI-assistent", icon: <span>◇</span> },
-    { id: "rapport", label: "Rapport-bygger", icon: <span>≡</span> },
-    { id: "auto", label: "Automatiseringer", icon: <span>↻</span>, badge: "12" },
-  ]},
-  { label: "ADMIN", items: [
-    { id: "team", label: "Team & roller", icon: <span>◉</span>, active: true },
-    { id: "innst", label: "Innstillinger", icon: <span>⚙</span> },
-  ]},
-];
 
 const tabs = [
   "Organisasjon",
@@ -118,7 +96,7 @@ export default function TeamRoller() {
       pageCrumbs={["MatrixCore", "Team & roller"]}
       pageTitle="Team & roller"
       pageSubtitle="Medlemmer, roller og tilganger på tvers av alle 4 hubs"
-      nav={nav}
+      nav={matrixcoreNav("team")}
       accent={accent}
       headerActions={
         <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-invite-member">+ Inviter medlem</button>

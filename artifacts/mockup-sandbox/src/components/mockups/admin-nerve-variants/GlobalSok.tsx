@@ -1,29 +1,7 @@
-import { NerveShell, AiInsightRow, Card, ACCENTS, NavSection, ReactNode } from "./_shell";
+import { NerveShell, AiInsightRow, Card, ACCENTS, ReactNode, matrixcoreNav } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
-const nav: NavSection[] = [
-  { label: "MATRIXCORE", items: [
-    { id: "start", label: "Start", icon: <span>⌂</span>, dot: true },
-    { id: "sok", label: "Global søk", icon: <span>⌕</span>, active: true },
-    { id: "varsler", label: "Varsler", icon: <span>◔</span>, badge: 7 },
-  ]},
-  { label: "HUBS", items: [
-    { id: "hub-nett", label: "Nettbutikk", icon: <span>$</span>, badge: "24" },
-    { id: "hub-innhold", label: "Innhold & SEO", icon: <span>✎</span>, badge: "3" },
-    { id: "hub-marked", label: "Markedsføring", icon: <span>◎</span> },
-    { id: "hub-kobl", label: "Koblinger", icon: <span>⊕</span>, badge: "8" },
-  ]},
-  { label: "VERKTØY", items: [
-    { id: "ai", label: "AI-assistent", icon: <span>◇</span> },
-    { id: "rapport", label: "Rapport-bygger", icon: <span>≡</span> },
-    { id: "auto", label: "Automatiseringer", icon: <span>↻</span>, badge: "12" },
-  ]},
-  { label: "ADMIN", items: [
-    { id: "team", label: "Team & roller", icon: <span>◉</span> },
-    { id: "innst", label: "Innstillinger", icon: <span>⚙</span> },
-  ]},
-];
 
 type Source = "ORDRE" | "ARTIKLER" | "KAMPANJER" | "KUNDER" | "PRODUKTER";
 const sourceCfg: Record<Source, { bg: string; mark: string; markBg: string }> = {
@@ -127,7 +105,7 @@ export default function GlobalSok() {
       pageCrumbs={["MatrixCore", "Global søk"]}
       pageTitle="Global søk"
       pageSubtitle="Søk på tvers av ordre, artikler, kampanjer, kunder og produkter"
-      nav={nav}
+      nav={matrixcoreNav("sok")}
       accent={accent}
       headerActions={
         <>

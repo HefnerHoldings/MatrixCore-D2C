@@ -1,30 +1,7 @@
-import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, innholdNav } from "./_shell";
 
 const accent = ACCENTS.violet;
 
-const nav: NavSection[] = [
-  { label: "OVERSIKT", items: [
-    { id: "studio", label: "Innholds-studio", icon: <span>◧</span>, active: true, dot: true },
-    { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-    { id: "ai", label: "AI-senter", icon: <span>◎</span> },
-  ]},
-  { label: "INNHOLD", items: [
-    { id: "art", label: "Artikler", icon: <span>≡</span>, badge: 142 },
-    { id: "sider", label: "Sider", icon: <span>▤</span>, badge: 28 },
-    { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
-    { id: "prod", label: "Produkt-tekster", icon: <span>▣</span> },
-    { id: "media", label: "Mediebibliotek", icon: <span>◧</span> },
-  ]},
-  { label: "GENERERING", items: [
-    { id: "ko", label: "Generering-kø", icon: <span>↻</span>, badge: 14 },
-    { id: "review", label: "Til review", icon: <span>!</span>, badge: 12 },
-    { id: "auto", label: "Innholds-automatikk", icon: <span>↻</span>, badge: 8 },
-  ]},
-  { label: "SEO", items: [
-    { id: "radar", label: "SEO-radar", icon: <span>◎</span> },
-    { id: "kalender", label: "Publiseringsplan", icon: <span>▤</span> },
-  ]},
-];
 
 const generertSer = [22, 28, 34, 31, 42, 48, 52, 61, 58, 72, 84, 96];
 const publBars = [12, 18, 14, 22, 28, 24, 8];
@@ -40,7 +17,7 @@ export default function InnholdsStudio() {
       pageCrumbs={["Innholds-studio", "Hovedoversikt"]}
       pageTitle="Innholds-studio"
       pageSubtitle="AI-generering, redaksjonell flyt og publisering — sanntid"
-      nav={nav}
+      nav={innholdNav("studio")}
       accent={accent}
       headerActions={
         <>

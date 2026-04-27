@@ -1,38 +1,7 @@
-import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, LineChart, Bars, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 
 const accent = ACCENTS.pink;
 
-const nav: NavSection[] = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "plass", label: "Markedsplassen", icon: <span>⌂</span>, dot: true },
-      { id: "attr", label: "Attribusjon", icon: <span>≡</span> },
-      { id: "rapport", label: "Rapporter", icon: <span>▤</span> },
-    ],
-  },
-  {
-    label: "KAMPANJER",
-    items: [
-      { id: "kamp", label: "Kampanjer", icon: <span>◎</span>, badge: 14, active: true },
-      { id: "ann", label: "Annonser", icon: <span>★</span>, badge: 87 },
-      { id: "malg", label: "Målgrupper", icon: <span>◐</span> },
-      { id: "studio", label: "Ad-creative-studio", icon: <span>✎</span>, badge: 12 },
-      { id: "kalender", label: "Markedsføringskalender", icon: <span>▣</span> },
-    ],
-  },
-  {
-    label: "KANALER",
-    items: [
-      { id: "meta", label: "Meta Ads", icon: <span>M</span>, badge: "!" },
-      { id: "google", label: "Google Ads", icon: <span>G</span> },
-      { id: "tiktok", label: "TikTok", icon: <span>T</span> },
-      { id: "epost", label: "E-post & flows", icon: <span>✉</span>, badge: 8 },
-      { id: "sms", label: "SMS", icon: <span>◇</span> },
-      { id: "aff", label: "Affiliater", icon: <span>⊕</span> },
-    ],
-  },
-];
 
 const dagligSpend = [
   820, 940, 1100, 1240, 1180, 1320, 1410, 1280, 1380, 1520,
@@ -95,7 +64,7 @@ export default function KampanjeDetalj() {
       pageCrumbs={["Markedsføring", "Kampanjer", info.kort]}
       pageTitle={info.navn}
       pageSubtitle={`Kampanje aktiv siden 12. mar 2026 — ${info.kanal}, mål: konvertering`}
-      nav={nav}
+      nav={markedNav("kamp")}
       accent={accent}
       headerActions={
         <>

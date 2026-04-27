@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -9,37 +9,6 @@ function kampanjeKode(navn: string): string {
 
 const accent = ACCENTS.pink;
 
-const nav: NavSection[] = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "plass", label: "Markedsplassen", icon: <span>⌂</span>, dot: true },
-      { id: "attr", label: "Attribusjon", icon: <span>≡</span> },
-      { id: "rapport", label: "Rapporter", icon: <span>▤</span> },
-    ],
-  },
-  {
-    label: "KAMPANJER",
-    items: [
-      { id: "kamp", label: "Kampanjer", icon: <span>◎</span>, badge: 14 },
-      { id: "ann", label: "Annonser", icon: <span>★</span>, badge: 87, active: true },
-      { id: "malg", label: "Målgrupper", icon: <span>◐</span> },
-      { id: "studio", label: "Ad-creative-studio", icon: <span>✎</span>, badge: 12 },
-      { id: "kalender", label: "Markedsføringskalender", icon: <span>▣</span> },
-    ],
-  },
-  {
-    label: "KANALER",
-    items: [
-      { id: "meta", label: "Meta Ads", icon: <span>M</span>, badge: "!" },
-      { id: "google", label: "Google Ads", icon: <span>G</span> },
-      { id: "tiktok", label: "TikTok", icon: <span>T</span> },
-      { id: "epost", label: "E-post & flows", icon: <span>✉</span>, badge: 8 },
-      { id: "sms", label: "SMS", icon: <span>◇</span> },
-      { id: "aff", label: "Affiliater", icon: <span>⊕</span> },
-    ],
-  },
-];
 
 type Format = "Bilde" | "Karusell" | "Video" | "Story";
 type Kanal = "Meta" | "Google" | "TikTok";
@@ -132,7 +101,7 @@ export default function Annonser() {
       pageCrumbs={["Markedsføring", "Annonser"]}
       pageTitle="Annonser"
       pageSubtitle="Annonse-bibliotek på tvers av Meta, Google og TikTok"
-      nav={nav}
+      nav={markedNav("ann")}
       accent={accent}
       headerActions={
         <>

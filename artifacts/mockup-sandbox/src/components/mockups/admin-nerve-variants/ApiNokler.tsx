@@ -1,27 +1,10 @@
 import { useCallback } from "react";
-import { ACCENTS, AiInsightRow, Card, KpiCard, LineChart, NavSection, NerveShell, StatusPill } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, KpiCard, LineChart, NerveShell, StatusPill, koblingerNav } from "./_shell";
 import { ApiNokkelDetaljDrawerOverlay, ApiNokkelRecord } from "./ApiNokkelDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.emerald;
 
-const nav: NavSection[] = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "hub", label: "Koblinger-hub", icon: <span>⌂</span>, dot: true },
-      { id: "logg", label: "Sync-logg", icon: <span>≡</span>, badge: 1248 },
-    ],
-  },
-  {
-    label: "KILDER",
-    items: [
-      { id: "kilder", label: "Alle kilder", icon: <span>⊕</span>, badge: 8 },
-      { id: "webhooks", label: "Webhooks", icon: <span>◇</span>, badge: 12 },
-      { id: "api", label: "API-nøkler", icon: <span>◈</span>, active: true },
-    ],
-  },
-];
 
 type Owner = { name: string; initials: string; color: string };
 
@@ -254,7 +237,7 @@ export default function ApiNokler() {
       pageCrumbs={["Koblinger", "API-nøkler"]}
       pageTitle="API-nøkler"
       pageSubtitle="Tilkoblinger, skopes, bruksvolum og rotasjon på tvers av plattformer"
-      nav={nav}
+      nav={koblingerNav("apinokler")}
       accent={accent}
     >
       <ApiNoklerPanel />

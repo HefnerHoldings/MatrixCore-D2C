@@ -1,24 +1,7 @@
-import { ACCENTS, AiInsightRow, Card, NavSection, NerveShell, StatusPill } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, koblingerNav } from "./_shell";
 
 const accent = ACCENTS.emerald;
 
-const nav: NavSection[] = [
-  {
-    label: "OVERSIKT",
-    items: [
-      { id: "hub", label: "Koblinger-hub", icon: <span>⌂</span>, dot: true },
-      { id: "logg", label: "Sync-logg", icon: <span>≡</span>, badge: 1248 },
-    ],
-  },
-  {
-    label: "KILDER",
-    items: [
-      { id: "kilder", label: "Alle kilder", icon: <span>⊕</span>, badge: 8, active: true },
-      { id: "webhooks", label: "Webhooks", icon: <span>◇</span>, badge: 12 },
-      { id: "api", label: "API-nøkler", icon: <span>◈</span> },
-    ],
-  },
-];
 
 const aiInsights = [
   {
@@ -98,7 +81,7 @@ export default function KildeDetalj() {
       pageCrumbs={["Koblinger", "Kilder", "Shopify"]}
       pageTitle="Shopify — royal-tan.no"
       pageSubtitle="Tilkobling, helsestatus og felt-mapping for hovedbutikken"
-      nav={nav}
+      nav={koblingerNav("butikker")}
       accent={accent}
       headerActions={
         <>

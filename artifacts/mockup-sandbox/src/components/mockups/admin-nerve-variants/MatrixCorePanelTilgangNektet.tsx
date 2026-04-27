@@ -1,24 +1,7 @@
-import { NerveShell, NavSection, ACCENTS } from "./_shell";
+import { NerveShell, ACCENTS, matrixcoreNav } from "./_shell";
 
 const accent = ACCENTS.cyan;
 
-const nav: NavSection[] = [
-  { label: "OVERSIKT", items: [
-    { id: "panel", label: "Sentralpanel", icon: <span>⌂</span>, dot: true, active: true },
-    { id: "org",   label: "Organisasjon", icon: <span>◉</span> },
-    { id: "team",  label: "Team & roller", icon: <span>◐</span> },
-  ]},
-  { label: "KONTROLL", items: [
-    { id: "fakt",  label: "Fakturering",   icon: <span>$</span>, badge: "!" },
-    { id: "audit", label: "Audit-logg",    icon: <span>≡</span> },
-    { id: "ai",    label: "AI-policies",   icon: <span>◎</span> },
-    { id: "api",   label: "API-nøkler",    icon: <span>⚙</span> },
-  ]},
-  { label: "SYSTEM", items: [
-    { id: "varsler", label: "Varsler", icon: <span>!</span>, badge: 4 },
-    { id: "innst",   label: "Innstillinger", icon: <span>⚙</span> },
-  ]},
-];
 
 const tilgangsroller: { rolle: string; beskrivelse: string }[] = [
   { rolle: "admin",          beskrivelse: "Full tilgang til alle paneler" },
@@ -35,7 +18,7 @@ export default function MatrixCorePanelTilgangNektet() {
       pageCrumbs={["MatrixCore", "Sentralpanel", "Fakturering"]}
       pageTitle="Sentralpanel — Fakturering"
       pageSubtitle="Krever rolle: viewer:billing"
-      nav={nav}
+      nav={matrixcoreNav("fakt-abo")}
       accent={accent}
     >
       <div className="grid place-items-center py-8">

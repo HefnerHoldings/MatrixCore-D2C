@@ -1,30 +1,7 @@
-import { ACCENTS, AiInsightRow, Card, NavSection, NerveShell, StatusPill } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav } from "./_shell";
 
 const accent = ACCENTS.violet;
 
-const nav: NavSection[] = [
-  { label: "OVERSIKT", items: [
-    { id: "studio", label: "Innholds-studio", icon: <span>◧</span>, dot: true },
-    { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-    { id: "ai", label: "AI-senter", icon: <span>◎</span> },
-  ]},
-  { label: "INNHOLD", items: [
-    { id: "art", label: "Artikler", icon: <span>≡</span>, badge: 142 },
-    { id: "sider", label: "Sider", icon: <span>▤</span>, badge: 28 },
-    { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span>, active: true },
-    { id: "prod", label: "Produkt-tekster", icon: <span>▣</span> },
-    { id: "media", label: "Mediebibliotek", icon: <span>◧</span> },
-  ]},
-  { label: "GENERERING", items: [
-    { id: "ko", label: "Generering-kø", icon: <span>↻</span>, badge: 14 },
-    { id: "review", label: "Til review", icon: <span>!</span>, badge: 12 },
-    { id: "auto", label: "Innholds-automatikk", icon: <span>↻</span>, badge: 8 },
-  ]},
-  { label: "SEO", items: [
-    { id: "radar", label: "SEO-radar", icon: <span>◎</span> },
-    { id: "kalender", label: "Publiseringsplan", icon: <span>▤</span> },
-  ]},
-];
 
 type Block = { id: string; navn: string; ikon: string; beskrivelse: string };
 
@@ -58,7 +35,7 @@ export default function LandingsBygger() {
       pageCrumbs={["Innhold & SEO", "Landingsside-bygger"]}
       pageTitle="Landingsside-bygger"
       pageSubtitle="Dra-og-slipp-bygger for kampanje-sider — med AI-utfylling og A/B-tester"
-      nav={nav}
+      nav={innholdNav("lp")}
       accent={accent}
       headerActions={
         <>

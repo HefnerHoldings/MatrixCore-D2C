@@ -1,24 +1,7 @@
-import { NerveShell, NavSection, ACCENTS } from "./_shell";
+import { NerveShell, ACCENTS, innholdNav } from "./_shell";
 
 const accent = ACCENTS.violet;
 
-const nav: NavSection[] = [
-  { label: "OVERSIKT", items: [
-    { id: "studio", label: "Innholds-studio", icon: <span>◧</span>, dot: true },
-    { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-    { id: "ai", label: "AI-senter", icon: <span>◎</span> },
-  ]},
-  { label: "INNHOLD", items: [
-    { id: "art", label: "Artikler", icon: <span>≡</span>, badge: 142 },
-    { id: "sider", label: "Sider", icon: <span>▤</span>, badge: 28 },
-    { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
-    { id: "media", label: "Mediebibliotek", icon: <span>◧</span>, active: true },
-  ]},
-  { label: "GENERERING", items: [
-    { id: "ko", label: "Generering-kø", icon: <span>↻</span>, badge: 14 },
-    { id: "review", label: "Til review", icon: <span>!</span>, badge: 12 },
-  ]},
-];
 
 const tomFaner = ["Bilder", "Video", "Dokumenter"];
 
@@ -31,7 +14,7 @@ export default function MediebibliotekFeilTilstand() {
       pageCrumbs={["Innhold & SEO", "Mediebibliotek"]}
       pageTitle="Mediebibliotek"
       pageSubtitle="Object Storage er midlertidig utilgjengelig"
-      nav={nav}
+      nav={innholdNav("media")}
       accent={accent}
     >
       <div className="grid place-items-center py-6">
