@@ -86,7 +86,13 @@ type SendStatus =
   | { kind: "idle" }
   | { kind: "validering"; melding: string }
   | { kind: "sending"; resultater: Resultat[] }
-  | { kind: "feil"; melding: string; resultater: Resultat[] };
+  | { kind: "feil"; melding: string; resultater: Resultat[] }
+  | { kind: "ferdig"; resultater: Resultat[] };
+
+type SekvensResultat = {
+  sendte: SendMottaker[];
+  feilede: SendMottaker[];
+};
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -112,14 +118,14 @@ function SendEpostModal({
   defaultEpost,
   onClose,
   onMottakerSendt,
-  onAlleSendt,
+  onSekvensFerdig,
 }: {
   fakturaNr: string;
   mottakerNavn: string;
   defaultEpost: string;
   onClose: () => void;
   onMottakerSendt: (m: SendMottaker) => void;
-  onAlleSendt: (mottakere: SendMottaker[]) => void;
+  onSekvensFerdig: (resultat: SekvensResultat) => void;
 }) {
   const interneFakturaMottakere = useMemo<FakturaMottaker[]>(
     () => fakturaMottakere.filter((m) => m.type === "Faktura"),
@@ -134,6 +140,7 @@ function SendEpostModal({
     });
     return s;
   });
+  const [fortsettVedFeil, setFortsettVedFeil] = useState(true);
   const [status, setStatus] = useState<SendStatus>({ kind: "idle" });
   const inputRef = useRef<HTMLInputElement | null>(null);
   const cancelledRef = useRef(false);
@@ -142,10 +149,15 @@ function SendEpostModal({
   const senderRef = useRef(sender);
   senderRef.current = sender;
 
+  // Hold en stabil ref til lukke-handleren slik at Esc og backdrop alltid
+  // kjører `handleLukkFerdig` når sekvensen er ferdig med feil — ellers ville
+  // brukeren miste advarsel-toasten ved å trykke Esc eller klikke utenfor.
+  const lukkRef = useRef<() => void>(onClose);
+
   // Block Esc-close mens vi sender, slik at en mock-utsending ikke avbrytes.
   useEscClose(() => {
     if (senderRef.current) return;
-    onClose();
+    lukkRef.current();
   });
 
   useEffect(() => {
@@ -184,7 +196,7 @@ function SendEpostModal({
     return liste;
   }
 
-  async function kjorSekvens(initiale: Resultat[]) {
+  async function kjorSekvens(initiale: Resultat[], stoppVedFeil: boolean) {
     cancelledRef.current = false;
     let arbeidsliste = initiale;
     setStatus({ kind: "sending", resultater: arbeidsliste });
@@ -202,8 +214,18 @@ function SendEpostModal({
         if (cancelledRef.current) return;
         const melding = err instanceof Error ? err.message : "Ukjent feil under utsending.";
         arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "feilet" as const } : r));
-        setStatus({ kind: "feil", melding, resultater: arbeidsliste });
-        return;
+        if (stoppVedFeil) {
+          setStatus({ kind: "feil", melding, resultater: arbeidsliste });
+          return;
+        }
+        // Hopp over og fortsett: marker som feilet, gå videre til neste mottaker.
+        setStatus({ kind: "sending", resultater: arbeidsliste });
+        const harFlereEtter = arbeidsliste.some((r, idx) => idx > i && r.status === "ventende");
+        if (harFlereEtter) {
+          await sleep(PAUSE_MS);
+          if (cancelledRef.current) return;
+        }
+        continue;
       }
       if (cancelledRef.current) return;
 
@@ -221,7 +243,16 @@ function SendEpostModal({
     const sendte = arbeidsliste
       .filter((r) => r.status === "sendt")
       .map(({ status: _s, ...rest }) => rest);
-    onAlleSendt(sendte);
+    const feilede = arbeidsliste
+      .filter((r) => r.status === "feilet")
+      .map(({ status: _s, ...rest }) => rest);
+
+    if (feilede.length > 0) {
+      // Hold modalen åpen så brukeren kan se hvilke som feilet og prøve på nytt.
+      setStatus({ kind: "ferdig", resultater: arbeidsliste });
+      return;
+    }
+    onSekvensFerdig({ sendte, feilede });
   }
 
   function handleSend() {
@@ -236,11 +267,11 @@ function SendEpostModal({
       setStatus({ kind: "validering", melding: "Velg minst én mottaker." });
       return;
     }
-    void kjorSekvens(liste.map((m) => ({ ...m, status: "ventende" as const })));
+    void kjorSekvens(liste.map((m) => ({ ...m, status: "ventende" as const })), !fortsettVedFeil);
   }
 
   function handleProvPaaNytt() {
-    if (status.kind !== "feil") return;
+    if (status.kind !== "feil" && status.kind !== "ferdig") return;
     const gjenstaende = status.resultater.filter((r) => r.status === "feilet" || r.status === "ventende");
     if (gjenstaende.length === 0) return;
     // Behold de allerede sendte i resultatlisten slik at brukeren ser hele bildet,
@@ -250,30 +281,51 @@ function SendEpostModal({
       ...sendteFra,
       ...gjenstaende.map((r) => ({ ...r, status: "ventende" as const })),
     ];
-    void kjorSekvens(ny);
+    void kjorSekvens(ny, !fortsettVedFeil);
   }
+
+  function handleLukkFerdig() {
+    if (status.kind !== "ferdig") return;
+    const sendte = status.resultater
+      .filter((r) => r.status === "sendt")
+      .map(({ status: _s, ...rest }) => rest);
+    const feilede = status.resultater
+      .filter((r) => r.status === "feilet")
+      .map(({ status: _s, ...rest }) => rest);
+    onSekvensFerdig({ sendte, feilede });
+  }
+
+  // Hold lukke-ref-en synkronisert med tilstanden, slik at Esc og backdrop
+  // bruker `handleLukkFerdig` (som sender med sendte/feilede) når sekvensen
+  // har fullført med feil, men `onClose` ellers.
+  lukkRef.current = status.kind === "ferdig" ? handleLukkFerdig : onClose;
 
   const valgtAntall = valgteIder.size;
   const sendKnappTekst = valgtAntall <= 1 ? "Send faktura" : `Send til ${valgtAntall} mottakere`;
   const harFeil = status.kind === "feil";
-  const visResultater = status.kind === "sending" || status.kind === "feil";
+  const erFerdigMedFeil = status.kind === "ferdig";
+  const visResultater = status.kind === "sending" || status.kind === "feil" || status.kind === "ferdig";
   const aktivResultat = status.kind === "sending" ? status.resultater.find((r) => r.status === "aktiv") : null;
   const sendtAntallVisning = visResultater
     ? status.resultater.filter((r) => r.status === "sendt").length
+    : 0;
+  const feiletAntallVisning = visResultater
+    ? status.resultater.filter((r) => r.status === "feilet").length
     : 0;
   const totalAntallVisning = visResultater ? status.resultater.length : 0;
   const aktivIndeks = visResultater && aktivResultat
     ? status.resultater.findIndex((r) => r.id === aktivResultat.id) + 1
     : 0;
+  const ferdigeAntall = sendtAntallVisning + feiletAntallVisning;
   const progressPct = totalAntallVisning > 0
-    ? Math.round((sendtAntallVisning / totalAntallVisning) * 100)
+    ? Math.round((ferdigeAntall / totalAntallVisning) * 100)
     : 0;
 
   return (
     <div className="fixed inset-0 z-[60]" data-testid="overlay-send-epost">
       <div
         className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
-        onClick={sender ? undefined : onClose}
+        onClick={sender ? undefined : () => lukkRef.current()}
         data-testid="backdrop-send-epost"
       />
       <div className="relative z-10 min-h-screen grid place-items-center p-6 pointer-events-none">
@@ -368,6 +420,26 @@ function SendEpostModal({
               </ul>
             </div>
 
+            <div className="flex items-start gap-2.5 px-1" data-testid="row-fortsett-ved-feil">
+              <input
+                id="toggle-fortsett-feil"
+                type="checkbox"
+                checked={fortsettVedFeil}
+                disabled={sender}
+                onChange={(e) => setFortsettVedFeil(e.target.checked)}
+                className="mt-0.5 accent-cyan-600"
+                data-testid="checkbox-fortsett-ved-feil"
+              />
+              <label htmlFor="toggle-fortsett-feil" className="text-[12px] text-slate-700 leading-snug select-none">
+                <span className="font-medium text-slate-900">Hopp over feil og fortsett</span>
+                <span className="block text-slate-500 text-[11px] mt-0.5">
+                  {fortsettVedFeil
+                    ? "Sekvensen kjører videre selv om noen mottakere feiler. Feilede samles i en oppsummering."
+                    : "Sekvensen stopper ved første feil slik at du kan rette opp før resten sendes."}
+                </span>
+              </label>
+            </div>
+
             {status.kind === "validering" && (
               <div
                 className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-2"
@@ -401,9 +473,26 @@ function SendEpostModal({
                     {status.melding}
                   </div>
                 )}
+                {status.kind === "ferdig" && (
+                  <div
+                    className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5 mb-2"
+                    data-testid="text-sekvens-oppsummering"
+                    role="status"
+                  >
+                    Sekvens fullført med feil.{" "}
+                    <span className="font-semibold text-emerald-700" data-testid="text-oppsummering-sendt">
+                      {sendtAntallVisning} sendt
+                    </span>
+                    {", "}
+                    <span className="font-semibold text-rose-700" data-testid="text-oppsummering-feilet">
+                      {feiletAntallVisning} feilet
+                    </span>
+                    . Trykk «Prøv på nytt» for å sende på nytt til de feilede.
+                  </div>
+                )}
                 <div className="mt-2 h-1.5 bg-slate-200 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-cyan-500 transition-all"
+                    className={`h-full transition-all ${erFerdigMedFeil ? "bg-amber-500" : "bg-cyan-500"}`}
                     style={{ width: `${progressPct}%` }}
                     data-testid="progress-bar"
                   />
@@ -436,21 +525,24 @@ function SendEpostModal({
           <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-200 bg-slate-50/60">
             <button
               type="button"
-              onClick={onClose}
+              onClick={erFerdigMedFeil ? handleLukkFerdig : onClose}
               disabled={sender}
               className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700 disabled:opacity-50"
               data-testid="btn-avbryt-send"
             >
-              Avbryt
+              {erFerdigMedFeil ? "Lukk" : "Avbryt"}
             </button>
-            {harFeil ? (
+            {harFeil || erFerdigMedFeil ? (
               <button
                 type="button"
                 onClick={handleProvPaaNytt}
                 className="text-[12px] bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700 flex items-center gap-1.5"
                 data-testid="btn-prov-paa-nytt"
               >
-                <span aria-hidden>↻</span> Prøv på nytt
+                <span aria-hidden>↻</span>{" "}
+                {erFerdigMedFeil
+                  ? `Prøv på nytt (${feiletAntallVisning})`
+                  : "Prøv på nytt"}
               </button>
             ) : (
               <button
@@ -507,25 +599,44 @@ function HendelserPanel({ hendelser }: { hendelser: FakturaHendelse[] }) {
   );
 }
 
-function SuksessToast({ mottakere, onClose }: { mottakere: SendMottaker[]; onClose: () => void }) {
+function SuksessToast({
+  sendte,
+  feilede,
+  onClose,
+}: {
+  sendte: SendMottaker[];
+  feilede: SendMottaker[];
+  onClose: () => void;
+}) {
+  const harFeil = feilede.length > 0;
   useEffect(() => {
-    const t = window.setTimeout(onClose, 4000);
+    const t = window.setTimeout(onClose, harFeil ? 6500 : 4000);
     return () => window.clearTimeout(t);
-  }, [onClose]);
-  const flereMottakere = mottakere.length > 1;
+  }, [onClose, harFeil]);
+  const flereMottakere = sendte.length > 1;
+  const ingenSendt = sendte.length === 0;
+  const accentBg = harFeil ? "bg-amber-500" : "bg-emerald-500";
+  const accentBorder = harFeil ? "border-amber-200" : "border-emerald-100";
+  const tittel = ingenSendt
+    ? "Faktura ikke sendt"
+    : harFeil
+      ? "Faktura delvis sendt"
+      : "Faktura sendt";
   return (
     <div
-      className="fixed right-6 bottom-6 z-[70] flex items-stretch gap-3 bg-white rounded-lg shadow-xl border border-emerald-100 w-[360px] overflow-hidden"
-      data-testid="toast-send-suksess"
+      className={`fixed right-6 bottom-6 z-[70] flex items-stretch gap-3 bg-white rounded-lg shadow-xl border w-[380px] overflow-hidden ${accentBorder}`}
+      data-testid={harFeil ? "toast-send-advarsel" : "toast-send-suksess"}
       role="status"
       aria-live="polite"
     >
-      <div className="w-10 grid place-items-center text-white text-base font-semibold bg-emerald-500">
-        <span aria-hidden>✓</span>
+      <div className={`w-10 grid place-items-center text-white text-base font-semibold ${accentBg}`}>
+        <span aria-hidden>{harFeil ? "!" : "✓"}</span>
       </div>
       <div className="flex-1 py-2.5 pr-2 min-w-0">
         <div className="flex items-start justify-between gap-2">
-          <div className="text-[13px] font-semibold text-slate-900">Faktura sendt</div>
+          <div className="text-[13px] font-semibold text-slate-900" data-testid="text-toast-tittel">
+            {tittel}
+          </div>
           <button
             onClick={onClose}
             className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-0.5 rounded hover:bg-slate-100"
@@ -534,16 +645,27 @@ function SuksessToast({ mottakere, onClose }: { mottakere: SendMottaker[]; onClo
             Lukk
           </button>
         </div>
-        {flereMottakere ? (
+        {harFeil ? (
+          <div className="text-[12px] text-slate-600 mt-0.5" data-testid="text-toast-melding">
+            <span className="font-medium text-emerald-700" data-testid="text-toast-antall-sendt">
+              {sendte.length} sendt
+            </span>
+            {", "}
+            <span className="font-medium text-rose-700" data-testid="text-toast-antall-feilet">
+              {feilede.length} feilet
+            </span>
+            .
+          </div>
+        ) : flereMottakere ? (
           <div className="text-[12px] text-slate-600 mt-0.5" data-testid="text-toast-melding">
             Faktura sendt til{" "}
-            <span className="font-medium text-slate-800" data-testid="text-toast-antall">{mottakere.length} mottakere</span>.
+            <span className="font-medium text-slate-800" data-testid="text-toast-antall">{sendte.length} mottakere</span>.
           </div>
         ) : (
           <div className="text-[12px] text-slate-600 mt-0.5" data-testid="text-toast-melding">
             PDF sendt til{" "}
             <span className="font-medium text-slate-800" data-testid="text-toast-mottaker">
-              {mottakere[0]?.epost ?? ""}
+              {sendte[0]?.epost ?? ""}
             </span>
             .
           </div>
@@ -742,7 +864,7 @@ export default function FakturaPdfMal() {
   const search = useSearch();
   const [, setLocation] = useLocation();
   const [modalApen, setModalApen] = useState(false);
-  const [toast, setToast] = useState<{ mottakere: SendMottaker[] } | null>(null);
+  const [toast, setToast] = useState<SekvensResultat | null>(null);
 
   useEffect(() => {
     const styleId = "faktura-print-style";
@@ -808,10 +930,10 @@ export default function FakturaPdfMal() {
     });
   }
 
-  function handleAlleSendt(mottakere: SendMottaker[]) {
+  function handleSekvensFerdig(resultat: SekvensResultat) {
     setModalApen(false);
-    if (mottakere.length === 0) return;
-    setToast({ mottakere });
+    if (resultat.sendte.length === 0 && resultat.feilede.length === 0) return;
+    setToast(resultat);
   }
 
   function handleLastNed() {
@@ -960,11 +1082,17 @@ export default function FakturaPdfMal() {
           defaultEpost={MOTTAKER_EPOST}
           onClose={() => setModalApen(false)}
           onMottakerSendt={handleMottakerSendt}
-          onAlleSendt={handleAlleSendt}
+          onSekvensFerdig={handleSekvensFerdig}
         />
       )}
 
-      {toast && <SuksessToast mottakere={toast.mottakere} onClose={() => setToast(null)} />}
+      {toast && (
+        <SuksessToast
+          sendte={toast.sendte}
+          feilede={toast.feilede}
+          onClose={() => setToast(null)}
+        />
+      )}
     </div>
   );
 }
