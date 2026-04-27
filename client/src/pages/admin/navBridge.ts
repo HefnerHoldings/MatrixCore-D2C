@@ -47,6 +47,8 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     ai: { kind: "page", component: "AiAssistent" },
     rapport: { kind: "page", component: "RapportBygger" },
     auto: { kind: "page", component: "Automatiseringer" },
+    // oversikt
+    aktivitet: { kind: "page", component: "Aktivitet" },
     // organisasjon & sikkerhet
     "org-profil": { kind: "page", component: "OrgProfil" },
     "dom-lok": { kind: "page", component: "DomenerLokaler" },
@@ -120,11 +122,11 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     kilder: { kind: "noop" },
     butikker: { kind: "noop" },
     landings: { kind: "noop" },
+    kanaler: { kind: "noop" },
     import: { kind: "noop" },
-    domener: { kind: "noop" },
-    tracking: { kind: "noop" },
-    feil: { kind: "noop" },
-    ny: { kind: "noop" },
+    // Standalone-sider — ikke embedded som tabs i KoblingerHub.
+    tracking: { kind: "page", component: "SporingsSnippets" },
+    feil: { kind: "page", component: "Feilrapport" },
     webhooks: { kind: "noop" },
     apinokler: { kind: "noop" },
     synclog: { kind: "noop" },

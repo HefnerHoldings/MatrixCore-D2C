@@ -72,6 +72,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "ref",      label: "Refusjoner",         icon: <span>↶</span>, badge: 3,   active: isActive("ref") },
         { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, badge: 6,   active: isActive("svindel") },
         { id: "rabatt",   label: "Rabatter & koder",   icon: <span>%</span>, active: isActive("rabatt") },
+        { id: "gavekort", label: "Gavekort",           icon: <span>◈</span>, badge: 124, active: isActive("gavekort") },
       ],
     },
     {
@@ -87,15 +88,14 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       items: [
         { id: "kunder",   label: "Kunder",             icon: <span>◉</span>, active: isActive("kunder") },
         { id: "seg",      label: "Segmenter",          icon: <span>◐</span>, active: isActive("seg") },
+        { id: "loyal",    label: "Lojalitetsprogram",  icon: <span>★</span>, active: isActive("loyal") },
       ],
     },
     {
-      label: "KUNDESERVICE",
+      label: "SERVICE",
       items: [
-        { id: "innboks",  label: "Kundeservice-innboks", icon: <span>✉</span>, badge: 18,  active: isActive("innboks") },
-        { id: "rma",      label: "Returbehandling",      icon: <span>↶</span>, badge: 7,   active: isActive("rma") },
-        { id: "loyal",    label: "Lojalitetsprogram",    icon: <span>★</span>,             active: isActive("loyal") },
-        { id: "gavekort", label: "Gavekort",             icon: <span>◈</span>, badge: 124, active: isActive("gavekort") },
+        { id: "innboks",  label: "Kundeservice-innboks", icon: <span>✉</span>, badge: 18, active: isActive("innboks") },
+        { id: "rma",      label: "Returer",              icon: <span>↶</span>, badge: 7,  active: isActive("rma") },
       ],
     },
   ];
