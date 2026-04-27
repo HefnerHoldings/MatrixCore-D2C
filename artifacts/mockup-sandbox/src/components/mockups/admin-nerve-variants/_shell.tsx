@@ -1168,7 +1168,6 @@ export function NerveShell({
           </button>
         </div>
       </div>
-
       {/* Body — sidebar + main */}
       <div className="flex flex-1 min-h-0">
       {/* Sidebar */}
@@ -1473,14 +1472,13 @@ export function NerveShell({
 
         {/* Page action row */}
         {headerActions && (
-          <div className="bg-white border-b border-slate-200 px-8 py-3 flex justify-end gap-2">{headerActions}</div>
+          <div className="border-b border-slate-200 px-8 py-3 flex justify-end gap-2 bg-[#f2f2f273]">{headerActions}</div>
         )}
 
         {/* Content */}
         <main className="flex-1 min-h-0 overflow-y-auto px-8 py-6 space-y-6">{children}</main>
       </div>
       </div>
-
       {/* Command palette overlay */}
       {paletteOpen && (
         <div
