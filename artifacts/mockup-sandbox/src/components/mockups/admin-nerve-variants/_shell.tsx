@@ -1350,7 +1350,7 @@ export function NerveShell({
       </aside>
 
       {/* Main */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         {/* Top bar */}
         <header
           className="relative px-8 py-3.5 flex items-center gap-6"
@@ -1477,7 +1477,7 @@ export function NerveShell({
         )}
 
         {/* Content */}
-        <main className="flex-1 px-8 py-6 space-y-6">{children}</main>
+        <main className="flex-1 min-h-0 overflow-y-auto px-8 py-6 space-y-6">{children}</main>
       </div>
       </div>
 
