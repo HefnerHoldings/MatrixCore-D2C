@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, NavSection } from "./_shell";
 import { FakturaDetaljDrawerOverlay, FakturaRecord } from "./FakturaDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
+import { formatHendelseTidKort, useAlleFakturaHendelser } from "./fakturaHendelser";
 
 const accent = ACCENTS.cyan;
 
@@ -96,6 +97,7 @@ export default function FakturaAbo() {
     return f ? buildFaktura(f) : null;
   }, []);
   const [valgtFaktura, setValgtFaktura] = useOverlayParam<FakturaRecord>("faktura", resolveFaktura);
+  const alleHendelser = useAlleFakturaHendelser();
   return (
     <>
     <NerveShell
@@ -166,7 +168,10 @@ export default function FakturaAbo() {
               </tr>
             </thead>
             <tbody>
-              {fakturaer.map((f, i) => (
+              {fakturaer.map((f, i) => {
+                const radHendelser = alleHendelser[f.nr] ?? [];
+                const senesteHendelse = radHendelser[0];
+                return (
                 <tr
                   key={i}
                   className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
@@ -176,13 +181,33 @@ export default function FakturaAbo() {
                   <td className="py-2.5 font-mono text-[12px] text-slate-700">{f.nr}</td>
                   <td className="text-slate-600 text-[12px]">{f.periode}</td>
                   <td className="text-right tabular-nums font-semibold text-slate-800">{f.belop}</td>
-                  <td className="pl-3"><StatusPill tone={f.status}>{f.statusLabel}</StatusPill></td>
+                  <td className="pl-3">
+                    <div className="flex items-center gap-1.5">
+                      <StatusPill tone={f.status}>{f.statusLabel}</StatusPill>
+                      {senesteHendelse && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setValgtFaktura(buildFaktura(f), f.nr); }}
+                          title={`${radHendelser.length} hendelse${radHendelser.length === 1 ? "" : "r"} · siste ${senesteHendelse.tekst}`}
+                          className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-1.5 py-0.5 hover:bg-emerald-100 transition"
+                          data-testid={`badge-hendelse-${i}`}
+                        >
+                          <span aria-hidden>✓</span>
+                          <span>Sendt {formatHendelseTidKort(senesteHendelse.tidspunkt)}</span>
+                          {radHendelser.length > 1 && (
+                            <span className="text-emerald-600/80 tabular-nums">·{radHendelser.length}</span>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </td>
                   <td className="text-[11px] text-slate-500 font-mono">{f.forfall}</td>
                   <td className="text-right">
                     <button className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-download-pdf-${i}`}>Last ned PDF →</button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </Card>
