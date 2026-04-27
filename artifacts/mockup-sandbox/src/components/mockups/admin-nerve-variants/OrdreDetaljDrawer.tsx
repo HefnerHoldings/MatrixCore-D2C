@@ -33,14 +33,14 @@ export type OrdreRecord = {
   initialer?: string;
 };
 
-type Linje = { navn: string; antall: number; sum: string };
+export type Linje = { navn: string; antall: number; sum: string };
 type Tidssteg = { tid: string; tekst: string; ferdig: boolean };
 type Notat = { tekst: string; av: string; tid: string; id?: string; endret?: string; ts?: number };
-type Adresse = { gate: string; postnr: string; by: string; frakt: string };
-type Kontakt = { epost: string; tlf: string };
-type Betaling = { metode: string; ref: string };
+export type Adresse = { gate: string; postnr: string; by: string; frakt: string };
+export type Kontakt = { epost: string; tlf: string };
+export type Betaling = { metode: string; ref: string };
 
-type OrdreDetalj = {
+export type OrdreDetalj = {
   linjer: Linje[];
   tidslinje: Tidssteg[];
   notater: Notat[];
@@ -49,7 +49,7 @@ type OrdreDetalj = {
   kontakt: Kontakt;
 };
 
-const standardRecord: OrdreRecord = {
+export const standardOrdreRecord: OrdreRecord = {
   id: "#RT-10847",
   kunde: "Anna Bergersen",
   tid: "24 apr 2026 — 14:23",
@@ -58,7 +58,27 @@ const standardRecord: OrdreRecord = {
   initialer: "AB",
 };
 
-const detaljerByOrdre: Record<string, OrdreDetalj> = {
+const standardRecord = standardOrdreRecord;
+
+// Oppslag for OrdreRecord (rad-info: kunde, beløp, status, tid). Dekker både
+// standard-eksempelet (RT-10847) og alle ordrene som dukker opp i Ordre-listen,
+// slik at Kvitterings-mockupen kan vise riktige kunder og totaler ved oppslag på
+// URL-paramet `?ordre=`.
+export const ordreOversiktByOrdre: Record<string, OrdreRecord> = {
+  "#RT-10847": standardOrdreRecord,
+  "#4892": { id: "#4892", kunde: "Anna Bergersen",   tid: "24 apr 2026 — 14:23", belop: "kr 1 240", status: "Ny",        initialer: "AB" },
+  "#4891": { id: "#4891", kunde: "Marius Olsen",     tid: "24 apr 2026 — 14:17", belop: "kr 689",   status: "Ny",        initialer: "MO" },
+  "#4890": { id: "#4890", kunde: "Ingrid Halvorsen", tid: "24 apr 2026 — 14:11", belop: "kr 2 480", status: "Behandles", initialer: "IH" },
+  "#4889": { id: "#4889", kunde: "Lars Pedersen",    tid: "24 apr 2026 — 14:03", belop: "kr 489",   status: "Behandles", initialer: "LP" },
+  "#4888": { id: "#4888", kunde: "Kari Nordmann",    tid: "24 apr 2026 — 13:54", belop: "kr 1 890", status: "Behandles", initialer: "KN" },
+  "#4887": { id: "#4887", kunde: "Solveig Eide",     tid: "24 apr 2026 — 13:37", belop: "kr 990",   status: "Sendt",     initialer: "SE" },
+  "#4886": { id: "#4886", kunde: "Henrik Vatn",      tid: "24 apr 2026 — 13:14", belop: "kr 1 470", status: "Sendt",     initialer: "HV" },
+  "#4885": { id: "#4885", kunde: "Marte Lie",        tid: "24 apr 2026 — 12:18", belop: "kr 690",   status: "Sendt",     initialer: "ML" },
+  "#4884": { id: "#4884", kunde: "Jonas Strand",     tid: "23 apr 2026 — 14:11", belop: "kr 1 180", status: "Levert",    initialer: "JS" },
+  "#4883": { id: "#4883", kunde: "Camilla Berg",     tid: "21 apr 2026 — 11:02", belop: "kr 2 010", status: "Returnert", initialer: "CB" },
+};
+
+export const detaljerByOrdre: Record<string, OrdreDetalj> = {
   "#RT-10847": {
     linjer: [
       { navn: "Self-Tan Mousse Light", antall: 2, sum: "kr 698" },
@@ -289,7 +309,7 @@ function hash(str: string) {
   return Math.abs(h);
 }
 
-function fallbackDetalj(r: OrdreRecord): OrdreDetalj {
+export function fallbackDetalj(r: OrdreRecord): OrdreDetalj {
   const fallbackLinjer: Linje[] = [
     { navn: "Self-Tan Mousse Light", antall: 1, sum: "kr 349" },
     { navn: "After-Sun Balm",        antall: 1, sum: "kr 489" },

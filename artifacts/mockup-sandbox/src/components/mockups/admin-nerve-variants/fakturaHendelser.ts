@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 
 export type FakturaHendelse = {
   id: string;
-  type: "epost-sendt" | "betaling-mottatt" | "purret" | "opprettet";
+  type: "epost-sendt" | "epost-feilet" | "betaling-mottatt" | "purret" | "opprettet";
   tekst: string;
   tidspunkt: string;
+  feilmelding?: string;
 };
 
 const STORAGE_KEY = "mockup.fakturaHendelser.v1";
@@ -39,6 +40,10 @@ export function getHendelser(fakturaNr: string): FakturaHendelse[] {
   return store[fakturaNr] ?? [];
 }
 
+export function getAlleHendelser(): Store {
+  return readStore();
+}
+
 export function appendHendelse(fakturaNr: string, h: Omit<FakturaHendelse, "id" | "tidspunkt"> & { tidspunkt?: string }): FakturaHendelse {
   const store = readStore();
   const eksisterende = store[fakturaNr] ?? [];
@@ -47,6 +52,7 @@ export function appendHendelse(fakturaNr: string, h: Omit<FakturaHendelse, "id" 
     tidspunkt: h.tidspunkt ?? new Date().toISOString(),
     type: h.type,
     tekst: h.tekst,
+    ...(h.feilmelding ? { feilmelding: h.feilmelding } : {}),
   };
   store[fakturaNr] = [ny, ...eksisterende];
   writeStore(store);
@@ -75,6 +81,28 @@ export function useFakturaHendelser(fakturaNr: string): FakturaHendelse[] {
   return hendelser;
 }
 
+export function useAlleFakturaHendelser(): Record<string, FakturaHendelse[]> {
+  const [store, setStore] = useState<Record<string, FakturaHendelse[]>>(() => getAlleHendelser());
+
+  useEffect(() => {
+    setStore(getAlleHendelser());
+    function refresh() {
+      setStore(getAlleHendelser());
+    }
+    function onStorage(e: StorageEvent) {
+      if (e.key === STORAGE_KEY) refresh();
+    }
+    window.addEventListener(EVENT_NAME, refresh);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(EVENT_NAME, refresh);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  return store;
+}
+
 export function formatHendelseTid(iso: string): string {
   try {
     const d = new Date(iso);
@@ -82,6 +110,20 @@ export function formatHendelseTid(iso: string): string {
       day: "2-digit",
       month: "2-digit",
       year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+export function formatHendelseTidKort(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString("nb-NO", {
+      day: "2-digit",
+      month: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
     });
