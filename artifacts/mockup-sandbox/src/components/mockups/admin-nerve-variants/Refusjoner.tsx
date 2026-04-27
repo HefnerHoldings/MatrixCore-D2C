@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, Donut, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, Donut, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { RefusjonsWizardOverlay, RefusjonRecord } from "./RefusjonsWizard";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -81,6 +81,8 @@ export default function Refusjoner() {
     return { id: r.id, ordre: r.ordre, kunde: r.kunde, belop: r.belop };
   }, []);
   const [valgtRefusjon, setValgtRefusjon] = useOverlayParam<RefusjonRecord>("refusjon", resolveRefusjon);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -113,8 +115,8 @@ export default function Refusjoner() {
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "ADVARSEL · KATALOG", text: "SPF50 Mineral har 8 % returrate siste 30 d — 4 ganger snittet på 2 %", sub: "Mønster: 6 av 12 returer flagget som «Skadet» — vurder forsterket emballasje." },
-          { tone: "mulighet", label: "MULIGHET · DRIFT", text: "Restock 12 enheter venter inspeksjon — 4 t igjen før retur til hylle", sub: "Tildel inspeksjon til Henrik V. — ledig kapasitet i ettermiddag." },
+          { tone: "advarsel", label: "ADVARSEL · KATALOG", text: "SPF50 Mineral har 8 % returrate siste 30 d — 4 ganger snittet på 2 %", sub: "Mønster: 6 av 12 returer flagget som «Skadet» — vurder forsterket emballasje.", onClick: goto("prod"), testId: "ai-ref-0" },
+          { tone: "mulighet", label: "MULIGHET · DRIFT", text: "Restock 12 enheter venter inspeksjon — 4 t igjen før retur til hylle", sub: "Tildel inspeksjon til Henrik V. — ledig kapasitet i ettermiddag.", onClick: goto("rma"), testId: "ai-ref-1" },
         ]}
       />
 

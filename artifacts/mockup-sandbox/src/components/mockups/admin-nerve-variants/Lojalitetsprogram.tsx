@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, ACCENTS, useNerveNavSelect } from "./_shell";
 import { MedlemDetaljDrawerOverlay, MedlemRecord } from "./MedlemDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -76,6 +76,8 @@ export default function Lojalitetsprogram() {
     return m ? buildMedlem(m) : null;
   }, []);
   const [valgtMedlem, setValgtMedlem] = useOverlayParam<MedlemRecord>("medlem", resolveMedlem);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -108,9 +110,9 @@ export default function Lojalitetsprogram() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · WIN-BACK", text: "382 medlemmer er 200 poeng fra Gull-nivå — kjør win-back-kampanje", sub: "Anbefaler dobbel-poeng-uke + personlig e-post fra Anna Bergersen i KS-team." },
-          { tone: "advarsel", label: "ADVARSEL · CHURN",   text: "12% av Gull-medlemmer har vært inaktive 60+ dager — risiko for nedgradering", sub: "Send eksklusivt tilbud (gratis Bronze Glow Drops 30ml) for å reaktivere." },
-          { tone: "kritisk",  label: "INFO · OPPSIDE",     text: "Snitt-ordre fra medlem er 1,4x høyere enn ikke-medlem (kr 1 240 vs kr 890)", sub: "Vurder synlig Club-CTA i checkout for å øke konverteringen til medlem." },
+          { tone: "mulighet", label: "MULIGHET · WIN-BACK", text: "382 medlemmer er 200 poeng fra Gull-nivå — kjør win-back-kampanje", sub: "Anbefaler dobbel-poeng-uke + personlig e-post fra Anna Bergersen i KS-team.", onClick: goto("kunder"), testId: "ai-loyal-0" },
+          { tone: "advarsel", label: "ADVARSEL · CHURN",   text: "12% av Gull-medlemmer har vært inaktive 60+ dager — risiko for nedgradering", sub: "Send eksklusivt tilbud (gratis Bronze Glow Drops 30ml) for å reaktivere.", onClick: goto("kunder"), testId: "ai-loyal-1" },
+          { tone: "kritisk",  label: "INFO · OPPSIDE",     text: "Snitt-ordre fra medlem er 1,4x høyere enn ikke-medlem (kr 1 240 vs kr 890)", sub: "Vurder synlig Club-CTA i checkout for å øke konverteringen til medlem.", onClick: goto("rapport"), testId: "ai-loyal-2" },
         ]}
       />
 

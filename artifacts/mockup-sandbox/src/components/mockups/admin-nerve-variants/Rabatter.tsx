@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { RabattKodeDetaljDrawerOverlay, RabattKodeRecord } from "./RabattKodeDetaljDrawer";
 import { RabattSkaperOverlay } from "./RabattSkaper";
 import { useOverlayParam } from "./useOverlayParam";
@@ -86,6 +86,8 @@ export default function Rabatter() {
   }, []);
   const [valgtKode, setValgtKode] = useOverlayParam<RabattKodeRecord>("kode", resolveKode);
   const [visSkaper, setVisSkaper] = useState(false);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -118,8 +120,8 @@ export default function Rabatter() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · KAMPANJE", text: "BRONZE1PLUS1 har +34 % konverterings-løft — vurder å skalere 200 → 500", sub: "Estimert +kr 92 000 omsetning ved å åpne for 300 nye bruksturer." },
-          { tone: "advarsel", label: "ADVARSEL · MISBRUK", text: "VIP10 brukt 12 ganger fra samme IP siste time", sub: "Mulig bot-aktivitet — vurder rate-limit eller krev konto-innlogging." },
+          { tone: "mulighet", label: "MULIGHET · KAMPANJE", text: "BRONZE1PLUS1 har +34 % konverterings-løft — vurder å skalere 200 → 500", sub: "Estimert +kr 92 000 omsetning ved å åpne for 300 nye bruksturer.", onClick: goto("rapport"), testId: "ai-rabatt-0" },
+          { tone: "advarsel", label: "ADVARSEL · MISBRUK", text: "VIP10 brukt 12 ganger fra samme IP siste time", sub: "Mulig bot-aktivitet — vurder rate-limit eller krev konto-innlogging.", onClick: goto("svindel"), testId: "ai-rabatt-1" },
         ]}
       />
 

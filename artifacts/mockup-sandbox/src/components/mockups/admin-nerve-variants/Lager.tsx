@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { LagerDetaljDrawerOverlay, LagerRecord } from "./LagerDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -55,6 +55,8 @@ export default function Lager() {
     return { sku: r.sku, produkt: r.produkt, beholdning: r.beholdning, maks: r.maks, lager: r.lager, hastighet: r.hastighet, eta: r.eta, kritisk: r.kritisk };
   }, []);
   const [valgtLager, setValgtLager] = useOverlayParam<LagerRecord>("lager", resolveLager);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -87,8 +89,8 @@ export default function Lager() {
 
       <AiInsightRow
         items={[
-          { tone: "kritisk",  label: "KRITISK",  text: "SPF50 Mineral går tom på 36 timer",         sub: "Salgshastighet 8/dag, beholdning 12 — bestill umiddelbart fra Anwar Distribution." },
-          { tone: "advarsel", label: "ADVARSEL", text: "Bergen Pakkeri har 4 dager forsinkelse",    sub: "Påvirker etterforsyning av 12 SKUer — vurder midlertidig flytting til Oslo-lager." },
+          { tone: "kritisk",  label: "KRITISK",  text: "SPF50 Mineral går tom på 36 timer",         sub: "Salgshastighet 8/dag, beholdning 12 — bestill umiddelbart fra Anwar Distribution.", onClick: goto("prod"), testId: "ai-lager-0" },
+          { tone: "advarsel", label: "ADVARSEL", text: "Bergen Pakkeri har 4 dager forsinkelse",    sub: "Påvirker etterforsyning av 12 SKUer — vurder midlertidig flytting til Oslo-lager.", onClick: goto("rapport"), testId: "ai-lager-1" },
         ]}
       />
 

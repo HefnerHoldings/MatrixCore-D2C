@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { SakDetaljDrawerOverlay, SakRecord } from "./SakDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -120,6 +120,8 @@ export default function KundeserviceInnboks() {
     return { id: s.id, navn: s.navn, initialer: s.initialer, kanal: s.kanal, preview: s.preview, tag: s.tag, ventet: s.ventet, prioritet: s.prioritet, tildelt: s.tildelt };
   }, []);
   const [valgtSak, setValgtSak] = useOverlayParam<SakRecord>("sak", resolveSak);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -152,9 +154,9 @@ export default function KundeserviceInnboks() {
 
       <AiInsightRow
         items={[
-          { tone: "kritisk",  label: "KRITISK · SLA",   text: "3 saker har ventet over 4 timer — alle har Høy prioritet", sub: "Eskaler til Anna B. eller Solveig E. — begge har ledig kapasitet de neste 2 t." },
-          { tone: "mulighet", label: "MULIGHET · AI",   text: "AI-svar-utkast brukt i 67% av saker — øk til 80% for å spare 4 t/uke", sub: "Aktiver auto-utkast for kanaler Chat og E-post for å nå målet." },
-          { tone: "advarsel", label: "INFO · TEAM",     text: "Anna Bergersen er topp-presterende denne uken med 24 løste saker", sub: "Snitt-CSAT 4,9 av 5 — kandidat til lead-rolle for ny KS-pilot." },
+          { tone: "kritisk",  label: "KRITISK · SLA",   text: "3 saker har ventet over 4 timer — alle har Høy prioritet", sub: "Eskaler til Anna B. eller Solveig E. — begge har ledig kapasitet de neste 2 t.", onClick: goto("rapport"), testId: "ai-innboks-0" },
+          { tone: "mulighet", label: "MULIGHET · AI",   text: "AI-svar-utkast brukt i 67% av saker — øk til 80% for å spare 4 t/uke", sub: "Aktiver auto-utkast for kanaler Chat og E-post for å nå målet.", onClick: goto("rapport"), testId: "ai-innboks-1" },
+          { tone: "advarsel", label: "INFO · TEAM",     text: "Anna Bergersen er topp-presterende denne uken med 24 løste saker", sub: "Snitt-CSAT 4,9 av 5 — kandidat til lead-rolle for ny KS-pilot.", onClick: goto("kunder"), testId: "ai-innboks-2" },
         ]}
       />
 

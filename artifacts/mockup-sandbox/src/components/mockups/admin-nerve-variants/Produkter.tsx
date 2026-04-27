@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { ProduktDetaljDrawerOverlay, ProduktRecord } from "./ProduktDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -68,6 +68,8 @@ export default function Produkter() {
     return { id: p.id, navn: p.navn, sku: p.sku, pris: p.pris, lager: p.lager, initialer: p.initialer, grad: p.grad };
   }, []);
   const [valgtProdukt, setValgtProdukt] = useOverlayParam<ProduktRecord>("produkt", resolveProdukt);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -100,8 +102,8 @@ export default function Produkter() {
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "SVAKE SKU-ER", text: "4 SKU-er har solgt under 5 enheter siste 30 dager", sub: "Vurder å avpublisere Spray Tan Original og Solskin Oil Travel — frigir lagerplass." },
-          { tone: "mulighet", label: "PRODUKT-FORSLAG", text: "Søk etter «after sun ansikt» har +180 % siste kvartal — vi mangler produkt", sub: "Foreslår å utvikle After-Sun Face Mist 50 ml — estimert 28k MoM omsetning." },
+          { tone: "advarsel", label: "SVAKE SKU-ER", text: "4 SKU-er har solgt under 5 enheter siste 30 dager", sub: "Vurder å avpublisere Spray Tan Original og Solskin Oil Travel — frigir lagerplass.", onClick: goto("lager"), testId: "ai-prod-0" },
+          { tone: "mulighet", label: "PRODUKT-FORSLAG", text: "Søk etter «after sun ansikt» har +180 % siste kvartal — vi mangler produkt", sub: "Foreslår å utvikle After-Sun Face Mist 50 ml — estimert 28k MoM omsetning.", onClick: goto("rapport"), testId: "ai-prod-1" },
         ]}
       />
 

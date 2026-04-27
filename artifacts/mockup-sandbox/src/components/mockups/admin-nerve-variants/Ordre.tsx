@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { NyOrdreModalOverlay } from "./NyOrdreModal";
 import { OrdreDetaljDrawerOverlay, OrdreRecord } from "./OrdreDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
@@ -59,6 +59,8 @@ export default function Ordre() {
     return { id: o.id, kunde: o.kunde, tid: o.tid, belop: o.belop, status: o.status };
   }, []);
   const [valgtOrdre, setValgtOrdre] = useOverlayParam<OrdreRecord>("ordre", resolveOrdre);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -91,8 +93,8 @@ export default function Ordre() {
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "ADVARSEL", text: "3 ordre over 48 timer i Behandles-status", sub: "Ordrer #4884, #4883 og #4881 venter på lager-bekreftelse fra Bergen." },
-          { tone: "mulighet", label: "MULIGHET", text: "Topp-time i dag: 14:00 med 18 ordre/time",  sub: "Vurder å skalere lager-bemanning kl. 13–15 for raskere flyt." },
+          { tone: "advarsel", label: "ADVARSEL", text: "3 ordre over 48 timer i Behandles-status", sub: "Ordrer #4884, #4883 og #4881 venter på lager-bekreftelse fra Bergen.", onClick: goto("lager"), testId: "ai-ordre-0" },
+          { tone: "mulighet", label: "MULIGHET", text: "Topp-time i dag: 14:00 med 18 ordre/time",  sub: "Vurder å skalere lager-bemanning kl. 13–15 for raskere flyt.", onClick: goto("lager"), testId: "ai-ordre-1" },
         ]}
       />
 

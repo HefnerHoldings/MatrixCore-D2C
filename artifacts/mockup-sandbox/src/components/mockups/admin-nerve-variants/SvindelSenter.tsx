@@ -1,4 +1,4 @@
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 
 const accent = ACCENTS.blue;
 
@@ -131,6 +131,8 @@ function ToggleRow({ label, sub, on, testId }: { label: string; sub: string; on:
 }
 
 export default function SvindelSenter() {
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <NerveShell
       activeHub="nettbutikk"
@@ -162,9 +164,9 @@ export default function SvindelSenter() {
 
       <AiInsightRow
         items={[
-          { tone: "kritisk",  label: "KRITISK · IP-MØNSTER", text: "3 ordre fra samme IP-blokk siste time, totalt kr 12 400", sub: "84.213.45.92 — auto-blokkert av regel «Maks 3 forsøk per kort»." },
-          { tone: "advarsel", label: "ADVARSEL · KLARNA",    text: "Klarna-chargeback-rate steg fra 0,12 % til 0,18 %",        sub: "Mønster: 4 av 6 saker knyttet til Express Bronze Tan på .se-domenet." },
-          { tone: "mulighet", label: "MULIGHET · REGEL",     text: "Ny regel ville fanget 4 av 5 siste-måneds-svindler",       sub: "Foreslått: «Flagg ny e-post + ny adresse + beløp over kr 1 500»." },
+          { tone: "kritisk",  label: "KRITISK · IP-MØNSTER", text: "3 ordre fra samme IP-blokk siste time, totalt kr 12 400", sub: "84.213.45.92 — auto-blokkert av regel «Maks 3 forsøk per kort».", onClick: goto("ordre"), testId: "ai-svindel-0" },
+          { tone: "advarsel", label: "ADVARSEL · KLARNA",    text: "Klarna-chargeback-rate steg fra 0,12 % til 0,18 %",        sub: "Mønster: 4 av 6 saker knyttet til Express Bronze Tan på .se-domenet.", onClick: goto("ref"), testId: "ai-svindel-1" },
+          { tone: "mulighet", label: "MULIGHET · REGEL",     text: "Ny regel ville fanget 4 av 5 siste-måneds-svindler",       sub: "Foreslått: «Flagg ny e-post + ny adresse + beløp over kr 1 500».", onClick: goto("rapport"), testId: "ai-svindel-2" },
         ]}
       />
 

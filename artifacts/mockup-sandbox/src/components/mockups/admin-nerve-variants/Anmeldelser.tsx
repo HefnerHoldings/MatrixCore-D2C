@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { AnmeldelseDetaljDrawerOverlay, AnmeldelseRecord } from "./AnmeldelseDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -109,6 +109,8 @@ export default function Anmeldelser() {
     return { id: String(idx), ...anmeldelser[idx] };
   }, []);
   const [valgtAnmeldelse, setValgtAnmeldelse] = useOverlayParam<AnmeldelseRecord>("anmeldelse", resolveAnmeldelse);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -141,8 +143,8 @@ export default function Anmeldelser() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · KATEGORI", text: "Selvbruning-mousse-anmeldelser er overveldende positive (snitt 4,8)", sub: "Løft inntil 3 anmeldelser til produktsiden — estimert +6 % konvertering." },
-          { tone: "advarsel", label: "AI-MODERERING", text: "AI har auto-godkjent 14 anmeldelser i dag · 2 flagget for manuell sjekk", sub: "Banneord-filter slo ut på Lars P. sin anmeldelse — krever beslutning." },
+          { tone: "mulighet", label: "MULIGHET · KATEGORI", text: "Selvbruning-mousse-anmeldelser er overveldende positive (snitt 4,8)", sub: "Løft inntil 3 anmeldelser til produktsiden — estimert +6 % konvertering.", onClick: goto("prod"), testId: "ai-anm-0" },
+          { tone: "advarsel", label: "AI-MODERERING", text: "AI har auto-godkjent 14 anmeldelser i dag · 2 flagget for manuell sjekk", sub: "Banneord-filter slo ut på Lars P. sin anmeldelse — krever beslutning.", onClick: goto("rapport"), testId: "ai-anm-1" },
         ]}
       />
 
