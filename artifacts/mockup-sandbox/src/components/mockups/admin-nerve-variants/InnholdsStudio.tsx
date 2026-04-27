@@ -127,7 +127,12 @@ export default function InnholdsStudio() {
               { t: "Spray Tan vs Lotion — guide", typ: "Artikkel", gen: "Claude Sonnet", konf: 92, seo: 91, vt: "1 t 12 m", over: false, tild: "Anna L." },
               { t: "Tan Eraser Mitt — produktbeskrivelse", typ: "Produkt", gen: "Claude Haiku", konf: 78, seo: 72, vt: "0 t 48 m", over: false, tild: "—" },
             ].map((r, i) => (
-              <tr key={i} className="border-b border-slate-50 last:border-0">
+              <tr
+                key={i}
+                className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60"
+                onClick={goto("review")}
+                data-testid={`row-review-${i}`}
+              >
                 <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.t}</td>
                 <td><StatusPill tone="info">{r.typ}</StatusPill></td>
                 <td className="text-[11px] text-slate-500">{r.gen}</td>
@@ -141,7 +146,12 @@ export default function InnholdsStudio() {
                 </td>
                 <td className="text-right">
                   {r.tild === "—" ? (
-                    <button className={`text-[10px] ${accent.bg} text-white px-2 py-1 rounded`}>Tildel</button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); }}
+                      className={`text-[10px] ${accent.bg} text-white px-2 py-1 rounded`}
+                      data-testid={`btn-tildel-${i}`}
+                    >Tildel</button>
                   ) : (
                     <span className="text-[11px] text-slate-600">{r.tild}</span>
                   )}
