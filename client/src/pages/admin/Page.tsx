@@ -82,7 +82,7 @@ function AdminPageBody() {
   }
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#0B1220]" data-testid="admin-page-shell">
+    <div className="admin-nerve-scope relative h-screen w-screen overflow-hidden bg-[#0B1220]" data-testid="admin-page-shell">
       <Suspense
         fallback={
           <div

@@ -23,7 +23,7 @@ const nav: NavSection[] = [
     items: [
       { id: "domener", label: "Domener", icon: <span>◎</span>, badge: 6 },
       { id: "webhooks", label: "Webhooks", icon: <span>⇆</span>, badge: 14 },
-      { id: "apinokler", label: "API-nøkler", icon: <span>⚿</span> },
+      { id: "apinokler", label: "API-nøkler", icon: <span>⌕</span> },
       { id: "tracking", label: "Sporings-snippets", icon: <span>≣</span> },
     ],
   },

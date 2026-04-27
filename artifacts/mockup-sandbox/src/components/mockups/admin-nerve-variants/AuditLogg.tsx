@@ -121,7 +121,7 @@ export default function AuditLogg() {
         <KpiCard accent={accent} label="HENDELSER 7d"      value="1 248" sub="snitt 178/døgn" delta="+8% vs forrige uke" deltaTone="up"   icon="≡" />
         <KpiCard accent={accent} label="BRUKER-AKSJONER"   value="924"   sub="74% av total"   delta="+12 vs forrige uke" deltaTone="up"   icon="◉" />
         <KpiCard accent={accent} label="AI-AKSJONER"       value="312"   sub="25% av total"   delta="+38 vs forrige uke" deltaTone="up"   icon="◇" />
-        <KpiCard accent={accent} label="KRITISKE 7d"       value="8"     sub="2 trenger gjennomgang" delta="+2 vs forrige uke" deltaTone="down" icon="⚠" />
+        <KpiCard accent={accent} label="KRITISKE 7d"       value="8"     sub="2 trenger gjennomgang" delta="+2 vs forrige uke" deltaTone="down" icon="!" />
       </div>
 
       <AiInsightRow

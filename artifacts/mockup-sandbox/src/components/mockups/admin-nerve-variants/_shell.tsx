@@ -966,7 +966,7 @@ export function NerveShell({
                             <span className="text-[10px] text-zinc-500 font-mono truncate">{e.host}</span>
                           </span>
                           <span className="block text-[11px] text-zinc-400 mt-0.5">{e.desc}</span>
-                          {e.warn && <span className="block text-[10px] text-amber-400/80 mt-1">⚠ {e.warn}</span>}
+                          {e.warn && <span className="block text-[10px] text-amber-400/80 mt-1">! {e.warn}</span>}
                         </span>
                         {active && (
                           <span className="text-[9px] font-mono font-semibold tracking-[0.15em] px-1.5 py-0.5 rounded shrink-0 mt-0.5" style={{ background: `${e.color}22`, color: e.color, boxShadow: `inset 0 0 0 1px ${e.color}44` }}>
@@ -1632,7 +1632,7 @@ export function AiInsightRow({
   items: { tone: "kritisk" | "mulighet" | "advarsel"; label: string; text: string; sub?: string }[];
 }) {
   const toneCfg = {
-    kritisk: { color: "text-rose-600", icon: "⚠", bg: "bg-rose-50" },
+    kritisk: { color: "text-rose-600", icon: "!", bg: "bg-rose-50" },
     mulighet: { color: "text-emerald-600", icon: "↗", bg: "bg-emerald-50" },
     advarsel: { color: "text-amber-600", icon: "!", bg: "bg-amber-50" },
   } as const;

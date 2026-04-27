@@ -203,7 +203,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
       hist.forEach((h) => {
         acc.push({
           type: "kommentar",
-          ikon: "❝",
+          ikon: "◈",
           ts: h.ts ?? parseTidToTs(h.tid, now) ?? 0,
           tid: h.tid,
           av: h.av,

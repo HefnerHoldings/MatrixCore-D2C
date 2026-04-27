@@ -171,7 +171,7 @@ export function AnmeldelseDetaljDrawerOverlay({ onClose, record }: { onClose: ()
         </div>
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-avvis-drawer">✕ Avvis</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-avvis-drawer">! Avvis</button>
           <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid="btn-godkjenn-drawer">✓ Godkjenn</button>
           <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-send-svar-drawer">Send svar</button>
         </div>

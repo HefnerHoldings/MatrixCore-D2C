@@ -233,7 +233,7 @@ export default function SyncLogg() {
                   <td className="py-2.5 text-[12px] text-slate-600">{e.preview}</td>
                   <td className="py-2.5">
                     <StatusPill tone={e.status === "ok" ? "ok" : e.status === "warn" ? "warn" : "crit"}>
-                      {e.status === "ok" ? "● levert" : e.status === "warn" ? "▲ advarsel" : "✕ feilet"}
+                      {e.status === "ok" ? "● levert" : e.status === "warn" ? "▲ advarsel" : "! feilet"}
                     </StatusPill>
                   </td>
                   <td

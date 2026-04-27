@@ -174,7 +174,7 @@ export default function Webhooks() {
                   <td className="pl-4 py-2.5 text-[11px] text-slate-500 font-mono whitespace-nowrap">{h.sist}</td>
                   <td className="py-2.5">
                     <StatusPill tone={h.status}>
-                      {h.status === "ok" ? "● live" : h.status === "warn" ? "▲ tregt" : "✕ feilet"}
+                      {h.status === "ok" ? "● live" : h.status === "warn" ? "▲ tregt" : "! feilet"}
                     </StatusPill>
                   </td>
                   <td className="py-2.5 text-right">
@@ -210,7 +210,7 @@ export default function Webhooks() {
                 </div>
                 <div className="col-span-2">
                   <StatusPill tone={l.status}>
-                    {l.status === "ok" ? "● levert" : l.status === "warn" ? "▲ tregt" : "✕ feilet"}
+                    {l.status === "ok" ? "● levert" : l.status === "warn" ? "▲ tregt" : "! feilet"}
                   </StatusPill>
                 </div>
                 <div className={`col-span-1 text-right font-mono text-[11px] tabular-nums ${l.status === "crit" ? "text-rose-600 font-semibold" : "text-slate-600"}`}>{l.latens}</div>

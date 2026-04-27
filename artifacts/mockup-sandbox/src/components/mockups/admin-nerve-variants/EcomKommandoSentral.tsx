@@ -29,7 +29,7 @@ export default function EcomKommandoSentral() {
     >
       {/* Greeting */}
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">God morgen, Silje 👋</div>
+        <div className="text-[22px] font-semibold text-slate-900">God morgen, Silje </div>
         <div className="text-sm text-slate-500 mt-0.5">Her er dagens butikkstatus for Royal Tan AS.</div>
       </div>
 
@@ -38,7 +38,7 @@ export default function EcomKommandoSentral() {
         <KpiCard accent={accent} label="OMSETNING I DAG" value="485k" sub="NOK" delta="+5.2% vs i går" deltaTone="up" icon="$" />
         <KpiCard accent={accent} label="ORDRE I DAG" value="324" sub="snitt 18/t" delta="+12% vs snitt" deltaTone="up" icon="▤" />
         <KpiCard accent={accent} label="KONVERTERING" value="3.4%" sub="Mål: 3.0%" delta="+0.4pp denne uka" deltaTone="up" icon="◎" />
-        <KpiCard accent={accent} label="AKTIVE HANDLEVOGNER" value="148" sub="29 forlatte siste time" delta="-8 vs snitt" deltaTone="down" icon="🛒" />
+        <KpiCard accent={accent} label="AKTIVE HANDLEVOGNER" value="148" sub="29 forlatte siste time" delta="-8 vs snitt" deltaTone="down" icon="$" />
       </div>
 
       {/* AI insights */}
@@ -133,10 +133,10 @@ export default function EcomKommandoSentral() {
       {/* Channel split bottom */}
       <div className="grid grid-cols-4 gap-4">
         {[
-          { kanal: "Nettbutikk direkte", pct: 58, oms: "281 300", flag: "🌐", tone: "ok" },
-          { kanal: "Google Shopping", pct: 24, oms: "116 400", flag: "🛍", tone: "ok" },
-          { kanal: "Instagram Shop", pct: 12, oms: "58 200", flag: "📷", tone: "warn" },
-          { kanal: "Klarna affiliate", pct: 6, oms: "29 100", flag: "🅺", tone: "ok" },
+          { kanal: "Nettbutikk direkte", pct: 58, oms: "281 300", flag: "◎", tone: "ok" },
+          { kanal: "Google Shopping", pct: 24, oms: "116 400", flag: "$", tone: "ok" },
+          { kanal: "Instagram Shop", pct: 12, oms: "58 200", flag: "◇", tone: "warn" },
+          { kanal: "Klarna affiliate", pct: 6, oms: "29 100", flag: "K", tone: "ok" },
         ].map((c, i) => (
           <div key={i} className="bg-white rounded-lg border border-slate-200 p-4">
             <div className="flex items-center justify-between">

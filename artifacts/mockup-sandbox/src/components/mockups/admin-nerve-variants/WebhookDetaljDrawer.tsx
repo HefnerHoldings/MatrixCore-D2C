@@ -46,7 +46,7 @@ const standardRecord: WebhookRecord = {
 const statusTone: Record<WebhookRecord["status"], { fg: string; label: string }> = {
   ok: { fg: "text-emerald-600", label: "● live" },
   warn: { fg: "text-amber-600", label: "▲ tregt" },
-  crit: { fg: "text-rose-600", label: "✕ feilet" },
+  crit: { fg: "text-rose-600", label: "! feilet" },
 };
 
 export function WebhookDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: WebhookRecord }) {
