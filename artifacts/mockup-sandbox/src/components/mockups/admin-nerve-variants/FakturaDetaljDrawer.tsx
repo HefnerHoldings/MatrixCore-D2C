@@ -1,5 +1,6 @@
 import { Link } from "wouter";
 import { useEscClose } from "./_shell";
+import { formatHendelseTid, useFakturaHendelser } from "./fakturaHendelser";
 
 function FadedParent() {
   return (
@@ -49,6 +50,7 @@ const statusTone: Record<FakturaRecord["status"], string> = {
 export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: FakturaRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
+  const hendelser = useFakturaHendelser(r.nr);
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-faktura-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-faktura-detalj" />
@@ -84,6 +86,30 @@ export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
               <li className="flex items-center justify-between px-3 py-2"><span className="text-slate-600">Enterprise-plan {r.periode}</span><span className="font-semibold tabular-nums text-slate-800">kr 18 400</span></li>
               <li className="flex items-center justify-between px-3 py-2"><span className="text-slate-600">AI-forbruk over plan</span><span className="font-semibold tabular-nums text-slate-800">kr 840</span></li>
             </ul>
+          </section>
+
+          <section data-testid="section-hendelser">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">Hendelser</div>
+              <div className="text-[10px] text-slate-400 tabular-nums">{hendelser.length} oppføring{hendelser.length === 1 ? "" : "er"}</div>
+            </div>
+            {hendelser.length === 0 ? (
+              <div className="text-[12px] text-slate-500 border border-dashed border-slate-200 rounded-md px-3 py-3 bg-slate-50/60" data-testid="text-hendelser-tom">
+                Ingen hendelser registrert ennå.
+              </div>
+            ) : (
+              <ul className="text-[12px] divide-y divide-slate-100 border border-slate-100 rounded-md">
+                {hendelser.map((h, i) => (
+                  <li key={h.id} className="flex items-start gap-3 px-3 py-2.5" data-testid={`drawer-hendelse-${i}`}>
+                    <span className="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 grid place-items-center text-[11px] shrink-0 mt-0.5" aria-hidden>✓</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-slate-800">{h.tekst}</div>
+                      <div className="text-[10px] text-slate-400 font-mono mt-0.5">{formatHendelseTid(h.tidspunkt)}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
 
