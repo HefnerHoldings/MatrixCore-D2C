@@ -12,6 +12,7 @@ type KoblingerTab = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog"
 // API-nøkler / Sync-logg rendrer de eksisterende panel-komponentene
 // EMBEDDED inline i samme NerveShell — ingen redirect til standalone-sider.
 // TAB_ALIAS mapper hvert sidebar-id (definert i koblingerNav) til en lokal tab.
+// IDs IKKE i TAB_ALIAS (tracking, feil) forwardes til parent navBridge → standalone-sider.
 const TAB_ALIAS: Record<string, KoblingerTab> = {
   oversikt: "oversikt",
   butikker: "kilder",
@@ -20,9 +21,7 @@ const TAB_ALIAS: Record<string, KoblingerTab> = {
   import: "kilder",
   webhooks: "webhooks",
   apinokler: "apinokler",
-  tracking: "kilder",
   synclog: "synclog",
-  feil: "synclog",
 };
 
 const koblinger = [
@@ -137,7 +136,7 @@ function OversiktPane() {
         <KpiCard accent={accent} label="AKTIVE KOBLINGER" value="8" sub="4 butikker · 4 landingssider" delta="+1 denne uka" deltaTone="up" icon="⊕" />
         <KpiCard accent={accent} label="SYNC-HELSE" value="98%" sub="1 advarsel · 0 feil" delta="oppetid 99.98%" deltaTone="up" icon="✓" />
         <KpiCard accent={accent} label="EVENTS SISTE TIME" value="1 248" sub="alle kilder samlet" delta="+12% vs snitt" deltaTone="up" icon="≡" />
-        <KpiCard accent={accent} label="DATAVOLUM 30D" value="48 GB" sub="av 200 GB i plan" delta="kostnad: 240 kr" deltaTone="neutral" icon="≣" />
+        <KpiCard accent={accent} label="DATAVOLUM 30D" value="48 GB" sub="av 200 GB i plan" delta="kostnad: 240 kr" deltaTone="neutral" icon="⊙" />
       </div>
 
       <AiInsightRow items={aiInsights} />
@@ -288,7 +287,7 @@ function KilderPane() {
         <KpiCard accent={accent} label="BUTIKKER" value="4" sub="WooCommerce · Shopify · Custom" delta="alle aktive" deltaTone="up" icon="$" />
         <KpiCard accent={accent} label="LANDINGSSIDER" value="4" sub="Webflow · Custom · Pop-up" delta="+1 denne uka" deltaTone="up" icon="▦" />
         <KpiCard accent={accent} label="DOMENER" value="6" sub="alle SSL-aktive" delta="0 utløper <30d" deltaTone="up" icon="◎" />
-        <KpiCard accent={accent} label="CSV-IMPORT" value="2" sub="planlagt: 1 t · 6 t" delta="siste: vellykket" deltaTone="up" icon="↑" />
+        <KpiCard accent={accent} label="CSV-IMPORT" value="2" sub="planlagt: 1 t · 6 t" delta="siste: vellykket" deltaTone="up" icon="→" />
       </div>
 
       <Card title="Alle kilder" subtitle="Butikker og landingssider — én katalog, én ordre-kø">
