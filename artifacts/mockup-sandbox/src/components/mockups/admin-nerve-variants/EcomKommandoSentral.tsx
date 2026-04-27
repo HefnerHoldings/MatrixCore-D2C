@@ -1,4 +1,4 @@
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 
 const accent = ACCENTS.blue;
 
@@ -10,6 +10,10 @@ const dager = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"];
 const mnd = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];
 
 export default function EcomKommandoSentral() {
+  // Hub-bevisst nav-handler — KPI-strippen rutes til relevante undersider i
+  // nettbutikk-sidemenyen. null hvis komponenten åpnes utenfor admin-shell.
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <NerveShell
       activeHub="nettbutikk"
@@ -33,12 +37,16 @@ export default function EcomKommandoSentral() {
         <div className="text-sm text-slate-500 mt-0.5">Her er dagens butikkstatus for Royal Tan AS.</div>
       </div>
 
-      {/* Top KPI strip */}
+      {/* Top KPI strip — hver KPI navigerer til sin underside */}
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="OMSETNING I DAG" value="485k" sub="NOK" delta="+5.2% vs i går" deltaTone="up" icon="$" />
-        <KpiCard accent={accent} label="ORDRE I DAG" value="324" sub="snitt 18/t" delta="+12% vs snitt" deltaTone="up" icon="▤" />
-        <KpiCard accent={accent} label="KONVERTERING" value="3.4%" sub="Mål: 3.0%" delta="+0.4pp denne uka" deltaTone="up" icon="◎" />
-        <KpiCard accent={accent} label="AKTIVE HANDLEVOGNER" value="148" sub="29 forlatte siste time" delta="-8 vs snitt" deltaTone="down" icon="$" />
+        <KpiCard accent={accent} label="OMSETNING I DAG" value="485k" sub="NOK" delta="+5.2% vs i går" deltaTone="up" icon="$"
+          onClick={goto("rapport")} testId="kpi-omsetning" />
+        <KpiCard accent={accent} label="ORDRE I DAG" value="324" sub="snitt 18/t" delta="+12% vs snitt" deltaTone="up" icon="▤"
+          onClick={goto("ordre")} testId="kpi-ordre" />
+        <KpiCard accent={accent} label="KONVERTERING" value="3.4%" sub="Mål: 3.0%" delta="+0.4pp denne uka" deltaTone="up" icon="◎"
+          onClick={goto("rapport")} testId="kpi-konvertering" />
+        <KpiCard accent={accent} label="AKTIVE HANDLEVOGNER" value="148" sub="29 forlatte siste time" delta="-8 vs snitt" deltaTone="down" icon="$"
+          onClick={goto("ordre")} testId="kpi-handlevogner" />
       </div>
 
       {/* AI insights */}

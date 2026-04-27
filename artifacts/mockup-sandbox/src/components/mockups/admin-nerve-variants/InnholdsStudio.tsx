@@ -1,4 +1,4 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, innholdNav } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 
 const accent = ACCENTS.violet;
 
@@ -9,6 +9,10 @@ const dager = ["Man","Tir","Ons","Tor","Fre","Lør","Søn"];
 const mnd = ["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Des"];
 
 export default function InnholdsStudio() {
+  // Hub-bevisst nav-handler — KPI-strippen rutes til relevante undersider i
+  // innhold-sidemenyen. null hvis komponenten åpnes utenfor admin-shell.
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   return (
     <NerveShell
       activeHub="innhold"
@@ -32,10 +36,14 @@ export default function InnholdsStudio() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="GENERERT I DAG" value="96" sub="snitt 11/t" delta="+18% MoM" deltaTone="up" icon="◎" />
-        <KpiCard accent={accent} label="PUBLISERT I DAG" value="42" sub="auto-publisert: 18" delta="+8 vs i går" deltaTone="up" icon="✓" />
-        <KpiCard accent={accent} label="VENTER REVIEW" value="12" sub="Eldste: 4 t gammel" delta="3 over SLA" deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label="AI-KOSTNAD I DAG" value="184" sub="NOK / dag" delta="-12% vs snitt" deltaTone="up" icon="$" />
+        <KpiCard accent={accent} label="GENERERT I DAG" value="96" sub="snitt 11/t" delta="+18% MoM" deltaTone="up" icon="◎"
+          onClick={goto("ai")} testId="kpi-generert" />
+        <KpiCard accent={accent} label="PUBLISERT I DAG" value="42" sub="auto-publisert: 18" delta="+8 vs i går" deltaTone="up" icon="✓"
+          onClick={goto("kalender")} testId="kpi-publisert" />
+        <KpiCard accent={accent} label="VENTER REVIEW" value="12" sub="Eldste: 4 t gammel" delta="3 over SLA" deltaTone="down" icon="!"
+          onClick={goto("review")} testId="kpi-review" />
+        <KpiCard accent={accent} label="AI-KOSTNAD I DAG" value="184" sub="NOK / dag" delta="-12% vs snitt" deltaTone="up" icon="$"
+          onClick={goto("ai")} testId="kpi-ai-kostnad" />
       </div>
 
       <AiInsightRow

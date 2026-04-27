@@ -1,13 +1,17 @@
-import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav, useNerveHubSelect } from "./_shell";
+import type { HubKey } from "./_shell";
 
 type TrendTone = "up" | "down" | "neutral";
 type HealthState = "ok" | "warn" | "crit" | "info" | "neutral";
+
+// Bare hubs som kan navigeres FRA matrixcore — vi viser ikke matrixcore selv som tile.
+type HubTileKey = Exclude<HubKey, "matrixcore">;
 
 const accent = ACCENTS.blue;
 
 
 type HubStat = { label: string; value: string; sub: string; trend: string; tone: TrendTone };
-type HubTile = { id: string; name: string; tag: string; color: string; soft: string; stats: HubStat[]; spark: number[]; breadcrumb: string };
+type HubTile = { id: HubTileKey; name: string; tag: string; color: string; soft: string; stats: HubStat[]; spark: number[]; breadcrumb: string };
 
 const hubTiles: HubTile[] = [
   {
@@ -62,12 +66,16 @@ const activity = [
   { t: "for 1 t", hub: "Innhold", icon: "✎", color: "bg-violet-500", text: "7 nye ad-creatives generert for Meta — venter review" },
 ];
 
-const quickActions = [
-  { label: "Generer artikkel", icon: "✎", color: "#7C3AED", hub: "Innhold & SEO" },
-  { label: "Ny kampanje", icon: "◎", color: "#DB2777", hub: "Markedsføring" },
-  { label: "Koble butikk", icon: "⊕", color: "#059669", hub: "Koblinger" },
-  { label: "Bygg landingsside", icon: "▦", color: "#059669", hub: "Koblinger" },
-  { label: "Eksporter rapport", icon: "↓", color: "#2563EB", hub: "Nettbutikk" },
+// Hver hurtig-handling peker til den hub-en hvor handlingen utføres. Klikket
+// går via samme hub-strip-mapping som NerveShell-toppstripa, slik at brukeren
+// lander direkte i riktig hub uten ekstra mellomsteg.
+type QuickAction = { label: string; icon: string; color: string; hub: HubTileKey; hubLabel: string };
+const quickActions: QuickAction[] = [
+  { label: "Generer artikkel", icon: "✎", color: "#7C3AED", hub: "innhold", hubLabel: "Innhold & SEO" },
+  { label: "Ny kampanje", icon: "◎", color: "#DB2777", hub: "marked", hubLabel: "Markedsføring" },
+  { label: "Koble butikk", icon: "⊕", color: "#059669", hub: "koblinger", hubLabel: "Koblinger" },
+  { label: "Bygg landingsside", icon: "▦", color: "#059669", hub: "koblinger", hubLabel: "Koblinger" },
+  { label: "Eksporter rapport", icon: "↓", color: "#2563EB", hub: "nettbutikk", hubLabel: "Nettbutikk" },
 ];
 
 const healthRows: { name: string; state: HealthState; n: string }[] = [
@@ -79,6 +87,11 @@ const healthRows: { name: string; state: HealthState; n: string }[] = [
 ];
 
 export default function MatrixCorePanel() {
+  // Hub-strip-handler i NerveShell-konteksten — samme bridge som toppstripen og
+  // kommando-paletten bruker. null hvis komponenten åpnes utenfor admin-shell
+  // (mockup-sandbox alenestående); vi nedgradere da pent til ikke-klikkbar.
+  const onHubSelect = useNerveHubSelect();
+  const handleHub = onHubSelect ?? (() => {});
   return (
     <NerveShell
       activeHub="matrixcore"
@@ -110,6 +123,8 @@ export default function MatrixCorePanel() {
           {hubTiles.map((h) => (
             <button
               key={h.id}
+              onClick={() => handleHub(h.id)}
+              data-testid={`tile-hub-${h.id}`}
               className="group relative bg-white rounded-xl border border-slate-200 p-5 text-left hover:shadow-lg transition overflow-hidden"
               style={{ boxShadow: `inset 4px 0 0 ${h.color}` }}
             >
@@ -181,12 +196,14 @@ export default function MatrixCorePanel() {
               {quickActions.map((q, i) => (
                 <button
                   key={i}
+                  onClick={() => handleHub(q.hub)}
+                  data-testid={`btn-quick-${q.hub}-${i}`}
                   className="w-full flex items-center gap-3 p-2.5 rounded-md border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition text-left"
                 >
                   <div className="w-8 h-8 rounded-md grid place-items-center text-white text-sm" style={{ background: q.color }}>{q.icon}</div>
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium text-slate-800">{q.label}</div>
-                    <div className="text-[10px] text-slate-500 font-mono uppercase tracking-wider">→ {q.hub}-hub</div>
+                    <div className="text-[10px] text-slate-500 font-mono uppercase tracking-wider">→ {q.hubLabel}-hub</div>
                   </div>
                   <span className="text-slate-300">→</span>
                 </button>
