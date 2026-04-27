@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { ChurnRisikoDetaljDrawerOverlay, ChurnRisikoRecord } from "./ChurnRisikoDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -38,6 +38,8 @@ export default function AbonnementsMotoren() {
     };
   }, []);
   const [valgtChurn, setValgtChurn] = useOverlayParam<ChurnRisikoRecord>("churn", resolveChurn);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -62,10 +64,14 @@ export default function AbonnementsMotoren() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="MRR" value="241k" sub="NOK / mnd" delta="+4.5% MoM" deltaTone="up" icon="$" />
-        <KpiCard accent={accent} label="ARR" value="2.89M" sub="NOK / år" delta="+38% YoY" deltaTone="up" icon="∑" />
-        <KpiCard accent={accent} label="AKTIVE ABONNENT" value="842" sub="+22 netto i april" delta="+2.7% MoM" deltaTone="up" icon="◉" />
-        <KpiCard accent={accent} label="CHURN" value="3.5%" sub="Mål: < 4.0%" delta="-0.2pp MoM" deltaTone="up" icon="↘" />
+        <KpiCard accent={accent} label="MRR" value="241k" sub="NOK / mnd" delta="+4.5% MoM" deltaTone="up" icon="$"
+          onClick={goto("rapport")} testId="kpi-mrr" />
+        <KpiCard accent={accent} label="ARR" value="2.89M" sub="NOK / år" delta="+38% YoY" deltaTone="up" icon="∑"
+          onClick={goto("rapport")} testId="kpi-arr" />
+        <KpiCard accent={accent} label="AKTIVE ABONNENT" value="842" sub="+22 netto i april" delta="+2.7% MoM" deltaTone="up" icon="◉"
+          onClick={goto("kunder")} testId="kpi-aktive-abo" />
+        <KpiCard accent={accent} label="CHURN" value="3.5%" sub="Mål: < 4.0%" delta="-0.2pp MoM" deltaTone="up" icon="↘"
+          onClick={goto("kunder")} testId="kpi-churn" />
       </div>
 
       <AiInsightRow

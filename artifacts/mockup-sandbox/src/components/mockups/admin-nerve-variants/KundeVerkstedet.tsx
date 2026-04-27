@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, Sparkline, ACCENTS } from "./_shell";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { Kunde360DrawerOverlay, KundeRecord } from "./Kunde360Drawer";
 import { useOverlayParam } from "./useOverlayParam";
 
@@ -27,6 +27,8 @@ export default function KundeVerkstedet() {
     return { id: r.i, navn: r.n, initialer: r.i, segment: r.s };
   }, []);
   const [valgtKunde, setValgtKunde] = useOverlayParam<KundeRecord>("kunde", resolveKunde);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   return (
     <>
     <NerveShell
@@ -51,10 +53,14 @@ export default function KundeVerkstedet() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE KUNDER" value="1 432" sub="siste 12 mnd" delta="+8% mnd-over-mnd" deltaTone="up" icon="◉" />
-        <KpiCard accent={accent} label="NYE I DAG" value="42" sub="14 fra kampanje" delta="+12 vs snitt" deltaTone="up" icon="+" />
-        <KpiCard accent={accent} label="GJ.SNITT NPS" value="68" sub="«Promoters»: 71%" delta="+3 denne mnd" deltaTone="up" icon="★" />
-        <KpiCard accent={accent} label="ÅPNE ORDRE" value="24" sub="3 forsinket" delta="-2 vs i går" deltaTone="up" icon="▤" />
+        <KpiCard accent={accent} label="AKTIVE KUNDER" value="1 432" sub="siste 12 mnd" delta="+8% mnd-over-mnd" deltaTone="up" icon="◉"
+          onClick={goto("loyal")} testId="kpi-aktive-kunder" />
+        <KpiCard accent={accent} label="NYE I DAG" value="42" sub="14 fra kampanje" delta="+12 vs snitt" deltaTone="up" icon="+"
+          onClick={goto("loyal")} testId="kpi-nye-kunder" />
+        <KpiCard accent={accent} label="GJ.SNITT NPS" value="68" sub="«Promoters»: 71%" delta="+3 denne mnd" deltaTone="up" icon="★"
+          onClick={goto("anm")} testId="kpi-nps" />
+        <KpiCard accent={accent} label="ÅPNE ORDRE" value="24" sub="3 forsinket" delta="-2 vs i går" deltaTone="up" icon="▤"
+          onClick={goto("ordre")} testId="kpi-aapne-ordre" />
       </div>
 
       <AiInsightRow

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearch } from "wouter";
-import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, markedNav } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, markedNav, useNerveNavSelect } from "./_shell";
 import { KampanjeWizardOverlay } from "./KampanjeWizard";
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
 import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
@@ -44,6 +44,8 @@ export default function MarkedsPlassen() {
     return buildKampanje(idx);
   }, []);
   const [valgtKampanje, setValgtKampanje] = useOverlayParam<KampanjeRecord>("kampanje", resolveKampanje);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "marked");
   // Cmd+K «Ny kampanje»-action og deeplinks åpner wizard inline via
   // ?wizard=kampanje. wouter sin useSearch reagerer både ved første mount OG
   // ved enhver setLocation/pushState/popstate, så gjentatte cmd+k-trykk
@@ -84,10 +86,14 @@ export default function MarkedsPlassen() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="ROAS DENNE UKA" value="4.5x" sub="Mål: 3.5x" delta="+0.4 vs forrige" deltaTone="up" icon="↗" />
-        <KpiCard accent={accent} label="SPEND I DAG" value="38.2k" sub="av 50k budsjett" delta="76% brukt" deltaTone="neutral" icon="$" />
-        <KpiCard accent={accent} label="CAC" value="248" sub="NOK per kunde" delta="-12% MoM" deltaTone="up" icon="◉" />
-        <KpiCard accent={accent} label="AKTIVE KAMPANJER" value="14" sub="6 planlagt neste uke" delta="2 må optimaliseres" deltaTone="down" icon="!" />
+        <KpiCard accent={accent} label="ROAS DENNE UKA" value="4.5x" sub="Mål: 3.5x" delta="+0.4 vs forrige" deltaTone="up" icon="↗"
+          onClick={goto("rapport")} testId="kpi-roas" />
+        <KpiCard accent={accent} label="SPEND I DAG" value="38.2k" sub="av 50k budsjett" delta="76% brukt" deltaTone="neutral" icon="$"
+          onClick={goto("ann")} testId="kpi-spend" />
+        <KpiCard accent={accent} label="CAC" value="248" sub="NOK per kunde" delta="-12% MoM" deltaTone="up" icon="◉"
+          onClick={goto("attr")} testId="kpi-cac" />
+        <KpiCard accent={accent} label="AKTIVE KAMPANJER" value="14" sub="6 planlagt neste uke" delta="2 må optimaliseres" deltaTone="down" icon="!"
+          onClick={goto("ann")} testId="kpi-kampanjer" />
       </div>
 
       <AiInsightRow
