@@ -269,7 +269,7 @@ const SOURCES: { key: string; label: string; sub: string; status: SourceStatus; 
   { key: "twilio",   label: "Twilio (SMS)",  sub: "OTP + varsler · 432 sendt",             status: "ok",   mark: "T", markBg: "#F22F46" },
 ];
 
-export type PaletteItem = { id: string; label: string; sub?: string; shortcut?: string; hub?: HubKey; kind: "page" | "action" | "customer" };
+export type PaletteItem = { id: string; label: string; sub?: string; shortcut?: string; hub?: HubKey; kind: "page" | "action" | "customer"; customerId?: string };
 const PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
   { group: "Nylig", items: [
     { id: "p-butikk",  label: "Butikk-puls",     sub: "Nettbutikk · Hovedoversikt",         shortcut: "⌘1", hub: "nettbutikk", kind: "page" },
@@ -289,9 +289,9 @@ const PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
     { id: "a-kobling",   label: "Koble ny kilde",    sub: "Shopify, Klaviyo, Meta…",     shortcut: "⌘+", kind: "action" },
   ]},
   { group: "Kunder", items: [
-    { id: "k-anna",   label: "Anna Bergersen",   sub: "VIP · 12 ordre · NOK 24 580",   kind: "customer" },
-    { id: "k-marius", label: "Marius Olsen",     sub: "Siste ordre #4892 · for 2 min",  kind: "customer" },
-    { id: "k-ingrid", label: "Ingrid Halvorsen", sub: "Ny kunde · velkomst sendt",      kind: "customer" },
+    { id: "k-anna",   label: "Anna Bergersen",   sub: "VIP · 12 ordre · NOK 24 580",   kind: "customer", customerId: "AB" },
+    { id: "k-marius", label: "Marius Olsen",     sub: "Siste ordre #4892 · for 2 min",  kind: "customer", customerId: "MS" },
+    { id: "k-ingrid", label: "Ingrid Halvorsen", sub: "Ny kunde · velkomst sendt",      kind: "customer", customerId: "IH" },
   ]},
 ];
 

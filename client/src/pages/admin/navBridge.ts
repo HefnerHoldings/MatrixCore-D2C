@@ -252,9 +252,16 @@ export function useAdminPaletteSelect(opts: AdminNavOptions = {}) {
         if (component) setLocation(`/admin/p/${component}`);
         return;
       }
-      // "customer": gå til kundedetaljer (mock — alle peker til samme demo)
+      // "customer": gå til kundedetaljer for den valgte kunden. customerId
+      // sendes som query-param slik at KundeDetalj kan slå opp riktig kunde
+      // i mock-api/customers. Faller tilbake til /admin/p/KundeDetalj uten
+      // id (KundeDetalj viser da en standard demo-kunde) hvis paletten ikke
+      // har et eksplisitt customerId.
       if (item.kind === "customer") {
-        setLocation("/admin/p/KundeDetalj");
+        const path = item.customerId
+          ? `/admin/p/KundeDetalj?id=${encodeURIComponent(item.customerId)}`
+          : "/admin/p/KundeDetalj";
+        setLocation(path);
         return;
       }
     },
