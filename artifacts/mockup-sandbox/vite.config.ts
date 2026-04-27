@@ -52,7 +52,16 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "src"),
+      // Tving sandkassen til å bruke ROT-prosjektets React/react-dom slik at
+      // wouter (som resolves fra root node_modules) og sandkasse-komponentene
+      // deler EN react-instans. Uten dette får man "Cannot read properties of
+      // null (reading 'useContext')" når wouter sin useSearch/useLocation
+      // brukes inne i mockup-komponenter, fordi sandkassen ellers laster sin
+      // egen lokale react fra artifacts/mockup-sandbox/node_modules/react.
+      react: path.resolve(import.meta.dirname, "..", "..", "node_modules", "react"),
+      "react-dom": path.resolve(import.meta.dirname, "..", "..", "node_modules", "react-dom"),
     },
+    dedupe: ["react", "react-dom"],
   },
   root: path.resolve(import.meta.dirname),
   build: {
