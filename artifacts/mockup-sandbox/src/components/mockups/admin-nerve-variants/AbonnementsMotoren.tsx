@@ -76,9 +76,12 @@ export default function AbonnementsMotoren() {
 
       <AiInsightRow
         items={[
-          { tone: "kritisk", label: "BETALINGSFEIL", text: "5 fornyelser feilet i natt — mistet 6 240 kr", sub: "Auto-purr trigget — manuell oppfølging på 2 av kortene." },
-          { tone: "mulighet", label: "OPPGRADERING", text: "84 kunder på Basic bruker mer enn snittet", sub: "Estimert +14k MRR ved automatisk oppgradering til Premium." },
-          { tone: "advarsel", label: "RISIKO", text: "12 abonnent har ikke logget inn på 60+ dager", sub: "Send «Vi savner deg»-flow før neste fornyelse." },
+          { tone: "kritisk", label: "BETALINGSFEIL", text: "5 fornyelser feilet i natt — mistet 6 240 kr", sub: "Auto-purr trigget — manuell oppfølging på 2 av kortene.",
+            onClick: goto("ref"), testId: "ai-insight-betalingsfeil" },
+          { tone: "mulighet", label: "OPPGRADERING", text: "84 kunder på Basic bruker mer enn snittet", sub: "Estimert +14k MRR ved automatisk oppgradering til Premium.",
+            onClick: goto("kunder"), testId: "ai-insight-oppgradering" },
+          { tone: "advarsel", label: "RISIKO", text: "12 abonnent har ikke logget inn på 60+ dager", sub: "Send «Vi savner deg»-flow før neste fornyelse.",
+            onClick: goto("kunder"), testId: "ai-insight-risiko" },
         ]}
       />
 

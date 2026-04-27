@@ -52,9 +52,12 @@ export default function EcomKommandoSentral() {
       {/* AI insights */}
       <AiInsightRow
         items={[
-          { tone: "kritisk", label: "KRITISK", text: "Solkrem SPF50 går tom på 36 timer", sub: "Anbefaler hastebestilling 200 enheter fra Anwar Distribution." },
-          { tone: "mulighet", label: "MULIGHET", text: "Pakke «After-sun + balm» øker snitt-handlevogn 18%", sub: "Foreslår å løfte den til hovedbanner på forsiden." },
-          { tone: "advarsel", label: "ADVARSEL", text: "Frakt-feil hos PostNord — 3 ordre fast", sub: "Sjekk leveringssporing før kl. 14 for kundekontakt." },
+          { tone: "kritisk", label: "KRITISK", text: "Solkrem SPF50 går tom på 36 timer", sub: "Anbefaler hastebestilling 200 enheter fra Anwar Distribution.",
+            onClick: goto("lager"), testId: "ai-insight-lager" },
+          { tone: "mulighet", label: "MULIGHET", text: "Pakke «After-sun + balm» øker snitt-handlevogn 18%", sub: "Foreslår å løfte den til hovedbanner på forsiden.",
+            onClick: goto("prod"), testId: "ai-insight-pakke" },
+          { tone: "advarsel", label: "ADVARSEL", text: "Frakt-feil hos PostNord — 3 ordre fast", sub: "Sjekk leveringssporing før kl. 14 for kundekontakt.",
+            onClick: goto("ordre"), testId: "ai-insight-frakt" },
         ]}
       />
 

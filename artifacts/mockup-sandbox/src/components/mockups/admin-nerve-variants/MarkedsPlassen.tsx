@@ -98,9 +98,12 @@ export default function MarkedsPlassen() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "ANBEFALING", text: "TikTok «Bronze Glow» har 5.8x ROAS — øk budsjett 50%", sub: "Estimert +12k inntekt med 3k ekstra spend." },
-          { tone: "advarsel", label: "ADVARSEL", text: "Meta «After-sun» CPC opp 38% — kreativ er sliten", sub: "Generer 3 nye creatives. AI-utkast klart i Innholds-studio." },
-          { tone: "kritisk", label: "STOPP", text: "Google Search «Selvbruning sommer» har 0x avkastning — pauset", sub: "3 700 kr brukt uten salg. Vurder ny landingsside før restart." },
+          { tone: "mulighet", label: "ANBEFALING", text: "TikTok «Bronze Glow» har 5.8x ROAS — øk budsjett 50%", sub: "Estimert +12k inntekt med 3k ekstra spend.",
+            onClick: goto("kamp"), testId: "ai-insight-tiktok-roas" },
+          { tone: "advarsel", label: "ADVARSEL", text: "Meta «After-sun» CPC opp 38% — kreativ er sliten", sub: "Generer 3 nye creatives. AI-utkast klart i Innholds-studio.",
+            onClick: goto("studio"), testId: "ai-insight-meta-cpc" },
+          { tone: "kritisk", label: "STOPP", text: "Google Search «Selvbruning sommer» har 0x avkastning — pauset", sub: "3 700 kr brukt uten salg. Vurder ny landingsside før restart.",
+            onClick: goto("ann"), testId: "ai-insight-google-pauset" },
         ]}
       />
 
