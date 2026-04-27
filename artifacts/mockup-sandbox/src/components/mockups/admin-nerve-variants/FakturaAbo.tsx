@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, NavSection } from "./_shell";
-import { FakturaDetaljDrawerOverlay, FakturaRecord } from "./FakturaDetaljDrawer";
+import { FakturaDetaljDrawerOverlay, FakturaRecord, fakturaer, fakturaerByNr } from "./FakturaDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { formatHendelseTidKort, useAlleFakturaHendelser } from "./fakturaHendelser";
 
@@ -31,19 +31,6 @@ const nav: NavSection[] = [
 
 const tabs = ["Oversikt", "Org-profil", "Faktura & abo", "Domener & lokaler", "Audit-logg", "AI-policies", "Team & roller"];
 const activeTab = "Faktura & abo";
-
-type FakturaRow = { nr: string; periode: string; belop: string; status: "ok" | "warn" | "crit"; statusLabel: string; forfall: string };
-
-const fakturaer: FakturaRow[] = [
-  { nr: "FAK-2026-04", periode: "Apr 2026", belop: "kr 19 240", status: "warn", statusLabel: "Skyldig",  forfall: "01.05.2026" },
-  { nr: "FAK-2026-03", periode: "Mar 2026", belop: "kr 18 820", status: "ok",   statusLabel: "Betalt",   forfall: "01.04.2026" },
-  { nr: "FAK-2026-02", periode: "Feb 2026", belop: "kr 18 400", status: "ok",   statusLabel: "Betalt",   forfall: "01.03.2026" },
-  { nr: "FAK-2026-01", periode: "Jan 2026", belop: "kr 18 400", status: "ok",   statusLabel: "Betalt",   forfall: "01.02.2026" },
-  { nr: "FAK-2025-12", periode: "Des 2025", belop: "kr 18 980", status: "ok",   statusLabel: "Betalt",   forfall: "01.01.2026" },
-  { nr: "FAK-2025-11", periode: "Nov 2025", belop: "kr 18 400", status: "ok",   statusLabel: "Betalt",   forfall: "01.12.2025" },
-  { nr: "FAK-2025-10", periode: "Okt 2025", belop: "kr 18 400", status: "ok",   statusLabel: "Betalt",   forfall: "01.11.2025" },
-  { nr: "FAK-2025-09", periode: "Sep 2025", belop: "kr 17 940", status: "crit", statusLabel: "Forfalt",  forfall: "01.10.2025" },
-];
 
 type Forbruk = { label: string; brukt: number; tak: number; enhet: string };
 
@@ -91,10 +78,8 @@ function Switch({ on, idx }: { on: boolean; idx: number }) {
 }
 
 export default function FakturaAbo() {
-  const buildFaktura = (f: FakturaRow): FakturaRecord => ({ id: f.nr, ...f });
   const resolveFaktura = useCallback((id: string): FakturaRecord | null => {
-    const f = fakturaer.find((x) => x.nr === id);
-    return f ? buildFaktura(f) : null;
+    return fakturaerByNr[id] ?? null;
   }, []);
   const [valgtFaktura, setValgtFaktura] = useOverlayParam<FakturaRecord>("faktura", resolveFaktura);
   const alleHendelser = useAlleFakturaHendelser();
@@ -175,7 +160,7 @@ export default function FakturaAbo() {
                 <tr
                   key={i}
                   className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
-                  onClick={() => setValgtFaktura(buildFaktura(f), f.nr)}
+                  onClick={() => setValgtFaktura(f, f.nr)}
                   data-testid={`row-faktura-${i}`}
                 >
                   <td className="py-2.5 font-mono text-[12px] text-slate-700">{f.nr}</td>

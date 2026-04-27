@@ -7,26 +7,61 @@ import {
   useFakturaHendelser,
   type FakturaHendelse,
 } from "./fakturaHendelser";
+import {
+  fakturaAvsender,
+  fakturaBetaling,
+  fakturaerByNr,
+  fakturaLinjerFor,
+  fakturaMottaker,
+  standardFakturaRecord,
+  type FakturaLinje,
+  type FakturaRecord,
+} from "./FakturaDetaljDrawer";
 
-type Linje = { beskrivelse: string; antall: number; pris: string; mva: string; sum: string };
-
-const DEFAULT_FAKTURA_NR = "2026-1248";
-const KUNDE_NAVN = "Anna Bergersen";
-const KUNDE_EPOST = "anna.b@example.no";
+const MOTTAKER_EPOST = "faktura@royaltan.no";
 
 function readFakturaNrFromSearch(search: string): string {
   const params = new URLSearchParams(search);
   const raw = params.get("nr");
   if (raw && raw.trim().length > 0) return raw.trim();
-  return DEFAULT_FAKTURA_NR;
+  return standardFakturaRecord.nr;
 }
 
-const linjer: Linje[] = [
-  { beskrivelse: "Self-Tan Mousse Light",        antall: 2, pris: "kr 349", mva: "25 %", sum: "kr 698" },
-  { beskrivelse: "Bronze Glow Drops",            antall: 1, pris: "kr 349", mva: "25 %", sum: "kr 349" },
-  { beskrivelse: "After-Sun Balm",               antall: 1, pris: "kr 269", mva: "25 %", sum: "kr 269" },
-  { beskrivelse: "Frakt — Posten servicepakke", antall: 1, pris: "kr 79",  mva: "25 %", sum: "kr 79"  },
-];
+function parseBelopTallNok(belop: string): number {
+  const tall = belop.replace(/[^\d]/g, "");
+  return tall ? parseInt(tall, 10) : 0;
+}
+
+function formatKr(verdi: number): string {
+  return `kr ${verdi.toLocaleString("nb-NO").replace(/,/g, " ")}`;
+}
+
+// Bygg en stabil 9-sifret KID fra faktura-nr (luhn-stil sjekksiffer for ekstra
+// realisme). Samme nr gir alltid samme KID, slik at PDF-en matcher drawer-en.
+function buildKid(nr: string): string {
+  const sifre = nr.replace(/[^\d]/g, "");
+  const grunn = (sifre + "0").slice(0, 8).padStart(8, "0");
+  let sum = 0;
+  for (let i = 0; i < grunn.length; i++) {
+    const tall = parseInt(grunn[i], 10);
+    sum += i % 2 === 0 ? tall * 2 : tall;
+  }
+  const sjekk = (10 - (sum % 10)) % 10;
+  return grunn + sjekk;
+}
+
+// Trekker fakturadato fra forfall (forfall - 14 dager). Holder oss til samme
+// dd.mm.yyyy-format som drawer-en bruker.
+function fakturaDatoFra(forfall: string): string {
+  const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(forfall);
+  if (!m) return forfall;
+  const [, dd, mm, yyyy] = m;
+  const d = new Date(Number(yyyy), Number(mm) - 1, Number(dd));
+  d.setDate(d.getDate() - 14);
+  const dd2 = String(d.getDate()).padStart(2, "0");
+  const mm2 = String(d.getMonth() + 1).padStart(2, "0");
+  return `${dd2}.${mm2}.${d.getFullYear()}`;
+}
 
 const EPOST_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -37,14 +72,18 @@ type SendStatus =
 
 function SendEpostModal({
   fakturaNr,
+  mottakerNavn,
+  defaultEpost,
   onClose,
   onSent,
 }: {
   fakturaNr: string;
+  mottakerNavn: string;
+  defaultEpost: string;
   onClose: () => void;
   onSent: (epost: string) => void;
 }) {
-  const [epost, setEpost] = useState(KUNDE_EPOST);
+  const [epost, setEpost] = useState(defaultEpost);
   const [status, setStatus] = useState<SendStatus>({ kind: "idle" });
   const inputRef = useRef<HTMLInputElement | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -110,7 +149,7 @@ function SendEpostModal({
             <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5">
               <div className="text-[10px] tracking-wider text-slate-500 uppercase">Mottaker</div>
               <div className="text-[13px] font-semibold text-slate-900 mt-0.5" data-testid="text-mottaker-navn">
-                {KUNDE_NAVN}
+                {mottakerNavn}
               </div>
               <div className="text-[11px] text-slate-500">Kunde på fakturaen</div>
             </div>
@@ -251,7 +290,18 @@ function SuksessToast({ epost, onClose }: { epost: string; onClose: () => void }
   );
 }
 
-async function lastNedFakturaPdf(fakturaNr: string) {
+async function lastNedFakturaPdf(opts: {
+  fakturaNr: string;
+  record: FakturaRecord;
+  linjer: FakturaLinje[];
+  subtotalEksMva: number;
+  mvaInkl: number;
+  total: number;
+  kid: string;
+  fakturaDato: string;
+  mottakerNavn: string;
+  mottakerEpost: string;
+}) {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4" });
 
@@ -272,17 +322,17 @@ async function lastNedFakturaPdf(fakturaNr: string) {
   doc.setTextColor(...white);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
-  doc.text("R", margin + 4.5, y + 6.2, { align: "center" });
+  doc.text("M", margin + 4.5, y + 6.2, { align: "center" });
 
   doc.setTextColor(...slate900);
   doc.setFontSize(12);
-  doc.text("ROYAL TAN AS", margin + 13, y + 4.5);
+  doc.text("MATRIXCORE AS", margin + 13, y + 4.5);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(...slate600);
   doc.setFontSize(8.5);
-  doc.text("Storgata 1", margin + 13, y + 9);
-  doc.text("0184 Oslo, NO", margin + 13, y + 12.5);
-  doc.text("Org.nr 924 188 762 MVA", margin + 13, y + 16);
+  doc.text("Akersgata 24", margin + 13, y + 9);
+  doc.text("0158 Oslo, NO", margin + 13, y + 12.5);
+  doc.text("Org.nr 918 332 410 MVA", margin + 13, y + 16);
 
   doc.setTextColor(...slate900);
   doc.setFont("helvetica", "normal");
@@ -294,15 +344,17 @@ async function lastNedFakturaPdf(fakturaNr: string) {
   const valueX = pageW - margin;
   doc.setTextColor(...slate500);
   doc.text("Faktura-nr", labelX, y + 13, { align: "left" });
-  doc.text("Fakturadato", labelX, y + 17, { align: "left" });
-  doc.text("Forfallsdato", labelX, y + 21, { align: "left" });
+  doc.text("Periode", labelX, y + 17, { align: "left" });
+  doc.text("Fakturadato", labelX, y + 21, { align: "left" });
+  doc.text("Forfallsdato", labelX, y + 25, { align: "left" });
   doc.setTextColor(...slate900);
   doc.setFont("courier", "normal");
-  doc.text(fakturaNr, valueX, y + 13, { align: "right" });
-  doc.text("24.04.2026", valueX, y + 17, { align: "right" });
-  doc.text("08.05.2026", valueX, y + 21, { align: "right" });
+  doc.text(opts.fakturaNr, valueX, y + 13, { align: "right" });
+  doc.text(opts.record.periode, valueX, y + 17, { align: "right" });
+  doc.text(opts.fakturaDato, valueX, y + 21, { align: "right" });
+  doc.text(opts.record.forfall, valueX, y + 25, { align: "right" });
 
-  y += 36;
+  y += 40;
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
@@ -311,13 +363,13 @@ async function lastNedFakturaPdf(fakturaNr: string) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10.5);
   doc.setTextColor(...slate900);
-  doc.text("Anna Bergersen", margin, y + 5);
+  doc.text(opts.mottakerNavn, margin, y + 5);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...slate600);
-  doc.text("Storgata 12", margin, y + 9.5);
+  doc.text("Storgata 1", margin, y + 9.5);
   doc.text("0184 Oslo", margin, y + 13);
-  doc.text("anna.b@example.no", margin, y + 16.5);
+  doc.text("Org.nr 923 456 789 MVA", margin, y + 16.5);
 
   y += 26;
 
@@ -343,7 +395,7 @@ async function lastNedFakturaPdf(fakturaNr: string) {
   doc.setFontSize(9.5);
   doc.setDrawColor(...slate200);
   doc.setLineWidth(0.2);
-  for (const l of linjer) {
+  for (const l of opts.linjer) {
     doc.setTextColor(...slate800);
     doc.setFont("helvetica", "normal");
     doc.text(l.beskrivelse, colBeskX, y);
@@ -364,19 +416,14 @@ async function lastNedFakturaPdf(fakturaNr: string) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9.5);
   doc.setTextColor(...slate500);
-  doc.text("Subtotal", totalsLabelX, y);
+  doc.text("Subtotal eks. MVA", totalsLabelX, y);
   doc.setTextColor(...slate700);
-  doc.text("kr 1 395", colSumX, y, { align: "right" });
+  doc.text(formatKr(opts.subtotalEksMva), colSumX, y, { align: "right" });
   y += 5;
   doc.setTextColor(...slate500);
   doc.text("MVA 25 %", totalsLabelX, y);
   doc.setTextColor(...slate700);
-  doc.text("kr 349", colSumX, y, { align: "right" });
-  y += 5;
-  doc.setTextColor(...slate500);
-  doc.text("Frakt", totalsLabelX, y);
-  doc.setTextColor(...slate700);
-  doc.text("kr 79", colSumX, y, { align: "right" });
+  doc.text(formatKr(opts.mvaInkl), colSumX, y, { align: "right" });
   y += 3;
 
   doc.setDrawColor(...slate900);
@@ -388,7 +435,7 @@ async function lastNedFakturaPdf(fakturaNr: string) {
   doc.setTextColor(...slate900);
   doc.text("Total", totalsLabelX, y);
   doc.setFontSize(14);
-  doc.text("kr 1 890", colSumX, y + 0.5, { align: "right" });
+  doc.text(opts.record.belop, colSumX, y + 0.5, { align: "right" });
 
   y += 12;
 
@@ -410,7 +457,7 @@ async function lastNedFakturaPdf(fakturaNr: string) {
   doc.setFontSize(10);
   doc.setTextColor(...slate800);
   doc.text("1234.56.78901", piX1, y + 12);
-  doc.text("248104781", piX2, y + 12);
+  doc.text(opts.kid, piX2, y + 12);
   doc.setFont("helvetica", "normal");
   doc.text("Sparebank 1", piX3, y + 12);
 
@@ -419,22 +466,20 @@ async function lastNedFakturaPdf(fakturaNr: string) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...slate700);
-  doc.text("Takk for handelen", pageW / 2, y, { align: "center" });
+  doc.text("Takk for at du bruker MatrixCore", pageW / 2, y, { align: "center" });
   doc.setTextColor(...slate500);
-  doc.text("Spørsmål: hei@royal-tan.no", pageW / 2, y + 4.5, { align: "center" });
+  doc.text("Spørsmål: faktura@matrixcore.no", pageW / 2, y + 4.5, { align: "center" });
   doc.setFont("courier", "normal");
-  doc.text("royal-tan.no", pageW / 2, y + 9, { align: "center" });
+  doc.text("matrixcore.no", pageW / 2, y + 9, { align: "center" });
 
-  doc.save(`Faktura-${fakturaNr}.pdf`);
+  doc.save(`Faktura-${opts.fakturaNr}.pdf`);
 }
 
 export default function FakturaPdfMal() {
   const search = useSearch();
-  const fakturaNr = useMemo(() => readFakturaNrFromSearch(search), [search]);
   const [, setLocation] = useLocation();
   const [modalApen, setModalApen] = useState(false);
   const [toast, setToast] = useState<{ epost: string } | null>(null);
-  const hendelser = useFakturaHendelser(fakturaNr);
 
   useEffect(() => {
     const styleId = "faktura-print-style";
@@ -468,6 +513,23 @@ export default function FakturaPdfMal() {
     };
   }, []);
 
+  const { record, linjer, fakturaNr } = useMemo(() => {
+    const nr = readFakturaNrFromSearch(search);
+    const r: FakturaRecord = fakturaerByNr[nr] ?? standardFakturaRecord;
+    const l: FakturaLinje[] = fakturaLinjerFor(r);
+    return { record: r, linjer: l, fakturaNr: r.nr };
+  }, [search]);
+
+  const hendelser = useFakturaHendelser(fakturaNr);
+
+  const total = parseBelopTallNok(record.belop);
+  // Kr-beløpene i mock-dataen er inkl. MVA. Splitt opp slik at PDF-en viser
+  // korrekt subtotal og MVA (25/125 = 20 % av total).
+  const mvaInkl = Math.round(total * 0.2);
+  const subtotalEksMva = total - mvaInkl;
+  const kid = buildKid(fakturaNr);
+  const fakturaDato = fakturaDatoFra(record.forfall);
+
   function handleClose() {
     if (typeof window !== "undefined" && window.history.length > 1) {
       window.history.back();
@@ -486,7 +548,18 @@ export default function FakturaPdfMal() {
   }
 
   function handleLastNed() {
-    void lastNedFakturaPdf(fakturaNr);
+    void lastNedFakturaPdf({
+      fakturaNr,
+      record,
+      linjer,
+      subtotalEksMva,
+      mvaInkl,
+      total,
+      kid,
+      fakturaDato,
+      mottakerNavn: fakturaMottaker.navn,
+      mottakerEpost: MOTTAKER_EPOST,
+    });
   }
 
   function handleSkrivUt() {
@@ -522,11 +595,11 @@ export default function FakturaPdfMal() {
           <div className="flex items-start gap-3">
             <span className="w-9 h-9 rounded-md bg-slate-900 text-white grid place-items-center text-base" aria-hidden>◧</span>
             <div>
-              <div className="text-[15px] font-bold text-slate-900 tracking-wide">ROYAL TAN AS</div>
+              <div className="text-[15px] font-bold text-slate-900 tracking-wide" data-testid="text-faktura-avsender">{fakturaAvsender.navn}</div>
               <div className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
-                Storgata 1<br />
-                0184 Oslo, NO<br />
-                Org.nr 924 188 762 MVA
+                {fakturaAvsender.adresse1}<br />
+                {fakturaAvsender.adresse2}<br />
+                {fakturaAvsender.orgnr}
               </div>
             </div>
           </div>
@@ -535,8 +608,9 @@ export default function FakturaPdfMal() {
             <table className="text-[11px] text-slate-700 mt-2 ml-auto">
               <tbody>
                 <tr><td className="text-slate-500 pr-3 text-left">Faktura-nr</td><td className="font-mono tabular-nums" data-testid="text-faktura-nr">{fakturaNr}</td></tr>
-                <tr><td className="text-slate-500 pr-3 text-left">Fakturadato</td><td className="font-mono tabular-nums">24.04.2026</td></tr>
-                <tr><td className="text-slate-500 pr-3 text-left">Forfallsdato</td><td className="font-mono tabular-nums">08.05.2026</td></tr>
+                <tr><td className="text-slate-500 pr-3 text-left">Periode</td><td className="font-mono tabular-nums" data-testid="text-faktura-periode">{record.periode}</td></tr>
+                <tr><td className="text-slate-500 pr-3 text-left">Fakturadato</td><td className="font-mono tabular-nums" data-testid="text-faktura-dato">{fakturaDato}</td></tr>
+                <tr><td className="text-slate-500 pr-3 text-left">Forfallsdato</td><td className="font-mono tabular-nums" data-testid="text-faktura-forfall">{record.forfall}</td></tr>
               </tbody>
             </table>
           </div>
@@ -544,11 +618,11 @@ export default function FakturaPdfMal() {
 
         <div className="mt-10">
           <div className="text-[10px] tracking-wider text-slate-500 uppercase">Til</div>
-          <div className="text-[13px] text-slate-900 font-semibold mt-1">{KUNDE_NAVN}</div>
-          <div className="text-[11px] text-slate-600 leading-relaxed">
-            Storgata 12<br />
-            0184 Oslo<br />
-            {KUNDE_EPOST}
+          <div className="text-[13px] text-slate-900 font-semibold mt-1" data-testid="text-faktura-kunde">{fakturaMottaker.navn}</div>
+          <div className="text-[11px] text-slate-600 leading-relaxed" data-testid="text-faktura-kunde-adresse">
+            {fakturaMottaker.adresse1}<br />
+            {fakturaMottaker.adresse2}<br />
+            {fakturaMottaker.orgnr}
           </div>
         </div>
 
@@ -557,9 +631,9 @@ export default function FakturaPdfMal() {
             <tr className="text-[10px] tracking-wider text-slate-500 uppercase border-b-2 border-slate-900">
               <th className="text-left py-2">Beskrivelse</th>
               <th className="text-center w-16">Antall</th>
-              <th className="text-right w-20">Pris</th>
+              <th className="text-right w-24">Pris</th>
               <th className="text-right w-16">MVA</th>
-              <th className="text-right w-24">Sum</th>
+              <th className="text-right w-28">Sum</th>
             </tr>
           </thead>
           <tbody>
@@ -579,20 +653,16 @@ export default function FakturaPdfMal() {
           <table className="text-[12px] text-slate-700 w-72">
             <tbody>
               <tr>
-                <td className="text-slate-500 py-1">Subtotal</td>
-                <td className="text-right tabular-nums">kr 1 395</td>
+                <td className="text-slate-500 py-1">Subtotal eks. MVA</td>
+                <td className="text-right tabular-nums" data-testid="text-faktura-subtotal">{formatKr(subtotalEksMva)}</td>
               </tr>
               <tr>
                 <td className="text-slate-500 py-1">MVA 25 %</td>
-                <td className="text-right tabular-nums">kr 349</td>
-              </tr>
-              <tr>
-                <td className="text-slate-500 py-1">Frakt</td>
-                <td className="text-right tabular-nums">kr 79</td>
+                <td className="text-right tabular-nums" data-testid="text-faktura-mva">{formatKr(mvaInkl)}</td>
               </tr>
               <tr className="border-t-2 border-slate-900">
                 <td className="text-slate-900 font-semibold pt-2">Total</td>
-                <td className="text-right tabular-nums font-bold text-[18px] text-slate-900 pt-2" data-testid="text-faktura-total">kr 1 890</td>
+                <td className="text-right tabular-nums font-bold text-[18px] text-slate-900 pt-2" data-testid="text-faktura-total">{record.belop}</td>
               </tr>
             </tbody>
           </table>
@@ -601,16 +671,16 @@ export default function FakturaPdfMal() {
         <div className="mt-8 border border-slate-200 rounded-md bg-slate-50 px-4 py-3">
           <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5">Betalingsinformasjon</div>
           <ul className="text-[12px] text-slate-700 grid grid-cols-3 gap-3">
-            <li><div className="text-[10px] text-slate-500 uppercase tracking-wider">Konto</div><div className="font-mono tabular-nums mt-0.5">1234.56.78901</div></li>
-            <li><div className="text-[10px] text-slate-500 uppercase tracking-wider">KID</div><div className="font-mono tabular-nums mt-0.5" data-testid="text-kid">248104781</div></li>
-            <li><div className="text-[10px] text-slate-500 uppercase tracking-wider">Bank</div><div className="mt-0.5">Sparebank 1</div></li>
+            <li><div className="text-[10px] text-slate-500 uppercase tracking-wider">Konto</div><div className="font-mono tabular-nums mt-0.5" data-testid="text-konto">{fakturaBetaling.konto}</div></li>
+            <li><div className="text-[10px] text-slate-500 uppercase tracking-wider">KID</div><div className="font-mono tabular-nums mt-0.5" data-testid="text-kid">{kid}</div></li>
+            <li><div className="text-[10px] text-slate-500 uppercase tracking-wider">Bank</div><div className="mt-0.5" data-testid="text-bank">{fakturaBetaling.bank}</div></li>
           </ul>
         </div>
 
         <div className="mt-12 text-center text-[11px] text-slate-500 leading-relaxed">
-          <div className="text-slate-700">Takk for handelen <span aria-hidden>★</span></div>
-          <div className="mt-1">Spørsmål: hei@royal-tan.no</div>
-          <div className="font-mono mt-0.5">royal-tan.no</div>
+          <div className="text-slate-700">Takk for at du bruker MatrixCore <span aria-hidden>★</span></div>
+          <div className="mt-1">Spørsmål: faktura@matrixcore.no</div>
+          <div className="font-mono mt-0.5">matrixcore.no</div>
         </div>
       </div>
 
@@ -619,6 +689,8 @@ export default function FakturaPdfMal() {
       {modalApen && (
         <SendEpostModal
           fakturaNr={fakturaNr}
+          mottakerNavn={fakturaMottaker.navn}
+          defaultEpost={MOTTAKER_EPOST}
           onClose={() => setModalApen(false)}
           onSent={handleSendBekreftet}
         />
