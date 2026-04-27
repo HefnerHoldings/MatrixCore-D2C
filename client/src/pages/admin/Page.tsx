@@ -31,6 +31,8 @@ function isAllowedComponentName(name: string): boolean {
   return /^[A-Za-z][A-Za-z0-9]*$/.test(name) && !name.startsWith("_");
 }
 
+const FULLSCREEN_MOCKUPS_WITH_OWN_CLOSE = new Set(["KvitteringMal", "FakturaPdfMal"]);
+
 export default function AdminPage() {
   return (
     <AdminAuthGate>
@@ -82,8 +84,10 @@ function AdminPageBody() {
     );
   }
 
+  const hideBackFloater = FULLSCREEN_MOCKUPS_WITH_OWN_CLOSE.has(name);
+
   return (
-    <div className="admin-nerve-scope relative h-screen w-screen overflow-hidden bg-[#0B1220]" data-testid="admin-page-shell">
+    <div className="admin-nerve-scope relative h-screen w-screen overflow-y-auto bg-[#0B1220]" data-testid="admin-page-shell">
       <Suspense
         fallback={
           <div
@@ -103,15 +107,17 @@ function AdminPageBody() {
           </NerveHubSelectProvider>
         </NerveNavSelectProvider>
       </Suspense>
-      <Link
-        href="/admin"
-        className="fixed bottom-4 right-4 z-[60] flex items-center gap-2 rounded border border-slate-600 bg-[#0E1626]/95 px-3 py-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-slate-200 shadow-lg backdrop-blur hover:bg-slate-800"
-        data-testid="link-back-admin"
-        title={`Tilbake til admin · ${name}`}
-      >
-        <span>↶</span>
-        <span>tilbake</span>
-      </Link>
+      {!hideBackFloater && (
+        <Link
+          href="/admin"
+          className="fixed bottom-4 right-4 z-[60] flex items-center gap-2 rounded border border-slate-600 bg-[#0E1626]/95 px-3 py-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-slate-200 shadow-lg backdrop-blur hover:bg-slate-800"
+          data-testid="link-back-admin"
+          title={`Tilbake til admin · ${name}`}
+        >
+          <span>↶</span>
+          <span>tilbake</span>
+        </Link>
+      )}
     </div>
   );
 }

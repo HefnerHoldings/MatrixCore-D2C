@@ -1,4 +1,16 @@
+import { useMemo } from "react";
+import { useLocation, useSearch } from "wouter";
+
 type Linje = { beskrivelse: string; antall: number; pris: string; mva: string; sum: string };
+
+const DEFAULT_FAKTURA_NR = "2026-1248";
+
+function readFakturaNrFromSearch(search: string): string {
+  const params = new URLSearchParams(search);
+  const raw = params.get("nr");
+  if (raw && raw.trim().length > 0) return raw.trim();
+  return DEFAULT_FAKTURA_NR;
+}
 
 const linjer: Linje[] = [
   { beskrivelse: "Self-Tan Mousse Light",        antall: 2, pris: "kr 349", mva: "25 %", sum: "kr 698" },
@@ -8,10 +20,22 @@ const linjer: Linje[] = [
 ];
 
 export default function FakturaPdfMal() {
+  const search = useSearch();
+  const fakturaNr = useMemo(() => readFakturaNrFromSearch(search), [search]);
+  const [, setLocation] = useLocation();
+
+  function handleClose() {
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    setLocation("/admin/p/FakturaAbo");
+  }
+
   return (
     <div className="min-h-screen bg-slate-200 py-8 px-6" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <div className="max-w-[680px] mx-auto mb-4 flex items-center justify-between bg-white rounded-md border border-slate-200 px-4 py-2 shadow-sm">
-        <div className="text-[12px] text-slate-600 font-mono">Faktura 2026-1248.pdf</div>
+        <div className="text-[12px] text-slate-600 font-mono" data-testid="text-fil-navn">Faktura {fakturaNr}.pdf</div>
         <div className="flex items-center gap-1.5">
           <button className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 flex items-center gap-1" data-testid="btn-last-ned">
             <span aria-hidden>▤</span> Last ned
@@ -20,7 +44,7 @@ export default function FakturaPdfMal() {
           <button className="text-[12px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 flex items-center gap-1" data-testid="btn-send-epost">
             <span aria-hidden>✉</span> Send via e-post
           </button>
-          <button className="text-[12px] bg-slate-900 text-white rounded-md px-2.5 py-1" data-testid="btn-lukk">Lukk</button>
+          <button onClick={handleClose} className="text-[12px] bg-slate-900 text-white rounded-md px-2.5 py-1" data-testid="btn-lukk">Lukk</button>
         </div>
       </div>
 
@@ -45,7 +69,7 @@ export default function FakturaPdfMal() {
             <div className="text-[28px] font-light text-slate-900 tracking-widest">FAKTURA</div>
             <table className="text-[11px] text-slate-700 mt-2 ml-auto">
               <tbody>
-                <tr><td className="text-slate-500 pr-3 text-left">Faktura-nr</td><td className="font-mono tabular-nums" data-testid="text-faktura-nr">2026-1248</td></tr>
+                <tr><td className="text-slate-500 pr-3 text-left">Faktura-nr</td><td className="font-mono tabular-nums" data-testid="text-faktura-nr">{fakturaNr}</td></tr>
                 <tr><td className="text-slate-500 pr-3 text-left">Fakturadato</td><td className="font-mono tabular-nums">24.04.2026</td></tr>
                 <tr><td className="text-slate-500 pr-3 text-left">Forfallsdato</td><td className="font-mono tabular-nums">08.05.2026</td></tr>
               </tbody>

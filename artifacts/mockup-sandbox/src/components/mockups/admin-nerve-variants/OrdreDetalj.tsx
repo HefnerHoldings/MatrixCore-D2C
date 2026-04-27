@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 
 const accent = ACCENTS.blue;
@@ -35,7 +36,7 @@ export default function OrdreDetalj() {
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-refunder-ordre">Refunder ↶</button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-paa-nytt">Send på nytt</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-print-kvittering">Print kvittering ▤</button>
+          <Link href="/admin/p/KvitteringMal?ordre=RT-10847" className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-print-kvittering">Print kvittering ▤</Link>
         </>
       }
     >

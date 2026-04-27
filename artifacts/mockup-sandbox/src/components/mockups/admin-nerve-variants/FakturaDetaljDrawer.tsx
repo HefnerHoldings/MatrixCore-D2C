@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { useEscClose } from "./_shell";
 
 function FadedParent() {
@@ -87,7 +88,13 @@ export function FakturaDetaljDrawerOverlay({ onClose, record }: { onClose: () =>
         </div>
 
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid="btn-last-pdf-drawer">↧ PDF</button>
+          <Link
+            href={`/admin/p/FakturaPdfMal?nr=${encodeURIComponent(r.nr)}`}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700"
+            data-testid="btn-last-pdf-drawer"
+          >
+            ↧ PDF
+          </Link>
           <button className="text-sm bg-cyan-600 text-white rounded-md px-3 py-1.5 hover:bg-cyan-700" data-testid="btn-betal-faktura">Betal nå</button>
         </div>
       </div>
