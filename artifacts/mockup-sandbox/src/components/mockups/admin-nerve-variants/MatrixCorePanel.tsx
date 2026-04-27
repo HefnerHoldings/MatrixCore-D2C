@@ -50,20 +50,39 @@ const TONE_STYLES: Record<TrendTone, { color: string; arrow: string }> = {
   neutral: { color: "text-slate-500",   arrow: "→" },
 };
 
-const aiInsights = [
-  { tone: "kritisk" as const, label: "KRITISK · NETTBUTIKK", text: "Solkrem SPF50 går tom på 36 timer", sub: "Auto-bestilling klar i Nettbutikk-hub. Trykk for å bekrefte." },
-  { tone: "mulighet" as const, label: "MULIGHET · MARKED", text: "TikTok «Bronze Glow» har 5.8x ROAS — øk budsjett 50%", sub: "Estimert +12k inntekt. Innholds-hub har klar 3 nye creatives." },
-  { tone: "advarsel" as const, label: "ADVARSEL · KOBLINGER", text: "Klarna-shop sync forsinket — 8 ordre venter", sub: "Webhook svarer ikke. Feilsøk i Koblinger-hub." },
+type AiInsightItem = {
+  tone: "kritisk" | "mulighet" | "advarsel";
+  label: string;
+  text: string;
+  sub: string;
+  hubKey: HubTileKey;
+  testId: string;
+};
+const aiInsights: AiInsightItem[] = [
+  { tone: "kritisk", label: "KRITISK · NETTBUTIKK", text: "Solkrem SPF50 går tom på 36 timer", sub: "Auto-bestilling klar i Nettbutikk-hub. Trykk for å bekrefte.",
+    hubKey: "nettbutikk", testId: "ai-insight-spf50" },
+  { tone: "mulighet", label: "MULIGHET · MARKED", text: "TikTok «Bronze Glow» har 5.8x ROAS — øk budsjett 50%", sub: "Estimert +12k inntekt. Innholds-hub har klar 3 nye creatives.",
+    hubKey: "marked", testId: "ai-insight-tiktok-roas" },
+  { tone: "advarsel", label: "ADVARSEL · KOBLINGER", text: "Klarna-shop sync forsinket — 8 ordre venter", sub: "Webhook svarer ikke. Feilsøk i Koblinger-hub.",
+    hubKey: "koblinger", testId: "ai-insight-klarna-sync" },
 ];
 
-const activity = [
-  { t: "for 2 min", hub: "Nettbutikk", icon: "$", color: "bg-blue-500", text: "Ny ordre #4892 — Ingrid Halvorsen — kr 1 240" },
-  { t: "for 8 min", hub: "Markedsføring", icon: "◎", color: "bg-pink-500", text: "Kampanje «Vår-bronze» nådde 50k visninger — ROAS 5.8x" },
-  { t: "for 14 min", hub: "Innhold", icon: "✎", color: "bg-violet-500", text: "Artikkel «Slik velger du selvbruning» publisert til 4 landingssider" },
-  { t: "for 22 min", hub: "Koblinger", icon: "⊕", color: "bg-emerald-500", text: "Ny landingsside «klarnashop.royaltan.no» aktivert" },
-  { t: "for 38 min", hub: "Nettbutikk", icon: "$", color: "bg-blue-500", text: "Lager-varsel: After-sun balm under 50 enheter (Bergen)" },
-  { t: "for 1 t", hub: "Markedsføring", icon: "◎", color: "bg-pink-500", text: "AI pauset Google-kampanje «Selvbruning sommer» — 0x ROAS" },
-  { t: "for 1 t", hub: "Innhold", icon: "✎", color: "bg-violet-500", text: "7 nye ad-creatives generert for Meta — venter review" },
+type ActivityItem = { t: string; hub: string; icon: string; color: string; text: string; hubKey: HubTileKey; testId: string };
+const activity: ActivityItem[] = [
+  { t: "for 2 min", hub: "Nettbutikk", icon: "$", color: "bg-blue-500", text: "Ny ordre #4892 — Ingrid Halvorsen — kr 1 240",
+    hubKey: "nettbutikk", testId: "activity-ordre-4892" },
+  { t: "for 8 min", hub: "Markedsføring", icon: "◎", color: "bg-pink-500", text: "Kampanje «Vår-bronze» nådde 50k visninger — ROAS 5.8x",
+    hubKey: "marked", testId: "activity-kampanje-var-bronze" },
+  { t: "for 14 min", hub: "Innhold", icon: "✎", color: "bg-violet-500", text: "Artikkel «Slik velger du selvbruning» publisert til 4 landingssider",
+    hubKey: "innhold", testId: "activity-artikkel-selvbruning" },
+  { t: "for 22 min", hub: "Koblinger", icon: "⊕", color: "bg-emerald-500", text: "Ny landingsside «klarnashop.royaltan.no» aktivert",
+    hubKey: "koblinger", testId: "activity-landing-klarnashop" },
+  { t: "for 38 min", hub: "Nettbutikk", icon: "$", color: "bg-blue-500", text: "Lager-varsel: After-sun balm under 50 enheter (Bergen)",
+    hubKey: "nettbutikk", testId: "activity-lager-aftersun" },
+  { t: "for 1 t", hub: "Markedsføring", icon: "◎", color: "bg-pink-500", text: "AI pauset Google-kampanje «Selvbruning sommer» — 0x ROAS",
+    hubKey: "marked", testId: "activity-google-pauset" },
+  { t: "for 1 t", hub: "Innhold", icon: "✎", color: "bg-violet-500", text: "7 nye ad-creatives generert for Meta — venter review",
+    hubKey: "innhold", testId: "activity-creatives-meta" },
 ];
 
 // Hver hurtig-handling peker til den hub-en hvor handlingen utføres. Klikket
@@ -166,7 +185,18 @@ export default function MatrixCorePanel() {
       </div>
 
       {/* Cross-hub AI insights */}
-      <AiInsightRow title="AI-innsikt på tvers av hubs" updated="OPPDATERT NETTOPP" items={aiInsights} />
+      <AiInsightRow
+        title="AI-innsikt på tvers av hubs"
+        updated="OPPDATERT NETTOPP"
+        items={aiInsights.map((it) => ({
+          tone: it.tone,
+          label: it.label,
+          text: it.text,
+          sub: it.sub,
+          onClick: () => handleHub(it.hubKey),
+          testId: it.testId,
+        }))}
+      />
 
       {/* Activity + Quick actions */}
       <div className="grid grid-cols-3 gap-4">
@@ -175,16 +205,23 @@ export default function MatrixCorePanel() {
         >
           <ul className="space-y-3">
             {activity.map((a, i) => (
-              <li key={i} className="flex items-start gap-3 pb-3 border-b border-slate-100 last:border-0 last:pb-0">
-                <div className={`w-7 h-7 rounded-md ${a.color} text-white grid place-items-center text-xs shrink-0`}>{a.icon}</div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 text-[10px] mb-0.5">
-                    <span className="text-slate-400 font-mono uppercase tracking-wider">{a.t}</span>
-                    <span className="text-slate-300">·</span>
-                    <span className="font-mono uppercase tracking-wider text-slate-500">{a.hub}</span>
+              <li key={i} className="border-b border-slate-100 last:border-0">
+                <button
+                  type="button"
+                  onClick={() => handleHub(a.hubKey)}
+                  data-testid={a.testId}
+                  className="w-full text-left flex items-start gap-3 pb-3 last:pb-0 -mx-2 px-2 py-1 rounded-md hover:bg-slate-50 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                >
+                  <div className={`w-7 h-7 rounded-md ${a.color} text-white grid place-items-center text-xs shrink-0`}>{a.icon}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 text-[10px] mb-0.5">
+                      <span className="text-slate-400 font-mono uppercase tracking-wider">{a.t}</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="font-mono uppercase tracking-wider text-slate-500">{a.hub}</span>
+                    </div>
+                    <div className="text-sm text-slate-800">{a.text}</div>
                   </div>
-                  <div className="text-sm text-slate-800">{a.text}</div>
-                </div>
+                </button>
               </li>
             ))}
           </ul>

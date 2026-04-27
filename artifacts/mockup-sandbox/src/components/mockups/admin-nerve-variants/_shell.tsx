@@ -1824,7 +1824,14 @@ export function AiInsightRow({
   items,
 }: {
   title?: string; updated?: string;
-  items: { tone: "kritisk" | "mulighet" | "advarsel"; label: string; text: string; sub?: string }[];
+  items: {
+    tone: "kritisk" | "mulighet" | "advarsel";
+    label: string;
+    text: string;
+    sub?: string;
+    onClick?: () => void;
+    testId?: string;
+  }[];
 }) {
   const toneCfg = {
     kritisk: { color: "text-rose-600", icon: "!", bg: "bg-rose-50" },
@@ -1841,16 +1848,37 @@ export function AiInsightRow({
         <div className="text-[10px] tracking-wider text-slate-400">{updated}</div>
       </div>
       <div className="grid grid-cols-3 gap-3">
-        {items.map((it, i) => (
-          <div key={i} className="border border-slate-200 rounded-md p-3">
-            <div className="flex items-start gap-2 mb-1">
-              <div className={`w-5 h-5 rounded ${toneCfg[it.tone].bg} ${toneCfg[it.tone].color} grid place-items-center text-[11px] shrink-0`}>{toneCfg[it.tone].icon}</div>
-              <div className={`text-[10px] tracking-[0.15em] uppercase font-semibold ${toneCfg[it.tone].color}`}>{it.label}</div>
+        {items.map((it, i) => {
+          const interactive = typeof it.onClick === "function";
+          const inner = (
+            <>
+              <div className="flex items-start gap-2 mb-1">
+                <div className={`w-5 h-5 rounded ${toneCfg[it.tone].bg} ${toneCfg[it.tone].color} grid place-items-center text-[11px] shrink-0`}>{toneCfg[it.tone].icon}</div>
+                <div className={`text-[10px] tracking-[0.15em] uppercase font-semibold ${toneCfg[it.tone].color}`}>{it.label}</div>
+              </div>
+              <div className="text-sm font-medium text-slate-800 leading-snug">{it.text}</div>
+              {it.sub && <div className="text-[11px] text-slate-500 mt-1">{it.sub}</div>}
+            </>
+          );
+          if (interactive) {
+            return (
+              <button
+                key={i}
+                type="button"
+                onClick={it.onClick}
+                data-testid={it.testId}
+                className="text-left border border-slate-200 rounded-md p-3 hover:border-slate-300 hover:bg-slate-50 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+              >
+                {inner}
+              </button>
+            );
+          }
+          return (
+            <div key={i} data-testid={it.testId} className="border border-slate-200 rounded-md p-3">
+              {inner}
             </div>
-            <div className="text-sm font-medium text-slate-800 leading-snug">{it.text}</div>
-            {it.sub && <div className="text-[11px] text-slate-500 mt-1">{it.sub}</div>}
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

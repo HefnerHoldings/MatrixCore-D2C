@@ -48,9 +48,12 @@ export default function InnholdsStudio() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "FORSLAG", text: "Topp-artikkel «Selvbruning sommer» rangerer #3 på Google", sub: "Generer 4 oppfølgende artikler — estimert +28% organisk trafikk." },
-          { tone: "advarsel", label: "TONE-AVVIK", text: "3 produkt-tekster avviker fra merkevare-stemme", sub: "Gått tilbake til generering med oppdatert prompt-mal." },
-          { tone: "kritisk", label: "REVIEW-KØ", text: "12 elementer venter — eldste er 4 t over SLA", sub: "Anna er logget av. Tildel review til Marius for å holde flyten." },
+          { tone: "mulighet", label: "FORSLAG", text: "Topp-artikkel «Selvbruning sommer» rangerer #3 på Google", sub: "Generer 4 oppfølgende artikler — estimert +28% organisk trafikk.",
+            onClick: goto("art"), testId: "ai-insight-topp-artikkel" },
+          { tone: "advarsel", label: "TONE-AVVIK", text: "3 produkt-tekster avviker fra merkevare-stemme", sub: "Gått tilbake til generering med oppdatert prompt-mal.",
+            onClick: goto("ai"), testId: "ai-insight-tone-avvik" },
+          { tone: "kritisk", label: "REVIEW-KØ", text: "12 elementer venter — eldste er 4 t over SLA", sub: "Anna er logget av. Tildel review til Marius for å holde flyten.",
+            onClick: goto("review"), testId: "ai-insight-review-ko" },
         ]}
       />
 

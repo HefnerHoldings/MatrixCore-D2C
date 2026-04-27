@@ -65,9 +65,12 @@ export default function KundeVerkstedet() {
 
       <AiInsightRow
         items={[
-          { tone: "kritisk", label: "KRITISK", text: "12 VIP-kunder har ikke kjøpt på 90+ dager", sub: "Anbefaler personlig win-back e-post med 15% kode innen kvelden." },
-          { tone: "mulighet", label: "MULIGHET", text: "RFM-segment «Steady regulars» klar for cross-sell", sub: "After-sun + balm bundle har 34% relevans-treff." },
-          { tone: "advarsel", label: "ADVARSEL", text: "Negativ trend i NPS for ordrer >5 dager frakt", sub: "Vurder skifte fra Bring til PostNord på Vestlandet." },
+          { tone: "kritisk", label: "KRITISK", text: "12 VIP-kunder har ikke kjøpt på 90+ dager", sub: "Anbefaler personlig win-back e-post med 15% kode innen kvelden.",
+            onClick: goto("loyal"), testId: "ai-insight-vip-winback" },
+          { tone: "mulighet", label: "MULIGHET", text: "RFM-segment «Steady regulars» klar for cross-sell", sub: "After-sun + balm bundle har 34% relevans-treff.",
+            onClick: goto("seg"), testId: "ai-insight-rfm-segment" },
+          { tone: "advarsel", label: "ADVARSEL", text: "Negativ trend i NPS for ordrer >5 dager frakt", sub: "Vurder skifte fra Bring til PostNord på Vestlandet.",
+            onClick: goto("anm"), testId: "ai-insight-nps-frakt" },
         ]}
       />
 
