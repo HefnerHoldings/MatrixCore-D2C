@@ -82,40 +82,34 @@ function AdminPageBody() {
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-[#0B1220]" data-testid="admin-page-shell">
-      <div className="sticky top-0 z-50 flex shrink-0 items-center gap-3 border-b border-slate-800 bg-[#0E1626] px-4 py-2 text-[12px] text-slate-300">
-        <Link
-          href="/admin"
-          className="rounded border border-slate-700 px-2 py-1 hover:bg-slate-800"
-          data-testid="link-back-admin"
-        >
-          ↶ tilbake
-        </Link>
-        <span className="text-slate-600">/</span>
-        <span className="text-slate-500 uppercase tracking-[0.14em] text-[10px]">admin</span>
-        <span className="text-slate-600">/</span>
-        <span data-testid={`text-component-name`}>{name}</span>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        <Suspense
-          fallback={
-            <div
-              className="flex h-full items-center justify-center text-sm text-slate-400"
-              data-testid="admin-page-loading"
-            >
-              <span className="animate-pulse">◐ laster …</span>
-            </div>
-          }
-        >
-          <NerveNavSelectProvider value={handleNavSelect}>
-            <NerveHubSelectProvider value={handleHubSelect}>
-              <NervePaletteSelectProvider value={handlePaletteSelect}>
-                <Component />
-              </NervePaletteSelectProvider>
-            </NerveHubSelectProvider>
-          </NerveNavSelectProvider>
-        </Suspense>
-      </div>
+    <div className="relative h-screen w-screen overflow-hidden bg-[#0B1220]" data-testid="admin-page-shell">
+      <Suspense
+        fallback={
+          <div
+            className="flex h-full items-center justify-center text-sm text-slate-400"
+            data-testid="admin-page-loading"
+          >
+            <span className="animate-pulse">◐ laster …</span>
+          </div>
+        }
+      >
+        <NerveNavSelectProvider value={handleNavSelect}>
+          <NerveHubSelectProvider value={handleHubSelect}>
+            <NervePaletteSelectProvider value={handlePaletteSelect}>
+              <Component />
+            </NervePaletteSelectProvider>
+          </NerveHubSelectProvider>
+        </NerveNavSelectProvider>
+      </Suspense>
+      <Link
+        href="/admin"
+        className="fixed bottom-4 right-4 z-[60] flex items-center gap-2 rounded border border-slate-600 bg-[#0E1626]/95 px-3 py-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-slate-200 shadow-lg backdrop-blur hover:bg-slate-800"
+        data-testid="link-back-admin"
+        title={`Tilbake til admin · ${name}`}
+      >
+        <span>↶</span>
+        <span>tilbake</span>
+      </Link>
     </div>
   );
 }
