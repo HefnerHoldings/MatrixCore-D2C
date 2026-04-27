@@ -1,4 +1,4 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS, innholdNav } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 
 const accent = ACCENTS.violet;
 
@@ -84,6 +84,8 @@ const gaps: GapRow[] = [
 ];
 
 export default function SeoRadar() {
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   return (
     <NerveShell
       activeHub="innhold"
@@ -115,8 +117,8 @@ export default function SeoRadar() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "POSISJONS-LØFT", text: "«selvbruning ansikt» har klatret fra pos 14 til pos 6 siste 14 d", sub: "+1 200 sesjoner/uke estimert. Push intern lenking fra blogg-sider for å nå topp 3." },
-          { tone: "mulighet", label: "INNHOLDS-GAP", text: "Lag innholdsside for «mousse vs lotion selvbruning» — 8 600 søk/mnd, vi rangerer ikke", sub: "Konkurrenter har tynt innhold på pos 1–3. Estimert pos 5–7 innen 6 uker." },
+          { tone: "mulighet", label: "POSISJONS-LØFT", text: "«selvbruning ansikt» har klatret fra pos 14 til pos 6 siste 14 d", sub: "+1 200 sesjoner/uke estimert. Push intern lenking fra blogg-sider for å nå topp 3.", onClick: goto("art"), testId: "ai-seo-0" },
+          { tone: "mulighet", label: "INNHOLDS-GAP", text: "Lag innholdsside for «mousse vs lotion selvbruning» — 8 600 søk/mnd, vi rangerer ikke", sub: "Konkurrenter har tynt innhold på pos 1–3. Estimert pos 5–7 innen 6 uker.", onClick: goto("art"), testId: "ai-seo-1" },
         ]}
       />
 
