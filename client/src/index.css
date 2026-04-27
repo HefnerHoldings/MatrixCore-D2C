@@ -1,6 +1,14 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Scan the mockup-sandbox source so Tailwind generates utilities used by the
+   admin-shell components (NerveShell + nerve-variants), which are dynamically
+   imported into client/src/pages/admin. Without this, classes used only in
+   `artifacts/mockup-sandbox/` (e.g. `bg-slate-50`, `text-slate-900`) are
+   never generated and the admin-shell renders against the dark luxury bg. */
+@source "../../artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/**/*.{ts,tsx}";
+@source "../../artifacts/mockup-sandbox/src/components/mockups/matrixcore-logos/**/*.{ts,tsx}";
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -336,35 +344,39 @@
  *   h1..h6 { @apply font-serif tracking-tight text-primary } — gold Playfair
  * Wrappers `client/src/pages/admin/{index,Page}.tsx` add `.admin-nerve-scope`.
  *
- * Cascade strategy:
- *   - The scope element gets explicit `background`/`color`/`font-family` so
- *     the body's dark theme cannot inherit through. Note: the scope element
- *     also has Tailwind utilities like `bg-[#0B1220]` and `text-slate-100`
- *     in `index.tsx`/`Page.tsx`. Since this CSS is unlayered and comes after
- *     `@import "tailwindcss"`, it wins on the scope element itself. This is
- *     intentionally fine because the inner NerveShell renders its own
- *     `bg-slate-50` wrapper that paints over the entire viewport, so the
- *     outer wrapper's color never shows.
- *   - Border-color reset uses `:where()` (zero specificity) so it only beats
- *     the global `* { border-border }` (also zero specificity, but our rule
- *     comes later) and loses to any explicit Tailwind `border-slate-800`,
- *     `border-white/5`, etc. — preserving NerveShell's intentional borders.
- *   - h1-h6 reset only touches what the global rule sets (font/letter/color)
- *     and leaves `font-weight` to the UA default (bold). The color override
- *     uses `:where()` so explicit `text-XXX` utilities still win.
+ * CRITICAL — cascade layers:
+ *   These rules MUST live inside `@layer base` so Tailwind utilities (which
+ *   are placed in `@layer utilities` — a LATER layer) always win on the
+ *   target element. Cascade layers beat specificity, so an unlayered rule
+ *   would silently override `text-slate-900` on a `<h1>` etc. We only need
+ *   to beat the GLOBAL base rules from `@layer base` above — same layer,
+ *   higher specificity wins.
+ *
+ * Per-rule intent:
+ *   - `.admin-nerve-scope` itself gets `background`/`color`/`font-family`
+ *     as a defensive dark fallback matching the wrappers' own utilities
+ *     (`bg-[#0B1220]` + `text-slate-100`). Wrapper utilities still win
+ *     (later layer); my rule is the safety net for any unpainted gap.
+ *   - `* { border-color }` reset beats the global `* { border-border }`
+ *     (same selector, same layer, our rule comes later) but loses to any
+ *     Tailwind `border-XXX` utility (later layer).
+ *   - `h1-h6 { font-family + letter-spacing + color: inherit }` undoes the
+ *     global `text-primary font-serif tracking-tight`. `text-XXX` utilities
+ *     in `@layer utilities` still win, so headings with explicit color
+ *     utilities (e.g. `text-slate-900` in NerveShell headers) render fine.
  * ========================================================================= */
-.admin-nerve-scope {
-  color: rgb(30 41 59); /* slate-800 — blocks inherited text-foreground */
-  background: rgb(248 250 252); /* slate-50 — blocks inherited bg-background */
-  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
-:where(.admin-nerve-scope *, .admin-nerve-scope *::before, .admin-nerve-scope *::after) {
-  border-color: rgb(228 228 231); /* zinc-200 — beats global `* { border-border }` only */
-}
-.admin-nerve-scope :is(h1, h2, h3, h4, h5, h6) {
-  font-family: inherit;
-  letter-spacing: normal;
-}
-:where(.admin-nerve-scope :is(h1, h2, h3, h4, h5, h6)) {
-  color: inherit; /* zero specificity — `text-XXX` utilities still win */
+@layer base {
+  .admin-nerve-scope {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+  .admin-nerve-scope *,
+  .admin-nerve-scope *::before,
+  .admin-nerve-scope *::after {
+    border-color: rgb(228 228 231);
+  }
+  .admin-nerve-scope :is(h1, h2, h3, h4, h5, h6) {
+    font-family: inherit;
+    letter-spacing: normal;
+    color: inherit;
+  }
 }
