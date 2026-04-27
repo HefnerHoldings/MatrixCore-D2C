@@ -1,6 +1,21 @@
-import { NerveShell, AiInsightRow, Card, ACCENTS, matrixcoreNav } from "./_shell";
+import { NerveShell, AiInsightRow, Card, ACCENTS } from "./_shell";
+import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 
-const accent = ACCENTS.cyan;
+const HUB_ACCENT: Record<HubName, keyof typeof ACCENTS> = {
+  matrixcore: "cyan",
+  nettbutikk: "blue",
+  innhold: "violet",
+  marked: "pink",
+  koblinger: "emerald",
+};
+
+const HUB_CRUMB: Record<HubName, string> = {
+  matrixcore: "MatrixCore",
+  nettbutikk: "Nettbutikk",
+  innhold: "Innhold & SEO",
+  marked: "Marked & vekst",
+  koblinger: "Koblinger",
+};
 
 
 type Msg = {
@@ -59,15 +74,17 @@ const tools = [
 ];
 
 export default function AiAssistent() {
+  const hub = useHubFromQuery() ?? "matrixcore";
+  const accent = ACCENTS[HUB_ACCENT[hub]];
   return (
     <NerveShell
-      activeHub="matrixcore"
+      activeHub={hub}
       brand="Royal Tan"
-      productName="MATRIXCORE"
-      pageCrumbs={["MatrixCore", "AI-assistent"]}
+      productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
+      pageCrumbs={[HUB_CRUMB[hub], "AI-assistent"]}
       pageTitle="AI-assistent"
       pageSubtitle="Spør om hva som helst — assistenten har tilgang til alle 4 hubs"
-      nav={matrixcoreNav("ai")}
+      nav={navForHub(hub, "ai")}
       accent={accent}
       headerActions={
         <>

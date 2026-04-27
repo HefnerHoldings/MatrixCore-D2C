@@ -1,6 +1,21 @@
-import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
+import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS } from "./_shell";
+import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 
-const accent = ACCENTS.cyan;
+const HUB_ACCENT: Record<HubName, keyof typeof ACCENTS> = {
+  matrixcore: "cyan",
+  nettbutikk: "blue",
+  innhold: "violet",
+  marked: "pink",
+  koblinger: "emerald",
+};
+
+const HUB_CRUMB: Record<HubName, string> = {
+  matrixcore: "MatrixCore",
+  nettbutikk: "Nettbutikk",
+  innhold: "Innhold & SEO",
+  marked: "Marked & vekst",
+  koblinger: "Koblinger",
+};
 
 
 type FieldGroup = { label: string; color: string; soft: string; fields: string[] };
@@ -28,15 +43,17 @@ const filterChips = ["Periode: Siste 30 d", "Plattform: Alle", "Valuta: NOK", "E
 const recipientChips = ["silje@royal-tan.no", "marius@royal-tan.no", "⊕ legg til"];
 
 export default function RapportBygger() {
+  const hub = useHubFromQuery() ?? "matrixcore";
+  const accent = ACCENTS[HUB_ACCENT[hub]];
   return (
     <NerveShell
-      activeHub="matrixcore"
+      activeHub={hub}
       brand="Royal Tan"
-      productName="MATRIXCORE"
-      pageCrumbs={["MatrixCore", "Rapport-bygger"]}
+      productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
+      pageCrumbs={[HUB_CRUMB[hub], "Rapport-bygger"]}
       pageTitle="Rapport-bygger"
       pageSubtitle="Bygg, lagre og planlegg rapporter på tvers av alle hubs"
-      nav={matrixcoreNav("rapport")}
+      nav={navForHub(hub, "rapport")}
       accent={accent}
       headerActions={
         <>

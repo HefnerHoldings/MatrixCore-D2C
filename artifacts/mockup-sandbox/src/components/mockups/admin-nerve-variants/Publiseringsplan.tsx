@@ -1,6 +1,21 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, innholdNav } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS } from "./_shell";
+import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 
-const accent = ACCENTS.violet;
+const HUB_ACCENT: Record<HubName, keyof typeof ACCENTS> = {
+  matrixcore: "cyan",
+  nettbutikk: "blue",
+  innhold: "violet",
+  marked: "pink",
+  koblinger: "emerald",
+};
+
+const HUB_CRUMB: Record<HubName, string> = {
+  matrixcore: "MatrixCore",
+  nettbutikk: "Nettbutikk",
+  innhold: "Innhold & SEO",
+  marked: "Marked & vekst",
+  koblinger: "Koblinger",
+};
 
 
 type ItemKind = "artikkel" | "epost" | "sosial";
@@ -87,15 +102,17 @@ const kapasitetLedig    = [4, 2, 5, 7];
 const kapasitetUker     = ["Uke 16", "Uke 17", "Uke 18", "Uke 19"];
 
 export default function Publiseringsplan() {
+  const hub = useHubFromQuery() ?? "innhold";
+  const accent = ACCENTS[HUB_ACCENT[hub]];
   return (
     <NerveShell
-      activeHub="innhold"
+      activeHub={hub}
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Innhold & SEO", "Publiseringsplan"]}
+      pageCrumbs={[HUB_CRUMB[hub], "Publiseringsplan"]}
       pageTitle="Publiseringsplan"
       pageSubtitle="Kalender for artikler, e-post og sosiale poster på tvers av kanaler"
-      nav={innholdNav("kalender")}
+      nav={navForHub(hub, "kalender")}
       accent={accent}
       headerActions={
         <>

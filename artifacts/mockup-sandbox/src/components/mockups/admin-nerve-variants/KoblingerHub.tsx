@@ -1,10 +1,18 @@
 import { useMemo, useState } from "react";
-import { ACCENTS, AiInsightRow, Card, KpiCard, NerveNavSelectProvider, NerveShell, StatusPill, koblingerNav, useNerveNavSelect } from "./_shell";
+import { useSearch } from "wouter";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NerveNavSelectProvider, NerveShell, StatusPill, koblingerNav, markedNav, useNerveNavSelect } from "./_shell";
 import { WebhooksPanel } from "./Webhooks";
 import { ApiNoklerPanel } from "./ApiNokler";
 import { SyncLoggPanel } from "./SyncLogg";
 
 const accent = ACCENTS.emerald;
+const markedAccent = ACCENTS.pink;
+
+const PLATFORM_TITLE: Record<string, { crumb: string; title: string; subtitle: string }> = {
+  meta: { crumb: "Meta-kobling", title: "Meta — Facebook & Instagram", subtitle: "Annonse-konto, Pixel og hendelses-API for Meta-plattformene" },
+  google: { crumb: "Google-kobling", title: "Google Ads & Analytics", subtitle: "Annonse-konto, GA4-stream og konverterings-import" },
+  tiktok: { crumb: "TikTok-kobling", title: "TikTok Ads", subtitle: "Annonse-konto, Pixel og hendelses-API for TikTok" },
+};
 
 type KoblingerTab = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog";
 
@@ -82,6 +90,47 @@ const TAB_TITLES: Record<KoblingerTab, { crumb: string; title: string; subtitle:
 };
 
 export default function KoblingerHub() {
+  const search = useSearch();
+  const params = new URLSearchParams(search);
+  const hubParam = params.get("hub");
+  const sourceParam = params.get("source");
+
+  // Marked-modus: KoblingerHub blir innvevd som en plattform-snarvei i marked-hub
+  // (meta / google / tiktok). Behold marked-sidemeny + activeHub="marked" så
+  // sidemenyen ikke hopper til en annen hub.
+  if (hubParam === "marked" && sourceParam && PLATFORM_TITLE[sourceParam]) {
+    return <MarkedPlatformView source={sourceParam} />;
+  }
+
+  return <KoblingerHubInner />;
+}
+
+function MarkedPlatformView({ source }: { source: string }) {
+  const titles = PLATFORM_TITLE[source];
+  return (
+    <NerveShell
+      activeHub="marked"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Marked & vekst", "Plattform-koblinger", titles.crumb]}
+      pageTitle={titles.title}
+      pageSubtitle={titles.subtitle}
+      nav={markedNav(source)}
+      accent={markedAccent}
+      liveLabel="LIVE"
+      headerActions={
+        <>
+          <button className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider" data-testid={`btn-test-${source}`}>⟳ TEST KOBLING</button>
+          <button className="px-3 py-1.5 text-xs text-white rounded-md font-mono tracking-wider" style={{ background: markedAccent.hex }} data-testid={`btn-konfig-${source}`}>⚙ KONFIGURER</button>
+        </>
+      }
+    >
+      <OversiktPane />
+    </NerveShell>
+  );
+}
+
+function KoblingerHubInner() {
   const [activeTab, setActiveTab] = useState<KoblingerTab>("oversikt");
   const parentNavSelect = useNerveNavSelect();
   const nav = useMemo(
