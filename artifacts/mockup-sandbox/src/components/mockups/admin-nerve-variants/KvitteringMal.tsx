@@ -1,4 +1,16 @@
+import { useMemo } from "react";
+import { useLocation, useSearch } from "wouter";
+
 type RecLine = { tekst: string; sum: string };
+
+const DEFAULT_ORDRE_ID = "RT-10847";
+
+function readOrdreFromSearch(search: string): string {
+  const params = new URLSearchParams(search);
+  const raw = params.get("ordre");
+  if (raw && raw.trim().length > 0) return raw.trim();
+  return DEFAULT_ORDRE_ID;
+}
 
 const linjer: RecLine[] = [
   { tekst: "Self-Tan Mousse Light    2 x 349,00", sum: "698,00" },
@@ -25,16 +37,28 @@ function Row({ l }: { l: RecLine }) {
 }
 
 export default function KvitteringMal() {
+  const search = useSearch();
+  const ordreId = useMemo(() => readOrdreFromSearch(search), [search]);
+  const [, setLocation] = useLocation();
+
+  function handleClose() {
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    setLocation("/admin/p/Ordre");
+  }
+
   return (
     <div className="min-h-screen bg-slate-200 py-8 px-6" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <div className="max-w-[320px] mx-auto mb-4 flex items-center justify-between bg-white rounded-md border border-slate-200 px-3 py-2 shadow-sm">
-        <div className="text-[11px] text-slate-600 font-mono">RT-10847.txt</div>
+        <div className="text-[11px] text-slate-600 font-mono" data-testid="text-fil-navn">{ordreId}.txt</div>
         <div className="flex items-center gap-1.5">
           <button className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 flex items-center gap-1" data-testid="btn-last-ned">
             <span aria-hidden>▤</span> Last ned
           </button>
           <button className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50" data-testid="btn-skriv-ut">Skriv ut</button>
-          <button className="text-[11px] bg-slate-900 text-white rounded-md px-2 py-1" data-testid="btn-lukk">Lukk</button>
+          <button onClick={handleClose} className="text-[11px] bg-slate-900 text-white rounded-md px-2 py-1" data-testid="btn-lukk">Lukk</button>
         </div>
       </div>
 
@@ -56,7 +80,7 @@ export default function KvitteringMal() {
         <Sep />
 
         <div className="text-[11px] leading-tight">
-          <div data-testid="text-ordre-id">Ordre #RT-10847</div>
+          <div data-testid="text-ordre-id">Ordre #{ordreId}</div>
           <div className="tabular-nums">24.04.2026 14:23</div>
           <div>Kasse: Nettbutikk</div>
           <div>Selger: Selvbetjent</div>

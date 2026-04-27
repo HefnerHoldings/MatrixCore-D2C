@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "wouter";
 import { useEscClose } from "./_shell";
 import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { useMockApiResource } from "@/lib/useMockApi";
@@ -676,6 +677,13 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-refunder">Refunder ↶</button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-paa-nytt">Send på nytt</button>
+          <Link
+            href={`/admin/p/KvitteringMal?ordre=${encodeURIComponent(r.id.replace(/^#/, ""))}`}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+            data-testid="btn-vis-kvittering"
+          >
+            ▤ Vis kvittering
+          </Link>
           <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
         </div>
       </div>
