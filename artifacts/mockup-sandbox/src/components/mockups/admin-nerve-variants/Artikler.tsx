@@ -1,33 +1,96 @@
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import { useSearch } from "wouter";
 import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, StatusPill, Sparkline, ACCENTS } from "./_shell";
 import { ArtikkelEditorFullskjermOverlay, ArtikkelRecord } from "./ArtikkelEditorFullskjerm";
 import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.violet;
 
-const nav: NavSection[] = [
-  { label: "OVERSIKT", items: [
-    { id: "studio", label: "Innholds-studio", icon: <span>◧</span>, dot: true },
-    { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
-    { id: "ai", label: "AI-senter", icon: <span>◎</span> },
-  ]},
-  { label: "INNHOLD", items: [
-    { id: "art", label: "Artikler", icon: <span>≡</span>, badge: 142, active: true },
-    { id: "sider", label: "Sider", icon: <span>▤</span>, badge: 28 },
-    { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
-    { id: "prod", label: "Produkt-tekster", icon: <span>▣</span> },
-    { id: "media", label: "Mediebibliotek", icon: <span>◧</span> },
-  ]},
-  { label: "GENERERING", items: [
-    { id: "ko", label: "Generering-kø", icon: <span>↻</span>, badge: 14 },
-    { id: "review", label: "Til review", icon: <span>!</span>, badge: 12 },
-    { id: "auto", label: "Innholds-automatikk", icon: <span>↻</span>, badge: 8 },
-  ]},
-  { label: "SEO", items: [
-    { id: "radar", label: "SEO-radar", icon: <span>◎</span> },
-    { id: "kalender", label: "Publiseringsplan", icon: <span>▤</span> },
-  ]},
-];
+type ArtikkelFilter = "alle" | "produkt" | "ko" | "review";
+
+const FILTER_META: Record<ArtikkelFilter, {
+  navId: string;
+  pageCrumb: string;
+  pageTitle: string;
+  pageSubtitle: string;
+  heading: string;
+  subHeading: string;
+  defaultChip: number;
+  match?: (r: Row) => boolean;
+}> = {
+  alle: {
+    navId: "art",
+    pageCrumb: "Artikler",
+    pageTitle: "Artikler",
+    pageSubtitle: "Alle redaksjonelle og AI-genererte artikler — sortér, filtrér og publiser.",
+    heading: "Artikler — alle 142",
+    subHeading: "102 publisert, 28 utkast, 12 i review, 18 publisert siste 7 dager.",
+    defaultChip: 0,
+  },
+  produkt: {
+    navId: "prod",
+    pageCrumb: "Produkt-tekster",
+    pageTitle: "Produkt-tekster",
+    pageSubtitle: "Produktbeskrivelser, USP-tekster og kategori-intro — koblet til PIM.",
+    heading: "Produkt-tekster — 38 SKU-er",
+    subHeading: "24 publisert, 8 AI-utkast venter på review, 6 SKU-er mangler tekst.",
+    defaultChip: 4,
+    match: (r) => r.fAi || /produkt|sku|guide|moisturizer|drops|mousse|spf|balm|oil/i.test(r.t),
+  },
+  ko: {
+    navId: "ko",
+    pageCrumb: "Generering-kø",
+    pageTitle: "Generering-kø",
+    pageSubtitle: "AI-utkast i produksjon — venter på syntese, fakta-sjekk eller review.",
+    heading: "Generering-kø — 14 jobber",
+    subHeading: "9 i syntese, 3 venter på fakta-sjekk, 2 klare for review-overlevering.",
+    defaultChip: 2,
+    match: (r) => r.statusTone === "neutral" || (r.fAi === true && r.statusTone !== "ok"),
+  },
+  review: {
+    navId: "review",
+    pageCrumb: "Til review",
+    pageTitle: "Til review",
+    pageSubtitle: "AI-utkast som krever menneskelig godkjenning før publisering.",
+    heading: "Til review — 12 artikler",
+    subHeading: "3 over SLA-frist (>24 t), 6 nye i dag, 3 venter på forfatter-respons.",
+    defaultChip: 3,
+    match: (r) => r.statusTone === "warn",
+  },
+};
+
+function parseFilter(search: string): ArtikkelFilter {
+  const v = new URLSearchParams(search).get("filter");
+  if (v === "produkt" || v === "ko" || v === "review") return v;
+  return "alle";
+}
+
+function buildNav(activeId: string): NavSection[] {
+  const isActive = (id: string) => id === activeId;
+  return [
+    { label: "OVERSIKT", items: [
+      { id: "studio", label: "Innholds-studio", icon: <span>◧</span>, dot: !activeId.length },
+      { id: "rapport", label: "Rapporter", icon: <span>≡</span> },
+      { id: "ai", label: "AI-senter", icon: <span>◎</span> },
+    ]},
+    { label: "INNHOLD", items: [
+      { id: "art", label: "Artikler", icon: <span>≡</span>, badge: 142, active: isActive("art") },
+      { id: "sider", label: "Sider", icon: <span>▤</span>, badge: 28 },
+      { id: "lp", label: "Landingsside-bygger", icon: <span>▦</span> },
+      { id: "prod", label: "Produkt-tekster", icon: <span>▣</span>, active: isActive("prod") },
+      { id: "media", label: "Mediebibliotek", icon: <span>◧</span> },
+    ]},
+    { label: "GENERERING", items: [
+      { id: "ko", label: "Generering-kø", icon: <span>↻</span>, badge: 14, active: isActive("ko") },
+      { id: "review", label: "Til review", icon: <span>!</span>, badge: 12, active: isActive("review") },
+      { id: "auto", label: "Innholds-automatikk", icon: <span>↻</span>, badge: 8 },
+    ]},
+    { label: "SEO", items: [
+      { id: "radar", label: "SEO-radar", icon: <span>◎</span> },
+      { id: "kalender", label: "Publiseringsplan", icon: <span>▤</span> },
+    ]},
+  ];
+}
 
 type Tone = "ok" | "warn" | "crit" | "info" | "neutral";
 type Row = {
@@ -61,6 +124,21 @@ const artikler: Row[] = [
 const filterChips = ["Alle (142)", "Publisert (102)", "Utkast (28)", "Til review (12)", "AI-generert (38)"];
 
 export default function Artikler() {
+  // wouter sin useSearch reagerer både på popstate (back/forward) OG på
+  // programmatisk navigasjon via setLocation/pushState — slik at filter-vyen
+  // oppdateres umiddelbart når brukeren klikker en annen innhold-nav-id
+  // (f.eks. Produkt-tekster → Generering-kø) selv om pathname forblir
+  // /admin/p/Artikler og bare query-strengen endres.
+  const search = useSearch();
+  const filter = useMemo<ArtikkelFilter>(() => parseFilter(search), [search]);
+
+  const meta = FILTER_META[filter];
+  const visibleRows = useMemo(
+    () => (meta.match ? artikler.filter(meta.match) : artikler),
+    [meta],
+  );
+  const navItems = useMemo(() => buildNav(meta.navId), [meta.navId]);
+
   const resolveArtikkel = useCallback((id: string): ArtikkelRecord | null => {
     if (id === "ny-artikkel") return { id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" };
     const idx = Number(id);
@@ -75,10 +153,10 @@ export default function Artikler() {
       activeHub="innhold"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Innhold & SEO", "Artikler"]}
-      pageTitle="Artikler"
-      pageSubtitle="Alle redaksjonelle og AI-genererte artikler — sortér, filtrér og publiser."
-      nav={nav}
+      pageCrumbs={["Innhold & SEO", meta.pageCrumb]}
+      pageTitle={meta.pageTitle}
+      pageSubtitle={meta.pageSubtitle}
+      nav={navItems}
       accent={accent}
       headerActions={
         <>
@@ -88,8 +166,8 @@ export default function Artikler() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Artikler — alle 142</div>
-        <div className="text-sm text-slate-500 mt-0.5">102 publisert, 28 utkast, 12 i review, 18 publisert siste 7 dager.</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-artikler-heading">{meta.heading}</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-artikler-sub">{meta.subHeading}</div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
@@ -108,8 +186,8 @@ export default function Artikler() {
 
       <div className="grid grid-cols-12 gap-4">
       <Card
-        title="Alle artikler"
-        subtitle="Sortert etter sist endret"
+        title={meta.pageTitle}
+        subtitle={`Viser ${visibleRows.length} av ${artikler.length} — sortert etter sist endret`}
         className="col-span-12"
         action={
           <div className="flex items-center gap-2">
@@ -138,7 +216,7 @@ export default function Artikler() {
           {filterChips.map((c, i) => (
             <button
               key={c}
-              className={`text-[11px] px-2.5 py-1 rounded-full border transition ${i === 0 ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+              className={`text-[11px] px-2.5 py-1 rounded-full border transition ${i === meta.defaultChip ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
               data-testid={`chip-filter-${i}`}
             >
               {c}
@@ -158,7 +236,12 @@ export default function Artikler() {
             </tr>
           </thead>
           <tbody>
-            {artikler.map((r, i) => (
+            {visibleRows.length === 0 && (
+              <tr><td colSpan={6} className="py-8 text-center text-[12px] text-slate-400" data-testid="text-empty-rows">Ingen artikler matcher dette filteret.</td></tr>
+            )}
+            {visibleRows.map((r) => {
+              const i = artikler.indexOf(r);
+              return (
               <tr key={i} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60 cursor-pointer" onClick={() => setValgtArtikkel({ id: String(i), tittel: r.t, forfatter: r.forf, status: r.status }, String(i))} data-testid={`row-article-${i}`}>
                 <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.t}</td>
                 <td>
@@ -181,12 +264,13 @@ export default function Artikler() {
                 <td className="text-right tabular-nums text-slate-600 text-[12px]">{r.konv}</td>
                 <td className="text-right text-[11px] text-slate-500">{r.endret}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
 
         <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-          <span>Viser 12 av 142 artikler</span>
+          <span>Viser {visibleRows.length} av {artikler.length} artikler</span>
           <div className="flex items-center gap-1">
             <button className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-50" data-testid="btn-page-prev">← Forrige</button>
             <span className="px-2">Side 1 / 12</span>

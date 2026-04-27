@@ -70,7 +70,7 @@ const leveringer: Levering[] = [
 const feilPerHook = [8, 4, 2, 1, 1];
 const feilLabels  = ["Klaviyo profil", "Klaviyo opened", "Twilio SMS", "Shopify ordre", "Meta leads"];
 
-export default function Webhooks() {
+export function WebhooksPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const [showSkaper, setShowSkaper] = useState(false);
   const buildHook = (idx: number): WebhookRecord => {
     const h = webhooks[idx];
@@ -94,27 +94,38 @@ export default function Webhooks() {
   const [valgtHook, setValgtHook] = useOverlayParam<WebhookRecord>("webhook", resolveHook);
   return (
     <>
-    <NerveShell
-      activeHub="koblinger"
-      brand="Royal Tan"
-      productName="MATRIX"
-      pageCrumbs={["Koblinger", "Webhooks"]}
-      pageTitle="Webhooks"
-      pageSubtitle="Sanntids-hendelser fra koblede plattformer — leveringer, latens og feil"
-      nav={nav}
-      accent={accent}
-      headerActions={
-        <>
-          <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-test-webhook">◎ Test webhook</button>
-          <button onClick={() => setShowSkaper(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-webhook">+ Ny webhook</button>
-        </>
-      }
-    >
-      <div>
-        <div className="text-[22px] font-semibold text-slate-900">Webhooks</div>
-        <div className="text-sm text-slate-500 mt-0.5">12 aktive endepunkter · 1 248 leveringer siste døgn · 8 feilede krever oppfølging.</div>
-      </div>
+      {embedded && (
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[22px] font-semibold text-slate-900">Webhooks</div>
+            <div className="text-sm text-slate-500 mt-0.5">12 aktive endepunkter · 1 248 leveringer siste døgn · 8 feilede krever oppfølging.</div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-test-webhook">◎ Test webhook</button>
+            <button onClick={() => setShowSkaper(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-webhook">+ Ny webhook</button>
+          </div>
+        </div>
+      )}
+      {!embedded && (
+        <div>
+          <div className="text-[22px] font-semibold text-slate-900">Webhooks</div>
+          <div className="text-sm text-slate-500 mt-0.5">12 aktive endepunkter · 1 248 leveringer siste døgn · 8 feilede krever oppfølging.</div>
+        </div>
+      )}
+      <WebhooksPanelBody webhooks={webhooks} buildHook={buildHook} setValgtHook={setValgtHook} />
+      {showSkaper && <WebhookSkaperModalOverlay onClose={() => setShowSkaper(false)} />}
+      {valgtHook && <WebhookDetaljDrawerOverlay record={valgtHook} onClose={() => setValgtHook(null)} />}
+    </>
+  );
+}
 
+function WebhooksPanelBody({ webhooks, buildHook, setValgtHook }: {
+  webhooks: Hook[];
+  buildHook: (idx: number) => WebhookRecord;
+  setValgtHook: (rec: WebhookRecord, id: string) => void;
+}) {
+  return (
+    <>
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE WEBHOOKS"   value="12"     sub="3 plattformer"           delta="+2 denne uka"     deltaTone="up"   icon="⊕" />
         <KpiCard accent={accent} label="LEVERINGER 24T"    value="1 248"  sub="snitt 1 084 / døgn"      delta="+15% vs i går"    deltaTone="up"   icon="≡" />
@@ -242,9 +253,23 @@ export default function Webhooks() {
           </ul>
         </Card>
       </div>
-    </NerveShell>
-    {showSkaper && <WebhookSkaperModalOverlay onClose={() => setShowSkaper(false)} />}
-    {valgtHook && <WebhookDetaljDrawerOverlay record={valgtHook} onClose={() => setValgtHook(null)} />}
     </>
+  );
+}
+
+export default function Webhooks() {
+  return (
+    <NerveShell
+      activeHub="koblinger"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Koblinger", "Webhooks"]}
+      pageTitle="Webhooks"
+      pageSubtitle="Sanntids-hendelser fra koblede plattformer — leveringer, latens og feil"
+      nav={nav}
+      accent={accent}
+    >
+      <WebhooksPanel />
+    </NerveShell>
   );
 }

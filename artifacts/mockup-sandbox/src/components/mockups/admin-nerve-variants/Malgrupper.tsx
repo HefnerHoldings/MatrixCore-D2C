@@ -1,6 +1,7 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { NerveShell, NavSection, KpiCard, AiInsightRow, Card, Donut, ACCENTS } from "./_shell";
 import { MalgruppeSegmentDetaljDrawerOverlay, MalgruppeSegmentRecord } from "./MalgruppeSegmentDetaljDrawer";
+import { SegmentByggerOverlay } from "./SegmentBygger";
 import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.pink;
@@ -85,6 +86,7 @@ export default function Malgrupper() {
     return buildSegment(idx);
   }, []);
   const [valgtSegment, setValgtSegment] = useOverlayParam<MalgruppeSegmentRecord>("segment", resolveSegment);
+  const [visBygger, setVisBygger] = useState(false);
   return (
     <>
     <NerveShell
@@ -99,7 +101,7 @@ export default function Malgrupper() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-sync-all">↻ Sync alle nå</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-segment">+ Nytt segment</button>
+          <button onClick={() => setVisBygger(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-segment">+ Nytt segment</button>
         </>
       }
     >
@@ -234,6 +236,7 @@ export default function Malgrupper() {
       </Card>
     </NerveShell>
     {valgtSegment && <MalgruppeSegmentDetaljDrawerOverlay record={valgtSegment} onClose={() => setValgtSegment(null)} />}
+    {visBygger && <SegmentByggerOverlay onClose={() => setVisBygger(false)} />}
     </>
   );
 }

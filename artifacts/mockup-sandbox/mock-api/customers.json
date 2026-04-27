@@ -1,5 +1,12 @@
 {
   "AB": {
+    "navn": "Anna Bergersen",
+    "initialer": "AB",
+    "segment": "VIP-kunde",
+    "by": "Oslo",
+    "aktivSiden": "12. mar 2024",
+    "epost": "anna.b@example.no",
+    "telefon": "+47 482 04 217",
     "kpiRader": [
       { "label": "CLV",       "verdi": "kr 12 480" },
       { "label": "Ordre",     "verdi": "8" },
@@ -27,6 +34,13 @@
     "adresse": { "gate": "Storgata 12", "postnr": "0184", "by": "Oslo", "type": "Standard adresse — Posten" }
   },
   "IH": {
+    "navn": "Ingrid Halvorsen",
+    "initialer": "IH",
+    "segment": "B2B-kunde",
+    "by": "Tromsø",
+    "aktivSiden": "04. okt 2022",
+    "epost": "ingrid@halvorsen-spa.no",
+    "telefon": "+47 901 23 184",
     "kpiRader": [
       { "label": "CLV",       "verdi": "kr 84 200" },
       { "label": "Ordre",     "verdi": "38" },
@@ -54,6 +68,13 @@
     "adresse": { "gate": "Sjøgata 18", "postnr": "9008", "by": "Tromsø", "type": "Bedriftsadresse — PostNord" }
   },
   "KB": {
+    "navn": "Kari Berntsen",
+    "initialer": "KB",
+    "segment": "VIP-kunde",
+    "by": "Bergen",
+    "aktivSiden": "21. jun 2023",
+    "epost": "kari.berntsen@example.no",
+    "telefon": "+47 918 47 220",
     "kpiRader": [
       { "label": "CLV",       "verdi": "kr 71 800" },
       { "label": "Ordre",     "verdi": "32" },
@@ -79,6 +100,13 @@
     "adresse": { "gate": "Vågsgaten 14", "postnr": "5003", "by": "Bergen", "type": "Standard adresse — Posten" }
   },
   "MS": {
+    "navn": "Marius Olsen",
+    "initialer": "MS",
+    "segment": "Lojal kunde",
+    "by": "Trondheim",
+    "aktivSiden": "08. feb 2024",
+    "epost": "marius.olsen@example.no",
+    "telefon": "+47 470 21 884",
     "kpiRader": [
       { "label": "CLV",       "verdi": "kr 48 350" },
       { "label": "Ordre",     "verdi": "24" },
@@ -105,6 +133,13 @@
     "adresse": { "gate": "Munkegata 31", "postnr": "7011", "by": "Trondheim", "type": "Standard adresse — Posten" }
   },
   "PL": {
+    "navn": "Petter Lund",
+    "initialer": "PL",
+    "segment": "Lojal kunde",
+    "by": "Oslo",
+    "aktivSiden": "14. nov 2023",
+    "epost": "petter.lund@example.no",
+    "telefon": "+47 932 18 405",
     "kpiRader": [
       { "label": "CLV",       "verdi": "kr 32 600" },
       { "label": "Ordre",     "verdi": "19" },
@@ -131,6 +166,13 @@
     "adresse": { "gate": "Schweigaards gate 21", "postnr": "0191", "by": "Oslo", "type": "Standard adresse — Posten" }
   },
   "EK": {
+    "navn": "Emilie Krogh",
+    "initialer": "EK",
+    "segment": "Risiko — win-back",
+    "by": "Drammen",
+    "aktivSiden": "09. sep 2022",
+    "epost": "emilie.krogh@example.no",
+    "telefon": "+47 416 88 271",
     "kpiRader": [
       { "label": "CLV",       "verdi": "kr 28 400" },
       { "label": "Ordre",     "verdi": "14" },
@@ -157,6 +199,13 @@
     "adresse": { "gate": "Bragernes torg 4", "postnr": "3017", "by": "Drammen", "type": "Standard adresse — Posten" }
   },
   "SN": {
+    "navn": "Sara Nilsen",
+    "initialer": "SN",
+    "segment": "Ny kunde",
+    "by": "Oslo",
+    "aktivSiden": "15. apr 2026",
+    "epost": "sara.nilsen@example.no",
+    "telefon": "+47 458 02 113",
     "kpiRader": [
       { "label": "CLV",       "verdi": "kr 5 850" },
       { "label": "Ordre",     "verdi": "3" },

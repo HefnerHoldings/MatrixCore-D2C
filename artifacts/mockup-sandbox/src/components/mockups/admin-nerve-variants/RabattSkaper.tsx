@@ -1,3 +1,5 @@
+import { useEscClose } from "./_shell";
+
 const typer = [
   { id: "pct",   label: "% rabatt",  active: true  },
   { id: "kr",    label: "kr av",     active: false },
@@ -11,30 +13,35 @@ const kanaler = [
   { id: "vipps",    label: "Vipps",    on: false },
 ];
 
-export default function RabattSkaper() {
+function FadedParent() {
   return (
-    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
-      <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
-        <div className="h-12 bg-zinc-900" />
-        <div className="flex">
-          <div className="w-56 h-screen bg-white border-r border-slate-200" />
-          <div className="flex-1 p-8 space-y-4">
-            <div className="h-6 w-48 bg-slate-200 rounded" />
-            <div className="h-32 bg-white rounded border border-slate-200" />
-            <div className="h-48 bg-white rounded border border-slate-200" />
-          </div>
+    <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
+      <div className="h-12 bg-zinc-900" />
+      <div className="flex">
+        <div className="w-56 h-screen bg-white border-r border-slate-200" />
+        <div className="flex-1 p-8 space-y-4">
+          <div className="h-6 w-48 bg-slate-200 rounded" />
+          <div className="h-32 bg-white rounded border border-slate-200" />
+          <div className="h-48 bg-white rounded border border-slate-200" />
         </div>
       </div>
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
+    </div>
+  );
+}
 
-      <div className="relative z-10 min-h-screen grid place-items-center p-8">
-        <div className="bg-white rounded-lg shadow-2xl w-full max-w-3xl border border-slate-200" data-testid="modal-rabattskaper">
+export function RabattSkaperOverlay({ onClose }: { onClose: () => void }) {
+  useEscClose(onClose);
+  return (
+    <div className="fixed inset-0 z-50" data-testid="overlay-rabattskaper">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-rabattskaper" />
+      <div className="relative z-10 min-h-screen grid place-items-center p-8 pointer-events-none">
+        <div className="bg-white rounded-lg shadow-2xl w-full max-w-3xl border border-slate-200 pointer-events-auto" data-testid="modal-rabattskaper">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">Ny rabattkode</div>
               <div className="text-[12px] text-slate-500 mt-0.5">Sett opp en kupong-kode med regler og forhåndsvisning</div>
             </div>
-            <button className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-modal">Lukk</button>
           </div>
 
           <div className="p-6 space-y-5">
@@ -143,11 +150,20 @@ export default function RabattSkaper() {
           </div>
 
           <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 rounded-b-lg">
-            <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-avbryt">Avbryt</button>
             <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5" data-testid="btn-opprett-rabatt">Opprett ↻</button>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+export default function RabattSkaper() {
+  return (
+    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <FadedParent />
+      <RabattSkaperOverlay onClose={() => {}} />
     </div>
   );
 }

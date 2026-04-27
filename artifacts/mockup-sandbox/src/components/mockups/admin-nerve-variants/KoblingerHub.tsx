@@ -1,46 +1,73 @@
-import { ACCENTS, AiInsightRow, Card, KpiCard, NavSection, NerveShell, StatusPill } from "./_shell";
+import { useMemo, useState } from "react";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NavSection, NerveNavSelectProvider, NerveShell, StatusPill, useNerveNavSelect } from "./_shell";
+import { WebhooksPanel } from "./Webhooks";
+import { ApiNoklerPanel } from "./ApiNokler";
+import { SyncLoggPanel } from "./SyncLogg";
 
 const accent = ACCENTS.emerald;
 
-const nav: NavSection[] = [
-  {
-    label: "KOBLINGER",
-    items: [
-      { id: "oversikt", label: "Oversikt", icon: <span>⌂</span>, active: true, dot: true },
-      { id: "ny", label: "Legg til ny", icon: <span>+</span> },
-    ],
-  },
-  {
-    label: "KILDER",
-    items: [
-      { id: "butikker", label: "Butikker", icon: <span>$</span>, badge: 4 },
-      { id: "landings", label: "Landingssider", icon: <span>▦</span>, badge: 4 },
-      { id: "import", label: "CSV-import", icon: <span>↑</span> },
-    ],
-  },
-  {
-    label: "INFRASTRUKTUR",
-    items: [
-      { id: "domener", label: "Domener", icon: <span>◎</span>, badge: 6 },
-      { id: "webhooks", label: "Webhooks", icon: <span>⇆</span>, badge: 14 },
-      { id: "apinokler", label: "API-nøkler", icon: <span>⌕</span> },
-      { id: "tracking", label: "Sporings-snippets", icon: <span>≣</span> },
-    ],
-  },
-  {
-    label: "LOGG",
-    items: [
-      { id: "synclog", label: "Sync-logg", icon: <span>⟳</span> },
-      { id: "feil", label: "Feilrapport", icon: <span>!</span>, badge: 1 },
-    ],
-  },
-  {
-    label: "TILBAKE",
-    items: [
-      { id: "core", label: "MatrixCore Start", icon: <span>↩</span> },
-    ],
-  },
-];
+type KoblingerTab = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog";
+
+// Alle interne nav-id-er håndteres som faner i denne hub-en. Webhooks /
+// API-nøkler / Sync-logg rendrer de eksisterende panel-komponentene
+// EMBEDDED inline i samme NerveShell — ingen redirect til standalone-sider.
+const TAB_ALIAS: Record<string, KoblingerTab> = {
+  oversikt: "oversikt",
+  ny: "oversikt",
+  butikker: "kilder",
+  landings: "kilder",
+  import: "kilder",
+  kilder: "kilder",
+  domener: "kilder",
+  tracking: "kilder",
+  webhooks: "webhooks",
+  apinokler: "apinokler",
+  synclog: "synclog",
+  feil: "synclog",
+};
+
+function buildNav(activeTab: KoblingerTab): NavSection[] {
+  const isActive = (id: string) => TAB_ALIAS[id] === activeTab;
+  return [
+    {
+      label: "KOBLINGER",
+      items: [
+        { id: "oversikt", label: "Oversikt", icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
+        { id: "ny", label: "Legg til ny", icon: <span>+</span> },
+      ],
+    },
+    {
+      label: "KILDER",
+      items: [
+        { id: "butikker", label: "Butikker", icon: <span>$</span>, badge: 4, active: isActive("butikker") },
+        { id: "landings", label: "Landingssider", icon: <span>▦</span>, badge: 4, active: isActive("landings") },
+        { id: "import", label: "CSV-import", icon: <span>↑</span>, active: isActive("import") },
+      ],
+    },
+    {
+      label: "INFRASTRUKTUR",
+      items: [
+        { id: "domener", label: "Domener", icon: <span>◎</span>, badge: 6, active: isActive("domener") },
+        { id: "webhooks", label: "Webhooks", icon: <span>⇆</span>, badge: 14, active: isActive("webhooks") },
+        { id: "apinokler", label: "API-nøkler", icon: <span>⌕</span>, active: isActive("apinokler") },
+        { id: "tracking", label: "Sporings-snippets", icon: <span>≣</span>, active: isActive("tracking") },
+      ],
+    },
+    {
+      label: "LOGG",
+      items: [
+        { id: "synclog", label: "Sync-logg", icon: <span>⟳</span>, active: isActive("synclog") },
+        { id: "feil", label: "Feilrapport", icon: <span>!</span>, badge: 1, active: isActive("feil") },
+      ],
+    },
+    {
+      label: "TILBAKE",
+      items: [
+        { id: "core", label: "MatrixCore Start", icon: <span>↩</span> },
+      ],
+    },
+  ];
+}
 
 const koblinger = [
   { id: "royal", name: "Royal Tan AS", platform: "WooCommerce", domain: "royaltan.no", status: "ok", last: "for 12 sek", events: "8 240", color: "#7B57AB" },
@@ -91,25 +118,61 @@ function StateChip({ s }: { s: string }) {
   return <span className="w-6 h-6 rounded-full bg-slate-200 text-slate-400 grid place-items-center text-xs">○</span>;
 }
 
+const TAB_TITLES: Record<KoblingerTab, { crumb: string; title: string; subtitle: string }> = {
+  oversikt: { crumb: "Oversikt", title: "Koblinger", subtitle: "Alle kilder, infrastruktur og landingssider — sanntid" },
+  kilder: { crumb: "Kilder", title: "Kilder", subtitle: "Butikker, landingssider, CSV-import og domener" },
+  webhooks: { crumb: "Webhooks", title: "Webhooks", subtitle: "Sanntids-hendelser fra koblede plattformer — leveringer, latens og feil" },
+  apinokler: { crumb: "API-nøkler", title: "API-nøkler", subtitle: "Tilkoblinger, skopes, bruksvolum og rotasjon på tvers av plattformer" },
+  synclog: { crumb: "Sync-logg", title: "Sync-logg", subtitle: "Sanntids-events fra alle tilkoblede kilder" },
+};
+
 export default function KoblingerHub() {
+  const [activeTab, setActiveTab] = useState<KoblingerTab>("oversikt");
+  const parentNavSelect = useNerveNavSelect();
+  const nav = useMemo(() => buildNav(activeTab), [activeTab]);
+
+  const handleNavSelect = (id: string, currentHub?: Parameters<NonNullable<typeof parentNavSelect>>[1]) => {
+    if (id in TAB_ALIAS) {
+      setActiveTab(TAB_ALIAS[id]);
+      return;
+    }
+    parentNavSelect?.(id, currentHub);
+  };
+
+  const titles = TAB_TITLES[activeTab];
+
   return (
+    <NerveNavSelectProvider value={handleNavSelect}>
     <NerveShell
       activeHub="koblinger"
       brand="Royal Tan"
       productName="KOBLINGER"
-      pageCrumbs={["MatrixCore", "Koblinger", "Oversikt"]}
-      pageTitle="Koblinger"
-      pageSubtitle="Alle kilder, infrastruktur og landingssider — sanntid"
+      pageCrumbs={["MatrixCore", "Koblinger", titles.crumb]}
+      pageTitle={titles.title}
+      pageSubtitle={titles.subtitle}
       nav={nav}
       accent={accent}
       liveLabel="ALLE SYNKER"
       headerActions={
         <>
-          <button className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider">⟳ TEST ALLE SYNCER</button>
-          <button className="px-3 py-1.5 text-xs text-white rounded-md font-mono tracking-wider" style={{ background: accent.hex }}>+ NY KOBLING</button>
+          <button className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider" data-testid="btn-test-syncer">⟳ TEST ALLE SYNCER</button>
+          <button className="px-3 py-1.5 text-xs text-white rounded-md font-mono tracking-wider" style={{ background: accent.hex }} data-testid="btn-ny-kobling">+ NY KOBLING</button>
         </>
       }
     >
+      {activeTab === "oversikt" && <OversiktPane />}
+      {activeTab === "kilder" && <KilderPane />}
+      {activeTab === "webhooks" && <WebhooksPanel embedded />}
+      {activeTab === "apinokler" && <ApiNoklerPanel embedded />}
+      {activeTab === "synclog" && <SyncLoggPanel embedded />}
+    </NerveShell>
+    </NerveNavSelectProvider>
+  );
+}
+
+function OversiktPane() {
+  return (
+    <>
       {/* KPI strip */}
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE KOBLINGER" value="8" sub="4 butikker · 4 landingssider" delta="+1 denne uka" deltaTone="up" icon="⊕" />
@@ -255,6 +318,70 @@ export default function KoblingerHub() {
           ))}
         </div>
       </Card>
-    </NerveShell>
+    </>
   );
 }
+
+function KilderPane() {
+  return (
+    <>
+      <div className="grid grid-cols-4 gap-4">
+        <KpiCard accent={accent} label="BUTIKKER" value="4" sub="WooCommerce · Shopify · Custom" delta="alle aktive" deltaTone="up" icon="$" />
+        <KpiCard accent={accent} label="LANDINGSSIDER" value="4" sub="Webflow · Custom · Pop-up" delta="+1 denne uka" deltaTone="up" icon="▦" />
+        <KpiCard accent={accent} label="DOMENER" value="6" sub="alle SSL-aktive" delta="0 utløper <30d" deltaTone="up" icon="◎" />
+        <KpiCard accent={accent} label="CSV-IMPORT" value="2" sub="planlagt: 1 t · 6 t" delta="siste: vellykket" deltaTone="up" icon="↑" />
+      </div>
+
+      <Card title="Alle kilder" subtitle="Butikker og landingssider — én katalog, én ordre-kø">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2 font-medium">Navn</th>
+                <th className="text-left py-2 font-medium">Type</th>
+                <th className="text-left py-2 font-medium">Plattform</th>
+                <th className="text-left py-2 font-medium">Domene</th>
+                <th className="text-left py-2 font-medium">Status</th>
+                <th className="text-right py-2 font-medium">Sist sync</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {koblinger.map((k, i) => (
+                <tr key={k.id} className="hover:bg-slate-50 transition" data-testid={`row-kilde-${i}`}>
+                  <td className="py-2.5 font-medium text-slate-800">{k.name}</td>
+                  <td className="py-2.5 text-[11px] text-slate-600">{i % 2 === 0 ? "Butikk" : "Landingsside"}</td>
+                  <td className="py-2.5">
+                    <span className="inline-flex items-center gap-1.5 text-[11px]">
+                      <span className="w-2 h-2 rounded-sm" style={{ background: k.color }} />
+                      <span className="text-slate-600">{k.platform}</span>
+                    </span>
+                  </td>
+                  <td className="py-2.5 text-[11px] text-slate-500 font-mono">{k.domain}</td>
+                  <td className="py-2.5">
+                    <StatusPill tone={k.status === "ok" ? "ok" : k.status === "warn" ? "warn" : "info"}>
+                      {k.status === "ok" ? "● live" : k.status === "warn" ? "▲ tregt" : "⟳ synker"}
+                    </StatusPill>
+                  </td>
+                  <td className="py-2.5 text-right text-[11px] text-slate-500 font-mono">{k.last}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card title="Maler for ny landingsside" subtitle="Velg mal og la AI fylle innholdet">
+        <div className="grid grid-cols-4 gap-3">
+          {templates.map((t) => (
+            <button key={t.id} className="text-left p-3 rounded border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition" data-testid={`btn-mal-${t.id}`}>
+              <div className="w-2 h-2 rounded-full mb-2" style={{ background: t.color }} />
+              <div className="text-[13px] font-semibold text-slate-800">{t.name}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">{t.desc}</div>
+            </button>
+          ))}
+        </div>
+      </Card>
+    </>
+  );
+}
+

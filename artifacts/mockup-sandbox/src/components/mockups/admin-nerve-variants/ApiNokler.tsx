@@ -73,7 +73,7 @@ const secEvents: SecEvent[] = [
 
 const seTone = (tone: SecEvent["tone"]) => (tone === "crit" ? "text-rose-600" : tone === "warn" ? "text-amber-600" : "text-emerald-600");
 
-export default function ApiNokler() {
+export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const buildNokkel = (idx: number): ApiNokkelRecord => {
     const k = keys[idx];
     return {
@@ -99,26 +99,23 @@ export default function ApiNokler() {
   const [valgtNokkel, setValgtNokkel] = useOverlayParam<ApiNokkelRecord>("nokkel", resolveNokkel);
   return (
     <>
-    <NerveShell
-      activeHub="koblinger"
-      brand="Royal Tan"
-      productName="MATRIX"
-      pageCrumbs={["Koblinger", "API-nøkler"]}
-      pageTitle="API-nøkler"
-      pageSubtitle="Tilkoblinger, skopes, bruksvolum og rotasjon på tvers av plattformer"
-      nav={nav}
-      accent={accent}
-      headerActions={
-        <>
-          <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rotate-all">↻ Roter alle</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-key">+ Generer ny nøkkel</button>
-        </>
-      }
-    >
-      <div>
-        <div className="text-[22px] font-semibold text-slate-900">API-nøkler</div>
-        <div className="text-sm text-slate-500 mt-0.5">14 aktive nøkler · 28,4k kall siste døgn · 2 nøkler over 90 dager gamle.</div>
-      </div>
+      {embedded ? (
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-[22px] font-semibold text-slate-900">API-nøkler</div>
+            <div className="text-sm text-slate-500 mt-0.5">14 aktive nøkler · 28,4k kall siste døgn · 2 nøkler over 90 dager gamle.</div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rotate-all">↻ Roter alle</button>
+            <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-key">+ Generer ny nøkkel</button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <div className="text-[22px] font-semibold text-slate-900">API-nøkler</div>
+          <div className="text-sm text-slate-500 mt-0.5">14 aktive nøkler · 28,4k kall siste døgn · 2 nøkler over 90 dager gamle.</div>
+        </div>
+      )}
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE NØKLER"     value="14"    sub="8 plattformer"           delta="+1 denne uka"   deltaTone="up"   icon="◈" />
@@ -243,8 +240,24 @@ export default function ApiNokler() {
           </ul>
         </Card>
       </div>
-    </NerveShell>
     {valgtNokkel && <ApiNokkelDetaljDrawerOverlay record={valgtNokkel} onClose={() => setValgtNokkel(null)} />}
     </>
+  );
+}
+
+export default function ApiNokler() {
+  return (
+    <NerveShell
+      activeHub="koblinger"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Koblinger", "API-nøkler"]}
+      pageTitle="API-nøkler"
+      pageSubtitle="Tilkoblinger, skopes, bruksvolum og rotasjon på tvers av plattformer"
+      nav={nav}
+      accent={accent}
+    >
+      <ApiNoklerPanel />
+    </NerveShell>
   );
 }

@@ -1,6 +1,7 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS } from "./_shell";
 import { RabattKodeDetaljDrawerOverlay, RabattKodeRecord } from "./RabattKodeDetaljDrawer";
+import { RabattSkaperOverlay } from "./RabattSkaper";
 import { useOverlayParam } from "./useOverlayParam";
 
 const accent = ACCENTS.blue;
@@ -84,6 +85,7 @@ export default function Rabatter() {
     return k ? buildKode(k) : null;
   }, []);
   const [valgtKode, setValgtKode] = useOverlayParam<RabattKodeRecord>("kode", resolveKode);
+  const [visSkaper, setVisSkaper] = useState(false);
   return (
     <>
     <NerveShell
@@ -98,7 +100,7 @@ export default function Rabatter() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-import-codes">↥ Importer fra fil</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-code">+ Ny kode</button>
+          <button onClick={() => setVisSkaper(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-code">+ Ny kode</button>
         </>
       }
     >
@@ -220,6 +222,7 @@ export default function Rabatter() {
       </div>
     </NerveShell>
     {valgtKode && <RabattKodeDetaljDrawerOverlay record={valgtKode} onClose={() => setValgtKode(null)} />}
+    {visSkaper && <RabattSkaperOverlay onClose={() => setVisSkaper(false)} />}
     </>
   );
 }
