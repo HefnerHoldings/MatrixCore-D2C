@@ -1,4 +1,4 @@
-import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav, useNerveHubSelect } from "./_shell";
+import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav, useNerveHubSelect, useNerveNavSelect } from "./_shell";
 import type { HubKey } from "./_shell";
 
 type TrendTone = "up" | "down" | "neutral";
@@ -97,12 +97,15 @@ const quickActions: QuickAction[] = [
   { label: "Eksporter rapport", icon: "↓", color: "#2563EB", hub: "nettbutikk", hubLabel: "Nettbutikk" },
 ];
 
-const healthRows: { name: string; state: HealthState; n: string }[] = [
-  { name: "Nettbutikk-hub", state: "ok",   n: "100%" },
-  { name: "Innhold-hub",    state: "ok",   n: "100%" },
-  { name: "Marked-hub",     state: "ok",   n: "100%" },
-  { name: "Koblinger-hub",  state: "warn", n: "1 advarsel" },
-  { name: "AI-tjenester",   state: "ok",   n: "GPT-5 + Claude" },
+type HealthRow =
+  | { kind: "hub"; name: string; state: HealthState; n: string; hubKey: HubTileKey; testId: string }
+  | { kind: "nav"; name: string; state: HealthState; n: string; navId: string; testId: string };
+const healthRows: HealthRow[] = [
+  { kind: "hub", name: "Nettbutikk-hub", state: "ok",   n: "100%",          hubKey: "nettbutikk", testId: "health-nettbutikk" },
+  { kind: "hub", name: "Innhold-hub",    state: "ok",   n: "100%",          hubKey: "innhold",    testId: "health-innhold" },
+  { kind: "hub", name: "Marked-hub",     state: "ok",   n: "100%",          hubKey: "marked",     testId: "health-marked" },
+  { kind: "hub", name: "Koblinger-hub",  state: "warn", n: "1 advarsel",    hubKey: "koblinger",  testId: "health-koblinger" },
+  { kind: "nav", name: "AI-tjenester",   state: "ok",   n: "GPT-5 + Claude", navId: "ai-pol",     testId: "health-ai" },
 ];
 
 export default function MatrixCorePanel() {
@@ -111,6 +114,8 @@ export default function MatrixCorePanel() {
   // (mockup-sandbox alenestående); vi nedgradere da pent til ikke-klikkbar.
   const onHubSelect = useNerveHubSelect();
   const handleHub = onHubSelect ?? (() => {});
+  const onNavSelect = useNerveNavSelect();
+  const handleNav = (id: string) => () => onNavSelect?.(id, "matrixcore");
   return (
     <NerveShell
       activeHub="matrixcore"
@@ -249,11 +254,18 @@ export default function MatrixCorePanel() {
           </Card>
 
           <Card title="Helse — alle systemer">
-            <ul className="space-y-2.5 text-[12px]">
+            <ul className="space-y-1 text-[12px]">
               {healthRows.map((s, i) => (
-                <li key={i} className="flex items-center justify-between">
-                  <span className="text-slate-700">{s.name}</span>
-                  <StatusPill tone={s.state}>{s.n}</StatusPill>
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={s.kind === "hub" ? () => handleHub(s.hubKey) : handleNav(s.navId)}
+                    data-testid={s.testId}
+                    className="w-full flex items-center justify-between -mx-2 px-2 py-1.5 rounded-md hover:bg-slate-50 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                  >
+                    <span className="text-slate-700">{s.name}</span>
+                    <StatusPill tone={s.state}>{s.n}</StatusPill>
+                  </button>
                 </li>
               ))}
             </ul>

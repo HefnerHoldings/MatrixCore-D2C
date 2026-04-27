@@ -98,18 +98,26 @@ export default function EcomKommandoSentral() {
                 { p: "After-sun Bundle", k: "Bundle", solgt: 41, oms: "53 300", t: [8,10,12,18,22,28,30], lager: "ok" },
                 { p: "Tan Eraser Mitt", k: "Tilbehør", solgt: 38, oms: "21 850", t: [14,12,18,16,20,22,24], lager: "ok" },
                 { p: "Solkrem SPF50 Glow", k: "Sol", solgt: 29, oms: "17 400", t: [18,22,26,30,28,24,12], lager: "crit" },
-              ].map((r, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0">
-                  <td className="py-2.5 font-medium text-slate-800">{r.p}</td>
-                  <td className="text-slate-500 text-xs">{r.k}</td>
-                  <td className="text-right">{r.solgt}</td>
-                  <td className="text-right font-semibold">{r.oms}</td>
-                  <td className="text-right"><div className="inline-block"><Sparkline data={r.t} color={accent.hex} /></div></td>
-                  <td className="text-right">
-                    <StatusPill tone={r.lager as any}>{r.lager === "ok" ? "OK" : r.lager === "warn" ? "Lav" : "Kritisk"}</StatusPill>
-                  </td>
-                </tr>
-              ))}
+              ].map((r, i) => {
+                const target = r.lager === "crit" || r.lager === "warn" ? "lager" : "prod";
+                return (
+                  <tr
+                    key={i}
+                    className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60"
+                    onClick={goto(target)}
+                    data-testid={`row-produkt-${i}`}
+                  >
+                    <td className="py-2.5 font-medium text-slate-800">{r.p}</td>
+                    <td className="text-slate-500 text-xs">{r.k}</td>
+                    <td className="text-right">{r.solgt}</td>
+                    <td className="text-right font-semibold">{r.oms}</td>
+                    <td className="text-right"><div className="inline-block"><Sparkline data={r.t} color={accent.hex} /></div></td>
+                    <td className="text-right">
+                      <StatusPill tone={r.lager as any}>{r.lager === "ok" ? "OK" : r.lager === "warn" ? "Lav" : "Kritisk"}</StatusPill>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </Card>
