@@ -7,7 +7,8 @@ export type NerveHubKey = NerveShellHubKey;
 
 type NavTarget =
   | { kind: "tab"; hub: HubKey }
-  | { kind: "page"; component: string };
+  | { kind: "page"; component: string }
+  | { kind: "root" };
 
 export const NAV_ID_MAP: Record<string, NavTarget> = {
   puls: { kind: "tab", hub: "v1" },
@@ -15,6 +16,15 @@ export const NAV_ID_MAP: Record<string, NavTarget> = {
   abo: { kind: "tab", hub: "v3" },
   plass: { kind: "tab", hub: "v4" },
   studio: { kind: "tab", hub: "v5" },
+  // Globale rail-snarveier som finnes på sub-sider (matrixcore-seksjonen)
+  start: { kind: "root" },
+  varsler: { kind: "page", component: "Varsler" },
+  // Hub-snarveier på sub-sider (samme mål som top-hub-stripen)
+  "hub-nett": { kind: "tab", hub: "v1" },
+  "hub-innhold": { kind: "tab", hub: "v5" },
+  "hub-marked": { kind: "tab", hub: "v4" },
+  "hub-kobl": { kind: "page", component: "KoblingerHub" },
+  // Verktøy-seksjonen
   rapport: { kind: "page", component: "RapportBygger" },
   ordre: { kind: "page", component: "Ordre" },
   ref: { kind: "page", component: "Refusjoner" },
@@ -47,9 +57,13 @@ export const NAV_ID_MAP: Record<string, NavTarget> = {
   meta: { kind: "page", component: "KoblingerHub" },
   tiktok: { kind: "page", component: "KoblingerHub" },
   kamp: { kind: "page", component: "KampanjeWizard" },
+  // Admin-seksjonen
+  team: { kind: "page", component: "TeamRoller" },
+  innst: { kind: "page", component: "Innstillinger" },
   // Intentionally unmapped (no dedicated component exists yet — buttons will be silent no-ops):
   // - sms (SMS-flows)
   // - aff (Affiliater)
+  // - sok (Global søk — bør åpne cmd+k-paletten; krever egen context)
 };
 
 export type AdminNavOptions = {
@@ -69,6 +83,10 @@ export function useAdminNavSelect(opts: AdminNavOptions = {}) {
           opts.onTabSwitch(target.hub);
         }
         setLocation(`/admin?v=${target.hub}`);
+        return;
+      }
+      if (target.kind === "root") {
+        setLocation("/admin");
         return;
       }
       setLocation(`/admin/p/${target.component}`);
