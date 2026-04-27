@@ -60,7 +60,8 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
   nettbutikk: {
     // sidebar (nettbutikkNav i _shell.tsx)
     puls: { kind: "tab", hub: "v1" },
-    rapport: { kind: "page", component: "RapportBygger" },
+    // Delte verktøy som beholder nettbutikk-hub via ?hub=nettbutikk.
+    rapport: { kind: "page", component: "RapportBygger", params: { hub: "nettbutikk" } },
     ordre: { kind: "page", component: "Ordre" },
     abo: { kind: "tab", hub: "v3" },
     ref: { kind: "page", component: "Refusjoner" },
@@ -80,8 +81,9 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
   },
   innhold: {
     studio: { kind: "tab", hub: "v5" },
-    rapport: { kind: "page", component: "RapportBygger" },
-    ai: { kind: "page", component: "AiAssistent" },
+    // Delte verktøy som beholder innhold-hub via ?hub=innhold.
+    rapport: { kind: "page", component: "RapportBygger", params: { hub: "innhold" } },
+    ai: { kind: "page", component: "AiAssistent", params: { hub: "innhold" } },
     art: { kind: "page", component: "Artikler" },
     sider: { kind: "page", component: "Sider" },
     lp: { kind: "page", component: "LandingsBygger" },
@@ -100,17 +102,19 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
   marked: {
     plass: { kind: "tab", hub: "v4" },
     attr: { kind: "page", component: "Attribusjon" },
-    rapport: { kind: "page", component: "RapportBygger" },
+    // Delte verktøy som beholder marked-hub via ?hub=marked.
+    rapport: { kind: "page", component: "RapportBygger", params: { hub: "marked" } },
     // `kamp` har ingen dedikert liste-side — Markedsplassen er listen.
     // Hovedinngang til wizard er + Lansér kampanje-knappen i MarkedsPlassen.
     kamp: { kind: "tab", hub: "v4" },
     ann: { kind: "page", component: "Annonser" },
     malg: { kind: "page", component: "Malgrupper" },
     studio: { kind: "page", component: "AdCreativeStudio" },
-    kalender: { kind: "page", component: "Publiseringsplan" },
-    meta: { kind: "page", component: "KoblingerHub" },
-    google: { kind: "page", component: "KoblingerHub" },
-    tiktok: { kind: "page", component: "KoblingerHub" },
+    kalender: { kind: "page", component: "Publiseringsplan", params: { hub: "marked" } },
+    // Plattform-snarveier til KoblingerHub som beholder marked-hub i sidebar.
+    meta: { kind: "page", component: "KoblingerHub", params: { hub: "marked", source: "meta" } },
+    google: { kind: "page", component: "KoblingerHub", params: { hub: "marked", source: "google" } },
+    tiktok: { kind: "page", component: "KoblingerHub", params: { hub: "marked", source: "tiktok" } },
     epost: { kind: "page", component: "EpostFlows" },
     sms: { kind: "page", component: "SmsFlows" },
     mal: { kind: "page", component: "MalBibliotek" },
