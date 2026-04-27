@@ -118,6 +118,7 @@ function SendEpostModal({
   defaultEpost,
   onClose,
   onMottakerSendt,
+  onMottakerFeilet,
   onSekvensFerdig,
 }: {
   fakturaNr: string;
@@ -125,6 +126,7 @@ function SendEpostModal({
   defaultEpost: string;
   onClose: () => void;
   onMottakerSendt: (m: SendMottaker) => void;
+  onMottakerFeilet: (m: SendMottaker, feilmelding: string) => void;
   onSekvensFerdig: (resultat: SekvensResultat) => void;
 }) {
   const interneFakturaMottakere = useMemo<FakturaMottaker[]>(
@@ -214,6 +216,10 @@ function SendEpostModal({
         if (cancelledRef.current) return;
         const melding = err instanceof Error ? err.message : "Ukjent feil under utsending.";
         arbeidsliste = arbeidsliste.map((r, idx) => (idx === i ? { ...r, status: "feilet" as const } : r));
+        onMottakerFeilet(
+          { id: aktiv.id, navn: aktiv.navn, epost: aktiv.epost, rolle: aktiv.rolle },
+          melding,
+        );
         if (stoppVedFeil) {
           setStatus({ kind: "feil", melding, resultater: arbeidsliste });
           return;
@@ -583,17 +589,44 @@ function HendelserPanel({ hendelser }: { hendelser: FakturaHendelse[] }) {
         <div className="text-[10px] text-slate-400 tabular-nums">{hendelser.length} oppføring{hendelser.length === 1 ? "" : "er"}</div>
       </div>
       <ul className="divide-y divide-slate-100">
-        {hendelser.map((h, i) => (
-          <li key={h.id} className="px-4 py-2.5 flex items-start gap-3" data-testid={`hendelse-${i}`}>
-            <span className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 grid place-items-center text-[12px] shrink-0" aria-hidden>✓</span>
-            <div className="flex-1 min-w-0">
-              <div className="text-[12px] text-slate-800" data-testid={`text-hendelse-tekst-${i}`}>{h.tekst}</div>
-              <div className="text-[10px] text-slate-400 font-mono mt-0.5" data-testid={`text-hendelse-tid-${i}`}>
-                {formatHendelseTid(h.tidspunkt)}
+        {hendelser.map((h, i) => {
+          const erFeil = h.type === "epost-feilet";
+          const ikonKlasse = erFeil
+            ? "bg-rose-50 text-rose-600 border border-rose-200"
+            : "bg-emerald-50 text-emerald-600";
+          const ikon = erFeil ? "!" : "✓";
+          const radKlasse = erFeil ? "px-4 py-2.5 flex items-start gap-3 bg-rose-50/40" : "px-4 py-2.5 flex items-start gap-3";
+          const tekstKlasse = erFeil ? "text-[12px] text-rose-800 font-medium" : "text-[12px] text-slate-800";
+          return (
+            <li
+              key={h.id}
+              className={radKlasse}
+              data-testid={`hendelse-${i}`}
+              data-hendelse-type={h.type}
+            >
+              <span
+                className={`w-6 h-6 rounded-full grid place-items-center text-[12px] shrink-0 ${ikonKlasse}`}
+                aria-hidden
+              >
+                {ikon}
+              </span>
+              <div className="flex-1 min-w-0">
+                <div className={tekstKlasse} data-testid={`text-hendelse-tekst-${i}`}>{h.tekst}</div>
+                {erFeil && h.feilmelding && (
+                  <div
+                    className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1 mt-1"
+                    data-testid={`text-hendelse-feilmelding-${i}`}
+                  >
+                    {h.feilmelding}
+                  </div>
+                )}
+                <div className="text-[10px] text-slate-400 font-mono mt-0.5" data-testid={`text-hendelse-tid-${i}`}>
+                  {formatHendelseTid(h.tidspunkt)}
+                </div>
               </div>
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -930,6 +963,14 @@ export default function FakturaPdfMal() {
     });
   }
 
+  function handleMottakerFeilet(m: SendMottaker, feilmelding: string) {
+    appendHendelse(fakturaNr, {
+      type: "epost-feilet",
+      tekst: m.navn ? `Feilet: ${m.navn} (${m.epost})` : `Feilet: ${m.epost}`,
+      feilmelding,
+    });
+  }
+
   function handleSekvensFerdig(resultat: SekvensResultat) {
     setModalApen(false);
     if (resultat.sendte.length === 0 && resultat.feilede.length === 0) return;
@@ -1082,6 +1123,7 @@ export default function FakturaPdfMal() {
           defaultEpost={MOTTAKER_EPOST}
           onClose={() => setModalApen(false)}
           onMottakerSendt={handleMottakerSendt}
+          onMottakerFeilet={handleMottakerFeilet}
           onSekvensFerdig={handleSekvensFerdig}
         />
       )}

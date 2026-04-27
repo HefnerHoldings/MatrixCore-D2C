@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 
 export type FakturaHendelse = {
   id: string;
-  type: "epost-sendt" | "betaling-mottatt" | "purret" | "opprettet";
+  type: "epost-sendt" | "epost-feilet" | "betaling-mottatt" | "purret" | "opprettet";
   tekst: string;
   tidspunkt: string;
+  feilmelding?: string;
 };
 
 const STORAGE_KEY = "mockup.fakturaHendelser.v1";
@@ -51,6 +52,7 @@ export function appendHendelse(fakturaNr: string, h: Omit<FakturaHendelse, "id" 
     tidspunkt: h.tidspunkt ?? new Date().toISOString(),
     type: h.type,
     tekst: h.tekst,
+    ...(h.feilmelding ? { feilmelding: h.feilmelding } : {}),
   };
   store[fakturaNr] = [ny, ...eksisterende];
   writeStore(store);
