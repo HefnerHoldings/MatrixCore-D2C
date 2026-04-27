@@ -1781,14 +1781,27 @@ export function NerveShell({
 }
 
 export function KpiCard({
-  label, value, sub, delta, deltaTone = "up", icon, accent,
+  label, value, sub, delta, deltaTone = "up", icon, accent, onClick, testId,
 }: {
   label: string; value: string; sub?: string; delta?: string; deltaTone?: "up" | "down" | "neutral"; icon?: ReactNode; accent: NerveAccent;
+  onClick?: () => void;
+  testId?: string;
 }) {
   const toneClass = deltaTone === "up" ? "text-emerald-600" : deltaTone === "down" ? "text-rose-600" : "text-slate-500";
   const arrow = deltaTone === "up" ? "↗" : deltaTone === "down" ? "↘" : "→";
+  // Klikkbar variant: <button> med hover-styling som signaliserer at kortet
+  // navigerer til relevant underside. Passive variant: <div> uten hover.
+  const interactive = typeof onClick === "function";
+  const Tag: "button" | "div" = interactive ? "button" : "div";
+  const interactiveClasses = interactive
+    ? "cursor-pointer text-left hover:border-slate-300 hover:shadow-md transition w-full"
+    : "";
   return (
-    <div className="bg-white rounded-lg border border-slate-200 p-4 relative overflow-hidden">
+    <Tag
+      className={`bg-white rounded-lg border border-slate-200 p-4 relative overflow-hidden ${interactiveClasses}`}
+      onClick={onClick}
+      data-testid={testId}
+    >
       <div className={`absolute left-0 top-0 bottom-0 w-1 ${accent.bg}`} />
       <div className="flex items-start justify-between mb-3">
         <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase">{label}</div>
@@ -1801,7 +1814,7 @@ export function KpiCard({
           {arrow} <span className="font-semibold">{delta}</span>
         </div>
       )}
-    </div>
+    </Tag>
   );
 }
 
