@@ -31,6 +31,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **ORM**: Drizzle ORM with PostgreSQL.
 - **Schema**: 6 domain-specific files (`core`, `orders`, `content`, `marketing`, `system`, `intelligence`).
 - **TypeScript Aliases**: `@/` for client source, `@shared/` for shared code.
+- **Order line items**: `order_items` table (in `shared/schema/orders.ts`) stores per-product breakdown (`order_id`, `product_id`, `product_name`, `product_slug`, `quantity`, `unit_price`). Snapshot fields keep historical accuracy if a product is renamed/removed. `/api/analytics/top-products` aggregates units/revenue from `order_items` joined to `orders`, so per-SKU sales stay correct as the catalog grows beyond a single product.
 
 ### Core Features
 - **E-commerce**: Single-product subscription, automated order processing, fraud detection, WooCommerce integration, CLV/RFM analysis, abandoned cart recovery via SMS, Norwegian phone/address lookup.
@@ -199,3 +200,14 @@ Nettbutikk-hubens 4 nøkkelsider (`KundeVerkstedet`, `Ordre`, `Produkter`, `Lage
 **A11y:** Klikkbare `<tr>`-rader bruker `rowKeyboardProps()` som setter `role="button"`, `tabIndex=0`, `onKeyDown` for Enter/Space, pluss `aria-label` per rad og `focus:bg-slate-100`.
 
 **Lager-side er bevisst transparent:** Lokal `products`-tabell har ingen beholdning. Sider viser katalog-status fra DB + Datakilde-kort som forklarer at lagerdata kommer fra WooCommerce og at synk-koblingen ikke er aktivert ennå. "Bestill alle kritiske"-knapp er disabled.
+
+### Nettbutikk-hub: full migrering + Butikk-puls-redesign (Apr 28, 2026 — runde 11)
+Hele Nettbutikk-huben i `artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/` er migrert fra hardkodede mock-arrays til ekte API. `EcomKommandoSentral` (Butikk-puls) er redesignet som salgs-kommandobro: KPI-rad (omsetning, ordre, konverteringsrate, aktive handlekurver) henter eksplisitte dag-bøtter fra nytt `/api/analytics/daily-snapshot?days=7`-endepunkt (lager `today`/`yesterday`/`buckets[7]` med revenue/orders/completed/pending/cancelled per dag — ingen «cumulative window»-deltaer som før). 12-mnd omsetning bruker `/api/analytics/monthly-revenue?months=12` og rendrer både i-år og i-fjor-linje (utvidet `LineChart` i `_shell.tsx` med `previousSeries`-prop som tegner stiplet linje). Ukens ordre er nå sanne 7-dagers bøtter (ikke 7 mnd). Live-aktivitet (`useActivityStream`) og daglig snapshot (`useDailySnapshot`) har eksplisitt `refetchInterval` (15s/30s) siden global default ikke poller. AI-insights gates strikt på `isSuccess` av lager-/ordre-/kanal-queryer; ved feil vises «AI-data utilgjengelig», ved loading vises «Henter sanntidssignaler…», og «Ingen kritiske varsler»-fallback vises kun når alle kilder er klare og ingen funn er gjort. Eksplisitt disclaimer under KPI-raden klargjør at konverteringsrate er fullført/totalt-ordre (ikke besøkende→kjøp) og at aktive handlekurver er proxy fra ordrestatus pending/processing inntil WooCommerce-handlekurv-telemetri er synket.
+
+**Nye hooks i `useAdminApi.ts`:** `useMonthlyRevenue` (12 mnd-omsetning + ordretelling), `useAdminReviews`/`useAdminReviewStats` (anmeldelser + AI-flagg), `useCommunicationLog`/`useCommunicationLogStats` (kundeservice-meldinger), `useFraudHighRisk`/`useFraudProfiles` (svindel-deteksjon).
+
+**Migrerte sider (10 utover de 4 fra runde 10):** `Anmeldelser` (real reviews + AI-stats), `AbonnementsMotoren` (RFM som proxy + disclaimer), `KundeserviceInnboks` (communication-log med kanal-mapping), `Returbehandling` + `Refusjoner` (kansellerte ordre som proxy + disclaimer), `Rabatter` (disclaimer-only), `SvindelSenter` (fraud high-risk + profiler), `SegmentBygger`-overlay (customer-stats + champions-preview), `Lojalitetsprogram` (RFM→nivå-mapping, lifetime/10 som poeng-est), `Gavekort` (disclaimer-only), `RapportBygger` (channel-split-tabell + monthly-revenue linjegraf).
+
+**Best-effort + transparent disclaimer:** Sider uten reell backend-tabell (rabatter, gavekort, lojalitet, refusjoner, returer, abonnement) viser tydelig advarsels-banner som forklarer hva som er proxy-data og hva som mangler. Ingen silent fallback. AiInsight-tone er begrenset til `kritisk | mulighet | advarsel` (ingen `info`).
+
+**Fortsatt utenfor scope:** WooCommerce-stocksynk, sub-sider/drawere som bruker mock-records, og endelig flytting fra sandkassen inn i `client/src/pages/admin/` (egen oppfølger).

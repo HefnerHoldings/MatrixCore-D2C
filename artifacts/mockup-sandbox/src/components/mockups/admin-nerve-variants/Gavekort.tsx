@@ -1,68 +1,12 @@
-import { useCallback } from "react";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
-import { GavekortDetaljDrawerOverlay, GavekortRecord } from "./GavekortDetaljDrawer";
-import { useOverlayParam } from "./useOverlayParam";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, ACCENTS, useNerveNavSelect } from "./_shell";
+import { useOrderStats } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-
 const nav = nettbutikkNav("gavekort");
 
-type KortStatus = "Aktiv" | "Brukt opp" | "Utløpt" | "Sperret";
-const statusTone: Record<KortStatus, "info" | "neutral" | "warn" | "crit"> = {
-  "Aktiv":     "info",
-  "Brukt opp": "neutral",
-  "Utløpt":    "warn",
-  "Sperret":   "crit",
-};
-
-type Kort = {
-  kode: string;
-  kjopt: string;
-  kjoper: string;
-  mottaker: string;
-  verdi: string;
-  gjenstaar: string;
-  utlop: string;
-  status: KortStatus;
-};
-
-const kort: Kort[] = [
-  { kode: "RT-4821-9938", kjopt: "12.04.2026", kjoper: "Anna Bergersen",   mottaker: "Marit Bergersen",  verdi: "kr 1 000", gjenstaar: "kr 1 000", utlop: "12.04.2028", status: "Aktiv"     },
-  { kode: "RT-4821-7441", kjopt: "08.04.2026", kjoper: "Marius Olsen",     mottaker: "Sofie Olsen",      verdi: "kr 500",   gjenstaar: "kr 0",     utlop: "08.04.2028", status: "Brukt opp" },
-  { kode: "RT-4821-3920", kjopt: "02.04.2026", kjoper: "Solveig Eide",     mottaker: "Henrik Eide",      verdi: "kr 2 000", gjenstaar: "kr 1 240", utlop: "02.04.2028", status: "Aktiv"     },
-  { kode: "RT-4820-1184", kjopt: "28.03.2026", kjoper: "Henrik Vatn",      mottaker: "Lise Vatn",        verdi: "kr 500",   gjenstaar: "kr 500",   utlop: "28.03.2028", status: "Aktiv"     },
-  { kode: "RT-4820-0312", kjopt: "20.03.2026", kjoper: "Ingrid Halvorsen", mottaker: "Truls Halvorsen",  verdi: "kr 1 000", gjenstaar: "kr 280",   utlop: "20.03.2028", status: "Aktiv"     },
-  { kode: "RT-4819-8847", kjopt: "12.03.2026", kjoper: "Lars Pedersen",    mottaker: "Oda Pedersen",     verdi: "kr 250",   gjenstaar: "kr 0",     utlop: "12.03.2028", status: "Brukt opp" },
-  { kode: "RT-4818-5520", kjopt: "01.10.2024", kjoper: "Kari Nordmann",    mottaker: "Eskild Knutsen",   verdi: "kr 500",   gjenstaar: "kr 500",   utlop: "01.10.2024", status: "Utløpt"    },
-  { kode: "RT-4818-1102", kjopt: "14.02.2026", kjoper: "Marte Lie",        mottaker: "Jonas Strand",     verdi: "kr 1 000", gjenstaar: "kr 1 000", utlop: "14.02.2028", status: "Sperret"   },
-];
-
-type Innloest = {
-  kode: string;
-  ordre: string;
-  kunde: string;
-  dato: string;
-  brukt: string;
-  rest: string;
-};
-
-const innloestList: Innloest[] = [
-  { kode: "RT-4821-7441", ordre: "#4892", kunde: "Sofie Olsen",      dato: "23.04.2026", brukt: "kr 500",   rest: "kr 0"     },
-  { kode: "RT-4821-3920", ordre: "#4890", kunde: "Henrik Eide",      dato: "22.04.2026", brukt: "kr 760",   rest: "kr 1 240" },
-  { kode: "RT-4820-0312", ordre: "#4886", kunde: "Truls Halvorsen",  dato: "20.04.2026", brukt: "kr 720",   rest: "kr 280"   },
-  { kode: "RT-4819-8847", ordre: "#4881", kunde: "Oda Pedersen",     dato: "18.04.2026", brukt: "kr 250",   rest: "kr 0"     },
-  { kode: "RT-4819-2204", ordre: "#4878", kunde: "Camilla Berg",     dato: "16.04.2026", brukt: "kr 1 000", rest: "kr 0"     },
-  { kode: "RT-4818-9091", ordre: "#4874", kunde: "Eskild Knutsen",   dato: "14.04.2026", brukt: "kr 500",   rest: "kr 500"   },
-  { kode: "RT-4818-4422", ordre: "#4870", kunde: "Marte Lie",        dato: "11.04.2026", brukt: "kr 380",   rest: "kr 120"   },
-  { kode: "RT-4817-7716", ordre: "#4866", kunde: "Jonas Strand",     dato: "08.04.2026", brukt: "kr 1 240", rest: "kr 760"   },
-];
-
-const salgPerMnd = [4200, 4800, 5100, 5400, 5800, 6200, 7100, 7800, 8200, 8900, 9400, 18400];
-const mndLabels = ["Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des", "Jan", "Feb", "Mar", "Apr"];
-
 const valorer = [
-  { v: "kr 250",  paa: true },
-  { v: "kr 500",  paa: true },
+  { v: "kr 250",   paa: true },
+  { v: "kr 500",   paa: true },
   { v: "kr 1 000", paa: true },
   { v: "kr 2 000", paa: true },
 ];
@@ -79,17 +23,20 @@ const innstillingToggles = [
   { label: "Påminnelse før utløp",  paa: true,  desc: "Mottaker får påminnelse 30 dager før gavekortet utløper." },
 ];
 
+function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
+  const cls = tone === "warn"
+    ? "bg-amber-50 border-amber-200 text-amber-800"
+    : "bg-slate-50 border-slate-100 text-slate-500";
+  return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+}
+
 export default function Gavekort() {
-  const buildKort = (k: Kort): GavekortRecord => ({ id: k.kode, ...k });
-  const resolveKort = useCallback((id: string): GavekortRecord | null => {
-    const k = kort.find((x) => x.kode === id);
-    return k ? buildKort(k) : null;
-  }, []);
-  const [valgtKort, setValgtKort] = useOverlayParam<GavekortRecord>("gavekort", resolveKort);
+  const statsQ = useOrderStats(30);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
+  const stats = statsQ.data;
+
   return (
-    <>
     <NerveShell
       activeHub="nettbutikk"
       brand="Royal Tan"
@@ -106,104 +53,57 @@ export default function Gavekort() {
         </>
       }
     >
+      <StateNote tone="warn" testId="state-disclaimer-gavekort">
+        Backend har ingen gavekort-tabell ennå — siden viser planlagt struktur. Reelle utstedelser, saldoer og innløsninger krever egen modul.
+      </StateNote>
+
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Gavekort-oversikt</div>
-        <div className="text-sm text-slate-500 mt-0.5">124 aktive kort · kr 84 200 solgt siste 30 d · snitt-verdi kr 678.</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Gavekort-oversikt (planlagt)</div>
+        <div className="text-sm text-slate-500 mt-0.5">
+          {stats ? `Plattform har ${stats.totalOrders} ordre siste 30d som basis for fremtidig gavekort-måling.` : "Henter ordre-statistikk…"}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="SOLGT 30d"     value="kr 84 200" sub="124 kort utstedt"     delta="+18 % MoM"        deltaTone="up"   icon="$" />
-        <KpiCard accent={accent} label="INNLØST 30d"   value="kr 62 800" sub="74 % innløsings-rate" delta="+8 % MoM"         deltaTone="up"   icon="✓" />
-        <KpiCard accent={accent} label="AKTIVE KORT"   value="124"       sub="kr 32 400 saldo"      delta="+12 vs forrige mnd" deltaTone="up"   icon="◈" />
-        <KpiCard accent={accent} label="SNITT-VERDI"   value="kr 678"    sub="modus: kr 500"        delta="+kr 42 vs snitt"   deltaTone="up"   icon="↗" />
+        <KpiCard accent={accent} label="SOLGT 30d"    value="—"     sub="modul ikke aktiv"   delta="bygg modul"   deltaTone="neutral" icon="$" />
+        <KpiCard accent={accent} label="INNLØST 30d"  value="—"     sub="modul ikke aktiv"   delta="bygg modul"   deltaTone="neutral" icon="✓" />
+        <KpiCard accent={accent} label="AKTIVE KORT"  value="—"     sub="modul ikke aktiv"   delta="bygg modul"   deltaTone="neutral" icon="◈" />
+        <KpiCard accent={accent} label="ORDRE 30d"    value={stats ? String(stats.totalOrders) : "—"} sub={stats ? `${stats.completedOrders} fullført` : "—"} delta="ref-tall" deltaTone="up" icon="↗" />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · KAMPANJE", text: "Julen øker gavekort-salg 4x — start kampanje 15. november for maks effekt", sub: "Anbefaler eget landingside med limited-edition design og bonus-poeng for kjøp over kr 1 000.", onClick: goto("rapport"), testId: "ai-gavekort-0" },
-          { tone: "advarsel", label: "ADVARSEL · DORMANT",  text: "3 kort har vært ubrukt over 18 måneder — totalt kr 2 480 i ubrukt saldo", sub: "Send påminnelse til mottakere før utløp og tilby bonus 100 pt ved bruk.", onClick: goto("kunder"), testId: "ai-gavekort-1" },
-          { tone: "kritisk",  label: "INFO · KANAL",        text: "Digitale gavekort har 1,8x høyere innløsings-rate enn fysiske", sub: "Vurder å fase ut PDF-utskrift og standardisere på e-post-versjon.", onClick: goto("rapport"), testId: "ai-gavekort-2" },
+          { tone: "advarsel", label: "MODUL · MANGLER",
+            text: "Gift_cards-tabell må implementeres før reell drift",
+            sub: "Forslag: gift_cards + gift_card_transactions + delivery-jobs.",
+            onClick: goto("rapport"), testId: "ai-gavekort-0" },
+          { tone: "mulighet", label: "POTENSIAL",
+            text: stats ? `${stats.totalOrders} ordre / 30d gir basis for kampanje` : "Henter…",
+            sub: "Julen øker typisk gavekort-salg 4x — planlegg kampanje fra 15. november.",
+            onClick: goto("rapport"), testId: "ai-gavekort-1" },
         ]}
       />
 
-      <div className="grid grid-cols-12 gap-4">
-        <Card title="Aktive gavekort" subtitle="8 av 124 kort — sortert nyeste først" className="col-span-7">
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Kort-kode</th>
-                <th className="text-left">Kjøpt</th>
-                <th className="text-left">Kjøper</th>
-                <th className="text-left">Mottaker</th>
-                <th className="text-right">Verdi</th>
-                <th className="text-right">Gjenstår</th>
-                <th className="text-left pl-3">Utløp</th>
-                <th className="text-left pl-3">Status</th>
-                <th className="text-right">Handling</th>
-              </tr>
-            </thead>
-            <tbody>
-              {kort.map((k) => (
-                <tr
-                  key={k.kode}
-                  className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
-                  onClick={() => setValgtKort(buildKort(k), k.kode)}
-                  data-testid={`row-kort-${k.kode}`}
-                >
-                  <td className="py-2.5 font-mono text-[12px] text-slate-800">{k.kode}</td>
-                  <td className="text-slate-500 text-[12px] tabular-nums">{k.kjopt}</td>
-                  <td className="text-slate-700 text-[13px]">{k.kjoper}</td>
-                  <td className="text-slate-700 text-[13px]">{k.mottaker}</td>
-                  <td className="text-right tabular-nums text-slate-700">{k.verdi}</td>
-                  <td className="text-right font-semibold tabular-nums">{k.gjenstaar}</td>
-                  <td className="pl-3 text-slate-500 text-[12px] tabular-nums">{k.utlop}</td>
-                  <td className="pl-3"><StatusPill tone={statusTone[k.status]}>{k.status}</StatusPill></td>
-                  <td className="text-right">
-                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-kort-${k.kode}`}>Vis →</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-
-        <Card title="Salg per måned siste 12 mnd" subtitle="NOK · desember markert" className="col-span-5">
-          <Bars data={salgPerMnd} color={accent.hex} labels={mndLabels} height={180} highlight={7} />
-          <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-            Topp-måned: <span className="font-semibold text-amber-600">Desember — kr 18 400</span> · 4x snittet på kr 4 600.
-          </div>
-        </Card>
-      </div>
+      <Card title="Aktive gavekort" subtitle="Tabellen krever backend-implementering" className="col-span-12">
+        <StateNote testId="state-gavekort-empty">
+          Ingen gavekort kan vises før gift_cards-tabellen er bygget. Skissen til høyre viser planlagt design og innstillinger.
+        </StateNote>
+      </Card>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Innløs-historikk" subtitle="8 siste innløsninger" className="col-span-7">
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Kort-kode</th>
-                <th className="text-left">Ordre</th>
-                <th className="text-left">Kunde</th>
-                <th className="text-left">Dato</th>
-                <th className="text-right">Brukt-beløp</th>
-                <th className="text-right">Gjenstår-etter</th>
-              </tr>
-            </thead>
-            <tbody>
-              {innloestList.map((i) => (
-                <tr key={i.kode + i.ordre} className="border-b border-slate-50 last:border-0" data-testid={`row-innloest-${i.kode}`}>
-                  <td className="py-2.5 font-mono text-[12px] text-slate-800">{i.kode}</td>
-                  <td className="font-medium text-slate-800 tabular-nums">{i.ordre}</td>
-                  <td className="text-slate-700 text-[13px]">{i.kunde}</td>
-                  <td className="text-slate-500 text-[12px] tabular-nums">{i.dato}</td>
-                  <td className="text-right font-semibold tabular-nums">{i.brukt}</td>
-                  <td className="text-right tabular-nums text-slate-500">{i.rest}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <Card title="Backend-status" subtitle="Modul-tilgjengelighet" className="col-span-7">
+          <ul className="space-y-2 text-[12px] text-slate-600">
+            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>gift_cards-tabell</span><span className="text-rose-600 font-semibold">Mangler</span></li>
+            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>gift_card_transactions</span><span className="text-rose-600 font-semibold">Mangler</span></li>
+            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>e-post-levering</span><span className="text-emerald-600 font-semibold">Resend OK</span></li>
+            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>SMS-levering</span><span className="text-emerald-600 font-semibold">Twilio OK</span></li>
+            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>orders-tabell</span><span className="text-emerald-600 font-semibold">OK</span></li>
+            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>order-stats endpoint</span><span className="text-emerald-600 font-semibold">OK</span></li>
+          </ul>
+          <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">Backend-modul må bygges før reelle gavekort kan utstedes.</div>
         </Card>
 
-        <Card title="Gavekort-design & innstillinger" subtitle="Aktive valg for nye gavekort" className="col-span-5">
+        <Card title="Gavekort-design & innstillinger" subtitle="Visuell — backend mangler" className="col-span-5">
           <div className="space-y-5">
             <div>
               <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Design-preview</div>
@@ -276,7 +176,5 @@ export default function Gavekort() {
         </Card>
       </div>
     </NerveShell>
-    {valgtKort && <GavekortDetaljDrawerOverlay record={valgtKort} onClose={() => setValgtKort(null)} />}
-    </>
   );
 }

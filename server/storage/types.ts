@@ -8,6 +8,7 @@ import type {
   Conversion, InsertConversion,
   PageSeo, InsertPageSeo,
   Order, InsertOrder,
+  OrderItem, InsertOrderItem,
   KeywordRanking, InsertKeywordRanking,
   FunnelEvent, InsertFunnelEvent,
   AiRecommendation, InsertAiRecommendation,
@@ -133,6 +134,10 @@ export interface IStorage {
   upsertPageSeo(seo: InsertPageSeo): Promise<PageSeo>;
   
   createOrder(order: InsertOrder): Promise<Order>;
+  createOrderItems(items: InsertOrderItem[]): Promise<OrderItem[]>;
+  getOrderItemsByOrderId(orderId: string): Promise<OrderItem[]>;
+  getTopProductsBySales(startDate: Date, excludedStatuses: string[]): Promise<Array<{ productId: string | null; productName: string; productSlug: string | null; units: number; revenue: number }>>;
+  getProductSalesTrend(startDate: Date, excludedStatuses: string[]): Promise<Array<{ productId: string | null; productSlug: string | null; day: string; units: number; revenue: number }>>;
   getOrders(options?: { limit?: number; startDate?: Date }): Promise<Order[]>;
   getOrderByWooOrderId(wooOrderId: string): Promise<Order | undefined>;
   getOrderById(id: string): Promise<Order | undefined>;

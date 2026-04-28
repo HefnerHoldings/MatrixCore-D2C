@@ -1,15 +1,22 @@
 import { useMemo, useState } from "react";
 import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import {
+  formatRelative,
+  useIntegrationsStats,
+  useMarketingConnections,
+  useMarketingWebhookLog,
+  useWooSyncLog,
+} from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.emerald;
 
 type ErrorSeverity = "kritisk" | "varsel" | "info";
-type ErrorStatus = "ny" | "behandles" | "lost";
-type ErrorKategori = "webhook" | "sync" | "auth" | "ratelimit" | "schema" | "timeout";
+type ErrorKategori = "webhook" | "sync" | "auth" | "ratelimit" | "schema" | "timeout" | "kobling" | "ukjent";
 
 type ErrorRow = {
   id: string;
   tid: string;
+  tidIso: string;
   kilde: string;
   kildeMark: string;
   kildeColor: string;
@@ -17,58 +24,65 @@ type ErrorRow = {
   melding: string;
   detalj: string;
   severity: ErrorSeverity;
-  status: ErrorStatus;
-  antall: number;
-  forsteSett: string;
 };
-
-const errors: ErrorRow[] = [
-  { id: "f01", tid: "for 38 min", kilde: "Snap Pixel",     kildeMark: "S", kildeColor: "#FFFC00", kategori: "auth",      severity: "kritisk", status: "ny",        antall: 4,   forsteSett: "for 38 min", melding: "Auth-token utløpt",                            detalj: "401 Unauthorized fra Snap Ads API. Token må fornyes via OAuth-flyt." },
-  { id: "f02", tid: "for 2 min",  kilde: "Klaviyo",        kildeMark: "K", kildeColor: "#FF6900", kategori: "webhook",   severity: "kritisk", status: "behandles", antall: 12,  forsteSett: "for 18 min", melding: "Signature mismatch — profile.updated",         detalj: "HMAC-signatur stemmer ikke. Sannsynlig årsak: signing-secret rotert hos Klaviyo." },
-  { id: "f03", tid: "for 4 min",  kilde: "Shopify",        kildeMark: "S", kildeColor: "#95BF47", kategori: "timeout",   severity: "varsel",  status: "ny",        antall: 1,   forsteSett: "for 4 min",  melding: "Webhook-timeout — fulfillment.update",         detalj: "Mottok ikke 200 OK innen 5s. Retry 1/3 om 30s." },
-  { id: "f04", tid: "for 12 min", kilde: "Meta Ads",       kildeMark: "M", kildeColor: "#0668E1", kategori: "ratelimit", severity: "varsel",  status: "ny",        antall: 18,  forsteSett: "for 28 min", melding: "Rate-limit nådd — ads_insights",               detalj: "Brukt 200 av 200 calls/time. Sync pause til 15:32." },
-  { id: "f05", tid: "for 22 min", kilde: "WooCommerce",    kildeMark: "W", kildeColor: "#7B57AB", kategori: "schema",    severity: "varsel",  status: "behandles", antall: 3,   forsteSett: "for 1 t",    melding: "Ukjent felt: meta_data.tax_class_v2",          detalj: "Schema-validering feilet på 3 ordre. Felt finnes ikke i mapping." },
-  { id: "f06", tid: "for 32 min", kilde: "Klarna",         kildeMark: "K", kildeColor: "#FFB3C7", kategori: "sync",      severity: "info",    status: "lost",      antall: 1,   forsteSett: "for 32 min", melding: "Sync-konflikt løst",                            detalj: "Ordrenummer-kollisjon på #4892. Brukt nyeste timestamp." },
-  { id: "f07", tid: "for 1 t",    kilde: "Twilio SMS",     kildeMark: "T", kildeColor: "#F22F46", kategori: "ratelimit", severity: "info",    status: "lost",      antall: 8,   forsteSett: "for 1 t",    melding: "Throttle aktivert",                             detalj: "Begrenset til 1 SMS/sek. Bursten gikk gjennom etter 4 sek pause." },
-  { id: "f08", tid: "for 2 t",    kilde: "Resend",         kildeMark: "R", kildeColor: "#000000", kategori: "webhook",   severity: "info",    status: "lost",      antall: 2,   forsteSett: "for 2 t",    melding: "Bounce — ugyldig adresse",                      detalj: "marius.feilstavet@gmal.com — markert som hard bounce. Fjernet fra liste." },
-  { id: "f09", tid: "for 3 t",    kilde: "Pinterest Tag",  kildeMark: "P", kildeColor: "#E60023", kategori: "schema",    severity: "varsel",  status: "behandles", antall: 6,   forsteSett: "for 3 t",    melding: "Manglende konvertering-event",                  detalj: "Sjekkout-side mangler Pinterest sin checkout-event-snippet." },
-];
 
 const severityPill: Record<ErrorSeverity, "ok" | "warn" | "crit" | "info" | "neutral"> = {
   kritisk: "crit",
-  varsel:  "warn",
-  info:    "info",
+  varsel: "warn",
+  info: "info",
 };
 
 const severityLabel: Record<ErrorSeverity, string> = {
   kritisk: "Kritisk",
-  varsel:  "Varsel",
-  info:    "Info",
-};
-
-const statusPill: Record<ErrorStatus, "ok" | "warn" | "crit" | "info" | "neutral"> = {
-  ny:        "warn",
-  behandles: "info",
-  lost:      "ok",
-};
-
-const statusLabel: Record<ErrorStatus, string> = {
-  ny:        "Ny",
-  behandles: "Behandles",
-  lost:      "Løst",
+  varsel: "Varsel",
+  info: "Info",
 };
 
 const kategoriLabel: Record<ErrorKategori, string> = {
-  webhook:   "Webhook",
-  sync:      "Sync",
-  auth:      "Autentisering",
+  webhook: "Webhook",
+  sync: "Sync",
+  auth: "Autentisering",
   ratelimit: "Rate-limit",
-  schema:    "Schema",
-  timeout:   "Timeout",
+  schema: "Schema",
+  timeout: "Timeout",
+  kobling: "Kobling",
+  ukjent: "Ukjent",
 };
 
+const platformColor: Record<string, { mark: string; color: string }> = {
+  WooCommerce: { mark: "W", color: "#7B57AB" },
+  meta: { mark: "M", color: "#0668E1" },
+  facebook: { mark: "M", color: "#0668E1" },
+  google: { mark: "G", color: "#4285F4" },
+  google_ads: { mark: "G", color: "#4285F4" },
+  tiktok: { mark: "T", color: "#000000" },
+  klaviyo: { mark: "K", color: "#FF6900" },
+  shopify: { mark: "S", color: "#95BF47" },
+  resend: { mark: "R", color: "#000000" },
+  twilio: { mark: "T", color: "#F22F46" },
+};
+
+function classify(message: string): { severity: ErrorSeverity; kategori: ErrorKategori } {
+  const m = message.toLowerCase();
+  if (m.includes("401") || m.includes("unauthorized") || m.includes("auth")) {
+    return { severity: "kritisk", kategori: "auth" };
+  }
+  if (m.includes("rate") || m.includes("429") || m.includes("limit")) {
+    return { severity: "varsel", kategori: "ratelimit" };
+  }
+  if (m.includes("timeout") || m.includes("timed out")) {
+    return { severity: "varsel", kategori: "timeout" };
+  }
+  if (m.includes("schema") || m.includes("missing field") || m.includes("invalid")) {
+    return { severity: "varsel", kategori: "schema" };
+  }
+  if (m.includes("webhook") || m.includes("signature")) {
+    return { severity: "kritisk", kategori: "webhook" };
+  }
+  return { severity: "varsel", kategori: "sync" };
+}
+
 type SeverityFilter = "alle" | ErrorSeverity;
-type StatusFilter = "alle" | ErrorStatus;
 
 function KildeMark({ row }: { row: ErrorRow }) {
   const lightOnDark = row.kildeColor === "#FFFC00" ? "text-slate-900" : "text-white";
@@ -83,38 +97,138 @@ function KildeMark({ row }: { row: ErrorRow }) {
 }
 
 export default function Feilrapport() {
+  const wooQ = useWooSyncLog({ limit: 100 });
+  const wbQ = useMarketingWebhookLog();
+  const connQ = useMarketingConnections();
+  const statsQ = useIntegrationsStats();
+
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("alle");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("alle");
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const filtered = useMemo(() => {
-    return errors.filter((e) => {
-      if (severityFilter !== "alle" && e.severity !== severityFilter) return false;
-      if (statusFilter !== "alle" && e.status !== statusFilter) return false;
-      return true;
-    });
-  }, [severityFilter, statusFilter]);
+  const errors = useMemo<ErrorRow[]>(() => {
+    const out: ErrorRow[] = [];
+    for (const r of wooQ.data ?? []) {
+      if (r.status.toLowerCase() !== "failed" && !r.errors) continue;
+      const cls = classify(r.errors ?? r.status);
+      const platform = platformColor.WooCommerce;
+      out.push({
+        id: `woo-${r.id}`,
+        tid: formatRelative(r.startedAt),
+        tidIso: r.startedAt,
+        kilde: "WooCommerce",
+        kildeMark: platform.mark,
+        kildeColor: platform.color,
+        kategori: cls.kategori,
+        melding: `${r.syncType} feilet`,
+        detalj: r.errors ?? `Sync med status ${r.status} — ingen feilmelding registrert.`,
+        severity: cls.severity,
+      });
+    }
+    for (const r of wbQ.data ?? []) {
+      if (r.status.toLowerCase() !== "failed" && !r.errorMessage) continue;
+      const cls = classify(r.errorMessage ?? r.status);
+      const key = (r.platform ?? "").toLowerCase();
+      const platform = platformColor[key] ?? { mark: (r.platform ?? "?")[0]?.toUpperCase() ?? "?", color: "#64748B" };
+      out.push({
+        id: `wb-${r.id}`,
+        tid: formatRelative(r.createdAt),
+        tidIso: r.createdAt,
+        kilde: r.platform ?? "Webhook",
+        kildeMark: platform.mark,
+        kildeColor: platform.color,
+        kategori: cls.kategori,
+        melding: r.errorMessage ? r.errorMessage.slice(0, 80) : `Webhook fra ${r.platform ?? "ukjent"} feilet`,
+        detalj: r.errorMessage ?? `Status: ${r.status}`,
+        severity: cls.severity,
+      });
+    }
+    for (const c of connQ.data ?? []) {
+      const errs = c.consecutiveErrors ?? 0;
+      if (errs <= 0 && !c.errorMessage) continue;
+      const platform = platformColor[c.platform.toLowerCase()] ?? { mark: c.platform[0].toUpperCase(), color: "#64748B" };
+      const sev: ErrorSeverity = errs >= 3 ? "kritisk" : "varsel";
+      out.push({
+        id: `conn-${c.id}`,
+        tid: formatRelative(c.updatedAt),
+        tidIso: c.updatedAt,
+        kilde: c.platform,
+        kildeMark: platform.mark,
+        kildeColor: platform.color,
+        kategori: "kobling",
+        melding: c.errorMessage ? c.errorMessage.slice(0, 80) : `${errs} feilede forsøk på rad`,
+        detalj: c.errorMessage ?? `Status: ${c.status ?? "ukjent"} · ${errs} feilede forsøk siden siste suksess.`,
+        severity: sev,
+      });
+    }
+    return out.sort((a, b) => new Date(b.tidIso).getTime() - new Date(a.tidIso).getTime());
+  }, [wooQ.data, wbQ.data, connQ.data]);
 
-  const counts = useMemo(() => ({
-    total:    errors.length,
-    kritisk:  errors.filter((e) => e.severity === "kritisk").length,
-    varsel:   errors.filter((e) => e.severity === "varsel").length,
-    nye:      errors.filter((e) => e.status === "ny").length,
-  }), []);
+  const filtered = useMemo(() => {
+    if (severityFilter === "alle") return errors;
+    return errors.filter((e) => e.severity === severityFilter);
+  }, [errors, severityFilter]);
+
+  const counts = useMemo(
+    () => ({
+      total: errors.length,
+      kritisk: errors.filter((e) => e.severity === "kritisk").length,
+      varsel: errors.filter((e) => e.severity === "varsel").length,
+      info: errors.filter((e) => e.severity === "info").length,
+    }),
+    [errors],
+  );
+
+  const isLoading = wooQ.isLoading || wbQ.isLoading || connQ.isLoading;
+  const error = wooQ.error || wbQ.error || connQ.error;
 
   const sevFilters: { id: SeverityFilter; label: string }[] = [
-    { id: "alle",    label: `Alle (${counts.total})` },
+    { id: "alle", label: `Alle (${counts.total})` },
     { id: "kritisk", label: `Kritiske (${counts.kritisk})` },
-    { id: "varsel",  label: `Varsler (${counts.varsel})` },
-    { id: "info",    label: "Info" },
+    { id: "varsel", label: `Varsler (${counts.varsel})` },
+    { id: "info", label: "Info" },
   ];
 
-  const statFilters: { id: StatusFilter; label: string }[] = [
-    { id: "alle",      label: "Alle statuser" },
-    { id: "ny",        label: `Nye (${counts.nye})` },
-    { id: "behandles", label: "Behandles" },
-    { id: "lost",      label: "Løst" },
-  ];
+  const aiItems: Parameters<typeof AiInsightRow>[0]["items"] = [];
+  if (error) {
+    aiItems.push({
+      tone: "kritisk",
+      label: "DATAFEIL",
+      text: "Klarte ikke å hente feil-rapporten fra serveren.",
+      sub: String((error as Error).message ?? error),
+    });
+  } else if (!isLoading && errors.length === 0) {
+    aiItems.push({
+      tone: "mulighet",
+      label: "INGEN FEIL",
+      text: "Ingen aktive feil registrert i hentet vindu.",
+      sub: "Dette inkluderer Woo-sync, webhook-leveringer og marketing-koblinger.",
+    });
+  } else {
+    if (counts.kritisk > 0) {
+      aiItems.push({
+        tone: "kritisk",
+        label: "KRITISK",
+        text: `${counts.kritisk} kritiske feil krever oppmerksomhet.`,
+        sub: "Auth-, webhook- og koblings-feil vises øverst.",
+      });
+    }
+    if (statsQ.data?.syncErrors24h && statsQ.data.syncErrors24h > 0) {
+      aiItems.push({
+        tone: "advarsel",
+        label: "INTEGRASJONS-STATS",
+        text: `${statsQ.data.syncErrors24h} sync-feil siste 24 timer (fra integrasjons-stats).`,
+        sub: "Tallet kan inkludere mer enn det som vises i tabellen under.",
+      });
+    }
+    if (aiItems.length === 0 && counts.total > 0) {
+      aiItems.push({
+        tone: "advarsel",
+        label: "OPPSUMMERING",
+        text: `${counts.total} feil totalt — ingen kritiske.`,
+        sub: "Behandle varsler i prioritert rekkefølge for å unngå at de eskalerer.",
+      });
+    }
+  }
 
   return (
     <NerveShell
@@ -128,22 +242,16 @@ export default function Feilrapport() {
       accent={accent}
     >
       <div className="grid grid-cols-4 gap-3" data-testid="kpi-row">
-        <KpiCard accent={accent} label="FEIL SISTE 24T" value={String(counts.total)}   sub="alle alvorlighetsgrader"     icon="!" />
-        <KpiCard accent={accent} label="KRITISKE"        value={String(counts.kritisk)} sub="krever umiddelbar handling"  delta="2 åpne"          deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label="VARSLER"         value={String(counts.varsel)}  sub="bør sjekkes"                 icon="◔" />
-        <KpiCard accent={accent} label="NYE"             value={String(counts.nye)}     sub="ikke behandlet ennå"         icon="⊕" />
+        <KpiCard accent={accent} label="FEIL TOTALT" value={isLoading ? "…" : String(counts.total)} sub="alle alvorlighetsgrader" icon="!" />
+        <KpiCard accent={accent} label="KRITISKE" value={isLoading ? "…" : String(counts.kritisk)} sub="krever umiddelbar handling" deltaTone={counts.kritisk > 0 ? "down" : "up"} icon="!" />
+        <KpiCard accent={accent} label="VARSLER" value={isLoading ? "…" : String(counts.varsel)} sub="bør sjekkes" icon="◔" />
+        <KpiCard accent={accent} label="INFO" value={isLoading ? "…" : String(counts.info)} sub="til orientering" icon="⊕" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "kritisk",  label: "KRITISK · SNAP",     text: "Snap Pixel auth-token må fornyes — feilet 4 ganger siste 38 min.",                              sub: "401 Unauthorized fra Snap Ads API. Fornye token via OAuth-flyt." },
-          { tone: "advarsel", label: "ADVARSEL · KLAVIYO", text: "Signature-mismatch: 12 hendelser på 18 min indikerer at signing-secret er rotert hos Klaviyo.", sub: "Hent ny secret fra Klaviyo-dashbordet og oppdater webhook-konfigurasjonen." },
-          { tone: "mulighet", label: "OPPSUMMERING",        text: "2 kritiske, 3 varsler og 4 informasjonsfeil. 3 av 9 er løst.",                                  sub: "Median oppløsningstid: 18 min. Ingen feil har eskalert utover automatisk retry." },
-        ]}
-      />
+      {aiItems.length > 0 && <AiInsightRow items={aiItems} />}
 
       <Card title="Filtre">
-        <div className="flex flex-wrap gap-2 mb-3" data-testid="filter-severity-row">
+        <div className="flex flex-wrap gap-2" data-testid="filter-severity-row">
           {sevFilters.map((f) => (
             <button
               key={f.id}
@@ -159,22 +267,6 @@ export default function Feilrapport() {
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap gap-2" data-testid="filter-status-row">
-          {statFilters.map((f) => (
-            <button
-              key={f.id}
-              onClick={() => setStatusFilter(f.id)}
-              data-testid={`filter-status-${f.id}`}
-              className={`text-[11px] px-2.5 py-1 rounded-md border transition-colors ${
-                statusFilter === f.id
-                  ? "bg-slate-900 text-white border-transparent"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
       </Card>
 
       <Card
@@ -184,6 +276,7 @@ export default function Feilrapport() {
             <button
               className={`text-[11px] ${accent.text} font-mono tracking-wider`}
               data-testid="btn-eksporter-csv"
+              disabled={errors.length === 0}
             >
               → EKSPORTER CSV
             </button>
@@ -191,86 +284,99 @@ export default function Feilrapport() {
               className="text-[11px] text-white rounded px-2.5 py-1 font-mono tracking-wider"
               style={{ background: accent.hex }}
               data-testid="btn-marker-lost"
+              disabled={errors.length === 0}
             >
               ✓ MARKER VALGTE SOM LØST
             </button>
           </div>
         }
       >
-        <div className="divide-y divide-slate-100" data-testid="list-errors">
-          {filtered.map((e) => {
-            const isOpen = openId === e.id;
-            return (
-              <div key={e.id} data-testid={`row-error-${e.id}`}>
-                <button
-                  className="w-full flex items-start gap-3 py-3 text-left hover:bg-slate-50/40 transition-colors"
-                  onClick={() => setOpenId(isOpen ? null : e.id)}
-                  data-testid={`btn-toggle-${e.id}`}
-                >
-                  <KildeMark row={e} />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[13px] font-medium text-slate-900" data-testid={`text-melding-${e.id}`}>
-                        {e.melding}
-                      </span>
-                      <StatusPill tone={severityPill[e.severity]}>{severityLabel[e.severity]}</StatusPill>
-                      <StatusPill tone={statusPill[e.status]}>{statusLabel[e.status]}</StatusPill>
-                      <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded" data-testid={`badge-kategori-${e.id}`}>
-                        {kategoriLabel[e.kategori]}
-                      </span>
-                      {e.antall > 1 && (
-                        <span className="text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded font-medium" data-testid={`badge-antall-${e.id}`}>
-                          ×{e.antall}
+        {isLoading && (
+          <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-loading">
+            Laster feil-rapport …
+          </div>
+        )}
+        {!isLoading && error && (
+          <div className="py-6 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="text-error">
+            <div className="font-semibold">Klarte ikke hente feil-rapport</div>
+            <div className="font-mono text-[11px] mt-1">{String((error as Error).message ?? error)}</div>
+          </div>
+        )}
+        {!isLoading && !error && errors.length === 0 && (
+          <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-feilrapport">
+            <div className="text-[13px] font-semibold text-slate-700">Ingen feil registrert</div>
+            <div className="text-[12px] text-slate-500 mt-1">Når en sync, webhook eller kobling feiler, vises detaljene her.</div>
+            <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
+          </div>
+        )}
+        {!isLoading && !error && errors.length > 0 && (
+          <div className="divide-y divide-slate-100" data-testid="list-errors">
+            {filtered.map((e) => {
+              const isOpen = openId === e.id;
+              return (
+                <div key={e.id} data-testid={`row-error-${e.id}`}>
+                  <button
+                    className="w-full flex items-start gap-3 py-3 text-left hover:bg-slate-50/40 transition-colors"
+                    onClick={() => setOpenId(isOpen ? null : e.id)}
+                    data-testid={`btn-toggle-${e.id}`}
+                  >
+                    <KildeMark row={e} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[13px] font-medium text-slate-900" data-testid={`text-melding-${e.id}`}>
+                          {e.melding}
                         </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
-                      <span data-testid={`text-kilde-${e.id}`}>{e.kilde}</span>
-                      <span>·</span>
-                      <span data-testid={`text-sist-${e.id}`}>Sist: {e.tid}</span>
-                      <span>·</span>
-                      <span data-testid={`text-forste-${e.id}`}>Først: {e.forsteSett}</span>
-                    </div>
-                  </div>
-                  <span className="text-slate-400 text-[14px] shrink-0 pt-0.5">{isOpen ? "−" : "+"}</span>
-                </button>
-                {isOpen && (
-                  <div className="pb-4 pl-9 pr-3" data-testid={`detail-${e.id}`}>
-                    <div className="bg-slate-50 border border-slate-200 rounded-md p-3">
-                      <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5">Detaljer</div>
-                      <div className="text-[12px] text-slate-700 leading-relaxed">{e.detalj}</div>
-                      <div className="flex gap-2 mt-3">
-                        <button
-                          className={`text-[11px] ${accent.bg} text-white rounded px-2.5 py-1`}
-                          data-testid={`btn-fix-${e.id}`}
-                        >
-                          ↻ Forsøk på nytt
-                        </button>
-                        <button
-                          className="text-[11px] border border-slate-200 text-slate-700 rounded px-2.5 py-1 hover:bg-white"
-                          data-testid={`btn-marker-lost-${e.id}`}
-                        >
-                          ✓ Marker som løst
-                        </button>
-                        <button
-                          className="text-[11px] border border-slate-200 text-slate-700 rounded px-2.5 py-1 hover:bg-white"
-                          data-testid={`btn-vis-logg-${e.id}`}
-                        >
-                          ▤ Vis full logg
-                        </button>
+                        <StatusPill tone={severityPill[e.severity]}>{severityLabel[e.severity]}</StatusPill>
+                        <span className="text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded" data-testid={`badge-kategori-${e.id}`}>
+                          {kategoriLabel[e.kategori]}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
+                        <span data-testid={`text-kilde-${e.id}`}>{e.kilde}</span>
+                        <span>·</span>
+                        <span data-testid={`text-sist-${e.id}`}>{e.tid}</span>
                       </div>
                     </div>
-                  </div>
-                )}
+                    <span className="text-slate-400 text-[14px] shrink-0 pt-0.5">{isOpen ? "−" : "+"}</span>
+                  </button>
+                  {isOpen && (
+                    <div className="pb-4 pl-9 pr-3" data-testid={`detail-${e.id}`}>
+                      <div className="bg-slate-50 border border-slate-200 rounded-md p-3">
+                        <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5">Detaljer</div>
+                        <div className="text-[12px] text-slate-700 leading-relaxed whitespace-pre-wrap">{e.detalj}</div>
+                        <div className="flex gap-2 mt-3">
+                          <button
+                            className={`text-[11px] ${accent.bg} text-white rounded px-2.5 py-1`}
+                            data-testid={`btn-fix-${e.id}`}
+                          >
+                            ↻ Forsøk på nytt
+                          </button>
+                          <button
+                            className="text-[11px] border border-slate-200 text-slate-700 rounded px-2.5 py-1 hover:bg-white"
+                            data-testid={`btn-marker-lost-${e.id}`}
+                          >
+                            ✓ Marker som løst
+                          </button>
+                          <button
+                            className="text-[11px] border border-slate-200 text-slate-700 rounded px-2.5 py-1 hover:bg-white"
+                            data-testid={`btn-vis-logg-${e.id}`}
+                          >
+                            ▤ Vis full logg
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {filtered.length === 0 && (
+              <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-empty">
+                Ingen feil matcher filtrene.
               </div>
-            );
-          })}
-          {filtered.length === 0 && (
-            <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-empty">
-              Ingen feil matcher filtrene.
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </Card>
     </NerveShell>
   );

@@ -3,8 +3,8 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products } from "@shared/schema";
-import { eq, sql, count, desc, or, and, inArray } from "drizzle-orm";
+import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productInventory, productReviews, wooSyncLog } from "@shared/schema";
+import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 
 import {
@@ -30,6 +30,189 @@ import {
 } from "../services/segment-service";
 
 export function registerIntelligenceRoutes(app: Express) {
+
+  // Combined activity stream — last orders + new customers + new reviews in one timeline
+  app.get("/api/admin/activity-stream", requireAdmin, async (req, res) => {
+    try {
+      const limit = clampInt(req.query.limit as string | undefined, 20, 1, 100);
+
+      const recentOrders = await db.select({
+        id: orders.id,
+        ts: orders.createdAt,
+        firstName: orders.firstName,
+        lastName: orders.lastName,
+        orderValue: orders.orderValue,
+        status: orders.status,
+      }).from(orders).orderBy(desc(orders.createdAt)).limit(limit);
+
+      const recentCustomers = await db.select({
+        id: customers.id,
+        ts: customers.createdAt,
+        firstName: customers.firstName,
+        lastName: customers.lastName,
+        phone: customers.phone,
+      }).from(customers).orderBy(desc(customers.createdAt)).limit(limit);
+
+      const recentReviews = await db.select({
+        id: productReviews.id,
+        ts: productReviews.createdAt,
+        customerName: productReviews.customerName,
+        rating: productReviews.rating,
+        status: productReviews.status,
+      }).from(productReviews).orderBy(desc(productReviews.createdAt)).limit(limit);
+
+      type ActivityEvent = {
+        id: string;
+        kind: "order" | "customer" | "review";
+        ts: string;
+        label: string;
+        sub: string;
+        hub: "nettbutikk" | "innhold";
+        link: string;
+      };
+
+      const events: ActivityEvent[] = [];
+
+      for (const o of recentOrders) {
+        const name = `${(o.firstName || "").trim()} ${(o.lastName || "").trim()}`.trim() || "Ukjent kunde";
+        events.push({
+          id: `order:${o.id}`,
+          kind: "order",
+          ts: (o.ts ?? new Date()).toISOString(),
+          label: `Ny ordre fra ${name}`,
+          sub: `${(o.orderValue ?? 0).toLocaleString("nb-NO")} kr · ${o.status ?? "ukjent"}`,
+          hub: "nettbutikk",
+          link: `/admin/p/OrdreDetalj?id=${o.id}`,
+        });
+      }
+
+      for (const c of recentCustomers) {
+        const name = `${(c.firstName || "").trim()} ${(c.lastName || "").trim()}`.trim() || c.phone;
+        events.push({
+          id: `customer:${c.id}`,
+          kind: "customer",
+          ts: (c.ts ?? new Date()).toISOString(),
+          label: `Ny kunde: ${name}`,
+          sub: c.phone,
+          hub: "nettbutikk",
+          link: `/admin/salg/kunder/${c.id}`,
+        });
+      }
+
+      for (const r of recentReviews) {
+        events.push({
+          id: `review:${r.id}`,
+          kind: "review",
+          ts: (r.ts ?? new Date()).toISOString(),
+          label: `Ny anmeldelse fra ${r.customerName}`,
+          sub: `${r.rating}★ · ${r.status ?? "pending"}`,
+          hub: "innhold",
+          link: `/admin/p/Anmeldelser?id=${r.id}`,
+        });
+      }
+
+      events.sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime());
+      res.json(events.slice(0, limit));
+    } catch (error) {
+      console.error("Activity stream error:", error);
+      res.status(500).json({ error: "Kunne ikke hente aktivitetsstrøm" });
+    }
+  });
+
+  // Inventory alerts — products with low/expiring stock.
+  // Reads from the `product_inventory` table populated by the periodic
+  // WooCommerce inventory sync (server/scheduler/ecommerce-jobs.ts ::
+  // processInventorySync). Returns synced=false only when no successful
+  // inventory sync has ever run, so the UI can show an "ikke synkronisert"
+  // state. Otherwise emits real "lite på lager", "utsolgt" and "utløper snart"
+  // rows.
+  app.get("/api/admin/inventory/alerts", requireAdmin, async (_req, res) => {
+    try {
+      type Alert = {
+        productId: string;
+        productName: string;
+        sku: string;
+        stock: number;
+        threshold: number;
+        severity: "low" | "out" | "expiring";
+        expiresAt?: string;
+      };
+
+      const [latestInventorySync] = await db.select({
+        syncType: wooSyncLog.syncType,
+        status: wooSyncLog.status,
+        startedAt: wooSyncLog.startedAt,
+      }).from(wooSyncLog)
+        .where(sql`${wooSyncLog.syncType} IN ('inventory', 'products', 'product') AND ${wooSyncLog.status} = 'success'`)
+        .orderBy(desc(wooSyncLog.startedAt))
+        .limit(1);
+
+      if (!latestInventorySync) {
+        return res.json({
+          synced: false,
+          alerts: [] as Alert[],
+          lastSyncedAt: null,
+          message: "Lagersynk er ikke konfigurert. Kjør WooCommerce-lagersynk for å se varsler.",
+        });
+      }
+
+      // 30-day expiry horizon for "expiring" severity.
+      const expiryHorizon = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+      const rows = await db.select({
+        id: productInventory.id,
+        sku: productInventory.sku,
+        productName: productInventory.productName,
+        stockQuantity: productInventory.stockQuantity,
+        lowStockThreshold: productInventory.lowStockThreshold,
+        stockStatus: productInventory.stockStatus,
+        manageStock: productInventory.manageStock,
+        expiresAt: productInventory.expiresAt,
+      }).from(productInventory)
+        .where(
+          or(
+            eq(productInventory.stockStatus, "outofstock"),
+            and(
+              eq(productInventory.manageStock, true),
+              lte(productInventory.stockQuantity, productInventory.lowStockThreshold),
+            ),
+            and(
+              sql`${productInventory.expiresAt} IS NOT NULL`,
+              lte(productInventory.expiresAt, expiryHorizon),
+            ),
+          ),
+        )
+        .orderBy(productInventory.stockQuantity);
+
+      const alerts: Alert[] = rows.map((r) => {
+        let severity: Alert["severity"] = "low";
+        if (r.stockStatus === "outofstock" || r.stockQuantity <= 0) {
+          severity = "out";
+        } else if (r.expiresAt && r.expiresAt.getTime() <= expiryHorizon.getTime()) {
+          severity = "expiring";
+        }
+        return {
+          productId: r.id,
+          productName: r.productName,
+          sku: r.sku,
+          stock: Number(r.stockQuantity ?? 0),
+          threshold: Number(r.lowStockThreshold ?? 0),
+          severity,
+          ...(r.expiresAt ? { expiresAt: r.expiresAt.toISOString() } : {}),
+        };
+      });
+
+      res.json({
+        synced: true,
+        alerts,
+        lastSyncedAt: latestInventorySync.startedAt?.toISOString() ?? null,
+        message: alerts.length === 0 ? "Ingen produkter under terskel." : `${alerts.length} produkt(er) trenger oppmerksomhet.`,
+      });
+    } catch (error) {
+      console.error("Inventory alerts error:", error);
+      res.status(500).json({ error: "Kunne ikke hente lagervarsler" });
+    }
+  });
 
   app.get("/api/admin/products", requireAdmin, async (req, res) => {
     try {

@@ -1,19 +1,181 @@
+import { useMemo } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
+import {
+  useOrderStats,
+  useDailySnapshot,
+  useMonthlyRevenue,
+  useTopProducts,
+  useChannelSplit,
+  useActivityStream,
+  useInventoryAlerts,
+  formatNok,
+  formatRelative,
+  rowKeyboardProps,
+  type ActivityEvent,
+  type ChannelSplitRow,
+  type TopProductRow,
+} from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 
 const nav = nettbutikkNav("puls");
 
-const omsetning = [120, 132, 128, 141, 138, 152, 159, 168, 162, 178, 185, 192];
-const ordreBars = [42, 58, 64, 71, 88, 96, 38];
-const dager = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"];
-const mnd = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];
+function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+  );
+}
+
+function deltaPct(curr: number, prev: number): { text: string; tone: "up" | "down" | "neutral" } {
+  if (prev === 0 && curr === 0) return { text: "0% vs i går", tone: "neutral" };
+  if (prev === 0) return { text: curr > 0 ? "ny aktivitet vs i går" : "—", tone: curr > 0 ? "up" : "neutral" };
+  const v = ((curr - prev) / prev) * 100;
+  const sign = v > 0 ? "+" : "";
+  return { text: `${sign}${v.toFixed(1)}% vs i går`, tone: v >= 0 ? "up" : "down" };
+}
+
+function stockTone(s: TopProductRow["stockStatus"]): "ok" | "warn" | "crit" | "neutral" {
+  if (s === "ok") return "ok";
+  if (s === "low") return "warn";
+  if (s === "out") return "crit";
+  return "neutral";
+}
+function stockText(s: TopProductRow["stockStatus"]): string {
+  if (s === "ok") return "OK";
+  if (s === "low") return "Lav";
+  if (s === "out") return "Tom";
+  return "—";
+}
 
 export default function EcomKommandoSentral() {
-  // Hub-bevisst nav-handler — KPI-strippen rutes til relevante undersider i
-  // nettbutikk-sidemenyen. null hvis komponenten åpnes utenfor admin-shell.
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
+
+  const todayQ = useOrderStats(1);
+  const snapQ = useDailySnapshot(7);
+  const monthQ = useMonthlyRevenue(12);
+  const topQ = useTopProducts({ range: "today", limit: 5 });
+  const chQ = useChannelSplit(1);
+  const actQ = useActivityStream(8);
+  const invQ = useInventoryAlerts();
+
+  const today = todayQ.data;
+  const snap = snapQ.data;
+  const monthly = monthQ.data;
+
+  const todayB = snap?.today;
+  const yestB = snap?.yesterday;
+
+  const omsetningKr = todayB?.revenue ?? 0;
+  const omsetningDelta = useMemo(() => {
+    if (!todayB || !yestB) return { text: "henter…", tone: "neutral" as const };
+    return deltaPct(todayB.revenue, yestB.revenue);
+  }, [todayB, yestB]);
+
+  const ordreI = todayB?.orders ?? 0;
+  const ordreDelta = useMemo(() => {
+    if (!todayB || !yestB) return { text: "henter…", tone: "neutral" as const };
+    return deltaPct(todayB.orders, yestB.orders);
+  }, [todayB, yestB]);
+
+  const konvI = todayB && todayB.orders > 0 ? Math.round((todayB.completed / todayB.orders) * 100) : 0;
+  const konvY = yestB && yestB.orders > 0 ? Math.round((yestB.completed / yestB.orders) * 100) : 0;
+  const konvDelta = useMemo(() => {
+    if (!todayB || !yestB) return { text: "henter…", tone: "neutral" as const };
+    return deltaPct(konvI, konvY);
+  }, [todayB, yestB, konvI, konvY]);
+
+  const handleI = todayB?.pending ?? 0;
+  const handleY = yestB?.pending ?? 0;
+  const handleDelta = useMemo(() => {
+    if (!todayB || !yestB) return { text: "henter…", tone: "neutral" as const };
+    return deltaPct(handleI, handleY);
+  }, [todayB, yestB, handleI, handleY]);
+
+  const ukeBars = snap ? snap.buckets.map((b) => b.orders) : [];
+  const ukeLabels = snap ? snap.buckets.map((b) => b.label) : [];
+  const ukeTotal = ukeBars.reduce((s, n) => s + n, 0);
+
+  const channels: ChannelSplitRow[] = chQ.data?.channels ?? [];
+
+  const insightsState = useMemo(() => {
+    const sourcesLoading = invQ.isLoading || snapQ.isLoading || chQ.isLoading;
+    const sourcesError = invQ.isError || snapQ.isError || chQ.isError;
+    const sourcesReady = invQ.isSuccess && snapQ.isSuccess && chQ.isSuccess;
+    return { sourcesLoading, sourcesError, sourcesReady };
+  }, [invQ.isLoading, invQ.isError, invQ.isSuccess, snapQ.isLoading, snapQ.isError, snapQ.isSuccess, chQ.isLoading, chQ.isError, chQ.isSuccess]);
+
+  const insights = useMemo(() => {
+    const items: { tone: "kritisk" | "mulighet" | "advarsel"; label: string; text: string; sub: string; onClick: () => void; testId: string }[] = [];
+
+    if (insightsState.sourcesError) {
+      items.push({
+        tone: "advarsel", label: "AI-DATA",
+        text: "Klarer ikke hente alle datakilder",
+        sub: "AI-analysen er pauset til lager-, ordre- og kanal-data er tilgjengelig.",
+        onClick: goto("rapport"), testId: "ai-insight-error",
+      });
+      return items;
+    }
+    if (insightsState.sourcesLoading) {
+      items.push({
+        tone: "advarsel", label: "AI-DATA",
+        text: "Henter sanntidssignaler…",
+        sub: "AI-analysen kjører så snart lager-, ordre- og kanal-data er på plass.",
+        onClick: goto("rapport"), testId: "ai-insight-loading",
+      });
+      return items;
+    }
+
+    if (invQ.data && invQ.data.alerts.length > 0) {
+      const a = invQ.data.alerts[0];
+      items.push({
+        tone: "kritisk", label: "LAGER",
+        text: a.severity === "out" ? `${a.productName} er tom` : `${a.productName} har ${a.stock} igjen`,
+        sub: invQ.data.synced ? `Terskel ${a.threshold}. Vurder hastebestilling.` : "Lagerdata mangler synk — anslag fra produkthylle.",
+        onClick: goto("lager"), testId: "ai-insight-lager",
+      });
+    } else if (invQ.data && !invQ.data.synced) {
+      items.push({
+        tone: "advarsel", label: "DATAKILDE",
+        text: "Lagerdata ikke synket fra WooCommerce",
+        sub: invQ.data.message ?? "Lagernivå er ikke tilgjengelig før synk er aktivert.",
+        onClick: goto("lager"), testId: "ai-insight-lager",
+      });
+    }
+    if (todayB && todayB.pending > 0) {
+      items.push({
+        tone: "advarsel", label: "ORDRE",
+        text: `${todayB.pending} ordre venter behandling`,
+        sub: "Sjekk ordrekøen før kl. 14 for samme-dags-forsendelse.",
+        onClick: goto("ordre"), testId: "ai-insight-ordre",
+      });
+    }
+    if (chQ.data && chQ.data.channels.length > 0) {
+      const top = chQ.data.channels[0];
+      items.push({
+        tone: "mulighet", label: "KANAL",
+        text: `${top.channel} står for ${top.share.toFixed(0)}% av omsetningen`,
+        sub: `${formatNok(top.revenue)} kr siste døgn — ${top.orders} ordre.`,
+        onClick: goto("rapport"), testId: "ai-insight-kanal",
+      });
+    }
+    if (insightsState.sourcesReady && items.length === 0) {
+      items.push({
+        tone: "advarsel", label: "STATUS",
+        text: "Ingen kritiske varsler",
+        sub: "AI-analysen finner ingen umiddelbare problemer i sanntidsdataene.",
+        onClick: goto("rapport"), testId: "ai-insight-ok",
+      });
+    }
+    return items.slice(0, 3);
+  }, [insightsState, invQ.data, todayB, chQ.data]);
+
+  const anyKpiLoading = snapQ.isLoading;
+  const kpiErr = (snapQ.error as Error | undefined);
+
+  const aov = today && today.totalOrders > 0 ? Math.round(today.totalRevenue / today.totalOrders) : 0;
+
   return (
     <NerveShell
       activeHub="nettbutikk"
@@ -21,155 +183,202 @@ export default function EcomKommandoSentral() {
       productName="MATRIX"
       pageCrumbs={["Butikk-puls", "Hovedoversikt"]}
       pageTitle="Butikk-puls"
-      pageSubtitle="Hovedoversikt — sanntid"
+      pageSubtitle="Salgs-kommandobro — sanntid fra ordre-tabellen"
       nav={nav}
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export">≡ Generer rapport</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ai">◎ Kjør AI-analyse</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rapport" onClick={goto("rapport")}>≡ Generer rapport</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ai" onClick={goto("rapport")}>◎ Kjør AI-analyse</button>
         </>
       }
     >
-      {/* Greeting */}
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">God morgen, Silje </div>
-        <div className="text-sm text-slate-500 mt-0.5">Her er dagens butikkstatus for Royal Tan AS.</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Butikk-puls</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
+          {todayB ? `${todayB.orders} ordre i dag — ${formatNok(todayB.revenue)} kr i omsetning. Snitt ${formatNok(aov)} kr/ordre.` : "Henter dagens tall…"}
+        </div>
       </div>
 
-      {/* Top KPI strip — hver KPI navigerer til sin underside */}
+      {kpiErr && <StateNote testId="state-kpi-error">Kunne ikke hente daglig oversikt: {kpiErr.message}</StateNote>}
+
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="OMSETNING I DAG" value="485k" sub="NOK" delta="+5.2% vs i går" deltaTone="up" icon="$"
+        <KpiCard accent={accent} label="OMSETNING I DAG" value={todayB ? formatNok(omsetningKr) : "—"} sub="NOK"
+          delta={anyKpiLoading ? "henter…" : omsetningDelta.text} deltaTone={omsetningDelta.tone} icon="$"
           onClick={goto("rapport")} testId="kpi-omsetning" />
-        <KpiCard accent={accent} label="ORDRE I DAG" value="324" sub="snitt 18/t" delta="+12% vs snitt" deltaTone="up" icon="▤"
+        <KpiCard accent={accent} label="ORDRE I DAG" value={todayB ? String(ordreI) : "—"} sub={todayB ? `${todayB.completed} fullført` : "—"}
+          delta={anyKpiLoading ? "henter…" : ordreDelta.text} deltaTone={ordreDelta.tone} icon="▤"
           onClick={goto("ordre")} testId="kpi-ordre" />
-        <KpiCard accent={accent} label="KONVERTERING" value="3.4%" sub="Mål: 3.0%" delta="+0.4pp denne uka" deltaTone="up" icon="◎"
+        <KpiCard accent={accent} label="KONVERTERINGSRATE" value={todayB ? `${konvI}%` : "—"} sub="fullført / totalt i dag"
+          delta={anyKpiLoading ? "henter…" : konvDelta.text} deltaTone={konvDelta.tone} icon="◎"
           onClick={goto("rapport")} testId="kpi-konvertering" />
-        <KpiCard accent={accent} label="AKTIVE HANDLEVOGNER" value="148" sub="29 forlatte siste time" delta="-8 vs snitt" deltaTone="down" icon="$"
-          onClick={goto("ordre")} testId="kpi-handlevogner" />
+        <KpiCard accent={accent} label="AKTIVE HANDLEKURVER" value={todayB ? String(handleI) : "—"} sub="ordre under behandling i dag"
+          delta={anyKpiLoading ? "henter…" : handleDelta.text} deltaTone={handleDelta.tone} icon="!"
+          onClick={goto("ordre")} testId="kpi-handlekurver" />
       </div>
 
-      {/* AI insights */}
-      <AiInsightRow
-        items={[
-          { tone: "kritisk", label: "KRITISK", text: "Solkrem SPF50 går tom på 36 timer", sub: "Anbefaler hastebestilling 200 enheter fra Anwar Distribution.",
-            onClick: goto("lager"), testId: "ai-insight-lager" },
-          { tone: "mulighet", label: "MULIGHET", text: "Pakke «After-sun + balm» øker snitt-handlevogn 18%", sub: "Foreslår å løfte den til hovedbanner på forsiden.",
-            onClick: goto("prod"), testId: "ai-insight-pakke" },
-          { tone: "advarsel", label: "ADVARSEL", text: "Frakt-feil hos PostNord — 3 ordre fast", sub: "Sjekk leveringssporing før kl. 14 for kundekontakt.",
-            onClick: goto("ordre"), testId: "ai-insight-frakt" },
-        ]}
-      />
+      <StateNote testId="state-kpi-disclaimer">
+        Konverteringsrate måles som fullførte ordre delt på alle ordre i dag — ikke besøkende-til-kjøp. Aktive handlekurver er proxy basert på ordre i status pending/processing; ekte handlekurv-telemetri krever WooCommerce-synk.
+      </StateNote>
 
-      {/* Main charts row */}
+      <AiInsightRow items={insights} />
+
       <div className="grid grid-cols-3 gap-4">
-        <Card title="Omsetning" subtitle="Siste 12 mnd vs. forrige år (NOK 1000)" className="col-span-2"
-          action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className="w-2 h-2 bg-blue-600 rounded-full" />I år</span><span className="flex items-center gap-1"><span className="w-2 h-2 bg-slate-300 rounded-full" />I fjor</span></div>}
+        <Card title="Omsetning" subtitle="Siste 12 mnd vs. forrige år (NOK ÷ 1000)" className="col-span-2"
+          action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className="w-2 h-2 bg-blue-600 rounded-full" />I år</span><span className="flex items-center gap-1"><span className="w-2 h-0.5 bg-slate-400 rounded-full" />I fjor</span></div>}
         >
-          <LineChart series={omsetning} color={accent.hex} labels={mnd} />
+          {monthQ.isLoading && <StateNote testId="state-omsetning-loading">Henter månedsomsetning…</StateNote>}
+          {monthQ.isError && <StateNote testId="state-omsetning-error">Kunne ikke hente månedsomsetning: {(monthQ.error as Error).message}</StateNote>}
+          {monthly && monthly.current.every((v) => v === 0) && monthly.previous.every((v) => v === 0) && (
+            <StateNote testId="state-omsetning-empty">Ingen ordre i siste 12 mnd ennå.</StateNote>
+          )}
+          {monthly && (monthly.current.some((v) => v > 0) || monthly.previous.some((v) => v > 0)) && (
+            <LineChart
+              series={monthly.current.map((v) => Math.round(v / 1000))}
+              previousSeries={monthly.previous.map((v) => Math.round(v / 1000))}
+              color={accent.hex}
+              labels={monthly.labels}
+            />
+          )}
         </Card>
-        <Card title="Ordre — denne uka" subtitle="Daglig volum">
-          <Bars data={ordreBars} color={accent.hex} labels={dager} highlight={4} />
-          <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
-            <div>Total uke: <span className="font-semibold text-slate-800">457</span></div>
-            <div className="text-emerald-600">+11% vs forrige</div>
-          </div>
+        <Card title="Ukens ordre" subtitle="Daglig volum — siste 7 dager">
+          {snapQ.isLoading && <StateNote testId="state-bars-loading">Henter…</StateNote>}
+          {snapQ.isError && <StateNote testId="state-bars-error">Feil: {(snapQ.error as Error).message}</StateNote>}
+          {snap && ukeTotal === 0 && (
+            <StateNote testId="state-bars-empty">Ingen ordre siste 7 dager ennå.</StateNote>
+          )}
+          {snap && ukeTotal > 0 && (
+            <>
+              <Bars data={ukeBars} color={accent.hex} labels={ukeLabels} highlight={ukeBars.length - 1} />
+              <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
+                <div>Total siste 7 dager: <span className="font-semibold text-slate-800">{ukeTotal}</span></div>
+                <div className="text-slate-400">aggregert pr. dag</div>
+              </div>
+            </>
+          )}
         </Card>
       </div>
 
-      {/* Bottom row */}
       <div className="grid grid-cols-3 gap-4">
         <Card title="Topp-produkter i dag" subtitle="Etter omsetning" className="col-span-2">
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Produkt</th>
-                <th className="text-left">Kategori</th>
-                <th className="text-right">Solgt</th>
-                <th className="text-right">Omsetning</th>
-                <th className="text-right">Trend</th>
-                <th className="text-right">Lager</th>
-              </tr>
-            </thead>
-            <tbody className="text-sm">
-              {[
-                { p: "Bronze Glow Self-Tan 200ml", k: "Selvbruning", solgt: 84, oms: "84 000", t: [12,14,18,22,28,32,36], lager: "ok" },
-                { p: "Silk Mist Spray Tan", k: "Spray", solgt: 62, oms: "62 000", t: [22,18,16,14,12,10,8], lager: "warn" },
-                { p: "After-sun Bundle", k: "Bundle", solgt: 41, oms: "53 300", t: [8,10,12,18,22,28,30], lager: "ok" },
-                { p: "Tan Eraser Mitt", k: "Tilbehør", solgt: 38, oms: "21 850", t: [14,12,18,16,20,22,24], lager: "ok" },
-                { p: "Solkrem SPF50 Glow", k: "Sol", solgt: 29, oms: "17 400", t: [18,22,26,30,28,24,12], lager: "crit" },
-              ].map((r, i) => {
-                const target = r.lager === "crit" || r.lager === "warn" ? "lager" : "prod";
-                return (
-                  <tr
-                    key={i}
-                    className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60"
-                    onClick={goto(target)}
-                    data-testid={`row-produkt-${i}`}
-                  >
-                    <td className="py-2.5 font-medium text-slate-800">{r.p}</td>
-                    <td className="text-slate-500 text-xs">{r.k}</td>
-                    <td className="text-right">{r.solgt}</td>
-                    <td className="text-right font-semibold">{r.oms}</td>
-                    <td className="text-right"><div className="inline-block"><Sparkline data={r.t} color={accent.hex} /></div></td>
-                    <td className="text-right">
-                      <StatusPill tone={r.lager as any}>{r.lager === "ok" ? "OK" : r.lager === "warn" ? "Lav" : "Kritisk"}</StatusPill>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          {topQ.isLoading && <StateNote testId="state-top-loading">Henter topp-produkter…</StateNote>}
+          {topQ.isError && <StateNote testId="state-top-error">Kunne ikke hente topp-produkter: {(topQ.error as Error).message}</StateNote>}
+          {topQ.isSuccess && topQ.data.products.length === 0 && (
+            <StateNote testId="state-top-empty">Ingen produktsalg registrert i dag ennå.</StateNote>
+          )}
+          {topQ.isSuccess && topQ.data.products.length > 0 && (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Produkt</th>
+                  <th className="text-left">Kategori</th>
+                  <th className="text-right">Solgt</th>
+                  <th className="text-right">Omsetning</th>
+                  <th className="text-right">Trend</th>
+                  <th className="text-right">Lager</th>
+                </tr>
+              </thead>
+              <tbody className="text-sm">
+                {topQ.data.products.map((r) => {
+                  const target = r.stockStatus === "low" || r.stockStatus === "out" ? "lager" : "prod";
+                  const activate = goto(target);
+                  return (
+                    <tr
+                      key={r.id}
+                      className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100"
+                      onClick={activate}
+                      {...rowKeyboardProps(activate)}
+                      aria-label={`Åpne produkt ${r.name}`}
+                      data-testid={`row-produkt-${r.slug}`}
+                    >
+                      <td className="py-2.5 font-medium text-slate-800">{r.name}</td>
+                      <td className="text-slate-500 text-xs">{r.category || "—"}</td>
+                      <td className="text-right">{r.units}</td>
+                      <td className="text-right font-semibold">{formatNok(r.revenue)}</td>
+                      <td className="text-right">
+                        <div className="inline-block">
+                          {r.trend.length > 0 ? <Sparkline data={r.trend.map((p) => p.units)} color={accent.hex} /> : <span className="text-[10px] text-slate-400">—</span>}
+                        </div>
+                      </td>
+                      <td className="text-right">
+                        <StatusPill tone={stockTone(r.stockStatus)}>{stockText(r.stockStatus)}</StatusPill>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </Card>
 
         <div className="space-y-4">
-          <Card title="Konvertering" subtitle="Mål: 3.0%">
-            <div className="flex justify-center"><Donut value={68} label="3.4%" sub="DENNE UKA" color={accent.hex} /></div>
-            <div className="text-[11px] text-slate-500 text-center mt-2">68% over mål — beste uke i Q2</div>
+          <Card title="Konvertering" subtitle="Fullførte ordre / totalt i dag">
+            {snapQ.isLoading && <StateNote testId="state-konv-loading">Henter…</StateNote>}
+            {snapQ.isError && <StateNote testId="state-konv-error">Feil: {(snapQ.error as Error).message}</StateNote>}
+            {todayB && (
+              <>
+                <div className="flex justify-center">
+                  <Donut
+                    value={konvI}
+                    label={`${konvI}%`}
+                    sub="FULLFØRT I DAG"
+                    color={accent.hex}
+                  />
+                </div>
+                <div className="text-[11px] text-slate-500 text-center mt-2">{todayB.completed} av {todayB.orders} ordre fullført</div>
+              </>
+            )}
           </Card>
-          <Card title="Live-aktivitet" subtitle="Siste 5 minutter">
-            <ul className="space-y-2 text-[12px]">
-              {[
-                { t: "19:38", a: "Ordre #4127", d: "Ingrid H. — Oslo, 1 240 kr", tone: accent.text },
-                { t: "19:36", a: "Ny kunde", d: "Maja S. registrerte konto", tone: "text-emerald-600" },
-                { t: "19:34", a: "Ordre #4126", d: "Petter L. — Bergen, 685 kr", tone: accent.text },
-                { t: "19:32", a: "Vurdering", d: "5★ på Bronze Glow", tone: "text-amber-600" },
-                { t: "19:30", a: "Forlatt vogn", d: "Eskild K. — 2 produkter", tone: "text-slate-500" },
-              ].map((e, i) => (
-                <li key={i} className="flex gap-2 items-start">
-                  <span className="text-[10px] tabular-nums text-slate-400 pt-0.5">{e.t}</span>
-                  <div className="flex-1">
-                    <div className={`font-medium ${e.tone}`}>{e.a}</div>
-                    <div className="text-slate-500">{e.d}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
+          <Card title="Live-aktivitet" subtitle="Siste hendelser — oppfrisker hvert 15. sek">
+            {actQ.isLoading && <StateNote testId="state-act-loading">Henter aktivitet…</StateNote>}
+            {actQ.isError && <StateNote testId="state-act-error">Feil: {(actQ.error as Error).message}</StateNote>}
+            {actQ.isSuccess && actQ.data.length === 0 && (
+              <StateNote testId="state-act-empty">Ingen aktivitet siste tiden.</StateNote>
+            )}
+            {actQ.isSuccess && actQ.data.length > 0 && (
+              <ul className="space-y-2 text-[12px]">
+                {actQ.data.slice(0, 6).map((e: ActivityEvent) => {
+                  const tone = e.kind === "order" ? accent.text : e.kind === "customer" ? "text-emerald-600" : "text-amber-600";
+                  return (
+                    <li key={e.id} className="flex gap-2 items-start" data-testid={`row-aktivitet-${e.id}`}>
+                      <span className="text-[10px] tabular-nums text-slate-400 pt-0.5">{formatRelative(e.ts)}</span>
+                      <div className="flex-1 min-w-0">
+                        <div className={`font-medium ${tone} truncate`}>{e.label}</div>
+                        <div className="text-slate-500 truncate">{e.sub}</div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </Card>
         </div>
       </div>
 
-      {/* Channel split bottom */}
-      <div className="grid grid-cols-4 gap-4">
-        {[
-          { kanal: "Nettbutikk direkte", pct: 58, oms: "281 300", flag: "◎", tone: "ok" },
-          { kanal: "Google Shopping", pct: 24, oms: "116 400", flag: "$", tone: "ok" },
-          { kanal: "Instagram Shop", pct: 12, oms: "58 200", flag: "◇", tone: "warn" },
-          { kanal: "Klarna affiliate", pct: 6, oms: "29 100", flag: "K", tone: "ok" },
-        ].map((c, i) => (
-          <div key={i} className="bg-white rounded-lg border border-slate-200 p-4">
-            <div className="flex items-center justify-between">
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase">{c.kanal}</div>
-              <div className="text-lg">{c.flag}</div>
-            </div>
-            <div className="text-2xl font-semibold mt-2">{c.pct}%</div>
-            <div className="text-[11px] text-slate-500">{c.oms} kr i dag</div>
-            <div className="mt-3 h-1.5 bg-slate-100 rounded">
-              <div className={`h-1.5 ${accent.bg} rounded`} style={{ width: `${c.pct}%` }} />
-            </div>
+      <Card title="Kanal-fordeling" subtitle="Siste døgn — andel av omsetning">
+        {chQ.isLoading && <StateNote testId="state-kanal-loading">Henter kanal-fordeling…</StateNote>}
+        {chQ.isError && <StateNote testId="state-kanal-error">Kunne ikke hente kanal-fordeling: {(chQ.error as Error).message}</StateNote>}
+        {chQ.isSuccess && channels.length === 0 && (
+          <StateNote testId="state-kanal-empty">Ingen kanaltrafikk registrert siste døgn.</StateNote>
+        )}
+        {chQ.isSuccess && channels.length > 0 && (
+          <div className="grid grid-cols-4 gap-4">
+            {channels.slice(0, 4).map((c) => (
+              <div key={c.channel} className="bg-white rounded-lg border border-slate-200 p-4" data-testid={`card-kanal-${c.channel}`}>
+                <div className="flex items-center justify-between">
+                  <div className="text-[10px] tracking-wider text-slate-500 uppercase truncate">{c.channel}</div>
+                  <div className="text-lg">◎</div>
+                </div>
+                <div className="text-2xl font-semibold mt-2">{Math.round(c.share)}%</div>
+                <div className="text-[11px] text-slate-500">{formatNok(c.revenue)} kr — {c.orders} ordre</div>
+                <div className="mt-3 h-1.5 bg-slate-100 rounded">
+                  <div className={`h-1.5 ${accent.bg} rounded`} style={{ width: `${Math.min(100, Math.max(0, c.share))}%` }} />
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        )}
+      </Card>
     </NerveShell>
   );
 }

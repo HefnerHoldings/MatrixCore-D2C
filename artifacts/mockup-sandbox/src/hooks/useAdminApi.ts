@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-async function fetchJson<T>(url: string): Promise<T> {
+export async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { credentials: "include" });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -137,6 +137,835 @@ export function useProductStats() {
   });
 }
 
+export interface ActivityEvent {
+  id: string;
+  kind: "order" | "customer" | "review";
+  ts: string;
+  label: string;
+  sub: string;
+  hub: "nettbutikk" | "innhold";
+  link: string;
+}
+
+export function useActivityStream(limit = 20) {
+  const url = `/api/admin/activity-stream?limit=${limit}`;
+  return useQuery<ActivityEvent[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ActivityEvent[]>(url),
+    refetchInterval: 15000,
+  });
+}
+
+export interface DailyBucket {
+  day: string;
+  label: string;
+  revenue: number;
+  orders: number;
+  completed: number;
+  pending: number;
+  cancelled: number;
+}
+
+export interface DailySnapshot {
+  today: DailyBucket;
+  yesterday: DailyBucket;
+  buckets: DailyBucket[];
+  days: number;
+}
+
+export function useDailySnapshot(days = 7) {
+  const url = `/api/analytics/daily-snapshot?days=${days}`;
+  return useQuery<DailySnapshot>({
+    queryKey: [url],
+    queryFn: () => fetchJson<DailySnapshot>(url),
+    refetchInterval: 30000,
+  });
+}
+
+export interface TopProductTrendPoint {
+  day: string;
+  units: number;
+  revenue: number;
+}
+
+export interface TopProductRow {
+  id: string;
+  name: string;
+  slug: string;
+  category: string;
+  units: number;
+  revenue: number;
+  trend: TopProductTrendPoint[];
+  stockStatus: "unknown" | "ok" | "low" | "out";
+}
+
+export interface TopProductsResponse {
+  range: string;
+  days: number;
+  products: TopProductRow[];
+}
+
+export function useTopProducts(opts?: { range?: "today" | "week" | "month"; limit?: number }) {
+  const params = new URLSearchParams();
+  params.set("range", opts?.range ?? "week");
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const url = `/api/analytics/top-products?${params.toString()}`;
+  return useQuery<TopProductsResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<TopProductsResponse>(url),
+  });
+}
+
+export interface ChannelSplitRow {
+  channel: string;
+  orders: number;
+  revenue: number;
+  share: number;
+  deltaRevenue: number;
+}
+
+export interface ChannelSplitResponse {
+  days: number;
+  totalOrders: number;
+  totalRevenue: number;
+  channels: ChannelSplitRow[];
+}
+
+export function useChannelSplit(days = 30) {
+  const url = `/api/analytics/channel-split?days=${days}`;
+  return useQuery<ChannelSplitResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ChannelSplitResponse>(url),
+  });
+}
+
+export interface InventoryAlert {
+  productId: string;
+  productName: string;
+  slug: string;
+  stock: number;
+  threshold: number;
+  severity: "low" | "out" | "expiring";
+}
+
+export interface InventoryAlertsResponse {
+  synced: boolean;
+  alerts: InventoryAlert[];
+  lastSyncedAt: string | null;
+  message?: string;
+}
+
+export function useInventoryAlerts() {
+  return useQuery<InventoryAlertsResponse>({
+    queryKey: ["/api/admin/inventory/alerts"],
+    queryFn: () => fetchJson<InventoryAlertsResponse>("/api/admin/inventory/alerts"),
+  });
+}
+
+export interface ContentStats {
+  totalArticles: number;
+  published: number;
+  drafts: number;
+  queued: number;
+  needsReview: number;
+  lastPublished: { title: string; slug: string; publishedAt: string | null } | null;
+}
+
+export function useContentStats() {
+  return useQuery<ContentStats>({
+    queryKey: ["/api/admin/content/stats"],
+    queryFn: () => fetchJson<ContentStats>("/api/admin/content/stats"),
+  });
+}
+
+export interface MarketingStats {
+  activeCampaigns: number;
+  openAds: number;
+  totalSpend30d: number;
+  roas: number;
+  cumulativeRevenue: number;
+  totalConversions: number;
+  activeEmailFlows: number;
+}
+
+export function useMarketingStats() {
+  return useQuery<MarketingStats>({
+    queryKey: ["/api/admin/marketing/stats"],
+    queryFn: () => fetchJson<MarketingStats>("/api/admin/marketing/stats"),
+  });
+}
+
+export interface AdCampaign {
+  id: string;
+  name: string;
+  platform: string;
+  campaignType?: string | null;
+  objective?: string | null;
+  status: string;
+  budget: number | null;
+  spent: number | null;
+  startDate: string | null;
+  endDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useAdCampaigns() {
+  return useQuery<AdCampaign[]>({
+    queryKey: ["/api/admin/ads/campaigns"],
+    queryFn: () => fetchJson<AdCampaign[]>("/api/admin/ads/campaigns"),
+  });
+}
+
+export function useAdCampaign(id: string | null | undefined) {
+  return useQuery<AdCampaign>({
+    queryKey: [`/api/admin/ads/campaigns/${id}`],
+    queryFn: () => fetchJson<AdCampaign>(`/api/admin/ads/campaigns/${id}`),
+    enabled: !!id,
+  });
+}
+
+export interface AdCreative {
+  id: string;
+  campaignId: string;
+  name: string;
+  headline: string | null;
+  primaryText: string | null;
+  description: string | null;
+  callToAction: string | null;
+  imageUrl: string | null;
+  imagePath: string | null;
+  landingPageUrl: string | null;
+  aiGenerated: boolean;
+  copyFramework: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useAdCreatives(opts?: { campaignId?: string }) {
+  const params = new URLSearchParams();
+  if (opts?.campaignId) params.set("campaignId", opts.campaignId);
+  const qs = params.toString();
+  const url = `/api/admin/ads/creatives${qs ? `?${qs}` : ""}`;
+  return useQuery<AdCreative[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdCreative[]>(url),
+  });
+}
+
+export interface AdVariant {
+  id: string;
+  creativeId: string;
+  campaignId: string;
+  variantLabel: string | null;
+  headline: string | null;
+  primaryText: string | null;
+  description: string | null;
+  callToAction: string | null;
+  imageUrl: string | null;
+  utmContent: string | null;
+  trackingUrl: string | null;
+  impressions: number | null;
+  clicks: number | null;
+  spend: number | null;
+  conversions: number | null;
+  revenue: number | null;
+  ctr: number | null;
+  cpa: number | null;
+  roas: number | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useAdVariants(opts?: { campaignId?: string; creativeId?: string }) {
+  const params = new URLSearchParams();
+  if (opts?.campaignId) params.set("campaignId", opts.campaignId);
+  if (opts?.creativeId) params.set("creativeId", opts.creativeId);
+  const qs = params.toString();
+  const url = `/api/admin/ads/variants${qs ? `?${qs}` : ""}`;
+  return useQuery<AdVariant[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdVariant[]>(url),
+  });
+}
+
+export interface AttributionTouchRow {
+  source: string;
+  orders: number;
+  revenue: number;
+}
+
+export interface AttributionTimeRow {
+  source: string;
+  avgSeconds: number;
+  conversions: number;
+}
+
+export interface AttributionReturnRow {
+  source: string;
+  totalVisitors: number;
+  returningVisitors: number;
+  returnRate: number;
+}
+
+export interface AttributionResponse {
+  firstTouch: AttributionTouchRow[];
+  lastTouch: AttributionTouchRow[];
+  timeToConvert: AttributionTimeRow[];
+  returnRate: AttributionReturnRow[];
+}
+
+export function useAttribution(days = 30) {
+  const url = `/api/analytics/attribution?days=${days}`;
+  return useQuery<AttributionResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AttributionResponse>(url),
+  });
+}
+
+export interface EmailTemplateRow {
+  type: string;
+  name: string;
+  subject: string;
+  htmlContent: string;
+  designJson: unknown;
+  variables: string[];
+  isActive: boolean;
+  isCustomized: boolean;
+  updatedAt: string | null;
+}
+
+export function useEmailTemplates() {
+  return useQuery<EmailTemplateRow[]>({
+    queryKey: ["/api/admin/email-templates"],
+    queryFn: () => fetchJson<EmailTemplateRow[]>("/api/admin/email-templates"),
+  });
+}
+
+export interface CreativeProjectRow {
+  id: string;
+  name: string;
+  brief: unknown;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useCreativeProjects() {
+  return useQuery<CreativeProjectRow[]>({
+    queryKey: ["/api/admin/studio/projects"],
+    queryFn: () => fetchJson<CreativeProjectRow[]>("/api/admin/studio/projects"),
+  });
+}
+
+export interface ReportRow {
+  id: string;
+  title: string;
+  prompt: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useReports() {
+  return useQuery<ReportRow[]>({
+    queryKey: ["/api/admin/reports"],
+    queryFn: () => fetchJson<ReportRow[]>("/api/admin/reports"),
+  });
+}
+
+export type IntegrationStatusBucket = "live" | "ok" | "warn" | "down";
+
+export interface IntegrationsPlatform {
+  platform: string;
+  status: string;
+  bucket: IntegrationStatusBucket;
+  consecutiveErrors: number;
+  lastSyncAt: string | null;
+  lastSuccessfulSync: string | null;
+}
+
+export interface IntegrationsStats {
+  statusCounts: Record<IntegrationStatusBucket, number>;
+  platformStatusCounts: Record<IntegrationStatusBucket, number>;
+  webhookStatusCounts: Record<IntegrationStatusBucket, number>;
+  platforms: IntegrationsPlatform[];
+  webhooksTotal: number;
+  webhooksActive: number;
+  syncErrors24h: number;
+  lastSync: { syncType: string; status: string; startedAt: string | null } | null;
+}
+
+export function useIntegrationsStats() {
+  return useQuery<IntegrationsStats>({
+    queryKey: ["/api/admin/integrations/stats"],
+    queryFn: () => fetchJson<IntegrationsStats>("/api/admin/integrations/stats"),
+  });
+}
+
+export interface SystemStats {
+  unreadNotifications: number;
+  auditEvents24h: number;
+  automationsActive: number;
+  autopilot: { enabled: boolean; lastRunAt: string | null; nextRunAt: string | null };
+  latestAudit: { action: string; entityType: string; adminUser: string; createdAt: string | null } | null;
+}
+
+export function useSystemStats() {
+  return useQuery<SystemStats>({
+    queryKey: ["/api/admin/system/stats"],
+    queryFn: () => fetchJson<SystemStats>("/api/admin/system/stats"),
+  });
+}
+
+// --- Admin: webhooks, API keys, sites (from HEAD) ---
+export interface AdminWebhookRow {
+  id: string;
+  name: string;
+  url: string;
+  events: string[] | null;
+  isActive: boolean;
+  lastTriggeredAt: string | null;
+  failureCount: number;
+  createdAt: string;
+}
+
+export function useAdminWebhooks() {
+  return useQuery<AdminWebhookRow[]>({
+    queryKey: ["/api/admin/webhooks"],
+    queryFn: () => fetchJson<AdminWebhookRow[]>("/api/admin/webhooks"),
+  });
+}
+
+export interface AdminWebhookDelivery {
+  id: string;
+  webhookId: string;
+  event: string;
+  payload: string;
+  responseStatus: number | null;
+  responseBody: string | null;
+  success: boolean;
+  attemptCount: number;
+  createdAt: string;
+}
+
+export function useAdminWebhookDeliveries(webhookId: string | null) {
+  return useQuery<AdminWebhookDelivery[]>({
+    queryKey: [`/api/admin/webhooks/${webhookId}/deliveries`],
+    queryFn: () =>
+      fetchJson<AdminWebhookDelivery[]>(
+        `/api/admin/webhooks/${webhookId}/deliveries`,
+      ),
+    enabled: !!webhookId,
+  });
+}
+
+export interface AdminApiKeyRow {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  permissions: string[] | null;
+  rateLimit: number | null;
+  isActive: boolean;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export function useAdminApiKeys() {
+  return useQuery<AdminApiKeyRow[]>({
+    queryKey: ["/api/admin/api-keys"],
+    queryFn: () => fetchJson<AdminApiKeyRow[]>("/api/admin/api-keys"),
+  });
+}
+
+export interface AdminSiteRow {
+  id: string;
+  name: string;
+  displayName: string | null;
+  siteType: string | null;
+  baseUrl: string;
+  themeColor: string | null;
+  isActive: boolean | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useAdminSites() {
+  return useQuery<AdminSiteRow[]>({
+    queryKey: ["/api/admin/sites"],
+    queryFn: () => fetchJson<AdminSiteRow[]>("/api/admin/sites"),
+  });
+}
+
+// --- Innhold: articles (Task #160) ---
+export interface ArticleSummary {
+  id: string;
+  title: string;
+  slug: string;
+  status: string;
+  excerpt: string | null;
+  publishedAt: string | null;
+  views: number | null;
+  categoryId: string | null;
+  featuredImageUrl: string | null;
+  featuredImageAlt: string | null;
+  authorId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  keywords: string[] | null;
+  metaTitle: string | null;
+  metaDescription: string | null;
+  imageStatus: string | null;
+  deletedAt: string | null;
+  scheduledAt: string | null;
+  unpublishAt: string | null;
+  seoScore: number | null;
+  readabilityScore: number | null;
+  aiQualityScore: number | null;
+}
+
+export interface ArticleDetail extends ArticleSummary {
+  content: string | null;
+  articleInternalLinks: unknown[] | null;
+}
+
+export function useArticles(opts?: { status?: string; categoryId?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.categoryId) params.set("categoryId", opts.categoryId);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/articles${qs ? `?${qs}` : ""}`;
+  return useQuery<ArticleSummary[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ArticleSummary[]>(url),
+  });
+}
+
+export function useArticle(id: string | null | undefined) {
+  return useQuery<ArticleDetail>({
+    queryKey: [`/api/articles/${id}`],
+    queryFn: () => fetchJson<ArticleDetail>(`/api/articles/${id}`),
+    enabled: Boolean(id),
+  });
+}
+
+// --- Innhold: media library (Task #160) ---
+export interface MediaAsset {
+  id: string;
+  type: string;
+  filename: string;
+  originalName: string | null;
+  mimeType: string | null;
+  size: number | null;
+  url: string | null;
+  altText: string | null;
+  title: string | null;
+  description: string | null;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  thumbnailPath: string | null;
+  tags: string | null;
+  aiGenerated: boolean | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useMedia(opts?: { type?: string; search?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.type) params.set("type", opts.type);
+  if (opts?.search) params.set("search", opts.search);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/media${qs ? `?${qs}` : ""}`;
+  return useQuery<MediaAsset[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<MediaAsset[]>(url),
+  });
+}
+
+// --- Campaign pages: unified shape (HEAD utm fields + Task #160 A/B + message-match) ---
+export interface CampaignPage {
+  id: string;
+  campaignId: string | null;
+  pageType: string;
+  title: string;
+  slug: string;
+  status: string;
+  views: number | null;
+  conversions: number | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  angle: string | null;
+  tone: string | null;
+  abVariantOf: string | null;
+  abVariantLabel: string | null;
+  messageMatchScore: number | null;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+}
+
+export type CampaignPageRow = CampaignPage;
+
+export function useCampaignPages() {
+  return useQuery<CampaignPage[]>({
+    queryKey: ["/api/campaign-pages"],
+    queryFn: () => fetchJson<CampaignPage[]>("/api/campaign-pages"),
+  });
+}
+
+// --- Marketing connections, Woo sync, webhook log (from HEAD) ---
+export interface MarketingConnectionRow {
+  id: string;
+  platform: string;
+  status: string | null;
+  consecutiveErrors: number | null;
+  lastSyncAt: string | null;
+  lastSuccessfulSync: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useMarketingConnections() {
+  return useQuery<MarketingConnectionRow[]>({
+    queryKey: ["/api/marketing/connections"],
+    queryFn: () => fetchJson<MarketingConnectionRow[]>("/api/marketing/connections"),
+  });
+}
+
+export interface WooSyncLogRow {
+  id: string;
+  syncType: string;
+  status: string;
+  recordsProcessed: number | null;
+  recordsCreated: number | null;
+  recordsUpdated: number | null;
+  errors: string | null;
+  startedAt: string;
+  completedAt: string | null;
+  duration: number | null;
+}
+
+export function useWooSyncLog(opts?: { limit?: number; sinceIso?: string }) {
+  const params = new URLSearchParams();
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.sinceIso) params.set("since", opts.sinceIso);
+  const qs = params.toString();
+  const url = `/api/admin/woo/sync-log${qs ? `?${qs}` : ""}`;
+  return useQuery<WooSyncLogRow[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<WooSyncLogRow[]>(url),
+  });
+}
+
+export interface MarketingWebhookLogRow {
+  id: string;
+  platform: string | null;
+  status: string;
+  recordsProcessed: number | null;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+export function useMarketingWebhookLog() {
+  return useQuery<MarketingWebhookLogRow[]>({
+    queryKey: ["/api/marketing/webhook-log"],
+    queryFn: () => fetchJson<MarketingWebhookLogRow[]>("/api/marketing/webhook-log"),
+  });
+}
+
+// --- Innhold: keywords, AI visibility, automation, experiments, content plans, internal links (Task #160) ---
+export interface TrackedKeyword {
+  id: string;
+  keyword: string;
+  country: string | null;
+  source: string | null;
+  articleId: string | null;
+  articleTitle: string | null;
+  isActive: boolean | null;
+  position: number | null;
+  previousPosition: number | null;
+  clicks: number | null;
+  impressions: number | null;
+  ctr: number | null;
+  lastCheckedAt: string | null;
+  positionHistory: unknown;
+  serpSnapshot: unknown;
+  latestSerp: unknown;
+  createdAt: string;
+}
+
+export function useTrackedKeywords() {
+  return useQuery<TrackedKeyword[]>({
+    queryKey: ["/api/admin/keywords/tracked"],
+    queryFn: () => fetchJson<TrackedKeyword[]>("/api/admin/keywords/tracked"),
+  });
+}
+
+export interface AiVisibilityCompetitor {
+  name: string;
+  aiMentions: number;
+  avgAiPosition: number | null;
+  avgSerpPosition: number | null;
+  keywordsTracked: number;
+  trend: number | null;
+}
+
+export interface AiVisibilityKeywordResult {
+  keyword: string;
+  shareOfVoice: number;
+  sovDelta: number | null;
+  positionDelta: number | null;
+  serpPosition: number | null;
+  citedModels: number;
+  models: Record<string, { cited: boolean; position: number | null; responseType: string | null }>;
+}
+
+export interface AiVisibilityDashboard {
+  currentScore: number | null;
+  scoreTrend: number;
+  citationRate: number;
+  avgShareOfVoice: number;
+  keywordsChecked: number;
+  keywordsCited: number;
+  serpAvgPosition: number | null;
+  visibilityGap: number | null;
+  history: { score: number | null; weekNumber: number | null; createdAt: string | null }[];
+  keywordResults: AiVisibilityKeywordResult[];
+  topCompetitors: AiVisibilityCompetitor[];
+  lastCheckedAt: string | null;
+}
+
+export function useAiVisibility() {
+  return useQuery<AiVisibilityDashboard>({
+    queryKey: ["/api/admin/ai-visibility"],
+    queryFn: () => fetchJson<AiVisibilityDashboard>("/api/admin/ai-visibility"),
+  });
+}
+
+export interface ScheduleRunSuggestion {
+  type: string;
+  label: string;
+  autoChecked: boolean;
+  payload: Record<string, unknown>;
+}
+
+export interface AutomationSuggestionsResponse {
+  scheduleRunIds: string[];
+  suggestions: ScheduleRunSuggestion[];
+}
+
+export function useAutomationSuggestions() {
+  return useQuery<AutomationSuggestionsResponse>({
+    queryKey: ["/api/admin/automation/suggestions"],
+    queryFn: () => fetchJson<AutomationSuggestionsResponse>("/api/admin/automation/suggestions"),
+  });
+}
+
+export interface MarketingExperiment {
+  id: string;
+  name: string;
+  description: string | null;
+  status: string;
+  productSlug: string | null;
+  platforms: string[] | null;
+  landingPages: string[] | null;
+  weeklyBudget: number | null;
+  totalBudget: number | null;
+  utmCampaign: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  plannedDurationWeeks: number | null;
+  goalDescription: string | null;
+  goalMetric: string | null;
+  goalTarget: number | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useExperiments() {
+  return useQuery<MarketingExperiment[]>({
+    queryKey: ["/api/admin/experiments"],
+    queryFn: () => fetchJson<MarketingExperiment[]>("/api/admin/experiments"),
+  });
+}
+
+export interface ContentPlan {
+  id: string;
+  month: number;
+  year: number;
+  status: string;
+  totalArticles: number | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export function useContentPlans() {
+  return useQuery<ContentPlan[]>({
+    queryKey: ["/api/admin/content-plans"],
+    queryFn: () => fetchJson<ContentPlan[]>("/api/admin/content-plans"),
+  });
+}
+
+export interface ContentPlanItem {
+  id: string;
+  planId: string;
+  searchPhrase: string;
+  publishDate: string;
+  dayOfWeek: string | null;
+  status: string;
+  track: string | null;
+  articleId: string | null;
+  estimatedVolume: number | null;
+  estimatedTraffic: number | null;
+  competition: string | null;
+  relevanceScore: number | null;
+  estimatedValue: number | null;
+  searchIntent: string | null;
+  pillarArticleId: string | null;
+  clusterRole: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContentPlanWithItems {
+  plan: ContentPlan;
+  items: ContentPlanItem[];
+}
+
+export function useContentPlanDetail(id: string | null | undefined) {
+  return useQuery<ContentPlanWithItems>({
+    queryKey: [`/api/admin/content-plans/${id}`],
+    queryFn: () => fetchJson<ContentPlanWithItems>(`/api/admin/content-plans/${id}`),
+    enabled: Boolean(id),
+  });
+}
+
+export interface InternalLinkArticleStat {
+  id: string;
+  title: string;
+  slug: string;
+  outgoingLinks: number;
+  incomingLinks: number;
+}
+
+export function useInternalLinkStats() {
+  return useQuery<InternalLinkArticleStat[]>({
+    queryKey: ["/api/admin/internal-links/stats"],
+    queryFn: () => fetchJson<InternalLinkArticleStat[]>("/api/admin/internal-links/stats"),
+  });
+}
+
 export function formatNok(value: number): string {
   return new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(Math.round(value));
 }
@@ -171,6 +1000,454 @@ export function customerInitials(c: { firstName: string | null; lastName: string
     return `${fn[0] || ""}${ln[0] || ""}`.toUpperCase() || c.phone.slice(-2);
   }
   return c.phone.slice(-2);
+}
+
+// ─── MatrixCore-hub data ──────────────────────────────────────────────────
+
+export interface AdminNotification {
+  id: string;
+  type: string;
+  severity: "critical" | "warning" | "info" | string;
+  source: string;
+  title: string;
+  message: string;
+  read: boolean;
+  actionUrl: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export function useAdminNotifications() {
+  return useQuery<AdminNotification[]>({
+    queryKey: ["/api/admin/notifications"],
+    queryFn: () => fetchJson<AdminNotification[]>("/api/admin/notifications"),
+  });
+}
+
+export function useAdminNotificationsUnreadCount() {
+  return useQuery<{ count: number }>({
+    queryKey: ["/api/admin/notifications/unread-count"],
+    queryFn: () => fetchJson<{ count: number }>("/api/admin/notifications/unread-count"),
+  });
+}
+
+export interface AuditLogEntry {
+  id: string;
+  adminUser: string;
+  adminUsername: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: Record<string, unknown> | null;
+  ipAddress: string | null;
+  createdAt: string | null;
+}
+
+export interface AuditLogResponse {
+  logs: AuditLogEntry[];
+  total: number;
+}
+
+export interface AuditLogFilters {
+  action?: string;
+  entityType?: string;
+  adminUser?: string;
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function useAuditLogs(filters: AuditLogFilters = {}) {
+  const params = new URLSearchParams();
+  if (filters.action) params.set("action", filters.action);
+  if (filters.entityType) params.set("entityType", filters.entityType);
+  if (filters.adminUser) params.set("adminUser", filters.adminUser);
+  if (filters.startDate) params.set("startDate", filters.startDate);
+  if (filters.endDate) params.set("endDate", filters.endDate);
+  if (typeof filters.limit === "number") params.set("limit", String(filters.limit));
+  if (typeof filters.offset === "number") params.set("offset", String(filters.offset));
+  const qs = params.toString();
+  const url = `/api/admin/audit-logs${qs ? `?${qs}` : ""}`;
+  return useQuery<AuditLogResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AuditLogResponse>(url),
+  });
+}
+
+export interface AdminUser {
+  id: string;
+  username: string;
+  email: string;
+  role: string;
+  displayName: string | null;
+  active: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export function useAdminUsers() {
+  return useQuery<AdminUser[]>({
+    queryKey: ["/api/admin/users"],
+    queryFn: () => fetchJson<AdminUser[]>("/api/admin/users"),
+  });
+}
+
+export interface SiteSettings {
+  id?: string;
+  siteName: string | null;
+  tagline: string | null;
+  companyName: string | null;
+  logoUrl: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  contactAddress: string | null;
+  contactZipCode: string | null;
+  contactCity: string | null;
+  socialFacebook: string | null;
+  socialInstagram: string | null;
+  socialTiktok: string | null;
+  socialYoutube: string | null;
+  seoDefaultTitle: string | null;
+  seoDefaultDescription: string | null;
+  seoDefaultKeywords: string | null;
+  seoOgImage: string | null;
+}
+
+export function useSiteSettings() {
+  return useQuery<SiteSettings>({
+    queryKey: ["/api/admin/site-settings"],
+    queryFn: () => fetchJson<SiteSettings>("/api/admin/site-settings"),
+  });
+}
+
+export interface GlobalSearchOrder {
+  id: string;
+  wooOrderId: number | null;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string;
+  orderValue: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface GlobalSearchArticle {
+  id: string;
+  title: string;
+  slug: string;
+  status: string;
+  publishedAt: string | null;
+  category: string | null;
+}
+
+export interface GlobalSearchCustomer {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string;
+  totalOrders: number;
+  totalRevenue: number;
+  rfmSegment: string | null;
+}
+
+export interface GlobalSearchResponse {
+  orders: GlobalSearchOrder[];
+  articles: GlobalSearchArticle[];
+  customers: GlobalSearchCustomer[];
+}
+
+export function useGlobalSearch(q: string) {
+  const trimmed = q.trim();
+  const enabled = trimmed.length >= 2;
+  const url = `/api/admin/search?q=${encodeURIComponent(trimmed)}`;
+  return useQuery<GlobalSearchResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<GlobalSearchResponse>(url),
+    enabled,
+  });
+}
+
+export interface AiProviderStatus {
+  activeProvider: string;
+  anthropicAvailable: boolean;
+  lastError: string | null;
+  fallbackCount?: number;
+}
+
+export function useAiProviderStatus() {
+  return useQuery<AiProviderStatus>({
+    queryKey: ["/api/admin/ai-provider-status"],
+    queryFn: () => fetchJson<AiProviderStatus>("/api/admin/ai-provider-status"),
+  });
+}
+
+export interface ChatStatsRow {
+  total_chats: string | number;
+  converted_chats: string | number;
+  checkout_chats: string | number;
+  continued_chats: string | number;
+  closed_chats: string | number;
+  avg_messages: string | number | null;
+  engaged_chats: string | number;
+}
+
+export function useChatStats() {
+  return useQuery<{ stats: ChatStatsRow | null }>({
+    queryKey: ["/api/admin/chat/stats"],
+    queryFn: () => fetchJson<{ stats: ChatStatsRow | null }>("/api/admin/chat/stats"),
+  });
+}
+
+export interface AutopilotConfigRow {
+  id: string;
+  enabled: boolean;
+  scheduleDayOfWeek: number;
+  scheduleHour: number;
+  textsPerRun: number;
+  imagesPerRun: number;
+  videosPerRun: number;
+  landingPagesPerRun: number;
+  qualityGateThreshold: number;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface AutopilotRunRow {
+  id: string;
+  status: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  textsGenerated: number | null;
+  imagesGenerated: number | null;
+  videosGenerated: number | null;
+  landingPagesGenerated: number | null;
+  qualityGatePassRate: number | null;
+  errorMessage: string | null;
+}
+
+export interface AutopilotDashboard {
+  config: AutopilotConfigRow;
+  lastRun: AutopilotRunRow | null;
+  pendingReviewCount: number;
+  totalRunsCount: number;
+  recentRuns: AutopilotRunRow[];
+}
+
+export function useAutopilotDashboard() {
+  return useQuery<AutopilotDashboard>({
+    queryKey: ["/api/autopilot/dashboard"],
+    queryFn: () => fetchJson<AutopilotDashboard>("/api/autopilot/dashboard"),
+  });
+}
+
+export function useAutopilotRuns(limit = 20) {
+  const url = `/api/autopilot/runs?limit=${limit}`;
+  return useQuery<AutopilotRunRow[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AutopilotRunRow[]>(url),
+  });
+}
+
+export function formatDateTimeNb(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("nb-NO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
+export function formatDateNb(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("nb-NO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(d);
+}
+
+export function formatTimeNb(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("nb-NO", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
+export interface MonthlyRevenue {
+  labels: string[];
+  current: number[];
+  previous: number[];
+  currentOrders: number[];
+  months: number;
+}
+
+export function useMonthlyRevenue(months = 12) {
+  const url = `/api/analytics/monthly-revenue?months=${months}`;
+  return useQuery<MonthlyRevenue>({
+    queryKey: [url],
+    queryFn: () => fetchJson<MonthlyRevenue>(url),
+  });
+}
+
+export interface ReviewRow {
+  id: string;
+  productId: string | null;
+  customerName: string | null;
+  customerEmail: string | null;
+  rating: number;
+  title: string | null;
+  reviewText: string | null;
+  status: string;
+  helpfulCount: number | null;
+  notHelpfulCount: number | null;
+  gyllenGlod: number | null;
+  hudkvalitet: number | null;
+  opplevdVerdi: number | null;
+  brukervennlighet: number | null;
+  villeAnbefalt: number | null;
+  createdAt: string;
+}
+
+export function useAdminReviews(opts?: { status?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/reviews${qs ? `?${qs}` : ""}`;
+  return useQuery<ReviewRow[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ReviewRow[]>(url),
+  });
+}
+
+export interface ReviewStats {
+  totalReviews: number;
+  approvedReviews: number;
+  pendingReviews: number;
+  averageRating: number;
+  attributeAverages: {
+    gyllenGlod: number;
+    hudkvalitet: number;
+    opplevdVerdi: number;
+    brukervennlighet: number;
+    villeAnbefalt: number;
+  };
+}
+
+export function useAdminReviewStats() {
+  return useQuery<ReviewStats>({
+    queryKey: ["/api/admin/reviews/stats"],
+    queryFn: () => fetchJson<ReviewStats>("/api/admin/reviews/stats"),
+  });
+}
+
+export interface CommunicationLogRow {
+  id: string;
+  channel: string;
+  type: string;
+  recipientAddress: string | null;
+  recipientName: string | null;
+  senderAddress: string | null;
+  subject: string | null;
+  status: string;
+  errorMessage: string | null;
+  relatedEntityType: string | null;
+  relatedEntityId: string | null;
+  createdAt: string;
+}
+
+export interface CommunicationLogResponse {
+  logs: CommunicationLogRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export function useCommunicationLog(opts?: { channel?: string; status?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.channel) params.set("channel", opts.channel);
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/communication-log${qs ? `?${qs}` : ""}`;
+  return useQuery<CommunicationLogResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<CommunicationLogResponse>(url),
+  });
+}
+
+export interface CommunicationLogStats {
+  totalSent: number;
+  totalFailed: number;
+  failureRate: number;
+  last24h: number;
+  last7d: number;
+}
+
+export function useCommunicationLogStats() {
+  return useQuery<CommunicationLogStats>({
+    queryKey: ["/api/admin/communication-log/stats"],
+    queryFn: () => fetchJson<CommunicationLogStats>("/api/admin/communication-log/stats"),
+  });
+}
+
+export interface FraudOrder {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  orderValue: number | null;
+  status: string;
+  fraudScore: number | null;
+  fraudFlags: string | null;
+  fraudReviewed: boolean | null;
+  ipAddress: string | null;
+  city: string | null;
+  createdAt: string;
+}
+
+export function useFraudHighRisk(opts?: { minScore?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.minScore != null) params.set("minScore", String(opts.minScore));
+  const qs = params.toString();
+  const url = `/api/admin/fraud/high-risk-orders${qs ? `?${qs}` : ""}`;
+  return useQuery<FraudOrder[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<FraudOrder[]>(url),
+  });
+}
+
+export interface FraudProfile {
+  id: string;
+  name: string | null;
+  description: string | null;
+  riskScore: number | null;
+  isActive: boolean | null;
+  matchCount: number | null;
+  lastMatchedAt: string | null;
+  createdAt: string;
+}
+
+export function useFraudProfiles() {
+  return useQuery<FraudProfile[]>({
+    queryKey: ["/api/admin/fraud/profiles"],
+    queryFn: () => fetchJson<FraudProfile[]>("/api/admin/fraud/profiles"),
+  });
 }
 
 import type { KeyboardEvent } from "react";

@@ -96,6 +96,15 @@ export default function SmsFlows() {
         <div className="text-sm text-slate-500 mt-0.5">Klaviyo-SMS · 6 aktive flows · samtykke-grad 64% av e-post-listen.</div>
       </div>
 
+      <div
+        className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-[12px] text-amber-800"
+        role="status"
+        data-testid="banner-sms-disclaimer"
+      >
+        <span className="font-semibold">Ikke koblet ennå:</span> SMS-flow-API-et er ikke aktivert i denne instansen. Tallene under er en illustrasjon
+        av strukturen — koble Klaviyo-SMS for ekte tall.
+      </div>
+
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE FLOWS" value="6" sub="1 utkast" delta="+1 denne måneden" deltaTone="up" icon="↻" />
         <KpiCard accent={accent} label="SENDT 30 DG" value="3 134" sub="SMS" delta="+12% MoM" deltaTone="up" icon="◇" />

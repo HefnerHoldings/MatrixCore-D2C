@@ -1,80 +1,80 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { EpostForhaandsvisningModalOverlay } from "./EpostForhaandsvisningModal";
 import { EpostFlowDetaljDrawerOverlay, EpostFlowRecord } from "./EpostFlowDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
+import { formatNok, useEmailTemplates, useMarketingStats, type EmailTemplateRow } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.pink;
 
+const TYPE_LABEL: Record<string, string> = {
+  welcome: "Velkomst-serie",
+  abandoned_cart: "Forlatt handlevogn",
+  password_reset: "Passord-tilbakestilling",
+  order_confirmation: "Ordrebekreftelse",
+  shipping_notification: "Forsendelse",
+  delivery_confirmation: "Levering",
+  review_request: "Anmeldelse",
+  birthday: "VIP-fødselsdag",
+  winback: "Vinn-tilbake",
+  vip: "VIP-segment",
+  newsletter: "Nyhetsbrev",
+  marketing: "Markedsføring",
+};
 
-type FlowStatus = "ok" | "warn" | "crit" | "info" | "neutral";
+function flowSteps(t: EmailTemplateRow): string[] {
+  const v = (t.variables ?? []).slice(0, 4);
+  if (v.length > 0) return v;
+  return [t.subject || t.name];
+}
 
-const flows: { n: string; steps: string[]; antall: number; inntekt: string; status: FlowStatus; statusLabel: string }[] = [
-  {
-    n: "Velkomst-serie",
-    steps: ["Velkomst", "Produktguide", "Rabatt 10%", "Sosiale bevis"],
-    antall: 1248,
-    inntekt: "kr 84 200",
-    status: "ok",
-    statusLabel: "Aktiv",
-  },
-  {
-    n: "Forlatt handlevogn",
-    steps: ["Påminnelse 1t", "Rabatt 5%", "Siste sjanse"],
-    antall: 412,
-    inntekt: "kr 62 800",
-    status: "ok",
-    statusLabel: "Aktiv",
-  },
-  {
-    n: "Vinn-tilbake 30 dager",
-    steps: ["Vi savner deg", "Rabatt 15%", "Nyhet"],
-    antall: 287,
-    inntekt: "kr 38 400",
-    status: "ok",
-    statusLabel: "Aktiv",
-  },
-  {
-    n: "VIP-fødselsdag",
-    steps: ["Bursdagshilsen", "Gave-rabatt 20%"],
-    antall: 64,
-    inntekt: "kr 24 600",
-    status: "ok",
-    statusLabel: "Aktiv",
-  },
-  {
-    n: "Etter-kjøp 7 dager",
-    steps: ["Takk for kjøp", "Bruksguide", "Be om anmeldelse", "Mersalg"],
-    antall: 892,
-    inntekt: "kr 48 200",
-    status: "warn",
-    statusLabel: "Trenger grep",
-  },
-];
-
-const toppEposter = [42, 38, 34, 31, 28, 26, 22];
-const toppEposterLabels = ["Velkomst", "Bursdag", "Vinn-tb", "Forlatt", "Bruksgd", "Mersalg", "Nyhet"];
-
-const ytelseRader = [
-  { n: "Velkomst-serie", sendt: "12 480", apning: "42%", klikk: "8.4%", konv: "3.2%", inntekt: "kr 84 200" },
-  { n: "Forlatt handlevogn", sendt: "4 120", apning: "38%", klikk: "12.6%", konv: "9.8%", inntekt: "kr 62 800" },
-  { n: "Vinn-tilbake 30 dager", sendt: "2 870", apning: "34%", klikk: "6.2%", konv: "2.4%", inntekt: "kr 38 400" },
-  { n: "VIP-fødselsdag", sendt: "640", apning: "62%", klikk: "18.4%", konv: "12.6%", inntekt: "kr 24 600" },
-  { n: "Etter-kjøp 7 dager", sendt: "8 920", apning: "28%", klikk: "4.2%", konv: "1.4%", inntekt: "kr 48 200" },
-];
+function statusFor(t: EmailTemplateRow): { tone: "ok" | "warn" | "neutral"; label: string } {
+  if (!t.isActive) return { tone: "neutral", label: "Pauset" };
+  if (!t.isCustomized) return { tone: "warn", label: "Standard-mal" };
+  return { tone: "ok", label: "Aktiv" };
+}
 
 export default function EpostFlows() {
   const [showForhaandsvisning, setShowForhaandsvisning] = useState(false);
-  const buildFlow = (idx: number): EpostFlowRecord => {
-    const f = flows[idx];
-    return { id: String(idx), navn: f.n, steps: f.steps, antall: f.antall, inntekt: f.inntekt, status: f.status, statusLabel: f.statusLabel };
-  };
+  const templates = useEmailTemplates();
+  const stats = useMarketingStats();
+
+  const flows = useMemo(() => templates.data ?? [], [templates.data]);
+
+  const buildFlow = useCallback((idx: number): EpostFlowRecord | null => {
+    const t = flows[idx];
+    if (!t) return null;
+    const s = statusFor(t);
+    return {
+      id: String(idx),
+      navn: TYPE_LABEL[t.type] ?? t.name,
+      steps: flowSteps(t),
+      antall: 0,
+      inntekt: "—",
+      status: s.tone,
+      statusLabel: s.label,
+    };
+  }, [flows]);
+
   const resolveFlow = useCallback((id: string): EpostFlowRecord | null => {
     const idx = parseInt(id, 10);
     if (isNaN(idx) || idx < 0 || idx >= flows.length) return null;
     return buildFlow(idx);
-  }, []);
+  }, [flows, buildFlow]);
   const [valgtFlow, setValgtFlow] = useOverlayParam<EpostFlowRecord>("flow", resolveFlow);
+
+  const aktiveCount = flows.filter((t) => t.isActive).length;
+  const tilpassedeCount = flows.filter((t) => t.isCustomized).length;
+
+  const variableCounts = flows.map((t) => (t.variables ?? []).length);
+  const topByVariables = useMemo(() => {
+    return [...flows].sort((a, b) => (b.variables?.length ?? 0) - (a.variables?.length ?? 0)).slice(0, 7);
+  }, [flows]);
+
+  const isLoading = templates.isLoading;
+  const isError = templates.isError;
+  const isReady = templates.isSuccess;
+
   return (
     <>
     <NerveShell
@@ -83,7 +83,7 @@ export default function EpostFlows() {
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "E-post & flows"]}
       pageTitle="E-post & flows"
-      pageSubtitle="8 aktive automatiske e-post-flows · 1 248 sendt i dag"
+      pageSubtitle="Maler og automatiseringer fra e-post-mal-katalogen"
       nav={markedNav("epost")}
       accent={accent}
       headerActions={
@@ -95,106 +95,174 @@ export default function EpostFlows() {
     >
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Flows og automatiseringer</div>
-        <div className="text-sm text-slate-500 mt-0.5">8 aktive flows på Klaviyo. Inntekt fra flows siste 30 dager: kr 258 200.</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-flows-summary">
+          {isLoading && "Laster e-post-maler …"}
+          {isError && "Kunne ikke hente e-post-maler."}
+          {isReady && (
+            <>
+              {flows.length} maler tilgjengelig — {aktiveCount} aktive, {tilpassedeCount} tilpasset.
+            </>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE FLOWS" value="8" sub="2 utkast" delta="+1 denne måneden" deltaTone="up" icon="↻" />
-        <KpiCard accent={accent} label="SENDT I DAG" value="1 248" sub="e-poster" delta="+8% vs i går" deltaTone="up" icon="✉" />
-        <KpiCard accent={accent} label="ÅPNINGSRATE" value="32%" sub="snitt siste 30 dg" delta="+2pp vs forrige" deltaTone="up" icon="◎" />
-        <KpiCard accent={accent} label="INNTEKT FRA FLOWS" value="28k" sub="NOK i dag" delta="+12% MoM" deltaTone="up" icon="$" />
+        <KpiCard accent={accent} label="AKTIVE FLOWS"
+          value={isReady ? String(aktiveCount) : isError ? "—" : "…"}
+          sub={isReady ? `${flows.length - aktiveCount} pauset` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone={isError ? "down" : "up"} icon="↻" />
+        <KpiCard accent={accent} label="TILPASSEDE MALER"
+          value={isReady ? String(tilpassedeCount) : isError ? "—" : "…"}
+          sub={isReady ? `${flows.length - tilpassedeCount} bruker standard` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone="up" icon="✎" />
+        <KpiCard accent={accent} label="MAL-TYPER"
+          value={isReady ? String(new Set(flows.map((t) => t.type)).size) : isError ? "—" : "…"}
+          sub="unike kategorier"
+          delta={isError ? "feil" : "live"} deltaTone="neutral" icon="◉" />
+        <KpiCard accent={accent} label="AKTIVE FLOWS (STATS)"
+          value={stats.isSuccess ? String(stats.data.activeEmailFlows) : stats.isError ? "—" : "…"}
+          sub="iflg. marketing-stats"
+          delta={stats.isError ? "feil" : "live"} deltaTone="neutral" icon="✉" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "advarsel", label: "ÅPNINGSRATE NED", text: "Velkomst-serie steg 2 har -6 pp åpningsrate siste 14 d", sub: "Emnefelt-test pågår — ny variant klar for utrulling 50/50." },
-          { tone: "mulighet", label: "FLOW KLAR", text: "VIP-vinback-flow er testet og klar for lansering", sub: "Estimert +18k kr/mnd basert på pilot mot 240 inaktive VIP-er." },
-        ]}
-      />
+      {isReady ? (
+        <AiInsightRow
+          items={[
+            { tone: tilpassedeCount > 0 ? "mulighet" : "advarsel", label: "TILPASNING", text: tilpassedeCount > 0 ? `${tilpassedeCount} av ${flows.length} maler er tilpasset` : "Ingen maler er tilpasset ennå", sub: tilpassedeCount > 0 ? "Tilpassede maler har historisk høyere åpningsrate." : "Tilpass minst velkomst-serien for å øke engasjement." },
+            { tone: aktiveCount > 0 ? "mulighet" : "kritisk", label: "AKTIVITET", text: aktiveCount > 0 ? `${aktiveCount} maler er aktive og klare for sending` : "Ingen aktive maler — kunder får ingen automatiserte e-poster", sub: stats.isSuccess ? `Marketing-stats rapporterer ${stats.data.activeEmailFlows} aktive flows.` : "Sjekk at flows er aktivert i e-post-tjenesten." },
+          ]}
+        />
+      ) : (
+        <div className="text-[12px] text-slate-500" data-testid="text-flows-insights-pending">
+          {isError ? "Insights ikke tilgjengelig — mal-data feilet." : "Insights venter på data …"}
+        </div>
+      )}
 
       <Card
         title="Flows"
-        subtitle="Sortert etter inntekt siste 30 dager"
-        action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-flows">Se alle 8 →</button>}
+        subtitle={isReady ? `${flows.length} maler totalt` : "Henter …"}
+        action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-flows">Se alle →</button>}
       >
-        <ul className="divide-y divide-slate-100">
-          {flows.map((f, i) => (
-            <li
-              key={i}
-              className="py-3.5 flex items-center gap-4 cursor-pointer hover:bg-slate-50 -mx-3 px-3 rounded transition"
-              onClick={() => setValgtFlow(buildFlow(i), String(i))}
-              data-testid={`row-flow-${i}`}
-            >
-              <div className="w-9 h-9 rounded-md bg-pink-50 text-pink-600 grid place-items-center text-sm shrink-0">↻</div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-slate-800">{f.n}</span>
-                  <StatusPill tone={f.status}>{f.statusLabel}</StatusPill>
-                </div>
-                <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                  {f.steps.map((s, si) => (
-                    <span key={si} className="flex items-center gap-1.5">
-                      <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">{s}</span>
-                      {si < f.steps.length - 1 && <span className="text-slate-300 text-[10px]">→</span>}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="text-right shrink-0">
-                <div className="text-[11px] text-slate-500">I flow nå</div>
-                <div className="text-sm font-semibold text-slate-800 tabular-nums">{f.antall.toLocaleString("no-NO")}</div>
-              </div>
-              <div className="text-right shrink-0 w-28">
-                <div className="text-[11px] text-slate-500">Inntekt 30d</div>
-                <div className={`text-sm font-semibold ${accent.text} tabular-nums`}>{f.inntekt}</div>
-              </div>
-              <button onClick={() => setShowForhaandsvisning(true)} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-flow-${i}`}>Rediger →</button>
-            </li>
-          ))}
-        </ul>
+        {isLoading && <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-flows-loading">Henter maler …</div>}
+        {isError && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-flows-error">Kunne ikke hente maler.</div>}
+        {isReady && (
+          flows.length === 0 ? (
+            <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-flows-empty">Ingen e-post-maler registrert ennå.</div>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {flows.map((t, i) => {
+                const s = statusFor(t);
+                const navn = TYPE_LABEL[t.type] ?? t.name;
+                const steps = flowSteps(t);
+                return (
+                  <li
+                    key={`${t.type}-${i}`}
+                    className="py-3.5 flex items-center gap-4 cursor-pointer hover:bg-slate-50 -mx-3 px-3 rounded transition"
+                    onClick={() => {
+                      const rec = buildFlow(i);
+                      if (rec) setValgtFlow(rec, String(i));
+                    }}
+                    data-testid={`row-flow-${i}`}
+                  >
+                    <div className="w-9 h-9 rounded-md bg-pink-50 text-pink-600 grid place-items-center text-sm shrink-0">↻</div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-slate-800">{navn}</span>
+                        <StatusPill tone={s.tone}>{s.label}</StatusPill>
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                        {steps.slice(0, 6).map((st, si) => (
+                          <span key={si} className="flex items-center gap-1.5">
+                            <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">{st}</span>
+                            {si < Math.min(steps.length, 6) - 1 && <span className="text-slate-300 text-[10px]">→</span>}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 w-32">
+                      <div className="text-[11px] text-slate-500">Variabler</div>
+                      <div className="text-sm font-semibold text-slate-800 tabular-nums">{(t.variables ?? []).length}</div>
+                    </div>
+                    <div className="text-right shrink-0 w-32">
+                      <div className="text-[11px] text-slate-500">Sist endret</div>
+                      <div className={`text-sm font-semibold ${accent.text} tabular-nums`}>{t.updatedAt ? new Date(t.updatedAt).toLocaleDateString("nb-NO") : "—"}</div>
+                    </div>
+                    <button onClick={(e) => { e.stopPropagation(); setShowForhaandsvisning(true); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-flow-${i}`}>Rediger →</button>
+                  </li>
+                );
+              })}
+            </ul>
+          )
+        )}
       </Card>
 
       <div className="grid grid-cols-12 gap-4">
         <Card
-          title="Topp 7 e-poster — åpningsrate"
-          subtitle="Siste 30 dager (%)"
+          title="Topp 7 maler — antall variabler"
+          subtitle="Maler med mest tilpasning"
           className="col-span-6"
         >
-          <Bars data={toppEposter} color={accent.hex} labels={toppEposterLabels} height={160} highlight={0} />
-          <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-            Topper: <span className="font-semibold text-slate-800">Velkomst-e-post</span> 42% åpning · langt over bransjesnitt 22%.
-          </div>
+          {isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter …</div>}
+          {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
+          {isReady && (
+            topByVariables.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-vars-empty">Ingen maler.</div>
+            ) : (
+              <>
+                <Bars
+                  data={topByVariables.map((t) => (t.variables ?? []).length)}
+                  color={accent.hex}
+                  labels={topByVariables.map((t) => (TYPE_LABEL[t.type] ?? t.name).slice(0, 8))}
+                  height={160}
+                  highlight={0}
+                />
+                <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
+                  Mest tilpasset: <span className="font-semibold text-slate-800">{TYPE_LABEL[topByVariables[0].type] ?? topByVariables[0].name}</span> · {(topByVariables[0].variables ?? []).length} variabler.
+                </div>
+              </>
+            )
+          )}
         </Card>
 
         <Card
-          title="Ytelse per flow"
-          subtitle="Siste 30 dager"
+          title="Status per mal"
+          subtitle="Aktiv / pauset / standard / tilpasset"
           className="col-span-6"
         >
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Flow</th>
-                <th className="text-right">Sendt</th>
-                <th className="text-right">Åpning</th>
-                <th className="text-right">Klikk</th>
-                <th className="text-right">Konv.</th>
-                <th className="text-right">Inntekt</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ytelseRader.map((r, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-flow-perf-${i}`}>
-                  <td className="py-2 text-slate-800 font-medium">{r.n}</td>
-                  <td className="text-right tabular-nums text-slate-500">{r.sendt}</td>
-                  <td className="text-right tabular-nums">{r.apning}</td>
-                  <td className="text-right tabular-nums">{r.klikk}</td>
-                  <td className="text-right tabular-nums font-semibold text-slate-800">{r.konv}</td>
-                  <td className={`text-right tabular-nums font-semibold ${accent.text}`}>{r.inntekt}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter …</div>}
+          {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
+          {isReady && (
+            flows.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-status-empty">Ingen maler.</div>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                  <tr>
+                    <th className="text-left py-2">Mal</th>
+                    <th className="text-left">Type</th>
+                    <th className="text-right">Variabler</th>
+                    <th className="text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {flows.slice(0, 8).map((t, i) => {
+                    const s = statusFor(t);
+                    return (
+                      <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-flow-perf-${i}`}>
+                        <td className="py-2 text-slate-800 font-medium truncate" title={t.name}>{t.name}</td>
+                        <td className="text-slate-500">{TYPE_LABEL[t.type] ?? t.type}</td>
+                        <td className="text-right tabular-nums">{(t.variables ?? []).length}</td>
+                        <td className="text-right"><StatusPill tone={s.tone}>{s.label}</StatusPill></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )
+          )}
+          <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
+            Totalt {flows.length} maler — {variableCounts.reduce((s, n) => s + n, 0)} variabler på tvers.
+          </div>
         </Card>
       </div>
     </NerveShell>

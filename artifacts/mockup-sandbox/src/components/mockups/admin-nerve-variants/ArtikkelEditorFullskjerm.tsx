@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useEscClose } from "./_shell";
 import { loadArticleDraft, saveArticleDraft, loadJSON, saveJSON, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { useMockApiResource, useMockApiMutation } from "@/lib/useMockApi";
+import { useArticle } from "../../../hooks/useAdminApi";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const verktoy = [
   { id: "b",  ikon: "B",  navn: "Bold" },
@@ -289,14 +292,37 @@ function ordTeller(avsnitt: string[]): number {
 function EditorBody({ onClose, record }: { onClose: () => void; record?: ArtikkelRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
+  const isUuid = UUID_RE.test(r.id);
+
+  // Når r.id er en UUID, hent ekte artikkel fra backend.
+  // Ellers kjører editoren mot mock-fixturedata som før.
+  const realArticleQ = useArticle(isUuid ? r.id : null);
+  const realDetalj: ArtikkelDetalj | null = useMemo(() => {
+    if (!isUuid || !realArticleQ.isSuccess || !realArticleQ.data) return null;
+    const a = realArticleQ.data;
+    const paragraphs = a.content
+      ? a.content.split(/\n\n+/).map((p) => p.trim()).filter(Boolean)
+      : (a.excerpt ? [a.excerpt] : standardAvsnitt);
+    const seo = a.seoScore ?? 0;
+    const kvalitetTone: ArtikkelDetalj["kvalitetTone"] = seo >= 80 ? "ok" : seo >= 60 ? "warn" : "low";
+    return {
+      avsnitt: paragraphs,
+      kvalitetScore: seo,
+      kvalitetTone,
+      kvalitetTekst: seo >= 80 ? "God kvalitet" : seo >= 60 ? "Trenger gjennomgang" : "Ikke analysert",
+      svakheter: [],
+      sistLagret: a.updatedAt ? new Date(a.updatedAt).toLocaleString("nb-NO") : "ukjent",
+    };
+  }, [isUuid, realArticleQ.isSuccess, realArticleQ.data]);
 
   const resourceState = useMockApiResource<ArtikkelDetalj>("articles", r.id, {
     refetchIntervalMs: 3000,
   });
   const detalj: ArtikkelDetalj =
-    resourceState.status === "ready"
+    realDetalj ??
+    (resourceState.status === "ready"
       ? resourceState.data
-      : detaljerByArtikkel[r.id] ?? standardDetalj;
+      : detaljerByArtikkel[r.id] ?? standardDetalj);
   const dashOffset = `${detalj.kvalitetScore} 100`;
 
   const historikkNokkel = `artikkel-historikk:${r.id}`;

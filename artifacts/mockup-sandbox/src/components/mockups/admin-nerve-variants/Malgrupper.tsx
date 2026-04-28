@@ -1,61 +1,69 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Donut, ACCENTS, markedNav } from "./_shell";
 import { MalgruppeSegmentDetaljDrawerOverlay, MalgruppeSegmentRecord } from "./MalgruppeSegmentDetaljDrawer";
 import { SegmentByggerOverlay } from "./SegmentBygger";
 import { useOverlayParam } from "./useOverlayParam";
+import { useCustomerStats, useCustomers, type CustomerStats } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.pink;
 
+interface RfmDef {
+  id: string;
+  navn: string;
+  regel: string;
+  beskr: string;
+  farge: string;
+  pickFromStats: (s: CustomerStats) => number;
+}
 
-const segmenter = [
-  { n: "VIP-kunder", regel: "kjøpt > 5 ganger og ordresum > kr 10 000", antall: 412, plattformer: ["M", "G", "K"], sist: "for 8 min" },
-  { n: "Repeat-kjøpere", regel: "kjøpt mellom 2 og 5 ganger", antall: 1840, plattformer: ["M", "G", "K"], sist: "for 12 min" },
-  { n: "Vinn-tilbake 60d", regel: "ingen ordre siste 60 dager", antall: 4220, plattformer: ["M", "K"], sist: "for 22 min" },
-  { n: "Bronze-glow-kjøpere", regel: "kjøpt Bronze Glow Drops siste 90 dager", antall: 1268, plattformer: ["M", "G"], sist: "for 14 min" },
-  { n: "Kun nyhetsbrev", regel: "abonnent uten ordre", antall: 3840, plattformer: ["K"], sist: "for 28 min" },
-  { n: "Sommer-intent 2026", regel: "besøkt sommer-2026 LP minst 2 ganger", antall: 2680, plattformer: ["M", "G"], sist: "for 6 min" },
-  { n: "After-sun-interesse", regel: "besøkt etterpleie-side siste 30d", antall: 980, plattformer: ["M"], sist: "for 18 min" },
-  { n: "VIP-fødselsdag denne mnd", regel: "VIP og fødselsdag innen 30d", antall: 64, plattformer: ["K"], sist: "for 4 min" },
+const RFM_GRUPPER: RfmDef[] = [
+  { id: "champions", navn: "Champions",         regel: "RFM = champions (recency + frequency + monetary høy)",         beskr: "Nylig + ofte + høyt beløp", farge: "bg-emerald-500", pickFromStats: (s) => s.champions },
+  { id: "loyal",     navn: "Lojale kunder",     regel: "RFM = loyal (gjentatte kjøp, middels beløp)",                   beskr: "Ofte + middels beløp",      farge: "bg-pink-500",    pickFromStats: (s) => s.loyal },
+  { id: "atRisk",    navn: "I fare",            regel: "RFM = at-risk (lav recency, ikke nylig)",                       beskr: "Lav frekvens, ikke nylig",  farge: "bg-orange-500",  pickFromStats: (s) => s.atRisk },
+  { id: "blocked",   navn: "Blokkerte / fraud", regel: "Blokkert eller fraud-score over terskel",                       beskr: "Sperret konto",             farge: "bg-rose-500",    pickFromStats: (s) => s.blocked },
 ];
-
-const lookalike = [
-  { n: "LAL — VIP-kunder 1%", kilde: "VIP-kunder", plattform: "Meta", score: 9.2 },
-  { n: "LAL — Repeat 2%", kilde: "Repeat-kjøpere", plattform: "Meta", score: 8.4 },
-  { n: "LAL — Bronze-glow 1%", kilde: "Bronze-glow-kjøpere", plattform: "Meta", score: 7.8 },
-  { n: "Customer Match — VIP", kilde: "VIP-kunder", plattform: "Google", score: 6.6 },
-];
-
-const rfmGrupper = [
-  { n: "Champions", andel: 12, beskr: "Nylig + ofte + høyt beløp", farge: "bg-emerald-500" },
-  { n: "Lojale kunder", andel: 22, beskr: "Ofte + middels beløp", farge: "bg-pink-500" },
-  { n: "Potensielle lojale", andel: 18, beskr: "Nylig + middels frekvens", farge: "bg-amber-500" },
-  { n: "I fare", andel: 28, beskr: "Lav frekvens, ikke nylig", farge: "bg-orange-500" },
-  { n: "Sovende", andel: 20, beskr: "Inaktiv > 180 dager", farge: "bg-slate-400" },
-];
-
-const platformBg: Record<string, string> = {
-  M: "#0668E1",
-  G: "#4285F4",
-  K: "#FF6900",
-};
-const platformLabel: Record<string, string> = {
-  M: "Meta",
-  G: "Google",
-  K: "Klaviyo",
-};
 
 export default function Malgrupper() {
-  const buildSegment = (idx: number): MalgruppeSegmentRecord => {
-    const s = segmenter[idx];
-    return { id: String(idx), navn: s.n, regel: s.regel, antall: s.antall, plattformer: s.plattformer, sist: s.sist };
-  };
-  const resolveSegment = useCallback((id: string): MalgruppeSegmentRecord | null => {
-    const idx = parseInt(id, 10);
-    if (isNaN(idx) || idx < 0 || idx >= segmenter.length) return null;
-    return buildSegment(idx);
-  }, []);
-  const [valgtSegment, setValgtSegment] = useOverlayParam<MalgruppeSegmentRecord>("segment", resolveSegment);
+  const customerStats = useCustomerStats();
+  const customers = useCustomers({ limit: 500 });
   const [visBygger, setVisBygger] = useState(false);
+
+  const segmenter = useMemo<MalgruppeSegmentRecord[]>(() => {
+    if (!customerStats.data) return [];
+    return RFM_GRUPPER
+      .filter((g) => g.pickFromStats(customerStats.data!) > 0)
+      .map((g) => ({
+        id: g.id,
+        navn: g.navn,
+        regel: g.regel,
+        antall: g.pickFromStats(customerStats.data!),
+        plattformer: ["M", "K"],
+        sist: "—",
+      }));
+  }, [customerStats.data]);
+
+  const resolveSegment = useCallback((id: string): MalgruppeSegmentRecord | null => {
+    return segmenter.find((s) => s.id === id) ?? null;
+  }, [segmenter]);
+  const [valgtSegment, setValgtSegment] = useOverlayParam<MalgruppeSegmentRecord>("segment", resolveSegment);
+
+  const totals = customerStats.data ?? { total: 0, champions: 0, loyal: 0, atRisk: 0, blocked: 0 };
+  const aktiveAndel = totals.total > 0 ? Math.round(((totals.champions + totals.loyal) / totals.total) * 100) : 0;
+
+  const recencyAktive = useMemo(() => {
+    if (!customers.data) return null;
+    const ms30d = 30 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    return customers.data.filter((c) => c.lastOrderAt && now - new Date(c.lastOrderAt).getTime() < ms30d).length;
+  }, [customers.data]);
+
+  const isLoading = customerStats.isLoading;
+  const isError = customerStats.isError;
+  const isReady = customerStats.isSuccess;
+
+  const platformBg: Record<string, string> = { M: "#0668E1", G: "#4285F4", K: "#FF6900" };
+  const platformLabel: Record<string, string> = { M: "Meta", G: "Google", K: "Klaviyo" };
+
   return (
     <>
     <NerveShell
@@ -64,7 +72,7 @@ export default function Malgrupper() {
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Målgrupper"]}
       pageTitle="Målgrupper"
-      pageSubtitle="18 segmenter · 6 lookalike-modeller · synket til Meta, Google og Klaviyo"
+      pageSubtitle={isReady ? `${segmenter.length} RFM-segmenter fra kunde-stats — ${totals.total.toLocaleString("nb-NO")} kunder` : "RFM-baserte målgrupper"}
       nav={markedNav("malg")}
       accent={accent}
       headerActions={
@@ -76,132 +84,161 @@ export default function Malgrupper() {
     >
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Målgrupper og segmentering</div>
-        <div className="text-sm text-slate-500 mt-0.5">15 348 personer i totalt 18 segmenter. Alle synker automatisk hvert 15. minutt.</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-malg-summary">
+          {isLoading && "Laster kunde-stats …"}
+          {isError && "Kunne ikke hente kunde-stats."}
+          {isReady && (
+            <>
+              {totals.total.toLocaleString("nb-NO")} kunder fordelt på {segmenter.length} RFM-segmenter ·
+              {totals.champions} champions · {totals.loyal} lojale.
+            </>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="SEGMENTER" value="18" sub="14 aktive · 4 utkast" delta="+2 denne måneden" deltaTone="up" icon="◐" />
-        <KpiCard accent={accent} label="AKTIVE LOOKALIKE" value="6" sub="Meta + Google" delta="+1 sist uke" deltaTone="up" icon="≈" />
-        <KpiCard accent={accent} label="STØRSTE SEGMENT" value="4.2k" sub="Vinn-tilbake 60d" delta="+8% MoM" deltaTone="up" icon="◉" />
-        <KpiCard accent={accent} label="MED RECENCY <30d" value="1.8k" sub="aktive kunder" delta="+12% vs forrige" deltaTone="up" icon="↗" />
+        <KpiCard accent={accent} label="SEGMENTER (RFM)"
+          value={isReady ? String(segmenter.length) : isError ? "—" : "…"}
+          sub="basert på kunde-stats"
+          delta={isError ? "feil" : "live"} deltaTone={isError ? "down" : "up"} icon="◐" />
+        <KpiCard accent={accent} label="CHAMPIONS"
+          value={isReady ? totals.champions.toLocaleString("nb-NO") : isError ? "—" : "…"}
+          sub={isReady ? `${totals.total > 0 ? Math.round((totals.champions / totals.total) * 100) : 0}% av base` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone="up" icon="◉" />
+        <KpiCard accent={accent} label="LOJALE"
+          value={isReady ? totals.loyal.toLocaleString("nb-NO") : isError ? "—" : "…"}
+          sub={isReady ? `${totals.total > 0 ? Math.round((totals.loyal / totals.total) * 100) : 0}% av base` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone="up" icon="≈" />
+        <KpiCard accent={accent} label="MED RECENCY <30d"
+          value={recencyAktive != null ? recencyAktive.toLocaleString("nb-NO") : customers.isError ? "—" : "…"}
+          sub={customers.isSuccess ? `av ${customers.data.length.toLocaleString("nb-NO")} hentet` : "henter …"}
+          delta={customers.isError ? "feil" : "live"} deltaTone="up" icon="↗" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "mulighet", label: "LOOKALIKE-OPPDATERING", text: "VIP-kunder LAL 1 % bør re-trenes — kildedata har vokst med 18 % siden sist", sub: "Forventet løft 0,4–0,8 i match-score. Klar for synk til Meta og Google." },
-          { tone: "advarsel", label: "SEGMENT KRYMPER", text: "«Bronze-glow-kjøpere» har -14 % volum siste 30 d", sub: "Reaktiver kampanje eller utvid regelen til siste 120 dager for å holde målgruppen levende." },
-        ]}
-      />
+      {isReady ? (
+        <AiInsightRow
+          items={[
+            { tone: totals.atRisk > 0 ? "advarsel" : "mulighet", label: "I FARE", text: `${totals.atRisk} kunder er i RFM-segmentet «i fare»`, sub: totals.atRisk > 0 ? "Vurder vinn-tilbake-flow eller rabatt-kampanje for å reaktivere." : "Ingen kunder identifisert som i risiko nå." },
+            { tone: totals.blocked > 0 ? "kritisk" : "mulighet", label: "BLOKKERT", text: `${totals.blocked} kunder er blokkert eller flagget som fraud`, sub: totals.blocked > 0 ? "Disse må holdes utenfor markedsføring-flows og lookalike-modeller." : "Ingen blokkerte kunder i basen." },
+          ]}
+        />
+      ) : (
+        <div className="text-[12px] text-slate-500" data-testid="text-malg-insights-pending">
+          {isError ? "Insights ikke tilgjengelig — kunde-stats feilet." : "Insights venter på data …"}
+        </div>
+      )}
 
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Segmenter"
-          subtitle="Sortert etter størrelse"
+          subtitle={isReady ? `${segmenter.length} RFM-grupper med kunder` : "Henter …"}
           className="col-span-8"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-segments">Se alle 18 →</button>}
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-segments">Se alle →</button>}
         >
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Segment</th>
-                <th className="text-left">Regel</th>
-                <th className="text-right">Personer</th>
-                <th className="text-left pl-3">Synker til</th>
-                <th className="text-right">Sist sync</th>
-              </tr>
-            </thead>
-            <tbody>
-              {segmenter.map((s, i) => (
-                <tr
-                  key={i}
-                  className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
-                  onClick={() => setValgtSegment(buildSegment(i), String(i))}
-                  data-testid={`row-segment-${i}`}
-                >
-                  <td className="py-2.5 font-medium text-slate-800">{s.n}</td>
-                  <td className="text-[11px] text-slate-500">{s.regel}</td>
-                  <td className="text-right tabular-nums font-semibold text-slate-800">{s.antall.toLocaleString("no-NO")}</td>
-                  <td className="pl-3">
-                    <div className="flex gap-1">
-                      {s.plattformer.map((p) => (
-                        <span
-                          key={p}
-                          className="w-5 h-5 rounded text-white text-[10px] grid place-items-center font-bold"
-                          style={{ background: platformBg[p] }}
-                          title={platformLabel[p]}
-                        >
-                          {p}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="text-right text-[11px] text-slate-500 tabular-nums">{s.sist}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {isLoading && <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-segments-loading">Henter segmenter …</div>}
+          {isError && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-segments-error">Kunne ikke hente kunde-stats.</div>}
+          {isReady && (
+            segmenter.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-segments-empty">Ingen RFM-segmenter med kunder ennå.</div>
+            ) : (
+              <table className="w-full text-sm">
+                <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                  <tr>
+                    <th className="text-left py-2">Segment</th>
+                    <th className="text-left">Regel</th>
+                    <th className="text-right">Personer</th>
+                    <th className="text-left pl-3">Plattformer</th>
+                    <th className="text-right">Sist sync</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {segmenter.map((s, i) => (
+                    <tr
+                      key={s.id}
+                      className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
+                      onClick={() => setValgtSegment(s, s.id)}
+                      data-testid={`row-segment-${i}`}
+                    >
+                      <td className="py-2.5 font-medium text-slate-800">{s.navn}</td>
+                      <td className="text-[11px] text-slate-500">{s.regel}</td>
+                      <td className="text-right tabular-nums font-semibold text-slate-800">{s.antall.toLocaleString("nb-NO")}</td>
+                      <td className="pl-3">
+                        <div className="flex gap-1">
+                          {s.plattformer.map((p) => (
+                            <span
+                              key={p}
+                              className="w-5 h-5 rounded text-white text-[10px] grid place-items-center font-bold"
+                              style={{ background: platformBg[p] }}
+                              title={platformLabel[p]}
+                            >
+                              {p}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="text-right text-[11px] text-slate-500 tabular-nums">{s.sist}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )
+          )}
         </Card>
 
         <Card
           title="Lookalike-modeller"
-          subtitle="4 aktive modeller"
+          subtitle="Avhenger av Meta- og Google-integrasjon"
           className="col-span-4"
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-new-lal">+ Ny modell</button>}
         >
-          <ul className="space-y-3">
-            {lookalike.map((l, i) => (
-              <li key={i} className="border border-slate-200 rounded-md p-3" data-testid={`row-lookalike-${i}`}>
-                <div className="flex items-center justify-between mb-1">
-                  <div className="text-sm font-medium text-slate-800">{l.n}</div>
-                  <span
-                    className="w-5 h-5 rounded text-white text-[10px] grid place-items-center font-bold shrink-0"
-                    style={{ background: platformBg[l.plattform === "Meta" ? "M" : "G"] }}
-                  >
-                    {l.plattform[0]}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 mb-2">Kilde: {l.kilde}</div>
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                    <div className={`h-full ${accent.bg}`} style={{ width: `${(l.score / 10) * 100}%` }} />
-                  </div>
-                  <span className="text-[11px] font-semibold text-slate-700 tabular-nums">{l.score.toFixed(1)} / 10</span>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-[12px] text-amber-800" data-testid="text-lookalike-disclaimer">
+            <div className="font-semibold mb-1">Ikke koblet ennå</div>
+            Lookalike-modeller hentes fra Meta- og Google-annonsekontoer som ikke er synket inn i MATRIX-backend. Funksjonen aktiveres i en senere fase — bygges i N7-flyttingen.
+          </div>
         </Card>
       </div>
 
       <Card
         title="RFM-fordeling"
-        subtitle="Recency · Frequency · Monetary — siste 180 dager"
+        subtitle="Recency · Frequency · Monetary — fra kunde-stats"
         className="col-span-12"
       >
-        <div className="grid grid-cols-12 gap-6 items-center">
-          <div className="col-span-4 flex justify-center">
-            <Donut value={52} label="52%" sub="AKTIVE GRUPPER" color={accent.hex} size={180} />
-          </div>
-          <div className="col-span-8">
-            <ul className="space-y-2.5">
-              {rfmGrupper.map((g, i) => (
-                <li key={i} className="flex items-center gap-3" data-testid={`row-rfm-${i}`}>
-                  <span className={`w-2.5 h-2.5 rounded-full ${g.farge}`} />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium text-slate-800">{g.n}</span>
-                      <span className="text-sm font-semibold text-slate-700 tabular-nums">{g.andel}%</span>
-                    </div>
-                    <div className="text-[11px] text-slate-500">{g.beskr}</div>
-                    <div className="mt-1 h-1 bg-slate-100 rounded-full overflow-hidden">
-                      <div className={`h-full ${g.farge}`} style={{ width: `${g.andel * 2.5}%` }} />
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        {isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter …</div>}
+        {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
+        {isReady && (
+          totals.total === 0 ? (
+            <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-rfm-empty">Ingen kunder registrert ennå.</div>
+          ) : (
+            <div className="grid grid-cols-12 gap-6 items-center">
+              <div className="col-span-4 flex justify-center">
+                <Donut value={aktiveAndel} label={`${aktiveAndel}%`} sub="AKTIVE GRUPPER" color={accent.hex} size={180} />
+              </div>
+              <div className="col-span-8">
+                <ul className="space-y-2.5">
+                  {RFM_GRUPPER.map((g, i) => {
+                    const antall = g.pickFromStats(totals);
+                    const andel = totals.total > 0 ? Math.round((antall / totals.total) * 100) : 0;
+                    return (
+                      <li key={g.id} className="flex items-center gap-3" data-testid={`row-rfm-${i}`}>
+                        <span className={`w-2.5 h-2.5 rounded-full ${g.farge}`} />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-slate-800">{g.navn}</span>
+                            <span className="text-sm font-semibold text-slate-700 tabular-nums">{andel}% · {antall.toLocaleString("nb-NO")}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500">{g.beskr}</div>
+                          <div className="mt-1 h-1 bg-slate-100 rounded-full overflow-hidden">
+                            <div className={`h-full ${g.farge}`} style={{ width: `${Math.min(andel * 2.5, 100)}%` }} />
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          )
+        )}
       </Card>
     </NerveShell>
     {valgtSegment && <MalgruppeSegmentDetaljDrawerOverlay record={valgtSegment} onClose={() => setValgtSegment(null)} />}

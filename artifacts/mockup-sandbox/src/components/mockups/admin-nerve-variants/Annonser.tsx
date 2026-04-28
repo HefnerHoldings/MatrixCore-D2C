@@ -1,97 +1,142 @@
-import { useCallback } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-
-function kampanjeKode(navn: string): string {
-  return navn.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-}
+import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, type AdCreative, type AdVariant, type AdCampaign } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.pink;
 
-
-type Format = "Bilde" | "Karusell" | "Video" | "Story";
-type Kanal = "Meta" | "Google" | "TikTok";
-type CreativeStatus = "ok" | "warn" | "crit";
-
-type Creative = {
-  navn: string;
-  kampanje: string;
-  format: Format;
-  kanal: Kanal;
-  grad: string;
-  roas: string;
-  ctr: string;
-  frekvens: string;
-  status: CreativeStatus;
-  statusLabel: string;
+const PLATFORM_TAG: Record<string, string> = {
+  meta:      "bg-blue-100 text-blue-700",
+  facebook:  "bg-blue-100 text-blue-700",
+  instagram: "bg-pink-100 text-pink-700",
+  google:    "bg-amber-100 text-amber-700",
+  tiktok:    "bg-stone-200 text-stone-800",
+  email:     "bg-emerald-100 text-emerald-700",
+  sms:       "bg-violet-100 text-violet-700",
 };
 
-const creatives: Creative[] = [
-  { navn: "Bronze Glow Sommer V3",       kampanje: "Sommer 2026 — Bronze Glow", format: "Video",    kanal: "Meta",   grad: "from-amber-200 to-orange-400",   roas: "6.2x", ctr: "4.8%", frekvens: "2.1", status: "ok",   statusLabel: "Aktiv" },
-  { navn: "Anna Bergersen før/etter",    kampanje: "Sommer 2026 — Bronze Glow", format: "Bilde",    kanal: "Meta",   grad: "from-yellow-200 to-amber-400",    roas: "5.4x", ctr: "3.6%", frekvens: "2.8", status: "ok",   statusLabel: "Aktiv" },
-  { navn: "Selvbruning steg-for-steg",   kampanje: "Sommer 2026 — Bronze Glow", format: "Karusell", kanal: "Meta",   grad: "from-rose-200 to-pink-400",       roas: "5.1x", ctr: "3.2%", frekvens: "3.1", status: "ok",   statusLabel: "Aktiv" },
-  { navn: "Self-Tan Mousse Light demo",  kampanje: "Mousse Light — Q2",        format: "Video",    kanal: "TikTok", grad: "from-fuchsia-200 to-purple-400",  roas: "5.8x", ctr: "5.1%", frekvens: "1.6", status: "ok",   statusLabel: "Aktiv" },
-  { navn: "Solveig Eide testimonial",    kampanje: "Mousse Light — Q2",        format: "Story",    kanal: "Meta",   grad: "from-pink-200 to-rose-400",       roas: "4.6x", ctr: "3.8%", frekvens: "2.4", status: "ok",   statusLabel: "Aktiv" },
-  { navn: "Bronze Drops produktklipp",   kampanje: "Drops — alltid på",        format: "Video",    kanal: "Meta",   grad: "from-orange-200 to-red-400",      roas: "4.2x", ctr: "2.9%", frekvens: "3.4", status: "ok",   statusLabel: "Aktiv" },
-  { navn: "After-sun bundle karusell",   kampanje: "After-sun bundle",         format: "Karusell", kanal: "Google", grad: "from-lime-200 to-emerald-400",    roas: "4.0x", ctr: "2.6%", frekvens: "2.9", status: "ok",   statusLabel: "Aktiv" },
-  { navn: "Marius Olsen UGC-klipp",      kampanje: "UGC alltid på",            format: "Video",    kanal: "TikTok", grad: "from-cyan-200 to-blue-400",       roas: "3.8x", ctr: "3.0%", frekvens: "2.2", status: "ok",   statusLabel: "Aktiv" },
-  { navn: "Sommer-tilbud statisk",       kampanje: "Sommer 2026 — Bronze Glow", format: "Bilde",    kanal: "Google", grad: "from-amber-300 to-yellow-500",   roas: "2.4x", ctr: "1.6%", frekvens: "4.6", status: "warn", statusLabel: "Slitt" },
-  { navn: "Henrik Vatn ekspert-intervju", kampanje: "Brand always-on",         format: "Video",    kanal: "Meta",   grad: "from-slate-200 to-slate-400",     roas: "2.1x", ctr: "1.4%", frekvens: "5.1", status: "warn", statusLabel: "Slitt" },
-  { navn: "Bronze Glow rabatt-banner",   kampanje: "Drops — alltid på",        format: "Bilde",    kanal: "Google", grad: "from-stone-200 to-stone-400",     roas: "1.6x", ctr: "1.1%", frekvens: "5.8", status: "warn", statusLabel: "Slitt" },
-  { navn: "Vinter-restanse Q1 (gammel)", kampanje: "Vinter-restanse",          format: "Karusell", kanal: "Meta",   grad: "from-zinc-200 to-zinc-400",       roas: "0.9x", ctr: "0.8%", frekvens: "6.4", status: "crit", statusLabel: "Pauset" },
-];
-
-const formatTag: Record<Format, string> = {
-  Bilde:    "bg-amber-100 text-amber-700",
-  Karusell: "bg-rose-100 text-rose-700",
-  Video:    "bg-violet-100 text-violet-700",
-  Story:    "bg-pink-100 text-pink-700",
+const FORMAT_TAG: Record<string, string> = {
+  image:    "bg-amber-100 text-amber-700",
+  carousel: "bg-rose-100 text-rose-700",
+  video:    "bg-violet-100 text-violet-700",
+  story:    "bg-pink-100 text-pink-700",
 };
 
-const formatFilters: { label: string; active?: boolean }[] = [
-  { label: "Alle", active: true },
-  { label: "Bilde" },
-  { label: "Karusell" },
-  { label: "Video" },
-  { label: "Story" },
+const PLACEHOLDER_GRADIENTS = [
+  "from-amber-200 to-orange-400",
+  "from-rose-200 to-pink-400",
+  "from-yellow-200 to-amber-400",
+  "from-fuchsia-200 to-purple-400",
+  "from-pink-200 to-rose-400",
+  "from-orange-200 to-red-400",
+  "from-lime-200 to-emerald-400",
+  "from-cyan-200 to-blue-400",
 ];
 
-const kanalFilters: { label: string; active?: boolean }[] = [
-  { label: "Alle", active: true },
-  { label: "Meta" },
-  { label: "Google" },
-  { label: "TikTok" },
-];
+function gradientFor(idx: number) {
+  return PLACEHOLDER_GRADIENTS[idx % PLACEHOLDER_GRADIENTS.length];
+}
 
-const toppRoasLabels = [
-  "Bronze Glow V3",
-  "Self-Tan Light",
-  "Anna før/etter",
-  "Solveig story",
-  "Steg-for-steg",
-  "Bronze Drops",
-  "After-sun bundle",
-  "Marius UGC",
-];
-const toppRoasData = [6.2, 5.8, 5.4, 4.6, 5.1, 4.2, 4.0, 3.8];
+function statusFromVariant(v: AdVariant | undefined): { tone: "ok" | "warn" | "crit"; label: string } {
+  if (!v) return { tone: "warn", label: "Ingen ytelse" };
+  if (v.status === "paused" || v.status === "stopped") return { tone: "crit", label: "Pauset" };
+  const ctr = v.ctr ?? 0;
+  if (ctr < 1 && (v.impressions ?? 0) > 1000) return { tone: "warn", label: "Slitt" };
+  return { tone: "ok", label: "Aktiv" };
+}
 
-type TrottRow = { navn: string; grad: string; frekvens: string; ctrFor: string; ctrNa: string };
-const trotte: TrottRow[] = [
-  { navn: "Sommer-tilbud statisk",       grad: "from-amber-300 to-yellow-500", frekvens: "4.6", ctrFor: "3.4%", ctrNa: "1.6%" },
-  { navn: "Henrik Vatn ekspert-intervju", grad: "from-slate-200 to-slate-400",  frekvens: "5.1", ctrFor: "2.8%", ctrNa: "1.4%" },
-  { navn: "Bronze Glow rabatt-banner",   grad: "from-stone-200 to-stone-400",  frekvens: "5.8", ctrFor: "2.4%", ctrNa: "1.1%" },
-  { navn: "Selvbruning Q1 påminnelse",   grad: "from-neutral-200 to-neutral-400", frekvens: "6.2", ctrFor: "2.0%", ctrNa: "0.9%" },
-  { navn: "Vinter-restanse Q1 (gammel)", grad: "from-zinc-200 to-zinc-400",    frekvens: "6.4", ctrFor: "1.8%", ctrNa: "0.8%" },
-];
+function platformTag(p: string) {
+  return PLATFORM_TAG[(p || "").toLowerCase()] ?? "bg-slate-100 text-slate-700";
+}
 
 export default function Annonser() {
+  const creatives = useAdCreatives();
+  const variants = useAdVariants();
+  const campaigns = useAdCampaigns();
+
+  const campaignById = useMemo(() => {
+    const map = new Map<string, AdCampaign>();
+    (campaigns.data ?? []).forEach((c) => map.set(c.id, c));
+    return map;
+  }, [campaigns.data]);
+
+  const variantsByCreative = useMemo(() => {
+    const map = new Map<string, AdVariant[]>();
+    (variants.data ?? []).forEach((v) => {
+      const arr = map.get(v.creativeId) ?? [];
+      arr.push(v);
+      map.set(v.creativeId, arr);
+    });
+    return map;
+  }, [variants.data]);
+
+  const enriched = useMemo(() => {
+    return (creatives.data ?? []).map((c) => {
+      const list = variantsByCreative.get(c.id) ?? [];
+      const totals = list.reduce(
+        (acc, v) => ({
+          impressions: acc.impressions + (v.impressions ?? 0),
+          clicks: acc.clicks + (v.clicks ?? 0),
+          spend: acc.spend + (v.spend ?? 0),
+          revenue: acc.revenue + (v.revenue ?? 0),
+          conversions: acc.conversions + (v.conversions ?? 0),
+        }),
+        { impressions: 0, clicks: 0, spend: 0, revenue: 0, conversions: 0 },
+      );
+      const ctr = totals.impressions > 0 ? (totals.clicks / totals.impressions) * 100 : 0;
+      const roas = totals.spend > 0 ? totals.revenue / totals.spend : 0;
+      const tone = statusFromVariant(list[0]);
+      return { creative: c, totals, ctr, roas, list, tone };
+    });
+  }, [creatives.data, variantsByCreative]);
+
+  const sliterende = useMemo(() => enriched.filter((e) => e.tone.tone === "warn" || (e.ctr > 0 && e.ctr < 1.5)).slice(0, 5), [enriched]);
+  const toppRoas = useMemo(() => [...enriched].filter((e) => e.roas > 0).sort((a, b) => b.roas - a.roas).slice(0, 8), [enriched]);
+
+  const [filterFormat, setFilterFormat] = useState<string>("Alle");
+  const [filterKanal, setFilterKanal] = useState<string>("Alle");
+
+  const filtrert = useMemo(() => {
+    return enriched.filter((e) => {
+      const camp = campaignById.get(e.creative.campaignId);
+      const kanal = camp?.platform ?? "—";
+      if (filterKanal !== "Alle" && kanal !== filterKanal) return false;
+      if (filterFormat !== "Alle" && (camp?.campaignType ?? "—") !== filterFormat) return false;
+      return true;
+    });
+  }, [enriched, campaignById, filterFormat, filterKanal]);
+
+  const tilgjPlatformer = useMemo(() => Array.from(new Set((campaigns.data ?? []).map((c) => c.platform))).filter(Boolean), [campaigns.data]);
+  const tilgjFormater = useMemo(() => Array.from(new Set((campaigns.data ?? []).map((c) => c.campaignType ?? "—"))).filter(Boolean), [campaigns.data]);
+
+  const totals = useMemo(() => {
+    const all = enriched.flatMap((e) => e.list);
+    const s = all.reduce((acc, v) => ({
+      impressions: acc.impressions + (v.impressions ?? 0),
+      clicks: acc.clicks + (v.clicks ?? 0),
+      spend: acc.spend + (v.spend ?? 0),
+      revenue: acc.revenue + (v.revenue ?? 0),
+    }), { impressions: 0, clicks: 0, spend: 0, revenue: 0 });
+    return {
+      ...s,
+      ctr: s.impressions > 0 ? (s.clicks / s.impressions) * 100 : 0,
+      kostnadPerCreative: enriched.length > 0 ? s.spend / enriched.length : 0,
+      sliterAntall: sliterende.length,
+    };
+  }, [enriched, sliterende]);
+
   const resolveKampanje = useCallback((id: string): KampanjeRecord | null => {
-    const c = creatives.find((cr) => kampanjeKode(cr.kampanje) === id);
+    const c = campaignById.get(id);
     if (!c) return null;
-    return { kode: id.toUpperCase(), navn: c.kampanje, kanal: c.kanal };
-  }, []);
+    return { kode: c.id, navn: c.name, kanal: c.platform };
+  }, [campaignById]);
   const [valgtKampanje, setValgtKampanje] = useOverlayParam<KampanjeRecord>("kampanje", resolveKampanje);
+
+  const isLoading = creatives.isLoading || variants.isLoading || campaigns.isLoading;
+  const isError = creatives.isError || variants.isError || campaigns.isError;
+  const isReady = creatives.isSuccess && variants.isSuccess && campaigns.isSuccess;
+
   return (
     <>
     <NerveShell
@@ -100,7 +145,7 @@ export default function Annonser() {
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Annonser"]}
       pageTitle="Annonser"
-      pageSubtitle="Annonse-bibliotek på tvers av Meta, Google og TikTok"
+      pageSubtitle="Annonse-bibliotek på tvers av plattformer"
       nav={markedNav("ann")}
       accent={accent}
       headerActions={
@@ -111,28 +156,55 @@ export default function Annonser() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Annonser — alle 87 aktive</div>
-        <div className="text-sm text-slate-500 mt-0.5">8 annonser viser tegn på tretthet · gjennomsnittlig CTR 1,8 % siste 7 dager.</div>
+        <div className="text-[22px] font-semibold text-slate-900">Annonser — alle aktive</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-ads-summary">
+          {isLoading && "Laster annonser …"}
+          {isError && "Kunne ikke hente annonse-data."}
+          {isReady && (
+            <>
+              {enriched.length} kreative enheter på tvers av {tilgjPlatformer.length} plattformer ·
+              snitt-CTR {totals.ctr.toFixed(2)} %.
+            </>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE"               value="87"   sub="på tvers av 14 kampanjer" delta="+6 siste 7 d"   deltaTone="up"   icon="★" />
-        <KpiCard accent={accent} label="TRØTTE ANNONSER"      value="8"    sub="frekvens > 4"             delta="+3 vs forrige uke" deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label="GJ.SNITT-CTR"         value="1.8%" sub="siste 7 dager"            delta="-0,3 pp MoM"      deltaTone="down" icon="◎" />
-        <KpiCard accent={accent} label="KOSTNAD-PER-ANNONSE"  value="168"  sub="NOK · produksjon + bidp" delta="-12% MoM"          deltaTone="up"   icon="$" />
+        <KpiCard accent={accent} label="AKTIVE KREATIVE"
+          value={isReady ? String(enriched.length) : isError ? "—" : "…"}
+          sub={isReady ? `${tilgjPlatformer.length} plattformer` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone={isError ? "down" : "up"} icon="★" />
+        <KpiCard accent={accent} label="SLITER (CTR < 1,5 %)"
+          value={isReady ? String(totals.sliterAntall) : isError ? "—" : "…"}
+          sub="trenger ny variant"
+          delta={isError ? "feil" : "live"} deltaTone={totals.sliterAntall > 0 ? "down" : "up"} icon="!" />
+        <KpiCard accent={accent} label="GJ.SNITT-CTR"
+          value={isReady ? `${totals.ctr.toFixed(2)} %` : isError ? "—" : "…"}
+          sub={isReady ? `${formatNok(totals.impressions)} visninger` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone="neutral" icon="◎" />
+        <KpiCard accent={accent} label="SPEND-PER-CREATIVE"
+          value={isReady ? `kr ${formatNok(totals.kostnadPerCreative)}` : isError ? "—" : "…"}
+          sub={isReady ? `total kr ${formatNok(totals.spend)}` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone="up" icon="$" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "advarsel", label: "ADVARSEL", text: "8 annonser har frekvens over 4 — CTR har falt 32% i snitt", sub: "AI har klart 3 nye varianter for «Sommer-tilbud statisk» — godkjenn for å publisere." },
-          { tone: "mulighet", label: "ANBEFALING", text: "«Bronze Glow Sommer V3» har 6,2x ROAS — skalér +50%", sub: "Estimert +28k NOK inntekt med kr 2 400 ekstra spend per uke." },
-        ]}
-      />
+      {isReady ? (
+        <AiInsightRow
+          items={[
+            { tone: totals.sliterAntall > 0 ? "advarsel" : "mulighet", label: totals.sliterAntall > 0 ? "ADVARSEL" : "INFO", text: totals.sliterAntall > 0 ? `${totals.sliterAntall} annonser har CTR under 1,5 % — vurder å bytte` : "Ingen annonser med kritisk lav CTR akkurat nå", sub: totals.sliterAntall > 0 ? "Generer nye varianter via AI-creative-studio." : "Fortsett å overvåke frekvens og frekvens-tretthet." },
+            { tone: toppRoas[0] ? "mulighet" : "kritisk", label: "ANBEFALING", text: toppRoas[0] ? `«${toppRoas[0].creative.name}» har ${toppRoas[0].roas.toFixed(1)}x ROAS — skalér` : "Ingen ROAS-data registrert ennå", sub: toppRoas[0] ? `${formatNok(toppRoas[0].totals.revenue)} kr inntekt fra kr ${formatNok(toppRoas[0].totals.spend)} spend.` : "Sørg for at konverterings-pixel er aktiv." },
+          ]}
+        />
+      ) : (
+        <div className="text-[12px] text-slate-500" data-testid="text-ads-insights-pending">
+          {isError ? "Insights ikke tilgjengelig — annonse-data feilet." : "Insights venter på annonse-data …"}
+        </div>
+      )}
 
       <div className="grid grid-cols-12 gap-4">
       <Card
         title="Annonse-bibliotek"
-        subtitle="12 av 87 vist · sortert etter ROAS"
+        subtitle={isReady ? `${filtrert.length} av ${enriched.length} vist` : "Henter …"}
         className="col-span-12"
         action={
           <div className="flex items-center gap-2">
@@ -148,99 +220,147 @@ export default function Annonser() {
           </div>
         }
       >
-        <div className="flex flex-wrap gap-3 mb-4">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Format</span>
-            {formatFilters.map((f) => (
-              <button
-                key={f.label}
-                className={`text-[11px] px-2.5 py-1 rounded-full border ${f.active ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-                data-testid={`chip-format-${f.label.toLowerCase()}`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Kanal</span>
-            {kanalFilters.map((f) => (
-              <button
-                key={f.label}
-                className={`text-[11px] px-2.5 py-1 rounded-full border ${f.active ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-                data-testid={`chip-kanal-${f.label.toLowerCase()}`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-4 gap-3">
-          {creatives.map((c, i) => (
-            <div key={i} className="border border-slate-200 rounded-md overflow-hidden bg-white" data-testid={`card-creative-${i}`}>
-              <div className={`relative aspect-video bg-gradient-to-br ${c.grad}`}>
-                <span className={`absolute top-2 left-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${formatTag[c.format]}`}>{c.format}</span>
-                <span className="absolute top-2 right-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded bg-white/80 text-slate-700">{c.kanal}</span>
-              </div>
-              <div className="p-3">
-                <div className="text-[12px] font-semibold text-slate-800 truncate" title={c.navn}>{c.navn}</div>
+        {isReady && (
+          <div className="flex flex-wrap gap-3 mb-4">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Format</span>
+              {(["Alle", ...tilgjFormater] as string[]).map((f) => (
                 <button
-                  type="button"
-                  onClick={() => setValgtKampanje({ kode: kampanjeKode(c.kampanje).toUpperCase(), navn: c.kampanje, kanal: c.kanal }, kampanjeKode(c.kampanje))}
-                  className={`text-[10px] ${accent.text} truncate block hover:underline`}
-                  data-testid={`link-campaign-${i}`}
+                  key={f}
+                  onClick={() => setFilterFormat(f)}
+                  className={`text-[11px] px-2.5 py-1 rounded-full border ${filterFormat === f ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                  data-testid={`chip-format-${f.toLowerCase()}`}
                 >
-                  {c.kampanje} →
+                  {f}
                 </button>
-                <div className="flex items-center justify-between mt-2">
-                  <StatusPill tone={c.status === "ok" ? "ok" : c.status === "warn" ? "warn" : "crit"}>{c.statusLabel}</StatusPill>
-                  <span className="text-[10px] text-slate-500">Frek <span className="font-semibold text-slate-700 tabular-nums">{c.frekvens}</span></span>
-                </div>
-                <div className="flex items-center justify-between mt-1.5 text-[11px]">
-                  <span><span className="text-slate-500">ROAS </span><span className={`font-semibold tabular-nums ${c.status === "crit" ? "text-rose-600" : c.status === "warn" ? "text-amber-600" : "text-emerald-600"}`}>{c.roas}</span></span>
-                  <span><span className="text-slate-500">CTR </span><span className="font-semibold tabular-nums text-slate-800">{c.ctr}</span></span>
-                </div>
-                <div className="flex gap-1.5 mt-3">
-                  <button className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-pause-${i}`}>▢ Pause</button>
-                  <button className={`flex-1 text-[10px] ${accent.bg} text-white rounded px-2 py-1`} data-testid={`btn-scale-${i}`}>↗ Skalér</button>
-                </div>
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Kanal</span>
+              {(["Alle", ...tilgjPlatformer] as string[]).map((f) => (
+                <button
+                  key={f}
+                  onClick={() => setFilterKanal(f)}
+                  className={`text-[11px] px-2.5 py-1 rounded-full border ${filterKanal === f ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                  data-testid={`chip-kanal-${f.toLowerCase()}`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {isLoading && <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-creatives-loading">Henter kreative …</div>}
+        {isError && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-creatives-error">Kunne ikke hente kreative.</div>}
+        {isReady && (
+          filtrert.length === 0 ? (
+            <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-creatives-empty">Ingen kreative matcher filteret.</div>
+          ) : (
+            <div className="grid grid-cols-4 gap-3">
+              {filtrert.map((e, i) => {
+                const c: AdCreative = e.creative;
+                const camp = campaignById.get(c.campaignId);
+                const tone = e.tone;
+                const kanal = camp?.platform ?? "—";
+                const format = camp?.campaignType ?? "—";
+                return (
+                  <div key={c.id} className="border border-slate-200 rounded-md overflow-hidden bg-white" data-testid={`card-creative-${i}`}>
+                    <div className={`relative aspect-video ${c.imageUrl ? "" : `bg-gradient-to-br ${gradientFor(i)}`}`}>
+                      {c.imageUrl ? (
+                        <img src={c.imageUrl} alt={c.name} className="absolute inset-0 w-full h-full object-cover" />
+                      ) : null}
+                      <span className={`absolute top-2 left-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${FORMAT_TAG[(format || "").toLowerCase()] ?? "bg-slate-100 text-slate-700"}`}>{format}</span>
+                      <span className={`absolute top-2 right-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${platformTag(kanal)}`}>{kanal}</span>
+                    </div>
+                    <div className="p-3">
+                      <div className="text-[12px] font-semibold text-slate-800 truncate" title={c.name}>{c.name}</div>
+                      <button
+                        type="button"
+                        onClick={() => camp && setValgtKampanje({ kode: camp.id, navn: camp.name, kanal: camp.platform }, camp.id)}
+                        className={`text-[10px] ${accent.text} truncate block hover:underline`}
+                        data-testid={`link-campaign-${i}`}
+                      >
+                        {camp?.name ?? "Ukjent kampanje"} →
+                      </button>
+                      <div className="flex items-center justify-between mt-2">
+                        <StatusPill tone={tone.tone}>{tone.label}</StatusPill>
+                        <span className="text-[10px] text-slate-500">Vis <span className="font-semibold text-slate-700 tabular-nums">{formatNok(e.totals.impressions)}</span></span>
+                      </div>
+                      <div className="flex items-center justify-between mt-1.5 text-[11px]">
+                        <span><span className="text-slate-500">ROAS </span><span className={`font-semibold tabular-nums ${e.roas <= 1 ? "text-rose-600" : e.roas < 3 ? "text-amber-600" : "text-emerald-600"}`}>{e.roas > 0 ? `${e.roas.toFixed(1)}x` : "—"}</span></span>
+                        <span><span className="text-slate-500">CTR </span><span className="font-semibold tabular-nums text-slate-800">{e.ctr > 0 ? `${e.ctr.toFixed(2)} %` : "—"}</span></span>
+                      </div>
+                      <div className="flex gap-1.5 mt-3">
+                        <button className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-pause-${i}`}>▢ Pause</button>
+                        <button className={`flex-1 text-[10px] ${accent.bg} text-white rounded px-2 py-1`} data-testid={`btn-scale-${i}`}>↗ Skalér</button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        )}
       </Card>
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Topp-annonser ROAS" subtitle="Siste 14 dager" className="col-span-7">
-          <Bars data={toppRoasData} color={accent.hex} labels={toppRoasLabels} height={180} highlight={0} />
-          <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
-            <div>Beste: <span className="font-semibold text-slate-800">Bronze Glow V3</span> — 6,2x</div>
-            <div>Snitt topp 8: <span className="font-semibold text-slate-800">4,9x</span></div>
-          </div>
+        <Card title="Topp-annonser ROAS" subtitle="Sortert etter avkastning" className="col-span-7">
+          {isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter …</div>}
+          {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
+          {isReady && (
+            toppRoas.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-toppads-empty">Ingen ROAS-data ennå.</div>
+            ) : (
+              <>
+                <Bars
+                  data={toppRoas.map((e) => Number(e.roas.toFixed(2)))}
+                  color={accent.hex}
+                  labels={toppRoas.map((e) => e.creative.name.length > 14 ? e.creative.name.slice(0, 12) + "…" : e.creative.name)}
+                  height={180}
+                  highlight={0}
+                />
+                <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
+                  <div>Beste: <span className="font-semibold text-slate-800">{toppRoas[0].creative.name}</span> — {toppRoas[0].roas.toFixed(1)}x</div>
+                  <div>Snitt topp {toppRoas.length}: <span className="font-semibold text-slate-800">{(toppRoas.reduce((s, e) => s + e.roas, 0) / toppRoas.length).toFixed(1)}x</span></div>
+                </div>
+              </>
+            )
+          )}
         </Card>
 
         <Card
-          title="Trøtt — bør byttes"
-          subtitle="Frekvens over 4 og fallende CTR"
+          title="Sliter — bør byttes"
+          subtitle="Lav CTR eller pauset"
           className="col-span-5"
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-replace-all">Bytt alle →</button>}
         >
-          <ul className="divide-y divide-slate-100">
-            {trotte.map((t, i) => (
-              <li key={i} className="py-2.5 flex items-center gap-3" data-testid={`row-trott-${i}`}>
-                <div className={`w-12 h-12 rounded bg-gradient-to-br ${t.grad} shrink-0`} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[12px] font-medium text-slate-800 truncate">{t.navn}</div>
-                  <div className="text-[10px] text-slate-500">Frekvens <span className="font-semibold text-slate-700 tabular-nums">{t.frekvens}</span></div>
-                </div>
-                <div className="text-right text-[11px] tabular-nums">
-                  <div className="text-slate-500">CTR for: <span className="font-semibold text-slate-700">{t.ctrFor}</span></div>
-                  <div className="text-rose-600">CTR nå: <span className="font-semibold">{t.ctrNa}</span></div>
-                </div>
-              </li>
-            ))}
-          </ul>
+          {isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter …</div>}
+          {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
+          {isReady && (
+            sliterende.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-trotte-empty">Ingen slitne annonser akkurat nå.</div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {sliterende.map((e, i) => (
+                  <li key={e.creative.id} className="py-2.5 flex items-center gap-3" data-testid={`row-trott-${i}`}>
+                    <div className={`w-12 h-12 rounded shrink-0 overflow-hidden ${e.creative.imageUrl ? "" : `bg-gradient-to-br ${gradientFor(i)}`}`}>
+                      {e.creative.imageUrl ? <img src={e.creative.imageUrl} alt="" className="w-full h-full object-cover" /> : null}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[12px] font-medium text-slate-800 truncate">{e.creative.name}</div>
+                      <div className="text-[10px] text-slate-500">Vis <span className="font-semibold text-slate-700 tabular-nums">{formatNok(e.totals.impressions)}</span></div>
+                    </div>
+                    <div className="text-right text-[11px] tabular-nums">
+                      <div className="text-slate-500">CTR: <span className="font-semibold text-slate-700">{e.ctr > 0 ? `${e.ctr.toFixed(2)} %` : "—"}</span></div>
+                      <div className="text-rose-600">ROAS: <span className="font-semibold">{e.roas > 0 ? `${e.roas.toFixed(1)}x` : "—"}</span></div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
         </Card>
       </div>
     </NerveShell>

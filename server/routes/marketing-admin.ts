@@ -2,8 +2,8 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { requireAdmin } from "../auth";
 import { parseDateRange } from "./shared";
 import { db } from "../db";
-import { adSpend, adPlatformConnections, marketingWebhookKeys, webhookSyncLog } from "@shared/schema";
-import { eq, gte, and, sql, desc, lte } from "drizzle-orm";
+import { adSpend, adPlatformConnections, marketingWebhookKeys, webhookSyncLog, adCampaigns, webhooks, wooSyncLog, emailTemplates } from "@shared/schema";
+import { eq, gte, and, or, sql, desc, lte, count, isNull } from "drizzle-orm";
 import * as crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
@@ -99,6 +99,158 @@ const webhookPayloadSchema = z.union([
 ]);
 
 export function registerMarketingAdminRoutes(app: Express) {
+
+  // Marketing hub stats — active campaigns, open ads, 30-day spend, ROAS, active e-mail flows
+  app.get("/api/admin/marketing/stats", requireAdmin, async (_req, res) => {
+    try {
+      const now = new Date();
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - 30);
+
+      const [activeRow] = await db.select({ value: count() }).from(adCampaigns).where(eq(adCampaigns.status, "active"));
+
+      // Open ads = campaigns currently running (active AND not ended).
+      const [openAdsRow] = await db.select({ value: count() }).from(adCampaigns)
+        .where(and(
+          eq(adCampaigns.status, "active"),
+          or(isNull(adCampaigns.endDate), gte(adCampaigns.endDate, now)),
+        ));
+
+      const [spendAgg] = await db.select({
+        spend: sql<number>`COALESCE(SUM(${adSpend.spend}), 0)`,
+      }).from(adSpend).where(gte(adSpend.date, startDate));
+
+      const [campaignTotals] = await db.select({
+        totalSpend: sql<number>`COALESCE(SUM(${adCampaigns.totalSpend}), 0)`,
+        totalRevenue: sql<number>`COALESCE(SUM(${adCampaigns.totalRevenue}), 0)`,
+        totalConversions: sql<number>`COALESCE(SUM(${adCampaigns.totalConversions}), 0)`,
+      }).from(adCampaigns);
+
+      const [emailFlowsRow] = await db.select({ value: count() }).from(emailTemplates)
+        .where(eq(emailTemplates.isActive, true));
+
+      const totalSpend30d = Number(spendAgg?.spend ?? 0);
+      const cumulativeSpend = Number(campaignTotals?.totalSpend ?? 0);
+      const cumulativeRevenue = Number(campaignTotals?.totalRevenue ?? 0);
+      const roas = cumulativeSpend > 0
+        ? Math.round((cumulativeRevenue / cumulativeSpend) * 100) / 100
+        : 0;
+
+      res.json({
+        activeCampaigns: Number(activeRow?.value ?? 0),
+        openAds: Number(openAdsRow?.value ?? 0),
+        totalSpend30d,
+        roas,
+        cumulativeRevenue,
+        totalConversions: Number(campaignTotals?.totalConversions ?? 0),
+        activeEmailFlows: Number(emailFlowsRow?.value ?? 0),
+      });
+    } catch (error) {
+      console.error("Marketing stats error:", error);
+      res.status(500).json({ error: "Kunne ikke hente markedsføringsstatistikk" });
+    }
+  });
+
+  // Integrations hub stats — counts per status bucket (live/ok/warn/down) for ad
+  // platform connections + webhooks, plus recent Woo sync errors.
+  app.get("/api/admin/integrations/stats", requireAdmin, async (_req, res) => {
+    try {
+      const now = new Date();
+      const since24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+      const platformRows = await db.select({
+        platform: adPlatformConnections.platform,
+        status: adPlatformConnections.status,
+        consecutiveErrors: adPlatformConnections.consecutiveErrors,
+        lastSyncAt: adPlatformConnections.lastSyncAt,
+        lastSuccessfulSync: adPlatformConnections.lastSuccessfulSync,
+      }).from(adPlatformConnections);
+
+      type Bucket = "live" | "ok" | "warn" | "down";
+      const platformBuckets: Record<Bucket, number> = { live: 0, ok: 0, warn: 0, down: 0 };
+
+      const platforms = platformRows.map((p) => {
+        const errors = p.consecutiveErrors ?? 0;
+        const lastSuccess = p.lastSuccessfulSync ? p.lastSuccessfulSync.getTime() : 0;
+        const recentSuccess = lastSuccess > 0 && (now.getTime() - lastSuccess) < 24 * 60 * 60 * 1000;
+        let bucket: Bucket;
+        if (p.status === "error" || errors >= 3) bucket = "down";
+        else if (errors > 0) bucket = "warn";
+        else if (p.status === "connected" && recentSuccess) bucket = "live";
+        else if (p.status === "connected") bucket = "ok";
+        else bucket = "warn";
+        platformBuckets[bucket]++;
+        return {
+          platform: p.platform,
+          status: p.status,
+          bucket,
+          consecutiveErrors: errors,
+          lastSyncAt: p.lastSyncAt?.toISOString() ?? null,
+          lastSuccessfulSync: p.lastSuccessfulSync?.toISOString() ?? null,
+        };
+      });
+
+      const webhookRows = await db.select({
+        id: webhooks.id,
+        name: webhooks.name,
+        isActive: webhooks.isActive,
+        failureCount: webhooks.failureCount,
+        lastTriggeredAt: webhooks.lastTriggeredAt,
+      }).from(webhooks);
+
+      const webhookBuckets: Record<Bucket, number> = { live: 0, ok: 0, warn: 0, down: 0 };
+      for (const w of webhookRows) {
+        const failures = w.failureCount ?? 0;
+        const triggeredRecently = w.lastTriggeredAt
+          ? (now.getTime() - w.lastTriggeredAt.getTime()) < 24 * 60 * 60 * 1000
+          : false;
+        let bucket: Bucket;
+        if (!w.isActive) bucket = "down";
+        else if (failures >= 3) bucket = "down";
+        else if (failures > 0) bucket = "warn";
+        else if (triggeredRecently) bucket = "live";
+        else bucket = "ok";
+        webhookBuckets[bucket]++;
+      }
+
+      const [syncErrors] = await db.select({ value: count() }).from(wooSyncLog)
+        .where(and(gte(wooSyncLog.startedAt, since24h), eq(wooSyncLog.status, "failed")));
+
+      const [lastSync] = await db.select({
+        syncType: wooSyncLog.syncType,
+        status: wooSyncLog.status,
+        startedAt: wooSyncLog.startedAt,
+      }).from(wooSyncLog).orderBy(desc(wooSyncLog.startedAt)).limit(1);
+
+      const combined: Record<Bucket, number> = {
+        live: platformBuckets.live + webhookBuckets.live,
+        ok: platformBuckets.ok + webhookBuckets.ok,
+        warn: platformBuckets.warn + webhookBuckets.warn,
+        down: platformBuckets.down + webhookBuckets.down,
+      };
+
+      res.json({
+        statusCounts: combined,
+        platformStatusCounts: platformBuckets,
+        webhookStatusCounts: webhookBuckets,
+        platforms,
+        webhooksTotal: webhookRows.length,
+        webhooksActive: webhookRows.filter(w => w.isActive).length,
+        syncErrors24h: Number(syncErrors?.value ?? 0),
+        lastSync: lastSync
+          ? {
+              syncType: lastSync.syncType,
+              status: lastSync.status,
+              startedAt: lastSync.startedAt?.toISOString() ?? null,
+            }
+          : null,
+      });
+    } catch (error) {
+      console.error("Integrations stats error:", error);
+      res.status(500).json({ error: "Kunne ikke hente integrasjonsstatistikk" });
+    }
+  });
+
   app.get("/api/marketing/ad-spend", requireAdmin, async (req, res) => {
     try {
       const { startDate, endDate } = parseDateRange(req.query as Record<string, string>, 30);

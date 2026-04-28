@@ -1,18 +1,78 @@
+import { useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
+import { useContentStats, useArticles, formatRelative, type ArticleSummary } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
+function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+  );
+}
 
 const generertSer = [22, 28, 34, 31, 42, 48, 52, 61, 58, 72, 84, 96];
 const publBars = [12, 18, 14, 22, 28, 24, 8];
 const dager = ["Man","Tir","Ons","Tor","Fre","Lør","Søn"];
 const mnd = ["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Des"];
 
+function reviewStatus(a: ArticleSummary): { tone: "ok" | "warn" | "crit" | "info" | "neutral"; label: string } {
+  switch (a.status) {
+    case "draft": return { tone: "neutral", label: "Utkast" };
+    case "in_review":
+    case "review": return { tone: "warn", label: "Til review" };
+    case "scheduled": return { tone: "info", label: "Planlagt" };
+    case "published": return { tone: "ok", label: "Publisert" };
+    case "failed": return { tone: "crit", label: "Feilet" };
+    default: return { tone: "neutral", label: a.status };
+  }
+}
+
 export default function InnholdsStudio() {
-  // Hub-bevisst nav-handler — KPI-strippen rutes til relevante undersider i
-  // innhold-sidemenyen. null hvis komponenten åpnes utenfor admin-shell.
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
+
+  const statsQ = useContentStats();
+  const reviewQ = useArticles({ status: "draft", limit: 6 });
+  const stats = statsQ.data;
+  const reviewArticles = useMemo(() => reviewQ.data ?? [], [reviewQ.data]);
+
+  const aiInsights = (statsQ.isSuccess && reviewQ.isSuccess) ? (() => {
+    const items: { tone: "kritisk" | "mulighet" | "advarsel"; label: string; text: string; sub?: string; onClick?: () => void; testId?: string }[] = [];
+    if (stats && stats.needsReview > 0) {
+      items.push({
+        tone: stats.needsReview > 10 ? "kritisk" : "advarsel",
+        label: "REVIEW-KØ",
+        text: `${stats.needsReview} elementer venter på review`,
+        sub: "Tildel for å holde flyten — hold deg under SLA-frist på 24 timer.",
+        onClick: goto("review"),
+        testId: "ai-insight-review",
+      });
+    }
+    if (stats && stats.lastPublished) {
+      items.push({
+        tone: "mulighet",
+        label: "SIST PUBLISERT",
+        text: stats.lastPublished.title,
+        sub: stats.lastPublished.publishedAt
+          ? `Publisert ${formatRelative(stats.lastPublished.publishedAt)} på /${stats.lastPublished.slug}.`
+          : `Publisert på /${stats.lastPublished.slug}.`,
+        onClick: goto("art"),
+        testId: "ai-insight-sist",
+      });
+    }
+    if (stats && stats.queued > 0) {
+      items.push({
+        tone: "mulighet",
+        label: "AI-KØ",
+        text: `${stats.queued} elementer i AI-genereringskø`,
+        sub: "Pipelines kjører — sjekk Innholds-automatikk for status.",
+        onClick: goto("auto"),
+        testId: "ai-insight-ai-ko",
+      });
+    }
+    return items;
+  })() : [];
+
   return (
     <NerveShell
       activeHub="innhold"
@@ -31,60 +91,58 @@ export default function InnholdsStudio() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Innholds-flyten — i dag</div>
-        <div className="text-sm text-slate-500 mt-0.5">96 elementer generert, 28 utkast, 12 venter på review, 14 i AI-kø.</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-studio-heading">Innholds-flyten</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-studio-sub">
+          {statsQ.isSuccess && stats
+            ? `${stats.totalArticles} artikler totalt — ${stats.published} publisert, ${stats.drafts} utkast, ${stats.needsReview} til review, ${stats.queued} i AI-kø.`
+            : "Henter innholds-statistikk…"}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="GENERERT I DAG" value="96" sub="snitt 11/t" delta="+18% MoM" deltaTone="up" icon="◎"
-          onClick={goto("ai")} testId="kpi-generert" />
-        <KpiCard accent={accent} label="PUBLISERT I DAG" value="42" sub="auto-publisert: 18" delta="+8 vs i går" deltaTone="up" icon="✓"
+        <KpiCard accent={accent} label="ARTIKLER TOTALT" value={statsQ.isSuccess && stats ? String(stats.totalArticles) : "—"} sub="hele katalog" icon="◎"
+          onClick={goto("art")} testId="kpi-totalt" />
+        <KpiCard accent={accent} label="PUBLISERT" value={statsQ.isSuccess && stats ? String(stats.published) : "—"} sub="live på sider" icon="✓"
           onClick={goto("kalender")} testId="kpi-publisert" />
-        <KpiCard accent={accent} label="VENTER REVIEW" value="12" sub="Eldste: 4 t gammel" delta="3 over SLA" deltaTone="down" icon="!"
+        <KpiCard accent={accent} label="VENTER REVIEW" value={statsQ.isSuccess && stats ? String(stats.needsReview) : "—"} sub="tildel for å holde flyten" deltaTone={stats && stats.needsReview > 0 ? "down" : "neutral"} icon="!"
           onClick={goto("review")} testId="kpi-review" />
-        <KpiCard accent={accent} label="AI-KOSTNAD I DAG" value="184" sub="NOK / dag" delta="-12% vs snitt" deltaTone="up" icon="$"
-          onClick={goto("ai")} testId="kpi-ai-kostnad" />
+        <KpiCard accent={accent} label="I AI-KØ" value={statsQ.isSuccess && stats ? String(stats.queued) : "—"} sub="genereres nå" icon="↻"
+          onClick={goto("auto")} testId="kpi-ai-ko" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "mulighet", label: "FORSLAG", text: "Topp-artikkel «Selvbruning sommer» rangerer #3 på Google", sub: "Generer 4 oppfølgende artikler — estimert +28% organisk trafikk.",
-            onClick: goto("art"), testId: "ai-insight-topp-artikkel" },
-          { tone: "advarsel", label: "TONE-AVVIK", text: "3 produkt-tekster avviker fra merkevare-stemme", sub: "Gått tilbake til generering med oppdatert prompt-mal.",
-            onClick: goto("ai"), testId: "ai-insight-tone-avvik" },
-          { tone: "kritisk", label: "REVIEW-KØ", text: "12 elementer venter — eldste er 4 t over SLA", sub: "Anna er logget av. Tildel review til Marius for å holde flyten.",
-            onClick: goto("review"), testId: "ai-insight-review-ko" },
-        ]}
-      />
+      {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
-      {/* Pipeline */}
-      <Card title="Innholds-pipeline" subtitle="Status nå — siste 24 t">
-        <div className="grid grid-cols-5 gap-2">
-          {[
-            { stage: "I AI-kø", n: 14, c: "bg-slate-200", txt: "text-slate-700" },
-            { stage: "Utkast", n: 28, c: accent.soft, txt: accent.text },
-            { stage: "Til review", n: 12, c: "bg-amber-50", txt: "text-amber-700" },
-            { stage: "Klar publisering", n: 18, c: "bg-blue-50", txt: "text-blue-700" },
-            { stage: "Publisert", n: 42, c: "bg-emerald-50", txt: "text-emerald-700" },
-          ].map((s, i, a) => (
-            <div key={i} className={`relative p-4 rounded-md ${s.c}`}>
-              <div className={`text-[10px] tracking-wider uppercase ${s.txt} font-semibold`}>{s.stage}</div>
-              <div className={`text-3xl font-bold ${s.txt} mt-1`}>{s.n}</div>
-              {i < a.length - 1 && (
-                <div className="absolute -right-3 top-1/2 -translate-y-1/2 text-slate-400 z-10">→</div>
-              )}
-            </div>
-          ))}
-        </div>
+      <Card title="Innholds-pipeline" subtitle="Status nå — fra databasen">
+        {statsQ.isLoading && <StateNote testId="state-pipeline-loading">Henter pipeline-tall…</StateNote>}
+        {statsQ.isError && <StateNote testId="state-pipeline-error">Kunne ikke hente innholds-statistikk: {String((statsQ.error as Error).message)}</StateNote>}
+        {statsQ.isSuccess && stats && (
+          <div className="grid grid-cols-5 gap-2">
+            {[
+              { stage: "I AI-kø", n: stats.queued, c: "bg-slate-200", txt: "text-slate-700" },
+              { stage: "Utkast", n: stats.drafts, c: accent.soft, txt: accent.text },
+              { stage: "Til review", n: stats.needsReview, c: "bg-amber-50", txt: "text-amber-700" },
+              { stage: "Klar publisering", n: Math.max(0, stats.totalArticles - stats.published - stats.drafts - stats.needsReview - stats.queued), c: "bg-blue-50", txt: "text-blue-700" },
+              { stage: "Publisert", n: stats.published, c: "bg-emerald-50", txt: "text-emerald-700" },
+            ].map((s, i, a) => (
+              <div key={i} className={`relative p-4 rounded-md ${s.c}`}>
+                <div className={`text-[10px] tracking-wider uppercase ${s.txt} font-semibold`}>{s.stage}</div>
+                <div className={`text-3xl font-bold ${s.txt} mt-1`}>{s.n}</div>
+                {i < a.length - 1 && (
+                  <div className="absolute -right-3 top-1/2 -translate-y-1/2 text-slate-400 z-10">→</div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       <div className="grid grid-cols-3 gap-4">
-        <Card title="Generering-volum" subtitle="Siste 12 mnd — alle innholds-typer" className="col-span-2"
+        <Card title="Generering-volum" subtitle="Siste 12 mnd — design-mockup" className="col-span-2"
           action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />Generert</span></div>}
         >
           <LineChart series={generertSer} color={accent.hex} labels={mnd} />
         </Card>
-        <Card title="Innholds-typer" subtitle="Generert siste 30 d">
+        <Card title="Innholds-typer" subtitle="Design-mockup">
           <div className="flex justify-center"><Donut value={62} label="62%" sub="ARTIKLER" color={accent.hex} /></div>
           <ul className="text-[12px] mt-3 space-y-1.5">
             {[
@@ -103,71 +161,72 @@ export default function InnholdsStudio() {
         </Card>
       </div>
 
-      <Card title="Til review" subtitle="Sortert etter ventetid"
+      <Card title="Til review" subtitle={reviewQ.isSuccess ? `${reviewArticles.length} utkast (status: draft)` : "Henter…"}
         action={<button className={`text-[11px] ${accent.text}`}>Tildel alle →</button>}
       >
-        <table className="w-full text-sm">
-          <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-            <tr>
-              <th className="text-left py-2">Tittel</th>
-              <th className="text-left">Type</th>
-              <th className="text-left">Generert av</th>
-              <th className="text-right">AI-konfidens</th>
-              <th className="text-right">SEO-score</th>
-              <th className="text-right">Ventetid</th>
-              <th className="text-right">Tildelt</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[
-              { t: "Slik unngår du striper med selvbruning", typ: "Artikkel", gen: "Claude Sonnet", konf: 94, seo: 88, vt: "4 t 12 m", over: true, tild: "—" },
-              { t: "Bronze Glow Self-Tan 200ml — produktbeskrivelse", typ: "Produkt", gen: "GPT-4 Turbo", konf: 91, seo: 82, vt: "3 t 48 m", over: true, tild: "Anna L." },
-              { t: "Mai-nyhetsbrev: Sommer-bundle", typ: "E-post", gen: "Claude Sonnet", konf: 88, seo: "—", vt: "2 t 24 m", over: false, tild: "Marius B." },
-              { t: "Instagram-karusell: After-sun ritual", typ: "Sosial", gen: "GPT-4 Turbo", konf: 85, seo: "—", vt: "1 t 38 m", over: false, tild: "—" },
-              { t: "Spray Tan vs Lotion — guide", typ: "Artikkel", gen: "Claude Sonnet", konf: 92, seo: 91, vt: "1 t 12 m", over: false, tild: "Anna L." },
-              { t: "Tan Eraser Mitt — produktbeskrivelse", typ: "Produkt", gen: "Claude Haiku", konf: 78, seo: 72, vt: "0 t 48 m", over: false, tild: "—" },
-            ].map((r, i) => (
-              <tr
-                key={i}
-                className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60"
-                onClick={goto("review")}
-                data-testid={`row-review-${i}`}
-              >
-                <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.t}</td>
-                <td><StatusPill tone="info">{r.typ}</StatusPill></td>
-                <td className="text-[11px] text-slate-500">{r.gen}</td>
-                <td className="text-right">
-                  <span className={`tabular-nums font-semibold ${r.konf >= 90 ? "text-emerald-600" : r.konf >= 80 ? "text-amber-600" : "text-rose-600"}`}>{r.konf}%</span>
-                </td>
-                <td className="text-right tabular-nums text-slate-600">{r.seo}{typeof r.seo === "number" ? "/100" : ""}</td>
-                <td className="text-right">
-                  <span className={`text-[11px] ${r.over ? "text-rose-600 font-semibold" : "text-slate-500"}`}>{r.vt}</span>
-                  {r.over && <span className="ml-1 text-[9px] text-rose-600">SLA</span>}
-                </td>
-                <td className="text-right">
-                  {r.tild === "—" ? (
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); }}
-                      className={`text-[10px] ${accent.bg} text-white px-2 py-1 rounded`}
-                      data-testid={`btn-tildel-${i}`}
-                    >Tildel</button>
-                  ) : (
-                    <span className="text-[11px] text-slate-600">{r.tild}</span>
-                  )}
-                </td>
+        {reviewQ.isLoading && <StateNote testId="state-review-loading">Henter utkast…</StateNote>}
+        {reviewQ.isError && <StateNote testId="state-review-error">Kunne ikke hente utkast: {String((reviewQ.error as Error).message)}</StateNote>}
+        {reviewQ.isSuccess && reviewArticles.length === 0 && (
+          <StateNote testId="state-review-empty">Ingen artikler i utkast-status — alt er publisert eller i andre statuser.</StateNote>
+        )}
+        {reviewQ.isSuccess && reviewArticles.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2">Tittel</th>
+                <th className="text-left">Status</th>
+                <th className="text-right">AI-kvalitet</th>
+                <th className="text-right">SEO-score</th>
+                <th className="text-right">Sist endret</th>
+                <th className="text-right">Handling</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {reviewArticles.map((r) => {
+                const status = reviewStatus(r);
+                const ai = r.aiQualityScore;
+                const seo = r.seoScore;
+                return (
+                  <tr
+                    key={r.id}
+                    className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60"
+                    onClick={goto("review")}
+                    data-testid={`row-review-${r.id}`}
+                  >
+                    <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.title}</td>
+                    <td><StatusPill tone={status.tone}>{status.label}</StatusPill></td>
+                    <td className="text-right">
+                      {ai === null || ai === undefined
+                        ? <span className="text-slate-400 text-[11px]">—</span>
+                        : <span className={`tabular-nums font-semibold ${ai >= 90 ? "text-emerald-600" : ai >= 80 ? "text-amber-600" : "text-rose-600"}`}>{ai}%</span>
+                      }
+                    </td>
+                    <td className="text-right tabular-nums text-slate-600">
+                      {seo === null || seo === undefined ? "—" : `${seo}/100`}
+                    </td>
+                    <td className="text-right text-[11px] text-slate-500">{formatRelative(r.updatedAt)}</td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); }}
+                        className={`text-[10px] ${accent.bg} text-white px-2 py-1 rounded`}
+                        data-testid={`btn-tildel-${r.id}`}
+                      >Tildel</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </Card>
 
       <div className="grid grid-cols-3 gap-4">
-        <Card title="Publisert denne uka" subtitle="Kanal-fordeling" className="col-span-1">
+        <Card title="Publisert denne uka" subtitle="Design-mockup — kanal-fordeling" className="col-span-1">
           <Bars data={publBars} color={accent.hex} labels={dager} height={140} highlight={4} />
           <div className="text-[11px] text-slate-500 text-center mt-2">Total: <span className="font-semibold text-slate-800">126 elementer</span></div>
         </Card>
-        <Card title="Topp-presterende innhold" subtitle="Etter engasjement siste 30 dg" className="col-span-2"
+        <Card title="Topp-presterende innhold" subtitle="Design-mockup — etter engasjement" className="col-span-2"
           action={<button className={`text-[11px] ${accent.text}`}>Full rapport →</button>}
         >
           <ul className="space-y-2.5">

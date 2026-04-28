@@ -1,61 +1,151 @@
+import { useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
+import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import {
+  formatDateTimeNb,
+  useAuditLogs,
+  type AuditLogEntry,
+} from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.cyan;
-
 
 const tabs = ["Oversikt", "Org-profil", "Faktura & abo", "Domener & lokaler", "Audit-logg", "AI-policies", "Team & roller"];
 const activeTab = "Audit-logg";
 
 type Sev = "info" | "warn" | "crit";
-type Kategori = "Innlogging" | "Endring" | "Sletting" | "AI-handling" | "Tilgang";
-
-type Hendelse = {
-  tid: string;
-  bruker: string;
-  initialer: string;
-  farge: string;
-  handling: string;
-  kategori: Kategori;
-  sev: Sev;
-  diff?: { for: string; etter: string };
-  ip: string;
-};
-
-const hendelser: Hendelse[] = [
-  { tid: "24.04.2026 14:23:11", bruker: "Marius Olsen",     initialer: "MO", farge: "#7C3AED", handling: "Endret pris på 'Self-Tan Mousse Light'", kategori: "Endring",     sev: "info", diff: { for: "kr 489", etter: "kr 539" }, ip: "85.166.42.18" },
-  { tid: "24.04.2026 13:58:42", bruker: "Anna Bergersen",   initialer: "AB", farge: "#DB2777", handling: "Godkjente AI-generert artikkel 'Sommerguide 2026'", kategori: "AI-handling", sev: "info", ip: "85.166.42.18" },
-  { tid: "24.04.2026 13:32:08", bruker: "Henrik Vatn",      initialer: "HV", farge: "#059669", handling: "Eksporterte ordre-data (CSV, 1 248 rader)", kategori: "Tilgang",       sev: "info", ip: "85.166.42.18" },
-  { tid: "24.04.2026 12:14:55", bruker: "Solveig Eide",     initialer: "SE", farge: "#F59E0B", handling: "Pauset automatiserings-regel 'Pause sliten annonse'", kategori: "Endring", sev: "warn", diff: { for: "På", etter: "Av" }, ip: "85.166.42.18" },
-  { tid: "24.04.2026 11:48:22", bruker: "Silje Larsen",     initialer: "SL", farge: "#0891B2", handling: "Sendte faktura FAK-2026-04 (kr 19 240)", kategori: "Endring",        sev: "info", ip: "85.166.42.18" },
-  { tid: "24.04.2026 10:22:09", bruker: "Marius Olsen",     initialer: "MO", farge: "#7C3AED", handling: "Slettet utgått abonnement-bruker 'lars@example.com'", kategori: "Sletting", sev: "warn", ip: "85.166.42.18" },
-  { tid: "24.04.2026 09:14:38", bruker: "Anna Bergersen",   initialer: "AB", farge: "#DB2777", handling: "Godkjente refusjon ordre #4881 (kr 489)", kategori: "Endring",        sev: "info", ip: "85.166.42.18" },
-  { tid: "24.04.2026 08:42:11", bruker: "Ukjent IP",        initialer: "??", farge: "#71717A", handling: "Innloggings-forsøk feilet (ukjent enhet)", kategori: "Innlogging",     sev: "crit", ip: "192.0.2.74" },
-  { tid: "24.04.2026 08:18:55", bruker: "Silje Larsen",     initialer: "SL", farge: "#0891B2", handling: "La til nytt teammedlem 'Petter Vang'", kategori: "Tilgang",            sev: "info", ip: "85.166.42.18" },
-  { tid: "23.04.2026 22:08:14", bruker: "Henrik Vatn",      initialer: "HV", farge: "#059669", handling: "Slettet 142 utløpte AI-genereringer (eldre enn 90d)", kategori: "Sletting", sev: "warn", ip: "85.166.42.18" },
-  { tid: "23.04.2026 18:32:09", bruker: "Marius Olsen",     initialer: "MO", farge: "#7C3AED", handling: "Endret bestilling-status #4878 til 'Sendt'", kategori: "Endring",      sev: "info", diff: { for: "Behandles", etter: "Sendt" }, ip: "85.166.42.18" },
-  { tid: "23.04.2026 16:14:22", bruker: "Solveig Eide",     initialer: "SE", farge: "#F59E0B", handling: "Genererte 12 produkt-tekster med AI (Bronze Glow Drops)", kategori: "AI-handling", sev: "info", ip: "85.166.42.18" },
-  { tid: "23.04.2026 14:48:11", bruker: "Anna Bergersen",   initialer: "AB", farge: "#DB2777", handling: "Logget inn (MFA bekreftet)", kategori: "Innlogging",                  sev: "info", ip: "85.166.42.18" },
-  { tid: "23.04.2026 11:22:48", bruker: "Henrik Vatn",      initialer: "HV", farge: "#059669", handling: "Endret rolle for 'Solveig Eide' fra Lese til Redaktør", kategori: "Tilgang", sev: "warn", diff: { for: "Lese", etter: "Redaktør" }, ip: "85.166.42.18" },
-];
-
-const kategorier: Kategori[] = ["Innlogging", "Endring", "Sletting", "AI-handling", "Tilgang"];
 
 const sevLabel: Record<Sev, string> = { info: "Info", warn: "Advarsel", crit: "Kritisk" };
 
-const kategoriBadge: Record<Kategori, string> = {
+function severityForAction(action: string, entityType: string): Sev {
+  const a = action.toLowerCase();
+  if (a.includes("delete") || a.includes("revoke")) return "crit";
+  if (a.includes("update") || a.includes("change") || a.includes("disable") || a.includes("invalidate")) return "warn";
+  return "info";
+}
+
+function categoryFor(action: string, entityType: string): string {
+  const a = action.toLowerCase();
+  if (a.includes("login")) return "Innlogging";
+  if (a.includes("delete")) return "Sletting";
+  if (entityType.toLowerCase().includes("user") || a.includes("role")) return "Tilgang";
+  if (entityType.toLowerCase().includes("ai") || a.includes("ai")) return "AI-handling";
+  return "Endring";
+}
+
+const kategoriBadge: Record<string, string> = {
   "Innlogging": "bg-blue-50 text-blue-700",
-  "Endring":     "bg-cyan-50 text-cyan-700",
-  "Sletting":    "bg-rose-50 text-rose-700",
+  "Endring": "bg-cyan-50 text-cyan-700",
+  "Sletting": "bg-rose-50 text-rose-700",
   "AI-handling": "bg-violet-50 text-violet-700",
-  "Tilgang":     "bg-emerald-50 text-emerald-700",
+  "Tilgang": "bg-emerald-50 text-emerald-700",
 };
 
-const kategoriBars   = [128, 612, 84, 312, 112];
-const kategoriLabels = ["Innlogg.", "Endring", "Sletting", "AI", "Tilgang"];
+function initialsFor(s: string | null | undefined): string {
+  if (!s) return "?";
+  const parts = s.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
 
-const brukerListe = ["Silje Larsen", "Marius Olsen", "Anna Bergersen", "Henrik Vatn", "Solveig Eide"];
+function colorFor(s: string): string {
+  let hash = 0;
+  for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+  const palette = ["#7C3AED", "#DB2777", "#059669", "#F59E0B", "#0891B2", "#2563EB"];
+  return palette[hash % palette.length];
+}
 
 export default function AuditLogg() {
+  const [search, setSearch] = useState("");
+  const [activeUsers, setActiveUsers] = useState<Set<string> | null>(null);
+  const [activeKategorier, setActiveKategorier] = useState<Set<string>>(
+    new Set(["Innlogging", "Endring", "Sletting", "AI-handling", "Tilgang"]),
+  );
+  const [activeSev, setActiveSev] = useState<Set<Sev>>(new Set(["info", "warn", "crit"]));
+
+  const audit = useAuditLogs({ limit: 200 });
+
+  const allLogs = audit.data?.logs ?? [];
+  const total = audit.data?.total ?? 0;
+
+  const enriched = useMemo(
+    () =>
+      allLogs.map((h) => ({
+        ...h,
+        sev: severityForAction(h.action, h.entityType),
+        kategori: categoryFor(h.action, h.entityType),
+      })),
+    [allLogs],
+  );
+
+  const allUsers = useMemo(() => {
+    const set = new Set<string>();
+    enriched.forEach((h) => set.add(h.adminUsername));
+    return Array.from(set).sort();
+  }, [enriched]);
+
+  const effectiveUsers = activeUsers ?? new Set(allUsers);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return enriched.filter((h) => {
+      if (q && !`${h.action} ${h.entityType} ${h.adminUsername}`.toLowerCase().includes(q)) return false;
+      if (allUsers.length > 0 && !effectiveUsers.has(h.adminUsername)) return false;
+      if (!activeKategorier.has(h.kategori)) return false;
+      if (!activeSev.has(h.sev)) return false;
+      return true;
+    });
+  }, [enriched, search, effectiveUsers, allUsers, activeKategorier, activeSev]);
+
+  const counts = useMemo(() => {
+    return {
+      total: enriched.length,
+      crit: enriched.filter((h) => h.sev === "crit").length,
+      warn: enriched.filter((h) => h.sev === "warn").length,
+      info: enriched.filter((h) => h.sev === "info").length,
+      ai: enriched.filter((h) => h.kategori === "AI-handling").length,
+    };
+  }, [enriched]);
+
+  const kategoriBars = useMemo(() => {
+    return ["Innlogging", "Endring", "Sletting", "AI-handling", "Tilgang"].map(
+      (k) => enriched.filter((h) => h.kategori === k).length,
+    );
+  }, [enriched]);
+  const kategoriLabels = ["Innlogg.", "Endring", "Sletting", "AI", "Tilgang"];
+
+  const aiInsights: { tone: "kritisk" | "advarsel" | "mulighet"; label: string; text: string; sub: string }[] = [];
+  if (counts.crit > 0) {
+    const last = enriched.find((h) => h.sev === "crit");
+    aiInsights.push({
+      tone: "kritisk",
+      label: "KRITISK",
+      text: `${counts.crit} kritiske hendelser i logg`,
+      sub: last ? `Sist: ${last.adminUsername} — ${last.action} (${formatDateTimeNb(last.createdAt)})` : "Gjennomgå hendelser merket «Kritisk».",
+    });
+  }
+  if (counts.warn > 0) {
+    aiInsights.push({
+      tone: "advarsel",
+      label: "ADVARSEL",
+      text: `${counts.warn} endrings-/sletting-hendelser bør gjennomgås`,
+      sub: "Filtrér «Advarsel» og bekreft at handlingene var planlagte.",
+    });
+  }
+  if (counts.ai > 0) {
+    aiInsights.push({
+      tone: "mulighet",
+      label: "AI-AKTIVITET",
+      text: `${counts.ai} AI-relaterte hendelser`,
+      sub: "Inkluderer AI-godkjenninger, modell-bytter og policy-endringer.",
+    });
+  }
+
+  const toggleSet = <T,>(s: Set<T>, value: T): Set<T> => {
+    const next = new Set(s);
+    if (next.has(value)) next.delete(value); else next.add(value);
+    return next;
+  };
+
   return (
     <NerveShell
       activeHub="matrixcore"
@@ -63,7 +153,7 @@ export default function AuditLogg() {
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Innstillinger", "Audit-logg"]}
       pageTitle="Audit-logg"
-      pageSubtitle="Komplett spor av hendelser på tvers av alle 4 hubs — bruker- og AI-handlinger"
+      pageSubtitle="Komplett spor av hendelser — bruker- og system-handlinger"
       nav={matrixcoreNav("audit")}
       accent={accent}
       headerActions={
@@ -73,9 +163,21 @@ export default function AuditLogg() {
         </>
       }
     >
+      {audit.error && (
+        <ErrorBanner
+          title="Kunne ikke hente audit-logg"
+          detail={describeError(audit.error)}
+          onRetry={() => audit.refetch()}
+        />
+      )}
+
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Audit-logg</div>
-        <div className="text-sm text-slate-500 mt-0.5">1 248 hendelser siste 7 dager · 8 kritiske · retensjon 90 dager</div>
+        <div className="text-sm text-slate-500 mt-0.5">
+          {audit.isLoading
+            ? "Laster …"
+            : `${counts.total} hendelser hentet (${total} totalt) · ${counts.crit} kritiske`}
+        </div>
       </div>
 
       <div className="border-b border-slate-200">
@@ -96,46 +198,43 @@ export default function AuditLogg() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="HENDELSER 7d"      value="1 248" sub="snitt 178/døgn" delta="+8% vs forrige uke" deltaTone="up"   icon="≡" />
-        <KpiCard accent={accent} label="BRUKER-AKSJONER"   value="924"   sub="74% av total"   delta="+12 vs forrige uke" deltaTone="up"   icon="◉" />
-        <KpiCard accent={accent} label="AI-AKSJONER"       value="312"   sub="25% av total"   delta="+38 vs forrige uke" deltaTone="up"   icon="◇" />
-        <KpiCard accent={accent} label="KRITISKE 7d"       value="8"     sub="2 trenger gjennomgang" delta="+2 vs forrige uke" deltaTone="down" icon="!" />
+        <KpiCard accent={accent} label="HENDELSER" value={audit.isLoading ? "…" : String(counts.total)} sub={`${total} totalt i loggen`} icon="≡" />
+        <KpiCard accent={accent} label="ENDRINGER" value={audit.isLoading ? "…" : String(counts.warn + counts.info)} sub="info + advarsel" icon="◉" />
+        <KpiCard accent={accent} label="AI-AKSJONER" value={audit.isLoading ? "…" : String(counts.ai)} sub="modell + policy" icon="◇" />
+        <KpiCard accent={accent} label="KRITISKE" value={audit.isLoading ? "…" : String(counts.crit)} sub="trenger gjennomgang" deltaTone="down" icon="!" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "kritisk",  label: "KRITISK · INNLOGGING", text: "Mistenkelig innlogging fra ny IP (192.0.2.74) kl. 08:42 — feilede forsøk × 3", sub: "Geo-lookup tyder på Litauen. Anbefalt: blokker IP og krev MFA-reset for berørte brukere." },
-          { tone: "advarsel", label: "ADVARSEL · SLETTING",  text: "Henrik Vatn slettet 142 AI-genereringer på én gang (uvanlig stor batch)",     sub: "Innenfor regelens rammer (eldre enn 90d), men bekreft at det var planlagt rydding." },
-        ]}
-      />
+      {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
       <div className="grid grid-cols-12 gap-4">
         <Card title="Filter" subtitle="Begrens hendelses-strømmen" className="col-span-3">
           <div className="space-y-4 text-sm">
             <div>
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block">Søk</label>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block" htmlFor="audit-search">Søk</label>
               <input
+                id="audit-search"
                 type="text"
-                placeholder="Søk i handling…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Søk i handling, type, bruker…"
                 className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
                 data-testid="input-audit-search"
               />
             </div>
             <div>
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block">Dato-range</label>
-              <div className="flex items-center gap-2">
-                <input type="date" defaultValue="2026-04-17" className="flex-1 text-[11px] border border-slate-200 rounded-md px-2 py-1.5" data-testid="input-audit-date-from" />
-                <span className="text-slate-400 text-xs">→</span>
-                <input type="date" defaultValue="2026-04-24" className="flex-1 text-[11px] border border-slate-200 rounded-md px-2 py-1.5" data-testid="input-audit-date-to" />
-              </div>
-            </div>
-            <div>
               <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block">Bruker</label>
               <div className="border border-slate-200 rounded-md max-h-32 overflow-y-auto p-2 space-y-1">
-                {brukerListe.map((b, i) => (
-                  <label key={i} className="flex items-center gap-2 text-[12px] text-slate-700" data-testid={`filter-user-${i}`}>
-                    <input type="checkbox" defaultChecked className="rounded border-slate-300" data-testid={`checkbox-filter-user-${i}`} />
-                    <span>{b}</span>
+                {allUsers.length === 0 && <div className="text-[11px] text-slate-400">Ingen brukere funnet.</div>}
+                {allUsers.map((u, i) => (
+                  <label key={u} className="flex items-center gap-2 text-[12px] text-slate-700" data-testid={`filter-user-${i}`}>
+                    <input
+                      type="checkbox"
+                      checked={effectiveUsers.has(u)}
+                      onChange={() => setActiveUsers(toggleSet(effectiveUsers, u))}
+                      className="rounded border-slate-300"
+                      data-testid={`checkbox-filter-user-${i}`}
+                    />
+                    <span className="truncate">{u}</span>
                   </label>
                 ))}
               </div>
@@ -143,9 +242,15 @@ export default function AuditLogg() {
             <div>
               <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block">Kategori</label>
               <div className="space-y-1">
-                {kategorier.map((k, i) => (
-                  <label key={i} className="flex items-center gap-2 text-[12px] text-slate-700" data-testid={`filter-kategori-${i}`}>
-                    <input type="checkbox" defaultChecked className="rounded border-slate-300" data-testid={`checkbox-filter-kategori-${i}`} />
+                {Object.keys(kategoriBadge).map((k, i) => (
+                  <label key={k} className="flex items-center gap-2 text-[12px] text-slate-700" data-testid={`filter-kategori-${i}`}>
+                    <input
+                      type="checkbox"
+                      checked={activeKategorier.has(k)}
+                      onChange={() => setActiveKategorier(toggleSet(activeKategorier, k))}
+                      className="rounded border-slate-300"
+                      data-testid={`checkbox-filter-kategori-${i}`}
+                    />
                     <span>{k}</span>
                   </label>
                 ))}
@@ -154,67 +259,84 @@ export default function AuditLogg() {
             <div>
               <label className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5 block">Alvorlighet</label>
               <div className="space-y-1">
-                {(["info", "warn", "crit"] as Sev[]).map((s, i) => (
-                  <label key={i} className="flex items-center gap-2 text-[12px] text-slate-700" data-testid={`filter-sev-${s}`}>
-                    <input type="checkbox" defaultChecked className="rounded border-slate-300" data-testid={`checkbox-filter-sev-${s}`} />
+                {(["info", "warn", "crit"] as Sev[]).map((s) => (
+                  <label key={s} className="flex items-center gap-2 text-[12px] text-slate-700" data-testid={`filter-sev-${s}`}>
+                    <input
+                      type="checkbox"
+                      checked={activeSev.has(s)}
+                      onChange={() => setActiveSev(toggleSet(activeSev, s))}
+                      className="rounded border-slate-300"
+                      data-testid={`checkbox-filter-sev-${s}`}
+                    />
                     <span>{sevLabel[s]}</span>
                   </label>
                 ))}
               </div>
             </div>
-            <div className="border-t border-slate-100 pt-3">
-              <label className="flex items-center justify-between text-[12px] text-slate-700" data-testid="filter-only-mine">
-                <span>Kun mine handlinger</span>
-                <input type="checkbox" className="rounded border-slate-300" data-testid="checkbox-only-mine" />
-              </label>
-            </div>
           </div>
         </Card>
 
-        <Card title="Hendelses-strøm" subtitle="14 av 1 248 hendelser · sortert etter nyeste først" className="col-span-9"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-load-more-audit">Last 50 flere →</button>}
+        <Card
+          title="Hendelses-strøm"
+          subtitle={audit.isLoading ? "Laster …" : `${filtered.length} av ${counts.total} viste`}
+          className="col-span-9"
         >
-          <ul className="divide-y divide-slate-100">
-            {hendelser.map((h, i) => (
-              <li key={i} className="py-3 flex items-start gap-3" data-testid={`audit-row-${i}`}>
-                <div className="text-[11px] text-slate-500 font-mono whitespace-nowrap w-32 mt-1">{h.tid}</div>
-                <div
-                  className="w-7 h-7 rounded-full grid place-items-center text-white text-[10px] font-semibold shrink-0"
-                  style={{ background: h.farge }}
-                >
-                  {h.initialer}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <span className="text-sm font-medium text-slate-800">{h.bruker}</span>
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${kategoriBadge[h.kategori]}`}>{h.kategori}</span>
-                    <StatusPill tone={h.sev === "crit" ? "crit" : h.sev === "warn" ? "warn" : "info"}>{sevLabel[h.sev]}</StatusPill>
-                  </div>
-                  <div className="text-[12px] text-slate-700">{h.handling}</div>
-                  {h.diff && (
-                    <div className="mt-1.5 inline-flex items-center gap-2 text-[10px] font-mono bg-slate-50 border border-slate-100 rounded px-2 py-1">
-                      <span className="text-rose-600 line-through">{h.diff.for}</span>
-                      <span className="text-slate-400">→</span>
-                      <span className="text-emerald-600">{h.diff.etter}</span>
+          {audit.isLoading && <LoadingPanel label="Laster audit-logg …" />}
+          {!audit.isLoading && filtered.length === 0 && (
+            <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="state-empty">
+              Ingen hendelser matcher filtrene.
+            </div>
+          )}
+          {!audit.isLoading && filtered.length > 0 && (
+            <ul className="divide-y divide-slate-100">
+              {filtered.map((h: AuditLogEntry & { sev: Sev; kategori: string }, i) => {
+                const farge = colorFor(h.adminUsername);
+                const initialer = initialsFor(h.adminUsername);
+                return (
+                  <li key={h.id} className="py-3 flex items-start gap-3" data-testid={`audit-row-${h.id}`}>
+                    <div className="text-[11px] text-slate-500 font-mono whitespace-nowrap w-32 mt-1">
+                      {formatDateTimeNb(h.createdAt)}
                     </div>
-                  )}
-                </div>
-                <div className="text-right shrink-0 flex flex-col items-end gap-1">
-                  <span className="text-[10px] font-mono text-slate-400">{h.ip}</span>
-                  <button className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-audit-detail-${i}`}>Vis detaljer →</button>
-                </div>
-              </li>
-            ))}
-          </ul>
+                    <div
+                      className="w-7 h-7 rounded-full grid place-items-center text-white text-[10px] font-semibold shrink-0"
+                      style={{ background: farge }}
+                      aria-label={h.adminUsername}
+                    >
+                      {initialer}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
+                        <span className="text-sm font-medium text-slate-800">{h.adminUsername}</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${kategoriBadge[h.kategori] ?? "bg-slate-100 text-slate-600"}`}>
+                          {h.kategori}
+                        </span>
+                        <StatusPill tone={h.sev}>{sevLabel[h.sev]}</StatusPill>
+                      </div>
+                      <div className="text-[12px] text-slate-700">
+                        <span className="font-mono text-slate-600">{h.action}</span>
+                        {h.entityType && <span className="text-slate-500"> · {h.entityType}</span>}
+                        {h.entityId && <span className="text-slate-400 font-mono"> #{h.entityId.slice(0, 8)}</span>}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                      <span className="text-[10px] font-mono text-slate-400">{h.ipAddress ?? "—"}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </Card>
 
-        <Card title="Hendelser per kategori" subtitle="Siste 7 dager — 1 248 hendelser totalt" className="col-span-12">
-          <Bars data={kategoriBars} color={accent.hex} labels={kategoriLabels} height={180} highlight={1} />
-          <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
-            <div>Topp: <span className="font-semibold text-slate-800">Endring — 612 hendelser</span></div>
-            <div>AI-handlinger: <span className="font-semibold text-slate-800">312</span></div>
-          </div>
-        </Card>
+        {!audit.isLoading && counts.total > 0 && (
+          <Card title="Hendelser per kategori" subtitle={`${counts.total} hendelser i utvalget`} className="col-span-12">
+            <Bars data={kategoriBars} color={accent.hex} labels={kategoriLabels} height={180} highlight={kategoriBars.indexOf(Math.max(...kategoriBars))} />
+            <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
+              <div>AI-handlinger: <span className="font-semibold text-slate-800">{counts.ai}</span></div>
+              <div>Kritiske: <span className="font-semibold text-slate-800">{counts.crit}</span></div>
+            </div>
+          </Card>
+        )}
       </div>
     </NerveShell>
   );

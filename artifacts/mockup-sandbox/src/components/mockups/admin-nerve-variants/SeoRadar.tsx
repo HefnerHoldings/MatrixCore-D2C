@@ -1,91 +1,105 @@
+import { useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
+import { useTrackedKeywords, useAiVisibility, formatRelative } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
+function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+  );
+}
 
-const trafikk90d = [22, 24, 26, 28, 31, 33, 35, 36, 38, 40, 41, 42];
-const trafikkLabels = ["U1","U3","U5","U7","U9","U11","U13","U15","U17","U19","U21","U23"];
-
-type KwRow = {
-  kw: string;
-  pos: number;
-  trend: "up" | "down";
-  trendVal: string;
-  vol: string;
-  ctr: string;
-  side: string;
-};
-
-const keywords: KwRow[] = [
-  { kw: "selvbruning",                   pos: 2,  trend: "up",   trendVal: "+1", vol: "8 100",  ctr: "12,4 %", side: "/selvbruning" },
-  { kw: "beste selvbruning 2026",        pos: 1,  trend: "up",   trendVal: "+2", vol: "3 600",  ctr: "18,2 %", side: "/blogg/beste-selvbruning" },
-  { kw: "spray tan hjemme",              pos: 4,  trend: "down", trendVal: "-1", vol: "2 400",  ctr: "6,8 %",  side: "/blogg/spray-tan-hjemme" },
-  { kw: "after sun balm",                pos: 3,  trend: "up",   trendVal: "+2", vol: "1 800",  ctr: "9,1 %",  side: "/produkt/after-sun-balm" },
-  { kw: "spf50 mineral",                 pos: 6,  trend: "up",   trendVal: "+3", vol: "2 100",  ctr: "5,4 %",  side: "/produkt/spf50-mineral" },
-  { kw: "tinted moisturizer",            pos: 8,  trend: "down", trendVal: "-2", vol: "1 600",  ctr: "3,2 %",  side: "/produkt/tinted-moisturizer" },
-  { kw: "selvbruning nybegynner",        pos: 2,  trend: "up",   trendVal: "+1", vol: "1 240",  ctr: "14,8 %", side: "/blogg/nybegynner-guide" },
-  { kw: "bronze glow drops",             pos: 1,  trend: "up",   trendVal: "+0", vol: "880",    ctr: "22,1 %", side: "/produkt/bronze-glow-drops" },
-];
-
-type CompetitorRow = {
-  navn: string;
-  marked: string;
-  synlighet: string;
-  posSnitt: string;
-  delteKw: number;
-  gap: string;
-  gapTone: "ok" | "warn" | "crit" | "neutral";
-  momentum: string;
-  momentumTone: "ok" | "warn" | "crit" | "neutral";
-};
-
-const competitors: CompetitorRow[] = [
-  { navn: "St. Tropez",        marked: "NO/SE/DK", synlighet: "18,4 %", posSnitt: "6,2",  delteKw: 142, gap: "+11 pos",  gapTone: "warn", momentum: "↗ stigende",  momentumTone: "warn" },
-  { navn: "Bondi Sands",       marked: "NO/SE",    synlighet: "14,7 %", posSnitt: "7,8",  delteKw: 118, gap: "+6 pos",   gapTone: "warn", momentum: "→ stabil",    momentumTone: "neutral" },
-  { navn: "Vita Liberata",     marked: "NO/DK",    synlighet: "9,2 %",  posSnitt: "9,4",  delteKw: 86,  gap: "+1 pos",   gapTone: "ok",   momentum: "↗ stigende",  momentumTone: "warn" },
-  { navn: "Skin Republic Norge", marked: "NO",     synlighet: "6,8 %",  posSnitt: "11,2", delteKw: 64,  gap: "-2 pos",   gapTone: "ok",   momentum: "→ stabil",    momentumTone: "neutral" },
-  { navn: "Tan-Luxe NO",       marked: "NO/SE",    synlighet: "5,4 %",  posSnitt: "12,6", delteKw: 52,  gap: "-3 pos",   gapTone: "ok",   momentum: "↘ fallende",  momentumTone: "ok" },
-];
-
-type SerpRow = { kw: string; royal: number; topp: string };
-
-const serpDeling: SerpRow[] = [
-  { kw: "selvbruning",            royal: 2, topp: "St. Tropez (1)" },
-  { kw: "spray tan hjemme",       royal: 4, topp: "Bondi Sands (1)" },
-  { kw: "tinted moisturizer",     royal: 8, topp: "Vita Liberata (3)" },
-  { kw: "after sun balm",         royal: 3, topp: "St. Tropez (2)" },
-  { kw: "vegansk selvbruning",    royal: 0, topp: "Skin Republic (4)" },
-];
-
-type ContentMoveRow = { konk: string; tittel: string; type: string; tone: "ok" | "warn" | "crit" | "neutral" };
-
-const contentMoves: ContentMoveRow[] = [
-  { konk: "St. Tropez",   tittel: "Sommer-guide 2026 — 12 nye lp-sider",           type: "Kampanje", tone: "warn" },
-  { konk: "Bondi Sands",  tittel: "Ny TikTok-serie + dedikert «#bondiglow» landing", type: "Sosial",   tone: "warn" },
-  { konk: "Vita Liberata", tittel: "Lansert blogg-pilar «Vegansk selvbruning»",     type: "Innhold",  tone: "crit" },
-  { konk: "Skin Republic", tittel: "Innhold flyttet bak betalings-mur",             type: "Struktur", tone: "ok" },
-];
-
-type GapRow = {
-  kw: string;
-  vol: string;
-  gevinst: string;
-  vansk: "Lett" | "Middels" | "Vanskelig";
-  vanskTone: "ok" | "warn" | "crit";
-};
-
-const gaps: GapRow[] = [
-  { kw: "spray tan vs lotion",         vol: "1 240", gevinst: "+1 800 visn/mnd", vansk: "Lett",     vanskTone: "ok" },
-  { kw: "selvbruning til mørk hud",    vol: "880",   gevinst: "+1 200 visn/mnd", vansk: "Lett",     vanskTone: "ok" },
-  { kw: "tan før ferie",               vol: "2 100", gevinst: "+2 400 visn/mnd", vansk: "Middels",  vanskTone: "warn" },
-  { kw: "after sun ansikt",            vol: "720",   gevinst: "+960 visn/mnd",   vansk: "Lett",     vanskTone: "ok" },
-  { kw: "spf for selvbrunet hud",      vol: "1 480", gevinst: "+1 600 visn/mnd", vansk: "Middels",  vanskTone: "warn" },
-  { kw: "vegansk selvbruning",         vol: "640",   gevinst: "+820 visn/mnd",   vansk: "Vanskelig",vanskTone: "crit" },
-];
+function trendTone(delta: number | null | undefined): "up" | "down" | "neutral" {
+  if (delta === null || delta === undefined) return "neutral";
+  if (delta > 0) return "up";
+  if (delta < 0) return "down";
+  return "neutral";
+}
 
 export default function SeoRadar() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
+  const kwQ = useTrackedKeywords();
+  const aiQ = useAiVisibility();
+
+  const allKw = useMemo(() => kwQ.data ?? [], [kwQ.data]);
+
+  const kwStats = useMemo(() => {
+    if (allKw.length === 0) return { total: 0, top3: 0, top10: 0, beyond: 0, avgPos: null as number | null };
+    let top3 = 0, top10 = 0, beyond = 0, posSum = 0, posCount = 0;
+    for (const k of allKw) {
+      if (k.position !== null && k.position !== undefined) {
+        posSum += k.position;
+        posCount += 1;
+        if (k.position <= 3) top3 += 1;
+        else if (k.position <= 10) top10 += 1;
+        else beyond += 1;
+      } else {
+        beyond += 1;
+      }
+    }
+    return {
+      total: allKw.length,
+      top3,
+      top10,
+      beyond,
+      avgPos: posCount > 0 ? Math.round((posSum / posCount) * 10) / 10 : null,
+    };
+  }, [allKw]);
+
+  const sortedKw = useMemo(() => {
+    return [...allKw].sort((a, b) => (b.impressions ?? 0) - (a.impressions ?? 0)).slice(0, 12);
+  }, [allKw]);
+
+  const ai = aiQ.data;
+  const scoreHistory = useMemo(() => {
+    if (!ai?.history) return [];
+    return ai.history.filter((h) => h.score !== null).map((h) => h.score as number);
+  }, [ai]);
+  const scoreLabels = useMemo(() => {
+    if (!ai?.history) return [];
+    return ai.history.map((h) => (h.weekNumber !== null ? `U${h.weekNumber}` : ""));
+  }, [ai]);
+
+  const topComp = ai?.topCompetitors ?? [];
+
+  const aiInsights = (kwQ.isSuccess && aiQ.isSuccess) ? (() => {
+    const items: { tone: "kritisk" | "mulighet" | "advarsel"; label: string; text: string; sub?: string; onClick?: () => void; testId?: string }[] = [];
+    if (ai?.currentScore !== null && ai?.currentScore !== undefined) {
+      items.push({
+        tone: ai.scoreTrend >= 0 ? "mulighet" : "advarsel",
+        label: "AI-SYNLIGHET",
+        text: `Score ${ai.currentScore}/100 — ${ai.scoreTrend >= 0 ? "+" : ""}${ai.scoreTrend} vs forrige uke`,
+        sub: `${ai.keywordsCited} av ${ai.keywordsChecked} søkeord sitert · siterings-rate ${ai.citationRate} %.`,
+        onClick: goto("rapport"),
+        testId: "ai-seo-0",
+      });
+    }
+    if (kwStats.top3 > 0) {
+      items.push({
+        tone: "mulighet",
+        label: "POS 1–3",
+        text: `${kwStats.top3} søkeord ligger på topp 1–3`,
+        sub: `Snitt-posisjon på sporede søkeord: ${kwStats.avgPos ?? "—"}.`,
+        onClick: goto("art"),
+        testId: "ai-seo-1",
+      });
+    }
+    if (topComp.length > 0) {
+      const top = topComp[0];
+      items.push({
+        tone: "advarsel",
+        label: "KONKURRENT",
+        text: `${top.name} har ${top.aiMentions} AI-omtaler siste 30 d`,
+        sub: top.trend !== null ? `Endring vs forrige periode: ${top.trend > 0 ? "+" : ""}${top.trend} omtaler.` : undefined,
+        onClick: goto("art"),
+        testId: "ai-seo-2",
+      });
+    }
+    return items;
+  })() : [];
+
   return (
     <NerveShell
       activeHub="innhold"
@@ -93,7 +107,7 @@ export default function SeoRadar() {
       productName="MATRIX"
       pageCrumbs={["Innhold & SEO", "SEO-radar"]}
       pageTitle="SEO-radar"
-      pageSubtitle="Organisk synlighet, posisjoner og innholds-gap — sanntid fra Search Console."
+      pageSubtitle="Sporede søkeord og AI-synlighet — koblet til Search Console og AI-visibility-motoren."
       nav={innholdNav("radar")}
       accent={accent}
       headerActions={
@@ -104,168 +118,209 @@ export default function SeoRadar() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">SEO-radar — siste 90 dager</div>
-        <div className="text-sm text-slate-500 mt-0.5">42 000 organiske besøk siste uke, 87 keywords på topp 1–3, 23 åpne innholds-gap.</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-seo-heading">SEO-radar</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-seo-sub">
+          {kwQ.isSuccess && aiQ.isSuccess
+            ? `${kwStats.total} sporede søkeord · ${kwStats.top3} på topp 1–3 · AI-synlighet ${ai?.currentScore ?? "—"}/100${ai?.lastCheckedAt ? ` · sist sjekket ${formatRelative(ai.lastCheckedAt)}` : ""}.`
+            : "Henter SEO-data…"}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="ORGANISK TRAFIKK" value="42k" sub="per uke siste 7 d" delta="+18 % MoM" deltaTone="up" icon="↗" />
-        <KpiCard accent={accent} label="GJ.SNITT POSISJON" value="8,4" sub="alle keywords" delta="-1,2 plasser" deltaTone="up" icon="◎" />
-        <KpiCard accent={accent} label="POS 1–3" value="87" sub="kjerne-keywords" delta="+12 siste mnd" deltaTone="up" icon="★" />
-        <KpiCard accent={accent} label="INNHOLDS-GAP" value="23" sub="vinnermuligheter" delta="6 lett vanskelighet" deltaTone="neutral" icon="!" />
+        <KpiCard accent={accent} label="SPORTE SØKEORD" value={kwQ.isSuccess ? String(kwStats.total) : "—"} sub="aktive i overvåking" icon="◎" />
+        <KpiCard accent={accent} label="GJ.SNITT POSISJON" value={kwQ.isSuccess && kwStats.avgPos !== null ? String(kwStats.avgPos) : "—"} sub="alle sporede søkeord" icon="↗" />
+        <KpiCard accent={accent} label="POS 1–3" value={kwQ.isSuccess ? String(kwStats.top3) : "—"} sub="kjerne-søkeord" icon="★" />
+        <KpiCard accent={accent} label="AI-SYNLIGHET" value={aiQ.isSuccess && ai?.currentScore !== null && ai?.currentScore !== undefined ? `${ai.currentScore}/100` : "—"} sub={aiQ.isSuccess && ai ? `Siterings-rate ${ai.citationRate} %` : undefined} icon="◇" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "mulighet", label: "POSISJONS-LØFT", text: "«selvbruning ansikt» har klatret fra pos 14 til pos 6 siste 14 d", sub: "+1 200 sesjoner/uke estimert. Push intern lenking fra blogg-sider for å nå topp 3.", onClick: goto("art"), testId: "ai-seo-0" },
-          { tone: "mulighet", label: "INNHOLDS-GAP", text: "Lag innholdsside for «mousse vs lotion selvbruning» — 8 600 søk/mnd, vi rangerer ikke", sub: "Konkurrenter har tynt innhold på pos 1–3. Estimert pos 5–7 innen 6 uker.", onClick: goto("art"), testId: "ai-seo-1" },
-        ]}
-      />
+      {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Organisk trafikk siste 90 dager" subtitle="Ukentlige sesjoner — Search Console" className="col-span-8"
-          action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />Sesjoner</span></div>}
+        <Card title="AI-synlighets-score" subtitle="Ukentlig snapshot — siste 90 dager" className="col-span-8"
+          action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />Score</span></div>}
         >
-          <LineChart series={trafikk90d} color={accent.hex} labels={trafikkLabels} />
+          {aiQ.isLoading && <StateNote testId="state-ai-loading">Henter AI-synlighets-historikk…</StateNote>}
+          {aiQ.isError && <StateNote testId="state-ai-error">Kunne ikke hente AI-synlighet: {String((aiQ.error as Error).message)}</StateNote>}
+          {aiQ.isSuccess && scoreHistory.length === 0 && (
+            <StateNote testId="state-ai-empty">Ingen AI-synlighets-snapshots registrert ennå.</StateNote>
+          )}
+          {aiQ.isSuccess && scoreHistory.length > 0 && (
+            <LineChart series={scoreHistory} color={accent.hex} labels={scoreLabels} />
+          )}
         </Card>
 
-        <Card title="Keyword-posisjoner" subtitle="Fordeling — alle keywords" className="col-span-4">
-          <div className="flex justify-center"><Donut value={31} label="87" sub="POS 1–3" color={accent.hex} /></div>
-          <ul className="text-[12px] mt-3 space-y-1.5">
-            <li className="flex items-center justify-between">
-              <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />Pos 1–3</span>
-              <span className="text-slate-500 tabular-nums">87</span>
-            </li>
-            <li className="flex items-center justify-between">
-              <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-violet-400" />Pos 4–10</span>
-              <span className="text-slate-500 tabular-nums">142</span>
-            </li>
-            <li className="flex items-center justify-between">
-              <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-slate-300" />Pos 11+</span>
-              <span className="text-slate-500 tabular-nums">58</span>
-            </li>
-          </ul>
+        <Card title="Posisjons-fordeling" subtitle="Sporede søkeord" className="col-span-4">
+          {kwQ.isSuccess && kwStats.total > 0 ? (
+            <>
+              <div className="flex justify-center">
+                <Donut value={Math.round((kwStats.top3 / kwStats.total) * 100)} label={String(kwStats.top3)} sub="POS 1–3" color={accent.hex} />
+              </div>
+              <ul className="text-[12px] mt-3 space-y-1.5">
+                <li className="flex items-center justify-between">
+                  <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />Pos 1–3</span>
+                  <span className="text-slate-500 tabular-nums">{kwStats.top3}</span>
+                </li>
+                <li className="flex items-center justify-between">
+                  <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-violet-400" />Pos 4–10</span>
+                  <span className="text-slate-500 tabular-nums">{kwStats.top10}</span>
+                </li>
+                <li className="flex items-center justify-between">
+                  <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-slate-300" />Pos 11+ / ikke rangert</span>
+                  <span className="text-slate-500 tabular-nums">{kwStats.beyond}</span>
+                </li>
+              </ul>
+            </>
+          ) : (
+            <StateNote testId="state-fordeling-empty">{kwQ.isSuccess ? "Ingen sporede søkeord ennå." : "Henter fordeling…"}</StateNote>
+          )}
         </Card>
 
-        <Card title="Topp-keywords" subtitle="Sortert etter trafikk-bidrag" className="col-span-7"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-keywords">Se alle 287 →</button>}
+        <Card title="Topp-søkeord" subtitle="Sortert etter visninger" className="col-span-7"
+          action={kwQ.isSuccess ? <button className={`text-[11px] ${accent.text}`} data-testid="btn-all-keywords">Se alle {kwStats.total} →</button> : null}
         >
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Keyword</th>
-                <th className="text-right">Posisjon</th>
-                <th className="text-right">Volum/mnd</th>
-                <th className="text-right">CTR</th>
-                <th className="text-left pl-3">Landingsside</th>
-              </tr>
-            </thead>
-            <tbody>
-              {keywords.map((r, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-keyword-${i}`}>
-                  <td className="py-2.5 font-medium text-slate-800">{r.kw}</td>
-                  <td className="text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <span className="tabular-nums font-semibold text-slate-800">{r.pos}</span>
-                      <span className={`text-[10px] ${r.trend === "up" ? "text-emerald-600" : "text-rose-600"}`}>
-                        {r.trend === "up" ? "↗" : "↘"} {r.trendVal}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="text-right tabular-nums text-slate-600 text-[12px]">{r.vol}</td>
-                  <td className="text-right tabular-nums text-slate-600 text-[12px]">{r.ctr}</td>
-                  <td className="text-[11px] text-slate-500 pl-3 truncate max-w-[180px]">{r.side}</td>
+          {kwQ.isLoading && <StateNote testId="state-kw-loading">Henter søkeord…</StateNote>}
+          {kwQ.isError && <StateNote testId="state-kw-error">Kunne ikke hente søkeord: {String((kwQ.error as Error).message)}</StateNote>}
+          {kwQ.isSuccess && sortedKw.length === 0 && (
+            <StateNote testId="state-kw-empty">Ingen sporede søkeord i databasen ennå.</StateNote>
+          )}
+          {kwQ.isSuccess && sortedKw.length > 0 && (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Søkeord</th>
+                  <th className="text-right">Posisjon</th>
+                  <th className="text-right">Visninger</th>
+                  <th className="text-right">Klikk</th>
+                  <th className="text-left pl-3">Artikkel</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {sortedKw.map((r) => {
+                  const delta = r.position !== null && r.previousPosition !== null && r.position !== undefined && r.previousPosition !== undefined
+                    ? r.previousPosition - r.position
+                    : null;
+                  const tone = trendTone(delta);
+                  return (
+                    <tr key={r.id} className="border-b border-slate-50 last:border-0" data-testid={`row-keyword-${r.id}`}>
+                      <td className="py-2.5 font-medium text-slate-800">{r.keyword}</td>
+                      <td className="text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <span className="tabular-nums font-semibold text-slate-800">{r.position ?? "—"}</span>
+                          {delta !== null && delta !== 0 && (
+                            <span className={`text-[10px] ${tone === "up" ? "text-emerald-600" : "text-rose-600"}`}>
+                              {tone === "up" ? "↗" : "↘"} {tone === "up" ? "+" : ""}{delta}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="text-right tabular-nums text-slate-600 text-[12px]">{(r.impressions ?? 0).toLocaleString("nb-NO")}</td>
+                      <td className="text-right tabular-nums text-slate-600 text-[12px]">{(r.clicks ?? 0).toLocaleString("nb-NO")}</td>
+                      <td className="text-[11px] text-slate-500 pl-3 truncate max-w-[180px]">{r.articleTitle ?? "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </Card>
+
+        <Card title="AI-synlighets-detaljer" subtitle="Per modell + SERP-snitt" className="col-span-5">
+          {aiQ.isLoading && <StateNote testId="state-aidetail-loading">Henter…</StateNote>}
+          {aiQ.isError && <StateNote testId="state-aidetail-error">Kunne ikke hente AI-data.</StateNote>}
+          {aiQ.isSuccess && ai && (
+            <ul className="text-[12px] space-y-2">
+              <li className="flex justify-between border-b border-slate-50 pb-2">
+                <span className="text-slate-600">Søkeord sjekket</span>
+                <span className="tabular-nums font-semibold text-slate-800">{ai.keywordsChecked}</span>
+              </li>
+              <li className="flex justify-between border-b border-slate-50 pb-2">
+                <span className="text-slate-600">Søkeord sitert</span>
+                <span className="tabular-nums font-semibold text-slate-800">{ai.keywordsCited}</span>
+              </li>
+              <li className="flex justify-between border-b border-slate-50 pb-2">
+                <span className="text-slate-600">Siterings-rate</span>
+                <span className="tabular-nums font-semibold text-slate-800">{ai.citationRate} %</span>
+              </li>
+              <li className="flex justify-between border-b border-slate-50 pb-2">
+                <span className="text-slate-600">Snitt-share-of-voice</span>
+                <span className="tabular-nums font-semibold text-slate-800">{ai.avgShareOfVoice} %</span>
+              </li>
+              <li className="flex justify-between border-b border-slate-50 pb-2">
+                <span className="text-slate-600">Snitt SERP-posisjon</span>
+                <span className="tabular-nums font-semibold text-slate-800">{ai.serpAvgPosition ?? "—"}</span>
+              </li>
+              <li className="flex justify-between">
+                <span className="text-slate-600">Synlighets-gap</span>
+                <span className="tabular-nums font-semibold text-slate-800">{ai.visibilityGap ?? "—"}</span>
+              </li>
+            </ul>
+          )}
         </Card>
 
         <Card
           title="Konkurrent-overvåking"
-          subtitle="5 skandinaviske selvbrunings-merker — synlighet og momentum siste 30 d"
+          subtitle="Topp-konkurrenter sitert i AI-svar"
           className="col-span-12"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-competitors">Se full SERP-rapport →</button>}
         >
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Konkurrent</th>
-                <th className="text-left">Marked</th>
-                <th className="text-right">Synlighet</th>
-                <th className="text-right">Pos-snitt</th>
-                <th className="text-right">Delte kw</th>
-                <th className="text-center">Gap vs Royal Tan</th>
-                <th className="text-center">Momentum</th>
-                <th className="text-right pr-1">Handling</th>
-              </tr>
-            </thead>
-            <tbody>
-              {competitors.map((c, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-competitor-${i}`}>
-                  <td className="py-2.5 font-medium text-slate-800">{c.navn}</td>
-                  <td className="text-[11px] text-slate-500 font-mono">{c.marked}</td>
-                  <td className="text-right tabular-nums text-slate-800 font-semibold">{c.synlighet}</td>
-                  <td className="text-right tabular-nums text-slate-600 text-[12px]">{c.posSnitt}</td>
-                  <td className="text-right tabular-nums text-slate-600 text-[12px]">{c.delteKw}</td>
-                  <td className="text-center"><StatusPill tone={c.gapTone}>{c.gap}</StatusPill></td>
-                  <td className="text-center"><StatusPill tone={c.momentumTone}>{c.momentum}</StatusPill></td>
-                  <td className="text-right pr-1">
-                    <button className={`text-[11px] ${accent.text}`} data-testid={`btn-analyze-competitor-${i}`}>Analyser →</button>
-                  </td>
+          {aiQ.isLoading && <StateNote testId="state-comp-loading">Henter konkurrent-data…</StateNote>}
+          {aiQ.isError && <StateNote testId="state-comp-error">Kunne ikke hente konkurrent-data.</StateNote>}
+          {aiQ.isSuccess && topComp.length === 0 && (
+            <StateNote testId="state-comp-empty">Ingen konkurrenter registrert i siste sjekk.</StateNote>
+          )}
+          {aiQ.isSuccess && topComp.length > 0 && (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Konkurrent</th>
+                  <th className="text-right">AI-omtaler</th>
+                  <th className="text-right">Snitt AI-pos</th>
+                  <th className="text-right">Snitt SERP-pos</th>
+                  <th className="text-right">Søkeord sporet</th>
+                  <th className="text-center">Trend</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <div className="grid grid-cols-2 gap-4 mt-5 pt-4 border-t border-slate-100">
-            <div data-testid="mini-serp-deling">
-              <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">SERP-deling — topp-keywords</div>
-              <ul className="space-y-1.5">
-                {serpDeling.map((s, i) => (
-                  <li key={i} className="flex items-center justify-between text-[12px] py-1 border-b border-slate-50 last:border-0" data-testid={`row-serp-${i}`}>
-                    <span className="text-slate-700 font-medium truncate flex-1">{s.kw}</span>
-                    <span className="tabular-nums text-slate-500 mx-3">RT pos {s.royal || "—"}</span>
-                    <span className="text-[11px] text-slate-500 font-mono">{s.topp}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div data-testid="mini-content-moves">
-              <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Innholds-trekk siste 30 d</div>
-              <ul className="space-y-1.5">
-                {contentMoves.map((m, i) => (
-                  <li key={i} className="flex items-center gap-2 text-[12px] py-1 border-b border-slate-50 last:border-0" data-testid={`row-move-${i}`}>
-                    <span className="text-slate-800 font-medium shrink-0">{m.konk}</span>
-                    <span className="text-slate-600 truncate flex-1">{m.tittel}</span>
-                    <StatusPill tone={m.tone}>{m.type}</StatusPill>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
+              </thead>
+              <tbody>
+                {topComp.map((c, i) => {
+                  const tone: "ok" | "warn" | "crit" | "neutral" = c.trend === null ? "neutral" : c.trend > 0 ? "warn" : c.trend < 0 ? "ok" : "neutral";
+                  const trendLabel = c.trend === null ? "—" : c.trend > 0 ? `↗ +${c.trend}` : c.trend < 0 ? `↘ ${c.trend}` : "→ stabil";
+                  return (
+                    <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-competitor-${i}`}>
+                      <td className="py-2.5 font-medium text-slate-800">{c.name}</td>
+                      <td className="text-right tabular-nums text-slate-800 font-semibold">{c.aiMentions}</td>
+                      <td className="text-right tabular-nums text-slate-600 text-[12px]">{c.avgAiPosition ?? "—"}</td>
+                      <td className="text-right tabular-nums text-slate-600 text-[12px]">{c.avgSerpPosition ?? "—"}</td>
+                      <td className="text-right tabular-nums text-slate-600 text-[12px]">{c.keywordsTracked}</td>
+                      <td className="text-center"><StatusPill tone={tone}>{trendLabel}</StatusPill></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </Card>
 
-        <Card title="Innholds-gap — vinnermuligheter" subtitle="6 keywords vi ikke rangerer på" className="col-span-5">
-          <ul className="space-y-2.5">
-            {gaps.map((g, i) => (
-              <li key={i} className="flex items-center gap-3 py-2 border-b border-slate-50 last:border-0" data-testid={`row-gap-${i}`}>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-slate-800">{g.kw}</div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">
-                    Volum {g.vol} · {g.gevinst}
+        <Card title="Søkeord-resultater" subtitle="Per modell · siste sjekk" className="col-span-12">
+          {aiQ.isLoading && <StateNote testId="state-kr-loading">Henter…</StateNote>}
+          {aiQ.isError && <StateNote testId="state-kr-error">Kunne ikke hente søkeord-resultater.</StateNote>}
+          {aiQ.isSuccess && (ai?.keywordResults?.length ?? 0) === 0 && (
+            <StateNote testId="state-kr-empty">Ingen søkeord-resultater fra siste AI-sjekk.</StateNote>
+          )}
+          {aiQ.isSuccess && ai && ai.keywordResults.length > 0 && (
+            <ul className="space-y-2.5">
+              {ai.keywordResults.slice(0, 12).map((g, i) => (
+                <li key={i} className="flex items-center gap-3 py-2 border-b border-slate-50 last:border-0" data-testid={`row-kr-${i}`}>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-slate-800">{g.keyword}</div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      Share-of-voice {g.shareOfVoice} %{g.sovDelta !== null ? ` · Δ ${g.sovDelta > 0 ? "+" : ""}${g.sovDelta}` : ""}
+                      {g.serpPosition !== null ? ` · SERP pos ${g.serpPosition}` : ""}
+                    </div>
                   </div>
-                </div>
-                <StatusPill tone={g.vanskTone}>{g.vansk}</StatusPill>
-                <button
-                  className={`text-[11px] ${accent.bg} text-white px-2.5 py-1 rounded`}
-                  data-testid={`btn-generate-gap-${i}`}
-                >
-                  Generer →
-                </button>
-              </li>
-            ))}
-          </ul>
+                  <span className="text-[11px] text-slate-500 tabular-nums">{g.citedModels} modeller siterer</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       </div>
     </NerveShell>

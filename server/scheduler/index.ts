@@ -4,7 +4,7 @@ import { processAutoPipeline, processContentPlanAutoGeneration, recoverStuckItem
 import { processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing } from "./content-generation";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders } from "./marketing-jobs";
-import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
+import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests, processInventorySync } from "./ecommerce-jobs";
 import { processScheduledRuns } from "./scheduled-runs";
 
 export { processAutoPipeline } from "./content-pipeline";
@@ -212,9 +212,10 @@ async function runHourlyTasks(): Promise<void> {
       processCustomerMatchJobPolling(),
       processAdSync(),
       processCustomerHistorySync(false),
+      processInventorySync(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

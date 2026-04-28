@@ -1,5 +1,7 @@
-import { NerveShell, AiInsightRow, Card, ACCENTS } from "./_shell";
+import { NerveShell, AiInsightRow, Card, KpiCard, ACCENTS } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
+import { ErrorBanner, LoadingPanel, MockDataDisclaimer, describeError } from "./_states";
+import { useChatStats } from "../../../hooks/useAdminApi";
 
 const HUB_ACCENT: Record<HubName, keyof typeof ACCENTS> = {
   matrixcore: "cyan",
@@ -17,47 +19,6 @@ const HUB_CRUMB: Record<HubName, string> = {
   koblinger: "Koblinger",
 };
 
-
-type Msg = {
-  who: "user" | "ai";
-  text: string;
-  citation?: { label: string; href: string };
-  meta?: string;
-};
-
-const conversation: Msg[] = [
-  {
-    who: "user",
-    text: "Hva er status på Sommer-2026-kampanjen i dag?",
-    meta: "Marius Olsen · salgssjef",
-  },
-  {
-    who: "ai",
-    text: "Sommer-2026-kampanjen ligger 18% over mål i dag. ROAS er 5.8x og du har brukt kr 14 820 av kr 16 000 dagsbudsjett. Tre annonser drar mest — særlig «Bronze Glow Carousel» med 12.4% CTR.",
-    citation: { label: "Kampanje Sommer-2026", href: "#" },
-  },
-  {
-    who: "user",
-    text: "Pause den dårligste annonsen og øk budsjett på den beste med 30%.",
-    meta: "Marius Olsen · salgssjef",
-  },
-  {
-    who: "ai",
-    text: "Klart. «After-Sun Static Image» har 0.8% CTR og kr 1 240 brukt uten konvertering — pauser den nå. Øker «Bronze Glow Carousel» fra kr 4 800 til kr 6 240 daglig. Vil du at jeg lager en kort oppsummering til teamet?",
-    citation: { label: "Annonse #A-2241", href: "#" },
-  },
-  {
-    who: "user",
-    text: "Ja, og send den til markedsteamet på Slack.",
-    meta: "Marius Olsen · salgssjef",
-  },
-  {
-    who: "ai",
-    text: "Sendt til #marked-daglig på Slack. Sammendrag: pauset 1 annonse, økt budsjett på topp-creative med 30%, estimert ekstra omsetning kr 2 800 i dag. Skal jeg sette opp et A/B-test mot to nye carousel-varianter Innholds-studio har klare?",
-    citation: { label: "Ordre #4892", href: "#" },
-  },
-];
-
 const quickPrompts = [
   "Vis topp-5 produkter siste 7 dager",
   "Hvilke annonser bør pauses i dag?",
@@ -67,15 +28,61 @@ const quickPrompts = [
 ];
 
 const tools = [
-  { name: "Hent ordre", desc: "Lese ordre fra Shopify + Woo" },
+  { name: "Hent ordre", desc: "Lese ordre fra koblede kanaler" },
   { name: "Generer artikkel", desc: "Trigge AI-flow i Innholds-studio" },
-  { name: "Opprett kampanje", desc: "Bygg + lansér på Meta / Google" },
+  { name: "Opprett kampanje", desc: "Bygg + lansér kampanje" },
   { name: "Pauser annonse", desc: "Stoppe lav-presterende creatives" },
 ];
+
+const num = (v: string | number | null | undefined): number => {
+  if (v === null || v === undefined) return 0;
+  if (typeof v === "number") return v;
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? n : 0;
+};
 
 export default function AiAssistent() {
   const hub = useHubFromQuery() ?? "matrixcore";
   const accent = ACCENTS[HUB_ACCENT[hub]];
+  const stats = useChatStats();
+  const s = stats.data?.stats;
+
+  const totalChats = num(s?.total_chats);
+  const engaged = num(s?.engaged_chats);
+  const converted = num(s?.converted_chats);
+  const checkout = num(s?.checkout_chats);
+  const avgMessages = s?.avg_messages != null ? num(s.avg_messages) : null;
+  const conversionRate = totalChats > 0 ? Math.round((converted / totalChats) * 1000) / 10 : 0;
+  const engagementRate = totalChats > 0 ? Math.round((engaged / totalChats) * 1000) / 10 : 0;
+
+  const aiInsights: { tone: "kritisk" | "advarsel" | "mulighet"; label: string; text: string; sub: string }[] = [];
+  if (s) {
+    if (engagementRate < 30 && totalChats > 0) {
+      aiInsights.push({
+        tone: "advarsel",
+        label: "LAV ENGASJEMENT",
+        text: `Bare ${engagementRate}% av samtalene engasjerer brukeren`,
+        sub: "Vurder enklere åpnings-spørsmål eller bedre forventnings-styring.",
+      });
+    }
+    if (conversionRate > 0) {
+      aiInsights.push({
+        tone: "mulighet",
+        label: "KONVERTERING",
+        text: `${conversionRate}% av samtaler konverterer til ordre`,
+        sub: `${converted} av ${totalChats} samtaler · ${checkout} fortsatte til kasse.`,
+      });
+    }
+    if (avgMessages != null && avgMessages > 0) {
+      aiInsights.push({
+        tone: "mulighet",
+        label: "DIALOG-LENGDE",
+        text: `Snitt ${avgMessages.toFixed(1)} meldinger per samtale`,
+        sub: "Optimalisér prompts hvis dialoger blir for lange uten verdi.",
+      });
+    }
+  }
+
   return (
     <NerveShell
       activeHub={hub}
@@ -83,7 +90,7 @@ export default function AiAssistent() {
       productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
       pageCrumbs={[HUB_CRUMB[hub], "AI-assistent"]}
       pageTitle="AI-assistent"
-      pageSubtitle="Spør om hva som helst — assistenten har tilgang til alle 4 hubs"
+      pageSubtitle="Spør om hva som helst — assistenten har tilgang til hubs-data"
       nav={navForHub(hub, "ai")}
       accent={accent}
       headerActions={
@@ -93,10 +100,41 @@ export default function AiAssistent() {
         </>
       }
     >
+      {stats.error && (
+        <ErrorBanner
+          title="Kunne ikke hente AI-statistikk"
+          detail={describeError(stats.error)}
+          onRetry={() => stats.refetch()}
+        />
+      )}
+
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Aktiv samtale</div>
-        <div className="text-sm text-slate-500 mt-0.5">Modell: GPT-5 · kontekst: Markedsføring-hub · royal-tan.no · siste 7 dager</div>
+        <div className="text-[22px] font-semibold text-slate-900">AI-assistent</div>
+        <div className="text-sm text-slate-500 mt-0.5">
+          {stats.isLoading
+            ? "Laster statistikk …"
+            : s
+            ? `${totalChats} samtaler totalt · ${conversionRate}% konvertering`
+            : "Ingen statistikk tilgjengelig"}
+        </div>
       </div>
+
+      {stats.isLoading && <LoadingPanel label="Laster AI-statistikk …" />}
+
+      {!stats.isLoading && (
+        <div className="grid grid-cols-4 gap-4">
+          <KpiCard accent={accent} label="SAMTALER" value={String(totalChats)} sub="totalt" icon="◇" />
+          <KpiCard accent={accent} label="ENGASJERTE" value={`${engagementRate}%`} sub={`${engaged} av ${totalChats}`} icon="◐" />
+          <KpiCard accent={accent} label="KONVERTERTE" value={String(converted)} sub={`${conversionRate}% rate`} deltaTone="up" icon="✓" />
+          <KpiCard accent={accent} label="SNITT MELDINGER" value={avgMessages != null ? avgMessages.toFixed(1) : "—"} sub="per samtale" icon="≡" />
+        </div>
+      )}
+
+      {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
+
+      <MockDataDisclaimer accent={accent}>
+        Samtale-trådene under er eksempel-innhold. Statistikken over (samtaler, engasjement, konvertering) hentes fra ekte chat-data.
+      </MockDataDisclaimer>
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-8 rounded-lg border border-slate-200 bg-gradient-to-br from-cyan-50 to-white p-6">
@@ -126,121 +164,40 @@ export default function AiAssistent() {
               placeholder="Spør om hva som helst — Ctrl K"
               className="flex-1 text-sm bg-transparent outline-none placeholder:text-slate-400 px-2"
               data-testid="input-ask"
+              aria-label="Spør AI-assistenten"
             />
             <span className="text-[10px] font-mono text-slate-400 border border-slate-200 rounded px-1.5 py-0.5">Ctrl K</span>
             <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-send-prompt">Send →</button>
           </div>
         </div>
 
-        <Card title="Siste samtaler" subtitle="5 nyeste" className="col-span-4"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-conversations">Vis alle →</button>}
-        >
-          <ul className="divide-y divide-slate-100 -my-2">
-            {[
-              { title: "Sommer-2026 status",        snippet: "Kampanjen ligger 18 % over mål …",        time: "for 12 min" },
-              { title: "Pause dårligste annonse",   snippet: "After-Sun Static pauset · Bronze +30 %",  time: "for 38 min" },
-              { title: "Topp-5 produkter (7 d)",    snippet: "Bronze Glow Drops leder med 412 ordre",   time: "for 2 t" },
-              { title: "Kunder å vinne tilbake",    snippet: "184 kunder uten kjøp på 60 dager",        time: "i går 15:24" },
-              { title: "Ukesrapport til styret",    snippet: "PDF generert · sendt til 4 mottakere",    time: "i går 09:12" },
-            ].map((c, i) => (
-              <li key={i} className="py-2.5 cursor-pointer hover:bg-slate-50 -mx-2 px-2 rounded" data-testid={`conv-${i}`}>
-                <div className="text-sm font-medium text-slate-800 truncate">{c.title}</div>
-                <div className="text-[11px] text-slate-500 truncate">{c.snippet}</div>
-                <div className="text-[10px] text-slate-400 mt-0.5 font-mono">{c.time}</div>
+        <Card title="Hurtig-spørsmål" subtitle="Klikk for å sende" className="col-span-4">
+          <div className="space-y-1.5">
+            {quickPrompts.map((p, i) => (
+              <button
+                key={i}
+                className="w-full text-left text-[12px] px-3 py-2 rounded-md border border-slate-200 hover:border-cyan-300 hover:bg-cyan-50 transition text-slate-700"
+                data-testid={`quick-prompt-${i}`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        </Card>
+
+        <Card title="Verktøy AI har" subtitle="Tilgjengelige handlinger" className="col-span-12">
+          <ul className="grid grid-cols-2 gap-3">
+            {tools.map((t, i) => (
+              <li key={i} className="flex items-start gap-2.5 border border-slate-100 rounded-md p-3" data-testid={`tool-${i}`}>
+                <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium text-slate-800">{t.name}</div>
+                  <div className="text-[11px] text-slate-500">{t.desc}</div>
+                </div>
               </li>
             ))}
           </ul>
         </Card>
-      </div>
-
-      <AiInsightRow
-        items={[
-          { tone: "advarsel", label: "BRUK-TOPP", text: "AI-bruken er +38 % høyere enn snittet i dag", sub: "Markedsføring-hub står for 62 % av samtalene — vurder caching av repeterte spørsmål." },
-          { tone: "mulighet", label: "KOSTNADS-BESPARELSE", text: "Bytt 14 av 28 samtaler fra GPT-5 til Claude Haiku — spar 42 % på AI-kostnad", sub: "Korte oppslags-spørsmål egner seg for billigere modell uten kvalitets-tap." },
-        ]}
-      />
-
-      <div className="grid grid-cols-12 gap-4">
-        <Card title="Samtale" subtitle="med MATRIX AI · pågår" className="col-span-8">
-          <div className="space-y-4">
-            {conversation.map((m, i) => (
-              <div key={i} className={`flex ${m.who === "user" ? "justify-end" : "justify-start"}`} data-testid={`message-${m.who}-${i}`}>
-                <div className={`max-w-[78%] ${m.who === "user" ? "bg-slate-100 text-slate-800" : "bg-cyan-50 text-slate-800 border border-cyan-100"} rounded-lg px-4 py-3`}>
-                  {m.who === "ai" && (
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <span className={`w-5 h-5 rounded grid place-items-center text-[10px] text-white ${accent.bg}`}>◇</span>
-                      <span className={`text-[10px] font-mono tracking-wider uppercase ${accent.text}`}>MATRIX AI</span>
-                    </div>
-                  )}
-                  {m.who === "user" && m.meta && (
-                    <div className="text-[10px] text-slate-500 mb-1.5">{m.meta}</div>
-                  )}
-                  <div className="text-sm leading-relaxed">{m.text}</div>
-                  {m.citation && (
-                    <a href={m.citation.href} className={`inline-flex items-center gap-1 mt-2 text-[11px] px-2 py-0.5 rounded-full bg-white border border-cyan-200 ${accent.text} hover:bg-cyan-50`} data-testid={`citation-${i}`}>
-                      <span>◈</span>
-                      <span>{m.citation.label}</span>
-                    </a>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-5 border border-slate-200 rounded-lg p-3 flex gap-2 items-center" data-testid="input-bar">
-            <input
-              type="text"
-              placeholder="Spør om hva som helst…"
-              className="flex-1 text-sm bg-transparent outline-none placeholder:text-slate-400"
-              data-testid="input-prompt"
-            />
-            <button className="text-[11px] text-slate-500 px-2 py-1 rounded hover:bg-slate-50" data-testid="btn-attach">◧ Vedlegg</button>
-            <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-send">Send →</button>
-          </div>
-        </Card>
-
-        <div className="col-span-4 space-y-4">
-          <Card title="Kontekst" subtitle="Hva AI-en ser nå">
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                "Aktiv hub: Markedsføring",
-                "Eiendom: royal-tan.no",
-                "Periode: siste 7 dager",
-                "Modell: GPT-5",
-              ].map((c, i) => (
-                <span key={i} className={`text-[11px] px-2 py-1 rounded-full ${accent.soft} ${accent.text}`} data-testid={`context-chip-${i}`}>{c}</span>
-              ))}
-            </div>
-          </Card>
-
-          <Card title="Hurtig-spørsmål" subtitle="Klikk for å sende">
-            <div className="space-y-1.5">
-              {quickPrompts.map((p, i) => (
-                <button
-                  key={i}
-                  className="w-full text-left text-[12px] px-3 py-2 rounded-md border border-slate-200 hover:border-cyan-300 hover:bg-cyan-50 transition text-slate-700"
-                  data-testid={`quick-prompt-${i}`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-          </Card>
-
-          <Card title="Verktøy AI har" subtitle="Tilgjengelige handlinger">
-            <ul className="space-y-2.5">
-              {tools.map((t, i) => (
-                <li key={i} className="flex items-start gap-2.5" data-testid={`tool-${i}`}>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium text-slate-800">{t.name}</div>
-                    <div className="text-[11px] text-slate-500">{t.desc}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </div>
       </div>
     </NerveShell>
   );

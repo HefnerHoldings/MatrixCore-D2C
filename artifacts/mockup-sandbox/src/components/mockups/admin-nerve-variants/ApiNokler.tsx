@@ -1,92 +1,177 @@
-import { useCallback } from "react";
-import { ACCENTS, AiInsightRow, Card, KpiCard, LineChart, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { useCallback, useMemo } from "react";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
 import { ApiNokkelDetaljDrawerOverlay, ApiNokkelRecord } from "./ApiNokkelDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
+import {
+  AdminApiKeyRow,
+  formatRelative,
+  useAdminApiKeys,
+} from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.emerald;
 
+type KeyTone = "ok" | "warn" | "crit";
 
-type Owner = { name: string; initials: string; color: string };
+function ageDays(iso: string): number {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return 0;
+  return Math.max(0, Math.floor((Date.now() - t) / (24 * 3600 * 1000)));
+}
 
-type Key = {
-  navn: string;
-  masked: string;
-  scopes: string[];
-  sist: string;
-  kall7: string;
-  owner: Owner;
-  opprettet: string;
-  alder: string;
-  status: "ok" | "warn" | "crit";
-};
+function ageLabel(days: number): string {
+  if (days < 1) return "i dag";
+  if (days === 1) return "1 dg";
+  if (days < 30) return `${days} dg`;
+  const m = Math.floor(days / 30);
+  return `${m} mnd`;
+}
 
-const keys: Key[] = [
-  { navn: "OpenAI prod",            masked: "sk-proj-•••• •••• 4f8c", scopes: ["chat", "embeddings"],         sist: "for 12 sek",  kall7: "8 240",  owner: { name: "Silje L.",  initials: "SL", color: "#0891B2" }, opprettet: "12. mar 2025",  alder: "62 dg",  status: "ok"   },
-  { navn: "Anthropic prod",         masked: "sk-ant-•••• •••• 9a21",  scopes: ["messages", "long-context"],   sist: "for 38 sek",  kall7: "1 850",  owner: { name: "Marius O.", initials: "MO", color: "#7C3AED" }, opprettet: "04. apr 2025",  alder: "39 dg",  status: "ok"   },
-  { navn: "Resend transactional",   masked: "re_•••• •••• 7c2d",      scopes: ["emails.send", "domains"],     sist: "for 1 min",   kall7: "612",    owner: { name: "Henrik V.", initials: "HV", color: "#059669" }, opprettet: "18. jan 2025",  alder: "118 dg", status: "warn" },
-  { navn: "Twilio SMS",             masked: "AC•••• •••• b41e",       scopes: ["messages.send", "verify"],    sist: "for 4 min",   kall7: "184",    owner: { name: "Henrik V.", initials: "HV", color: "#059669" }, opprettet: "22. feb 2025",  alder: "84 dg",  status: "ok"   },
-  { navn: "Stripe live",            masked: "sk_live_•••• •••• 22ef", scopes: ["charges", "customers", "refunds"], sist: "for 7 min", kall7: "342",  owner: { name: "Silje L.",  initials: "SL", color: "#0891B2" }, opprettet: "08. nov 2024",  alder: "186 dg", status: "warn" },
-  { navn: "Shopify admin",          masked: "shpat_•••• •••• 8fa1",   scopes: ["read_products", "write_orders", "read_inventory"], sist: "for 14 sek", kall7: "12 480", owner: { name: "Silje L.", initials: "SL", color: "#0891B2" }, opprettet: "12. mar 2025", alder: "62 dg", status: "ok"   },
-  { navn: "Meta system-user",       masked: "EAAB•••• •••• 19c7",     scopes: ["ads_management", "leads_retrieval"], sist: "for 32 sek", kall7: "1 240",  owner: { name: "Solveig E.", initials: "SE", color: "#F59E0B" }, opprettet: "10. feb 2025",  alder: "94 dg",  status: "ok"   },
-  { navn: "Klaviyo private",        masked: "pk_•••• •••• 5d2b",      scopes: ["profiles:read", "events:write"], sist: "for 2 min",  kall7: "812",    owner: { name: "Anna B.",   initials: "AB", color: "#DB2777" }, opprettet: "28. okt 2024",  alder: "192 dg", status: "warn" },
-];
+function bucketTone(k: AdminApiKeyRow): KeyTone {
+  if (!k.isActive) return "crit";
+  if (k.expiresAt) {
+    const daysLeft = (new Date(k.expiresAt).getTime() - Date.now()) / 86400000;
+    if (daysLeft < 7) return "crit";
+    if (daysLeft < 30) return "warn";
+  }
+  if (ageDays(k.createdAt) > 90) return "warn";
+  return "ok";
+}
 
-const callsPerHour: number[] = [
-  640, 580, 520, 480, 460, 520, 720, 1180, 1480, 1640, 1820, 2040,
-  2180, 2240, 2120, 2080, 2160, 2240, 2120, 1880, 1640, 1420, 1180, 940,
-];
-const callLabels = ["00", "02", "04", "06", "08", "10", "12", "14", "16", "18", "20", "22"];
+function statusLabel(tone: KeyTone, isActive: boolean): string {
+  if (!isActive) return "! deaktivert";
+  if (tone === "ok") return "● aktiv";
+  if (tone === "warn") return "▲ rotér snart";
+  return "! utløper";
+}
 
-type SecEvent = {
-  tid: string;
-  type: string;
-  desc: string;
-  navn: string;
-  tone: "ok" | "warn" | "crit";
-};
+function formatDateNoNo(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("nb-NO", { day: "2-digit", month: "short", year: "numeric" }).format(d);
+}
 
-const secEvents: SecEvent[] = [
-  { tid: "for 18 min",  type: "Innlogging fra ny IP",       desc: "OpenAI prod brukt fra 84.215.x.x — Oslo", navn: "OpenAI prod",      tone: "warn" },
-  { tid: "for 2 t",     type: "Mistenkelig volum",          desc: "Klaviyo private — 4 800 kall på 8 min",   navn: "Klaviyo private",  tone: "crit" },
-  { tid: "for 4 t",     type: "Scope-eskalering forsøk",   desc: "Stripe live — write_charges avvist",      navn: "Stripe live",      tone: "warn" },
-  { tid: "i går 22:14", type: "Ny nøkkel opprettet",        desc: "Meta system-user — opprettet av Solveig E.", navn: "Meta system-user", tone: "ok"   },
-  { tid: "for 2 dg",    type: "Innlogging fra ny IP",       desc: "Shopify admin brukt fra 195.74.x.x — Trondheim", navn: "Shopify admin", tone: "warn" },
-  { tid: "for 5 dg",    type: "Rotasjon utført",            desc: "Resend transactional — rotert av Henrik V.", navn: "Resend transactional", tone: "ok"   },
-];
+function ownerInitials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase() || "??";
+}
 
-const seTone = (tone: SecEvent["tone"]) => (tone === "crit" ? "text-rose-600" : tone === "warn" ? "text-amber-600" : "text-emerald-600");
+function nameColor(name: string): string {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  const palette = ["#0891B2", "#7C3AED", "#059669", "#F59E0B", "#DB2777", "#0EA5E9", "#9333EA"];
+  return palette[h % palette.length];
+}
 
 export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}) {
-  const buildNokkel = (idx: number): ApiNokkelRecord => {
-    const k = keys[idx];
+  const keysQ = useAdminApiKeys();
+  const rows: AdminApiKeyRow[] = keysQ.data ?? [];
+  const isLoading = keysQ.isLoading;
+  const error = keysQ.error;
+
+  const totals = useMemo(() => {
+    const aktive = rows.filter((r) => r.isActive).length;
+    const overAlder = rows.filter((r) => ageDays(r.createdAt) > 90).length;
+    const utlopende = rows.filter(
+      (r) => r.expiresAt && new Date(r.expiresAt).getTime() - Date.now() < 30 * 86400000,
+    ).length;
+    return { aktive, overAlder, utlopende, total: rows.length };
+  }, [rows]);
+
+  const buildNokkel = (idx: number): ApiNokkelRecord | null => {
+    const k = rows[idx];
+    if (!k) return null;
+    const tone = bucketTone(k);
+    const color = nameColor(k.name);
     return {
-      id: String(idx),
-      navn: k.navn,
-      masked: k.masked,
-      scopes: k.scopes,
-      sist: k.sist,
-      kall7: k.kall7,
-      ownerName: k.owner.name,
-      ownerInitials: k.owner.initials,
-      ownerColor: k.owner.color,
-      opprettet: k.opprettet,
-      alder: k.alder,
-      status: k.status,
+      id: k.id,
+      navn: k.name,
+      masked: k.keyPrefix,
+      scopes: k.permissions ?? [],
+      sist: formatRelative(k.lastUsedAt),
+      kall7: "—",
+      ownerName: "Systemkonto",
+      ownerInitials: ownerInitials(k.name),
+      ownerColor: color,
+      opprettet: formatDateNoNo(k.createdAt),
+      alder: ageLabel(ageDays(k.createdAt)),
+      status: tone,
     };
   };
-  const resolveNokkel = useCallback((id: string): ApiNokkelRecord | null => {
-    const idx = parseInt(id, 10);
-    if (isNaN(idx) || idx < 0 || idx >= keys.length) return null;
-    return buildNokkel(idx);
-  }, []);
+
+  const resolveNokkel = useCallback(
+    (id: string): ApiNokkelRecord | null => {
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) return null;
+      return buildNokkel(idx);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows],
+  );
   const [valgtNokkel, setValgtNokkel] = useOverlayParam<ApiNokkelRecord>("nokkel", resolveNokkel);
+
+  const subtitle = isLoading
+    ? "Laster API-nøkler …"
+    : error
+      ? "Klarte ikke hente API-nøkler fra serveren."
+      : rows.length === 0
+        ? "Ingen API-nøkler registrert i systemet."
+        : `${totals.aktive} aktive nøkler · ${totals.overAlder} over 90 dager gamle · ${totals.utlopende} utløper innen 30 dager.`;
+
+  const aiItems: Parameters<typeof AiInsightRow>[0]["items"] = [];
+  if (error) {
+    aiItems.push({
+      tone: "kritisk",
+      label: "DATAFEIL",
+      text: "Klarte ikke å hente API-nøklene fra serveren.",
+      sub: String((error as Error).message ?? error),
+    });
+  } else if (!isLoading && rows.length === 0) {
+    aiItems.push({
+      tone: "advarsel",
+      label: "INGEN NØKLER",
+      text: "Ingen API-nøkler er konfigurert ennå.",
+      sub: "Generer en ny nøkkel for å gi eksterne tjenester tilgang til API-et.",
+    });
+  } else {
+    if (totals.utlopende > 0) {
+      aiItems.push({
+        tone: "kritisk",
+        label: "UTLØPER SNART",
+        text: `${totals.utlopende} nøkkel${totals.utlopende === 1 ? "" : "ler"} utløper innen 30 dager.`,
+        sub: "Roter eller forny nøklene før utløpsdato for å unngå avbrudd.",
+      });
+    }
+    if (totals.overAlder > 0) {
+      aiItems.push({
+        tone: "advarsel",
+        label: "ROTASJON",
+        text: `${totals.overAlder} nøkkel${totals.overAlder === 1 ? "" : "ler"} er over 90 dager gamle.`,
+        sub: "Anbefalt rotasjon hver 90. dag. Rotér sekvensielt for å unngå nedetid.",
+      });
+    }
+    if (aiItems.length === 0 && !isLoading) {
+      aiItems.push({
+        tone: "mulighet",
+        label: "ALT GRØNT",
+        text: "Alle nøkler er aktive og innenfor anbefalt levetid.",
+        sub: "Ingen rotasjons- eller utløps-handlinger kreves akkurat nå.",
+      });
+    }
+  }
+
   return (
     <>
       {embedded ? (
         <div className="flex items-center justify-between">
           <div>
             <div className="text-[22px] font-semibold text-slate-900">API-nøkler</div>
-            <div className="text-sm text-slate-500 mt-0.5">14 aktive nøkler · 28,4k kall siste døgn · 2 nøkler over 90 dager gamle.</div>
+            <div className="text-sm text-slate-500 mt-0.5" data-testid="text-apikeys-subtitle">{subtitle}</div>
           </div>
           <div className="flex items-center gap-2">
             <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-rotate-all">↻ Roter alle</button>
@@ -96,134 +181,135 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
       ) : (
         <div>
           <div className="text-[22px] font-semibold text-slate-900">API-nøkler</div>
-          <div className="text-sm text-slate-500 mt-0.5">14 aktive nøkler · 28,4k kall siste døgn · 2 nøkler over 90 dager gamle.</div>
+          <div className="text-sm text-slate-500 mt-0.5" data-testid="text-apikeys-subtitle">{subtitle}</div>
         </div>
       )}
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE NØKLER"     value="14"    sub="8 plattformer"           delta="+1 denne uka"   deltaTone="up"   icon="◈" />
-        <KpiCard accent={accent} label="KALL 24T"          value="28,4k" sub="snitt 24,2k / døgn"      delta="+18% vs i går"  deltaTone="up"   icon="≡" />
-        <KpiCard accent={accent} label="FEILEDE"           value="14"    sub="0,05 % av total"         delta="−6 vs i går"    deltaTone="up"   icon="!" />
-        <KpiCard accent={accent} label="GJ.SNITT-RESPONS"  value="124 ms" sub="måltall 250 ms"          delta="−18 ms denne uka" deltaTone="up" icon="↻" />
+        <KpiCard accent={accent} label="AKTIVE NØKLER"     value={isLoading ? "…" : String(totals.aktive)} sub={`av ${totals.total} totalt`} icon="◈" />
+        <KpiCard accent={accent} label="OVER 90 DG"         value={isLoading ? "…" : String(totals.overAlder)} sub="bør roteres" deltaTone={totals.overAlder > 0 ? "down" : "up"} icon="↻" />
+        <KpiCard accent={accent} label="UTLØPER <30 DG"     value={isLoading ? "…" : String(totals.utlopende)} sub="krever oppmerksomhet" deltaTone={totals.utlopende > 0 ? "down" : "up"} icon="!" />
+        <KpiCard accent={accent} label="DEAKTIVERTE"        value={isLoading ? "…" : String(totals.total - totals.aktive)} sub="ikke i bruk" icon="◌" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "kritisk",  label: "SIKKERHETS-ALARM", text: "OpenAI prod ble brukt fra ny IP (84.215.x.x · Oslo) for 18 min siden", sub: "IP-en er ikke i godkjent-listen. Hvis dette ikke er deg — roter nøkkelen umiddelbart." },
-          { tone: "advarsel", label: "ROTASJON",          text: "2 nøkler er over 90 dager gamle: Stripe live (186 dg) og Klaviyo private (192 dg)", sub: "Anbefalt rotasjon hver 90. dag. Bruk «Roter alle» for å starte sekvensiell rotasjon uten nedetid." },
-        ]}
-      />
-
-      <div className="grid grid-cols-12 gap-4">
-      <Card
-        title="Nøkler"
-        subtitle="8 av 14 vist · alle med aktiv tilgang"
-        className="col-span-12"
-        action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-show-all-keys">SE ALLE 14 →</button>}
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2 font-medium">Navn</th>
-                <th className="text-left py-2 font-medium">Maskert nøkkel</th>
-                <th className="text-left py-2 font-medium">Skopes</th>
-                <th className="text-left py-2 font-medium">Sist brukt</th>
-                <th className="text-right py-2 font-medium">Kall 7d</th>
-                <th className="text-left pl-4 py-2 font-medium">Eier</th>
-                <th className="text-left py-2 font-medium">Opprettet</th>
-                <th className="text-left py-2 font-medium">Status</th>
-                <th className="text-right py-2 font-medium">Handling</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {keys.map((k, i) => (
-                <tr
-                  key={k.navn}
-                  className="cursor-pointer hover:bg-slate-50 transition"
-                  onClick={() => setValgtNokkel(buildNokkel(i), String(i))}
-                  data-testid={`row-key-${i}`}
-                >
-                  <td className="py-2.5 font-medium text-slate-800">{k.navn}</td>
-                  <td className="py-2.5 font-mono text-[11px] text-slate-500">{k.masked}</td>
-                  <td className="py-2.5">
-                    <div className="flex flex-wrap gap-1">
-                      {k.scopes.map((s) => (
-                        <span key={s} className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${accent.soft} ${accent.text}`} data-testid={`chip-scope-${i}-${s}`}>{s}</span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="py-2.5 text-[11px] text-slate-500 font-mono whitespace-nowrap">{k.sist}</td>
-                  <td className="py-2.5 text-right tabular-nums font-semibold text-slate-800">{k.kall7}</td>
-                  <td className="pl-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-full text-[10px] grid place-items-center font-semibold text-white" style={{ background: k.owner.color }}>{k.owner.initials}</div>
-                      <span className="text-[12px] text-slate-700">{k.owner.name}</span>
-                    </div>
-                  </td>
-                  <td className="py-2.5 text-[11px] text-slate-500 whitespace-nowrap">
-                    {k.opprettet}
-                    <div className="text-[10px] font-mono text-slate-400">{k.alder}</div>
-                  </td>
-                  <td className="py-2.5">
-                    <StatusPill tone={k.status}>
-                      {k.status === "ok" ? "● aktiv" : k.status === "warn" ? "▲ rotér snart" : "! blokkér"}
-                    </StatusPill>
-                  </td>
-                  <td className="py-2.5 text-right">
-                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-rotate-key-${i}`}>Roter →</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      </div>
+      {aiItems.length > 0 && <AiInsightRow items={aiItems} />}
 
       <div className="grid grid-cols-12 gap-4">
         <Card
-          className="col-span-7"
-          title="API-kall per time"
-          subtitle="Siste 24 timer · alle nøkler samlet"
+          title="Nøkler"
+          subtitle={
+            isLoading
+              ? "Henter nøkkel-liste …"
+              : error
+                ? "Kunne ikke laste data."
+                : rows.length === 0
+                  ? "Ingen nøkler registrert."
+                  : `${rows.length} nøkler — sortert som mottatt`
+          }
+          className="col-span-12"
           action={
-            <div className="flex gap-3 text-[11px] text-slate-500">
-              <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full" style={{ background: accent.hex }} />
-                Kall / time
-              </span>
-            </div>
+            <button
+              className={`text-[11px] ${accent.text} font-mono tracking-wider`}
+              data-testid="btn-show-all-keys"
+              disabled={rows.length === 0}
+            >
+              EKSPORTER →
+            </button>
           }
         >
-          <LineChart series={callsPerHour} color={accent.hex} labels={callLabels} height={200} />
-          <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
-            <div>Topp-time: <span className="font-semibold text-slate-800">2 240 kall</span> kl. 14:00</div>
-            <div>Total: <span className="font-semibold text-slate-800">28 412 kall</span></div>
-          </div>
-        </Card>
-
-        <Card
-          className="col-span-5"
-          title="Sikkerhets-events"
-          subtitle="Siste 7 dager · 6 hendelser"
-          action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-view-audit">SE FULL AUDIT-LOGG →</button>}
-        >
-          <ul className="divide-y divide-slate-100">
-            {secEvents.map((e, i) => (
-              <li key={i} className="py-2.5 flex items-start gap-3" data-testid={`row-secevent-${i}`}>
-                <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${e.tone === "crit" ? "bg-rose-500" : e.tone === "warn" ? "bg-amber-500" : "bg-emerald-500"}`} aria-hidden="true" />
-                <div className="flex-1 min-w-0">
-                  <div className={`text-[12px] font-semibold ${seTone(e.tone)}`}>{e.type}</div>
-                  <div className="text-[12px] text-slate-700 truncate">{e.desc}</div>
-                  <div className="text-[10px] font-mono text-slate-400 mt-0.5">{e.navn}</div>
-                </div>
-                <div className="text-[10px] font-mono text-slate-400 whitespace-nowrap">{e.tid}</div>
-              </li>
-            ))}
-          </ul>
+          {isLoading && (
+            <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-loading-apikeys">
+              Laster API-nøkler …
+            </div>
+          )}
+          {!isLoading && error && (
+            <div className="py-6 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="text-error-apikeys">
+              <div className="font-semibold">Klarte ikke hente API-nøkler</div>
+              <div className="font-mono text-[11px] mt-1">{String((error as Error).message ?? error)}</div>
+            </div>
+          )}
+          {!isLoading && !error && rows.length === 0 && (
+            <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-apikeys">
+              <div className="text-[13px] font-semibold text-slate-700">Ingen API-nøkler konfigurert</div>
+              <div className="text-[12px] text-slate-500 mt-1">Generer en ny nøkkel for å gi eksterne tjenester tilgang.</div>
+              <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
+            </div>
+          )}
+          {!isLoading && !error && rows.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+                  <tr>
+                    <th className="text-left py-2 font-medium">Navn</th>
+                    <th className="text-left py-2 font-medium">Maskert prefiks</th>
+                    <th className="text-left py-2 font-medium">Tillatelser</th>
+                    <th className="text-left py-2 font-medium">Sist brukt</th>
+                    <th className="text-right py-2 font-medium">Rate-limit</th>
+                    <th className="text-left py-2 font-medium">Opprettet</th>
+                    <th className="text-left py-2 font-medium">Utløper</th>
+                    <th className="text-left py-2 font-medium">Status</th>
+                    <th className="text-right py-2 font-medium">Handling</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rows.map((k, i) => {
+                    const tone = bucketTone(k);
+                    const color = nameColor(k.name);
+                    return (
+                      <tr
+                        key={k.id}
+                        className="cursor-pointer hover:bg-slate-50 transition"
+                        onClick={() => {
+                          const rec = buildNokkel(i);
+                          if (rec) setValgtNokkel(rec, k.id);
+                        }}
+                        data-testid={`row-key-${k.id}`}
+                      >
+                        <td className="py-2.5">
+                          <div className="flex items-center gap-2">
+                            <div className="w-6 h-6 rounded-full text-[10px] grid place-items-center font-semibold text-white" style={{ background: color }}>
+                              {ownerInitials(k.name)}
+                            </div>
+                            <span className="font-medium text-slate-800" data-testid={`text-key-name-${k.id}`}>{k.name}</span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 font-mono text-[11px] text-slate-500" data-testid={`text-key-prefix-${k.id}`}>{k.keyPrefix}</td>
+                        <td className="py-2.5">
+                          <div className="flex flex-wrap gap-1">
+                            {(k.permissions ?? []).length === 0 && (
+                              <span className="text-[11px] text-slate-400 italic">ingen</span>
+                            )}
+                            {(k.permissions ?? []).map((p) => (
+                              <span key={p} className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${accent.soft} ${accent.text}`} data-testid={`chip-perm-${k.id}-${p}`}>{p}</span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="py-2.5 text-[11px] text-slate-500 font-mono whitespace-nowrap" data-testid={`text-key-sist-${k.id}`}>{formatRelative(k.lastUsedAt)}</td>
+                        <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-600">{k.rateLimit ?? "—"}</td>
+                        <td className="py-2.5 text-[11px] text-slate-500 whitespace-nowrap">
+                          {formatDateNoNo(k.createdAt)}
+                          <div className="text-[10px] font-mono text-slate-400">{ageLabel(ageDays(k.createdAt))}</div>
+                        </td>
+                        <td className="py-2.5 text-[11px] text-slate-500 whitespace-nowrap" data-testid={`text-key-expires-${k.id}`}>
+                          {k.expiresAt ? formatDateNoNo(k.expiresAt) : <span className="italic text-slate-400">aldri</span>}
+                        </td>
+                        <td className="py-2.5">
+                          <StatusPill tone={tone}>{statusLabel(tone, k.isActive)}</StatusPill>
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-rotate-key-${k.id}`}>Roter →</button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
       </div>
-    {valgtNokkel && <ApiNokkelDetaljDrawerOverlay record={valgtNokkel} onClose={() => setValgtNokkel(null)} />}
+
+      {valgtNokkel && <ApiNokkelDetaljDrawerOverlay record={valgtNokkel} onClose={() => setValgtNokkel(null)} />}
     </>
   );
 }

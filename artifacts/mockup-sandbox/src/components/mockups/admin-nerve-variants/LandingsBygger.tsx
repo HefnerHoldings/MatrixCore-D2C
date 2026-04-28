@@ -1,6 +1,26 @@
+import { useMemo } from "react";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav, useNerveNavSelect } from "./_shell";
+import { useCampaignPages, formatRelative, type CampaignPage } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
+
+function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+  );
+}
+
+function statusInfo(s: string): { label: string; tone: "ok" | "warn" | "crit" | "neutral" | "info" } {
+  switch (s) {
+    case "published": return { label: "Live", tone: "ok" };
+    case "review": return { label: "Review", tone: "info" };
+    case "approved": return { label: "Godkjent", tone: "ok" };
+    case "scheduled": return { label: "Planlagt", tone: "info" };
+    case "archived": return { label: "Arkivert", tone: "crit" };
+    case "draft":
+    default: return { label: "Utkast", tone: "neutral" };
+  }
+}
 
 
 type Block = { id: string; navn: string; ikon: string; beskrivelse: string };
@@ -29,6 +49,16 @@ const kanvas: CanvasBlock[] = [
 export default function LandingsBygger() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
+  const pagesQ = useCampaignPages();
+  const all = useMemo(() => pagesQ.data ?? [], [pagesQ.data]);
+  const drafts = useMemo(() => {
+    return [...all]
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .slice(0, 12);
+  }, [all]);
+  const draftsCount = useMemo(() => all.filter((p) => p.status !== "published" && p.status !== "archived").length, [all]);
+  const liveCount = useMemo(() => all.filter((p) => p.status === "published").length, [all]);
+  const abPagesCount = useMemo(() => all.filter((p) => p.abVariantOf !== null).length, [all]);
   return (
     <NerveShell
       activeHub="innhold"
@@ -47,8 +77,12 @@ export default function LandingsBygger() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Sommer 2026 — Bronze Glow LP</div>
-        <div className="text-sm text-slate-500 mt-0.5">Utkast · 5 av 18 blokker · sist endret av Solveig E. for 14 min siden.</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-lp-heading">Landingsside-bygger</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-lp-sub">
+          {pagesQ.isSuccess
+            ? `${all.length} sider totalt · ${liveCount} live · ${draftsCount} under arbeid${abPagesCount ? ` · ${abPagesCount} A/B-varianter` : ""}.`
+            : "Henter landingssider…"}
+        </div>
       </div>
 
       <div className="grid grid-cols-5 gap-3">
@@ -77,53 +111,57 @@ export default function LandingsBygger() {
 
       <Card
         title="Pågående utkast"
-        subtitle="6 sider under arbeid"
+        subtitle={pagesQ.isSuccess ? `${draftsCount} sider under arbeid` : "Henter sider…"}
         action={
           <button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-new-draft">+ NY SIDE</button>
         }
       >
-        <table className="w-full text-sm">
-          <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
-            <tr>
-              <th className="text-left py-2 font-medium">Side-navn</th>
-              <th className="text-left py-2 font-medium">Sist redigert</th>
-              <th className="text-left py-2 font-medium">Status</th>
-              <th className="text-left py-2 font-medium">A/B-test</th>
-              <th className="text-right py-2 font-medium"></th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {[
-              { navn: "Sommer 2026 — Bronze Glow",            redaktor: "Solveig Eide",    init: "SE", tid: "for 14 min",  status: "Utkast",   tone: "neutral" as const, ab: "Ja",  abNote: "+12 % løft B" },
-              { navn: "VIP-klubb innmelding",                 redaktor: "Marius Olsen",    init: "MO", tid: "for 2 t",     status: "Live",     tone: "ok" as const,      ab: "Ja",  abNote: "+18 % løft B" },
-              { navn: "Self-Tan Mousse Light — lansering",    redaktor: "Anna Bergersen",  init: "AB", tid: "i går",       status: "Review",   tone: "info" as const,    ab: "Nei", abNote: "—" },
-              { navn: "Bronze Glow Drops — produkt-LP",       redaktor: "Henrik Vatn",     init: "HV", tid: "for 3 d",     status: "Godkjent", tone: "ok" as const,      ab: "Nei", abNote: "—" },
-              { navn: "Express Bronze Tan — sommer-tilbud",   redaktor: "Ingrid Halvorsen",init: "IH", tid: "for 5 d",     status: "Utkast",   tone: "neutral" as const, ab: "Ja",  abNote: "−2 % løft B" },
-              { navn: "Black Friday 2026",                    redaktor: "Lars Pedersen",   init: "LP", tid: "for 1 uke",   status: "Utkast",   tone: "neutral" as const, ab: "Nei", abNote: "—" },
-            ].map((r, i) => (
-              <tr key={i} className="hover:bg-slate-50 transition" data-testid={`row-draft-${i}`}>
-                <td className="py-2.5 font-medium text-slate-800">{r.navn}</td>
-                <td className="py-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-violet-100 text-violet-700 grid place-items-center text-[10px] font-semibold">{r.init}</span>
-                    <span className="text-[12px] text-slate-700">{r.redaktor}</span>
-                    <span className="text-[11px] text-slate-400">{r.tid}</span>
-                  </div>
-                </td>
-                <td className="py-2.5">
-                  <StatusPill tone={r.tone}>{r.status}</StatusPill>
-                </td>
-                <td className="py-2.5 text-[12px] text-slate-600">
-                  <span className={r.ab === "Ja" ? "text-violet-700 font-semibold" : "text-slate-400"}>{r.ab}</span>
-                  <span className="text-slate-400 ml-2">{r.abNote}</span>
-                </td>
-                <td className="py-2.5 text-right">
-                  <button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid={`btn-open-draft-${i}`}>ÅPNE →</button>
-                </td>
+        {pagesQ.isLoading && <StateNote testId="state-lp-loading">Henter landingssider…</StateNote>}
+        {pagesQ.isError && <StateNote testId="state-lp-error">Kunne ikke hente landingssider: {String((pagesQ.error as Error).message)}</StateNote>}
+        {pagesQ.isSuccess && drafts.length === 0 && (
+          <StateNote testId="state-lp-empty">Ingen landingssider i databasen ennå.</StateNote>
+        )}
+        {pagesQ.isSuccess && drafts.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2 font-medium">Side-navn</th>
+                <th className="text-left py-2 font-medium">Sist endret</th>
+                <th className="text-left py-2 font-medium">Status</th>
+                <th className="text-left py-2 font-medium">A/B-variant</th>
+                <th className="text-right py-2 font-medium">Visn / Konv.</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {drafts.map((p: CampaignPage) => {
+                const s = statusInfo(p.status);
+                const isAb = p.abVariantOf !== null;
+                return (
+                  <tr key={p.id} className="hover:bg-slate-50 transition" data-testid={`row-draft-${p.id}`}>
+                    <td className="py-2.5 font-medium text-slate-800">
+                      <div>{p.title}</div>
+                      <div className="text-[10px] font-mono text-slate-400 mt-0.5">/{p.slug}</div>
+                    </td>
+                    <td className="py-2.5 text-[12px] text-slate-600">{formatRelative(p.updatedAt)}</td>
+                    <td className="py-2.5">
+                      <StatusPill tone={s.tone}>{s.label}</StatusPill>
+                    </td>
+                    <td className="py-2.5 text-[12px] text-slate-600">
+                      {isAb ? (
+                        <span className="text-violet-700 font-semibold">{p.abVariantLabel ?? "Variant"}</span>
+                      ) : (
+                        <span className="text-slate-400">Ingen</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700">
+                      {(p.views ?? 0).toLocaleString("nb-NO")} / {(p.conversions ?? 0).toLocaleString("nb-NO")}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </Card>
 
       <AiInsightRow

@@ -1,42 +1,13 @@
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, ACCENTS, useNerveNavSelect } from "./_shell";
 import { MedlemDetaljDrawerOverlay, MedlemRecord } from "./MedlemDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
+import { useCustomerStats, useCustomers, useMonthlyRevenue, customerName, customerInitials, formatNok, formatRelative, type CustomerRow } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-
 const nav = nettbutikkNav("loyal");
 
 type NivaaKey = "Bronze" | "Silver" | "Gold" | "VIP";
-
-const nivaaer: { key: NivaaKey; range: string; rabatt: string; ekstra?: string; medlemmer: number; bg: string; ring: string; fg: string; pct: number }[] = [
-  { key: "Bronze", range: "0–499 pt",     rabatt: "5%",  ekstra: "Velkomst-pakke",     medlemmer: 4124, bg: "bg-amber-100",  ring: "ring-amber-300",  fg: "text-amber-800",  pct: 49 },
-  { key: "Silver", range: "500–1499 pt",  rabatt: "10%", ekstra: "Bursdag-bonus",       medlemmer: 3285, bg: "bg-slate-200",  ring: "ring-slate-400",  fg: "text-slate-700",  pct: 39 },
-  { key: "Gold",   range: "1500–3499 pt", rabatt: "15%", ekstra: "Gratis frakt",        medlemmer: 879,  bg: "bg-yellow-100", ring: "ring-yellow-400", fg: "text-yellow-700", pct: 10 },
-  { key: "VIP",    range: "3500+ pt",     rabatt: "20%", ekstra: "Tidlig-tilgang + invitasjon", medlemmer: 124, bg: "bg-violet-100", ring: "ring-violet-400", fg: "text-violet-700", pct: 1 },
-];
-
-type Medlem = {
-  navn: string;
-  initialer: string;
-  niva: NivaaKey;
-  poeng: number;
-  livstid: string;
-  siste: string;
-  progress: number;
-  nesteNiva: NivaaKey | "—";
-};
-
-const topp: Medlem[] = [
-  { navn: "Ingrid Halvorsen", initialer: "IH", niva: "VIP",    poeng: 5184, livstid: "kr 84 200", siste: "for 2 d",  progress: 100, nesteNiva: "—"      },
-  { navn: "Anna Bergersen",   initialer: "AB", niva: "Gold",   poeng: 3284, livstid: "kr 71 800", siste: "for 4 d",  progress: 89,  nesteNiva: "VIP"    },
-  { navn: "Marius Olsen",     initialer: "MO", niva: "Gold",   poeng: 2748, livstid: "kr 48 350", siste: "for 1 d",  progress: 62,  nesteNiva: "VIP"    },
-  { navn: "Solveig Eide",     initialer: "SE", niva: "Gold",   poeng: 1894, livstid: "kr 32 600", siste: "for 12 d", progress: 25,  nesteNiva: "VIP"    },
-  { navn: "Henrik Vatn",      initialer: "HV", niva: "Silver", poeng: 1320, livstid: "kr 28 400", siste: "for 8 d",  progress: 82,  nesteNiva: "Gold"   },
-  { navn: "Lars Pedersen",    initialer: "LP", niva: "Silver", poeng: 988,  livstid: "kr 18 940", siste: "for 6 d",  progress: 49,  nesteNiva: "Gold"   },
-  { navn: "Kari Nordmann",    initialer: "KN", niva: "Silver", poeng: 712,  livstid: "kr 12 480", siste: "for 14 d", progress: 21,  nesteNiva: "Gold"   },
-  { navn: "Marte Lie",        initialer: "ML", niva: "Bronze", poeng: 384,  livstid: "kr 5 850",  siste: "for 3 d",  progress: 77,  nesteNiva: "Silver" },
-];
 
 const nivaPill: Record<NivaaKey, string> = {
   Bronze: "bg-amber-100 text-amber-800",
@@ -45,39 +16,89 @@ const nivaPill: Record<NivaaKey, string> = {
   VIP:    "bg-violet-100 text-violet-700",
 };
 
-const utstedt = [3800, 4200, 4600, 5100, 5400, 6200, 6800, 7400, 7100, 7900, 8400, 8900, 9100, 9300, 9000, 9600, 10100, 10800, 11200, 11900, 12400, 12900, 13200, 13800, 14400, 15100, 15400, 15900, 16200, 16800];
-const dager = ["1", "5", "10", "15", "20", "25", "30"];
+function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
+  const cls = tone === "warn"
+    ? "bg-amber-50 border-amber-200 text-amber-800"
+    : "bg-slate-50 border-slate-100 text-slate-500";
+  return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+}
 
-const belonninger = [
-  { navn: "Gratis frakt",                poeng: 200,  tilgjengelig: "Ubegrenset", innloest: 1284, paa: true  },
-  { navn: "100kr-kupong",                poeng: 500,  tilgjengelig: "Ubegrenset", innloest: 487,  paa: true  },
-  { navn: "Eksklusiv produkt-tester",    poeng: 1200, tilgjengelig: "20 igjen",   innloest: 32,   paa: true  },
-  { navn: "VIP-event-invitasjon",        poeng: 2500, tilgjengelig: "12 igjen",   innloest: 8,    paa: true  },
-  { navn: "Bursdagsgave",                poeng: 0,    tilgjengelig: "Auto",       innloest: 218,  paa: true  },
-  { navn: "Surprise-pakke",              poeng: 1800, tilgjengelig: "Pauset",     innloest: 0,    paa: false },
-];
+function nivaForCustomer(c: CustomerRow): { niva: NivaaKey; nesteNiva: NivaaKey | "—"; progress: number; poeng: number } {
+  const ltv = Number(c.totalRevenue || 0);
+  if (ltv >= 50000 || c.rfmSegment === "champions") {
+    return { niva: "VIP", nesteNiva: "—", progress: 100, poeng: Math.round(ltv / 10) };
+  }
+  if (ltv >= 25000 || c.rfmSegment === "loyal") {
+    return { niva: "Gold", nesteNiva: "VIP", progress: Math.min(99, Math.round((ltv / 50000) * 100)), poeng: Math.round(ltv / 10) };
+  }
+  if (ltv >= 10000) {
+    return { niva: "Silver", nesteNiva: "Gold", progress: Math.min(99, Math.round((ltv / 25000) * 100)), poeng: Math.round(ltv / 10) };
+  }
+  return { niva: "Bronze", nesteNiva: "Silver", progress: Math.min(99, Math.round((ltv / 10000) * 100)), poeng: Math.round(ltv / 10) };
+}
 
 const slugifyMedlem = (n: string) => n.replace(/\s+/g, "-").toLowerCase();
 
+const belonninger = [
+  { navn: "Gratis frakt",                poeng: 200,  tilgjengelig: "Ubegrenset", innloest: 0, paa: true  },
+  { navn: "100kr-kupong",                poeng: 500,  tilgjengelig: "Ubegrenset", innloest: 0, paa: true  },
+  { navn: "Eksklusiv produkt-tester",    poeng: 1200, tilgjengelig: "—",          innloest: 0, paa: true  },
+  { navn: "VIP-event-invitasjon",        poeng: 2500, tilgjengelig: "—",          innloest: 0, paa: true  },
+  { navn: "Bursdagsgave",                poeng: 0,    tilgjengelig: "Auto",       innloest: 0, paa: true  },
+  { navn: "Surprise-pakke",              poeng: 1800, tilgjengelig: "Pauset",     innloest: 0, paa: false },
+];
+
 export default function Lojalitetsprogram() {
-  const buildMedlem = (m: Medlem): MedlemRecord => ({
-    id: slugifyMedlem(m.navn),
-    navn: m.navn,
-    initialer: m.initialer,
-    niva: m.niva,
-    poeng: m.poeng,
-    livstid: m.livstid,
-    siste: m.siste,
-    progress: m.progress,
-    nesteNiva: m.nesteNiva,
-  });
-  const resolveMedlem = useCallback((id: string): MedlemRecord | null => {
-    const m = topp.find((x) => slugifyMedlem(x.navn) === id);
-    return m ? buildMedlem(m) : null;
+  const statsQ = useCustomerStats();
+  const customersQ = useCustomers({ limit: 10 });
+  const revenueQ = useMonthlyRevenue(12);
+
+  const stats = statsQ.data;
+  const allCustomers = customersQ.data || [];
+  const revenue = revenueQ.data;
+
+  const totalActive = stats ? stats.total - stats.blocked : 0;
+
+  const nivaaer = useMemo(() => {
+    const champions = stats?.champions ?? 0;
+    const loyal = stats?.loyal ?? 0;
+    const atRisk = stats?.atRisk ?? 0;
+    const restBronze = Math.max(0, totalActive - champions - loyal - atRisk);
+    const total = totalActive || 1;
+    return [
+      { key: "Bronze" as NivaaKey, range: "Aktive ikke-segmentert",  rabatt: "5%",  ekstra: "Velkomst-pakke",     medlemmer: restBronze, bg: "bg-amber-100",  ring: "ring-amber-300",  fg: "text-amber-800",  pct: Math.round((restBronze / total) * 100) },
+      { key: "Silver" as NivaaKey, range: "RFM at_risk",             rabatt: "10%", ekstra: "Bursdag-bonus",       medlemmer: atRisk,    bg: "bg-slate-200",  ring: "ring-slate-400",  fg: "text-slate-700",  pct: Math.round((atRisk / total) * 100) },
+      { key: "Gold"   as NivaaKey, range: "RFM loyal",               rabatt: "15%", ekstra: "Gratis frakt",        medlemmer: loyal,     bg: "bg-yellow-100", ring: "ring-yellow-400", fg: "text-yellow-700", pct: Math.round((loyal / total) * 100) },
+      { key: "VIP"    as NivaaKey, range: "RFM champions",           rabatt: "20%", ekstra: "Tidlig-tilgang + invitasjon", medlemmer: champions, bg: "bg-violet-100", ring: "ring-violet-400", fg: "text-violet-700", pct: Math.round((champions / total) * 100) },
+    ];
+  }, [stats, totalActive]);
+
+  const topp = useMemo(() => allCustomers.slice(0, 8), [allCustomers]);
+
+  const buildMedlem = useCallback((c: CustomerRow): MedlemRecord => {
+    const niv = nivaForCustomer(c);
+    return {
+      id: c.id,
+      navn: customerName(c),
+      initialer: customerInitials(c),
+      niva: niv.niva,
+      poeng: niv.poeng,
+      livstid: `kr ${formatNok(Number(c.totalRevenue || 0))}`,
+      siste: formatRelative(c.lastOrderAt),
+      progress: niv.progress,
+      nesteNiva: niv.nesteNiva,
+    };
   }, []);
+
+  const resolveMedlem = useCallback((id: string): MedlemRecord | null => {
+    const c = allCustomers.find((x) => x.id === id);
+    return c ? buildMedlem(c) : null;
+  }, [allCustomers, buildMedlem]);
+
   const [valgtMedlem, setValgtMedlem] = useOverlayParam<MedlemRecord>("medlem", resolveMedlem);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
+
   return (
     <>
     <NerveShell
@@ -96,120 +117,151 @@ export default function Lojalitetsprogram() {
         </>
       }
     >
+      <StateNote tone="warn" testId="state-disclaimer-loyal">
+        Backend har ingen lojalitets-tabell — siden mapper RFM-segmenter til nivåer (champions=VIP, loyal=Gull, at_risk=Sølv, øvrige=Bronse). Poeng er estimert som lifetime_value/10 — ikke reelle poeng.
+      </StateNote>
+
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Royal Tan Club</div>
-        <div className="text-sm text-slate-500 mt-0.5">8 412 aktive medlemmer · 124 VIP · 184 000 poeng utstedt siste 30 d.</div>
+        <div className="text-sm text-slate-500 mt-0.5">
+          {stats ? `${totalActive} aktive medlemmer · ${stats.champions} VIP · ${stats.loyal} Gull` : "Henter kunde-statistikk…"}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE MEDLEMMER"     value="8 412"     sub="61% av kundebasen"        delta="+184 vs forrige mnd" deltaTone="up"   icon="◉" />
-        <KpiCard accent={accent} label="POENG UTSTEDT 30d"    value="184 000"   sub="snitt 22 pt / kunde"      delta="+12 % MoM"           deltaTone="up"   icon="★" />
-        <KpiCard accent={accent} label="INNLØST 30d"          value="62 000"    sub="34 % innløsings-rate"     delta="+4 % MoM"            deltaTone="up"   icon="✓" />
-        <KpiCard accent={accent} label="VIP-MEDLEMMER"        value="124"       sub="snitt LTV kr 84 200"      delta="+8 nye denne mnd"     deltaTone="up"   icon="◈" />
+        <KpiCard accent={accent} label="AKTIVE MEDLEMMER" value={stats ? String(totalActive) : "—"} sub="alle aktive kunder" delta={stats ? `${stats.blocked} blokkert` : "—"} deltaTone="up" icon="◉" />
+        <KpiCard accent={accent} label="VIP (CHAMPIONS)"  value={stats ? String(stats.champions) : "—"} sub="høyeste RFM-segment" delta={stats && totalActive > 0 ? `${Math.round((stats.champions / totalActive) * 100)} %` : "—"} deltaTone="up" icon="★" />
+        <KpiCard accent={accent} label="GULL (LOYAL)"     value={stats ? String(stats.loyal) : "—"} sub="loyal-segment" delta={stats && totalActive > 0 ? `${Math.round((stats.loyal / totalActive) * 100)} %` : "—"} deltaTone="up" icon="✓" />
+        <KpiCard accent={accent} label="SØLV (AT_RISK)"   value={stats ? String(stats.atRisk) : "—"} sub="trenger oppmerksomhet" delta={stats && totalActive > 0 ? `${Math.round((stats.atRisk / totalActive) * 100)} %` : "—"} deltaTone="down" icon="◈" />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET · WIN-BACK", text: "382 medlemmer er 200 poeng fra Gull-nivå — kjør win-back-kampanje", sub: "Anbefaler dobbel-poeng-uke + personlig e-post fra Anna Bergersen i KS-team.", onClick: goto("kunder"), testId: "ai-loyal-0" },
-          { tone: "advarsel", label: "ADVARSEL · CHURN",   text: "12% av Gull-medlemmer har vært inaktive 60+ dager — risiko for nedgradering", sub: "Send eksklusivt tilbud (gratis Bronze Glow Drops 30ml) for å reaktivere.", onClick: goto("kunder"), testId: "ai-loyal-1" },
-          { tone: "kritisk",  label: "INFO · OPPSIDE",     text: "Snitt-ordre fra medlem er 1,4x høyere enn ikke-medlem (kr 1 240 vs kr 890)", sub: "Vurder synlig Club-CTA i checkout for å øke konverteringen til medlem.", onClick: goto("rapport"), testId: "ai-loyal-2" },
+          { tone: stats && stats.atRisk > 0 ? "advarsel" : "advarsel", label: "WIN-BACK",
+            text: stats ? `${stats.atRisk} kunder i at_risk — vurder eksklusiv kampanje` : "Henter…",
+            sub: "Send «Vi savner deg»-flow med 10 % rabatt.",
+            onClick: goto("kunder"), testId: "ai-loyal-0" },
+          { tone: stats && stats.champions > 0 ? "mulighet" : "advarsel", label: "VIP-PILOT",
+            text: stats ? `${stats.champions} champions kan testes som VIP-pilot` : "Henter…",
+            sub: "Tidlig tilgang + ambassadør-program for høyest verdi-skapere.",
+            onClick: goto("kunder"), testId: "ai-loyal-1" },
+          { tone: "advarsel", label: "BACKEND",
+            text: "Lojalitets-modul må implementeres for reelle poeng",
+            sub: "Foreslått: loyalty_accounts + transactions-tabeller med RFM-trigger.",
+            onClick: goto("rapport"), testId: "ai-loyal-2" },
         ]}
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Nivåer" subtitle="4 nivåer · 8 412 medlemmer" className="col-span-4">
-          <ul className="space-y-3">
-            {nivaaer.map((n) => (
-              <li key={n.key} className={`rounded-md border border-slate-200 p-3 ${n.bg}/40`} data-testid={`niva-${n.key.toLowerCase()}`}>
-                <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-2">
-                    <span className={`text-[10px] font-bold tracking-wider px-2 py-0.5 rounded ${n.bg} ${n.fg}`}>{n.key.toUpperCase()}</span>
-                    <span className="text-[11px] text-slate-500">{n.range}</span>
+        <Card title="Nivåer (RFM-mapping)" subtitle={stats ? `${totalActive} aktive` : "—"} className="col-span-4">
+          {statsQ.isLoading && <StateNote testId="state-niva-loading">Henter…</StateNote>}
+          {statsQ.isError && <StateNote testId="state-niva-error" tone="warn">Feil: {(statsQ.error as Error).message}</StateNote>}
+          {stats && (
+            <ul className="space-y-3">
+              {nivaaer.map((n) => (
+                <li key={n.key} className={`rounded-md border border-slate-200 p-3 ${n.bg}/40`} data-testid={`niva-${n.key.toLowerCase()}`}>
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center gap-2">
+                      <span className={`text-[10px] font-bold tracking-wider px-2 py-0.5 rounded ${n.bg} ${n.fg}`}>{n.key.toUpperCase()}</span>
+                      <span className="text-[11px] text-slate-500">{n.range}</span>
+                    </div>
+                    <span className="text-[12px] font-semibold tabular-nums text-slate-700">{n.medlemmer.toLocaleString("nb-NO")}</span>
                   </div>
-                  <span className="text-[12px] font-semibold tabular-nums text-slate-700">{n.medlemmer.toLocaleString("nb-NO")}</span>
-                </div>
-                <div className="text-[12px] text-slate-700">
-                  <span className="font-semibold">{n.rabatt} rabatt</span>
-                  {n.ekstra && <span className="text-slate-500"> · {n.ekstra}</span>}
-                </div>
-                <div className="mt-2 h-1 bg-white/70 rounded-full overflow-hidden">
-                  <div className={`h-full ${n.fg} bg-current`} style={{ width: `${n.pct}%`, opacity: 0.6 }} />
-                </div>
-                <div className="text-[10px] text-slate-500 mt-1">{n.pct}% av medlemsbasen</div>
-              </li>
-            ))}
-          </ul>
+                  <div className="text-[12px] text-slate-700">
+                    <span className="font-semibold">{n.rabatt} rabatt</span>
+                    <span className="text-slate-500"> · {n.ekstra}</span>
+                  </div>
+                  <div className="mt-2 h-1 bg-white/70 rounded-full overflow-hidden">
+                    <div className={`h-full ${n.fg} bg-current`} style={{ width: `${n.pct}%`, opacity: 0.6 }} />
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-1">{n.pct}% av medlemsbasen</div>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
 
         <Card title="Topp-medlemmer" subtitle="Sortert etter livstidsverdi" className="col-span-8">
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Medlem</th>
-                <th className="text-left">Nivå</th>
-                <th className="text-right">Poeng</th>
-                <th className="text-right">Livstid</th>
-                <th className="text-right">Sist</th>
-                <th className="text-left pl-4">Til neste nivå</th>
-                <th className="text-right">Handling</th>
-              </tr>
-            </thead>
-            <tbody>
-              {topp.map((m) => (
-                <tr
-                  key={m.navn}
-                  className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
-                  onClick={() => setValgtMedlem(buildMedlem(m), slugifyMedlem(m.navn))}
-                  data-testid={`row-medlem-${slugifyMedlem(m.navn)}`}
-                >
-                  <td className="py-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-7 h-7 rounded-full ${accent.bg} text-white text-[10px] grid place-items-center font-semibold`}>{m.initialer}</div>
-                      <span className="font-medium text-slate-800">{m.navn}</span>
-                    </div>
-                  </td>
-                  <td><span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${nivaPill[m.niva]}`}>{m.niva}</span></td>
-                  <td className="text-right font-semibold tabular-nums">{m.poeng.toLocaleString("nb-NO")}</td>
-                  <td className="text-right tabular-nums text-slate-700">{m.livstid}</td>
-                  <td className="text-right text-slate-500 text-[12px]">{m.siste}</td>
-                  <td className="pl-4">
-                    <div className="flex items-center gap-2 max-w-[160px]">
-                      <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div className={`h-full ${accent.bg}`} style={{ width: `${m.progress}%` }} />
-                      </div>
-                      <span className="text-[11px] tabular-nums text-slate-500">{m.nesteNiva === "—" ? "Topp" : `${m.progress}% → ${m.nesteNiva}`}</span>
-                    </div>
-                  </td>
-                  <td className="text-right">
-                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-tilbud-${m.navn.replace(/\s+/g, "-").toLowerCase()}`}>Send tilbud →</button>
-                  </td>
+          {customersQ.isLoading && <StateNote testId="state-cust-loading">Henter kunder…</StateNote>}
+          {customersQ.isError && <StateNote testId="state-cust-error" tone="warn">Feil: {(customersQ.error as Error).message}</StateNote>}
+          {customersQ.isSuccess && topp.length === 0 && <StateNote testId="state-cust-empty">Ingen kunder.</StateNote>}
+          {topp.length > 0 && (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Medlem</th>
+                  <th className="text-left">Nivå</th>
+                  <th className="text-right">Poeng (est)</th>
+                  <th className="text-right">Livstid</th>
+                  <th className="text-right">Sist</th>
+                  <th className="text-left pl-4">Til neste nivå</th>
+                  <th className="text-right">Handling</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {topp.map((c) => {
+                  const m = buildMedlem(c);
+                  const slug = slugifyMedlem(m.navn);
+                  const activate = () => setValgtMedlem(m, m.id);
+                  return (
+                    <tr
+                      key={c.id}
+                      className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 focus:outline-none focus:bg-slate-100 transition"
+                      onClick={activate}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Åpne medlems-detaljer for ${m.navn}`}
+                      data-testid={`row-medlem-${slug}`}
+                    >
+                      <td className="py-2.5">
+                        <div className="flex items-center gap-2">
+                          <div className={`w-7 h-7 rounded-full ${accent.bg} text-white text-[10px] grid place-items-center font-semibold`}>{m.initialer}</div>
+                          <span className="font-medium text-slate-800">{m.navn}</span>
+                        </div>
+                      </td>
+                      <td><span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${nivaPill[m.niva]}`}>{m.niva}</span></td>
+                      <td className="text-right font-semibold tabular-nums">{m.poeng.toLocaleString("nb-NO")}</td>
+                      <td className="text-right tabular-nums text-slate-700">{m.livstid}</td>
+                      <td className="text-right text-slate-500 text-[12px]">{m.siste}</td>
+                      <td className="pl-4">
+                        <div className="flex items-center gap-2 max-w-[160px]">
+                          <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div className={`h-full ${accent.bg}`} style={{ width: `${m.progress}%` }} />
+                          </div>
+                          <span className="text-[11px] tabular-nums text-slate-500">{m.nesteNiva === "—" ? "Topp" : `${m.progress}% → ${m.nesteNiva}`}</span>
+                        </div>
+                      </td>
+                      <td className="text-right">
+                        <button onClick={(e) => { e.stopPropagation(); activate(); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-tilbud-${slug}`}>Vis →</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </Card>
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Poeng-aktivitet siste 30d" subtitle="Utstedt vs innløst — daglig" className="col-span-7">
-          <LineChart series={utstedt} color={accent.hex} labels={dager} />
-          <div className="flex items-center justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
-            <div className="flex items-center gap-4">
-              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: accent.hex }} />Utstedt: <span className="font-semibold text-slate-800">184 000</span></span>
-              <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500" />Innløst: <span className="font-semibold text-slate-800">62 000</span></span>
-            </div>
-            <span className="text-emerald-600">Innløsing-rate 33,7% · +2,1 pp vs uka</span>
+        <Card title="Omsetnings-trend som proxy for poeng-aktivitet" subtitle="Siste 12 mnd (kNOK)" className="col-span-7">
+          {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
+          {revenueQ.isError && <StateNote testId="state-rev-error" tone="warn">Feil: {(revenueQ.error as Error).message}</StateNote>}
+          {revenue && <LineChart series={revenue.current.map((v) => Math.round(v / 1000))} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 3))} />}
+          <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
+            Reelle poeng-tall krever lojalitets-tabell. Denne grafen viser omsetning som peker mot bruker-engasjement.
           </div>
         </Card>
 
-        <Card title="Belønnings-katalog" subtitle="6 aktive belønninger" className="col-span-5">
+        <Card title="Belønnings-katalog (visuell)" subtitle="Lagring krever backend" className="col-span-5">
           <ul className="divide-y divide-slate-100">
             {belonninger.map((b, i) => (
               <li key={i} className="py-3 flex items-center gap-3 first:pt-0 last:pb-0" data-testid={`row-belonning-${i}`}>
                 <div className={`w-9 h-9 rounded-md ${accent.soft} ${accent.text} grid place-items-center text-sm shrink-0`}>★</div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[13px] font-medium text-slate-800">{b.navn}</div>
-                  <div className="text-[11px] text-slate-500">{b.poeng === 0 ? "Auto-tildeles" : `${b.poeng} pt`} · {b.tilgjengelig} · innløst 30d: {b.innloest}</div>
+                  <div className="text-[11px] text-slate-500">{b.poeng === 0 ? "Auto-tildeles" : `${b.poeng} pt`} · {b.tilgjengelig}</div>
                 </div>
                 <button
                   className={`relative w-9 h-5 rounded-full shrink-0 transition ${b.paa ? accent.bg : "bg-slate-200"}`}

@@ -4,6 +4,17 @@ import { ACCENTS, AiInsightRow, Card, KpiCard, NerveNavSelectProvider, NerveShel
 import { WebhooksPanel } from "./Webhooks";
 import { ApiNoklerPanel } from "./ApiNokler";
 import { SyncLoggPanel } from "./SyncLogg";
+import {
+  AdminSiteRow,
+  CampaignPageRow,
+  formatRelative,
+  MarketingConnectionRow,
+  useAdminSites,
+  useAdminWebhooks,
+  useCampaignPages,
+  useIntegrationsStats,
+  useMarketingConnections,
+} from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.emerald;
 const markedAccent = ACCENTS.pink;
@@ -16,11 +27,6 @@ const PLATFORM_TITLE: Record<string, { crumb: string; title: string; subtitle: s
 
 type KoblingerTab = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog";
 
-// Alle interne nav-id-er håndteres som faner i denne hub-en. Webhooks /
-// API-nøkler / Sync-logg rendrer de eksisterende panel-komponentene
-// EMBEDDED inline i samme NerveShell — ingen redirect til standalone-sider.
-// TAB_ALIAS mapper hvert sidebar-id (definert i koblingerNav) til en lokal tab.
-// IDs IKKE i TAB_ALIAS (tracking, feil) forwardes til parent navBridge → standalone-sider.
 const TAB_ALIAS: Record<string, KoblingerTab> = {
   oversikt: "oversikt",
   butikker: "kilder",
@@ -32,37 +38,28 @@ const TAB_ALIAS: Record<string, KoblingerTab> = {
   synclog: "synclog",
 };
 
-const koblinger = [
-  { id: "royal", name: "Royal Tan AS", platform: "WooCommerce", domain: "royaltan.no", status: "ok", last: "for 12 sek", events: "8 240", color: "#7B57AB" },
-  { id: "klarna", name: "Klarna-shop", platform: "Shopify", domain: "klarnashop.royaltan.no", status: "warn", last: "for 4 min", events: "1 850", color: "#95BF47" },
-  { id: "vipps", name: "Vipps-landingsside", platform: "Custom (Vite)", domain: "vipps.royaltan.no", status: "ok", last: "for 38 sek", events: "612", color: "#FF5B24" },
-  { id: "bronze", name: "Bronze Glow lansering", platform: "Webflow", domain: "bronzeglow.no", status: "ok", last: "for 2 min", events: "2 104", color: "#146EF5" },
-  { id: "pop", name: "Pop-up Bergen 2026", platform: "Custom (Next)", domain: "bergen.royaltan.no", status: "ok", last: "for 1 min", events: "84", color: "#0EA5E9" },
-  { id: "selvbr", name: "Selvbruning-quiz", platform: "Typeform→Webhook", domain: "quiz.royaltan.no", status: "ok", last: "for 7 min", events: "342", color: "#262627" },
-  { id: "shopnordic", name: "Nordic Glow (Test)", platform: "Shopify", domain: "test.nordicglow.dk", status: "syncing", last: "kjører nå", events: "—", color: "#95BF47" },
-  { id: "kobby", name: "Klarna B2B Wholesale", platform: "WooCommerce", domain: "b2b.royaltan.no", status: "ok", last: "for 18 min", events: "92", color: "#7B57AB" },
-];
+const PLATFORM_COLORS: Record<string, string> = {
+  woocommerce: "#7B57AB",
+  shopify: "#95BF47",
+  webflow: "#146EF5",
+  wix: "#000000",
+  squarespace: "#000000",
+  magento: "#EE672F",
+  bigcommerce: "#121118",
+  custom: "#64748B",
+  meta: "#0668E1",
+  facebook: "#0668E1",
+  google: "#4285F4",
+  google_ads: "#4285F4",
+  tiktok: "#000000",
+  klaviyo: "#FF6900",
+  resend: "#000000",
+  twilio: "#F22F46",
+};
 
-const templates = [
-  { id: "lansering", name: "Produkt-lansering", desc: "Hero + 3 USP + countdown + bestill", color: "#DB2777" },
-  { id: "lead", name: "Lead-fangst", desc: "Quiz → e-post → produktanbefaling", color: "#7C3AED" },
-  { id: "kampanje", name: "Kampanje-side", desc: "Tilbud + bundle + sosial proof", color: "#DC2626" },
-  { id: "service", name: "Tjeneste-side", desc: "Booking + FAQ + reviews", color: "#0EA5E9" },
-];
-
-const wizardSteps = [
-  { n: 1, title: "Velg type", desc: "Webflow valgt", state: "done" },
-  { n: 2, title: "Autentiser", desc: "OAuth fullført — bronzeglow.no", state: "done" },
-  { n: 3, title: "Felt-mapping", desc: "Auto-foreslått · 18 felter", state: "active" },
-  { n: 4, title: "Test sync", desc: "Venter på trinn 3", state: "pending" },
-  { n: 5, title: "Aktiver", desc: "Aktiveres umiddelbart i alle hubs", state: "pending" },
-];
-
-const aiInsights = [
-  { tone: "advarsel" as const, label: "ADVARSEL", text: "Klarna-shop webhook svarer langsomt (4.2 sek)", sub: "8 ordre i kø. Sjekk webhook-konfig eller bytt til polling." },
-  { tone: "mulighet" as const, label: "MULIGHET", text: "Bronze Glow lansering har 38% høyere konv. enn snittet", sub: "Replikér layout som mal til kommende lanseringer." },
-  { tone: "kritisk" as const, label: "OPPMERKSOM", text: "API-nøkkel for Shopify utløper om 6 dager", sub: "Forny nøkkel før 30. april for å unngå avbrudd." },
-];
+function platformColor(key: string): string {
+  return PLATFORM_COLORS[key.toLowerCase()] ?? "#64748B";
+}
 
 const platformLogos = [
   { name: "WooCommerce", color: "#7B57AB" },
@@ -74,12 +71,6 @@ const platformLogos = [
   { name: "BigCommerce", color: "#121118" },
   { name: "Custom URL", color: "#64748B" },
 ];
-
-function StateChip({ s }: { s: string }) {
-  if (s === "done") return <span className="w-6 h-6 rounded-full bg-emerald-500 text-white grid place-items-center text-xs shadow-sm">✓</span>;
-  if (s === "active") return <span className="w-6 h-6 rounded-full bg-amber-500 text-white grid place-items-center text-xs shadow-sm animate-pulse">●</span>;
-  return <span className="w-6 h-6 rounded-full bg-slate-200 text-slate-400 grid place-items-center text-xs">○</span>;
-}
 
 const TAB_TITLES: Record<KoblingerTab, { crumb: string; title: string; subtitle: string }> = {
   oversikt: { crumb: "Oversikt", title: "Koblinger", subtitle: "Alle kilder, infrastruktur og landingssider — sanntid" },
@@ -95,9 +86,6 @@ export default function KoblingerHub() {
   const hubParam = params.get("hub");
   const sourceParam = params.get("source");
 
-  // Marked-modus: KoblingerHub blir innvevd som en plattform-snarvei i marked-hub
-  // (meta / google / tiktok). Behold marked-sidemeny + activeHub="marked" så
-  // sidemenyen ikke hopper til en annen hub.
   if (hubParam === "marked" && sourceParam && PLATFORM_TITLE[sourceParam]) {
     return <MarkedPlatformView source={sourceParam} />;
   }
@@ -150,89 +138,294 @@ function KoblingerHubInner() {
 
   return (
     <NerveNavSelectProvider value={handleNavSelect}>
-    <NerveShell
-      activeHub="koblinger"
-      brand="Royal Tan"
-      productName="KOBLINGER"
-      pageCrumbs={["MatrixCore", "Koblinger", titles.crumb]}
-      pageTitle={titles.title}
-      pageSubtitle={titles.subtitle}
-      nav={nav}
-      accent={accent}
-      liveLabel="ALLE SYNKER"
-      headerActions={
-        <>
-          <button className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider" data-testid="btn-test-syncer">⟳ TEST ALLE SYNCER</button>
-          <button className="px-3 py-1.5 text-xs text-white rounded-md font-mono tracking-wider" style={{ background: accent.hex }} data-testid="btn-ny-kobling">+ NY KOBLING</button>
-        </>
-      }
-    >
-      {activeTab === "oversikt" && <OversiktPane />}
-      {activeTab === "kilder" && <KilderPane />}
-      {activeTab === "webhooks" && <WebhooksPanel embedded />}
-      {activeTab === "apinokler" && <ApiNoklerPanel embedded />}
-      {activeTab === "synclog" && <SyncLoggPanel embedded />}
-    </NerveShell>
+      <NerveShell
+        activeHub="koblinger"
+        brand="Royal Tan"
+        productName="KOBLINGER"
+        pageCrumbs={["MatrixCore", "Koblinger", titles.crumb]}
+        pageTitle={titles.title}
+        pageSubtitle={titles.subtitle}
+        nav={nav}
+        accent={accent}
+        liveLabel="ALLE SYNKER"
+        headerActions={
+          <>
+            <button className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider" data-testid="btn-test-syncer">⟳ TEST ALLE SYNCER</button>
+            <button className="px-3 py-1.5 text-xs text-white rounded-md font-mono tracking-wider" style={{ background: accent.hex }} data-testid="btn-ny-kobling">+ NY KOBLING</button>
+          </>
+        }
+      >
+        {activeTab === "oversikt" && <OversiktPane />}
+        {activeTab === "kilder" && <KilderPane />}
+        {activeTab === "webhooks" && <WebhooksPanel embedded />}
+        {activeTab === "apinokler" && <ApiNoklerPanel embedded />}
+        {activeTab === "synclog" && <SyncLoggPanel embedded />}
+      </NerveShell>
     </NerveNavSelectProvider>
   );
 }
 
+type CombinedSource = {
+  id: string;
+  name: string;
+  type: "Butikk" | "Landingsside" | "Markedsføring";
+  platform: string;
+  domain: string;
+  status: "ok" | "warn" | "crit" | "info";
+  statusLabel: string;
+  last: string;
+  events: string;
+  color: string;
+};
+
+function buildCombinedSources(
+  sites: AdminSiteRow[],
+  campaignPages: CampaignPageRow[],
+  connections: MarketingConnectionRow[],
+): CombinedSource[] {
+  const out: CombinedSource[] = [];
+  for (const s of sites) {
+    let domain = s.baseUrl;
+    try {
+      domain = new URL(s.baseUrl).hostname;
+    } catch {
+      /* keep raw */
+    }
+    out.push({
+      id: `site-${s.id}`,
+      name: s.displayName ?? s.name,
+      type: "Butikk",
+      platform: s.siteType ?? "Custom",
+      domain,
+      status: s.isActive === false ? "crit" : "ok",
+      statusLabel: s.isActive === false ? "! av" : "● live",
+      last: formatRelative(s.updatedAt),
+      events: "—",
+      color: platformColor(s.siteType ?? "custom"),
+    });
+  }
+  for (const p of campaignPages) {
+    const status: CombinedSource["status"] = p.status === "published" ? "ok" : p.status === "draft" ? "info" : "warn";
+    out.push({
+      id: `cp-${p.id}`,
+      name: p.title,
+      type: "Landingsside",
+      platform: p.pageType,
+      domain: `/${p.slug}`,
+      status,
+      statusLabel:
+        p.status === "published" ? "● publisert" : p.status === "draft" ? "○ kladd" : `▲ ${p.status}`,
+      last: formatRelative(p.publishedAt ?? p.updatedAt),
+      events: p.views != null ? new Intl.NumberFormat("nb-NO").format(p.views) : "—",
+      color: "#7C3AED",
+    });
+  }
+  for (const c of connections) {
+    const errs = c.consecutiveErrors ?? 0;
+    const status: CombinedSource["status"] = errs >= 3 ? "crit" : errs > 0 ? "warn" : "ok";
+    const statusLabel =
+      errs >= 3 ? `! ${errs} feil på rad` : errs > 0 ? "▲ tregt" : "● live";
+    out.push({
+      id: `conn-${c.id}`,
+      name: `${c.platform}-kobling`,
+      type: "Markedsføring",
+      platform: c.platform,
+      domain: c.platform.toLowerCase(),
+      status,
+      statusLabel,
+      last: formatRelative(c.lastSyncAt ?? c.lastSuccessfulSync ?? c.updatedAt),
+      events: "—",
+      color: platformColor(c.platform),
+    });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, "nb"));
+}
+
 function OversiktPane() {
+  const sitesQ = useAdminSites();
+  const cpQ = useCampaignPages();
+  const connQ = useMarketingConnections();
+  const webhooksQ = useAdminWebhooks();
+  const statsQ = useIntegrationsStats();
+
+  const sites = sitesQ.data ?? [];
+  const campaignPages = cpQ.data ?? [];
+  const connections = connQ.data ?? [];
+  const webhooks = webhooksQ.data ?? [];
+
+  const sources = useMemo(
+    () => buildCombinedSources(sites, campaignPages, connections),
+    [sites, campaignPages, connections],
+  );
+
+  const isLoading = sitesQ.isLoading || cpQ.isLoading || connQ.isLoading || webhooksQ.isLoading;
+  const error = sitesQ.error || cpQ.error || connQ.error || webhooksQ.error;
+
+  const counts = useMemo(() => {
+    const aktiveSites = sites.filter((s) => s.isActive !== false).length;
+    const aktiveCp = campaignPages.filter((p) => p.status === "published").length;
+    const aktiveConn = connections.filter((c) => (c.consecutiveErrors ?? 0) === 0).length;
+    const aktive = aktiveSites + aktiveCp + aktiveConn;
+    const totalt = sources.length;
+    const aktiveWebhooks = webhooks.filter((w) => w.isActive).length;
+    const totalEvents24h = (statsQ.data?.webhooksTotal ?? 0) + (statsQ.data?.syncErrors24h ?? 0);
+    return { aktive, totalt, aktiveWebhooks, totalEvents24h };
+  }, [sites, campaignPages, connections, sources, webhooks, statsQ.data]);
+
+  const aiItems: Parameters<typeof AiInsightRow>[0]["items"] = [];
+  if (error) {
+    aiItems.push({
+      tone: "kritisk",
+      label: "DATAFEIL",
+      text: "Klarte ikke å hente koblings-status fra serveren.",
+      sub: String((error as Error).message ?? error),
+    });
+  } else if (!isLoading && sources.length === 0) {
+    aiItems.push({
+      tone: "advarsel",
+      label: "INGEN KOBLINGER",
+      text: "Ingen kilder, landingssider eller markedsførings-koblinger er konfigurert.",
+      sub: "Legg til en butikk eller landingsside for å komme i gang.",
+    });
+  } else {
+    const trege = sources.filter((s) => s.status === "warn").length;
+    const nede = sources.filter((s) => s.status === "crit").length;
+    if (nede > 0) {
+      aiItems.push({
+        tone: "kritisk",
+        label: "OPPMERKSOM",
+        text: `${nede} kilde${nede === 1 ? "" : "r"} er nede eller har 3+ feil på rad.`,
+        sub: "Sjekk feilrapport for detaljer.",
+      });
+    }
+    if (trege > 0) {
+      aiItems.push({
+        tone: "advarsel",
+        label: "ADVARSEL",
+        text: `${trege} kilde${trege === 1 ? "" : "r"} svarer tregt.`,
+        sub: "Inspiser sync-logg for å finne årsaken.",
+      });
+    }
+    if (statsQ.data && statsQ.data.syncErrors24h > 0) {
+      aiItems.push({
+        tone: "advarsel",
+        label: "SYNC-FEIL",
+        text: `${statsQ.data.syncErrors24h} sync-feil siste 24 timer.`,
+        sub: "Se sync-loggen for å spille av eller markere som løst.",
+      });
+    }
+    if (aiItems.length === 0) {
+      aiItems.push({
+        tone: "mulighet",
+        label: "ALT GRØNT",
+        text: "Alle koblinger leverer normalt.",
+        sub: "Ingen aktive sync-feil eller treghet registrert.",
+      });
+    }
+  }
+
   return (
     <>
-      {/* KPI strip */}
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE KOBLINGER" value="8" sub="4 butikker · 4 landingssider" delta="+1 denne uka" deltaTone="up" icon="⊕" />
-        <KpiCard accent={accent} label="SYNC-HELSE" value="98%" sub="1 advarsel · 0 feil" delta="oppetid 99.98%" deltaTone="up" icon="✓" />
-        <KpiCard accent={accent} label="EVENTS SISTE TIME" value="1 248" sub="alle kilder samlet" delta="+12% vs snitt" deltaTone="up" icon="≡" />
-        <KpiCard accent={accent} label="DATAVOLUM 30D" value="48 GB" sub="av 200 GB i plan" delta="kostnad: 240 kr" deltaTone="neutral" icon="⊙" />
+        <KpiCard
+          accent={accent}
+          label="AKTIVE KOBLINGER"
+          value={isLoading ? "…" : String(counts.aktive)}
+          sub={`av ${counts.totalt} registrerte`}
+          icon="⊕"
+        />
+        <KpiCard
+          accent={accent}
+          label="WEBHOOKS"
+          value={isLoading ? "…" : String(counts.aktiveWebhooks)}
+          sub={`av ${webhooks.length} totalt`}
+          icon="↻"
+        />
+        <KpiCard
+          accent={accent}
+          label="SYNC-FEIL 24T"
+          value={statsQ.isLoading ? "…" : statsQ.data ? String(statsQ.data.syncErrors24h) : "—"}
+          sub={statsQ.data?.lastSync?.startedAt ? `sist sync ${formatRelative(statsQ.data.lastSync.startedAt)}` : "ingen sync registrert"}
+          deltaTone={statsQ.data && statsQ.data.syncErrors24h > 0 ? "down" : "up"}
+          icon="!"
+        />
+        <KpiCard
+          accent={accent}
+          label="LANDINGSSIDER"
+          value={cpQ.isLoading ? "…" : String(campaignPages.filter((p) => p.status === "published").length)}
+          sub={`av ${campaignPages.length} totalt`}
+          icon="▦"
+        />
       </div>
 
-      <AiInsightRow items={aiInsights} />
+      {aiItems.length > 0 && <AiInsightRow items={aiItems} />}
 
-      {/* Main grid: connections table + add new */}
       <div className="grid grid-cols-3 gap-4">
         <Card
           title="Aktive koblinger"
-          subtitle="8 kilder — alle deler ett produktkatalog og ordre-register"
+          subtitle={
+            isLoading
+              ? "Laster …"
+              : sources.length === 0
+                ? "Ingen kilder registrert ennå"
+                : `${sources.length} kilder — sortert alfabetisk`
+          }
           className="col-span-2"
-          action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`}>SE LOGG →</button>}
+          action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-se-logg">SE LOGG →</button>}
         >
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
-                <tr>
-                  <th className="text-left py-2 font-medium">Navn</th>
-                  <th className="text-left py-2 font-medium">Plattform</th>
-                  <th className="text-left py-2 font-medium">Domene</th>
-                  <th className="text-left py-2 font-medium">Status</th>
-                  <th className="text-right py-2 font-medium">Sist sync</th>
-                  <th className="text-right py-2 font-medium">Events 24t</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {koblinger.map((k) => (
-                  <tr key={k.id} className="hover:bg-slate-50 transition">
-                    <td className="py-2.5 font-medium text-slate-800">{k.name}</td>
-                    <td className="py-2.5">
-                      <span className="inline-flex items-center gap-1.5 text-[11px]">
-                        <span className="w-2 h-2 rounded-sm" style={{ background: k.color }} />
-                        <span className="text-slate-600">{k.platform}</span>
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-[11px] text-slate-500 font-mono">{k.domain}</td>
-                    <td className="py-2.5">
-                      <StatusPill tone={k.status === "ok" ? "ok" : k.status === "warn" ? "warn" : "info"}>
-                        {k.status === "ok" ? "● live" : k.status === "warn" ? "▲ tregt" : "⟳ synker"}
-                      </StatusPill>
-                    </td>
-                    <td className="py-2.5 text-right text-[11px] text-slate-500 font-mono">{k.last}</td>
-                    <td className="py-2.5 text-right font-semibold text-slate-800 tabular-nums">{k.events}</td>
+          {isLoading && (
+            <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-loading-koblinger">
+              Laster koblinger …
+            </div>
+          )}
+          {!isLoading && error && (
+            <div className="py-6 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="text-error-koblinger">
+              <div className="font-semibold">Klarte ikke hente koblinger</div>
+              <div className="font-mono text-[11px] mt-1">{String((error as Error).message ?? error)}</div>
+            </div>
+          )}
+          {!isLoading && !error && sources.length === 0 && (
+            <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-koblinger">
+              <div className="text-[13px] font-semibold text-slate-700">Ingen koblinger registrert</div>
+              <div className="text-[12px] text-slate-500 mt-1">Når du legger til butikker, landingssider eller markedsførings-kontoer dukker de opp her.</div>
+              <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
+            </div>
+          )}
+          {!isLoading && !error && sources.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+                  <tr>
+                    <th className="text-left py-2 font-medium">Navn</th>
+                    <th className="text-left py-2 font-medium">Plattform</th>
+                    <th className="text-left py-2 font-medium">Domene</th>
+                    <th className="text-left py-2 font-medium">Status</th>
+                    <th className="text-right py-2 font-medium">Sist sync</th>
+                    <th className="text-right py-2 font-medium">Visninger</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {sources.map((k) => (
+                    <tr key={k.id} className="hover:bg-slate-50 transition" data-testid={`row-kobling-${k.id}`}>
+                      <td className="py-2.5 font-medium text-slate-800" data-testid={`text-kobling-name-${k.id}`}>{k.name}</td>
+                      <td className="py-2.5">
+                        <span className="inline-flex items-center gap-1.5 text-[11px]">
+                          <span className="w-2 h-2 rounded-sm" style={{ background: k.color }} />
+                          <span className="text-slate-600">{k.platform}</span>
+                        </span>
+                      </td>
+                      <td className="py-2.5 text-[11px] text-slate-500 font-mono">{k.domain}</td>
+                      <td className="py-2.5">
+                        <StatusPill tone={k.status}>{k.statusLabel}</StatusPill>
+                      </td>
+                      <td className="py-2.5 text-right text-[11px] text-slate-500 font-mono">{k.last}</td>
+                      <td className="py-2.5 text-right font-semibold text-slate-800 tabular-nums">{k.events}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
 
         <div className="space-y-4">
@@ -241,6 +434,7 @@ function OversiktPane() {
               <button
                 className="w-full p-3 rounded-md text-left text-white relative overflow-hidden group"
                 style={{ background: `linear-gradient(135deg, ${accent.hex} 0%, #047857 100%)`, boxShadow: `0 4px 14px -4px ${accent.hex}aa` }}
+                data-testid="btn-vei-a"
               >
                 <div className="text-[10px] tracking-[0.2em] uppercase font-mono opacity-90">VEI A</div>
                 <div className="text-base font-semibold mt-0.5">+ Koble eksisterende butikk</div>
@@ -249,70 +443,17 @@ function OversiktPane() {
               <button
                 className="w-full p-3 rounded-md text-left text-white relative overflow-hidden group"
                 style={{ background: "linear-gradient(135deg, #7C3AED 0%, #5B21B6 100%)", boxShadow: "0 4px 14px -4px #7C3AEDaa" }}
+                data-testid="btn-vei-b"
               >
                 <div className="text-[10px] tracking-[0.2em] uppercase font-mono opacity-90">VEI B</div>
                 <div className="text-base font-semibold mt-0.5">+ Bygg ny landingsside</div>
                 <div className="text-[11px] opacity-90 mt-0.5">Velg mal · AI fyller innhold · publiser</div>
               </button>
             </div>
-
-            <div className="mt-4 pt-4 border-t border-slate-100">
-              <div className="text-[10px] tracking-[0.2em] uppercase text-slate-400 font-mono mb-2">Maler</div>
-              <div className="grid grid-cols-2 gap-2">
-                {templates.map((t) => (
-                  <button key={t.id} className="text-left p-2 rounded border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition">
-                    <div className="w-1.5 h-1.5 rounded-full mb-1" style={{ background: t.color }} />
-                    <div className="text-[12px] font-semibold text-slate-800 leading-tight">{t.name}</div>
-                    <div className="text-[10px] text-slate-500 leading-tight mt-0.5">{t.desc}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
           </Card>
         </div>
       </div>
 
-      {/* Wizard preview */}
-      <Card
-        title="Pågående: Bronze Glow lansering"
-        subtitle="Webflow → bronzeglow.no · Trinn 3 av 5"
-        action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`}>FORTSETT VEIVISER →</button>}
-      >
-        <div className="relative">
-          {/* Progress line */}
-          <div aria-hidden className="absolute top-3 left-3 right-3 h-px bg-slate-200" />
-          <div aria-hidden className="absolute top-3 left-3 h-px bg-emerald-500" style={{ width: "calc(50% - 12px)", boxShadow: "0 0 6px #10b981" }} />
-          <div className="relative grid grid-cols-5 gap-2">
-            {wizardSteps.map((s) => (
-              <div key={s.n} className="flex flex-col items-center text-center">
-                <StateChip s={s.state} />
-                <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-400 mt-2">TRINN {s.n}</div>
-                <div className={`text-sm font-semibold mt-0.5 ${s.state === "active" ? "text-amber-700" : s.state === "done" ? "text-slate-800" : "text-slate-400"}`}>
-                  {s.title}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-0.5 leading-tight px-2">{s.desc}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-5 pt-4 border-t border-slate-100 grid grid-cols-3 gap-4 text-[12px]">
-          <div>
-            <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-400">Auto-mapping har funnet</div>
-            <div className="font-semibold text-slate-800 mt-0.5">18 felter · 14 sikre · 4 forslag</div>
-          </div>
-          <div>
-            <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-400">Synkroniserer</div>
-            <div className="font-semibold text-slate-800 mt-0.5">Produkter · Ordre · Kunder · Events</div>
-          </div>
-          <div>
-            <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-400">Klar i</div>
-            <div className="font-semibold text-emerald-700 mt-0.5">~ 90 sekunder</div>
-          </div>
-        </div>
-      </Card>
-
-      {/* Supported platforms */}
       <Card title="Støttede plattformer" subtitle="Klar-til-bruk integrasjoner — flere på vei">
         <div className="grid grid-cols-8 gap-3">
           {platformLogos.map((p) => (
@@ -330,65 +471,126 @@ function OversiktPane() {
 }
 
 function KilderPane() {
+  const sitesQ = useAdminSites();
+  const cpQ = useCampaignPages();
+  const connQ = useMarketingConnections();
+
+  const sites = sitesQ.data ?? [];
+  const campaignPages = cpQ.data ?? [];
+  const connections = connQ.data ?? [];
+
+  const sources = useMemo(
+    () => buildCombinedSources(sites, campaignPages, connections),
+    [sites, campaignPages, connections],
+  );
+
+  const isLoading = sitesQ.isLoading || cpQ.isLoading || connQ.isLoading;
+  const error = sitesQ.error || cpQ.error || connQ.error;
+
+  const counts = useMemo(() => {
+    const butikker = sites.length;
+    const landings = campaignPages.length;
+    const kanaler = connections.length;
+    const domener = new Set(
+      sites
+        .map((s) => {
+          try {
+            return new URL(s.baseUrl).hostname;
+          } catch {
+            return s.baseUrl;
+          }
+        })
+        .concat(connections.map((c) => c.platform.toLowerCase())),
+    ).size;
+    return { butikker, landings, kanaler, domener };
+  }, [sites, campaignPages, connections]);
+
   return (
     <>
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="BUTIKKER" value="4" sub="WooCommerce · Shopify · Custom" delta="alle aktive" deltaTone="up" icon="$" />
-        <KpiCard accent={accent} label="LANDINGSSIDER" value="4" sub="Webflow · Custom · Pop-up" delta="+1 denne uka" deltaTone="up" icon="▦" />
-        <KpiCard accent={accent} label="DOMENER" value="6" sub="alle SSL-aktive" delta="0 utløper <30d" deltaTone="up" icon="◎" />
-        <KpiCard accent={accent} label="CSV-IMPORT" value="2" sub="planlagt: 1 t · 6 t" delta="siste: vellykket" deltaTone="up" icon="→" />
+        <KpiCard accent={accent} label="BUTIKKER" value={isLoading ? "…" : String(counts.butikker)} sub="fra /api/admin/sites" icon="$" />
+        <KpiCard accent={accent} label="LANDINGSSIDER" value={isLoading ? "…" : String(counts.landings)} sub="fra /api/campaign-pages" icon="▦" />
+        <KpiCard accent={accent} label="KANALER" value={isLoading ? "…" : String(counts.kanaler)} sub="markedsførings-koblinger" icon="≡" />
+        <KpiCard accent={accent} label="CSV-IMPORT" value="—" sub="ingen importør registrert" icon="→" />
       </div>
 
-      <Card title="Alle kilder" subtitle="Butikker og landingssider — én katalog, én ordre-kø">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2 font-medium">Navn</th>
-                <th className="text-left py-2 font-medium">Type</th>
-                <th className="text-left py-2 font-medium">Plattform</th>
-                <th className="text-left py-2 font-medium">Domene</th>
-                <th className="text-left py-2 font-medium">Status</th>
-                <th className="text-right py-2 font-medium">Sist sync</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {koblinger.map((k, i) => (
-                <tr key={k.id} className="hover:bg-slate-50 transition" data-testid={`row-kilde-${i}`}>
-                  <td className="py-2.5 font-medium text-slate-800">{k.name}</td>
-                  <td className="py-2.5 text-[11px] text-slate-600">{i % 2 === 0 ? "Butikk" : "Landingsside"}</td>
-                  <td className="py-2.5">
-                    <span className="inline-flex items-center gap-1.5 text-[11px]">
-                      <span className="w-2 h-2 rounded-sm" style={{ background: k.color }} />
-                      <span className="text-slate-600">{k.platform}</span>
-                    </span>
-                  </td>
-                  <td className="py-2.5 text-[11px] text-slate-500 font-mono">{k.domain}</td>
-                  <td className="py-2.5">
-                    <StatusPill tone={k.status === "ok" ? "ok" : k.status === "warn" ? "warn" : "info"}>
-                      {k.status === "ok" ? "● live" : k.status === "warn" ? "▲ tregt" : "⟳ synker"}
-                    </StatusPill>
-                  </td>
-                  <td className="py-2.5 text-right text-[11px] text-slate-500 font-mono">{k.last}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="rounded-md border border-amber-200 bg-amber-50 p-3" data-testid="banner-csv-import">
+        <div className="flex items-start gap-3">
+          <span className="w-6 h-6 rounded grid place-items-center bg-amber-200 text-amber-800 text-[12px] shrink-0">!</span>
+          <div className="flex-1">
+            <div className="text-[12px] font-semibold text-amber-900">CSV-import er ikke aktivert</div>
+            <div className="text-[11px] text-amber-800 mt-0.5">
+              Det finnes ingen CSV-importør i nåværende build. Når en planlegger eller manuell import legges til vil status og logg vises her.
+            </div>
+            <div className="text-[10px] font-mono tracking-wider text-amber-700 mt-1">IKKE AKTIVERT</div>
+          </div>
         </div>
-      </Card>
+      </div>
 
-      <Card title="Maler for ny landingsside" subtitle="Velg mal og la AI fylle innholdet">
-        <div className="grid grid-cols-4 gap-3">
-          {templates.map((t) => (
-            <button key={t.id} className="text-left p-3 rounded border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition" data-testid={`btn-mal-${t.id}`}>
-              <div className="w-2 h-2 rounded-full mb-2" style={{ background: t.color }} />
-              <div className="text-[13px] font-semibold text-slate-800">{t.name}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{t.desc}</div>
-            </button>
-          ))}
-        </div>
+      <Card
+        title="Alle kilder"
+        subtitle={
+          isLoading
+            ? "Laster …"
+            : sources.length === 0
+              ? "Ingen kilder registrert"
+              : `${sources.length} kilder — én katalog, én ordre-kø`
+        }
+      >
+        {isLoading && (
+          <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-loading-kilder">
+            Laster kilder …
+          </div>
+        )}
+        {!isLoading && error && (
+          <div className="py-6 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="text-error-kilder">
+            <div className="font-semibold">Klarte ikke hente kilder</div>
+            <div className="font-mono text-[11px] mt-1">{String((error as Error).message ?? error)}</div>
+          </div>
+        )}
+        {!isLoading && !error && sources.length === 0 && (
+          <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-kilder">
+            <div className="text-[13px] font-semibold text-slate-700">Ingen kilder registrert ennå</div>
+            <div className="text-[12px] text-slate-500 mt-1">Legg til en butikk, landingsside eller markedsførings-konto.</div>
+            <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
+          </div>
+        )}
+        {!isLoading && !error && sources.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2 font-medium">Navn</th>
+                  <th className="text-left py-2 font-medium">Type</th>
+                  <th className="text-left py-2 font-medium">Plattform</th>
+                  <th className="text-left py-2 font-medium">Domene</th>
+                  <th className="text-left py-2 font-medium">Status</th>
+                  <th className="text-right py-2 font-medium">Sist sync</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sources.map((k, i) => (
+                  <tr key={k.id} className="hover:bg-slate-50 transition" data-testid={`row-kilde-${i}`}>
+                    <td className="py-2.5 font-medium text-slate-800" data-testid={`text-kilde-name-${k.id}`}>{k.name}</td>
+                    <td className="py-2.5 text-[11px] text-slate-600">{k.type}</td>
+                    <td className="py-2.5">
+                      <span className="inline-flex items-center gap-1.5 text-[11px]">
+                        <span className="w-2 h-2 rounded-sm" style={{ background: k.color }} />
+                        <span className="text-slate-600">{k.platform}</span>
+                      </span>
+                    </td>
+                    <td className="py-2.5 text-[11px] text-slate-500 font-mono">{k.domain}</td>
+                    <td className="py-2.5">
+                      <StatusPill tone={k.status}>{k.statusLabel}</StatusPill>
+                    </td>
+                    <td className="py-2.5 text-right text-[11px] text-slate-500 font-mono">{k.last}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </>
   );
 }
-

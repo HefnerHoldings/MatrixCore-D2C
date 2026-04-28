@@ -1,235 +1,469 @@
 import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav, useNerveHubSelect, useNerveNavSelect } from "./_shell";
 import type { HubKey } from "./_shell";
+import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import {
+  formatNok,
+  formatRelative,
+  useActivityStream,
+  useChannelSplit,
+  useContentStats,
+  useIntegrationsStats,
+  useInventoryAlerts,
+  useMarketingStats,
+  useOrderStats,
+  useSystemStats,
+} from "../../../hooks/useAdminApi";
 
-type TrendTone = "up" | "down" | "neutral";
 type HealthState = "ok" | "warn" | "crit" | "info" | "neutral";
-
-// Bare hubs som kan navigeres FRA matrixcore — vi viser ikke matrixcore selv som tile.
 type HubTileKey = Exclude<HubKey, "matrixcore">;
 
 const accent = ACCENTS.cyan;
 
-
-type HubStat = { label: string; value: string; sub: string; trend: string; tone: TrendTone };
-type HubTile = { id: HubTileKey; name: string; tag: string; color: string; soft: string; stats: HubStat[]; spark: number[]; breadcrumb: string };
-
-const hubTiles: HubTile[] = [
-  {
-    id: "nettbutikk", name: "Nettbutikk", tag: "Daglig drift av e-handel", color: "#2563EB", soft: "bg-blue-50",
-    stats: [{ label: "OMSETNING I DAG", value: "485k", sub: "NOK", trend: "+5.2%", tone: "up" },
-            { label: "ÅPNE ORDRE", value: "24", sub: "3 forsinket", trend: "-2 vs i går", tone: "down" }],
-    spark: [40, 52, 48, 60, 55, 68, 72, 70, 78, 82, 88, 95],
-    breadcrumb: "8 koblinger · 4 butikker · 4 landingssider",
-  },
-  {
-    id: "innhold", name: "Innhold & SEO", tag: "Skap, planlegg, optimaliser", color: "#7C3AED", soft: "bg-violet-50",
-    stats: [{ label: "PUBLISERT DENNE UKA", value: "18", sub: "artikler + 32 ad-creatives", trend: "+22% vs forrige", tone: "up" },
-            { label: "I REVIEW-KØ", value: "7", sub: "AI-utkast", trend: "alle på 24t SLA", tone: "neutral" }],
-    spark: [12, 14, 11, 16, 18, 22, 19, 24, 28, 26, 30, 32],
-    breadcrumb: "GPT-5 · Claude · 142 maler",
-  },
-  {
-    id: "marked", name: "Markedsføring", tag: "Drift trafikk, mål alt", color: "#DB2777", soft: "bg-pink-50",
-    stats: [{ label: "AKTIVE KAMPANJER", value: "14", sub: "Meta · Google · TikTok", trend: "ROAS 4.2x snitt", tone: "neutral" },
-            { label: "SPEND I DAG", value: "12.8k", sub: "av 50k dagsbudsjett", trend: "+18% konv.", tone: "up" }],
-    spark: [3.1, 3.4, 3.2, 3.6, 3.8, 4.0, 4.2, 4.1, 4.3, 4.5, 4.4, 4.6],
-    breadcrumb: "Meta · Google · TikTok · Klaviyo · SMS",
-  },
-  {
-    id: "koblinger", name: "Koblinger", tag: "Koble til, bygg landingssider", color: "#059669", soft: "bg-emerald-50",
-    stats: [{ label: "AKTIVE KOBLINGER", value: "8", sub: "alle synker", trend: "100% oppetid", tone: "up" },
-            { label: "EVENTS SISTE TIME", value: "1 248", sub: "alle kilder samlet", trend: "+12% vs snitt", tone: "up" }],
-    spark: [800, 920, 1050, 1100, 980, 1180, 1248],
-    breadcrumb: "Woo · Shopify · 4 custom landings",
-  },
-];
-
-const TONE_STYLES: Record<TrendTone, { color: string; arrow: string }> = {
-  up:      { color: "text-emerald-600", arrow: "↗" },
-  down:    { color: "text-rose-600",    arrow: "↘" },
-  neutral: { color: "text-slate-500",   arrow: "→" },
+const HUB_META: Record<HubTileKey, { name: string; tag: string; color: string; soft: string }> = {
+  nettbutikk: { name: "Nettbutikk",     tag: "Daglig drift av e-handel",      color: "#2563EB", soft: "bg-blue-50" },
+  innhold:    { name: "Innhold & SEO",  tag: "Skap, planlegg, optimaliser",   color: "#7C3AED", soft: "bg-violet-50" },
+  marked:     { name: "Markedsføring",  tag: "Drift trafikk, mål alt",        color: "#DB2777", soft: "bg-pink-50" },
+  koblinger:  { name: "Koblinger",      tag: "Koble til, bygg landingssider", color: "#059669", soft: "bg-emerald-50" },
 };
 
-type AiInsightItem = {
-  tone: "kritisk" | "mulighet" | "advarsel";
-  label: string;
-  text: string;
-  sub: string;
-  hubKey: HubTileKey;
-  testId: string;
+const HUB_ICON: Record<HubTileKey, string> = {
+  nettbutikk: "$",
+  innhold: "✎",
+  marked: "◎",
+  koblinger: "⊕",
 };
-const aiInsights: AiInsightItem[] = [
-  { tone: "kritisk", label: "KRITISK · NETTBUTIKK", text: "Solkrem SPF50 går tom på 36 timer", sub: "Auto-bestilling klar i Nettbutikk-hub. Trykk for å bekrefte.",
-    hubKey: "nettbutikk", testId: "ai-insight-spf50" },
-  { tone: "mulighet", label: "MULIGHET · MARKED", text: "TikTok «Bronze Glow» har 5.8x ROAS — øk budsjett 50%", sub: "Estimert +12k inntekt. Innholds-hub har klar 3 nye creatives.",
-    hubKey: "marked", testId: "ai-insight-tiktok-roas" },
-  { tone: "advarsel", label: "ADVARSEL · KOBLINGER", text: "Klarna-shop sync forsinket — 8 ordre venter", sub: "Webhook svarer ikke. Feilsøk i Koblinger-hub.",
-    hubKey: "koblinger", testId: "ai-insight-klarna-sync" },
-];
 
-type ActivityItem = { t: string; hub: string; icon: string; color: string; text: string; hubKey: HubTileKey; testId: string };
-const activity: ActivityItem[] = [
-  { t: "for 2 min", hub: "Nettbutikk", icon: "$", color: "bg-blue-500", text: "Ny ordre #4892 — Ingrid Halvorsen — kr 1 240",
-    hubKey: "nettbutikk", testId: "activity-ordre-4892" },
-  { t: "for 8 min", hub: "Markedsføring", icon: "◎", color: "bg-pink-500", text: "Kampanje «Vår-bronze» nådde 50k visninger — ROAS 5.8x",
-    hubKey: "marked", testId: "activity-kampanje-var-bronze" },
-  { t: "for 14 min", hub: "Innhold", icon: "✎", color: "bg-violet-500", text: "Artikkel «Slik velger du selvbruning» publisert til 4 landingssider",
-    hubKey: "innhold", testId: "activity-artikkel-selvbruning" },
-  { t: "for 22 min", hub: "Koblinger", icon: "⊕", color: "bg-emerald-500", text: "Ny landingsside «klarnashop.royaltan.no» aktivert",
-    hubKey: "koblinger", testId: "activity-landing-klarnashop" },
-  { t: "for 38 min", hub: "Nettbutikk", icon: "$", color: "bg-blue-500", text: "Lager-varsel: After-sun balm under 50 enheter (Bergen)",
-    hubKey: "nettbutikk", testId: "activity-lager-aftersun" },
-  { t: "for 1 t", hub: "Markedsføring", icon: "◎", color: "bg-pink-500", text: "AI pauset Google-kampanje «Selvbruning sommer» — 0x ROAS",
-    hubKey: "marked", testId: "activity-google-pauset" },
-  { t: "for 1 t", hub: "Innhold", icon: "✎", color: "bg-violet-500", text: "7 nye ad-creatives generert for Meta — venter review",
-    hubKey: "innhold", testId: "activity-creatives-meta" },
-];
+const HUB_LABEL: Record<HubTileKey, string> = {
+  nettbutikk: "Nettbutikk",
+  innhold: "Innhold",
+  marked: "Marked",
+  koblinger: "Koblinger",
+};
 
-// Hver hurtig-handling peker til den hub-en hvor handlingen utføres. Klikket
-// går via samme hub-strip-mapping som NerveShell-toppstripa, slik at brukeren
-// lander direkte i riktig hub uten ekstra mellomsteg.
-type QuickAction = { label: string; icon: string; color: string; hub: HubTileKey; hubLabel: string };
-const quickActions: QuickAction[] = [
-  { label: "Generer artikkel", icon: "✎", color: "#7C3AED", hub: "innhold", hubLabel: "Innhold & SEO" },
-  { label: "Ny kampanje", icon: "◎", color: "#DB2777", hub: "marked", hubLabel: "Markedsføring" },
-  { label: "Koble butikk", icon: "⊕", color: "#059669", hub: "koblinger", hubLabel: "Koblinger" },
-  { label: "Bygg landingsside", icon: "▦", color: "#059669", hub: "koblinger", hubLabel: "Koblinger" },
-  { label: "Eksporter rapport", icon: "↓", color: "#2563EB", hub: "nettbutikk", hubLabel: "Nettbutikk" },
-];
+const HUB_DOT_BG: Record<HubTileKey, string> = {
+  nettbutikk: "bg-blue-500",
+  innhold: "bg-violet-500",
+  marked: "bg-pink-500",
+  koblinger: "bg-emerald-500",
+};
 
-type HealthRow =
-  | { kind: "hub"; name: string; state: HealthState; n: string; hubKey: HubTileKey; testId: string }
-  | { kind: "nav"; name: string; state: HealthState; n: string; navId: string; testId: string };
-const healthRows: HealthRow[] = [
-  { kind: "hub", name: "Nettbutikk-hub", state: "ok",   n: "100%",          hubKey: "nettbutikk", testId: "health-nettbutikk" },
-  { kind: "hub", name: "Innhold-hub",    state: "ok",   n: "100%",          hubKey: "innhold",    testId: "health-innhold" },
-  { kind: "hub", name: "Marked-hub",     state: "ok",   n: "100%",          hubKey: "marked",     testId: "health-marked" },
-  { kind: "hub", name: "Koblinger-hub",  state: "warn", n: "1 advarsel",    hubKey: "koblinger",  testId: "health-koblinger" },
-  { kind: "nav", name: "AI-tjenester",   state: "ok",   n: "GPT-5 + Claude", navId: "ai-pol",     testId: "health-ai" },
-];
 
 export default function MatrixCorePanel() {
-  // Hub-strip-handler i NerveShell-konteksten — samme bridge som toppstripen og
-  // kommando-paletten bruker. null hvis komponenten åpnes utenfor admin-shell
-  // (mockup-sandbox alenestående); vi nedgradere da pent til ikke-klikkbar.
   const onHubSelect = useNerveHubSelect();
   const handleHub = onHubSelect ?? (() => {});
   const onNavSelect = useNerveNavSelect();
   const handleNav = (id: string) => () => onNavSelect?.(id, "matrixcore");
+
+  const systemStats = useSystemStats();
+  const orderStats = useOrderStats(1);
+  const orderStats30 = useOrderStats(30);
+  const contentStats = useContentStats();
+  const marketingStats = useMarketingStats();
+  const channelSplit = useChannelSplit(7);
+  const integrations = useIntegrationsStats();
+  const inventory = useInventoryAlerts();
+  const activity = useActivityStream(8);
+
+  const isLoading =
+    systemStats.isLoading ||
+    orderStats.isLoading ||
+    contentStats.isLoading ||
+    marketingStats.isLoading ||
+    integrations.isLoading;
+
+  const errorList = [
+    systemStats.error,
+    orderStats.error,
+    orderStats30.error,
+    contentStats.error,
+    marketingStats.error,
+    channelSplit.error,
+    integrations.error,
+    inventory.error,
+    activity.error,
+  ].filter(Boolean) as Error[];
+
+  const refetchAll = () => {
+    systemStats.refetch();
+    orderStats.refetch();
+    orderStats30.refetch();
+    contentStats.refetch();
+    marketingStats.refetch();
+    channelSplit.refetch();
+    integrations.refetch();
+    inventory.refetch();
+    activity.refetch();
+  };
+
+  const integrationsLive = integrations.data?.statusCounts?.live ?? 0;
+  const integrationsTotal = integrations.data
+    ? (integrations.data.statusCounts.live ?? 0) +
+      (integrations.data.statusCounts.ok ?? 0) +
+      (integrations.data.statusCounts.warn ?? 0) +
+      (integrations.data.statusCounts.down ?? 0)
+    : 0;
+  const integrationsBucket: HealthState =
+    (integrations.data?.statusCounts.down ?? 0) > 0
+      ? "crit"
+      : (integrations.data?.statusCounts.warn ?? 0) > 0
+      ? "warn"
+      : integrations.data
+      ? "ok"
+      : "neutral";
+
+  const channelSpark = channelSplit.data?.channels.slice(0, 7).map((c) => c.revenue) ?? [];
+
+  const orderTrend = orderStats30.data?.totalRevenue ?? 0;
+  const orderTrendSpark = (() => {
+    const sources = orderStats30.data?.ordersBySource ?? [];
+    if (sources.length === 0) return [0, 0];
+    return sources.slice(-12).map((s) => s.revenue);
+  })();
+
+  const inventoryLow = inventory.data?.alerts.length ?? 0;
+  const inventoryHubBucket: HealthState = inventoryLow > 0 ? "warn" : "ok";
+
+  const hubTiles: {
+    id: HubTileKey;
+    stats: { label: string; value: string; sub: string; trend: string; tone: "up" | "down" | "neutral" }[];
+    spark: number[];
+    breadcrumb: string;
+  }[] = [
+    {
+      id: "nettbutikk",
+      stats: [
+        {
+          label: "OMSETNING I DAG",
+          value: orderStats.data ? `kr ${formatNok(orderStats.data.totalRevenue)}` : "—",
+          sub: orderStats.data ? `${orderStats.data.completedOrders} fullførte` : "",
+          trend: orderStats.data ? `${orderStats.data.totalOrders} ordre i dag` : "",
+          tone: "neutral",
+        },
+        {
+          label: "ÅPNE ORDRE",
+          value: orderStats.data ? String(orderStats.data.pendingOrders) : "—",
+          sub: orderStats.data && orderStats.data.failedOrders > 0 ? `${orderStats.data.failedOrders} feilede` : "venter behandling",
+          trend: orderStats.data ? `kr ${formatNok(orderStats.data.pendingRevenue)} i pipeline` : "",
+          tone: orderStats.data && orderStats.data.failedOrders > 0 ? "down" : "neutral",
+        },
+      ],
+      spark: orderTrendSpark.length > 0 ? orderTrendSpark : [0, 0, 0, 0],
+      breadcrumb: orderStats30.data
+        ? `30 d: ${orderStats30.data.totalOrders} ordre · kr ${formatNok(orderTrend)}`
+        : "—",
+    },
+    {
+      id: "innhold",
+      stats: [
+        {
+          label: "PUBLISERT TOTALT",
+          value: contentStats.data ? String(contentStats.data.published) : "—",
+          sub: contentStats.data ? `av ${contentStats.data.totalArticles} artikler` : "",
+          trend: contentStats.data ? `${contentStats.data.drafts} utkast` : "",
+          tone: "neutral",
+        },
+        {
+          label: "I REVIEW-KØ",
+          value: contentStats.data ? String(contentStats.data.needsReview + contentStats.data.queued) : "—",
+          sub: contentStats.data ? `${contentStats.data.needsReview} trenger gjennomgang` : "",
+          trend: contentStats.data?.lastPublished?.title
+            ? `Sist: ${contentStats.data.lastPublished.title}`
+            : "—",
+          tone: "neutral",
+        },
+      ],
+      spark: [],
+      breadcrumb: contentStats.data?.lastPublished?.publishedAt
+        ? `Sist publisert ${formatRelative(contentStats.data.lastPublished.publishedAt)}`
+        : "Ingen publiseringer",
+    },
+    {
+      id: "marked",
+      stats: [
+        {
+          label: "AKTIVE KAMPANJER",
+          value: marketingStats.data ? String(marketingStats.data.activeCampaigns) : "—",
+          sub: marketingStats.data ? `${marketingStats.data.activeEmailFlows} e-post-flows` : "",
+          trend: marketingStats.data ? `ROAS ${marketingStats.data.roas.toFixed(1)}x` : "",
+          tone: "neutral",
+        },
+        {
+          label: "SPEND 30d",
+          value: marketingStats.data ? `kr ${formatNok(marketingStats.data.totalSpend30d)}` : "—",
+          sub: marketingStats.data ? `${marketingStats.data.totalConversions} konv.` : "",
+          trend: marketingStats.data ? `kr ${formatNok(marketingStats.data.cumulativeRevenue)} omsetn.` : "",
+          tone: "neutral",
+        },
+      ],
+      spark: channelSpark.length > 0 ? channelSpark : [0, 0, 0, 0],
+      breadcrumb: channelSplit.data
+        ? `${channelSplit.data.channels.length} kanaler · ${channelSplit.data.totalOrders} ordre 7d`
+        : "—",
+    },
+    {
+      id: "koblinger",
+      stats: [
+        {
+          label: "AKTIVE KOBLINGER",
+          value: integrations.data ? `${integrationsLive}/${integrationsTotal}` : "—",
+          sub: integrations.data ? `${integrations.data.statusCounts.warn ?? 0} advarsler` : "",
+          trend: integrations.data
+            ? `${integrations.data.statusCounts.down ?? 0} nede`
+            : "",
+          tone:
+            (integrations.data?.statusCounts.down ?? 0) > 0
+              ? "down"
+              : (integrations.data?.statusCounts.warn ?? 0) > 0
+              ? "neutral"
+              : "up",
+        },
+        {
+          label: "WEBHOOKS AKTIVE",
+          value: integrations.data ? `${integrations.data.webhooksActive}/${integrations.data.webhooksTotal}` : "—",
+          sub: integrations.data ? `${integrations.data.syncErrors24h} sync-feil 24t` : "",
+          trend: integrations.data?.lastSync?.startedAt
+            ? `Sist sync ${formatRelative(integrations.data.lastSync.startedAt)}`
+            : "—",
+          tone: "neutral",
+        },
+      ],
+      spark: [],
+      breadcrumb: integrations.data
+        ? `${integrations.data.platforms.length} plattformer`
+        : "—",
+    },
+  ];
+
+  const TONE_STYLES: Record<"up" | "down" | "neutral", { color: string; arrow: string }> = {
+    up: { color: "text-emerald-600", arrow: "↗" },
+    down: { color: "text-rose-600", arrow: "↘" },
+    neutral: { color: "text-slate-500", arrow: "→" },
+  };
+
+  const aiInsights: { tone: "kritisk" | "advarsel" | "mulighet"; label: string; text: string; sub: string; hubKey: HubTileKey; testId: string }[] = [];
+
+  if (inventory.data && inventory.data.alerts.length > 0) {
+    const top = inventory.data.alerts[0];
+    aiInsights.push({
+      tone: top.severity === "out" ? "kritisk" : "advarsel",
+      label: `${top.severity === "out" ? "KRITISK" : "ADVARSEL"} · NETTBUTIKK`,
+      text: `${top.productName} — ${top.severity === "out" ? "tom på lager" : `${top.stock} stk igjen (terskel ${top.threshold})`}`,
+      sub: `Vurder innkjøp eller pause i markedsføring til lager er fylt.`,
+      hubKey: "nettbutikk",
+      testId: "ai-insight-inventory",
+    });
+  }
+  if (marketingStats.data && marketingStats.data.roas > 0) {
+    aiInsights.push({
+      tone: marketingStats.data.roas >= 4 ? "mulighet" : "advarsel",
+      label: marketingStats.data.roas >= 4 ? "MULIGHET · MARKED" : "ADVARSEL · MARKED",
+      text: `Snitt-ROAS er ${marketingStats.data.roas.toFixed(1)}x på ${marketingStats.data.activeCampaigns} aktive kampanjer`,
+      sub: `${marketingStats.data.totalConversions} konverteringer på kr ${formatNok(marketingStats.data.totalSpend30d)} brukt siste 30 d.`,
+      hubKey: "marked",
+      testId: "ai-insight-marketing-roas",
+    });
+  }
+  if (integrations.data && (integrations.data.statusCounts.down ?? 0) > 0) {
+    aiInsights.push({
+      tone: "kritisk",
+      label: "KRITISK · KOBLINGER",
+      text: `${integrations.data.statusCounts.down} integrasjon(er) nede`,
+      sub: `${integrations.data.syncErrors24h} sync-feil siste 24 t — feilsøk i Koblinger-hub.`,
+      hubKey: "koblinger",
+      testId: "ai-insight-integrations-down",
+    });
+  } else if (integrations.data && (integrations.data.statusCounts.warn ?? 0) > 0) {
+    aiInsights.push({
+      tone: "advarsel",
+      label: "ADVARSEL · KOBLINGER",
+      text: `${integrations.data.statusCounts.warn} integrasjon(er) gir advarsel`,
+      sub: `${integrations.data.syncErrors24h} sync-feil 24 t. Vurder re-autentisering.`,
+      hubKey: "koblinger",
+      testId: "ai-insight-integrations-warn",
+    });
+  }
+
+  const healthRows: ({ kind: "hub"; name: string; state: HealthState; n: string; hubKey: HubTileKey; testId: string }
+    | { kind: "nav"; name: string; state: HealthState; n: string; navId: string; testId: string })[] = [
+    { kind: "hub", name: "Nettbutikk-hub", state: orderStats.data ? "ok" : "neutral",
+      n: orderStats.data ? `${orderStats.data.totalOrders} ordre i dag` : "—", hubKey: "nettbutikk", testId: "health-nettbutikk" },
+    { kind: "hub", name: "Innhold-hub", state: contentStats.data ? "ok" : "neutral",
+      n: contentStats.data ? `${contentStats.data.published} publisert` : "—", hubKey: "innhold", testId: "health-innhold" },
+    { kind: "hub", name: "Marked-hub", state: marketingStats.data ? "ok" : "neutral",
+      n: marketingStats.data ? `${marketingStats.data.activeCampaigns} kampanjer` : "—", hubKey: "marked", testId: "health-marked" },
+    { kind: "hub", name: "Koblinger-hub", state: integrationsBucket,
+      n: integrations.data ? `${integrationsLive}/${integrationsTotal} live` : "—", hubKey: "koblinger", testId: "health-koblinger" },
+    { kind: "hub", name: "Lager (Nettbutikk)", state: inventoryHubBucket,
+      n: inventory.data ? `${inventoryLow} varsler` : "—", hubKey: "nettbutikk", testId: "health-inventory" },
+  ];
+
+  if (systemStats.data?.autopilot) {
+    healthRows.push({
+      kind: "nav",
+      name: "AI-autopilot",
+      state: systemStats.data.autopilot.enabled ? "ok" : "neutral",
+      n: systemStats.data.autopilot.enabled ? "Aktiv" : "Av",
+      navId: "auto",
+      testId: "health-autopilot",
+    });
+  }
+
+  const quickActions: { label: string; icon: string; color: string; hub: HubTileKey; hubLabel: string }[] = [
+    { label: "Generer artikkel",   icon: "✎", color: "#7C3AED", hub: "innhold",    hubLabel: "Innhold & SEO" },
+    { label: "Ny kampanje",        icon: "◎", color: "#DB2777", hub: "marked",     hubLabel: "Markedsføring" },
+    { label: "Koble butikk",       icon: "⊕", color: "#059669", hub: "koblinger",  hubLabel: "Koblinger" },
+    { label: "Bygg landingsside",  icon: "▦", color: "#059669", hub: "koblinger",  hubLabel: "Koblinger" },
+    { label: "Eksporter rapport",  icon: "↓", color: "#2563EB", hub: "nettbutikk", hubLabel: "Nettbutikk" },
+  ];
+
+  const subtitle = systemStats.data
+    ? `Status fra alle 4 hubs · ${systemStats.data.unreadNotifications} uleste varsler · ${systemStats.data.auditEvents24h} hendelser 24t`
+    : "Status fra alle 4 hubs — sanntid";
+
   return (
     <NerveShell
       activeHub="matrixcore"
       brand="Royal Tan"
       productName="MATRIXCORE"
       pageCrumbs={["MatrixCore", "Start"]}
-      pageTitle="God kveld, Silje"
-      pageSubtitle="Status fra alle 4 hubs — sanntid"
+      pageTitle="MatrixCore-panel"
+      pageSubtitle={subtitle}
       nav={matrixcoreNav("start")}
       accent={accent}
-      liveLabel="ALLE HUBS LIVE"
+      liveLabel={isLoading ? "LASTER …" : "ALLE HUBS LIVE"}
       headerActions={
         <>
-          <button className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider">⌘K AI-ASSISTENT</button>
-          <button className="px-3 py-1.5 text-xs bg-slate-900 text-white rounded-md hover:bg-slate-800 font-mono tracking-wider">+ KOBLE NY KILDE</button>
+          <button className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider" data-testid="btn-ai-assistent">⌘K AI-ASSISTENT</button>
+          <button className="px-3 py-1.5 text-xs bg-slate-900 text-white rounded-md hover:bg-slate-800 font-mono tracking-wider" data-testid="btn-ny-kilde">+ KOBLE NY KILDE</button>
         </>
       }
     >
-      {/* Hub-tiles — den sentrale switcher */}
+      {errorList.length > 0 && (
+        <ErrorBanner
+          title="Kunne ikke hente full statusoversikt"
+          detail={errorList.map((e) => describeError(e)).join(" · ")}
+          onRetry={refetchAll}
+        />
+      )}
+
       <div>
         <div className="flex items-center justify-between mb-3">
           <div>
             <div className="text-[11px] tracking-[0.2em] text-slate-500 font-mono uppercase">Hubs</div>
             <div className="text-base font-semibold text-slate-800">Velg perspektiv — alle deler samme datalag</div>
           </div>
-          <div className="text-[11px] text-slate-400 font-mono">SOURCE · ALLE KILDER ▾</div>
+          <div className="text-[11px] text-slate-400 font-mono">SOURCE · ALLE KILDER</div>
         </div>
         <div className="grid grid-cols-4 gap-4">
-          {hubTiles.map((h) => (
-            <button
-              key={h.id}
-              onClick={() => handleHub(h.id)}
-              data-testid={`tile-hub-${h.id}`}
-              className="group relative bg-white rounded-xl border border-slate-200 p-5 text-left hover:shadow-lg transition overflow-hidden"
-              style={{ boxShadow: `inset 4px 0 0 ${h.color}` }}
-            >
-              <div
-                aria-hidden
-                className="absolute -top-12 -right-8 w-32 h-32 rounded-full opacity-10 blur-2xl pointer-events-none"
-                style={{ background: h.color }}
-              />
-              <div className="flex items-start justify-between mb-3">
-                <div>
-                  <div className="text-[10px] tracking-[0.2em] uppercase font-mono" style={{ color: h.color }}>HUB</div>
-                  <div className="text-lg font-semibold text-slate-900 leading-tight">{h.name}</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{h.tag}</div>
+          {hubTiles.map((h) => {
+            const meta = HUB_META[h.id];
+            return (
+              <button
+                key={h.id}
+                onClick={() => handleHub(h.id)}
+                data-testid={`tile-hub-${h.id}`}
+                className="group relative bg-white rounded-xl border border-slate-200 p-5 text-left hover:shadow-lg transition overflow-hidden"
+                style={{ boxShadow: `inset 4px 0 0 ${meta.color}` }}
+              >
+                <div
+                  aria-hidden
+                  className="absolute -top-12 -right-8 w-32 h-32 rounded-full opacity-10 blur-2xl pointer-events-none"
+                  style={{ background: meta.color }}
+                />
+                <div className="flex items-start justify-between mb-3">
+                  <div>
+                    <div className="text-[10px] tracking-[0.2em] uppercase font-mono" style={{ color: meta.color }}>HUB</div>
+                    <div className="text-lg font-semibold text-slate-900 leading-tight">{meta.name}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{meta.tag}</div>
+                  </div>
+                  <div className={`w-9 h-9 rounded-md ${meta.soft} grid place-items-center`} style={{ color: meta.color }}>→</div>
                 </div>
-                <div className={`w-9 h-9 rounded-md ${h.soft} grid place-items-center`} style={{ color: h.color }}>→</div>
-              </div>
-              <div className="space-y-2.5 mb-3">
-                {h.stats.map((s, i) => {
-                  const ts = TONE_STYLES[s.tone];
-                  return (
-                    <div key={i}>
-                      <div className="text-[9px] tracking-[0.15em] uppercase text-slate-400 font-mono">{s.label}</div>
-                      <div className="flex items-baseline gap-2 mt-0.5">
-                        <span className="text-xl font-semibold text-slate-900 tabular-nums">{s.value}</span>
-                        <span className="text-[10px] text-slate-500">{s.sub}</span>
+                <div className="space-y-2.5 mb-3">
+                  {h.stats.map((s, i) => {
+                    const ts = TONE_STYLES[s.tone];
+                    return (
+                      <div key={i}>
+                        <div className="text-[9px] tracking-[0.15em] uppercase text-slate-400 font-mono">{s.label}</div>
+                        <div className="flex items-baseline gap-2 mt-0.5">
+                          <span className="text-xl font-semibold text-slate-900 tabular-nums">{s.value}</span>
+                          <span className="text-[10px] text-slate-500">{s.sub}</span>
+                        </div>
+                        <div className={`text-[10px] mt-0.5 ${ts.color}`}>{ts.arrow} {s.trend}</div>
                       </div>
-                      <div className={`text-[10px] mt-0.5 ${ts.color}`}>{ts.arrow} {s.trend}</div>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                <div className="text-[10px] text-slate-400 font-mono truncate">{h.breadcrumb}</div>
-                <Sparkline data={h.spark} color={h.color} height={20} />
-              </div>
-            </button>
-          ))}
+                    );
+                  })}
+                </div>
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+                  <div className="text-[10px] text-slate-400 font-mono truncate">{h.breadcrumb}</div>
+                  {h.spark.length > 0 && <Sparkline data={h.spark} color={meta.color} height={20} />}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Cross-hub AI insights */}
-      <AiInsightRow
-        title="AI-innsikt på tvers av hubs"
-        updated="OPPDATERT NETTOPP"
-        items={aiInsights.map((it) => ({
-          tone: it.tone,
-          label: it.label,
-          text: it.text,
-          sub: it.sub,
-          onClick: () => handleHub(it.hubKey),
-          testId: it.testId,
-        }))}
-      />
+      {aiInsights.length > 0 && (
+        <AiInsightRow
+          title="AI-innsikt på tvers av hubs"
+          updated="OPPDATERT NETTOPP"
+          items={aiInsights.map((it) => ({
+            tone: it.tone,
+            label: it.label,
+            text: it.text,
+            sub: it.sub,
+            onClick: () => handleHub(it.hubKey),
+            testId: it.testId,
+          }))}
+        />
+      )}
 
-      {/* Activity + Quick actions */}
       <div className="grid grid-cols-3 gap-4">
-        <Card title="Aktivitet på tvers" subtitle="Siste 60 minutter" className="col-span-2"
-          action={<button className={`text-[11px] ${accent.text} font-mono`}>SE ALL LOGG →</button>}
+        <Card title="Aktivitet på tvers" subtitle="Siste hendelser" className="col-span-2"
+          action={<button className={`text-[11px] ${accent.text} font-mono`} onClick={handleNav("aktivitet")} data-testid="btn-all-activity">SE ALL LOGG →</button>}
         >
-          <ul className="space-y-3">
-            {activity.map((a, i) => (
-              <li key={i} className="border-b border-slate-100 last:border-0">
-                <button
-                  type="button"
-                  onClick={() => handleHub(a.hubKey)}
-                  data-testid={a.testId}
-                  className="w-full text-left flex items-start gap-3 pb-3 last:pb-0 -mx-2 px-2 py-1 rounded-md hover:bg-slate-50 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-                >
-                  <div className={`w-7 h-7 rounded-md ${a.color} text-white grid place-items-center text-xs shrink-0`}>{a.icon}</div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 text-[10px] mb-0.5">
-                      <span className="text-slate-400 font-mono uppercase tracking-wider">{a.t}</span>
-                      <span className="text-slate-300">·</span>
-                      <span className="font-mono uppercase tracking-wider text-slate-500">{a.hub}</span>
-                    </div>
-                    <div className="text-sm text-slate-800">{a.text}</div>
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {activity.isLoading && <LoadingPanel label="Laster aktivitet …" />}
+          {activity.error && (
+            <ErrorBanner
+              title="Kunne ikke hente aktivitet"
+              detail={describeError(activity.error)}
+              onRetry={() => activity.refetch()}
+            />
+          )}
+          {activity.data && activity.data.length === 0 && (
+            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="activity-empty">
+              Ingen hendelser registrert ennå.
+            </div>
+          )}
+          {activity.data && activity.data.length > 0 && (
+            <ul className="space-y-3">
+              {activity.data.map((a) => {
+                const hubKey: HubTileKey = a.hub === "innhold" ? "innhold" : "nettbutikk";
+                const meta = HUB_META[hubKey];
+                return (
+                  <li key={a.id} className="border-b border-slate-100 last:border-0">
+                    <button
+                      type="button"
+                      onClick={() => handleHub(hubKey)}
+                      data-testid={`activity-${a.id}`}
+                      className="w-full text-left flex items-start gap-3 pb-3 last:pb-0 -mx-2 px-2 py-1 rounded-md hover:bg-slate-50 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                    >
+                      <div className={`w-7 h-7 rounded-md ${HUB_DOT_BG[hubKey]} text-white grid place-items-center text-xs shrink-0`}>{HUB_ICON[hubKey]}</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 text-[10px] mb-0.5">
+                          <span className="text-slate-400 font-mono uppercase tracking-wider">{formatRelative(a.ts)}</span>
+                          <span className="text-slate-300">·</span>
+                          <span className="font-mono uppercase tracking-wider text-slate-500">{meta.name}</span>
+                        </div>
+                        <div className="text-sm text-slate-800">{a.label}</div>
+                        {a.sub && <div className="text-[11px] text-slate-500 truncate">{a.sub}</div>}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </Card>
 
         <div className="space-y-4">
@@ -245,7 +479,7 @@ export default function MatrixCorePanel() {
                   <div className="w-8 h-8 rounded-md grid place-items-center text-white text-sm" style={{ background: q.color }}>{q.icon}</div>
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium text-slate-800">{q.label}</div>
-                    <div className="text-[10px] text-slate-500 font-mono uppercase tracking-wider">→ {q.hubLabel}-hub</div>
+                    <div className="text-[10px] text-slate-500 font-mono uppercase tracking-wider">→ {HUB_LABEL[q.hub]}-hub</div>
                   </div>
                   <span className="text-slate-300">→</span>
                 </button>
