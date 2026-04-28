@@ -44,8 +44,12 @@ const FilmPage = lazy(() => import("@/pages/landing/FilmPage"));
 const ErfaringerPage = lazy(() => import("@/pages/erfaringer"));
 const VideoomtalePage = lazy(() => import("@/pages/videoomtale"));
 const VilkarProduktomtalerPage = lazy(() => import("@/pages/vilkar-produktomtaler"));
-import AdminDashboard from "@/pages/admin/index";
-const AdminPage = lazy(() => import("@/pages/admin/Page"));
+import {
+  default as AdminPage,
+  AdminRootPage,
+  AdminHubPage,
+  AdminHubSubPage,
+} from "@/pages/admin/Page";
 const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
 const RapportPage = lazy(() => import("@/pages/RapportPage"));
@@ -167,27 +171,11 @@ const STATIC_ROUTES = [
   "/historier/lene",
   "/logos",
   "/admin",
-  "/admin/dashboard",
-  "/admin/salg",
+  "/admin/matrixcore",
+  "/admin/nettbutikk",
   "/admin/innhold",
-  "/admin/markedsforing",
-  "/admin/analyse",
-  "/admin/innsikt",
-  "/admin/system",
-  "/admin/ordre",
-  "/admin/produksjon",
-  "/admin/kampanjer",
-  "/admin/nyhetsbrev",
-  "/admin/ytelse",
-  "/admin/anmeldelser",
-  "/admin/drift",
-  "/admin/markedsforing/drift",
-  "/admin/markedsforing/kampanjer",
-  "/admin/seo",
-  "/admin/innstillinger",
-  "/admin/begreper",
-  "/admin/content-review",
-  "/admin/review",
+  "/admin/marked",
+  "/admin/koblinger",
   "/erfaringer",
   "/anmeldelse",
   "/videoomtale",
@@ -234,60 +222,7 @@ function Router() {
         <Route path="/artikkel/:slug" component={ArtikkelPage} />
         <Route path="/kategori/:slug" component={KategoriPage} />
         <Route path="/logos" component={Logos} />
-        <Route path="/admin/review/:articleId">
-          {(params) => (
-            <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
-                <AdminDashboard initialTab="content-review" initialReviewArticleId={params.articleId} />
-              </Suspense>
-            </AdminErrorBoundary>
-          )}
-        </Route>
-        <Route path="/admin/innhold/:articleId">
-          {(params) => (
-            <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
-                <ArticleHub />
-              </Suspense>
-            </AdminErrorBoundary>
-          )}
-        </Route>
-        <Route path="/admin/blueprint/:planItemId">
-          {(params) => (
-            <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
-                <BlueprintEditor />
-              </Suspense>
-            </AdminErrorBoundary>
-          )}
-        </Route>
-        <Route path="/admin/markedsforing/kampanjer/:id">
-          {(params) => (
-            <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
-                <AdminDashboard initialTab="markedsforing" initialCampaignHubId={params.id} />
-              </Suspense>
-            </AdminErrorBoundary>
-          )}
-        </Route>
-        <Route path="/admin/markedsforing/drift">
-          {() => (
-            <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
-                <AdminDashboard initialTab="markedsforing" initialDriftView />
-              </Suspense>
-            </AdminErrorBoundary>
-          )}
-        </Route>
-        <Route path="/admin/salg/kunder/:id">
-          {(params) => (
-            <AdminErrorBoundary>
-              <Suspense fallback={<AdminLoader />}>
-                <AdminDashboard initialTab="kunder" initialCustomerHubId={params.id} />
-              </Suspense>
-            </AdminErrorBoundary>
-          )}
-        </Route>
+        {/* Power-user fallback: any `_shell/`-component by name. */}
         <Route path="/admin/p/:component">
           {() => (
             <AdminErrorBoundary>
@@ -297,11 +232,42 @@ function Router() {
             </AdminErrorBoundary>
           )}
         </Route>
-        <Route path="/admin/:tab">
-          {(params) => (
+        {/* Per-article workspace (ArticleHub) — moved from /admin/innhold/:id
+            so it does not collide with the new /admin/innhold/:page hub route. */}
+        <Route path="/admin/artikkel/:articleId">
+          {() => (
             <AdminErrorBoundary>
               <Suspense fallback={<AdminLoader />}>
-                <AdminDashboard initialTab={params.tab} />
+                <ArticleHub />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        {/* Per-blueprint editor for content-plan items. */}
+        <Route path="/admin/blueprint/:planItemId">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <BlueprintEditor />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        {/* Hub-aware routing — canonical user-facing URLs. */}
+        <Route path="/admin/:hub/:page">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminHubSubPage />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        <Route path="/admin/:hub">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminHubPage />
               </Suspense>
             </AdminErrorBoundary>
           )}
@@ -310,7 +276,7 @@ function Router() {
           {() => (
             <AdminErrorBoundary>
               <Suspense fallback={<AdminLoader />}>
-                <AdminDashboard />
+                <AdminRootPage />
               </Suspense>
             </AdminErrorBoundary>
           )}

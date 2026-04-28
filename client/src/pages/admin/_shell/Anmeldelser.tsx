@@ -1,0 +1,235 @@
+import { useCallback, useMemo } from "react";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
+import { AnmeldelseDetaljDrawerOverlay, AnmeldelseRecord } from "./AnmeldelseDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
+import { useAdminReviews, useAdminReviewStats, formatRelative, type ReviewRow } from "@/hooks/useAdminApi";
+
+const accent = ACCENTS.blue;
+
+const nav = nettbutikkNav("anm");
+
+type AiCheck = "Ren" | "Sjekk" | "Banneord";
+const aiCheckTone: Record<AiCheck, { bg: string; fg: string }> = {
+  "Ren":      { bg: "bg-emerald-50", fg: "text-emerald-700" },
+  "Sjekk":    { bg: "bg-amber-50",   fg: "text-amber-700"   },
+  "Banneord": { bg: "bg-rose-50",    fg: "text-rose-700"    },
+};
+
+const RUDE_WORDS = ["dritt", "faen", "helvete", "jævl", "fitte", "shit", "fuck"];
+
+function aiCheckFromText(text: string | null, rating: number): AiCheck {
+  const t = (text || "").toLowerCase();
+  if (RUDE_WORDS.some((w) => t.includes(w))) return "Banneord";
+  if (rating <= 2) return "Sjekk";
+  return "Ren";
+}
+
+function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+  );
+}
+
+function reviewToRecord(r: ReviewRow): AnmeldelseRecord {
+  return {
+    id: r.id,
+    rating: r.rating,
+    navn: r.customerName || "Anonym",
+    verifisert: !!r.customerEmail,
+    produkt: r.productId ?? "—",
+    dato: formatRelative(r.createdAt),
+    tekst: r.reviewText || r.title || "",
+    ai: aiCheckFromText(r.reviewText, r.rating),
+  };
+}
+
+export default function Anmeldelser() {
+  const reviewsQ = useAdminReviews({ limit: 50 });
+  const statsQ = useAdminReviewStats();
+
+  const all = reviewsQ.data || [];
+  const stats = statsQ.data;
+
+  const pending = useMemo(() => all.filter((r) => r.status === "pending"), [all]);
+  const flagged = useMemo(() => all.filter((r) => aiCheckFromText(r.reviewText, r.rating) !== "Ren"), [all]);
+
+  const perProdukt = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of all) {
+      const k = r.productId || "—";
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10);
+  }, [all]);
+
+  const resolveAnmeldelse = useCallback((id: string): AnmeldelseRecord | null => {
+    const r = all.find((x) => x.id === id);
+    if (!r) return null;
+    return reviewToRecord(r);
+  }, [all]);
+  const [valgtAnmeldelse, setValgtAnmeldelse] = useOverlayParam<AnmeldelseRecord>("anmeldelse", resolveAnmeldelse);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
+
+  return (
+    <>
+    <NerveShell
+      activeHub="nettbutikk"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Nettbutikk", "Anmeldelser"]}
+      pageTitle="Anmeldelser"
+      pageSubtitle="Modereringskø, AI-flagg og innstillinger for kunde-anmeldelser"
+      nav={nav}
+      accent={accent}
+      headerActions={
+        <>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-filter-flagged">◐ Filter på flagg</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-send-email-request">✉ Send e-post-forespørsel</button>
+        </>
+      }
+    >
+      <div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Modereringskø</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
+          {stats ? `${stats.pendingReviews} venter behandling · gjennomsnittlig rating ${stats.averageRating} av 5.` : "Henter anmeldelser…"}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-4 gap-4">
+        <KpiCard accent={accent} label="VENTER MODERERING" value={stats ? String(stats.pendingReviews) : "—"} sub="status: pending" delta={stats ? `${stats.totalReviews} totalt` : "henter…"} deltaTone="neutral" icon="!" />
+        <KpiCard accent={accent} label="GJ.SNITT-RATING" value={stats ? String(stats.averageRating).replace(".", ",") : "—"} sub="av 5 stjerner" delta={stats ? `${stats.approvedReviews} godkjent` : "henter…"} deltaTone="up" icon="★" />
+        <KpiCard accent={accent} label="GODKJENT" value={stats ? String(stats.approvedReviews) : "—"} sub="publisert i butikk" delta={stats && stats.totalReviews > 0 ? `${Math.round((stats.approvedReviews / stats.totalReviews) * 100)}%` : "—"} deltaTone="up" icon="✓" />
+        <KpiCard accent={accent} label="FLAGGEDE" value={String(flagged.length)} sub="for innholds-sjekk" delta={flagged.length > 0 ? "krever oppfølging" : "ingen"} deltaTone={flagged.length > 0 ? "down" : "neutral"} icon="◐" />
+      </div>
+
+      <AiInsightRow
+        items={[
+          {
+            tone: stats && stats.averageRating >= 4 ? "mulighet" : "advarsel", label: "RATING",
+            text: stats ? `Snitt-rating ${stats.averageRating} på ${stats.approvedReviews} godkjente anmeldelser` : "Henter rating…",
+            sub: statsQ.isError ? `Feil: ${(statsQ.error as Error).message}` : "Vurder å løfte topp-anmeldelser til produktsidene.",
+            onClick: goto("prod"), testId: "ai-anm-0",
+          },
+          {
+            tone: flagged.length > 0 ? "advarsel" : "advarsel", label: "AI-MODERERING",
+            text: flagged.length > 0 ? `${flagged.length} anmeldelser flagget av AI-filter` : "Ingen flaggede anmeldelser",
+            sub: "Banneord-filter og lav-rating-flagg kjøres lokalt på hver anmeldelse.",
+            onClick: goto("rapport"), testId: "ai-anm-1",
+          },
+        ]}
+      />
+
+      <div className="grid grid-cols-12 gap-4">
+        <Card title="Modereringskø" subtitle={pending.length > 0 ? `${pending.length} venter avgjørelse` : "Alle behandlet"} className="col-span-8">
+          {reviewsQ.isLoading && <StateNote testId="state-anm-loading">Henter anmeldelser…</StateNote>}
+          {reviewsQ.isError && <StateNote testId="state-anm-error">Kunne ikke hente anmeldelser: {(reviewsQ.error as Error).message}</StateNote>}
+          {reviewsQ.isSuccess && all.length === 0 && (
+            <StateNote testId="state-anm-empty">Ingen anmeldelser i databasen ennå.</StateNote>
+          )}
+          {all.length > 0 && (
+            <ul className="space-y-3">
+              {all.slice(0, 12).map((r) => {
+                const ai = aiCheckFromText(r.reviewText, r.rating);
+                const navn = r.customerName || "Anonym";
+                const verifisert = !!r.customerEmail;
+                const activate = () => setValgtAnmeldelse(reviewToRecord(r), r.id);
+                return (
+                  <li
+                    key={r.id}
+                    className="border border-slate-100 rounded-lg p-3.5 bg-white cursor-pointer hover:border-slate-200 focus:outline-none focus:border-slate-300 transition"
+                    onClick={activate}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
+                    aria-label={`Åpne anmeldelse fra ${navn}`}
+                    data-testid={`review-card-${r.id}`}
+                  >
+                    <div className="flex items-start justify-between gap-3 mb-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="text-amber-500 tracking-tight" aria-label={`${r.rating} av 5 stjerner`}>
+                            {"★".repeat(r.rating)}<span className="text-slate-200">{"★".repeat(5 - r.rating)}</span>
+                          </span>
+                          <span className="text-sm font-semibold text-slate-800">{navn}</span>
+                          {verifisert && (
+                            <span className="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">✓ VERIFISERT</span>
+                          )}
+                          <span className="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{r.status}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {r.productId || "—"} · <span className="font-mono">{formatRelative(r.createdAt)}</span>
+                        </div>
+                      </div>
+                      <span className={`text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded ${aiCheckTone[ai].bg} ${aiCheckTone[ai].fg} shrink-0`}>
+                        AI: {ai}
+                      </span>
+                    </div>
+                    {r.title && <div className="text-[13px] font-semibold text-slate-800 mb-1">{r.title}</div>}
+                    <p className="text-[13px] text-slate-700 leading-relaxed mb-3">{r.reviewText || "—"}</p>
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                      <button onClick={(e) => e.stopPropagation()} className="text-[11px] bg-emerald-600 text-white rounded-md px-3 py-1.5 hover:bg-emerald-700" data-testid={`btn-godkjenn-${r.id}`}>✓ Godkjenn</button>
+                      <button onClick={(e) => e.stopPropagation()} className="text-[11px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 text-slate-700" data-testid={`btn-avvis-${r.id}`}>! Avvis</button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); activate(); }}
+                        className={`text-[11px] ${accent.text} ml-auto hover:underline`}
+                        data-testid={`btn-svar-${r.id}`}
+                      >
+                        Svar kunden →
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+
+        <Card title="Attributt-snitt" subtitle="Gjennomsnitt for godkjente anmeldelser" className="col-span-4">
+          {statsQ.isLoading && <StateNote testId="state-attr-loading">Henter…</StateNote>}
+          {statsQ.isError && <StateNote testId="state-attr-error">Feil: {(statsQ.error as Error).message}</StateNote>}
+          {stats && stats.approvedReviews === 0 && (
+            <StateNote testId="state-attr-empty">Ingen godkjente anmeldelser ennå.</StateNote>
+          )}
+          {stats && stats.approvedReviews > 0 && (
+            <ul className="space-y-3 text-sm">
+              {[
+                ["Gyllen glød", stats.attributeAverages.gyllenGlod],
+                ["Hudkvalitet", stats.attributeAverages.hudkvalitet],
+                ["Opplevd verdi", stats.attributeAverages.opplevdVerdi],
+                ["Brukervennlighet", stats.attributeAverages.brukervennlighet],
+                ["Ville anbefalt", stats.attributeAverages.villeAnbefalt],
+              ].map(([label, val]) => (
+                <li key={String(label)} className="flex items-center justify-between border-b border-slate-50 pb-2 last:border-0">
+                  <span className="text-slate-700">{label}</span>
+                  <span className="font-semibold text-slate-800 tabular-nums">{Number(val).toFixed(1)} / 5</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card title="Anmeldelser per produkt" subtitle={perProdukt.length > 0 ? `Topp ${perProdukt.length} produkter (lokal data)` : "—"} className="col-span-12">
+          {reviewsQ.isLoading && <StateNote testId="state-prod-loading">Henter…</StateNote>}
+          {reviewsQ.isError && <StateNote testId="state-prod-error">Feil: {(reviewsQ.error as Error).message}</StateNote>}
+          {reviewsQ.isSuccess && perProdukt.length === 0 && (
+            <StateNote testId="state-prod-empty">Ingen anmeldelser å fordele.</StateNote>
+          )}
+          {perProdukt.length > 0 && (
+            <>
+              <Bars data={perProdukt.map(([, n]) => n)} color={accent.hex} labels={perProdukt.map(([k]) => k.slice(0, 12))} height={160} highlight={0} />
+              <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
+                <div>Totalt: <span className="font-semibold text-slate-800">{all.length} anmeldelser</span></div>
+                <div>Topp produkt-ID: <span className="font-mono text-slate-700">{perProdukt[0][0]}</span> ({perProdukt[0][1]})</div>
+              </div>
+            </>
+          )}
+        </Card>
+      </div>
+    </NerveShell>
+    {valgtAnmeldelse && <AnmeldelseDetaljDrawerOverlay record={valgtAnmeldelse} onClose={() => setValgtAnmeldelse(null)} />}
+    </>
+  );
+}

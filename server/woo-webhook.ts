@@ -4,6 +4,7 @@ import { processWooStatusChange } from './delayed-conversion';
 import { recordFraudSignal, computeAddressHash } from './fraud-engine';
 import type { Request, Response } from 'express';
 import { invalidateOrderCaches } from './cache';
+import { syncOrderItemsFromWoo } from './woocommerce';
 
 const WOO_WEBHOOK_SECRET = process.env.WOOCOMMERCE_WEBHOOK_SECRET || process.env.WOOCOMMERCE_CONSUMER_SECRET || '';
 
@@ -105,6 +106,22 @@ async function handleOrderWebhook(wooOrder: any): Promise<void> {
       await storage.updateOrderStatus(localOrder.id, mappedLocalStatus);
       invalidateOrderCaches();
       console.log(`[WooWebhook] Synced local status ${localOrder.id}: ${localOrder.status} → ${mappedLocalStatus}`);
+    }
+
+    // Sync the real Woo line items into order_items so per-product analytics
+    // (e.g. /api/analytics/top-products) reflect what was actually sold —
+    // including variations and multi-SKU baskets that the local checkout flow
+    // doesn't know about.
+    if (Array.isArray(wooOrder.line_items) && wooOrder.line_items.length > 0) {
+      try {
+        const inserted = await syncOrderItemsFromWoo(localOrder.id, wooOrder.line_items);
+        if (inserted > 0) {
+          invalidateOrderCaches();
+          console.log(`[WooWebhook] Synced ${inserted} line item(s) for order ${localOrder.id} (woo #${wooOrderId})`);
+        }
+      } catch (err) {
+        console.error(`[WooWebhook] Failed to sync line items for order ${localOrder.id}:`, err);
+      }
     }
   }
 

@@ -509,6 +509,19 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  app.post("/api/admin/woo/backfill-order-items", requireAdmin, async (req, res) => {
+    try {
+      const { backfillWooOrderItems } = await import("../woocommerce");
+      const limitRaw = (req.body?.limit ?? req.query?.limit) as string | number | undefined;
+      const limit = limitRaw !== undefined ? Number(limitRaw) : undefined;
+      const result = await backfillWooOrderItems({ limit: Number.isFinite(limit) ? limit : undefined });
+      res.json(result);
+    } catch (error) {
+      console.error("Kunne ikke kjøre order-items backfill:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre backfill" });
+    }
+  });
+
   app.get("/api/admin/woo/sync-trend", requireAdmin, async (req, res) => {
     try {
       const sinceRaw = req.query.since as string | undefined;

@@ -350,7 +350,7 @@ function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: st
 
   const goToArticle = (articleId: string) => {
     if (onReviewArticle) onReviewArticle(articleId);
-    else setLocation(`/admin/innhold/${articleId}`);
+    else setLocation(`/admin/artikkel/${articleId}`);
   };
 
   return (
@@ -605,7 +605,7 @@ function ScheduleRunsHistoryDialog({
   const goToArticle = (articleId: string) => {
     onOpenChange(false);
     if (onReviewArticle) onReviewArticle(articleId);
-    else setLocation(`/admin/innhold/${articleId}`);
+    else setLocation(`/admin/artikkel/${articleId}`);
   };
 
   const clearFilters = () => {

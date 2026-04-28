@@ -1,0 +1,176 @@
+// Admin route registry — maps URL slugs (`/admin/:hub/:page`) to component
+// names in `client/src/pages/admin/_shell/`. The shell + hub-strip + sidebar
+// is rendered by NerveShell inside each component, so the router just needs
+// to pick the right top-level component.
+//
+// Each hub has a `start` (rendered when only `/admin/:hub` is in the URL) and
+// a `pages` map keyed by URL slug. Slugs are intentionally short, lowercase
+// and Norwegian where possible — they form public-facing URLs.
+
+export type HubSlug =
+  | "matrixcore"
+  | "nettbutikk"
+  | "innhold"
+  | "marked"
+  | "koblinger";
+
+export interface HubRouteDef {
+  /** Component name (in `_shell/`) rendered when only `/admin/:hub` is hit. */
+  start: string;
+  /** Map of `:page` slug → component name in `_shell/`. */
+  pages: Record<string, string>;
+}
+
+export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
+  matrixcore: {
+    start: "MatrixCorePanel",
+    pages: {
+      start: "MatrixCorePanel",
+      sok: "GlobalSok",
+      varsler: "Varsler",
+      aktivitet: "Aktivitet",
+      ai: "AiAssistent",
+      rapport: "RapportBygger",
+      auto: "Automatiseringer",
+      "org-profil": "OrgProfil",
+      "dom-lok": "DomenerLokaler",
+      "fakt-abo": "FakturaAbo",
+      sso: "SsoKonfig",
+      team: "TeamRoller",
+      "ai-pol": "AiPolicies",
+      audit: "AuditLogg",
+      innst: "Innstillinger",
+    },
+  },
+  nettbutikk: {
+    start: "EcomKommandoSentral",
+    pages: {
+      puls: "EcomKommandoSentral",
+      ordre: "Ordre",
+      ref: "Refusjoner",
+      svindel: "SvindelSenter",
+      rabatt: "Rabatter",
+      gavekort: "Gavekort",
+      prod: "Produkter",
+      lager: "Lager",
+      anm: "Anmeldelser",
+      kunder: "KundeVerkstedet",
+      abo: "AbonnementsMotoren",
+      innboks: "KundeserviceInnboks",
+      rma: "Returbehandling",
+      loyal: "Lojalitetsprogram",
+      rapport: "RapportBygger",
+    },
+  },
+  innhold: {
+    start: "InnholdsStudio",
+    pages: {
+      studio: "InnholdsStudio",
+      art: "Artikler",
+      sider: "Sider",
+      lp: "LandingsBygger",
+      prod: "Artikler",
+      media: "Mediebibliotek",
+      ko: "Artikler",
+      review: "Artikler",
+      auto: "InnholdsAutomatikk",
+      radar: "SeoRadar",
+      kalender: "Publiseringsplan",
+      abtest: "AbTestOppsetter",
+      rapport: "RapportBygger",
+      ai: "AiAssistent",
+    },
+  },
+  marked: {
+    start: "MarkedsPlassen",
+    pages: {
+      plass: "MarkedsPlassen",
+      attr: "Attribusjon",
+      kamp: "MarkedsPlassen",
+      ann: "Annonser",
+      malg: "Malgrupper",
+      studio: "AdCreativeStudio",
+      kalender: "Publiseringsplan",
+      epost: "EpostFlows",
+      sms: "SmsFlows",
+      mal: "MalBibliotek",
+      rapport: "RapportBygger",
+    },
+  },
+  koblinger: {
+    start: "KoblingerHub",
+    pages: {
+      oversikt: "KoblingerHub",
+      butikker: "KoblingerHub",
+      landings: "KoblingerHub",
+      kanaler: "KoblingerHub",
+      import: "KoblingerHub",
+      webhooks: "KoblingerHub",
+      apinokler: "KoblingerHub",
+      synclog: "KoblingerHub",
+      tracking: "SporingsSnippets",
+      feil: "Feilrapport",
+    },
+  },
+};
+
+export const HUB_SLUGS: ReadonlyArray<HubSlug> = [
+  "matrixcore",
+  "nettbutikk",
+  "innhold",
+  "marked",
+  "koblinger",
+];
+
+export function isHubSlug(value: string | null | undefined): value is HubSlug {
+  return (
+    value === "matrixcore" ||
+    value === "nettbutikk" ||
+    value === "innhold" ||
+    value === "marked" ||
+    value === "koblinger"
+  );
+}
+
+export function resolveAdminRoute(
+  hub: string | null | undefined,
+  page: string | null | undefined,
+): string | null {
+  if (!hub || !isHubSlug(hub)) return null;
+  const def = HUB_ROUTES[hub];
+  if (!page) return def.start;
+  return def.pages[page] ?? null;
+}
+
+/**
+ * Reverse-lookup: given a component name (and optional hub hint when the
+ * same component appears in multiple hubs), return its canonical hub-page
+ * coordinates. Returns null when the component isn't reachable through any
+ * hub — callers should fall back to `/admin/p/<component>`.
+ *
+ * The hub hint is consulted first so that components shared across hubs
+ * (e.g. `RapportBygger`, `Publiseringsplan`) resolve to the URL that keeps
+ * the user inside their current hub context.
+ */
+export function findCanonicalRoute(
+  componentName: string,
+  hubHint?: HubSlug,
+): { hub: HubSlug; page: string } | null {
+  const search = (hub: HubSlug) => {
+    const def = HUB_ROUTES[hub];
+    for (const [page, comp] of Object.entries(def.pages)) {
+      if (comp === componentName) return { hub, page };
+    }
+    return null;
+  };
+  if (hubHint) {
+    const hit = search(hubHint);
+    if (hit) return hit;
+  }
+  for (const hub of HUB_SLUGS) {
+    if (hub === hubHint) continue;
+    const hit = search(hub);
+    if (hit) return hit;
+  }
+  return null;
+}
