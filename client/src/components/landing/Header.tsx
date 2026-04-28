@@ -1,15 +1,25 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { Menu, X, ShoppingBag, User } from "lucide-react";
+import { Menu, X, ShoppingBag, User, LogOut, ChevronRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [location, setLocation] = useLocation();
+  const { toast } = useToast();
 
   // Detect if customer has an active portal session (cookie-based).
   // We don't render anything different if it fails — just used to label the link.
@@ -64,6 +74,16 @@ export function Header() {
         }
       }
     }
+  };
+
+  const handleLogout = async () => {
+    setMobileMenuOpen(false);
+    try {
+      await apiRequest("POST", "/api/customer-portal/auth/logout");
+    } catch {}
+    queryClient.setQueryData(["/api/customer-portal/me"], null);
+    queryClient.invalidateQueries({ queryKey: ["/api/customer-portal/me"] });
+    toast({ title: "Logget ut" });
   };
 
   const scrollToOrderForm = () => {
@@ -153,20 +173,57 @@ export function Header() {
 
           {/* CTA & Mobile Toggle */}
           <div className="flex items-center gap-2 md:gap-3">
-            <button
-              onClick={() => { setMobileMenuOpen(false); setLocation('/min-side'); }}
-              aria-label={isLoggedIn ? "Gå til Min side" : "Logg inn på Min side"}
-              title={isLoggedIn ? "Min side" : "Logg inn"}
-              data-testid="link-min-side-header"
-              className={cn(
-                "flex items-center gap-2 rounded-full transition-colors hover:text-[#D4AF37] px-3 py-2 md:px-4 text-sm font-medium uppercase tracking-wider",
-                useDarkText ? "text-stone-700" : "text-white/90",
-                isLoggedIn && "ring-1 ring-[#D4AF37]/40"
-              )}
-            >
-              <User size={16} className={cn(isLoggedIn && "text-[#D4AF37]")} />
-              <span className="hidden md:inline">Min side</span>
-            </button>
+            {isLoggedIn ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    aria-label="Min side-meny"
+                    title="Min side"
+                    data-testid="button-min-side-header"
+                    className={cn(
+                      "flex items-center gap-2 rounded-full transition-colors hover:text-[#D4AF37] px-3 py-2 md:px-4 text-sm font-medium uppercase tracking-wider ring-1 ring-[#D4AF37]/40",
+                      useDarkText ? "text-stone-700" : "text-white/90"
+                    )}
+                  >
+                    <User size={16} className="text-[#D4AF37]" />
+                    <span className="hidden md:inline">Min side</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44" data-testid="menu-min-side">
+                  <DropdownMenuItem
+                    data-testid="menu-item-min-side"
+                    onSelect={() => { setMobileMenuOpen(false); setLocation('/min-side'); }}
+                    className="cursor-pointer"
+                  >
+                    <User size={16} className="mr-2 text-[#D4AF37]" />
+                    Min side
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    data-testid="button-logout-header"
+                    onSelect={() => { void handleLogout(); }}
+                    className="cursor-pointer text-stone-700 focus:text-stone-900"
+                  >
+                    <LogOut size={16} className="mr-2" />
+                    Logg ut
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <button
+                onClick={() => { setMobileMenuOpen(false); setLocation('/min-side'); }}
+                aria-label="Logg inn på Min side"
+                title="Logg inn"
+                data-testid="link-min-side-header"
+                className={cn(
+                  "flex items-center gap-2 rounded-full transition-colors hover:text-[#D4AF37] px-3 py-2 md:px-4 text-sm font-medium uppercase tracking-wider",
+                  useDarkText ? "text-stone-700" : "text-white/90"
+                )}
+              >
+                <User size={16} />
+                <span className="hidden md:inline">Min side</span>
+              </button>
+            )}
             <Button 
               size="sm" 
               onClick={scrollToOrderForm}
@@ -217,7 +274,10 @@ export function Header() {
               <button
                 onClick={() => { setMobileMenuOpen(false); setLocation('/min-side'); }}
                 data-testid="link-min-side-mobile"
-                className="text-left py-3 text-stone-800 font-serif text-lg border-b border-stone-50 last:border-0 flex justify-between items-center group"
+                className={cn(
+                  "text-left py-3 text-stone-800 font-serif text-lg flex justify-between items-center group",
+                  isLoggedIn ? "" : "border-b border-stone-50"
+                )}
               >
                 <span className="flex items-center gap-3">
                   <User size={20} className={cn(isLoggedIn ? "text-[#D4AF37]" : "text-stone-500")} />
@@ -225,6 +285,19 @@ export function Header() {
                 </span>
                 <span className="text-[#D4AF37] opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all">→</span>
               </button>
+              {isLoggedIn && (
+                <button
+                  onClick={() => { void handleLogout(); }}
+                  data-testid="button-logout-mobile"
+                  className="text-left py-3 pl-9 text-stone-600 text-base border-b border-stone-50 flex justify-between items-center group"
+                >
+                  <span className="flex items-center gap-3">
+                    <LogOut size={18} className="text-stone-500" />
+                    Logg ut
+                  </span>
+                  <ChevronRight size={16} className="text-stone-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                </button>
+              )}
               <div className="pt-4">
                 <Button 
                   onClick={scrollToOrderForm}
