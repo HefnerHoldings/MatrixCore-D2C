@@ -60,8 +60,9 @@ export default defineConfig({
       // egen lokale react fra artifacts/mockup-sandbox/node_modules/react.
       react: path.resolve(import.meta.dirname, "..", "..", "node_modules", "react"),
       "react-dom": path.resolve(import.meta.dirname, "..", "..", "node_modules", "react-dom"),
+      "@tanstack/react-query": path.resolve(import.meta.dirname, "..", "..", "node_modules", "@tanstack", "react-query"),
     },
-    dedupe: ["react", "react-dom"],
+    dedupe: ["react", "react-dom", "@tanstack/react-query"],
   },
   root: path.resolve(import.meta.dirname),
   build: {
@@ -75,6 +76,13 @@ export default defineConfig({
     fs: {
       strict: true,
       deny: ["**/.*"],
+    },
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:5000",
+        changeOrigin: true,
+        secure: false,
+      },
     },
   },
   preview: {
