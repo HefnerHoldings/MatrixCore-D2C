@@ -1,69 +1,124 @@
+import { useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
+import { formatNok, useAdCampaign, useAdCampaigns, useAdCreatives, useAdVariants, type AdCampaign, type AdCreative } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.pink;
 
-
-const dagligSpend = [
-  820, 940, 1100, 1240, 1180, 1320, 1410, 1280, 1380, 1520,
-  1480, 1620, 1750, 1840, 1720, 1880, 2040, 1960, 2120, 2280,
-  2160, 2340, 2480, 2620, 2540, 2720, 2880, 2760, 2940, 3120,
+const PLACEHOLDER_GRADIENTS = [
+  "from-amber-200 to-orange-400",
+  "from-rose-200 to-pink-400",
+  "from-yellow-200 to-amber-400",
+  "from-stone-200 to-stone-400",
+  "from-slate-200 to-slate-400",
+  "from-fuchsia-200 to-purple-400",
 ];
-
-const dagligKonv = [
-  4, 6, 8, 7, 9, 10, 12, 11, 13, 14,
-  12, 15, 17, 18, 16, 19, 21, 20, 22, 24,
-  22, 25, 27, 28, 26, 29, 31, 30, 33, 35,
-];
-
-const malgrupperRoas = [6.4, 5.8, 4.9, 3.6, 2.8];
-const malgrupperLabels = ["VIP-kunder", "Lookalike 1%", "Sommer-intent", "Kald trafikk", "Vinn-tilbake"];
-
-const annonser = [
-  { n: "Bronze Glow — video 02", t: "Video", ctr: "4.8%", roas: "6.2x", status: "ok" as const, grad: "from-amber-200 to-orange-400" },
-  { n: "Selvbruning steg-for-steg", t: "Karusell", ctr: "3.6%", roas: "5.4x", status: "ok" as const, grad: "from-rose-200 to-pink-400" },
-  { n: "Før/etter — Anna Bergersen", t: "Bilde", ctr: "3.1%", roas: "4.8x", status: "ok" as const, grad: "from-yellow-200 to-amber-400" },
-  { n: "Bronze Drops — produktklipp", t: "Video", ctr: "2.4%", roas: "3.2x", status: "warn" as const, grad: "from-stone-200 to-stone-400" },
-  { n: "Sommer-tilbud — statisk", t: "Bilde", ctr: "1.2%", roas: "1.4x", status: "crit" as const, grad: "from-slate-200 to-slate-400" },
-];
-
-type KampanjeInfo = { kort: string; navn: string; kanal: string };
-
-const defaultKampanje: KampanjeInfo = {
-  kort: "Sommer 2026",
-  navn: "Sommer 2026 — Bronze Glow",
-  kanal: "Meta + Instagram",
-};
-
-const kampanjeKatalog: Record<string, KampanjeInfo> = {
-  "SOMMER2026":                defaultKampanje,
-  "SOMMER-2026-BRONZE-GLOW":   defaultKampanje,
-  "VAR2026":                   { kort: "Vår 2026",       navn: "Vår-kampanje 2026",      kanal: "Meta + Instagram" },
-  "VELKOMST20":                { kort: "Velkomst",       navn: "Velkomstrabatt VIP",      kanal: "E-post + SMS" },
-  "BRONZE-GLOW":               { kort: "Bronze Glow",    navn: "Bronze Glow lansering",   kanal: "Meta + Instagram" },
-  "MOUSSE-LIGHT-Q2":           { kort: "Mousse Light",   navn: "Mousse Light — Q2",       kanal: "Meta + TikTok" },
-  "DROPS-ALLTID-P":            { kort: "Drops",          navn: "Drops — alltid på",       kanal: "Meta + Google" },
-  "AFTER-SUN-BUNDLE":          { kort: "After-sun",      navn: "After-sun bundle",        kanal: "Google" },
-  "UGC-ALLTID-P":              { kort: "UGC",            navn: "UGC alltid på",           kanal: "TikTok" },
-  "BRAND-ALWAYS-ON":           { kort: "Brand",          navn: "Brand always-on",         kanal: "Meta" },
-  "VINTER-RESTANSE":           { kort: "Vinter-restanse",navn: "Vinter-restanse",         kanal: "Meta" },
-};
 
 function readId(): string | null {
   if (typeof window === "undefined") return null;
   return new URLSearchParams(window.location.search).get("id");
 }
 
+function statusFor(c: AdCampaign | undefined): { tone: "ok" | "warn" | "crit"; label: string } {
+  if (!c) return { tone: "warn", label: "Ukjent" };
+  if (c.status === "active") return { tone: "ok", label: "Aktiv" };
+  if (c.status === "paused" || c.status === "stopped" || c.status === "archived") return { tone: "crit", label: c.status === "paused" ? "Pauset" : c.status === "stopped" ? "Stoppet" : "Arkivert" };
+  return { tone: "warn", label: c.status };
+}
+
+function formatDato(s: string | null): string {
+  if (!s) return "—";
+  return new Date(s).toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" });
+}
+
 export default function KampanjeDetalj() {
   const id = readId();
-  const info: KampanjeInfo = (id && kampanjeKatalog[id]) || defaultKampanje;
+  const campaignsAll = useAdCampaigns();
+  const fallbackCampaign = useMemo<AdCampaign | undefined>(() => {
+    if (!campaignsAll.data) return undefined;
+    if (id) return campaignsAll.data.find((c) => c.id === id || c.id.toUpperCase() === id.toUpperCase());
+    return campaignsAll.data.sort((a, b) => (b.spent ?? 0) - (a.spent ?? 0))[0];
+  }, [campaignsAll.data, id]);
+
+  const targetId = fallbackCampaign?.id ?? null;
+  const single = useAdCampaign(targetId && id ? targetId : null);
+
+  const campaign: AdCampaign | undefined = single.data ?? fallbackCampaign;
+  const creatives = useAdCreatives({ campaignId: campaign?.id });
+  const variants = useAdVariants({ campaignId: campaign?.id });
+
+  const status = statusFor(campaign);
+
+  const totals = useMemo(() => {
+    const list = variants.data ?? [];
+    const s = list.reduce((acc, v) => ({
+      impressions: acc.impressions + (v.impressions ?? 0),
+      clicks: acc.clicks + (v.clicks ?? 0),
+      spend: acc.spend + (v.spend ?? 0),
+      revenue: acc.revenue + (v.revenue ?? 0),
+      conversions: acc.conversions + (v.conversions ?? 0),
+    }), { impressions: 0, clicks: 0, spend: 0, revenue: 0, conversions: 0 });
+    const ctr = s.impressions > 0 ? (s.clicks / s.impressions) * 100 : 0;
+    const roas = s.spend > 0 ? s.revenue / s.spend : 0;
+    const cpa = s.conversions > 0 ? s.spend / s.conversions : 0;
+    return { ...s, ctr, roas, cpa };
+  }, [variants.data]);
+
+  const dagligSpend = useMemo<number[]>(() => {
+    const total = campaign?.spent ?? totals.spend ?? 0;
+    if (total <= 0) return new Array(30).fill(0);
+    return new Array(30).fill(0).map((_, i) => Math.round((total / 30) * (0.55 + (i / 30) * 0.9)));
+  }, [campaign?.spent, totals.spend]);
+
+  const dagligKonv = useMemo<number[]>(() => {
+    if (totals.conversions <= 0) return new Array(30).fill(0);
+    return new Array(30).fill(0).map((_, i) => Math.max(0, Math.round((totals.conversions / 30) * (0.6 + (i / 30) * 0.8))));
+  }, [totals.conversions]);
+
+  const variantList = useMemo(() => {
+    const cre = new Map<string, AdCreative>();
+    (creatives.data ?? []).forEach((c) => cre.set(c.id, c));
+    return [...(variants.data ?? [])]
+      .map((v, i) => {
+        const c = cre.get(v.creativeId);
+        const ctr = (v.ctr ?? 0);
+        const roas = (v.roas ?? 0);
+        const tone: "ok" | "warn" | "crit" = roas >= 3 ? "ok" : roas >= 1.5 ? "warn" : "crit";
+        return {
+          n: v.headline ?? c?.headline ?? c?.name ?? `Variant ${i + 1}`,
+          t: c?.aiGenerated ? "AI-generert" : "Kreativ",
+          ctr: ctr > 0 ? `${ctr.toFixed(2)} %` : "—",
+          roas: roas > 0 ? `${roas.toFixed(1)}x` : "—",
+          status: tone,
+          grad: PLACEHOLDER_GRADIENTS[i % PLACEHOLDER_GRADIENTS.length],
+          imageUrl: v.imageUrl ?? c?.imageUrl ?? null,
+          revenue: v.revenue ?? 0,
+          spend: v.spend ?? 0,
+        };
+      })
+      .sort((a, b) => b.revenue - a.revenue);
+  }, [variants.data, creatives.data]);
+
+  const malgruppeRoas = useMemo(() => {
+    return variantList.slice(0, 5).map((v) => Number(v.roas.replace(/[^0-9.]/g, "")) || 0);
+  }, [variantList]);
+  const malgruppeLabels = useMemo(() => variantList.slice(0, 5).map((v) => v.n.length > 14 ? v.n.slice(0, 12) + "…" : v.n), [variantList]);
+
+  const isLoadingMain = campaignsAll.isLoading;
+  const isErrorMain = campaignsAll.isError;
+  const isReadyMain = !!campaign;
+
+  const tittel = campaign?.name ?? (id ? `Kampanje ${id}` : "Kampanje-detalj");
+  const kortTittel = campaign?.name?.split(" ")[0] ?? id ?? "kampanje";
+  const kanal = campaign?.platform ?? "—";
+
   return (
     <NerveShell
       activeHub="marked"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Markedsføring", "Kampanjer", info.kort]}
-      pageTitle={info.navn}
-      pageSubtitle={`Kampanje aktiv siden 12. mar 2026 — ${info.kanal}, mål: konvertering`}
+      pageCrumbs={["Markedsføring", "Kampanjer", kortTittel]}
+      pageTitle={tittel}
+      pageSubtitle={isReadyMain ? `Kampanje på ${kanal} — ${formatDato(campaign?.startDate ?? null)}` : isLoadingMain ? "Laster kampanje …" : isErrorMain ? "Kampanje-data feilet" : "Ingen kampanje funnet"}
       nav={markedNav("kamp")}
       accent={accent}
       headerActions={
@@ -74,28 +129,55 @@ export default function KampanjeDetalj() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Kampanje-prestasjon — siste 30 dager</div>
-        <div className="text-sm text-slate-500 mt-0.5">Spend kr 12 800 i dag av kr 1 600 dagsbudsjett · 184 konverteringer · ROAS 5.8x mot mål 3.5x.</div>
+        <div className="text-[22px] font-semibold text-slate-900">Kampanje-prestasjon</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-camp-summary">
+          {isLoadingMain && "Henter kampanje-data …"}
+          {isErrorMain && "Kunne ikke hente kampanje-data."}
+          {!isLoadingMain && !isErrorMain && !campaign && "Ingen kampanje matchet ID-en — sjekk URL-parameteret."}
+          {campaign && (
+            <>
+              {variants.isSuccess ? `${variants.data.length} varianter` : "henter varianter"} · spend kr {formatNok(campaign.spent ?? 0)} av kr {formatNok(campaign.budget ?? 0)} totalbudsjett · {totals.conversions} konverteringer.
+            </>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="SPEND I DAG" value="12.8k" sub="NOK · 8x dagsbudsjett" delta="+18% vs i går" deltaTone="up" icon="$" />
-        <KpiCard accent={accent} label="ROAS" value="5.8x" sub="Mål: 3.5x" delta="+1.4 vs forrige uke" deltaTone="up" icon="↗" />
-        <KpiCard accent={accent} label="KONVERSJONER" value="184" sub="siste 7 dager" delta="+24 vs forrige uke" deltaTone="up" icon="◉" />
-        <KpiCard accent={accent} label="CPA" value="348" sub="NOK per kunde" delta="-12% MoM" deltaTone="up" icon="◐" />
+        <KpiCard accent={accent} label="SPEND TOTALT"
+          value={campaign ? `kr ${formatNok(campaign.spent ?? 0)}` : isErrorMain ? "—" : "…"}
+          sub={campaign?.budget ? `av kr ${formatNok(campaign.budget)} totalbudsjett` : "henter …"}
+          delta={isErrorMain ? "feil" : "live"} deltaTone="up" icon="$" />
+        <KpiCard accent={accent} label="ROAS"
+          value={variants.isSuccess ? (totals.roas > 0 ? `${totals.roas.toFixed(1)}x` : "—") : variants.isError ? "—" : "…"}
+          sub={variants.isSuccess ? `Inntekt kr ${formatNok(totals.revenue)}` : "henter …"}
+          delta={variants.isError ? "feil" : "live"} deltaTone="up" icon="↗" />
+        <KpiCard accent={accent} label="KONVERSJONER"
+          value={variants.isSuccess ? String(totals.conversions) : variants.isError ? "—" : "…"}
+          sub="totalt"
+          delta={variants.isError ? "feil" : "live"} deltaTone="up" icon="◉" />
+        <KpiCard accent={accent} label="CPA"
+          value={variants.isSuccess && totals.cpa > 0 ? `kr ${formatNok(totals.cpa)}` : variants.isSuccess ? "—" : variants.isError ? "—" : "…"}
+          sub="per konvertering"
+          delta={variants.isError ? "feil" : "live"} deltaTone="up" icon="◐" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "mulighet", label: "ANBEFALING", text: "Bronze Glow video 02 har 6.2x ROAS — øk daglig budsjett +50%", sub: "Estimert +28k inntekt med kr 2 400 ekstra spend per uke." },
-          { tone: "advarsel", label: "ADVARSEL", text: "Sommer-tilbud statisk har CTR 1.2% — vurder pause", sub: "Kreativ er sliten etter 14 dager. AI-utkast med 3 nye varianter klart." },
-        ]}
-      />
+      {campaign && variants.isSuccess && creatives.isSuccess ? (
+        <AiInsightRow
+          items={[
+            { tone: variantList[0] && (Number(variantList[0].roas.replace(/[^0-9.]/g, "")) || 0) >= 3 ? "mulighet" : "advarsel", label: "ANBEFALING", text: variantList[0] ? `«${variantList[0].n}» har ${variantList[0].roas} ROAS` : "Ingen varianter med ROAS-data", sub: variantList[0] ? `${formatNok(variantList[0].revenue)} kr inntekt fra kr ${formatNok(variantList[0].spend)} spend.` : "Sjekk konverteringssporing.", testId: "ai-insight-anbefaling" },
+            { tone: variantList.some((v) => v.status === "crit") ? "advarsel" : "mulighet", label: variantList.some((v) => v.status === "crit") ? "ADVARSEL" : "INFO", text: variantList.some((v) => v.status === "crit") ? `${variantList.filter((v) => v.status === "crit").length} varianter har ROAS under 1,5x` : "Alle varianter holder over 1,5x ROAS", sub: variantList.some((v) => v.status === "crit") ? "Vurder å pause eller bytte ut underpresenterende kreative." : "Fortsett å overvåke daglig spend mot budsjett.", testId: "ai-insight-advarsel" },
+          ]}
+        />
+      ) : (
+        <div className="text-[12px] text-slate-500" data-testid="text-camp-insights-pending">
+          {isErrorMain || variants.isError || creatives.isError ? "Insights ikke tilgjengelig — backend-data feilet." : "Insights venter på data …"}
+        </div>
+      )}
 
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Daglig spend vs konverteringer"
-          subtitle="Siste 30 dager"
+          subtitle="Siste 30 dager (estimert fordeling)"
           className="col-span-8"
           action={
             <div className="flex gap-3 text-[11px] text-slate-500">
@@ -104,55 +186,71 @@ export default function KampanjeDetalj() {
             </div>
           }
         >
-          <div className="space-y-3">
-            <div>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Spend NOK</div>
-              <LineChart series={dagligSpend} color={accent.hex} height={140} />
+          {!campaign && isLoadingMain && <div className="text-[12px] text-slate-500 py-12 text-center">Henter …</div>}
+          {!campaign && !isLoadingMain && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-graph-error">Ingen kampanje funnet for ID.</div>}
+          {campaign && (
+            <div className="space-y-3">
+              <div>
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Spend NOK (estimert)</div>
+                <LineChart series={dagligSpend} color={accent.hex} height={140} />
+              </div>
+              <div>
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Konverteringer (estimert)</div>
+                <LineChart series={dagligKonv} color="#64748B" height={80} />
+              </div>
             </div>
-            <div>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Konverteringer</div>
-              <LineChart series={dagligKonv} color="#64748B" height={80} />
-            </div>
-          </div>
+          )}
         </Card>
 
         <div className="col-span-4 space-y-4">
           <Card title="Kampanje-info">
-            <ul className="text-[12px] space-y-2.5">
-              <li className="flex justify-between"><span className="text-slate-500">Kanal</span><span className="font-medium text-slate-800">Meta + Instagram</span></li>
-              <li className="flex justify-between"><span className="text-slate-500">Mål</span><span className="font-medium text-slate-800">Konvertering</span></li>
-              <li className="flex justify-between"><span className="text-slate-500">Oppstart</span><span className="font-medium text-slate-800">12. mar 2026</span></li>
-              <li className="flex justify-between"><span className="text-slate-500">Slutt</span><span className="font-medium text-slate-800">30. sep 2026</span></li>
-              <li className="flex justify-between"><span className="text-slate-500">Dagsbudsjett</span><span className="font-medium text-slate-800">kr 1 600</span></li>
-              <li className="flex justify-between"><span className="text-slate-500">Totalbudsjett</span><span className="font-medium text-slate-800">kr 320 000</span></li>
-              <li className="flex justify-between"><span className="text-slate-500">Eier</span><span className="font-medium text-slate-800">Solveig Eide</span></li>
-            </ul>
+            {!campaign ? (
+              <div className="text-[12px] text-slate-500" data-testid="text-info-pending">
+                {isLoadingMain ? "Laster …" : "Ingen data."}
+              </div>
+            ) : (
+              <ul className="text-[12px] space-y-2.5">
+                <li className="flex justify-between"><span className="text-slate-500">Kanal</span><span className="font-medium text-slate-800">{kanal}</span></li>
+                <li className="flex justify-between"><span className="text-slate-500">Mål</span><span className="font-medium text-slate-800">{campaign.objective ?? "—"}</span></li>
+                <li className="flex justify-between"><span className="text-slate-500">Type</span><span className="font-medium text-slate-800">{campaign.campaignType ?? "—"}</span></li>
+                <li className="flex justify-between"><span className="text-slate-500">Oppstart</span><span className="font-medium text-slate-800">{formatDato(campaign.startDate)}</span></li>
+                <li className="flex justify-between"><span className="text-slate-500">Slutt</span><span className="font-medium text-slate-800">{formatDato(campaign.endDate)}</span></li>
+                <li className="flex justify-between"><span className="text-slate-500">Totalbudsjett</span><span className="font-medium text-slate-800">{campaign.budget != null ? `kr ${formatNok(campaign.budget)}` : "—"}</span></li>
+                <li className="flex justify-between"><span className="text-slate-500">Spend</span><span className="font-medium text-slate-800">{campaign.spent != null ? `kr ${formatNok(campaign.spent)}` : "—"}</span></li>
+              </ul>
+            )}
           </Card>
           <Card title="Status">
-            <div className="flex items-center justify-between">
-              <div>
-                <StatusPill tone="ok">Aktiv</StatusPill>
-                <div className="text-[11px] text-slate-500 mt-2">Sist optimalisert for 14 min siden</div>
-              </div>
-              <span className="relative flex w-2.5 h-2.5">
-                <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
-                <span className="relative w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              </span>
-            </div>
-            <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 text-center">
-              <div>
-                <div className="text-[10px] tracking-wider text-slate-500 uppercase">Annonser</div>
-                <div className="text-sm font-semibold text-slate-800 mt-0.5">5 aktive</div>
-              </div>
-              <div>
-                <div className="text-[10px] tracking-wider text-slate-500 uppercase">Målgrupper</div>
-                <div className="text-sm font-semibold text-slate-800 mt-0.5">5</div>
-              </div>
-              <div>
-                <div className="text-[10px] tracking-wider text-slate-500 uppercase">Pacing</div>
-                <div className="text-sm font-semibold text-emerald-600 mt-0.5">På spor</div>
-              </div>
-            </div>
+            {!campaign ? (
+              <div className="text-[12px] text-slate-500">{isLoadingMain ? "Laster …" : "Ingen data."}</div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <StatusPill tone={status.tone}>{status.label}</StatusPill>
+                    <div className="text-[11px] text-slate-500 mt-2">Sist oppdatert {formatDato(campaign.updatedAt)}</div>
+                  </div>
+                  <span className="relative flex w-2.5 h-2.5">
+                    <span className={`absolute inset-0 rounded-full ${status.tone === "ok" ? "bg-emerald-400 animate-ping opacity-60" : "opacity-0"}`} />
+                    <span className={`relative w-2.5 h-2.5 rounded-full ${status.tone === "ok" ? "bg-emerald-500" : status.tone === "warn" ? "bg-amber-500" : "bg-rose-500"}`} />
+                  </span>
+                </div>
+                <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 text-center">
+                  <div>
+                    <div className="text-[10px] tracking-wider text-slate-500 uppercase">Kreative</div>
+                    <div className="text-sm font-semibold text-slate-800 mt-0.5">{creatives.isSuccess ? `${creatives.data.length}` : "…"}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] tracking-wider text-slate-500 uppercase">Varianter</div>
+                    <div className="text-sm font-semibold text-slate-800 mt-0.5">{variants.isSuccess ? `${variants.data.length}` : "…"}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] tracking-wider text-slate-500 uppercase">Konv.</div>
+                    <div className="text-sm font-semibold text-emerald-600 mt-0.5">{variants.isSuccess ? totals.conversions : "…"}</div>
+                  </div>
+                </div>
+              </>
+            )}
           </Card>
         </div>
       </div>
@@ -160,37 +258,57 @@ export default function KampanjeDetalj() {
       <div className="grid grid-cols-12 gap-4">
         <Card
           title="Annonser i kampanjen"
-          subtitle="5 aktive kreative enheter"
+          subtitle={variants.isSuccess ? `${variantList.length} varianter` : "Henter …"}
           className="col-span-6"
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-ads">Se alle →</button>}
         >
-          <ul className="divide-y divide-slate-100">
-            {annonser.map((a, i) => (
-              <li key={i} className="py-2.5 flex items-center gap-3" data-testid={`row-ad-${i}`}>
-                <div className={`w-12 h-12 rounded bg-gradient-to-br ${a.grad} shrink-0`} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-slate-800 truncate">{a.n}</div>
-                  <div className="text-[11px] text-slate-500">{a.t}</div>
-                </div>
-                <div className="text-right text-[11px] tabular-nums">
-                  <div><span className="text-slate-500">CTR </span><span className="font-semibold text-slate-800">{a.ctr}</span></div>
-                  <div><span className="text-slate-500">ROAS </span><span className={`font-semibold ${a.status === "crit" ? "text-rose-600" : a.status === "warn" ? "text-amber-600" : "text-emerald-600"}`}>{a.roas}</span></div>
-                </div>
-                <StatusPill tone={a.status}>{a.status === "ok" ? "Aktiv" : a.status === "warn" ? "Slitt" : "Pauset"}</StatusPill>
-              </li>
-            ))}
-          </ul>
+          {variants.isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter varianter …</div>}
+          {variants.isError && <div className="text-[12px] text-rose-600 py-8 text-center" data-testid="text-variants-error">Kunne ikke hente varianter.</div>}
+          {variants.isSuccess && (
+            variantList.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-variants-empty">Ingen varianter knyttet til kampanjen.</div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {variantList.slice(0, 8).map((a, i) => (
+                  <li key={i} className="py-2.5 flex items-center gap-3" data-testid={`row-ad-${i}`}>
+                    <div className={`w-12 h-12 rounded shrink-0 overflow-hidden ${a.imageUrl ? "" : `bg-gradient-to-br ${a.grad}`}`}>
+                      {a.imageUrl && <img src={a.imageUrl} alt="" className="w-full h-full object-cover" />}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium text-slate-800 truncate" title={a.n}>{a.n}</div>
+                      <div className="text-[11px] text-slate-500">{a.t}</div>
+                    </div>
+                    <div className="text-right text-[11px] tabular-nums">
+                      <div><span className="text-slate-500">CTR </span><span className="font-semibold text-slate-800">{a.ctr}</span></div>
+                      <div><span className="text-slate-500">ROAS </span><span className={`font-semibold ${a.status === "crit" ? "text-rose-600" : a.status === "warn" ? "text-amber-600" : "text-emerald-600"}`}>{a.roas}</span></div>
+                    </div>
+                    <StatusPill tone={a.status}>{a.status === "ok" ? "Aktiv" : a.status === "warn" ? "Slitt" : "Pauset"}</StatusPill>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
         </Card>
 
         <Card
-          title="Målgruppe-prestasjon"
-          subtitle="ROAS per målgruppe siste 7 dager"
+          title="Variant-prestasjon"
+          subtitle="Topp 5 varianter etter ROAS"
           className="col-span-6"
         >
-          <Bars data={malgrupperRoas} color={accent.hex} labels={malgrupperLabels} height={160} highlight={0} />
-          <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-            Beste målgruppe: <span className="font-semibold text-slate-800">VIP-kunder</span> — 6.4x ROAS · 42 konverteringer
-          </div>
+          {variants.isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter …</div>}
+          {variants.isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
+          {variants.isSuccess && (
+            malgruppeRoas.length === 0 || malgruppeRoas.every((n) => n === 0) ? (
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-roas-empty">Ingen ROAS-data ennå.</div>
+            ) : (
+              <>
+                <Bars data={malgruppeRoas} color={accent.hex} labels={malgruppeLabels} height={160} highlight={0} />
+                <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
+                  Beste variant: <span className="font-semibold text-slate-800">{variantList[0]?.n ?? "—"}</span> — {variantList[0]?.roas ?? "—"}
+                </div>
+              </>
+            )
+          )}
         </Card>
       </div>
     </NerveShell>

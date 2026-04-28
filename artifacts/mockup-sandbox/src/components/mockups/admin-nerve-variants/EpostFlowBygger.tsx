@@ -1,3 +1,5 @@
+import { useEmailTemplates } from "@/hooks/useAdminApi";
+
 type Node = {
   id: string;
   ikon: string;
@@ -32,6 +34,7 @@ function NodeCard({ n }: { n: Node }) {
 }
 
 export default function EpostFlowBygger() {
+  const templates = useEmailTemplates();
   return (
     <div className="min-h-screen bg-slate-50" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <div className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between">
@@ -115,12 +118,36 @@ export default function EpostFlowBygger() {
             />
           </div>
           <div>
-            <label className="text-[10px] tracking-wider text-slate-500 uppercase">Mal</label>
-            <select className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 bg-white" defaultValue="Velkomst — gull/stone" data-testid="select-mal">
-              <option>Velkomst — gull/stone</option>
-              <option>Klassisk hvit</option>
-              <option>Mørk luksus</option>
-            </select>
+            <label className="text-[10px] tracking-wider text-slate-500 uppercase" htmlFor="select-mal">Mal</label>
+            {templates.isLoading && (
+              <div className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 bg-slate-50 text-slate-400" data-testid="text-mal-loading">
+                Henter maler …
+              </div>
+            )}
+            {templates.isError && (
+              <div className="mt-1 w-full text-[12px] border border-rose-200 rounded-md px-2.5 py-1.5 bg-rose-50 text-rose-600" data-testid="text-mal-error">
+                Kunne ikke hente e-post-maler.
+              </div>
+            )}
+            {templates.isSuccess && templates.data.length === 0 && (
+              <div className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 bg-slate-50 text-slate-500" data-testid="text-mal-empty">
+                Ingen maler tilgjengelig ennå.
+              </div>
+            )}
+            {templates.isSuccess && templates.data.length > 0 && (
+              <select
+                id="select-mal"
+                className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 bg-white"
+                defaultValue={templates.data[0]?.type}
+                data-testid="select-mal"
+              >
+                {templates.data.map((t) => (
+                  <option key={t.type} value={t.type}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div>
             <label className="text-[10px] tracking-wider text-slate-500 uppercase">Sendetid</label>

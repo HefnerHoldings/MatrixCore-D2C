@@ -1,116 +1,115 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { AdVariantDetaljDrawerOverlay, AdVariantRecord } from "./AdVariantDetaljDrawer";
 import { AbTestOppsetterOverlay } from "./AbTestOppsetter";
 import { useOverlayParam } from "./useOverlayParam";
+import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, useCreativeProjects, type AdVariant, type AdCampaign, type AdCreative } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.pink;
 
-
-type Plattform = "Meta" | "Google" | "TikTok";
-
-type Variant = {
-  plattform: Plattform;
-  grad: string;
-  overlay: string;
-  headline: string;
-  beskrivelse: string;
-  cta: string;
-  score: number;
-};
-
-const varianter: Variant[] = [
-  { plattform: "Meta",   grad: "from-amber-200 to-orange-400",  overlay: "Få den perfekte sommerglod", headline: "Sommerklar hud på 4 timer",   beskrivelse: "Self-Tan Mousse Light gir naturlig bronse uten flekker — testet av norske influensere.", cta: "Handle nå",  score: 9.2 },
-  { plattform: "Meta",   grad: "from-yellow-200 to-amber-400",  overlay: "Bronze Glow Drops — dråper med glow", headline: "Bronse glow uten sol",         beskrivelse: "Bronze Glow Drops blandes i din vanlige krem — bygg opp fargen din vei, helt naturlig.", cta: "Lær mer",    score: 8.8 },
-  { plattform: "Google", grad: "from-rose-200 to-pink-400",     overlay: "Royal Tan — proff resultat", headline: "Den perfekte gylne huden",     beskrivelse: "Express Bronze Tan — synlig resultat på 60 minutter. Brukt av profesjonelle stylister.",  cta: "Få tilbud",  score: 8.5 },
-  { plattform: "TikTok", grad: "from-fuchsia-200 to-purple-400", overlay: "Self-Tan Mousse Light demo", headline: "Self-Tan som varer 7 dager",    beskrivelse: "Solveig Eide viser hvordan hun bygger opp en jevn, gylden farge på under 5 minutter.",   cta: "Handle nå",  score: 8.4 },
-  { plattform: "Meta",   grad: "from-pink-200 to-rose-400",     overlay: "Bronze Glow — sommerstjerne", headline: "Få den gylne sommerlooken",    beskrivelse: "Anna Bergersen om hvorfor hun valgte Royal Tan — naturlige ingredienser, ekte resultat.", cta: "Lær mer",    score: 8.1 },
-  { plattform: "Google", grad: "from-orange-200 to-red-400",    overlay: "Express Bronze — på 1 time", headline: "Ekspress bronse — 1 time",     beskrivelse: "Express Bronze Tan: rask bygging av farge før fest, jobb eller ferie. Trygg og veganvennlig.", cta: "Handle nå",  score: 7.9 },
-  { plattform: "Meta",   grad: "from-lime-200 to-emerald-400",   overlay: "Naturlige ingredienser", headline: "Naturlig glød hver dag",       beskrivelse: "Royal Tan-formel med aloe og vitamin E — pleier huden samtidig som den gir farge.",       cta: "Få tilbud",  score: 7.6 },
-  { plattform: "TikTok", grad: "from-cyan-200 to-blue-400",     overlay: "Marius Olsen før/etter", headline: "Ny sommer, ny gylden hud",     beskrivelse: "Før-og-etter på 24 timer med Self-Tan Mousse Light — UGC-klipp som bygger tillit.",      cta: "Handle nå",  score: 7.4 },
-  { plattform: "Google", grad: "from-stone-200 to-stone-400",   overlay: "Royal Tan offisiell", headline: "Royal Tan — proff resultat",   beskrivelse: "Hele Royal Tan-sortimentet på ett sted. Fri frakt over kr 599. Vipps og Klarna i kassen.", cta: "Lær mer",    score: 7.1 },
+const PLACEHOLDER_GRADIENTS = [
+  "from-amber-200 to-orange-400",
+  "from-yellow-200 to-amber-400",
+  "from-rose-200 to-pink-400",
+  "from-fuchsia-200 to-purple-400",
+  "from-pink-200 to-rose-400",
+  "from-orange-200 to-red-400",
+  "from-lime-200 to-emerald-400",
+  "from-cyan-200 to-blue-400",
+  "from-stone-200 to-stone-400",
 ];
 
-const plattformChip: Record<Plattform, string> = {
-  Meta:   "bg-blue-100 text-blue-700",
-  Google: "bg-amber-100 text-amber-700",
-  TikTok: "bg-slate-900 text-white",
+const PLATFORM_TAG: Record<string, string> = {
+  meta:      "bg-blue-100 text-blue-700",
+  facebook:  "bg-blue-100 text-blue-700",
+  instagram: "bg-pink-100 text-pink-700",
+  google:    "bg-amber-100 text-amber-700",
+  tiktok:    "bg-stone-200 text-stone-800",
+  email:     "bg-emerald-100 text-emerald-700",
 };
 
-const malgrupper = [
-  { label: "Vipps-kunder", aktiv: true },
-  { label: "25–34", aktiv: true },
-  { label: "Oslo-region", aktiv: true },
-  { label: "Tidligere kjøpere", aktiv: false },
-  { label: "Lookalike 1%", aktiv: false },
-];
-
-const plattformer = [
-  { label: "Meta",   aktiv: true },
-  { label: "Google", aktiv: true },
-  { label: "TikTok", aktiv: false },
-];
-
-type AbTest = {
-  navn: string;
-  gradA: string;
-  gradB: string;
-  plattform: Plattform;
-  visninger: string;
-  ctrA: string;
-  ctrB: string;
-  konvA: string;
-  konvB: string;
-  konfidens: number;
-  klar: boolean;
+const STATUS_PILL: Record<string, { tone: "ok" | "warn" | "neutral" | "crit"; label: string }> = {
+  active:   { tone: "ok",      label: "Aktiv" },
+  draft:    { tone: "warn",    label: "Utkast" },
+  paused:   { tone: "neutral", label: "Pauset" },
+  archived: { tone: "neutral", label: "Arkivert" },
+  approved: { tone: "ok",      label: "Godkjent" },
+  review:   { tone: "warn",    label: "Til vurdering" },
+  in_progress: { tone: "warn", label: "Under arbeid" },
 };
-
-const abTester: AbTest[] = [
-  { navn: "Sommerglod V3 vs V4",        gradA: "from-amber-200 to-orange-400",  gradB: "from-yellow-200 to-amber-400", plattform: "Meta",   visninger: "184 200", ctrA: "4,2 %", ctrB: "5,1 %", konvA: "1,8 %", konvB: "2,4 %", konfidens: 96, klar: true  },
-  { navn: "Mousse Light — UGC vs studio", gradA: "from-rose-200 to-pink-400",   gradB: "from-fuchsia-200 to-purple-400", plattform: "TikTok", visninger: "92 800",  ctrA: "3,1 %", ctrB: "4,6 %", konvA: "1,2 %", konvB: "1,9 %", konfidens: 91, klar: true  },
-  { navn: "Bronze Drops headline-test", gradA: "from-yellow-200 to-amber-400", gradB: "from-orange-200 to-red-400",   plattform: "Meta",   visninger: "146 400", ctrA: "2,8 %", ctrB: "3,2 %", konvA: "1,4 %", konvB: "1,5 %", konfidens: 78, klar: false },
-  { navn: "Express Bronze CTA-test",    gradA: "from-pink-200 to-rose-400",    gradB: "from-rose-200 to-pink-400",    plattform: "Google", visninger: "62 100",  ctrA: "2,1 %", ctrB: "2,4 %", konvA: "1,1 %", konvB: "1,3 %", konfidens: 64, klar: false },
-  { navn: "Vinter-tema vs sommer-tema", gradA: "from-cyan-200 to-blue-400",    gradB: "from-amber-200 to-orange-400", plattform: "Meta",   visninger: "208 600", ctrA: "5,2 %", ctrB: "2,9 %", konvA: "2,6 %", konvB: "1,4 %", konfidens: 99, klar: true  },
-  { navn: "Anna før/etter — vinkel-test", gradA: "from-lime-200 to-emerald-400", gradB: "from-stone-200 to-stone-400",  plattform: "TikTok", visninger: "48 900",  ctrA: "3,4 %", ctrB: "3,6 %", konvA: "1,5 %", konvB: "1,6 %", konfidens: 52, klar: false },
-];
-
-type UploadStatus = "klar" | "venter" | "opplastet";
-
-type UploadRow = {
-  grad: string;
-  plattform: Plattform;
-  kampanje: string;
-  tid: string;
-  status: UploadStatus;
-};
-
-const uploadKo: UploadRow[] = [
-  { grad: "from-amber-200 to-orange-400",  plattform: "Meta",   kampanje: "FK-2026-04-Spring", tid: "I dag 14:00", status: "klar" },
-  { grad: "from-fuchsia-200 to-purple-400", plattform: "TikTok", kampanje: "FK-2026-04-Spring", tid: "I dag 16:30", status: "venter" },
-  { grad: "from-rose-200 to-pink-400",     plattform: "Meta",   kampanje: "FK-2026-05-Sommer", tid: "I morgen 08:00", status: "klar" },
-  { grad: "from-yellow-200 to-amber-400",  plattform: "Google", kampanje: "FK-2026-04-Spring", tid: "I morgen 12:00", status: "venter" },
-  { grad: "from-orange-200 to-red-400",    plattform: "Meta",   kampanje: "FK-2026-04-Spring", tid: "I går 18:00", status: "opplastet" },
-];
-
-const statusPill: Record<UploadStatus, { tone: "ok" | "warn" | "neutral"; label: string }> = {
-  klar:      { tone: "ok",      label: "Klar" },
-  venter:    { tone: "warn",    label: "Venter på godkjenning" },
-  opplastet: { tone: "neutral", label: "Lastet opp" },
-};
-
-const modellLabels = ["DALL-E 3", "GPT-4o", "Sonnet", "Midjourney"];
-const modellCtr = [3.4, 2.8, 3.1, 4.2];
-const modellGen = [42, 38, 36, 26];
 
 export default function AdCreativeStudio() {
-  const buildVariant = (idx: number): AdVariantRecord => ({ id: String(idx), ...varianter[idx] });
+  const variants = useAdVariants();
+  const creatives = useAdCreatives();
+  const campaigns = useAdCampaigns();
+  const projects = useCreativeProjects();
+
+  const campaignById = useMemo(() => {
+    const m = new Map<string, AdCampaign>();
+    (campaigns.data ?? []).forEach((c) => m.set(c.id, c));
+    return m;
+  }, [campaigns.data]);
+  const creativeById = useMemo(() => {
+    const m = new Map<string, AdCreative>();
+    (creatives.data ?? []).forEach((c) => m.set(c.id, c));
+    return m;
+  }, [creatives.data]);
+
+  const sorted = useMemo(() => {
+    return [...(variants.data ?? [])].sort((a, b) => (b.roas ?? 0) - (a.roas ?? 0));
+  }, [variants.data]);
+
+  const buildVariant = useCallback((v: AdVariant, idx: number): AdVariantRecord => {
+    const cre = creativeById.get(v.creativeId);
+    const camp = campaignById.get(v.campaignId);
+    const raw = (camp?.platform ?? "").toLowerCase();
+    const plattform: AdVariantRecord["plattform"] = raw.includes("google") ? "Google" : raw.includes("tiktok") ? "TikTok" : "Meta";
+    return {
+      id: v.id,
+      plattform,
+      grad: PLACEHOLDER_GRADIENTS[idx % PLACEHOLDER_GRADIENTS.length],
+      overlay: v.headline ?? cre?.headline ?? cre?.name ?? "Ad-variant",
+      headline: v.headline ?? cre?.headline ?? cre?.name ?? "—",
+      beskrivelse: v.primaryText ?? cre?.primaryText ?? cre?.description ?? "Ingen beskrivelse",
+      cta: v.callToAction ?? cre?.callToAction ?? "SHOP_NOW",
+      score: v.roas ?? 0,
+    };
+  }, [creativeById, campaignById]);
+
   const resolveVariant = useCallback((id: string): AdVariantRecord | null => {
-    const idx = parseInt(id, 10);
-    if (isNaN(idx) || idx < 0 || idx >= varianter.length) return null;
-    return buildVariant(idx);
-  }, []);
+    const list = variants.data ?? [];
+    const idx = list.findIndex((v) => v.id === id);
+    if (idx < 0) return null;
+    return buildVariant(list[idx], idx);
+  }, [variants.data, buildVariant]);
   const [valgtVariant, setValgtVariant] = useOverlayParam<AdVariantRecord>("variant", resolveVariant);
   const [visAbTest, setVisAbTest] = useState(false);
+
+  const totals = useMemo(() => {
+    const list = variants.data ?? [];
+    const ai = list.filter((v) => creativeById.get(v.creativeId)?.aiGenerated).length;
+    const aktive = list.filter((v) => v.status === "active").length;
+    const totalSpend = list.reduce((s, v) => s + (v.spend ?? 0), 0);
+    const snittRoas = list.length > 0 ? list.reduce((s, v) => s + (v.roas ?? 0), 0) / list.length : 0;
+    return { ai, aktive, totalSpend, snittRoas, totalt: list.length };
+  }, [variants.data, creativeById]);
+
+  const isLoading = variants.isLoading || creatives.isLoading || campaigns.isLoading;
+  const isError = variants.isError || creatives.isError || campaigns.isError;
+  const isReady = variants.isSuccess && creatives.isSuccess && campaigns.isSuccess;
+
+  const visning = sorted.slice(0, 9);
+
+  const platformerCount = useMemo(() => {
+    const m = new Map<string, number>();
+    (variants.data ?? []).forEach((v) => {
+      const camp = campaignById.get(v.campaignId);
+      const p = camp?.platform ?? "Ukjent";
+      m.set(p, (m.get(p) ?? 0) + 1);
+    });
+    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  }, [variants.data, campaignById]);
+
   return (
     <>
     <NerveShell
@@ -119,7 +118,7 @@ export default function AdCreativeStudio() {
       productName="MATRIX"
       pageCrumbs={["Markedsføring", "Ad-creative-studio"]}
       pageTitle="Ad-creative-studio"
-      pageSubtitle="AI-genererte annonse-forslag for Meta, Google og TikTok — fra brief til oppload"
+      pageSubtitle="AI-genererte annonse-forslag — fra brief til oppload"
       nav={markedNav("studio")}
       accent={accent}
       headerActions={
@@ -131,56 +130,69 @@ export default function AdCreativeStudio() {
     >
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Ad-creative-studio</div>
-        <div className="text-sm text-slate-500 mt-0.5">142 forslag generert siste 7 dager · 67 % godkjent · snitt-kostnad kr 12 per variant.</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-studio-summary">
+          {isLoading && "Laster varianter …"}
+          {isError && "Kunne ikke hente kreative-data."}
+          {isReady && (
+            <>
+              {totals.totalt} varianter totalt · {totals.ai} AI-generert · snitt-ROAS {totals.snittRoas.toFixed(1)}x.
+            </>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="GENERERTE FORSLAG 7d" value="142" sub="snitt 20 per dag"          delta="+24 vs forrige uke" deltaTone="up"   icon="✎" />
-        <KpiCard accent={accent} label="GODKJENT-RATE"        value="67 %" sub="95 av 142 godkjent"       delta="+8 pp MoM"          deltaTone="up"   icon="✓" />
-        <KpiCard accent={accent} label="AKTIVE A/B-TESTER"    value="8"   sub="3 nær konfidens-grense"    delta="+2 vs forrige uke"  deltaTone="up"   icon="◐" />
-        <KpiCard accent={accent} label="KOSTNAD-PER-VARIANT"  value="kr 12" sub="modell + bilde + tokens" delta="-18 % MoM"          deltaTone="up"   icon="$" />
+        <KpiCard accent={accent} label="VARIANTER TOTALT"
+          value={isReady ? String(totals.totalt) : isError ? "—" : "…"}
+          sub={isReady ? `${totals.aktive} aktive` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone={isError ? "down" : "up"} icon="✎" />
+        <KpiCard accent={accent} label="AI-GENERERT"
+          value={isReady ? String(totals.ai) : isError ? "—" : "…"}
+          sub={isReady ? `${totals.totalt > 0 ? Math.round((totals.ai / totals.totalt) * 100) : 0} % av total` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone="up" icon="◇" />
+        <KpiCard accent={accent} label="SNITT-ROAS"
+          value={isReady ? `${totals.snittRoas.toFixed(1)}x` : isError ? "—" : "…"}
+          sub="alle varianter"
+          delta={isError ? "feil" : "live"} deltaTone="up" icon="↗" />
+        <KpiCard accent={accent} label="TOTAL SPEND"
+          value={isReady ? `kr ${formatNok(totals.totalSpend)}` : isError ? "—" : "…"}
+          sub={isReady && projects.isSuccess ? `${projects.data.length} aktive prosjekter` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone="neutral" icon="$" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "mulighet", label: "ANBEFALING", text: "Meta-formater outperformer Google med 23 % — auto-prioritér Meta", sub: "Estimert +18 % CTR ved å allokere 60 % av nye varianter til Meta-feed og Reels." },
-          { tone: "kritisk",  label: "KRITISK",    text: "TikTok-creative ble flagget for brand-brudd 2 ganger denne uken",   sub: "Begge brukte feil logo-clearance. AI-policy oppdatert — kjør ny batch for re-godkjenning." },
-          { tone: "mulighet", label: "INFO",       text: "Vinter-tema-creative har 1,8x bedre CTR enn sommer-tema akkurat nå", sub: "Sesong-skiftet tilsier prioritering av varme, koselige scener i nye briefer fram til mars." },
-        ]}
-      />
+      {isReady ? (
+        <AiInsightRow
+          items={[
+            { tone: totals.snittRoas >= 3 ? "mulighet" : "advarsel", label: "ROAS", text: `Snitt-ROAS over alle varianter er ${totals.snittRoas.toFixed(1)}x`, sub: visning[0] && (visning[0].roas ?? 0) > 0 ? `Beste variant: ${visning[0].headline ?? creativeById.get(visning[0].creativeId)?.name ?? "—"} med ${(visning[0].roas ?? 0).toFixed(1)}x.` : "Ikke nok ROAS-data ennå." },
+            { tone: totals.ai > 0 ? "mulighet" : "kritisk", label: "AI-ANDEL", text: `${totals.ai} av ${totals.totalt} varianter er AI-genererte`, sub: totals.ai > 0 ? "Sammenlign AI-CTR mot manuelt produserte varianter for å validere." : "Ingen AI-genererte varianter — vurder ny batch." },
+          ]}
+        />
+      ) : (
+        <div className="text-[12px] text-slate-500" data-testid="text-studio-insights-pending">
+          {isError ? "Insights ikke tilgjengelig — variant-data feilet." : "Insights venter på data …"}
+        </div>
+      )}
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Brief-bygger" subtitle="Sett opp en kreativ-brief og generer 12 varianter" className="col-span-4">
+        <Card title="Brief-bygger" subtitle="Sett opp en kreativ-brief og generer varianter" className="col-span-4">
           <div className="space-y-4">
             <div>
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1">Produkt</label>
-              <select className="w-full text-[12px] border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-pink-500" data-testid="select-product">
-                <option>Self-Tan Mousse Light</option>
-                <option>Bronze Glow Drops</option>
-                <option>Express Bronze Tan</option>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1">Kampanje</label>
+              <select className="w-full text-[12px] border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-pink-500" data-testid="select-campaign">
+                {campaigns.isSuccess && campaigns.data.length > 0 ? (
+                  campaigns.data.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)
+                ) : (
+                  <option>{campaigns.isLoading ? "Laster …" : "Ingen kampanjer"}</option>
+                )}
               </select>
             </div>
             <div>
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1">Kampanje-mål</label>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1">Mål</label>
               <select className="w-full text-[12px] border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-pink-500" data-testid="select-goal">
                 <option>Konvertering</option>
                 <option>Trafikk</option>
                 <option>Bevisstgjøring</option>
               </select>
-            </div>
-            <div>
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1.5">Målgruppe</label>
-              <div className="flex flex-wrap gap-1.5">
-                {malgrupper.map((m, i) => (
-                  <button
-                    key={m.label}
-                    className={`text-[11px] px-2.5 py-1 rounded-full border ${m.aktiv ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-                    data-testid={`chip-audience-${i}`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
             </div>
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -195,211 +207,143 @@ export default function AdCreativeStudio() {
                 className="w-full accent-pink-600"
                 data-testid="slider-tone"
               />
-              <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                <span>0</span><span>62</span><span>100</span>
-              </div>
-            </div>
-            <div>
-              <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1.5">Plattformer</label>
-              <div className="space-y-1.5">
-                {plattformer.map((p, i) => (
-                  <label key={p.label} className="flex items-center gap-2 text-[12px] text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      defaultChecked={p.aktiv}
-                      className="w-4 h-4 rounded border-slate-300 accent-pink-600"
-                      data-testid={`checkbox-platform-${i}`}
-                    />
-                    <span>{p.label}</span>
-                  </label>
-                ))}
-              </div>
             </div>
             <div>
               <label className="text-[10px] tracking-wider text-slate-500 uppercase block mb-1">Brief (valgfritt)</label>
               <textarea
                 rows={3}
-                placeholder="Eks: framhev rask resultat, naturlige ingredienser, norsk influenser-bevis…"
+                placeholder="Skriv brief …"
                 className="w-full text-[12px] border border-slate-200 rounded-md px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-pink-500"
                 data-testid="textarea-brief"
               />
             </div>
             <button className={`w-full text-sm ${accent.bg} text-white rounded-md py-2.5 font-semibold`} data-testid="btn-generate-variants">
-              ✎ Generer 12 varianter
+              ✎ Generer varianter
             </button>
-            <div className="text-[10px] text-slate-500 text-center">Estimert kostnad kr 144 · ~45 sekunder</div>
+            <div className="text-[10px] text-slate-500 text-center">Estimert kostnad ~ kr 12 per variant</div>
           </div>
         </Card>
 
         <Card
-          title="Genererte varianter"
-          subtitle="9 av 12 vist · sortert etter AI-score"
+          title="Varianter — sortert etter ROAS"
+          subtitle={isReady ? `${visning.length} av ${totals.totalt} vist` : "Henter …"}
           className="col-span-8"
           action={
             <div className="flex gap-2">
               <button className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50" data-testid="btn-regenerate">↻ Regenerer</button>
-              <button className={`text-[11px] ${accent.text} hover:underline`} data-testid="btn-show-all-variants">Se alle 12 →</button>
+              <button className={`text-[11px] ${accent.text} hover:underline`} data-testid="btn-show-all-variants">Se alle →</button>
             </div>
           }
         >
-          <div className="grid grid-cols-3 gap-3">
-            {varianter.map((v, i) => (
-              <div
-                key={i}
-                className="border border-slate-200 rounded-md overflow-hidden bg-white cursor-pointer hover:shadow-md hover:border-slate-300 transition"
-                onClick={() => setValgtVariant(buildVariant(i), String(i))}
-                data-testid={`card-variant-${i}`}
-              >
-                <div className={`relative aspect-video bg-gradient-to-br ${v.grad} grid place-items-center`}>
-                  <span className={`absolute top-2 left-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${plattformChip[v.plattform]}`}>{v.plattform}</span>
-                  <span className="absolute top-2 right-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded bg-white/85 text-slate-700">AI {v.score.toFixed(1)}</span>
-                  <div className="px-3 text-center text-white text-[12px] font-semibold drop-shadow leading-tight">{v.overlay}</div>
-                </div>
-                <div className="p-3">
-                  <div className="text-[12px] font-semibold text-slate-800 leading-snug">{v.headline}</div>
-                  <div className="text-[10px] text-slate-500 mt-1 leading-snug line-clamp-2">{v.beskrivelse}</div>
-                  <div className="mt-2 flex items-center justify-between">
-                    <button className={`text-[10px] ${accent.soft} ${accent.text} font-semibold rounded px-2 py-1`} data-testid={`btn-cta-${i}`}>{v.cta}</button>
-                    <div className="flex items-center gap-1">
-                      <div className="h-1.5 w-12 bg-slate-100 rounded-full overflow-hidden">
-                        <div className={`h-full ${accent.bg}`} style={{ width: `${v.score * 10}%` }} />
+          {isLoading && <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-variants-loading">Henter varianter …</div>}
+          {isError && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-variants-error">Kunne ikke hente varianter.</div>}
+          {isReady && (
+            visning.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-variants-empty">Ingen varianter ennå — start en brief for å generere.</div>
+            ) : (
+              <div className="grid grid-cols-3 gap-3">
+                {visning.map((v, i) => {
+                  const cre = creativeById.get(v.creativeId);
+                  const camp = campaignById.get(v.campaignId);
+                  const platform = camp?.platform ?? "—";
+                  const overlayText = v.headline ?? cre?.headline ?? cre?.name ?? "Variant";
+                  return (
+                    <div
+                      key={v.id}
+                      className="border border-slate-200 rounded-md overflow-hidden bg-white cursor-pointer hover:shadow-md hover:border-slate-300 transition"
+                      onClick={() => setValgtVariant(buildVariant(v, i), v.id)}
+                      data-testid={`card-variant-${i}`}
+                    >
+                      <div className={`relative aspect-video grid place-items-center ${v.imageUrl || cre?.imageUrl ? "" : `bg-gradient-to-br ${PLACEHOLDER_GRADIENTS[i % PLACEHOLDER_GRADIENTS.length]}`}`}>
+                        {(v.imageUrl || cre?.imageUrl) && (
+                          <img src={v.imageUrl || cre?.imageUrl || ""} alt="" className="absolute inset-0 w-full h-full object-cover" />
+                        )}
+                        <span className={`absolute top-2 left-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${PLATFORM_TAG[platform.toLowerCase()] ?? "bg-slate-100 text-slate-700"}`}>{platform}</span>
+                        <span className="absolute top-2 right-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded bg-white/85 text-slate-700">ROAS {(v.roas ?? 0).toFixed(1)}x</span>
+                        {!(v.imageUrl || cre?.imageUrl) && <div className="px-3 text-center text-white text-[12px] font-semibold drop-shadow leading-tight">{overlayText}</div>}
                       </div>
-                      <span className="text-[10px] text-slate-500 tabular-nums">{v.score.toFixed(1)}</span>
-                    </div>
-                  </div>
-                  <div className="flex gap-1 mt-3">
-                    <button className="flex-1 text-[10px] bg-emerald-50 text-emerald-700 rounded px-2 py-1 hover:bg-emerald-100" data-testid={`btn-approve-${i}`}>✓ Godkjenn</button>
-                    <button onClick={() => setVisAbTest(true)} className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-abtest-${i}`}>◐ A/B</button>
-                    <button className="flex-1 text-[10px] border border-slate-200 text-slate-500 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-discard-${i}`}>Forkast</button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-12 gap-4">
-        <Card
-          title="Aktive A/B-tester"
-          subtitle="6 tester pågår · 3 nær konfidens-grense"
-          className="col-span-7"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-tests">Se alle →</button>}
-        >
-          <div className="overflow-hidden">
-            <table className="w-full text-[11px]">
-              <thead>
-                <tr className="text-left text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-                  <th className="py-2 font-medium">Test</th>
-                  <th className="py-2 font-medium">A vs B</th>
-                  <th className="py-2 font-medium">Plattform</th>
-                  <th className="py-2 font-medium text-right">Visninger</th>
-                  <th className="py-2 font-medium text-right">CTR (A/B)</th>
-                  <th className="py-2 font-medium text-right">Konv (A/B)</th>
-                  <th className="py-2 font-medium text-right">Konfidens</th>
-                  <th className="py-2 font-medium text-right"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {abTester.map((t, i) => (
-                  <tr key={i} data-testid={`row-abtest-${i}`}>
-                    <td className="py-2.5 font-medium text-slate-800">{t.navn}</td>
-                    <td className="py-2.5">
-                      <div className="flex items-center gap-1">
-                        <div className={`w-7 h-7 rounded bg-gradient-to-br ${t.gradA}`} />
-                        <span className="text-slate-400">vs</span>
-                        <div className={`w-7 h-7 rounded bg-gradient-to-br ${t.gradB}`} />
-                      </div>
-                    </td>
-                    <td className="py-2.5">
-                      <span className={`text-[10px] font-mono tracking-wider px-1.5 py-0.5 rounded ${plattformChip[t.plattform]}`}>{t.plattform}</span>
-                    </td>
-                    <td className="py-2.5 text-right tabular-nums text-slate-700">{t.visninger}</td>
-                    <td className="py-2.5 text-right tabular-nums text-slate-700">{t.ctrA} / <span className="font-semibold text-slate-900">{t.ctrB}</span></td>
-                    <td className="py-2.5 text-right tabular-nums text-slate-700">{t.konvA} / <span className="font-semibold text-slate-900">{t.konvB}</span></td>
-                    <td className="py-2.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <div className="h-1.5 w-14 bg-slate-100 rounded-full overflow-hidden">
-                          <div className={`h-full ${t.konfidens >= 90 ? "bg-emerald-500" : t.konfidens >= 70 ? "bg-amber-500" : "bg-slate-400"}`} style={{ width: `${t.konfidens}%` }} />
+                      <div className="p-3">
+                        <div className="text-[12px] font-semibold text-slate-800 leading-snug truncate">{overlayText}</div>
+                        <div className="text-[10px] text-slate-500 mt-1 leading-snug line-clamp-2">{v.primaryText ?? cre?.primaryText ?? cre?.description ?? "—"}</div>
+                        <div className="mt-2 flex items-center justify-between">
+                          <button className={`text-[10px] ${accent.soft} ${accent.text} font-semibold rounded px-2 py-1`} data-testid={`btn-cta-${i}`}>{v.callToAction ?? cre?.callToAction ?? "—"}</button>
+                          <div className="flex items-center gap-1">
+                            <span className="text-[10px] text-slate-500 tabular-nums">CTR {(v.ctr ?? 0).toFixed(1)} %</span>
+                          </div>
                         </div>
-                        <span className="tabular-nums text-slate-700 w-8 text-right">{t.konfidens}%</span>
+                        <div className="flex gap-1 mt-3">
+                          <button className="flex-1 text-[10px] bg-emerald-50 text-emerald-700 rounded px-2 py-1 hover:bg-emerald-100" data-testid={`btn-approve-${i}`}>✓ Godkjenn</button>
+                          <button onClick={(e) => { e.stopPropagation(); setVisAbTest(true); }} className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-abtest-${i}`}>◐ A/B</button>
+                          <button onClick={(e) => e.stopPropagation()} className="flex-1 text-[10px] border border-slate-200 text-slate-500 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-discard-${i}`}>Forkast</button>
+                        </div>
                       </div>
-                    </td>
-                    <td className="py-2.5 text-right">
-                      {t.klar ? (
-                        <button className={`text-[10px] ${accent.bg} text-white rounded px-2 py-1`} data-testid={`btn-confirm-winner-${i}`}>Bekreft vinner</button>
-                      ) : (
-                        <button className="text-[10px] border border-slate-200 text-slate-600 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-stop-test-${i}`}>Stopp</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-
-        <Card
-          title="Auto-upload-kø"
-          subtitle="5 varianter venter på publisering"
-          className="col-span-5"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-manage-queue">Administrér →</button>}
-        >
-          <ul className="divide-y divide-slate-100">
-            {uploadKo.map((u, i) => (
-              <li key={i} className="py-2.5 flex items-center gap-3" data-testid={`row-upload-${i}`}>
-                <div className={`w-12 h-12 rounded bg-gradient-to-br ${u.grad} shrink-0`} />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 mb-0.5">
-                    <span className={`text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${plattformChip[u.plattform]}`}>{u.plattform}</span>
-                    <span className="text-[11px] text-slate-700 font-medium truncate">{u.kampanje}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <StatusPill tone={statusPill[u.status].tone}>{statusPill[u.status].label}</StatusPill>
-                    <span className="text-[10px] text-slate-500">{u.tid}</span>
-                  </div>
-                </div>
-                {u.status !== "opplastet" ? (
-                  <button className={`text-[10px] ${accent.bg} text-white rounded px-2 py-1`} data-testid={`btn-upload-now-${i}`}>↥ Last opp</button>
-                ) : (
-                  <span className="text-[10px] text-emerald-600 font-medium">✓ Ferdig</span>
-                )}
-              </li>
-            ))}
-          </ul>
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          )}
         </Card>
       </div>
 
       <div className="grid grid-cols-12 gap-4">
         <Card
-          title="Ytelse per AI-modell siste 30 d"
-          subtitle="Snitt-CTR og total-genereringer per modell"
-          className="col-span-12"
-          action={
-            <div className="flex gap-3 text-[11px] text-slate-500">
-              <span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />Snitt CTR (%)</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 bg-slate-400 rounded-full" />Genereringer</span>
-            </div>
-          }
+          title="Aktive prosjekter"
+          subtitle={projects.isSuccess ? `${projects.data.length} prosjekter` : "Henter …"}
+          className="col-span-7"
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-projects">Se alle →</button>}
         >
-          <div className="grid grid-cols-2 gap-6">
-            <div>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Snitt CTR (%)</div>
-              <Bars data={modellCtr} color={accent.hex} labels={modellLabels} height={160} highlight={3} />
-            </div>
-            <div>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Genereringer (antall)</div>
-              <Bars data={modellGen} color="#64748B" labels={modellLabels} height={160} highlight={0} />
-            </div>
-          </div>
-          <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-4 gap-4 text-[11px]">
-            {modellLabels.map((m, i) => (
-              <div key={m} className="flex items-center justify-between" data-testid={`stat-model-${i}`}>
-                <span className="text-slate-700 font-medium">{m}</span>
-                <span className="text-slate-500">CTR <span className="font-semibold text-slate-800 tabular-nums">{modellCtr[i].toFixed(1)} %</span> · <span className="font-semibold text-slate-800 tabular-nums">{modellGen[i]}</span></span>
-              </div>
-            ))}
-          </div>
+          {projects.isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter prosjekter …</div>}
+          {projects.isError && <div className="text-[12px] text-rose-600 py-8 text-center" data-testid="text-projects-error">Kunne ikke hente prosjekter.</div>}
+          {projects.isSuccess && (
+            projects.data.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-projects-empty">Ingen prosjekter registrert ennå.</div>
+            ) : (
+              <table className="w-full text-[11px]">
+                <thead>
+                  <tr className="text-left text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                    <th className="py-2 font-medium">Navn</th>
+                    <th className="py-2 font-medium">Status</th>
+                    <th className="py-2 font-medium text-right">Opprettet</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {projects.data.slice(0, 8).map((p, i) => {
+                    const meta = STATUS_PILL[p.status] ?? { tone: "neutral" as const, label: p.status };
+                    return (
+                      <tr key={p.id} data-testid={`row-project-${i}`}>
+                        <td className="py-2.5 font-medium text-slate-800">{p.name}</td>
+                        <td className="py-2.5"><StatusPill tone={meta.tone}>{meta.label}</StatusPill></td>
+                        <td className="py-2.5 text-right tabular-nums text-slate-500">{new Date(p.createdAt).toLocaleDateString("nb-NO")}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )
+          )}
+        </Card>
+
+        <Card
+          title="Plattform-fordeling"
+          subtitle="Varianter per plattform"
+          className="col-span-5"
+        >
+          {isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter …</div>}
+          {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
+          {isReady && (
+            platformerCount.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-platforms-empty">Ingen varianter knyttet til plattform.</div>
+            ) : (
+              <Bars
+                data={platformerCount.map(([, n]) => n)}
+                color={accent.hex}
+                labels={platformerCount.map(([p]) => p)}
+                height={160}
+                highlight={0}
+              />
+            )
+          )}
         </Card>
       </div>
     </NerveShell>

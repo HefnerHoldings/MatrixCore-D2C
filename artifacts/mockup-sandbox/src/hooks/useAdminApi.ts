@@ -268,6 +268,187 @@ export function useMarketingStats() {
   });
 }
 
+export interface AdCampaign {
+  id: string;
+  name: string;
+  platform: string;
+  campaignType?: string | null;
+  objective?: string | null;
+  status: string;
+  budget: number | null;
+  spent: number | null;
+  startDate: string | null;
+  endDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useAdCampaigns() {
+  return useQuery<AdCampaign[]>({
+    queryKey: ["/api/admin/ads/campaigns"],
+    queryFn: () => fetchJson<AdCampaign[]>("/api/admin/ads/campaigns"),
+  });
+}
+
+export function useAdCampaign(id: string | null | undefined) {
+  return useQuery<AdCampaign>({
+    queryKey: [`/api/admin/ads/campaigns/${id}`],
+    queryFn: () => fetchJson<AdCampaign>(`/api/admin/ads/campaigns/${id}`),
+    enabled: !!id,
+  });
+}
+
+export interface AdCreative {
+  id: string;
+  campaignId: string;
+  name: string;
+  headline: string | null;
+  primaryText: string | null;
+  description: string | null;
+  callToAction: string | null;
+  imageUrl: string | null;
+  imagePath: string | null;
+  landingPageUrl: string | null;
+  aiGenerated: boolean;
+  copyFramework: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useAdCreatives(opts?: { campaignId?: string }) {
+  const params = new URLSearchParams();
+  if (opts?.campaignId) params.set("campaignId", opts.campaignId);
+  const qs = params.toString();
+  const url = `/api/admin/ads/creatives${qs ? `?${qs}` : ""}`;
+  return useQuery<AdCreative[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdCreative[]>(url),
+  });
+}
+
+export interface AdVariant {
+  id: string;
+  creativeId: string;
+  campaignId: string;
+  variantLabel: string | null;
+  headline: string | null;
+  primaryText: string | null;
+  description: string | null;
+  callToAction: string | null;
+  imageUrl: string | null;
+  utmContent: string | null;
+  trackingUrl: string | null;
+  impressions: number | null;
+  clicks: number | null;
+  spend: number | null;
+  conversions: number | null;
+  revenue: number | null;
+  ctr: number | null;
+  cpa: number | null;
+  roas: number | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useAdVariants(opts?: { campaignId?: string; creativeId?: string }) {
+  const params = new URLSearchParams();
+  if (opts?.campaignId) params.set("campaignId", opts.campaignId);
+  if (opts?.creativeId) params.set("creativeId", opts.creativeId);
+  const qs = params.toString();
+  const url = `/api/admin/ads/variants${qs ? `?${qs}` : ""}`;
+  return useQuery<AdVariant[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdVariant[]>(url),
+  });
+}
+
+export interface AttributionTouchRow {
+  source: string;
+  orders: number;
+  revenue: number;
+}
+
+export interface AttributionTimeRow {
+  source: string;
+  avgSeconds: number;
+  conversions: number;
+}
+
+export interface AttributionReturnRow {
+  source: string;
+  totalVisitors: number;
+  returningVisitors: number;
+  returnRate: number;
+}
+
+export interface AttributionResponse {
+  firstTouch: AttributionTouchRow[];
+  lastTouch: AttributionTouchRow[];
+  timeToConvert: AttributionTimeRow[];
+  returnRate: AttributionReturnRow[];
+}
+
+export function useAttribution(days = 30) {
+  const url = `/api/analytics/attribution?days=${days}`;
+  return useQuery<AttributionResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AttributionResponse>(url),
+  });
+}
+
+export interface EmailTemplateRow {
+  type: string;
+  name: string;
+  subject: string;
+  htmlContent: string;
+  designJson: unknown;
+  variables: string[];
+  isActive: boolean;
+  isCustomized: boolean;
+  updatedAt: string | null;
+}
+
+export function useEmailTemplates() {
+  return useQuery<EmailTemplateRow[]>({
+    queryKey: ["/api/admin/email-templates"],
+    queryFn: () => fetchJson<EmailTemplateRow[]>("/api/admin/email-templates"),
+  });
+}
+
+export interface CreativeProjectRow {
+  id: string;
+  name: string;
+  brief: unknown;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useCreativeProjects() {
+  return useQuery<CreativeProjectRow[]>({
+    queryKey: ["/api/admin/studio/projects"],
+    queryFn: () => fetchJson<CreativeProjectRow[]>("/api/admin/studio/projects"),
+  });
+}
+
+export interface ReportRow {
+  id: string;
+  title: string;
+  prompt: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useReports() {
+  return useQuery<ReportRow[]>({
+    queryKey: ["/api/admin/reports"],
+    queryFn: () => fetchJson<ReportRow[]>("/api/admin/reports"),
+  });
+}
+
 export type IntegrationStatusBucket = "live" | "ok" | "warn" | "down";
 
 export interface IntegrationsPlatform {
