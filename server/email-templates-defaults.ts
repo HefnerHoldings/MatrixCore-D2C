@@ -102,11 +102,21 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
         <td style="padding-top:12px;font-size:16px;font-weight:600;color:#C9A432;text-align:right">kr {{totalPrice}},-</td>
       </tr></table>
     </div>
-    <div style="background:#FAF8F5;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin-bottom:20px;text-align:center">
-      <p style="margin:0 0 12px;font-size:14px;color:#1C1C1C;line-height:1.5">
-        Følg ordren din, endre adresse eller administrer abonnementet ditt.
+    <div style="background:#FAF8F5;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:24px;margin-bottom:20px">
+      <p style="margin:0 0 6px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Administrer abonnementet ditt</p>
+      <p style="margin:0 0 14px;font-size:14px;color:#1C1C1C;line-height:1.6">
+        På <strong>Min side</strong> kan du selv styre abonnementet ditt — når som helst, uten å kontakte kundeservice:
       </p>
-      <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;text-decoration:none;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:12px 28px;border-radius:6px">Logg inn på Min side</a>
+      <ul style="margin:0 0 18px;padding-left:20px;color:#444;font-size:13px;line-height:1.8">
+        <li>Endre leveringsdato</li>
+        <li>Hoppe over neste forsendelse</li>
+        <li>Pause abonnementet</li>
+        <li>Kansellere når du ønsker</li>
+      </ul>
+      <div style="text-align:center">
+        <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;text-decoration:none;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:12px 28px;border-radius:6px">Logg inn på Min side</a>
+      </div>
+      <p style="margin:14px 0 0;font-size:11px;color:#999;text-align:center;word-break:break-all">betakaroten.plus/min-side</p>
     </div>
     <div style="background:#1C1C1C;color:#fff;border-radius:8px;padding:24px;text-align:center">
       <h3 style="margin:0 0 12px;font-size:16px;font-family:Georgia,serif;font-weight:400;color:#D4AF37">Trenger du hjelp?</h3>
@@ -389,7 +399,7 @@ export function interpolateTemplate(template: string, variables: Record<string, 
 
 export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   order_pending: { firstName: "Ola" },
-  order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "Royal Tan 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", subscriptionInfo: "" },
+  order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "Royal Tan 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", subscriptionInfo: "", minSideUrl: "https://betakaroten.plus/min-side" },
   fraud_alert: { orderId: "RT-9999", firstName: "Test", lastName: "Bruker", phone: "+47 123 45 678", email: "test@example.com", orderValue: "1599", fraudScore: "85", fraudFlags: "<li style='color:#ccc;margin:4px 0'>Mismatch mellom IP og leveringsadresse</li><li style='color:#ccc;margin:4px 0'>Nylig opprettet e-postadresse</li>" },
   abandoned_cart: { firstName: "Kari", recoveryLink: "https://betakaroten.plus/bestill?recover=abc123" },
   review_request: { firstName: "Ola", reviewUrl: "https://betakaroten.plus/anmeldelse?token=abc123" },

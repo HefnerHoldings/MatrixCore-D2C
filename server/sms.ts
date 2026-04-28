@@ -99,7 +99,7 @@ export async function sendLoginCodeSMS(phone: string, code: string): Promise<boo
 export async function sendOrderConfirmationSMS(phone: string, firstName: string, orderNumber: string, minSideUrl: string): Promise<boolean> {
   const toNumber = formatNorwegianPhone(phone);
   const safeName = firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '');
-  const body = `Takk for bestillingen, ${safeName}! Ordre ${orderNumber} er mottatt. Følg bestillingen din her: ${minSideUrl}`;
+  const body = `Takk for bestillingen, ${safeName}! Ordre ${orderNumber} er mottatt. På Min side kan du endre dato, hoppe over, pause eller kansellere abonnementet: ${minSideUrl}`;
   try {
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();
