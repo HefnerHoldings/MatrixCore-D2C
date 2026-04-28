@@ -1,4 +1,5 @@
 import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
+import { MockDataDisclaimer } from "./_states";
 
 const accent = ACCENTS.cyan;
 
@@ -31,6 +32,10 @@ export default function SsoKonfig() {
         <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-vis-dokumentasjon">▤ Dokumentasjon</button>
       }
     >
+      <MockDataDisclaimer accent={accent}>
+        SSO-konfigurasjon (IdP, SAML-attributter, sikkerhets-innstillinger) er eksempel-data — det finnes ikke en SSO-modul i denne backenden ennå.
+      </MockDataDisclaimer>
+
       <div>
         <div className="text-[22px] font-semibold text-slate-900">SSO og pålogging</div>
         <div className="text-sm text-slate-500 mt-0.5">12 brukere logger inn via Google Workspace — auto-provisjonering aktiv.</div>

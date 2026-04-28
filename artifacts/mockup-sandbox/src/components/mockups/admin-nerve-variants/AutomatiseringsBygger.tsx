@@ -1,3 +1,6 @@
+import { ACCENTS } from "./_shell";
+import { MockDataDisclaimer } from "./_states";
+
 type Node = {
   id: string;
   ikon: string;
@@ -56,6 +59,11 @@ export default function AutomatiseringsBygger() {
 
       <div className="grid grid-cols-12 gap-0">
         <div className="col-span-9 p-8 min-h-[calc(100vh-57px)] bg-[radial-gradient(circle,_#e2e8f0_1px,_transparent_1px)] [background-size:24px_24px]">
+          <div className="max-w-3xl mx-auto mb-6">
+            <MockDataDisclaimer accent={ACCENTS.cyan}>
+              Automatiserings-byggeren er en visuell prototype — det finnes ikke en flow-engine i denne backenden ennå.
+            </MockDataDisclaimer>
+          </div>
           <div className="flex flex-col items-center max-w-3xl mx-auto">
             <NodeCard n={{ id: "trigger",    ikon: "◉", type: "Trigger", navn: "Ordre opprettet" }} />
             <VLine />

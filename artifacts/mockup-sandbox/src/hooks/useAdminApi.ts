@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-async function fetchJson<T>(url: string): Promise<T> {
+export async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { credentials: "include" });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -690,6 +690,291 @@ export function customerInitials(c: { firstName: string | null; lastName: string
     return `${fn[0] || ""}${ln[0] || ""}`.toUpperCase() || c.phone.slice(-2);
   }
   return c.phone.slice(-2);
+}
+
+// ─── MatrixCore-hub data ──────────────────────────────────────────────────
+
+export interface AdminNotification {
+  id: string;
+  type: string;
+  severity: "critical" | "warning" | "info" | string;
+  source: string;
+  title: string;
+  message: string;
+  read: boolean;
+  actionUrl: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export function useAdminNotifications() {
+  return useQuery<AdminNotification[]>({
+    queryKey: ["/api/admin/notifications"],
+    queryFn: () => fetchJson<AdminNotification[]>("/api/admin/notifications"),
+  });
+}
+
+export function useAdminNotificationsUnreadCount() {
+  return useQuery<{ count: number }>({
+    queryKey: ["/api/admin/notifications/unread-count"],
+    queryFn: () => fetchJson<{ count: number }>("/api/admin/notifications/unread-count"),
+  });
+}
+
+export interface AuditLogEntry {
+  id: string;
+  adminUser: string;
+  adminUsername: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: Record<string, unknown> | null;
+  ipAddress: string | null;
+  createdAt: string | null;
+}
+
+export interface AuditLogResponse {
+  logs: AuditLogEntry[];
+  total: number;
+}
+
+export interface AuditLogFilters {
+  action?: string;
+  entityType?: string;
+  adminUser?: string;
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function useAuditLogs(filters: AuditLogFilters = {}) {
+  const params = new URLSearchParams();
+  if (filters.action) params.set("action", filters.action);
+  if (filters.entityType) params.set("entityType", filters.entityType);
+  if (filters.adminUser) params.set("adminUser", filters.adminUser);
+  if (filters.startDate) params.set("startDate", filters.startDate);
+  if (filters.endDate) params.set("endDate", filters.endDate);
+  if (typeof filters.limit === "number") params.set("limit", String(filters.limit));
+  if (typeof filters.offset === "number") params.set("offset", String(filters.offset));
+  const qs = params.toString();
+  const url = `/api/admin/audit-logs${qs ? `?${qs}` : ""}`;
+  return useQuery<AuditLogResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AuditLogResponse>(url),
+  });
+}
+
+export interface AdminUser {
+  id: string;
+  username: string;
+  email: string;
+  role: string;
+  displayName: string | null;
+  active: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export function useAdminUsers() {
+  return useQuery<AdminUser[]>({
+    queryKey: ["/api/admin/users"],
+    queryFn: () => fetchJson<AdminUser[]>("/api/admin/users"),
+  });
+}
+
+export interface SiteSettings {
+  id?: string;
+  siteName: string | null;
+  tagline: string | null;
+  companyName: string | null;
+  logoUrl: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  contactAddress: string | null;
+  contactZipCode: string | null;
+  contactCity: string | null;
+  socialFacebook: string | null;
+  socialInstagram: string | null;
+  socialTiktok: string | null;
+  socialYoutube: string | null;
+  seoDefaultTitle: string | null;
+  seoDefaultDescription: string | null;
+  seoDefaultKeywords: string | null;
+  seoOgImage: string | null;
+}
+
+export function useSiteSettings() {
+  return useQuery<SiteSettings>({
+    queryKey: ["/api/admin/site-settings"],
+    queryFn: () => fetchJson<SiteSettings>("/api/admin/site-settings"),
+  });
+}
+
+export interface GlobalSearchOrder {
+  id: string;
+  wooOrderId: number | null;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string;
+  orderValue: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface GlobalSearchArticle {
+  id: string;
+  title: string;
+  slug: string;
+  status: string;
+  publishedAt: string | null;
+  category: string | null;
+}
+
+export interface GlobalSearchCustomer {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string;
+  totalOrders: number;
+  totalRevenue: number;
+  rfmSegment: string | null;
+}
+
+export interface GlobalSearchResponse {
+  orders: GlobalSearchOrder[];
+  articles: GlobalSearchArticle[];
+  customers: GlobalSearchCustomer[];
+}
+
+export function useGlobalSearch(q: string) {
+  const trimmed = q.trim();
+  const enabled = trimmed.length >= 2;
+  const url = `/api/admin/search?q=${encodeURIComponent(trimmed)}`;
+  return useQuery<GlobalSearchResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<GlobalSearchResponse>(url),
+    enabled,
+  });
+}
+
+export interface AiProviderStatus {
+  activeProvider: string;
+  anthropicAvailable: boolean;
+  lastError: string | null;
+  fallbackCount?: number;
+}
+
+export function useAiProviderStatus() {
+  return useQuery<AiProviderStatus>({
+    queryKey: ["/api/admin/ai-provider-status"],
+    queryFn: () => fetchJson<AiProviderStatus>("/api/admin/ai-provider-status"),
+  });
+}
+
+export interface ChatStatsRow {
+  total_chats: string | number;
+  converted_chats: string | number;
+  checkout_chats: string | number;
+  continued_chats: string | number;
+  closed_chats: string | number;
+  avg_messages: string | number | null;
+  engaged_chats: string | number;
+}
+
+export function useChatStats() {
+  return useQuery<{ stats: ChatStatsRow | null }>({
+    queryKey: ["/api/admin/chat/stats"],
+    queryFn: () => fetchJson<{ stats: ChatStatsRow | null }>("/api/admin/chat/stats"),
+  });
+}
+
+export interface AutopilotConfigRow {
+  id: string;
+  enabled: boolean;
+  scheduleDayOfWeek: number;
+  scheduleHour: number;
+  textsPerRun: number;
+  imagesPerRun: number;
+  videosPerRun: number;
+  landingPagesPerRun: number;
+  qualityGateThreshold: number;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface AutopilotRunRow {
+  id: string;
+  status: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  textsGenerated: number | null;
+  imagesGenerated: number | null;
+  videosGenerated: number | null;
+  landingPagesGenerated: number | null;
+  qualityGatePassRate: number | null;
+  errorMessage: string | null;
+}
+
+export interface AutopilotDashboard {
+  config: AutopilotConfigRow;
+  lastRun: AutopilotRunRow | null;
+  pendingReviewCount: number;
+  totalRunsCount: number;
+  recentRuns: AutopilotRunRow[];
+}
+
+export function useAutopilotDashboard() {
+  return useQuery<AutopilotDashboard>({
+    queryKey: ["/api/autopilot/dashboard"],
+    queryFn: () => fetchJson<AutopilotDashboard>("/api/autopilot/dashboard"),
+  });
+}
+
+export function useAutopilotRuns(limit = 20) {
+  const url = `/api/autopilot/runs?limit=${limit}`;
+  return useQuery<AutopilotRunRow[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AutopilotRunRow[]>(url),
+  });
+}
+
+export function formatDateTimeNb(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("nb-NO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
+export function formatDateNb(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("nb-NO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(d);
+}
+
+export function formatTimeNb(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("nb-NO", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
 }
 
 import type { KeyboardEvent } from "react";

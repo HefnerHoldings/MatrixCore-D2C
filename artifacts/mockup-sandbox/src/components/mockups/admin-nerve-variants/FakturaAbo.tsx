@@ -4,6 +4,7 @@ import { FakturaDetaljDrawerOverlay, FakturaRecord, fakturaer, fakturaerByNr } f
 import { useOverlayParam } from "./useOverlayParam";
 import { formatHendelseTidKort, useAlleFakturaHendelser } from "./fakturaHendelser";
 import { fakturaMottakere } from "./fakturaMottakere";
+import { MockDataDisclaimer } from "./_states";
 
 const accent = ACCENTS.cyan;
 
@@ -73,6 +74,10 @@ export default function FakturaAbo() {
         </>
       }
     >
+      <MockDataDisclaimer accent={accent}>
+        Plan, faktura-historikk og betalingsmetoder er eksempel-data — det finnes ikke et fakturerings-modul i denne backenden ennå.
+      </MockDataDisclaimer>
+
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Faktura & abo</div>
         <div className="text-sm text-slate-500 mt-0.5">Enterprise-plan · neste faktura 1. mai 2026 · Visa **** 4242</div>
