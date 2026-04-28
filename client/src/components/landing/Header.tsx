@@ -1,14 +1,30 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Menu, X, ShoppingBag } from "lucide-react";
+import { Menu, X, ShoppingBag, User } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 
 export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [location, setLocation] = useLocation();
+
+  // Detect if customer has an active portal session (cookie-based).
+  // We don't render anything different if it fails — just used to label the link.
+  const { data: portalMe } = useQuery<{ customer?: unknown } | null>({
+    queryKey: ["/api/customer-portal/me"],
+    queryFn: async ({ queryKey }) => {
+      const res = await fetch(queryKey.join("/") as string, { credentials: "include" });
+      if (res.status === 401) return null;
+      if (!res.ok) return null;
+      return res.json();
+    },
+    retry: false,
+    staleTime: 60_000,
+  });
+  const isLoggedIn = Boolean(portalMe);
   const isHome = location === '/';
   const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/virkestoffer', '/bestill', '/takk', '/historier', '/', '/blogg', '/lp/solklar', '/lp/naturlig-glod', '/lp/tilbud', '/lp/vitenskap', '/erfaringer', '/videoomtale', '/vilkar-produktomtaler'];
   const isBlogArticle = location.startsWith('/') && !darkHeroPages.includes(location) && location !== '/blogg' && location !== '/support' && location !== '/personvern' && location !== '/vilkar' && location !== '/admin' && location.length > 1;
@@ -136,7 +152,21 @@ export function Header() {
           </nav>
 
           {/* CTA & Mobile Toggle */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 md:gap-3">
+            <button
+              onClick={() => { setMobileMenuOpen(false); setLocation('/min-side'); }}
+              aria-label={isLoggedIn ? "Gå til Min side" : "Logg inn på Min side"}
+              title={isLoggedIn ? "Min side" : "Logg inn"}
+              data-testid="link-min-side-header"
+              className={cn(
+                "flex items-center gap-2 rounded-full transition-colors hover:text-[#D4AF37] px-3 py-2 md:px-4 text-sm font-medium uppercase tracking-wider",
+                useDarkText ? "text-stone-700" : "text-white/90",
+                isLoggedIn && "ring-1 ring-[#D4AF37]/40"
+              )}
+            >
+              <User size={16} className={cn(isLoggedIn && "text-[#D4AF37]")} />
+              <span className="hidden md:inline">Min side</span>
+            </button>
             <Button 
               size="sm" 
               onClick={scrollToOrderForm}
@@ -184,6 +214,17 @@ export function Header() {
                    <span className="text-[#D4AF37] opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all">→</span>
                  </button>
               ))}
+              <button
+                onClick={() => { setMobileMenuOpen(false); setLocation('/min-side'); }}
+                data-testid="link-min-side-mobile"
+                className="text-left py-3 text-stone-800 font-serif text-lg border-b border-stone-50 last:border-0 flex justify-between items-center group"
+              >
+                <span className="flex items-center gap-3">
+                  <User size={20} className={cn(isLoggedIn ? "text-[#D4AF37]" : "text-stone-500")} />
+                  Min side
+                </span>
+                <span className="text-[#D4AF37] opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all">→</span>
+              </button>
               <div className="pt-4">
                 <Button 
                   onClick={scrollToOrderForm}
