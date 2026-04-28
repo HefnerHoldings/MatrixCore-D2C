@@ -1,14 +1,98 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
-import { Menu, X, ShoppingBag } from "lucide-react";
+import { Menu, X, ShoppingBag, User, LogOut, ChevronRight, Star } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [location, setLocation] = useLocation();
+  const { toast } = useToast();
+
+  // Detect if customer has an active portal session (cookie-based).
+  // We don't render anything different if it fails — just used to label the link.
+  type PortalMe = {
+    customer?: {
+      firstName?: string | null;
+      lastName?: string | null;
+      email?: string | null;
+      phone?: string | null;
+    };
+    subscriptions?: Array<{
+      loyalty: {
+        tierName: string | null;
+        tierSequence: number;
+        nextTierName: string | null;
+      } | null;
+    }>;
+  } | null;
+  const { data: portalMe } = useQuery<PortalMe>({
+    queryKey: ["/api/customer-portal/me"],
+    queryFn: async ({ queryKey }) => {
+      const res = await fetch(queryKey.join("/") as string, { credentials: "include" });
+      if (res.status === 401) return null;
+      if (!res.ok) return null;
+      return res.json();
+    },
+    retry: false,
+    staleTime: 60_000,
+  });
+  const isLoggedIn = Boolean(portalMe?.customer);
+  const customer = portalMe?.customer;
+  const customerFirstName = customer?.firstName?.trim() || "";
+  const customerLastName = customer?.lastName?.trim() || "";
+  const customerInitials = [customerFirstName, customerLastName]
+    .filter(Boolean)
+    .map((n) => n.charAt(0).toUpperCase())
+    .join("")
+    .slice(0, 2);
+  const customerLabel = customerFirstName || customerInitials || "Min side";
+  const accountDisplayName = (
+    customerFirstName ||
+    customer?.email?.trim() ||
+    customer?.phone?.trim() ||
+    "Innlogget"
+  );
+  // Subline shows the account identifier when we already used the name as the
+  // headline, otherwise just confirms the session state. We avoid implying a
+  // last-login timestamp we don't actually track on the customer record.
+  const accountSubline = customerFirstName
+    ? (customer?.email?.trim() || customer?.phone?.trim() || "Innlogget")
+    : "Innlogget";
+
+  // Pick the highest loyalty tier across the customer's subscriptions.
+  // Falls back to null silently when no loyalty info is available.
+  const topLoyalty = (portalMe?.subscriptions ?? [])
+    .map((s) => s.loyalty)
+    .filter((l): l is { tierName: string | null; tierSequence: number; nextTierName: string | null } =>
+      Boolean(l && l.tierName)
+    )
+    .sort((a, b) => b.tierSequence - a.tierSequence)[0] ?? null;
+  const isTopTier = Boolean(topLoyalty && !topLoyalty.nextTierName);
   const isHome = location === '/';
   const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/virkestoffer', '/bestill', '/takk', '/historier', '/', '/blogg', '/lp/solklar', '/lp/naturlig-glod', '/lp/tilbud', '/lp/vitenskap', '/erfaringer', '/videoomtale', '/vilkar-produktomtaler'];
   const isBlogArticle = location.startsWith('/') && !darkHeroPages.includes(location) && location !== '/blogg' && location !== '/support' && location !== '/personvern' && location !== '/vilkar' && location !== '/admin' && location.length > 1;
@@ -48,6 +132,21 @@ export function Header() {
         }
       }
     }
+  };
+
+  const requestLogout = () => {
+    setMobileMenuOpen(false);
+    setLogoutDialogOpen(true);
+  };
+
+  const handleLogout = async () => {
+    setLogoutDialogOpen(false);
+    try {
+      await apiRequest("POST", "/api/customer-portal/auth/logout");
+    } catch {}
+    queryClient.setQueryData(["/api/customer-portal/me"], null);
+    queryClient.invalidateQueries({ queryKey: ["/api/customer-portal/me"] });
+    toast({ title: "Logget ut" });
   };
 
   const scrollToOrderForm = () => {
@@ -136,7 +235,99 @@ export function Header() {
           </nav>
 
           {/* CTA & Mobile Toggle */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 md:gap-3">
+            {isLoggedIn ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    aria-label={`Min side-meny${customerFirstName ? ` (innlogget som ${customerFirstName})` : ""}`}
+                    title={customerFirstName ? `Innlogget som ${customerFirstName}` : "Min side"}
+                    data-testid="button-min-side-header"
+                    className={cn(
+                      "flex items-center gap-2 rounded-full transition-colors hover:text-[#D4AF37] px-3 py-2 md:px-4 text-sm font-medium uppercase tracking-wider ring-1 ring-[#D4AF37]/40",
+                      useDarkText ? "text-stone-700" : "text-white/90"
+                    )}
+                  >
+                    <User size={16} className="text-[#D4AF37]" />
+                    <span className="hidden md:inline normal-case tracking-normal">
+                      Hei,{" "}
+                      <span className="font-semibold" data-testid="text-customer-name-header">
+                        {customerLabel}
+                      </span>
+                    </span>
+                    <span className="md:hidden font-semibold normal-case tracking-normal" data-testid="text-customer-initials-header">
+                      {customerInitials || customerFirstName || "Min side"}
+                    </span>
+                    {topLoyalty?.tierName && (
+                      <span
+                        className={cn(
+                          "hidden md:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider normal-case",
+                          isTopTier
+                            ? "bg-[#D4AF37] text-[#1C1C1C]"
+                            : "bg-[#D4AF37]/15 text-[#7A5C00] ring-1 ring-[#D4AF37]/40"
+                        )}
+                        title={`Lojalitetsnivå: ${topLoyalty.tierName}`}
+                        aria-label={`Lojalitetsnivå: ${topLoyalty.tierName}`}
+                        data-testid="badge-loyalty-tier-header"
+                      >
+                        {isTopTier && <Star size={10} className="fill-current" />}
+                        <span className="tracking-normal">{topLoyalty.tierName}</span>
+                      </span>
+                    )}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56" data-testid="menu-min-side">
+                  <DropdownMenuLabel className="px-2 py-2">
+                    <div
+                      className="text-sm font-serif text-stone-900 truncate"
+                      data-testid="text-account-name-header"
+                      title={accountDisplayName}
+                    >
+                      {accountDisplayName}
+                    </div>
+                    <div
+                      className="text-[11px] text-stone-500 font-normal mt-0.5 truncate"
+                      data-testid="text-account-subline-header"
+                      title={accountSubline}
+                    >
+                      {accountSubline}
+                    </div>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    data-testid="menu-item-min-side"
+                    onSelect={() => { setMobileMenuOpen(false); setLocation('/min-side'); }}
+                    className="cursor-pointer"
+                  >
+                    <User size={16} className="mr-2 text-[#D4AF37]" />
+                    Min side
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    data-testid="button-logout-header"
+                    onSelect={() => { requestLogout(); }}
+                    className="cursor-pointer text-stone-700 focus:text-stone-900"
+                  >
+                    <LogOut size={16} className="mr-2" />
+                    Logg ut
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <button
+                onClick={() => { setMobileMenuOpen(false); setLocation('/min-side'); }}
+                aria-label="Logg inn på Min side"
+                title="Logg inn"
+                data-testid="link-min-side-header"
+                className={cn(
+                  "flex items-center gap-2 rounded-full transition-colors hover:text-[#D4AF37] px-3 py-2 md:px-4 text-sm font-medium uppercase tracking-wider",
+                  useDarkText ? "text-stone-700" : "text-white/90"
+                )}
+              >
+                <User size={16} />
+                <span className="hidden md:inline">Min side</span>
+              </button>
+            )}
             <Button 
               size="sm" 
               onClick={scrollToOrderForm}
@@ -184,6 +375,76 @@ export function Header() {
                    <span className="text-[#D4AF37] opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all">→</span>
                  </button>
               ))}
+              <button
+                onClick={() => { setMobileMenuOpen(false); setLocation('/min-side'); }}
+                data-testid="link-min-side-mobile"
+                className={cn(
+                  "text-left py-3 text-stone-800 font-serif text-lg flex justify-between items-center group",
+                  isLoggedIn ? "" : "border-b border-stone-50"
+                )}
+              >
+                <span className="flex items-center gap-3 flex-wrap">
+                  <User size={20} className={cn(isLoggedIn ? "text-[#D4AF37]" : "text-stone-500")} />
+                  {isLoggedIn ? (
+                    <span data-testid="text-customer-name-mobile">
+                      Hei, <span className="font-semibold">{customerLabel}</span>
+                    </span>
+                  ) : (
+                    "Min side"
+                  )}
+                  {isLoggedIn && topLoyalty?.tierName && (
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
+                        isTopTier
+                          ? "bg-[#D4AF37] text-[#1C1C1C]"
+                          : "bg-[#D4AF37]/15 text-[#7A5C00] ring-1 ring-[#D4AF37]/40"
+                      )}
+                      title={`Lojalitetsnivå: ${topLoyalty.tierName}`}
+                      aria-label={`Lojalitetsnivå: ${topLoyalty.tierName}`}
+                      data-testid="badge-loyalty-tier-mobile"
+                    >
+                      {isTopTier && <Star size={10} className="fill-current" />}
+                      <span className="tracking-normal">{topLoyalty.tierName}</span>
+                    </span>
+                  )}
+                </span>
+                <span className="text-[#D4AF37] opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all">→</span>
+              </button>
+              {isLoggedIn && (
+                <>
+                  <div
+                    className="pl-9 pr-1 py-2 border-b border-stone-50"
+                    data-testid="account-info-mobile"
+                  >
+                    <div
+                      className="text-sm font-serif text-stone-900 truncate"
+                      data-testid="text-account-name-mobile"
+                      title={accountDisplayName}
+                    >
+                      {accountDisplayName}
+                    </div>
+                    <div
+                      className="text-[11px] text-stone-500 mt-0.5 truncate"
+                      data-testid="text-account-subline-mobile"
+                      title={accountSubline}
+                    >
+                      {accountSubline}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => { requestLogout(); }}
+                    data-testid="button-logout-mobile"
+                    className="text-left py-3 pl-9 text-stone-600 text-base border-b border-stone-50 flex justify-between items-center group"
+                  >
+                    <span className="flex items-center gap-3">
+                      <LogOut size={18} className="text-stone-500" />
+                      Logg ut
+                    </span>
+                    <ChevronRight size={16} className="text-stone-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </button>
+                </>
+              )}
               <div className="pt-4">
                 <Button 
                   onClick={scrollToOrderForm}
@@ -196,6 +457,26 @@ export function Header() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <AlertDialog open={logoutDialogOpen} onOpenChange={setLogoutDialogOpen}>
+        <AlertDialogContent data-testid="dialog-confirm-logout">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Vil du logge ut?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Du blir logget ut av Min side og må logge inn igjen for å se bestillinger og adresser.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-logout">Avbryt</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="button-confirm-logout"
+              onClick={() => { void handleLogout(); }}
+            >
+              Logg ut
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </header>
   );
 }

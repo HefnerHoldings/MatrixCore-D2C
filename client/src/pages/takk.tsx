@@ -119,18 +119,47 @@ export default function TakkPage() {
   const params = new URLSearchParams(window.location.search);
   const orderId = params.get("orderId");
 
+  // Stored at order-submit time (OrderSection / bestill). May include a
+  // resolved subscription offer from task #194 — when present we render the
+  // "Ditt abonnement" block below with a campaign-aware next billing date.
+  type StoredOrder = {
+    orderId?: string; firstName?: string; lastName?: string;
+    phone?: string; email?: string; address?: string;
+    zipCode?: string; city?: string; orderDate?: string;
+    originalUtmSource?: string | null; originalUtmMedium?: string | null;
+    originalUtmCampaign?: string | null; originalReferrer?: string | null;
+    subscriptionOffer?: {
+      campaign: { id: string; slug: string; name: string };
+      plan: { name: string; cycleFrequencyUnit: string; cycleFrequencyValue: number };
+      display: { priceText: string; cycleText: string; termsText: string };
+    } | null;
+  };
   const orderData = (() => {
     try {
       const raw = sessionStorage.getItem("orderData");
-      if (raw) return JSON.parse(raw) as {
-        orderId?: string; firstName?: string; lastName?: string;
-        phone?: string; email?: string; address?: string;
-        zipCode?: string; city?: string; orderDate?: string;
-        originalUtmSource?: string | null; originalUtmMedium?: string | null;
-        originalUtmCampaign?: string | null; originalReferrer?: string | null;
-      };
+      if (raw) return JSON.parse(raw) as StoredOrder;
     } catch {}
     return null;
+  })();
+  const subscriptionOffer = orderData?.subscriptionOffer ?? null;
+
+  // Compute next billing date from the campaign's plan cycle. Aligns with
+  // server behavior (`createSubscriptionFromOrder` advances by the same
+  // unit/value from the start), so the customer-facing date matches the
+  // first internal renewal.
+  const nextBillingDate = (() => {
+    if (!subscriptionOffer) return null;
+    const start = orderData?.orderDate ? new Date(orderData.orderDate) : new Date();
+    const next = new Date(start);
+    const value = subscriptionOffer.plan.cycleFrequencyValue || 1;
+    switch (subscriptionOffer.plan.cycleFrequencyUnit) {
+      case "day": next.setDate(next.getDate() + value); break;
+      case "week": next.setDate(next.getDate() + 7 * value); break;
+      case "year": next.setFullYear(next.getFullYear() + value); break;
+      case "month":
+      default: next.setMonth(next.getMonth() + value); break;
+    }
+    return next;
   })();
 
   const displayOrderId = orderId || orderData?.orderId || null;
@@ -488,6 +517,37 @@ export default function TakkPage() {
                         Deretter sendes ny pakke hver 3. måned.
                       </p>
                     </div>
+
+                    {subscriptionOffer && nextBillingDate && (
+                      <div
+                        className="mt-4 border-t border-stone-100 pt-4 space-y-2 text-sm bg-[#FAF7F1] -mx-6 -mb-6 px-6 pb-6 rounded-b-xl"
+                        data-testid="subscription-summary"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Clock size={16} className="text-[#D4AF37]" />
+                          <h4 className="font-serif text-base text-[#1C1C1C]" data-testid="text-subscription-title">
+                            Ditt abonnement
+                          </h4>
+                        </div>
+                        <div className="flex justify-between" data-testid="text-subscription-campaign">
+                          <span className="text-stone-500">Tilbud</span>
+                          <span className="text-[#1C1C1C]">{subscriptionOffer.campaign.name}</span>
+                        </div>
+                        <div className="flex justify-between" data-testid="text-subscription-price">
+                          <span className="text-stone-500">Pris fra neste pakke</span>
+                          <span className="text-[#1C1C1C]">{subscriptionOffer.display.priceText} {subscriptionOffer.display.cycleText}</span>
+                        </div>
+                        <div className="flex justify-between" data-testid="text-subscription-next-billing">
+                          <span className="text-stone-500">Neste fakturadato</span>
+                          <span className="text-[#1C1C1C]">{nextBillingDate.toLocaleDateString("nb-NO")}</span>
+                        </div>
+                        {subscriptionOffer.display.termsText && (
+                          <p className="text-xs text-stone-500 mt-2" data-testid="text-subscription-terms">
+                            {subscriptionOffer.display.termsText}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

@@ -1,0 +1,915 @@
+import type { Express, Request, Response, NextFunction } from "express";
+import { z } from "zod";
+import { db } from "../db";
+import {
+  customers,
+  subscriptions,
+  orders,
+  orderItems,
+  subscriptionPlans,
+  loyaltyTiers,
+} from "@shared/schema";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import * as portalStorage from "../storage/customer-portal";
+import * as subActions from "../services/subscription-actions";
+import * as subStorage from "../storage/subscriptions";
+import {
+  formatNorwegianPhone,
+  sendLoginCodeSMS,
+  sendCustomerPortalActionSMS,
+} from "../sms";
+import { sendCustomerPortalEmail } from "../email";
+import { logger } from "../logger";
+
+function normalizePhoneInput(raw: string): string | null {
+  if (!raw) return null;
+  try {
+    const formatted = formatNorwegianPhone(raw);
+    if (!/^\+\d{8,15}$/.test(formatted)) return null;
+    return formatted;
+  } catch {
+    return null;
+  }
+}
+
+// Returns every plausible string representation of the phone we might find
+// in the DB. Existing customer rows were imported from many sources and use
+// inconsistent formats (e.g. "99887766", "+4799887766", "47-998-87-766").
+// We normalize to a canonical E.164 form for storage of login attempts/codes
+// but search across these variants when looking up the customer record.
+function phoneVariants(e164: string): string[] {
+  const stripped = e164.replace(/^\+/, "");
+  const set = new Set<string>([e164, stripped]);
+  if (stripped.startsWith("47") && stripped.length > 2) set.add(stripped.slice(2));
+  return Array.from(set);
+}
+
+async function findCustomerByPhone(e164: string) {
+  const variants = phoneVariants(e164);
+  const [row] = await db
+    .select()
+    .from(customers)
+    .where(inArray(customers.phone, variants))
+    .limit(1);
+  return row;
+}
+
+function clientIp(req: Request): string {
+  const fwd = req.headers["x-forwarded-for"];
+  if (typeof fwd === "string" && fwd.length > 0) return fwd.split(",")[0]!.trim();
+  return req.ip || req.socket.remoteAddress || "unknown";
+}
+
+function formatNoDate(d: Date | string | null | undefined): string {
+  if (!d) return "ukjent";
+  const date = d instanceof Date ? d : new Date(d);
+  return date.toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" });
+}
+
+async function requireCustomerSession(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.customerId) {
+    return res.status(401).json({ error: "Du må logge inn først" });
+  }
+  next();
+}
+
+// Used to check that a subscription belongs to the logged-in customer (by
+// customerId or by phone fallback for legacy subs without customerId).
+async function loadOwnedSubscription(
+  req: Request,
+  subscriptionId: string,
+): Promise<{ ok: true; sub: typeof subscriptions.$inferSelect; customer: typeof customers.$inferSelect } | { ok: false; status: number; error: string }> {
+  const sub = await subStorage.getSubscription(subscriptionId);
+  if (!sub) return { ok: false, status: 404, error: "Abonnement finnes ikke" };
+  const [customer] = await db
+    .select()
+    .from(customers)
+    .where(eq(customers.id, req.session.customerId!))
+    .limit(1);
+  if (!customer) return { ok: false, status: 401, error: "Bruker finnes ikke" };
+  const ownsByCustomerId = sub.customerId === customer.id;
+  // Match across all plausible phone-format variants because legacy WooCommerce
+  // imports stored phones inconsistently (e.g. "99887766", "+4799887766").
+  const customerPhoneE164 = customer.phone ? normalizePhoneInput(customer.phone) : null;
+  const customerVariants = customerPhoneE164 ? new Set(phoneVariants(customerPhoneE164)) : new Set<string>();
+  if (customer.phone) customerVariants.add(customer.phone);
+  const ownsByPhone = !!sub.phone && customerVariants.has(sub.phone);
+  if (!ownsByCustomerId && !ownsByPhone) {
+    return { ok: false, status: 403, error: "Du har ikke tilgang til dette abonnementet" };
+  }
+  return { ok: true, sub, customer };
+}
+
+// Returns all phone-format variants that should match this customer's records
+// in legacy DB rows (subscriptions/orders imported from various sources).
+function customerPhoneSearchSet(customer: { phone: string | null }): string[] {
+  if (!customer.phone) return [];
+  const e164 = normalizePhoneInput(customer.phone);
+  const set = new Set<string>([customer.phone]);
+  if (e164) for (const v of phoneVariants(e164)) set.add(v);
+  return Array.from(set);
+}
+
+const requestCodeSchema = z.object({
+  phone: z.string().min(8).max(20),
+});
+
+const verifyCodeSchema = z.object({
+  phone: z.string().min(8).max(20),
+  code: z.string().regex(/^\d{6}$/, "Koden må være 6 sifre"),
+});
+
+const changeNextDateSchema = z.object({
+  date: z.string().refine((s) => !isNaN(Date.parse(s)), "Ugyldig dato"),
+});
+
+const pauseSchema = z.object({
+  until: z.string().nullable().optional(),
+});
+
+const cancelSchema = z.object({
+  atPeriodEnd: z.boolean().default(true),
+  reason: z.string().max(500).optional(),
+});
+
+const updateAddressSchema = z.object({
+  firstName: z.string().min(1).max(120),
+  lastName: z.string().min(1).max(120),
+  email: z.string().email().max(200),
+  address: z.string().min(1).max(200),
+  zipCode: z.string().min(4).max(10),
+  city: z.string().min(1).max(120),
+});
+
+export function registerCustomerPortalRoutes(app: Express) {
+  // ---------- Auth ----------
+
+  app.post("/api/customer-portal/auth/request-code", async (req, res) => {
+    const ip = clientIp(req);
+    try {
+      const parsed = requestCodeSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig telefonnummer" });
+      }
+      const phone = normalizePhoneInput(parsed.data.phone);
+      if (!phone) {
+        return res.status(400).json({ error: "Ugyldig telefonnummer" });
+      }
+
+      const recentByPhone = await portalStorage.countRecentRequests({
+        phone,
+        withinMs: 60 * 60 * 1000,
+      });
+      if (recentByPhone >= portalStorage.REQUEST_LIMIT_PER_HOUR_PER_PHONE) {
+        await portalStorage.logAttempt({
+          phone,
+          ipAddress: ip,
+          kind: "request",
+          success: false,
+          reason: "rate_limit_phone",
+        });
+        return res
+          .status(429)
+          .json({ error: "Du har bedt om for mange koder. Prøv igjen om en time." });
+      }
+      const recentByIp = await portalStorage.countRecentRequests({
+        ipAddress: ip,
+        withinMs: 60 * 60 * 1000,
+      });
+      if (recentByIp >= portalStorage.REQUEST_LIMIT_PER_HOUR_PER_IP) {
+        await portalStorage.logAttempt({
+          phone,
+          ipAddress: ip,
+          kind: "request",
+          success: false,
+          reason: "rate_limit_ip",
+        });
+        return res
+          .status(429)
+          .json({ error: "For mange forespørsler fra denne enheten. Prøv igjen senere." });
+      }
+
+      // We always tell the user we sent a code, regardless of whether the
+      // phone exists in our system (account-enumeration prevention). We only
+      // actually send if the phone exists.
+      const customer = await findCustomerByPhone(phone);
+
+      await portalStorage.logAttempt({
+        phone,
+        ipAddress: ip,
+        kind: "request",
+        success: true,
+      });
+
+      if (customer) {
+        await portalStorage.expireExistingCodesForPhone(phone);
+        const code = portalStorage.generateNumericCode(6);
+        await portalStorage.createLoginCode({ phone, rawCode: code, ipAddress: ip });
+
+        // Fire-and-forget the SMS so a slow Twilio response doesn't slow the
+        // user down. We always log the failure on the SMS side.
+        sendLoginCodeSMS(phone, code).catch((err) =>
+          logger.error("CustomerPortal", "SMS send failed", { phone, error: String(err) }),
+        );
+
+        // Email the code as a backup channel if the customer has an email.
+        if (customer.email) {
+          sendCustomerPortalEmail({
+            to: customer.email,
+            templateType: "portal_login_code",
+            variables: {
+              firstName: customer.firstName || "kunde",
+              code,
+            },
+          }).catch((err) =>
+            logger.error("CustomerPortal", "Email send failed", {
+              email: customer.email,
+              error: String(err),
+            }),
+          );
+        }
+      }
+
+      return res.json({
+        ok: true,
+        message: "Hvis nummeret er registrert, har vi sendt en kode på SMS.",
+      });
+    } catch (err) {
+      logger.error("CustomerPortal", "request-code failed", { error: String(err) });
+      return res.status(500).json({ error: "Kunne ikke sende kode. Prøv igjen senere." });
+    }
+  });
+
+  app.post("/api/customer-portal/auth/verify-code", async (req, res) => {
+    const ip = clientIp(req);
+    try {
+      const parsed = verifyCodeSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig kode eller telefonnummer" });
+      }
+      const phone = normalizePhoneInput(parsed.data.phone);
+      if (!phone) {
+        return res.status(400).json({ error: "Ugyldig telefonnummer" });
+      }
+
+      const active = await portalStorage.getActiveCodeForPhone(phone);
+      if (!active) {
+        await portalStorage.logAttempt({
+          phone,
+          ipAddress: ip,
+          kind: "verify",
+          success: false,
+          reason: "no_active_code",
+        });
+        return res.status(400).json({ error: "Koden er utløpt. Be om en ny." });
+      }
+      if (active.attempts >= portalStorage.MAX_VERIFY_ATTEMPTS) {
+        await portalStorage.consumeCode(active.id);
+        await portalStorage.logAttempt({
+          phone,
+          ipAddress: ip,
+          kind: "verify",
+          success: false,
+          reason: "too_many_attempts",
+        });
+        return res
+          .status(429)
+          .json({ error: "For mange forsøk. Be om en ny kode og prøv igjen." });
+      }
+
+      const matches = await portalStorage.verifyCodeMatches(parsed.data.code, active.codeHash);
+      if (!matches) {
+        const newCount = await portalStorage.incrementCodeAttempts(active.id);
+        await portalStorage.logAttempt({
+          phone,
+          ipAddress: ip,
+          kind: "verify",
+          success: false,
+          reason: "wrong_code",
+        });
+        const remaining = Math.max(0, portalStorage.MAX_VERIFY_ATTEMPTS - newCount);
+        return res
+          .status(400)
+          .json({ error: `Feil kode. ${remaining} forsøk igjen.` });
+      }
+
+      await portalStorage.consumeCode(active.id);
+
+      // Bind the matched customer to the session.
+      const customer = await findCustomerByPhone(phone);
+
+      if (!customer) {
+        // Defensive: if the request-code path correctly hides enumeration, we
+        // should never reach this branch. But we don't want a verified code to
+        // produce a 500 if the customer was deleted mid-flow.
+        await portalStorage.logAttempt({
+          phone,
+          ipAddress: ip,
+          kind: "verify",
+          success: false,
+          reason: "no_customer",
+        });
+        return res.status(404).json({ error: "Vi finner ingen konto for dette nummeret." });
+      }
+
+      // Regenerate the session id on login to defend against fixation.
+      await new Promise<void>((resolve, reject) =>
+        req.session.regenerate((err) => (err ? reject(err) : resolve())),
+      );
+      req.session.customerId = customer.id;
+      req.session.customerPhone = customer.phone;
+      await new Promise<void>((resolve, reject) =>
+        req.session.save((err) => (err ? reject(err) : resolve())),
+      );
+
+      await portalStorage.logAttempt({
+        phone,
+        ipAddress: ip,
+        kind: "verify",
+        success: true,
+      });
+
+      return res.json({
+        ok: true,
+        customer: {
+          id: customer.id,
+          firstName: customer.firstName,
+          lastName: customer.lastName,
+          phone: customer.phone,
+          email: customer.email,
+        },
+      });
+    } catch (err) {
+      logger.error("CustomerPortal", "verify-code failed", { error: String(err) });
+      return res.status(500).json({ error: "Innlogging feilet. Prøv igjen." });
+    }
+  });
+
+  app.post("/api/customer-portal/auth/logout", async (req, res) => {
+    const phone = req.session.customerPhone;
+    if (phone) {
+      await portalStorage.logAttempt({ phone, ipAddress: clientIp(req), kind: "logout", success: true });
+    }
+    delete req.session.customerId;
+    delete req.session.customerPhone;
+    req.session.save(() => res.json({ ok: true }));
+  });
+
+  // ---------- Account ----------
+
+  app.get("/api/customer-portal/me", requireCustomerSession, async (req, res) => {
+    const [customer] = await db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, req.session.customerId!))
+      .limit(1);
+    if (!customer) {
+      delete req.session.customerId;
+      delete req.session.customerPhone;
+      return res.status(401).json({ error: "Konto finnes ikke lenger" });
+    }
+
+    // Active + recent subscriptions for this customer (by id and by phone for
+    // legacy rows).
+    const subRows = await db
+      .select()
+      .from(subscriptions)
+      .where(
+        customer.phone
+          ? // eq fallback covers the legacy rows where customerId was never
+            // populated by the woo importer.
+            // drizzle's `or` would be cleaner; but most rows match by id.
+            eq(subscriptions.customerId, customer.id)
+          : eq(subscriptions.customerId, customer.id),
+      )
+      .orderBy(desc(subscriptions.createdAt))
+      .limit(20);
+
+    // Pull in any subscriptions matched by phone but missing customerId, so
+    // the user always sees their data even if our pipeline is mid-migration.
+    // We match across all plausible phone-format variants.
+    let phoneOnly: typeof subRows = [];
+    const phoneSet = customerPhoneSearchSet(customer);
+    if (phoneSet.length > 0) {
+      phoneOnly = await db
+        .select()
+        .from(subscriptions)
+        .where(inArray(subscriptions.phone, phoneSet))
+        .orderBy(desc(subscriptions.createdAt))
+        .limit(20);
+    }
+    const seen = new Set(subRows.map((s) => s.id));
+    const merged = [...subRows, ...phoneOnly.filter((s) => !seen.has(s.id))];
+
+    // Hydrate plan names where possible so the UI can render readable labels.
+    const planIds = Array.from(new Set(merged.map((s) => s.planId).filter(Boolean) as string[]));
+    const planMap = new Map<string, { id: string; name: string; basePrice: number }>();
+    if (planIds.length > 0) {
+      const plans = await db.select().from(subscriptionPlans);
+      for (const p of plans) planMap.set(p.id, { id: p.id, name: p.name, basePrice: p.basePrice });
+    }
+
+    // Pull loyalty tiers per plan so we can show the customer their current
+    // discount tier and how many renewals are left to the next one.
+    const tiersByPlan = new Map<string, typeof loyaltyTiers.$inferSelect[]>();
+    if (planIds.length > 0) {
+      const allTiers = await db
+        .select()
+        .from(loyaltyTiers)
+        .where(inArray(loyaltyTiers.planId, planIds));
+      for (const t of allTiers) {
+        const list = tiersByPlan.get(t.planId) ?? [];
+        list.push(t);
+        tiersByPlan.set(t.planId, list);
+      }
+      // Sort each plan's tiers by sequence so threshold lookups are deterministic.
+      for (const list of tiersByPlan.values()) list.sort((a, b) => a.sequence - b.sequence);
+    }
+    function loyaltyFor(s: typeof merged[number]) {
+      if (!s.planId) return null;
+      const tiers = tiersByPlan.get(s.planId);
+      if (!tiers || tiers.length === 0) return null;
+      const cycles = s.currentCycleNumber ?? 0;
+      // Active tier = the highest one whose threshold the customer has reached.
+      let active: typeof tiers[number] | null = null;
+      for (const t of tiers) {
+        if (cycles >= t.threshold) active = t;
+      }
+      // Next tier = the first one above the customer's current cycles.
+      const next = tiers.find((t) => t.threshold > cycles) ?? null;
+      return {
+        tierName: active?.name ?? null,
+        tierSequence: active?.sequence ?? 0,
+        discountMode: active?.discountMode ?? null,
+        discountValue: active?.value ?? 0,
+        nextTierName: next?.name ?? null,
+        nextTierThreshold: next?.threshold ?? null,
+        renewalsToNextTier: next ? Math.max(0, next.threshold - cycles) : null,
+      };
+    }
+
+    // The customer record itself doesn't store an address — that lives on
+    // each order/customerAddresses row. Pull the most recent address so the
+    // portal can pre-fill the address form.
+    const lastOrder = await db
+      .select({
+        firstName: orders.firstName,
+        lastName: orders.lastName,
+        email: orders.email,
+        address: orders.address,
+        zipCode: orders.zipCode,
+        city: orders.city,
+      })
+      .from(orders)
+      .where(phoneSet.length > 0 ? inArray(orders.phone, phoneSet) : sql`false`)
+      .orderBy(desc(orders.createdAt))
+      .limit(1)
+      .then((rows) => rows[0]);
+
+    return res.json({
+      customer: {
+        id: customer.id,
+        firstName: customer.firstName ?? lastOrder?.firstName ?? null,
+        lastName: customer.lastName ?? lastOrder?.lastName ?? null,
+        phone: customer.phone,
+        email: customer.email ?? lastOrder?.email ?? null,
+        address: lastOrder?.address ?? null,
+        zipCode: lastOrder?.zipCode ?? null,
+        city: lastOrder?.city ?? null,
+      },
+      subscriptions: merged.map((s) => ({
+        id: s.id,
+        engine: s.engine,
+        status: s.status,
+        planId: s.planId,
+        planName: s.planId ? planMap.get(s.planId)?.name ?? null : null,
+        basePrice: s.planId ? planMap.get(s.planId)?.basePrice ?? null : null,
+        recurringAmount: s.recurringAmount,
+        nextBillingAt: s.nextBillingAt,
+        nextPaymentDate: s.nextPaymentDate,
+        pausedUntil: s.pausedUntil,
+        cancelAtPeriodEnd: s.cancelAtPeriodEnd,
+        cancelledDate: s.cancelledDate,
+        cycleFrequencyUnit: s.cycleFrequencyUnit,
+        cycleFrequencyValue: s.cycleFrequencyValue,
+        quantityPerDelivery: s.quantityPerDelivery,
+        currentCycleNumber: s.currentCycleNumber,
+        startDate: s.startDate,
+        loyalty: loyaltyFor(s),
+      })),
+    });
+  });
+
+  // ---------- Order history ----------
+
+  app.get("/api/customer-portal/orders", requireCustomerSession, async (req, res) => {
+    const [customer] = await db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, req.session.customerId!))
+      .limit(1);
+    if (!customer) return res.status(401).json({ error: "Konto finnes ikke" });
+
+    // Pagination — capped so a noisy customer can't DoS us, default page size
+    // is comfortable for the mobile UI.
+    const limitRaw = Number.parseInt(String(req.query.limit ?? "20"), 10);
+    const offsetRaw = Number.parseInt(String(req.query.offset ?? "0"), 10);
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 20;
+    const offset = Number.isFinite(offsetRaw) ? Math.max(offsetRaw, 0) : 0;
+
+    // Match by phone (across all plausible variants) since every order carries
+    // it; that gives a complete history regardless of pipeline state. Run the
+    // page + total count in parallel so pagination metadata stays accurate.
+    const phoneSet = customerPhoneSearchSet(customer);
+    const phoneFilter = phoneSet.length > 0 ? inArray(orders.phone, phoneSet) : sql`false`;
+    const [rows, totalRows] = await Promise.all([
+      db
+        .select()
+        .from(orders)
+        .where(phoneFilter)
+        .orderBy(desc(orders.createdAt))
+        .limit(limit)
+        .offset(offset),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(orders)
+        .where(phoneFilter),
+    ]);
+    const total = totalRows[0]?.count ?? 0;
+
+    // Pull the first item per order so we can show a product name/qty in the
+    // history list. We do one bulk query rather than N+1.
+    const orderIds = rows.map((r) => r.id);
+    const items = orderIds.length
+      ? await db
+          .select({
+            orderId: orderItems.orderId,
+            productName: orderItems.productName,
+            quantity: orderItems.quantity,
+          })
+          .from(orderItems)
+          .where(inArray(orderItems.orderId, orderIds))
+      : [];
+    const firstItemByOrder = new Map<string, { productName: string; quantity: number }>();
+    for (const it of items) {
+      if (!firstItemByOrder.has(it.orderId)) {
+        firstItemByOrder.set(it.orderId, { productName: it.productName, quantity: it.quantity });
+      }
+    }
+
+    return res.json({
+      total,
+      limit,
+      offset,
+      orders: rows.map((o) => {
+        const item = firstItemByOrder.get(o.id);
+        return {
+          id: o.id,
+          wooOrderId: o.wooOrderId,
+          status: o.status,
+          wooStatus: o.wooStatus,
+          totalAmount: o.orderValue,
+          productName: item?.productName ?? null,
+          quantity: item?.quantity ?? null,
+          sourceKind: o.sourceKind,
+          subscriptionId: o.subscriptionId,
+          parentOrderId: o.parentOrderId,
+          isRenewal: o.isRenewal ?? false,
+          createdAt: o.createdAt,
+        };
+      }),
+    });
+  });
+
+  // ---------- Subscription actions ----------
+
+  app.post(
+    "/api/customer-portal/subscription/:id/skip-next",
+    requireCustomerSession,
+    async (req, res) => {
+      const owned = await loadOwnedSubscription(req, req.params.id);
+      if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+      if (owned.sub.engine !== "internal") {
+        return res
+          .status(400)
+          .json({ error: "Dette abonnementet kan ikke endres fra Min side" });
+      }
+      const result = await subActions.skipNextCycle(owned.sub.id, { actor: "customer" });
+      if (!result.ok) return res.status(400).json({ error: result.error });
+
+      sendActionConfirmations(owned.customer, "subscription_skip_next", {
+        firstName: firstNameFor(owned.customer),
+        newDate: formatNoDate(result.subscription?.nextBillingAt ?? null),
+      });
+      return res.json({ ok: true, subscription: result.subscription });
+    },
+  );
+
+  app.post(
+    "/api/customer-portal/subscription/:id/change-next-date",
+    requireCustomerSession,
+    async (req, res) => {
+      const parsed = changeNextDateSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig dato" });
+      const owned = await loadOwnedSubscription(req, req.params.id);
+      if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+      if (owned.sub.engine !== "internal") {
+        return res.status(400).json({ error: "Dette abonnementet kan ikke endres fra Min side" });
+      }
+      const date = new Date(parsed.data.date);
+      // Spec: customers can move the next delivery between 2 and 90 days out.
+      const minDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+      const maxDate = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+      if (date < minDate || date > maxDate) {
+        return res
+          .status(400)
+          .json({ error: "Datoen må være mellom 2 og 90 dager fram i tid" });
+      }
+      const result = await subActions.setNextBillingAt(owned.sub.id, {
+        date,
+        actor: "customer",
+      });
+      if (!result.ok) return res.status(400).json({ error: result.error });
+
+      sendActionConfirmations(owned.customer, "subscription_date_changed", {
+        firstName: firstNameFor(owned.customer),
+        newDate: formatNoDate(date),
+      });
+      return res.json({ ok: true, subscription: result.subscription });
+    },
+  );
+
+  app.post(
+    "/api/customer-portal/subscription/:id/pause",
+    requireCustomerSession,
+    async (req, res) => {
+      const parsed = pauseSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig pausedato" });
+      const owned = await loadOwnedSubscription(req, req.params.id);
+      if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+      if (owned.sub.engine !== "internal") {
+        return res.status(400).json({ error: "Dette abonnementet kan ikke endres fra Min side" });
+      }
+      let until: Date | null = null;
+      if (parsed.data.until) {
+        until = new Date(parsed.data.until);
+        const max = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+        if (isNaN(until.getTime()) || until <= new Date() || until > max) {
+          return res.status(400).json({ error: "Pausedato må være innen ett år fram i tid" });
+        }
+      }
+      const result = await subActions.pauseSubscription(owned.sub.id, {
+        until,
+        actor: "customer",
+      });
+      if (!result.ok) return res.status(400).json({ error: result.error });
+
+      const untilLine = until
+        ? `Vi starter den igjen ${formatNoDate(until)}.`
+        : "Du kan starte abonnementet igjen når du ønsker.";
+      sendActionConfirmations(owned.customer, "subscription_paused", {
+        firstName: firstNameFor(owned.customer),
+        untilLine,
+      });
+      return res.json({ ok: true, subscription: result.subscription });
+    },
+  );
+
+  app.post(
+    "/api/customer-portal/subscription/:id/resume",
+    requireCustomerSession,
+    async (req, res) => {
+      const owned = await loadOwnedSubscription(req, req.params.id);
+      if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+      if (owned.sub.engine !== "internal") {
+        return res.status(400).json({ error: "Dette abonnementet kan ikke endres fra Min side" });
+      }
+      const result = await subActions.resumeSubscription(owned.sub.id, { actor: "customer" });
+      if (!result.ok) return res.status(400).json({ error: result.error });
+
+      sendActionConfirmations(owned.customer, "subscription_resumed", {
+        firstName: firstNameFor(owned.customer),
+        newDate: formatNoDate(result.subscription?.nextBillingAt ?? null),
+      });
+      return res.json({ ok: true, subscription: result.subscription });
+    },
+  );
+
+  app.post(
+    "/api/customer-portal/subscription/:id/cancel",
+    requireCustomerSession,
+    async (req, res) => {
+      const parsed = cancelSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig forespørsel" });
+      const owned = await loadOwnedSubscription(req, req.params.id);
+      if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+      if (owned.sub.engine !== "internal") {
+        return res.status(400).json({ error: "Dette abonnementet kan ikke endres fra Min side" });
+      }
+      const result = await subActions.cancelSubscription(owned.sub.id, {
+        atPeriodEnd: parsed.data.atPeriodEnd,
+        actor: "customer",
+      });
+      if (!result.ok) return res.status(400).json({ error: result.error });
+
+      // Persist the optional reason as a separate event so the admin can see
+      // it next to the cancellation entry.
+      if (parsed.data.reason && parsed.data.reason.trim().length > 0) {
+        try {
+          await subStorage.recordSubscriptionEvent({
+            subscriptionId: owned.sub.id,
+            kind: "cancel_reason",
+            payload: { reason: parsed.data.reason.trim() },
+            actor: "customer",
+          });
+        } catch (err) {
+          logger.warn("CustomerPortal", "Failed to log cancel reason", { error: String(err) });
+        }
+      }
+
+      const endingLine = parsed.data.atPeriodEnd
+        ? `Vi sender én siste leveranse ${formatNoDate(owned.sub.nextBillingAt)} før vi avslutter.`
+        : "Abonnementet er avsluttet umiddelbart.";
+      sendActionConfirmations(owned.customer, "subscription_cancelled", {
+        firstName: firstNameFor(owned.customer),
+        endingLine,
+      });
+      return res.json({ ok: true, subscription: result.subscription });
+    },
+  );
+
+  // ---------- Address ----------
+
+  app.put("/api/customer-portal/me/address", requireCustomerSession, async (req, res) => {
+    const parsed = updateAddressSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "Ugyldig adresse", details: parsed.error.issues });
+    }
+    const [customer] = await db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, req.session.customerId!))
+      .limit(1);
+    if (!customer) return res.status(401).json({ error: "Konto finnes ikke" });
+
+    const fName = parsed.data.firstName.trim();
+    const lName = parsed.data.lastName.trim();
+    await db
+      .update(customers)
+      .set({
+        firstName: fName,
+        lastName: lName,
+        email: parsed.data.email.trim(),
+        updatedAt: new Date(),
+      })
+      .where(eq(customers.id, customer.id));
+
+    // The renewal worker copies the delivery address from each
+    // subscription's `sourceOrderId` order (see recordRenewalOrder). To make
+    // the customer's address change actually affect future deliveries, we
+    // update the source order's address fields for every active internal
+    // subscription this customer owns. Historical order data is mutable in
+    // this codebase (admins also edit it), so this matches existing patterns.
+    try {
+      // Include legacy subs that were never linked to customerId by the woo
+      // importer — match them by phone (across all variants) the same way
+      // loadOwnedSubscription does, so address changes propagate consistently.
+      const phoneSet = customerPhoneSearchSet(customer);
+      const ownership = phoneSet.length > 0
+        ? or(
+            eq(subscriptions.customerId, customer.id),
+            inArray(subscriptions.phone, phoneSet),
+          )!
+        : eq(subscriptions.customerId, customer.id);
+      const subs = await db
+        .select({ id: subscriptions.id, sourceOrderId: subscriptions.sourceOrderId })
+        .from(subscriptions)
+        .where(and(ownership, eq(subscriptions.engine, "internal")));
+      for (const s of subs) {
+        if (s.sourceOrderId) {
+          await db
+            .update(orders)
+            .set({
+              firstName: fName,
+              lastName: lName,
+              email: parsed.data.email.trim(),
+              address: parsed.data.address.trim(),
+              zipCode: parsed.data.zipCode.trim(),
+              city: parsed.data.city.trim(),
+            })
+            .where(eq(orders.id, s.sourceOrderId));
+        }
+        await subStorage.recordSubscriptionEvent({
+          subscriptionId: s.id,
+          kind: "address_changed",
+          payload: {
+            address: parsed.data.address,
+            zipCode: parsed.data.zipCode,
+            city: parsed.data.city,
+          },
+          actor: "customer",
+        });
+      }
+    } catch (err) {
+      logger.warn("CustomerPortal", "Failed to propagate address change", {
+        error: String(err),
+      });
+    }
+
+    const fullAddress = `${parsed.data.address.trim()}, ${parsed.data.zipCode.trim()} ${parsed.data.city.trim()}`;
+    sendActionConfirmations(
+      { ...customer, firstName: fName, lastName: lName, email: parsed.data.email.trim() },
+      "customer_address_changed",
+      {
+        firstName: fName || firstNameFor(customer),
+        address: parsed.data.address.trim(),
+        zipCode: parsed.data.zipCode.trim(),
+        city: parsed.data.city.trim(),
+        fullAddress,
+      },
+    );
+
+    return res.json({
+      ok: true,
+      customer: {
+        id: customer.id,
+        firstName: fName,
+        lastName: lName,
+        phone: customer.phone,
+        email: parsed.data.email,
+        address: parsed.data.address,
+        zipCode: parsed.data.zipCode,
+        city: parsed.data.city,
+      },
+    });
+  });
+}
+
+function firstNameFor(customer: typeof customers.$inferSelect): string {
+  return customer.firstName || "kunde";
+}
+
+function sendActionConfirmations(
+  customer: typeof customers.$inferSelect,
+  templateType:
+    | "subscription_date_changed"
+    | "subscription_skip_next"
+    | "subscription_paused"
+    | "subscription_resumed"
+    | "subscription_cancelled"
+    | "customer_address_changed",
+  variables: Record<string, string>,
+) {
+  if (customer.email) {
+    sendCustomerPortalEmail({
+      to: customer.email,
+      templateType,
+      variables,
+    }).catch((err) =>
+      logger.error("CustomerPortal", "Confirmation email failed", {
+        type: templateType,
+        error: String(err),
+      }),
+    );
+  }
+  if (customer.phone) {
+    const smsMessage = buildSmsMessageFor(templateType, variables);
+    if (smsMessage) {
+      sendCustomerPortalActionSMS(customer.phone, smsMessage, templateType).catch((err) =>
+        logger.error("CustomerPortal", "Confirmation SMS failed", {
+          type: templateType,
+          error: String(err),
+        }),
+      );
+    }
+  }
+}
+
+function buildSmsMessageFor(
+  type:
+    | "subscription_date_changed"
+    | "subscription_skip_next"
+    | "subscription_paused"
+    | "subscription_resumed"
+    | "subscription_cancelled"
+    | "customer_address_changed",
+  v: Record<string, string>,
+): string | null {
+  const firstName = v.firstName || "kunde";
+  switch (type) {
+    case "subscription_date_changed":
+      return `Hei ${firstName}! Neste leveranse er flyttet til ${v.newDate}. — Royal Tan`;
+    case "subscription_skip_next":
+      return `Hei ${firstName}! Vi hopper over neste leveranse. Neste blir ${v.newDate}. — Royal Tan`;
+    case "subscription_paused":
+      return `Hei ${firstName}! Abonnementet ditt er pauset. ${v.untilLine} — Royal Tan`;
+    case "subscription_resumed":
+      return `Hei ${firstName}! Abonnementet ditt er aktivt igjen. Neste leveranse: ${v.newDate}. — Royal Tan`;
+    case "subscription_cancelled":
+      return `Hei ${firstName}! Vi har registrert din oppsigelse. ${v.endingLine} — Royal Tan`;
+    case "customer_address_changed":
+      return `Hei ${firstName}! Vi har oppdatert leveringsadressen din til ${v.fullAddress}. — Royal Tan`;
+    default:
+      return null;
+  }
+}

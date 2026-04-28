@@ -6,7 +6,7 @@ import { lookupCustomerByPhone } from "../woocommerce";
 import { runFraudCheck, computeAddressHash } from "../fraud-engine";
 import { processOrderInBackground } from "../order-background-processor";
 import { db } from "../db";
-import { orders, customers, conversions, pendingConversions, products } from "@shared/schema";
+import { orders, orderItems, customers, conversions, pendingConversions, products } from "@shared/schema";
 import { sql, eq, gt, and } from "drizzle-orm";
 import { logger } from "../logger";
 import { invalidateOrderCaches } from "../cache";
@@ -102,6 +102,75 @@ export function registerOrderRoutes(app: Express) {
         if (Number.isFinite(parsed) && parsed > 0) ORDER_TOTAL_KR = Math.floor(parsed / 100);
       }
 
+      // Task #194 — when the checkout payload references a subscription
+      // campaign (or explicit plan slug) we resolve the offer up-front so
+      // the order amount, the order_items snapshot, and the eventual
+      // subscription all see the same price. Resolving here (before any
+      // DB writes) lets us short-circuit on a bad slug AND lets the order
+      // total be derived from the campaign's start phase.
+      type ResolvedOfferT = Awaited<ReturnType<typeof import("../services/subscription-campaign-resolver").resolveOfferForRequest>>;
+      type PlanT = NonNullable<Awaited<ReturnType<typeof import("../storage/subscriptions").getSubscriptionPlanBySlug>>>;
+      let resolvedOffer: ResolvedOfferT = null;
+      let fallbackPlan: PlanT | null = null;
+      const wantsSubscription = !!(parsed.data.subscriptionCampaignSlug || parsed.data.subscriptionCampaignLandingPage || parsed.data.planSlug);
+      if (wantsSubscription) {
+        try {
+          const { resolveOfferForRequest } = await import("../services/subscription-campaign-resolver");
+          resolvedOffer = await resolveOfferForRequest({
+            slug: parsed.data.subscriptionCampaignSlug ?? null,
+            landingPage: parsed.data.subscriptionCampaignLandingPage ?? landingPage ?? null,
+            utmCampaign: utmCampaign ?? null,
+          });
+          if (!resolvedOffer && parsed.data.planSlug) {
+            const subStorage = await import("../storage/subscriptions");
+            const plan = await subStorage.getSubscriptionPlanBySlug(parsed.data.planSlug);
+            if (plan && plan.status === "active") fallbackPlan = plan;
+          }
+        } catch (err) {
+          logger.error("Order", "Failed to resolve subscription offer up-front", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+
+        // Derive the first-cycle charge from the campaign's start phase so
+        // the displayed price and the booked order_value stay consistent.
+        if (resolvedOffer) {
+          try {
+            const subStorage = await import("../storage/subscriptions");
+            const { computeRenewalPrice } = await import("../services/subscription-pricing");
+            const allPhases = await subStorage.listPlanPhases(resolvedOffer.plan.id);
+            const pricingPhases = allPhases.map(p => ({
+              sequence: p.sequence,
+              kind: p.kind,
+              cycles: p.cycles,
+              priceMode: p.priceMode,
+              value: p.value,
+              label: p.label,
+              id: p.id,
+            }));
+            const computed = computeRenewalPrice({
+              basePrice: resolvedOffer.plan.basePrice,
+              phases: pricingPhases,
+              loyaltyTiers: [],
+              subscription: {
+                startDate: new Date(),
+                currentCycleNumber: 0,
+                totalRenewals: 0,
+                startPhaseId: resolvedOffer.startPhase?.id ?? null,
+              },
+              cycleNumber: 1,
+            });
+            if (Number.isFinite(computed.unitPrice) && computed.unitPrice >= 0) {
+              ORDER_TOTAL_KR = computed.unitPrice;
+            }
+          } catch (err) {
+            logger.error("Order", "Failed to compute first-cycle price for campaign offer; falling back to default", {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+      }
+
       const fraudResult = await runFraudCheck({
         phone: parsed.data.phone,
         email: parsed.data.email,
@@ -169,7 +238,12 @@ export function registerOrderRoutes(app: Express) {
         logger.warn("Order", `Could not resolve product for order line item: ${err instanceof Error ? err.message : String(err)}`);
       }
 
-      const localOrder = await storage.createOrder({
+      // Task #194 — when a campaign offer (or planSlug fallback) was
+      // resolved we create the order, the order_items snapshot, AND the
+      // subscription inside a single DB transaction so the three rows
+      // either all commit or all roll back. Non-subscription orders take
+      // the simpler `createOrder` + `createOrderItems` path below.
+      const orderInsertValues = {
         wooOrderId: null,
         firstName: parsed.data.firstName,
         lastName: parsed.data.lastName,
@@ -202,25 +276,101 @@ export function registerOrderRoutes(app: Express) {
         sessionPages: sessionPages || null,
         sessionEntry: sessionEntry || null,
         sessionDuration: sessionDuration || null,
-      });
+      };
 
-      // Insert order line items so per-product analytics stay accurate when
-      // the catalog grows beyond a single SKU. If the products table hasn't
-      // been seeded yet we still snapshot the product name/slug so the data
-      // groups correctly — productId is then nullable.
-      try {
-        await storage.createOrderItems([{
-          orderId: localOrder.id,
-          productId: lineProduct?.id ?? null,
-          productName: lineProduct?.name ?? "Royal Tan Betakaroten+",
-          productSlug: lineProduct?.slug ?? "royal-tan",
-          quantity: 1,
-          unitPrice: ORDER_TOTAL_KR,
-        }]);
-      } catch (err) {
-        logger.error("Order", `Failed to insert order_items for order ${localOrder.id}`, {
-          error: err instanceof Error ? err.message : String(err),
-        });
+      const orderItemValues = [{
+        productId: lineProduct?.id ?? null,
+        productName: lineProduct?.name ?? "Royal Tan Betakaroten+",
+        productSlug: lineProduct?.slug ?? "royal-tan",
+        quantity: 1,
+        unitPrice: ORDER_TOTAL_KR,
+      }];
+
+      let localOrder: Awaited<ReturnType<typeof storage.createOrder>>;
+      let openedSubscriptionId: string | null = null;
+      let openedSubscriptionCampaign: { id: string; slug: string; name: string } | null = null;
+      // Captured for the confirmation email so the "what happens next"
+      // block reflects the actual campaign offer (next billing date,
+      // recurring price, terms, manage link) instead of legacy hardcoded
+      // copy. Populated only for subscription orders.
+      let confirmationSubscription: {
+        subscriptionId: string;
+        planName: string;
+        nextBillingAt: Date | null;
+        nextBillingPriceText: string;
+        cycleText: string;
+        termsText: string;
+      } | null = null;
+
+      if (resolvedOffer || fallbackPlan) {
+        try {
+          const subStorage = await import("../storage/subscriptions");
+          const subParams = resolvedOffer
+            ? {
+                plan: resolvedOffer.plan,
+                customerId: customer.id,
+                subscriptionCampaignId: resolvedOffer.campaign.id,
+                startPhaseId: resolvedOffer.startPhase?.id ?? null,
+              }
+            : {
+                plan: fallbackPlan!,
+                customerId: customer.id,
+              };
+          const txResult = await subStorage.createOrderWithSubscription({
+            order: orderInsertValues,
+            items: orderItemValues,
+            subscription: subParams,
+          });
+          localOrder = txResult.order;
+          openedSubscriptionId = txResult.subscription?.id ?? null;
+          if (resolvedOffer) {
+            openedSubscriptionCampaign = {
+              id: resolvedOffer.campaign.id,
+              slug: resolvedOffer.campaign.slug,
+              name: resolvedOffer.campaign.name,
+            };
+            logger.info("Order", `Opened internal subscription via campaign=${resolvedOffer.campaign.slug} (plan=${resolvedOffer.plan.slug}, startPhase=${resolvedOffer.startPhase?.id ?? "default"}) on order ${localOrder.id}`);
+          } else {
+            logger.info("Order", `Opened internal subscription for plan=${fallbackPlan!.slug} on order ${localOrder.id}`);
+          }
+          if (txResult.subscription) {
+            const planForEmail = resolvedOffer?.plan ?? fallbackPlan!;
+            confirmationSubscription = {
+              subscriptionId: txResult.subscription.id,
+              planName: planForEmail.name,
+              nextBillingAt: txResult.subscription.nextBillingAt ?? null,
+              nextBillingPriceText: resolvedOffer?.displayPriceText ?? `${planForEmail.basePrice} kr`,
+              cycleText: resolvedOffer?.displayCycleText ?? "ved hver levering",
+              termsText: resolvedOffer?.termsText ?? "",
+            };
+          }
+        } catch (err) {
+          logger.error("Order", `Atomic order+subscription transaction failed; nothing was persisted`, {
+            error: err instanceof Error ? err.message : String(err),
+          });
+          return res.status(500).json({
+            error: "Kunne ikke opprette abonnementet. Bestillingen er ikke registrert. Prøv igjen.",
+          });
+        }
+      } else {
+        localOrder = await storage.createOrder(orderInsertValues);
+        try {
+          await storage.createOrderItems(orderItemValues.map(i => ({ ...i, orderId: localOrder.id })));
+        } catch (err) {
+          logger.error("Order", `Failed to insert order_items for order ${localOrder.id}`, {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+
+      if (parsed.data.planSlug && !resolvedOffer && !fallbackPlan) {
+        // Slug was sent but didn't resolve to an active plan; treat as one-shot.
+        logger.warn("Order", `planSlug=${parsed.data.planSlug} did not match an active plan; treating as one-shot order`);
+      } else if (parsed.data.subscriptionCampaignSlug || parsed.data.subscriptionCampaignLandingPage) {
+        // Campaign hint sent but didn't resolve to an active campaign. We
+        // intentionally do NOT block the order here because the visitor saw
+        // the regular hardcoded copy as fallback.
+        logger.warn("Order", `Subscription hint did not resolve (slug=${parsed.data.subscriptionCampaignSlug}, landing=${parsed.data.subscriptionCampaignLandingPage}); treating as one-shot order`);
       }
 
       invalidateOrderCaches();
@@ -248,6 +398,7 @@ export function registerOrderRoutes(app: Express) {
         fbc,
         fbp,
         baseUrl,
+        subscription: confirmationSubscription,
       });
 
       res.json({
@@ -256,6 +407,10 @@ export function registerOrderRoutes(app: Express) {
         fraudHeld: fraudResult.shouldHold,
         status: orderStatus,
         message: "Ordre mottatt! Vi behandler bestillingen din og sender bekreftelse på e-post.",
+        // Task #194: confirmation flow needs to know whether an internal
+        // subscription was opened so /takk can render the right block.
+        subscriptionId: openedSubscriptionId,
+        subscriptionCampaign: openedSubscriptionCampaign,
       });
     } catch (error) {
       console.error("Order creation error:", error);

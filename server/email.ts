@@ -401,10 +401,16 @@ export async function sendOrderConfirmationEmail(params: {
   shippingPrice: number;
   totalPrice: number;
   subscriptionInfo?: string;
+  customerPhone?: string;
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+
+    const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+    const minSideUrl = params.customerPhone
+      ? `${baseUrl}/min-side?phone=${encodeURIComponent(params.customerPhone)}`
+      : `${baseUrl}/min-side`;
 
     const __tpl = await resolveTemplateWithDb("order_confirmation", {
       firstName: escapeHtml(params.firstName),
@@ -415,6 +421,7 @@ export async function sendOrderConfirmationEmail(params: {
       shippingPrice: String(params.shippingPrice),
       totalPrice: String(params.totalPrice),
       subscriptionInfo: params.subscriptionInfo ? escapeHtml(params.subscriptionInfo) : "",
+      minSideUrl,
     });
     if (!__tpl) return false;
     const { subject, html } = __tpl;
@@ -449,6 +456,41 @@ export async function sendVideoApprovedEmail(params: {
     return true;
   } catch (error) {
     console.error('[Email] Failed to send video approved email:', error);
+    return false;
+  }
+}
+
+export async function sendCustomerPortalEmail(params: {
+  to: string;
+  templateType: string;
+  variables: Record<string, string>;
+}): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+
+    // We escape every variable so a malicious display name from the customer
+    // record can't inject HTML into the rendered email.
+    const escaped: Record<string, string> = {};
+    for (const [k, v] of Object.entries(params.variables)) {
+      escaped[k] = escapeHtml(String(v ?? ''));
+    }
+
+    const __tpl = await resolveTemplateWithDb(params.templateType, escaped);
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
+
+    await logAndSend(client, {
+      type: params.templateType,
+      to: params.to,
+      from,
+      subject,
+      html,
+      relatedEntityType: 'customer_portal',
+    });
+    return true;
+  } catch (error) {
+    console.error(`[Email] Failed to send customer portal email (${params.templateType}):`, error);
     return false;
   }
 }

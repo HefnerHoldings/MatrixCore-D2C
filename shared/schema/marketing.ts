@@ -143,6 +143,80 @@ export const insertCampaignLandingPageSchema = createInsertSchema(campaignLandin
 export type InsertCampaignLandingPage = z.infer<typeof insertCampaignLandingPageSchema>;
 export type CampaignLandingPage = typeof campaignLandingPages.$inferSelect;
 
+// =====================================================================
+// Subscription campaigns (task #194). Each row is a sales offer that
+// links a landing page (+ optional UTM campaign) to a subscription plan
+// and an optional start phase. Resolved on render and on POST /api/order/create
+// so attribution flows all the way through to renewals.
+// =====================================================================
+
+export const subscriptionCampaigns = pgTable("subscription_campaigns", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  description: text("description"),
+  // Plan + optional starting phase (null = use the plan's natural phase 1).
+  planId: varchar("plan_id").notNull(),
+  startPhaseId: varchar("start_phase_id"),
+  status: text("status").notNull().default("active"),
+  validFrom: timestamp("valid_from"),
+  validUntil: timestamp("valid_until"),
+  // Display copy used by the resolver — fallbacks to the plan when null.
+  heroTitle: text("hero_title"),
+  heroSubtitle: text("hero_subtitle"),
+  displayPriceText: text("display_price_text"),
+  displayCycleText: text("display_cycle_text"),
+  termsText: text("terms_text"),
+  ctaLabel: text("cta_label"),
+  // Optional explicit UTM campaign value the resolver can match on.
+  utmCampaign: text("utm_campaign"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("subscription_campaigns_slug_idx").on(table.slug),
+  index("subscription_campaigns_plan_idx").on(table.planId),
+  index("subscription_campaigns_status_idx").on(table.status),
+  index("subscription_campaigns_utm_idx").on(table.utmCampaign),
+]);
+
+export const insertSubscriptionCampaignSchema = createInsertSchema(subscriptionCampaigns).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertSubscriptionCampaign = z.infer<typeof insertSubscriptionCampaignSchema>;
+export type SubscriptionCampaign = typeof subscriptionCampaigns.$inferSelect;
+export type UpdateSubscriptionCampaign = Partial<InsertSubscriptionCampaign> & { updatedAt?: Date };
+
+// Many-to-one bindings from a public landing route ("/bestill", "/lp/oktober"
+// or any other path) to a subscription campaign. The resolver picks the
+// best match (path, then UTM, then slug) and falls through if nothing fits.
+export const subscriptionCampaignPages = pgTable("subscription_campaign_pages", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  campaignId: varchar("campaign_id").notNull().references(() => subscriptionCampaigns.id, { onDelete: "cascade" }),
+  // Stored normalized: lowercase, leading slash, no trailing slash, no query.
+  pagePath: text("page_path").notNull(),
+  isDefault: boolean("is_default").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("subscription_campaign_pages_campaign_idx").on(table.campaignId),
+  // Lookup by path (the resolver narrows by status afterwards). Intentionally
+  // NOT unique: lifecycle operations like preparing a scheduled replacement
+  // alongside the currently-active campaign require two rows on the same
+  // path. The "one active campaign per path" invariant is enforced in
+  // application code (see `replaceCampaignPages` in
+  // server/storage/subscription-campaigns.ts).
+  index("subscription_campaign_pages_path_idx").on(table.pagePath),
+]);
+
+export const insertSubscriptionCampaignPageSchema = createInsertSchema(subscriptionCampaignPages).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSubscriptionCampaignPage = z.infer<typeof insertSubscriptionCampaignPageSchema>;
+export type SubscriptionCampaignPage = typeof subscriptionCampaignPages.$inferSelect;
+
 export const adCreatives = pgTable("ad_creatives", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   campaignId: varchar("campaign_id").notNull(),

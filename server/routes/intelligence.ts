@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productInventory, productReviews, wooSyncLog } from "@shared/schema";
+import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productInventory, productEconomics, productReviews, wooSyncLog } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 
@@ -242,6 +242,128 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Get product stats error:", error);
       res.status(500).json({ error: "Kunne ikke hente produktstatistikk" });
+    }
+  });
+
+  // Single product detail — used by ProduktDetalj page in admin shell. The
+  // identifier may be a product UUID, slug, or SKU. Returns the product row
+  // plus inventory, economics and 30-day sales aggregated from order_items.
+  // 404 when no product is found, so the UI shows an explicit "ikke funnet"
+  // state rather than silently falling back to mock data.
+  app.get("/api/admin/products/:id", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) {
+        return res.status(400).json({ error: "Mangler produkt-id" });
+      }
+
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+
+      let product = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+
+      if (!product && isUuid) {
+        product = (await db.select().from(products).where(eq(products.id, idRaw)).limit(1))[0];
+      }
+
+      if (!product) {
+        // Try matching via inventory SKU or woo_product_id, then resolve the
+        // linked product row. Inventory table may not exist in some
+        // environments — fall through silently if it errors.
+        try {
+          const [invByCode] = await db.select().from(productInventory)
+            .where(or(eq(productInventory.sku, idRaw), eq(productInventory.wooProductId, idRaw)))
+            .limit(1);
+          if (invByCode?.productId) {
+            product = (await db.select().from(products).where(eq(products.id, invByCode.productId)).limit(1))[0];
+          }
+        } catch (invLookupErr) {
+          // Inventory table missing or query failed — try other fallbacks.
+        }
+      }
+
+      if (!product) {
+        return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+      }
+
+      let inventory: typeof productInventory.$inferSelect | undefined;
+      try {
+        [inventory] = await db.select().from(productInventory)
+          .where(eq(productInventory.productId, product.id))
+          .orderBy(desc(productInventory.lastSyncedAt))
+          .limit(1);
+      } catch (invErr) {
+        inventory = undefined;
+      }
+
+      let economics: typeof productEconomics.$inferSelect | undefined;
+      try {
+        [economics] = await db.select().from(productEconomics)
+          .where(eq(productEconomics.productSlug, product.slug))
+          .limit(1);
+      } catch (econErr) {
+        economics = undefined;
+      }
+
+      const since = new Date();
+      since.setDate(since.getDate() - 30);
+      const excluded = ["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"];
+
+      const matchClauses = [eq(orderItems.productId, product.id), eq(orderItems.productSlug, product.slug)];
+      if (inventory?.sku) matchClauses.push(eq(orderItems.sku, inventory.sku));
+
+      let sales: { units: number | string | null; revenue: number | string | null; orderCount: number | string | null } | undefined;
+      try {
+        [sales] = await db.select({
+          units: sql<number>`COALESCE(SUM(${orderItems.quantity}), 0)::int`,
+          revenue: sql<number>`COALESCE(SUM(${orderItems.quantity} * ${orderItems.unitPrice}), 0)::int`,
+          orderCount: sql<number>`COUNT(DISTINCT ${orders.id})::int`,
+        })
+          .from(orderItems)
+          .innerJoin(orders, eq(orders.id, orderItems.orderId))
+          .where(and(
+            gte(orders.createdAt, since),
+            sql`(${orders.status} IS NULL OR ${orders.status} NOT IN (${sql.join(excluded.map(s => sql`${s}`), sql`, `)}))`,
+            or(...matchClauses)!,
+          ));
+      } catch (salesErr) {
+        sales = undefined;
+      }
+
+      res.json({
+        id: product.id,
+        name: product.name,
+        slug: product.slug,
+        description: product.description,
+        status: product.status,
+        createdAt: product.createdAt.toISOString(),
+        updatedAt: product.updatedAt.toISOString(),
+        inventory: inventory ? {
+          sku: inventory.sku,
+          stockQuantity: Number(inventory.stockQuantity ?? 0),
+          lowStockThreshold: Number(inventory.lowStockThreshold ?? 0),
+          stockStatus: inventory.stockStatus,
+          manageStock: inventory.manageStock,
+          expiresAt: inventory.expiresAt ? inventory.expiresAt.toISOString() : null,
+          lastSyncedAt: inventory.lastSyncedAt ? inventory.lastSyncedAt.toISOString() : null,
+        } : null,
+        economics: economics ? {
+          introPrice: Number(economics.introPrice ?? 0),
+          monthlyPrice: Number(economics.monthlyPrice ?? 0),
+          cogsPerUnit: Number(economics.cogsPerUnit ?? 0),
+          shippingCostIntro: Number(economics.shippingCostIntro ?? 0),
+          shippingCostRecurring: Number(economics.shippingCostRecurring ?? 0),
+          platformFeePercent: Number(economics.platformFeePercent ?? 0),
+          notes: economics.notes,
+        } : null,
+        sales30d: {
+          units: Number(sales?.units ?? 0),
+          revenue: Number(sales?.revenue ?? 0),
+          orders: Number(sales?.orderCount ?? 0),
+        },
+      });
+    } catch (error) {
+      console.error("Get product detail error:", error);
+      res.status(500).json({ error: "Kunne ikke hente produkt" });
     }
   });
 

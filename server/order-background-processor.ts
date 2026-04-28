@@ -1,6 +1,7 @@
 import { storage } from "./storage";
 import { createSubscriptionOrder } from "./woocommerce";
 import { sendFraudAlert, sendOrderConfirmationEmail } from "./email";
+import { sendOrderConfirmationSMS } from "./sms";
 import { createPendingConversion } from "./delayed-conversion";
 import { broadcast } from "./websocket";
 import { createAdminNotification } from "./notifications";
@@ -42,6 +43,19 @@ interface BackgroundOrderContext {
   fbc?: string | null;
   fbp?: string | null;
   baseUrl: string;
+  // Task #194 — populated only when the order opened an internal
+  // subscription. Used by the confirmation email to render the right
+  // "what happens next" block (next delivery date, manage/cancel link)
+  // instead of the legacy hardcoded copy. Non-subscription orders leave
+  // this null and the email omits the subscription block entirely.
+  subscription?: {
+    subscriptionId: string;
+    planName: string;
+    nextBillingAt: Date | null;
+    nextBillingPriceText: string;
+    cycleText: string;
+    termsText: string;
+  } | null;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -209,6 +223,38 @@ async function syncWooCommerceWithRetry(
   return { success: false, error: lastError };
 }
 
+/** Format a Date as Norwegian "12. mars 2026". */
+function formatNorwegianDate(d: Date): string {
+  try {
+    return d.toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" });
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+/**
+ * Build the dynamic "what happens after this order" block. Driven entirely
+ * by the per-order subscription context resolved at /api/order/create —
+ * never falls back to hardcoded plan copy. Returns "" for non-subscription
+ * (one-shot) orders so the email template suppresses the block.
+ */
+function buildSubscriptionInfoText(ctx: BackgroundOrderContext): string {
+  if (!ctx.subscription) return "";
+  const sub = ctx.subscription;
+  const lines: string[] = [];
+  lines.push(`Du har samtidig startet abonnementet «${sub.planName}».`);
+  if (sub.nextBillingAt) {
+    lines.push(`Neste levering sendes ${formatNorwegianDate(sub.nextBillingAt)} til ${sub.nextBillingPriceText} (${sub.cycleText}).`);
+  } else {
+    lines.push(`Neste levering kommer ${sub.cycleText} til ${sub.nextBillingPriceText}.`);
+  }
+  if (sub.termsText && sub.termsText.trim().length > 0) {
+    lines.push(sub.termsText.trim());
+  }
+  lines.push(`Du kan endre adresse, hoppe over en levering eller si opp når som helst på Min side: ${ctx.baseUrl}/min-side`);
+  return lines.join(" ");
+}
+
 async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId: number): Promise<void> {
   try {
     if (ctx.orderData.email) {
@@ -221,8 +267,21 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
         productPrice: 179,
         shippingPrice: 49,
         totalPrice: ctx.orderValue,
-        subscriptionInfo:
-          "Etter velkomsttilbudet vil du motta 3 måneders forbruk hver 3. måned for kr 299/mnd. Totalt kr 897 + frakt 49 kr = kr 946 per forsendelse.",
+        // Task #194 — dynamic subscription block driven by the resolved
+        // campaign offer (plan name, next delivery date, recurring price,
+        // terms, /min-side link). Empty string for one-shot orders so the
+        // template suppresses the block.
+        subscriptionInfo: buildSubscriptionInfoText(ctx),
+        customerPhone: ctx.orderData.phone,
+      });
+    }
+    if (ctx.orderData.phone) {
+      const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+      const minSideUrl = `${baseUrl}/min-side?phone=${encodeURIComponent(ctx.orderData.phone)}`;
+      sendOrderConfirmationSMS(ctx.orderData.phone, ctx.orderData.firstName, `RT-${wooOrderId}`, minSideUrl).catch((err) => {
+        logger.error("BackgroundOrder", `Failed to send confirmation SMS for order ${ctx.localOrderId}`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
       });
     }
   } catch (emailErr) {

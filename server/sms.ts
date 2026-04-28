@@ -46,7 +46,7 @@ async function getFromNumber() {
   return phoneNumber;
 }
 
-function formatNorwegianPhone(phone: string): string {
+export function formatNorwegianPhone(phone: string): string {
   let cleaned = phone.replace(/\s+/g, '').replace(/[^+\d]/g, '');
   if (cleaned.startsWith('00')) cleaned = '+' + cleaned.slice(2);
   if (!cleaned.startsWith('+')) {
@@ -75,6 +75,56 @@ async function logSms(data: { type: string; recipientAddress: string; recipientN
     });
   } catch (err) {
     console.error('[CommLog] Failed to log SMS:', err);
+  }
+}
+
+export async function sendLoginCodeSMS(phone: string, code: string): Promise<boolean> {
+  const toNumber = formatNorwegianPhone(phone);
+  const sanitizedCode = code.replace(/[^0-9]/g, "");
+  const body = `Din innloggingskode til Min side hos Royal Tan: ${sanitizedCode}. Koden er gyldig i 10 minutter.`;
+  try {
+    const client = await getTwilioClient();
+    const fromNumber = await getFromNumber();
+    await client.messages.create({ body, from: fromNumber, to: toNumber });
+    await logSms({ type: "customer_portal_login_code", recipientAddress: toNumber, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "customer_portal" });
+    console.log(`[SMS] Login code sent to ${toNumber}`);
+    return true;
+  } catch (error) {
+    await logSms({ type: "customer_portal_login_code", recipientAddress: toNumber, senderAddress: "unknown", textContent: body, status: "failed", errorMessage: error instanceof Error ? error.message : String(error), relatedEntityType: "customer_portal" });
+    console.error("[SMS] Failed to send login code:", error);
+    return false;
+  }
+}
+
+export async function sendOrderConfirmationSMS(phone: string, firstName: string, orderNumber: string, minSideUrl: string): Promise<boolean> {
+  const toNumber = formatNorwegianPhone(phone);
+  const safeName = firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '');
+  const body = `Takk for bestillingen, ${safeName}! Ordre ${orderNumber} er mottatt. På Min side kan du endre dato, hoppe over, pause eller kansellere abonnementet: ${minSideUrl}`;
+  try {
+    const client = await getTwilioClient();
+    const fromNumber = await getFromNumber();
+    await client.messages.create({ body, from: fromNumber, to: toNumber });
+    await logSms({ type: "order_confirmation_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "order", relatedEntityId: orderNumber });
+    return true;
+  } catch (error) {
+    await logSms({ type: "order_confirmation_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: "unknown", textContent: body, status: "failed", errorMessage: error instanceof Error ? error.message : String(error), relatedEntityType: "order", relatedEntityId: orderNumber });
+    console.error("[SMS] Failed to send order confirmation SMS:", error);
+    return false;
+  }
+}
+
+export async function sendCustomerPortalActionSMS(phone: string, message: string, type: string): Promise<boolean> {
+  const toNumber = formatNorwegianPhone(phone);
+  try {
+    const client = await getTwilioClient();
+    const fromNumber = await getFromNumber();
+    await client.messages.create({ body: message, from: fromNumber, to: toNumber });
+    await logSms({ type, recipientAddress: toNumber, senderAddress: fromNumber, textContent: message, status: "sent", relatedEntityType: "customer_portal" });
+    return true;
+  } catch (error) {
+    await logSms({ type, recipientAddress: toNumber, senderAddress: "unknown", textContent: message, status: "failed", errorMessage: error instanceof Error ? error.message : String(error), relatedEntityType: "customer_portal" });
+    console.error("[SMS] Failed to send portal action SMS:", error);
+    return false;
   }
 }
 

@@ -98,6 +98,18 @@ export const orderDataSchema = z.object({
   city: z.string().min(1, "Poststed er påkrevd"),
   email: z.string().email("Ugyldig e-postadresse"),
   phone: z.string().regex(/^\d{8}$/, "Telefonnummer må være 8 siffer"),
+  // Optional: when set, the order also opens an internal subscription against
+  // the matching plan (engine='internal'). Falls back to one-shot order if
+  // the slug doesn't match an active plan.
+  planSlug: z.string().min(1).max(120).optional(),
+  // Task #194: subscription-campaign attribution. The frontend forwards the
+  // slug it resolved on render (or the user's landing path) so the server
+  // can match the same campaign and tag the order/subscription with it.
+  // Both fields are nullable because the public landing forms always send
+  // the keys (with `null` when no campaign matched) — accepting `null`
+  // keeps non-campaign checkouts from failing validation.
+  subscriptionCampaignSlug: z.string().min(1).max(120).nullish(),
+  subscriptionCampaignLandingPage: z.string().min(1).max(255).nullish(),
 });
 
 export const abandonedCartSchema = z.object({

@@ -294,6 +294,12 @@ export const brandGalleryAssets = pgTable("brand_gallery_assets", {
   sortOrder: integer("sort_order").default(0),
   canonicalReference: boolean("canonical_reference").default(false),
   canonicalAngle: text("canonical_angle"),
+  // Legacy "reference" fields still written by server/routes/creative-intelligence.ts.
+  // Kept on the schema so drizzle-kit push doesn't ask whether they're being renamed
+  // to canonicalReference / canonicalAngle.
+  isCanonicalReference: text("is_canonical_reference"),
+  referenceAngle: text("reference_angle"),
+  referenceType: text("reference_type"),
   duration: integer("duration"),
   thumbnailUrl: text("thumbnail_url"),
   format: text("format"),

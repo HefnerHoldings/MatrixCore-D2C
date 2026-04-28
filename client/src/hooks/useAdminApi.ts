@@ -137,6 +137,66 @@ export function useProductStats() {
   });
 }
 
+export interface ProductDetailInventory {
+  sku: string;
+  stockQuantity: number;
+  lowStockThreshold: number;
+  stockStatus: string;
+  manageStock: boolean;
+  expiresAt: string | null;
+  lastSyncedAt: string | null;
+}
+
+export interface ProductDetailEconomics {
+  introPrice: number;
+  monthlyPrice: number;
+  cogsPerUnit: number;
+  shippingCostIntro: number;
+  shippingCostRecurring: number;
+  platformFeePercent: number;
+  notes: string | null;
+}
+
+export interface ProductDetail {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  inventory: ProductDetailInventory | null;
+  economics: ProductDetailEconomics | null;
+  sales30d: { units: number; revenue: number; orders: number };
+}
+
+export class ProductDetailError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function useProductDetail(id: string | null | undefined) {
+  return useQuery<ProductDetail>({
+    queryKey: [`/api/admin/products/${id}`],
+    queryFn: async () => {
+      const res = await fetch(`/api/admin/products/${encodeURIComponent(id!)}`, { credentials: "include" });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new ProductDetailError(text || res.statusText, res.status);
+      }
+      return res.json() as Promise<ProductDetail>;
+    },
+    enabled: Boolean(id),
+    retry: (count, err) => {
+      if (err instanceof ProductDetailError && err.status === 404) return false;
+      return count < 2;
+    },
+  });
+}
+
 export interface ActivityEvent {
   id: string;
   kind: "order" | "customer" | "review";

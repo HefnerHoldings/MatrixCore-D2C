@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -70,6 +70,28 @@ export const subscriptions = pgTable("subscriptions", {
   totalRenewals: integer("total_renewals").default(0),
   recurringAmount: integer("recurring_amount").default(0),
   relatedOrderIds: text("related_order_ids").array().default(sql`'{}'::text[]`),
+  // Internal subscription engine fields. `engine='woo'` rows are the legacy
+  // Woo mirror and are not touched by the renewal scheduler / pricing
+  // engine. `engine='internal'` rows are owned end-to-end by us.
+  engine: text("engine").notNull().default("woo"),
+  planId: varchar("plan_id"),
+  sourceOrderId: varchar("source_order_id"),
+  cycleFrequencyUnit: text("cycle_frequency_unit"),
+  cycleFrequencyValue: integer("cycle_frequency_value"),
+  quantityPerDelivery: integer("quantity_per_delivery").default(1),
+  currentCycleNumber: integer("current_cycle_number").default(0),
+  nextBillingAt: timestamp("next_billing_at"),
+  pausedUntil: timestamp("paused_until"),
+  cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false),
+  nextPriceOverride: integer("next_price_override"),
+  // Task #194: campaign that opened this subscription. Renewals inherit it
+  // through the parent order so attribution flows the entire lifetime.
+  subscriptionCampaignId: varchar("subscription_campaign_id"),
+  // Task #194: starting phase override picked from the campaign. When set,
+  // the renewal pricing engine begins phase walking from this phase id
+  // (skipping any phases with a lower sequence) so a campaign that points
+  // at "steady state" really skips the welcome phase.
+  startPhaseId: varchar("start_phase_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -77,6 +99,10 @@ export const subscriptions = pgTable("subscriptions", {
   index("subscriptions_woo_id_idx").on(table.wooSubscriptionId),
   index("subscriptions_status_idx").on(table.status),
   index("subscriptions_phone_idx").on(table.phone),
+  index("subscriptions_engine_idx").on(table.engine),
+  index("subscriptions_next_billing_idx").on(table.nextBillingAt),
+  index("subscriptions_plan_idx").on(table.planId),
+  index("subscriptions_sub_campaign_idx").on(table.subscriptionCampaignId),
 ]);
 
 export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
@@ -87,6 +113,158 @@ export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
 
 export type InsertSubscription = z.infer<typeof insertSubscriptionSchema>;
 export type Subscription = typeof subscriptions.$inferSelect;
+export type UpdateSubscription = Partial<InsertSubscription> & { updatedAt?: Date };
+
+// =====================================================================
+// Subscription engine v1 — plans, phases, loyalty tiers, events.
+// See docs/subscription-engine-v1.md for the design notes.
+// =====================================================================
+
+export const subscriptionPlans = pgTable("subscription_plans", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  description: text("description"),
+  productId: varchar("product_id"),
+  productName: text("product_name").notNull(),
+  productSlug: text("product_slug"),
+  basePrice: integer("base_price").notNull(),
+  status: text("status").notNull().default("active"),
+  cycleFrequencyUnit: text("cycle_frequency_unit").notNull().default("month"),
+  cycleFrequencyValue: integer("cycle_frequency_value").notNull().default(1),
+  quantityPerDelivery: integer("quantity_per_delivery").notNull().default(1),
+  defaultCycle: jsonb("default_cycle"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("subscription_plans_slug_idx").on(table.slug),
+  index("subscription_plans_status_idx").on(table.status),
+]);
+
+export const insertSubscriptionPlanSchema = createInsertSchema(subscriptionPlans).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertSubscriptionPlan = z.infer<typeof insertSubscriptionPlanSchema>;
+export type SubscriptionPlan = typeof subscriptionPlans.$inferSelect;
+
+export const subscriptionPlanPhases = pgTable("subscription_plan_phases", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  planId: varchar("plan_id").notNull().references(() => subscriptionPlans.id, { onDelete: "cascade" }),
+  sequence: integer("sequence").notNull(),
+  kind: text("kind").notNull(),
+  // Number of cycles this phase covers; null = infinite (steady state).
+  cycles: integer("cycles"),
+  priceMode: text("price_mode").notNull(),
+  value: integer("value").notNull().default(0),
+  label: text("label"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("subscription_plan_phases_plan_idx").on(table.planId),
+  uniqueIndex("subscription_plan_phases_plan_seq_uq").on(table.planId, table.sequence),
+]);
+
+export const insertSubscriptionPlanPhaseSchema = createInsertSchema(subscriptionPlanPhases).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSubscriptionPlanPhase = z.infer<typeof insertSubscriptionPlanPhaseSchema>;
+export type SubscriptionPlanPhase = typeof subscriptionPlanPhases.$inferSelect;
+
+export const loyaltyTiers = pgTable("loyalty_tiers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  planId: varchar("plan_id").notNull().references(() => subscriptionPlans.id, { onDelete: "cascade" }),
+  sequence: integer("sequence").notNull(),
+  name: text("name"),
+  thresholdKind: text("threshold_kind").notNull().default("renewals"),
+  threshold: integer("threshold").notNull(),
+  discountMode: text("discount_mode").notNull(),
+  value: integer("value").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("loyalty_tiers_plan_idx").on(table.planId),
+  uniqueIndex("loyalty_tiers_plan_seq_uq").on(table.planId, table.sequence),
+]);
+
+export const insertLoyaltyTierSchema = createInsertSchema(loyaltyTiers).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertLoyaltyTier = z.infer<typeof insertLoyaltyTierSchema>;
+export type LoyaltyTier = typeof loyaltyTiers.$inferSelect;
+
+export const subscriptionEvents = pgTable("subscription_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  subscriptionId: varchar("subscription_id").notNull().references(() => subscriptions.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  payload: jsonb("payload"),
+  actor: text("actor"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("subscription_events_sub_idx").on(table.subscriptionId),
+  index("subscription_events_kind_idx").on(table.kind),
+  index("subscription_events_created_idx").on(table.createdAt),
+]);
+
+export const insertSubscriptionEventSchema = createInsertSchema(subscriptionEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSubscriptionEvent = z.infer<typeof insertSubscriptionEventSchema>;
+export type SubscriptionEvent = typeof subscriptionEvents.$inferSelect;
+
+// Idempotency table for renewals. (subscriptionId, cycleNumber) is unique;
+// the scheduler inserts here first, and a unique-violation tells us another
+// run already created the renewal — so we skip safely.
+export const subscriptionRenewalKeys = pgTable("subscription_renewal_keys", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  subscriptionId: varchar("subscription_id").notNull().references(() => subscriptions.id, { onDelete: "cascade" }),
+  cycleNumber: integer("cycle_number").notNull(),
+  orderId: varchar("order_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("subscription_renewal_keys_sub_cycle_uq").on(table.subscriptionId, table.cycleNumber),
+]);
+
+export type SubscriptionRenewalKey = typeof subscriptionRenewalKeys.$inferSelect;
+
+// Customer-portal magic-code login. We never store the raw code — only a
+// bcrypt hash. Codes expire after 10 minutes (enforced in code) and lock
+// after 5 failed verify attempts.
+export const customerLoginCodes = pgTable("customer_login_codes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone").notNull(),
+  codeHash: text("code_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  attempts: integer("attempts").default(0).notNull(),
+  consumedAt: timestamp("consumed_at"),
+  ipAddress: text("ip_address"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_login_codes_phone_idx").on(table.phone),
+  index("customer_login_codes_expires_idx").on(table.expiresAt),
+]);
+
+export type CustomerLoginCode = typeof customerLoginCodes.$inferSelect;
+
+// Audit log for customer-portal login attempts (request + verify). The raw
+// code is never stored here. Used for rate-limiting + sporbarhet only.
+export const customerLoginAttempts = pgTable("customer_login_attempts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone").notNull(),
+  ipAddress: text("ip_address"),
+  kind: text("kind").notNull(),
+  success: boolean("success").default(false).notNull(),
+  reason: text("reason"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_login_attempts_phone_idx").on(table.phone),
+  index("customer_login_attempts_ip_idx").on(table.ipAddress),
+  index("customer_login_attempts_created_idx").on(table.createdAt),
+]);
+
+export type CustomerLoginAttempt = typeof customerLoginAttempts.$inferSelect;
 
 export const customerAddresses = pgTable("customer_addresses", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -164,6 +342,17 @@ export const orders = pgTable("orders", {
   retryCount: integer("retry_count").default(0),
   reviewRequestSentAt: timestamp("review_request_sent_at"),
   processingStartedAt: timestamp("processing_started_at"),
+  // Subscription engine v1: tag renewals so the order flow can render them
+  // distinctly without changing any per-order processing. Self-ref to the
+  // first order in the subscription chain.
+  parentOrderId: varchar("parent_order_id").references((): AnyPgColumn => orders.id),
+  sourceKind: text("source_kind").default("new"),
+  subscriptionId: varchar("subscription_id"),
+  isRenewal: boolean("is_renewal").default(false),
+  // Task #194: which sales offer (subscriptionCampaigns row) this order was
+  // attributed to. Inherited by renewal orders so Kampanje-Hub can split
+  // first-order vs renewal contributions per campaign.
+  subscriptionCampaignId: varchar("subscription_campaign_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
@@ -176,6 +365,10 @@ export const orders = pgTable("orders", {
   index("orders_woo_order_id_idx").on(table.wooOrderId),
   index("orders_visitor_id_idx").on(table.visitorId),
   index("orders_phone_created_idx").on(table.phone, table.createdAt),
+  index("orders_parent_idx").on(table.parentOrderId),
+  index("orders_subscription_idx").on(table.subscriptionId),
+  index("orders_source_kind_idx").on(table.sourceKind),
+  index("orders_sub_campaign_idx").on(table.subscriptionCampaignId),
 ]);
 
 export const insertOrderSchema = createInsertSchema(orders).omit({
