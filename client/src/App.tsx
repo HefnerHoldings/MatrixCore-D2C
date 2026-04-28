@@ -55,6 +55,7 @@ const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
 const RapportPage = lazy(() => import("@/pages/RapportPage"));
 const PortalApp = lazy(() => import("@/pages/portal/PortalApp"));
 const PartnerPortal = lazy(() => import("@/pages/partner/PartnerPortal"));
+const MinSideApp = lazy(() => import("@/pages/min-side/MinSideApp"));
 const AnmeldelsePage = lazy(() => import("@/pages/anmeldelse"));
 
 function PageLoader() {
@@ -298,6 +299,8 @@ function Router() {
         <Route path="/lp/:slug" component={DynamicCampaignPage} />
         <Route path="/partner/:section*" component={PartnerPortal} />
         <Route path="/partner" component={PartnerPortal} />
+        <Route path="/min-side/:rest*" component={MinSideApp} />
+        <Route path="/min-side" component={MinSideApp} />
         <Route path="/app/:rest*" component={PortalApp} />
         <Route path="/app" component={PortalApp} />
         <Route path="/blogg" component={BlogPage} />

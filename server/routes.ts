@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, adminLogin, adminLogout, checkAdminSession, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
+import { setupAuth, setupCustomerPortalSession, adminLogin, adminLogout, checkAdminSession, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
@@ -64,6 +64,7 @@ import { registerOrbTranscribeRoutes } from "./routes/orb-transcribe";
 import { registerNotificationRoutes } from "./routes/notifications";
 import { registerPortalRoutes } from "./routes/portal";
 import { registerPartnerRoutes } from "./routes/partner";
+import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
 import { registerStudioRoutes } from "./routes/studio";
 import { registerAdTrackingRoutes } from "./routes/ad-tracking";
@@ -504,6 +505,8 @@ export async function registerRoutes(
   registerOrbTranscribeRoutes(app);
   registerPortalRoutes(app);
   registerPartnerRoutes(app);
+  setupCustomerPortalSession(app);
+  registerCustomerPortalRoutes(app);
   registerCreativeStudioRoutes(app);
   registerNotificationRoutes(app);
   registerStudioRoutes(app);

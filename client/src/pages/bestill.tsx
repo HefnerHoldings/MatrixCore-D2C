@@ -554,11 +554,18 @@ export default function Bestill() {
                         <p className="text-stone-500 text-sm mb-5">
                           Bekreftelse sendes på e-post. Levering innen 1-2 dager.
                         </p>
-                        <Link href="/">
-                          <Button variant="outline" className="rounded-lg" data-testid="button-back-home">
-                            Til forsiden
-                          </Button>
-                        </Link>
+                        <div className="flex flex-col sm:flex-row gap-2 justify-center">
+                          <Link href={`/min-side${phoneNumber ? `?phone=${encodeURIComponent(phoneNumber)}` : ""}`}>
+                            <Button className="rounded-lg bg-[#D4AF37] hover:bg-[#B8962E] text-black w-full sm:w-auto" data-testid="button-go-to-min-side">
+                              Gå til Min side
+                            </Button>
+                          </Link>
+                          <Link href="/">
+                            <Button variant="outline" className="rounded-lg w-full sm:w-auto" data-testid="button-back-home">
+                              Til forsiden
+                            </Button>
+                          </Link>
+                        </div>
                       </motion.div>
                     )}
                   </AnimatePresence>

@@ -220,6 +220,43 @@ export const subscriptionRenewalKeys = pgTable("subscription_renewal_keys", {
 
 export type SubscriptionRenewalKey = typeof subscriptionRenewalKeys.$inferSelect;
 
+// Customer-portal magic-code login. We never store the raw code — only a
+// bcrypt hash. Codes expire after 10 minutes (enforced in code) and lock
+// after 5 failed verify attempts.
+export const customerLoginCodes = pgTable("customer_login_codes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone").notNull(),
+  codeHash: text("code_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  attempts: integer("attempts").default(0).notNull(),
+  consumedAt: timestamp("consumed_at"),
+  ipAddress: text("ip_address"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_login_codes_phone_idx").on(table.phone),
+  index("customer_login_codes_expires_idx").on(table.expiresAt),
+]);
+
+export type CustomerLoginCode = typeof customerLoginCodes.$inferSelect;
+
+// Audit log for customer-portal login attempts (request + verify). The raw
+// code is never stored here. Used for rate-limiting + sporbarhet only.
+export const customerLoginAttempts = pgTable("customer_login_attempts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone").notNull(),
+  ipAddress: text("ip_address"),
+  kind: text("kind").notNull(),
+  success: boolean("success").default(false).notNull(),
+  reason: text("reason"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_login_attempts_phone_idx").on(table.phone),
+  index("customer_login_attempts_ip_idx").on(table.ipAddress),
+  index("customer_login_attempts_created_idx").on(table.createdAt),
+]);
+
+export type CustomerLoginAttempt = typeof customerLoginAttempts.$inferSelect;
+
 export const customerAddresses = pgTable("customer_addresses", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   customerId: varchar("customer_id").references(() => customers.id),
@@ -302,6 +339,7 @@ export const orders = pgTable("orders", {
   parentOrderId: varchar("parent_order_id").references((): AnyPgColumn => orders.id),
   sourceKind: text("source_kind").default("new"),
   subscriptionId: varchar("subscription_id"),
+  isRenewal: boolean("is_renewal").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),

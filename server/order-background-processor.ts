@@ -1,6 +1,7 @@
 import { storage } from "./storage";
 import { createSubscriptionOrder } from "./woocommerce";
 import { sendFraudAlert, sendOrderConfirmationEmail } from "./email";
+import { sendOrderConfirmationSMS } from "./sms";
 import { createPendingConversion } from "./delayed-conversion";
 import { broadcast } from "./websocket";
 import { createAdminNotification } from "./notifications";
@@ -223,6 +224,16 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
         totalPrice: ctx.orderValue,
         subscriptionInfo:
           "Etter velkomsttilbudet vil du motta 3 måneders forbruk hver 3. måned for kr 299/mnd. Totalt kr 897 + frakt 49 kr = kr 946 per forsendelse.",
+        customerPhone: ctx.orderData.phone,
+      });
+    }
+    if (ctx.orderData.phone) {
+      const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+      const minSideUrl = `${baseUrl}/min-side?phone=${encodeURIComponent(ctx.orderData.phone)}`;
+      sendOrderConfirmationSMS(ctx.orderData.phone, ctx.orderData.firstName, `RT-${wooOrderId}`, minSideUrl).catch((err) => {
+        logger.error("BackgroundOrder", `Failed to send confirmation SMS for order ${ctx.localOrderId}`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
       });
     }
   } catch (emailErr) {

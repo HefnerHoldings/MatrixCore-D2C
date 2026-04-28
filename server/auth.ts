@@ -20,6 +20,9 @@ declare module "express-session" {
     portalModules: string[];
     partnerId: string;
     partnerUtmSources: string[];
+    // Customer portal session (separate cookie + store, isolated from admin/partner).
+    customerId: string;
+    customerPhone: string;
   }
 }
 
@@ -33,7 +36,7 @@ export function setupAuth(app: any) {
   const PgStore = connectPgSimple(session);
   
   const isProduction = process.env.NODE_ENV === "production";
-  app.use(session({
+  const adminSession = session({
     name: isProduction ? "__Host-sid" : "sid",
     secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
     resave: false,
@@ -50,7 +53,51 @@ export function setupAuth(app: any) {
       maxAge: 7 * 24 * 60 * 60 * 1000,
       path: "/",
     }
-  }));
+  });
+
+  // Skip the admin/global session entirely for customer-portal paths so its
+  // res.end wrapper doesn't overwrite the customer-portal Set-Cookie header.
+  // Customer-portal routes run their own isolated session middleware.
+  app.use((req, res, next) => {
+    if (req.path.startsWith("/api/customer-portal")) return next();
+    return adminSession(req, res, next);
+  });
+}
+
+// Customer-portal session is fully isolated from the admin/partner session: it
+// uses its own cookie name, its own PgStore table and is mounted *only* on the
+// `/api/customer-portal` path. This means a logged-in admin viewing the public
+// site cannot accidentally have their admin session promoted to a customer
+// session (and vice-versa). Both cookies can coexist in the same browser.
+export function setupCustomerPortalSession(app: any) {
+  const PgStore = connectPgSimple(session);
+  const isProduction = process.env.NODE_ENV === "production";
+
+  // NOTE: cookie name intentionally does NOT use the `__Host-` prefix because
+  // browsers require `Path=/` for `__Host-` cookies and we scope this cookie
+  // to `/api/customer-portal` for isolation. We use `__Secure-` in production
+  // (requires Secure flag, which we set) to still get most of the hardening.
+  app.use(
+    "/api/customer-portal",
+    session({
+      name: isProduction ? "__Secure-csid" : "csid",
+      secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
+      resave: false,
+      saveUninitialized: false,
+      store: new PgStore({
+        conString: process.env.DATABASE_URL,
+        createTableIfMissing: true,
+        tableName: "customer_session",
+      }),
+      cookie: {
+        secure: isProduction,
+        httpOnly: true,
+        sameSite: "lax",
+        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days — customers don't log in often
+        path: "/api/customer-portal",
+      },
+    }),
+  );
 }
 
 export async function seedSuperAdmin() {

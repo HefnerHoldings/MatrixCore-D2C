@@ -57,7 +57,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "order_confirmation",
     name: "Ordrebekreftelse",
     subject: "Takk for din bestilling, {{firstName}}!",
-    variables: ["firstName", "orderNumber", "productName", "productDescription", "productPrice", "shippingPrice", "totalPrice", "subscriptionInfo"],
+    variables: ["firstName", "orderNumber", "productName", "productDescription", "productPrice", "shippingPrice", "totalPrice", "subscriptionInfo", "minSideUrl"],
     htmlContent: `<div style="font-family:'Helvetica Neue',Arial,sans-serif;max-width:600px;margin:0 auto;overflow:hidden;border-radius:8px;background:#fff">
   <div style="background:#1C1C1C;color:#fff;position:relative">
     <div style="padding:32px 40px 24px;text-align:center;position:relative;z-index:2">
@@ -101,6 +101,12 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
         <td style="padding-top:12px;font-size:16px;font-weight:600;color:#1C1C1C">Totalt</td>
         <td style="padding-top:12px;font-size:16px;font-weight:600;color:#C9A432;text-align:right">kr {{totalPrice}},-</td>
       </tr></table>
+    </div>
+    <div style="background:#FAF8F5;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin-bottom:20px;text-align:center">
+      <p style="margin:0 0 12px;font-size:14px;color:#1C1C1C;line-height:1.5">
+        Følg ordren din, endre adresse eller administrer abonnementet ditt.
+      </p>
+      <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;text-decoration:none;font-size:13px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:12px 28px;border-radius:6px">Logg inn på Min side</a>
     </div>
     <div style="background:#1C1C1C;color:#fff;border-radius:8px;padding:24px;text-align:center">
       <h3 style="margin:0 0 12px;font-size:16px;font-family:Georgia,serif;font-weight:400;color:#D4AF37">Trenger du hjelp?</h3>
@@ -286,6 +292,89 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     variables: ["firstName", "recoveryUrl"],
     htmlContent: `Hei {{firstName}}! Din Royal Tan-bestilling venter. Fullfør her: {{recoveryUrl}}`,
   },
+  {
+    type: "portal_login_code",
+    name: "Min side: Innloggingskode (e-post)",
+    subject: "Din innloggingskode til Min side",
+    variables: ["firstName", "code"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">Bruk koden under for å logge inn på Min side. Koden er gyldig i 10 minutter.</p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:24px;text-align:center;margin-bottom:20px">
+    <p style="color:#999;margin:0 0 8px;font-size:11px;letter-spacing:0.15em;text-transform:uppercase">Innloggingskode</p>
+    <p style="color:#1C1C1C;margin:0;font-size:28px;font-weight:700;letter-spacing:0.4em;font-family:Menlo,monospace">{{code}}</p>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Har du ikke bedt om denne koden? Du kan trygt ignorere e-posten.</p>
+</div>`),
+  },
+  {
+    type: "subscription_date_changed",
+    name: "Min side: Neste leveranse flyttet",
+    subject: "Vi har flyttet neste leveranse — Royal Tan",
+    variables: ["firstName", "newDate"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">Du har flyttet din neste leveranse. Den nye datoen er <strong style="color:#1C1C1C">{{newDate}}</strong>.</p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du kan endre datoen når som helst på Min side.</p>
+</div>`),
+  },
+  {
+    type: "subscription_skip_next",
+    name: "Min side: Hoppet over neste leveranse",
+    subject: "Vi hopper over neste leveranse — Royal Tan",
+    variables: ["firstName", "newDate"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">Vi hopper over din neste leveranse som planlagt. Neste leveranse blir <strong style="color:#1C1C1C">{{newDate}}</strong>.</p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du kan endre eller starte abonnementet når som helst på Min side.</p>
+</div>`),
+  },
+  {
+    type: "subscription_paused",
+    name: "Min side: Abonnement pauset",
+    subject: "Abonnementet ditt er pauset — Royal Tan",
+    variables: ["firstName", "untilLine"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">Vi har pauset abonnementet ditt. {{untilLine}}</p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du kan starte abonnementet igjen når du ønsker på Min side.</p>
+</div>`),
+  },
+  {
+    type: "subscription_resumed",
+    name: "Min side: Abonnement gjenstartet",
+    subject: "Abonnementet ditt er aktivt igjen — Royal Tan",
+    variables: ["firstName", "newDate"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Velkommen tilbake, {{firstName}}!</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">Abonnementet ditt er aktivt igjen. Neste leveranse er planlagt <strong style="color:#1C1C1C">{{newDate}}</strong>.</p>
+</div>`),
+  },
+  {
+    type: "subscription_cancelled",
+    name: "Min side: Abonnement sagt opp",
+    subject: "Abonnementet ditt er sagt opp — Royal Tan",
+    variables: ["firstName", "endingLine"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">Vi har registrert din oppsigelse. {{endingLine}}</p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du er alltid velkommen tilbake. Vi setter pris på at du har vært kunde hos oss.</p>
+</div>`),
+  },
+  {
+    type: "customer_address_changed",
+    name: "Min side: Leveringsadresse oppdatert",
+    subject: "Vi har oppdatert leveringsadressen din — Royal Tan",
+    variables: ["firstName", "address", "zipCode", "city", "fullAddress"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">Vi har oppdatert leveringsadressen for fremtidige leveranser:</p>
+  <div style="background:#FFF;border:1px solid #EAE6DD;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#1C1C1C;margin:0;line-height:1.6;font-size:14px"><strong>{{address}}</strong><br>{{zipCode}} {{city}}</p>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Endringen gjelder fra og med din neste leveranse. Du kan endre adressen igjen når som helst på Min side.</p>
+</div>`),
+  },
 ];
 
 export function getDefaultTemplate(type: string): DefaultTemplate | undefined {
@@ -310,4 +399,11 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   ad_sync_error: { platform: "Facebook", errorMsg: "Error: Invalid access token (expires_at: 2026-04-15T12:00:00Z)", consecutiveErrors: "3" },
   video_approved: { firstName: "Kari", giftCardCode: "RT-GAVE-500-XYZ" },
   abandoned_cart_sms: { firstName: "Ola", recoveryUrl: "https://betakaroten.plus/bestill?recover=abc" },
+  portal_login_code: { firstName: "Ola", code: "482913" },
+  subscription_date_changed: { firstName: "Ola", newDate: "20. mai 2026" },
+  subscription_skip_next: { firstName: "Ola", newDate: "15. juni 2026" },
+  subscription_paused: { firstName: "Ola", untilLine: "Vi starter den igjen 1. juli 2026." },
+  subscription_resumed: { firstName: "Ola", newDate: "5. juli 2026" },
+  subscription_cancelled: { firstName: "Ola", endingLine: "Vi sender én siste leveranse 5. mai før vi avslutter." },
+  customer_address_changed: { firstName: "Ola", address: "Karl Johans gate 1", zipCode: "0154", city: "Oslo", fullAddress: "Karl Johans gate 1, 0154 Oslo" },
 };
