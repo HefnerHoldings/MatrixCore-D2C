@@ -2,6 +2,7 @@ import { db } from "../db";
 import { eq, desc, and, gte, lte, sql, count, ilike, or, inArray } from "drizzle-orm";
 import {
   type Order, type InsertOrder, orders,
+  type OrderItem, type InsertOrderItem, orderItems,
   type FunnelEvent, type InsertFunnelEvent, funnelEvents,
   type Customer, type InsertCustomer, type UpdateCustomer, customers,
   type CustomerAddress, type InsertCustomerAddress, customerAddresses,
@@ -19,6 +20,90 @@ import {
 export async function createOrder(order: InsertOrder): Promise<Order> {
   const [newOrder] = await db.insert(orders).values(order).returning();
   return newOrder;
+}
+
+export async function createOrderItems(items: InsertOrderItem[]): Promise<OrderItem[]> {
+  if (items.length === 0) return [];
+  return db.insert(orderItems).values(items).returning();
+}
+
+export async function getOrderItemsByOrderId(orderId: string): Promise<OrderItem[]> {
+  return db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+}
+
+export interface TopProductRow {
+  productId: string | null;
+  productName: string;
+  productSlug: string | null;
+  units: number;
+  revenue: number;
+}
+
+// Aggregates units (SUM(quantity)) and revenue (SUM(quantity * unit_price))
+// from order_items joined to orders, filtered by createdAt >= startDate and
+// excluding cancelled/refunded/failed/fraud-held orders.
+export async function getTopProductsBySales(
+  startDate: Date,
+  excludedStatuses: string[],
+): Promise<TopProductRow[]> {
+  const excludedList = sql.join(excludedStatuses.map(s => sql`${s}`), sql`, `);
+  const rows = await db.execute(sql`
+    SELECT
+      ${orderItems.productId} AS product_id,
+      ${orderItems.productName} AS product_name,
+      ${orderItems.productSlug} AS product_slug,
+      COALESCE(SUM(${orderItems.quantity}), 0)::int AS units,
+      COALESCE(SUM(${orderItems.quantity} * ${orderItems.unitPrice}), 0)::int AS revenue
+    FROM ${orderItems}
+    JOIN ${orders} ON ${orders.id} = ${orderItems.orderId}
+    WHERE ${orders.createdAt} >= ${startDate}
+      AND (${orders.status} IS NULL OR ${orders.status} NOT IN (${excludedList}))
+    GROUP BY ${orderItems.productId}, ${orderItems.productName}, ${orderItems.productSlug}
+    ORDER BY revenue DESC
+  `);
+  return (rows.rows as Array<{ product_id: string | null; product_name: string; product_slug: string | null; units: number | string; revenue: number | string }>).map(r => ({
+    productId: r.product_id,
+    productName: r.product_name,
+    productSlug: r.product_slug,
+    units: Number(r.units),
+    revenue: Number(r.revenue),
+  }));
+}
+
+export interface ProductTrendRow {
+  productId: string | null;
+  productSlug: string | null;
+  day: string;
+  units: number;
+  revenue: number;
+}
+
+export async function getProductSalesTrend(
+  startDate: Date,
+  excludedStatuses: string[],
+): Promise<ProductTrendRow[]> {
+  const excludedList = sql.join(excludedStatuses.map(s => sql`${s}`), sql`, `);
+  const rows = await db.execute(sql`
+    SELECT
+      ${orderItems.productId} AS product_id,
+      ${orderItems.productSlug} AS product_slug,
+      to_char(date_trunc('day', ${orders.createdAt}), 'YYYY-MM-DD') AS day,
+      COALESCE(SUM(${orderItems.quantity}), 0)::int AS units,
+      COALESCE(SUM(${orderItems.quantity} * ${orderItems.unitPrice}), 0)::int AS revenue
+    FROM ${orderItems}
+    JOIN ${orders} ON ${orders.id} = ${orderItems.orderId}
+    WHERE ${orders.createdAt} >= ${startDate}
+      AND (${orders.status} IS NULL OR ${orders.status} NOT IN (${excludedList}))
+    GROUP BY ${orderItems.productId}, ${orderItems.productSlug}, day
+    ORDER BY day ASC
+  `);
+  return (rows.rows as Array<{ product_id: string | null; product_slug: string | null; day: string; units: number | string; revenue: number | string }>).map(r => ({
+    productId: r.product_id,
+    productSlug: r.product_slug,
+    day: String(r.day),
+    units: Number(r.units),
+    revenue: Number(r.revenue),
+  }));
 }
 
 export async function getOrders(options?: { limit?: number; startDate?: Date }): Promise<Order[]> {

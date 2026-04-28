@@ -31,6 +31,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **ORM**: Drizzle ORM with PostgreSQL.
 - **Schema**: 6 domain-specific files (`core`, `orders`, `content`, `marketing`, `system`, `intelligence`).
 - **TypeScript Aliases**: `@/` for client source, `@shared/` for shared code.
+- **Order line items**: `order_items` table (in `shared/schema/orders.ts`) stores per-product breakdown (`order_id`, `product_id`, `product_name`, `product_slug`, `quantity`, `unit_price`). Snapshot fields keep historical accuracy if a product is renamed/removed. `/api/analytics/top-products` aggregates units/revenue from `order_items` joined to `orders`, so per-SKU sales stay correct as the catalog grows beyond a single product.
 
 ### Core Features
 - **E-commerce**: Single-product subscription, automated order processing, fraud detection, WooCommerce integration, CLV/RFM analysis, abandoned cart recovery via SMS, Norwegian phone/address lookup.

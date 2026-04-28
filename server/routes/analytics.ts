@@ -44,10 +44,10 @@ import {
 } from "../google-analytics";
 
 export function registerAnalyticsRoutes(app: Express) {
-  // Top products by revenue/units in selected range, with 7-day trend.
-  // Royal Tan is a single-SKU subscription site: when exactly one active product exists
-  // we attribute all order rows to it (this is correct, not synthetic). With more than
-  // one active SKU we fail loud since order line items aren't tracked yet.
+  // Top products by revenue/units in selected range, aggregated from
+  // order_items joined to orders. Each line item carries the real product_id,
+  // quantity and unit price so the split is correct regardless of how many
+  // SKUs exist in the catalog.
   app.get("/api/analytics/top-products", requireAdmin, async (req, res) => {
     try {
       const range = (req.query.range as string | undefined)?.toLowerCase() || "week";
@@ -55,59 +55,40 @@ export function registerAnalyticsRoutes(app: Express) {
       const days = range === "today" ? 1 : range === "month" ? 30 : 7;
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
+      const trendStart = new Date();
+      trendStart.setDate(trendStart.getDate() - 7);
 
-      const activeProducts = await db.select({
-        id: products.id,
-        name: products.name,
-        slug: products.slug,
-      }).from(products).where(eq(products.status, "active"));
+      const excludedStatuses = [
+        "cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent",
+      ];
 
-      if (activeProducts.length === 0) {
-        return res.json({ range, days, products: [] });
+      const [aggregates, trendRows] = await Promise.all([
+        storage.getTopProductsBySales(startDate, excludedStatuses),
+        storage.getProductSalesTrend(trendStart, excludedStatuses),
+      ]);
+
+      // Group trend rows by product id so each product gets its own daily series.
+      const trendByProduct = new Map<string, Array<{ day: string; units: number; revenue: number }>>();
+      for (const r of trendRows) {
+        const key = r.productId || `__slug:${r.productSlug || ""}`;
+        const list = trendByProduct.get(key) || [];
+        list.push({ day: r.day, units: r.units, revenue: r.revenue });
+        trendByProduct.set(key, list);
       }
 
-      if (activeProducts.length > 1) {
-        return res.status(501).json({
-          error: "Per-produkt salgstall krever ordre-linjeelementer (order_items-tabellen). Royal Tan har i dag ett aktivt produkt — denne feilen kommer når flere SKU-er er aktive samtidig. Se oppfølgingsoppgave #166.",
-          activeProductCount: activeProducts.length,
-        });
-      }
-
-      const product = activeProducts[0];
-
-      const [agg] = await db.select({
-        units: count(),
-        revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
-      }).from(orders).where(
-        sql`${orders.createdAt} >= ${startDate} AND ${orders.status} NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')`,
-      );
-
-      const trendRows = await db.execute(sql`
-        SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day,
-               COUNT(*)::int AS units,
-               COALESCE(SUM(order_value), 0)::int AS revenue
-        FROM orders
-        WHERE created_at >= NOW() - INTERVAL '7 days'
-          AND status NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')
-        GROUP BY day
-        ORDER BY day ASC
-      `);
-      const trend = (trendRows.rows as Array<{ day: string; units: number; revenue: number }>).map(r => ({
-        day: String(r.day),
-        units: Number(r.units),
-        revenue: Number(r.revenue),
-      }));
-
-      const result = [{
-        id: product.id,
-        name: product.name,
-        slug: product.slug,
-        category: "Kosttilskudd",
-        units: Number(agg?.units ?? 0),
-        revenue: Number(agg?.revenue ?? 0),
-        trend,
-        stockStatus: "unknown" as const,
-      }];
+      const result = aggregates.map(p => {
+        const key = p.productId || `__slug:${p.productSlug || ""}`;
+        return {
+          id: p.productId || p.productSlug || p.productName,
+          name: p.productName,
+          slug: p.productSlug,
+          category: "Kosttilskudd",
+          units: p.units,
+          revenue: p.revenue,
+          trend: trendByProduct.get(key) || [],
+          stockStatus: "unknown" as const,
+        };
+      });
 
       res.json({ range, days, products: result.slice(0, limit) });
     } catch (error) {

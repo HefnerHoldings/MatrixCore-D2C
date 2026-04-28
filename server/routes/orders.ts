@@ -6,8 +6,8 @@ import { lookupCustomerByPhone } from "../woocommerce";
 import { runFraudCheck, computeAddressHash } from "../fraud-engine";
 import { processOrderInBackground } from "../order-background-processor";
 import { db } from "../db";
-import { orders, customers, conversions, pendingConversions } from "@shared/schema";
-import { sql, eq, gt } from "drizzle-orm";
+import { orders, customers, conversions, pendingConversions, products } from "@shared/schema";
+import { sql, eq, gt, and } from "drizzle-orm";
 import { logger } from "../logger";
 import { invalidateOrderCaches } from "../cache";
 
@@ -149,6 +149,26 @@ export function registerOrderRoutes(app: Express) {
         orderStatus = 'fraud_held';
       }
 
+      // Resolve which product this order is for. Royal Tan is currently a
+      // single-SKU subscription site; we look up by the well-known slug first,
+      // then fall back to "the only active product" if that's how the catalog
+      // is seeded. Snapshot name/slug into the order_items row so analytics
+      // stay correct even if the product is later renamed or removed.
+      let lineProduct: { id: string; name: string; slug: string } | null = null;
+      try {
+        const [bySlug] = await db.select({ id: products.id, name: products.name, slug: products.slug })
+          .from(products).where(eq(products.slug, "royal-tan")).limit(1);
+        if (bySlug) {
+          lineProduct = bySlug;
+        } else {
+          const activeRows = await db.select({ id: products.id, name: products.name, slug: products.slug })
+            .from(products).where(eq(products.status, "active")).limit(2);
+          if (activeRows.length === 1) lineProduct = activeRows[0];
+        }
+      } catch (err) {
+        logger.warn("Order", `Could not resolve product for order line item: ${err instanceof Error ? err.message : String(err)}`);
+      }
+
       const localOrder = await storage.createOrder({
         wooOrderId: null,
         firstName: parsed.data.firstName,
@@ -183,6 +203,25 @@ export function registerOrderRoutes(app: Express) {
         sessionEntry: sessionEntry || null,
         sessionDuration: sessionDuration || null,
       });
+
+      // Insert order line items so per-product analytics stay accurate when
+      // the catalog grows beyond a single SKU. If the products table hasn't
+      // been seeded yet we still snapshot the product name/slug so the data
+      // groups correctly — productId is then nullable.
+      try {
+        await storage.createOrderItems([{
+          orderId: localOrder.id,
+          productId: lineProduct?.id ?? null,
+          productName: lineProduct?.name ?? "Royal Tan Betakaroten+",
+          productSlug: lineProduct?.slug ?? "royal-tan",
+          quantity: 1,
+          unitPrice: ORDER_TOTAL_KR,
+        }]);
+      } catch (err) {
+        logger.error("Order", `Failed to insert order_items for order ${localOrder.id}`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
 
       invalidateOrderCaches();
 
