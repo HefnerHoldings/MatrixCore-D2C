@@ -24,6 +24,16 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 
@@ -315,6 +325,7 @@ function PortalShell({ children, customer, onLogout }: {
   onLogout: () => void;
 }) {
   const [location] = useLocation();
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const navItems = [
     { path: "/min-side", label: "Oversikt", icon: Home },
     { path: "/min-side/bestillinger", label: "Bestillinger", icon: ClipboardList },
@@ -329,10 +340,29 @@ function PortalShell({ children, customer, onLogout }: {
             <h1 className="text-base font-medium text-stone-900" style={{ fontFamily: "Georgia, serif" }}>Min side</h1>
             <p className="text-xs text-stone-500" data-testid="text-customer-name">{fullName(customer) || customer.phone}</p>
           </div>
-          <Button variant="ghost" size="sm" onClick={onLogout} data-testid="button-logout">
+          <Button variant="ghost" size="sm" onClick={() => setLogoutDialogOpen(true)} data-testid="button-logout">
             <LogOut className="w-4 h-4 mr-1.5" />
             Logg ut
           </Button>
+          <AlertDialog open={logoutDialogOpen} onOpenChange={setLogoutDialogOpen}>
+            <AlertDialogContent data-testid="dialog-confirm-logout">
+              <AlertDialogHeader>
+                <AlertDialogTitle>Vil du logge ut?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Du blir logget ut av Min side og må logge inn igjen for å se bestillinger og adresser.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel data-testid="button-cancel-logout">Avbryt</AlertDialogCancel>
+                <AlertDialogAction
+                  data-testid="button-confirm-logout"
+                  onClick={() => { setLogoutDialogOpen(false); onLogout(); }}
+                >
+                  Logg ut
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
         <nav className="max-w-4xl mx-auto px-4 flex overflow-x-auto -mb-px">
           {navItems.map((item) => {

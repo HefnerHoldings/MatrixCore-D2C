@@ -8,6 +8,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { Menu, X, ShoppingBag, User, LogOut, ChevronRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -19,6 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
 
@@ -106,8 +117,13 @@ export function Header() {
     }
   };
 
-  const handleLogout = async () => {
+  const requestLogout = () => {
     setMobileMenuOpen(false);
+    setLogoutDialogOpen(true);
+  };
+
+  const handleLogout = async () => {
+    setLogoutDialogOpen(false);
     try {
       await apiRequest("POST", "/api/customer-portal/auth/logout");
     } catch {}
@@ -256,7 +272,7 @@ export function Header() {
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     data-testid="button-logout-header"
-                    onSelect={() => { void handleLogout(); }}
+                    onSelect={() => { requestLogout(); }}
                     className="cursor-pointer text-stone-700 focus:text-stone-900"
                   >
                     <LogOut size={16} className="mr-2" />
@@ -368,7 +384,7 @@ export function Header() {
                     </div>
                   </div>
                   <button
-                    onClick={() => { void handleLogout(); }}
+                    onClick={() => { requestLogout(); }}
                     data-testid="button-logout-mobile"
                     className="text-left py-3 pl-9 text-stone-600 text-base border-b border-stone-50 flex justify-between items-center group"
                   >
@@ -392,6 +408,26 @@ export function Header() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <AlertDialog open={logoutDialogOpen} onOpenChange={setLogoutDialogOpen}>
+        <AlertDialogContent data-testid="dialog-confirm-logout">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Vil du logge ut?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Du blir logget ut av Min side og må logge inn igjen for å se bestillinger og adresser.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-logout">Avbryt</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="button-confirm-logout"
+              onClick={() => { void handleLogout(); }}
+            >
+              Logg ut
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </header>
   );
 }
