@@ -75,7 +75,9 @@ export class DatabaseStorage implements IStorage {
   getAllArticleSeoAnalyses = core.getAllArticleSeoAnalyses;
   createOrder = ordersFns.createOrder;
   createOrderItems = ordersFns.createOrderItems;
+  replaceOrderItemsForOrder = ordersFns.replaceOrderItemsForOrder;
   getOrderItemsByOrderId = ordersFns.getOrderItemsByOrderId;
+  getWooOrderIdsMissingItems = ordersFns.getWooOrderIdsMissingItems;
   getTopProductsBySales = ordersFns.getTopProductsBySales;
   getProductSalesTrend = ordersFns.getProductSalesTrend;
   getOrders = ordersFns.getOrders;

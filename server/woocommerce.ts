@@ -92,6 +92,201 @@ export async function fetchWooOrderStatus(wooOrderId: string): Promise<string | 
   }
 }
 
+// Shape of a single Woo line item we care about (subset of Woo REST schema).
+// `subtotal`/`total` arrive as decimal strings in store currency (NOK), price
+// as a decimal number. variation_id is 0 when the product has no variants.
+export interface WooLineItem {
+  id?: number;
+  name?: string;
+  product_id?: number;
+  variation_id?: number;
+  quantity?: number;
+  subtotal?: string;
+  total?: string;
+  price?: number | string;
+  sku?: string;
+}
+
+// Fetch only the line_items for one Woo order — used by the backfill job
+// for historical orders that pre-date the line-item sync.
+export async function fetchWooOrderLineItems(wooOrderId: string): Promise<WooLineItem[] | null> {
+  try {
+    const data = await wooFetch(`/orders/${wooOrderId}?_fields=id,line_items`);
+    const items = data?.line_items;
+    return Array.isArray(items) ? (items as WooLineItem[]) : [];
+  } catch (err: any) {
+    console.error(`[WooCommerce] Failed to fetch order ${wooOrderId} line_items: ${err.message}`);
+    return null;
+  }
+}
+
+// Translate Woo line items into InsertOrderItem rows for our snapshot.
+// We try to link to a local product via SKU → product_inventory → products,
+// but always snapshot name/sku/quantity/unit_price so analytics work even when
+// the catalog isn't fully mapped. unitPrice is whole NOK kr (subtotal/qty,
+// pre-discount, falling back to `price`).
+export async function mapWooLineItemsToOrderItems(
+  orderId: string,
+  lineItems: WooLineItem[],
+): Promise<import("@shared/schema").InsertOrderItem[]> {
+  const { db } = await import("./db");
+  const { products: productsTable, productInventory } = await import("@shared/schema");
+  const { eq } = await import("drizzle-orm");
+
+  const result: import("@shared/schema").InsertOrderItem[] = [];
+
+  for (const li of lineItems) {
+    const quantity = Number(li.quantity) > 0 ? Number(li.quantity) : 1;
+    const sku = (li.sku || "").trim() || null;
+
+    const subtotalNum = li.subtotal !== undefined ? parseFloat(String(li.subtotal)) : NaN;
+    const priceNum = li.price !== undefined ? parseFloat(String(li.price)) : NaN;
+    const totalNum = li.total !== undefined ? parseFloat(String(li.total)) : NaN;
+    let unitPrice = 0;
+    if (!isNaN(subtotalNum) && quantity > 0) {
+      unitPrice = Math.round(subtotalNum / quantity);
+    } else if (!isNaN(priceNum)) {
+      unitPrice = Math.round(priceNum);
+    } else if (!isNaN(totalNum) && quantity > 0) {
+      unitPrice = Math.round(totalNum / quantity);
+    }
+
+    let localProductId: string | null = null;
+    let localProductSlug: string | null = null;
+    let localProductName: string | null = null;
+
+    if (sku) {
+      try {
+        const [inv] = await db
+          .select({ productId: productInventory.productId, productName: productInventory.productName })
+          .from(productInventory)
+          .where(eq(productInventory.sku, sku))
+          .limit(1);
+        if (inv?.productId) {
+          localProductId = inv.productId;
+          const [prod] = await db
+            .select({ slug: productsTable.slug, name: productsTable.name })
+            .from(productsTable)
+            .where(eq(productsTable.id, inv.productId))
+            .limit(1);
+          if (prod) {
+            localProductSlug = prod.slug;
+            localProductName = prod.name;
+          }
+        }
+      } catch {
+        // best-effort lookup; fall through to snapshot-only
+      }
+    }
+
+    result.push({
+      orderId,
+      productId: localProductId,
+      productName: localProductName || (li.name?.trim() || sku || "Ukjent produkt"),
+      productSlug: localProductSlug,
+      sku,
+      quantity,
+      unitPrice,
+    });
+  }
+
+  return result;
+}
+
+// Read line_items from a webhook payload (or a freshly fetched Woo order)
+// and persist them to order_items, replacing any previous snapshot for that
+// order. Safe to call repeatedly because the underlying storage call is a
+// transactional delete-then-insert.
+export async function syncOrderItemsFromWoo(
+  localOrderId: string,
+  lineItems: WooLineItem[] | null | undefined,
+): Promise<number> {
+  if (!Array.isArray(lineItems)) return 0;
+  const { storage } = await import("./storage");
+  const inserts = await mapWooLineItemsToOrderItems(localOrderId, lineItems);
+  await storage.replaceOrderItemsForOrder(localOrderId, inserts);
+  return inserts.length;
+}
+
+// One-shot backfill of order_items for woo-sourced orders that have no line
+// item snapshot yet. Returns counts so an admin endpoint / CLI can report
+// progress. Errors per-order are caught and logged so one bad order doesn't
+// abort the whole job.
+export async function backfillWooOrderItems(opts?: { limit?: number }): Promise<{
+  scanned: number;
+  filled: number;
+  skipped: number;
+  errors: number;
+}> {
+  const { db } = await import("./db");
+  const { wooSyncLog } = await import("@shared/schema");
+  const { eq } = await import("drizzle-orm");
+  const { storage } = await import("./storage");
+
+  const limit = Math.max(1, Math.min(opts?.limit ?? 500, 5000));
+  const startedAt = new Date();
+  const [logRow] = await db.insert(wooSyncLog).values({
+    syncType: "order_items_backfill",
+    status: "running",
+  }).returning();
+
+  let scanned = 0;
+  let filled = 0;
+  let skipped = 0;
+  let errors = 0;
+  const errMessages: string[] = [];
+
+  try {
+    const candidates = await storage.getWooOrderIdsMissingItems(limit);
+    scanned = candidates.length;
+
+    for (const c of candidates) {
+      try {
+        const lineItems = await fetchWooOrderLineItems(c.wooOrderId);
+        if (!lineItems || lineItems.length === 0) {
+          skipped++;
+          continue;
+        }
+        const inserted = await syncOrderItemsFromWoo(c.id, lineItems);
+        if (inserted > 0) filled++;
+        else skipped++;
+      } catch (err: any) {
+        errors++;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (errMessages.length < 5) errMessages.push(`${c.wooOrderId}: ${msg}`);
+        console.error(`[WooCommerce] Backfill error for order ${c.wooOrderId}:`, msg);
+      }
+    }
+
+    const completedAt = new Date();
+    await db.update(wooSyncLog).set({
+      status: errors > 0 && filled === 0 ? "failed" : "success",
+      recordsProcessed: scanned,
+      recordsCreated: filled,
+      recordsUpdated: 0,
+      errors: errMessages.length > 0 ? errMessages.join("; ") : null,
+      completedAt,
+      duration: completedAt.getTime() - startedAt.getTime(),
+    }).where(eq(wooSyncLog.id, logRow.id));
+
+    console.log(`[WooCommerce] order_items backfill complete: scanned=${scanned} filled=${filled} skipped=${skipped} errors=${errors}`);
+    return { scanned, filled, skipped, errors };
+  } catch (error: any) {
+    const completedAt = new Date();
+    const msg = error instanceof Error ? error.message : String(error);
+    await db.update(wooSyncLog).set({
+      status: "failed",
+      recordsProcessed: scanned,
+      recordsCreated: filled,
+      errors: msg,
+      completedAt,
+      duration: completedAt.getTime() - startedAt.getTime(),
+    }).where(eq(wooSyncLog.id, logRow.id));
+    console.error("[WooCommerce] order_items backfill failed:", msg);
+    throw error;
+  }
+}
+
 export async function lookupCustomerByPhone(phone: string): Promise<{
   found: boolean;
   customer?: {

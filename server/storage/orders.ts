@@ -31,6 +31,42 @@ export async function getOrderItemsByOrderId(orderId: string): Promise<OrderItem
   return db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
 }
 
+// Replace the entire order_items snapshot for one order. Used by the Woo
+// webhook + backfill so the line items reflect what WooCommerce actually
+// shipped (variations, multi-SKU carts, manual edits in Woo). We do
+// delete-then-insert in a single transaction because matching Woo line item
+// IDs to local rows would require an extra column, and this keeps analytics
+// (top-products, sales trend) consistent with the Woo source of truth.
+export async function replaceOrderItemsForOrder(
+  orderId: string,
+  items: InsertOrderItem[],
+): Promise<OrderItem[]> {
+  return db.transaction(async (tx) => {
+    await tx.delete(orderItems).where(eq(orderItems.orderId, orderId));
+    if (items.length === 0) return [];
+    return tx.insert(orderItems).values(items).returning();
+  });
+}
+
+// Returns ids of woo-sourced orders that have no line items snapshot yet —
+// used by the one-shot backfill job to repopulate analytics-friendly history.
+export async function getWooOrderIdsMissingItems(limit = 500): Promise<Array<{ id: string; wooOrderId: string }>> {
+  const rows = await db.execute(sql`
+    SELECT ${orders.id} AS id, ${orders.wooOrderId} AS woo_order_id
+    FROM ${orders}
+    LEFT JOIN ${orderItems} ON ${orderItems.orderId} = ${orders.id}
+    WHERE ${orders.wooOrderId} IS NOT NULL
+      AND ${orderItems.id} IS NULL
+    GROUP BY ${orders.id}, ${orders.wooOrderId}
+    ORDER BY ${orders.createdAt} DESC
+    LIMIT ${limit}
+  `);
+  return (rows.rows as Array<{ id: string; woo_order_id: string }>).map(r => ({
+    id: r.id,
+    wooOrderId: r.woo_order_id,
+  }));
+}
+
 export interface TopProductRow {
   productId: string | null;
   productName: string;

@@ -135,7 +135,9 @@ export interface IStorage {
   
   createOrder(order: InsertOrder): Promise<Order>;
   createOrderItems(items: InsertOrderItem[]): Promise<OrderItem[]>;
+  replaceOrderItemsForOrder(orderId: string, items: InsertOrderItem[]): Promise<OrderItem[]>;
   getOrderItemsByOrderId(orderId: string): Promise<OrderItem[]>;
+  getWooOrderIdsMissingItems(limit?: number): Promise<Array<{ id: string; wooOrderId: string }>>;
   getTopProductsBySales(startDate: Date, excludedStatuses: string[]): Promise<Array<{ productId: string | null; productName: string; productSlug: string | null; units: number; revenue: number }>>;
   getProductSalesTrend(startDate: Date, excludedStatuses: string[]): Promise<Array<{ productId: string | null; productSlug: string | null; day: string; units: number; revenue: number }>>;
   getOrders(options?: { limit?: number; startDate?: Date }): Promise<Order[]>;
