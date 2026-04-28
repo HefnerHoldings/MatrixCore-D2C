@@ -1,0 +1,325 @@
+import { useMemo } from "react";
+import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
+import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import {
+  formatDateNb,
+  formatRelative,
+  useAdminApiKeys,
+  useAdminSites,
+  useAdminUsers,
+  useAuditLogs,
+  useAutopilotDashboard,
+  useSiteSettings,
+  useSystemStats,
+  type AdminApiKeyRow,
+  type AdminUser,
+} from "@/hooks/useAdminApi";
+
+const accent = ACCENTS.cyan;
+
+const initials = (name: string | null | undefined) => {
+  if (!name) return "?";
+  return name.split(/\s+/).map((p) => p[0] ?? "").slice(0, 2).join("").toUpperCase();
+};
+
+const ROLE_TONE: Record<string, "info" | "warn" | "ok" | "neutral"> = {
+  superadmin: "warn",
+  admin: "warn",
+  editor: "info",
+  analyst: "ok",
+  viewer: "neutral",
+};
+
+const ROLE_LABEL: Record<string, string> = {
+  superadmin: "Superadmin",
+  admin: "Admin",
+  editor: "Redaktør",
+  analyst: "Analytiker",
+  viewer: "Lese",
+};
+
+const PALETTE = ["#0891B2", "#7C3AED", "#DB2777", "#059669", "#F59E0B", "#3B82F6"];
+const colorFor = (s: string) => {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+};
+
+export default function Innstillinger() {
+  const settings = useSiteSettings();
+  const sites = useAdminSites();
+  const users = useAdminUsers();
+  const apiKeys = useAdminApiKeys();
+  const audit = useAuditLogs({ limit: 1 });
+  const sysStats = useSystemStats();
+  const autopilot = useAutopilotDashboard();
+
+  const errorList = [
+    settings.error,
+    sites.error,
+    users.error,
+    apiKeys.error,
+    audit.error,
+    sysStats.error,
+    autopilot.error,
+  ].filter(Boolean) as Error[];
+
+  const refetchAll = () => {
+    settings.refetch();
+    sites.refetch();
+    users.refetch();
+    apiKeys.refetch();
+    audit.refetch();
+    sysStats.refetch();
+    autopilot.refetch();
+  };
+
+  const visibleUsers = (users.data ?? []).slice(0, 6);
+  const adminCount = (users.data ?? []).filter((u) => u.role === "admin" || u.role === "superadmin").length;
+
+  const quickNav = useMemo(() => [
+    {
+      slug: "org-profil",
+      icon: "⌂",
+      label: "Org-profil",
+      status: settings.data
+        ? `${settings.data.companyName ?? settings.data.siteName ?? "—"}`
+        : settings.isLoading ? "Laster …" : "—",
+    },
+    {
+      slug: "domener",
+      icon: "◎",
+      label: "Domener & lokaler",
+      status: sites.data
+        ? `${sites.data.length} sider · ${sites.data.filter((s) => s.isActive).length} aktive`
+        : sites.isLoading ? "Laster …" : "—",
+    },
+    {
+      slug: "audit-logg",
+      icon: "≡",
+      label: "Audit-logg",
+      status: audit.data
+        ? `${audit.data.total} hendelser totalt`
+        : audit.isLoading ? "Laster …" : "—",
+    },
+    {
+      slug: "ai-policies",
+      icon: "◔",
+      label: "AI-policies",
+      status: autopilot.data
+        ? `Autopilot ${autopilot.data.config.enabled ? "på" : "av"} · ${autopilot.data.totalRunsCount} kjøringer`
+        : autopilot.isLoading ? "Laster …" : "—",
+    },
+    {
+      slug: "team-roller",
+      icon: "◉",
+      label: "Team & roller",
+      status: users.data
+        ? `${users.data.length} brukere · ${adminCount} admin`
+        : users.isLoading ? "Laster …" : "—",
+    },
+    {
+      slug: "sikkerhet",
+      icon: "⚙",
+      label: "Sikkerhet",
+      status: apiKeys.data
+        ? `${apiKeys.data.filter((k) => k.isActive).length} aktive nøkler`
+        : apiKeys.isLoading ? "Laster …" : "—",
+    },
+  ], [settings.data, settings.isLoading, sites.data, sites.isLoading, audit.data, audit.isLoading, autopilot.data, autopilot.isLoading, users.data, users.isLoading, adminCount, apiKeys.data, apiKeys.isLoading]);
+
+  const orgFields = settings.data ? [
+    { label: "Navn", value: settings.data.companyName ?? settings.data.siteName ?? "—" },
+    { label: "Visnings-navn (site)", value: settings.data.siteName ?? "—" },
+    { label: "Tagline", value: settings.data.tagline ?? "—" },
+    { label: "Hovedkontakt", value: settings.data.contactEmail ?? "—" },
+    { label: "Telefon", value: settings.data.contactPhone ?? "—" },
+    { label: "Adresse", value: [settings.data.contactAddress, settings.data.contactZipCode, settings.data.contactCity].filter(Boolean).join(", ") || "—" },
+  ] : [];
+
+  const aiInsights: { tone: "kritisk" | "advarsel" | "mulighet"; label: string; text: string; sub: string }[] = [];
+  const inactiveUsers = (users.data ?? []).filter((u) => !u.active);
+  if (inactiveUsers.length > 0) {
+    aiInsights.push({
+      tone: "advarsel",
+      label: "INAKTIVE BRUKERE",
+      text: `${inactiveUsers.length} bruker(e) er deaktivert`,
+      sub: "Vurder å rydde i kontoer som ikke lenger er i bruk.",
+    });
+  }
+  const oldKeys = (apiKeys.data ?? []).filter((k) => {
+    if (!k.createdAt) return false;
+    const ageDays = (Date.now() - new Date(k.createdAt).getTime()) / 86_400_000;
+    return ageDays > 180 && k.isActive;
+  });
+  if (oldKeys.length > 0) {
+    aiInsights.push({
+      tone: "advarsel",
+      label: "NØKKEL-ROTASJON",
+      text: `${oldKeys.length} API-nøkkel/-ler er eldre enn 180 dager`,
+      sub: "Anbefalt rotasjon for å redusere risiko ved kompromittering.",
+    });
+  }
+  if (sysStats.data && sysStats.data.unreadNotifications > 0) {
+    aiInsights.push({
+      tone: "mulighet",
+      label: "ULESTE VARSLER",
+      text: `${sysStats.data.unreadNotifications} uleste varsler i systemet`,
+      sub: "Gjennomgå i Varsler-innboksen.",
+    });
+  }
+
+  return (
+    <NerveShell
+      activeHub="matrixcore"
+      brand="Royal Tan"
+      productName="MATRIXCORE"
+      pageCrumbs={["MatrixCore", "Innstillinger"]}
+      pageTitle="Innstillinger"
+      pageSubtitle="Konfigurer organisasjon, team, modeller og sikkerhet"
+      nav={matrixcoreNav("innst")}
+      accent={accent}
+      headerActions={
+        <>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-cancel">Avbryt</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-save-settings">Lagre endringer</button>
+        </>
+      }
+    >
+      {errorList.length > 0 && (
+        <ErrorBanner
+          title="Kunne ikke laste alle innstillinger"
+          detail={errorList.map((e) => describeError(e)).join(" · ")}
+          onRetry={refetchAll}
+        />
+      )}
+
+      <div>
+        <div className="text-[22px] font-semibold text-slate-900">Organisasjons-innstillinger</div>
+        <div className="text-sm text-slate-500 mt-0.5">Sentrale verdier som gjelder for hele organisasjonen</div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-3">
+        {quickNav.map((q) => (
+          <button
+            key={q.slug}
+            type="button"
+            className="text-left rounded-lg border border-slate-200 hover:border-cyan-300 cursor-pointer p-4 bg-white transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            data-testid={`card-quicknav-${q.slug}`}
+          >
+            <div className={`w-8 h-8 rounded-full ${accent.soft} ${accent.text} grid place-items-center text-base mb-2`}>{q.icon}</div>
+            <div className="text-sm font-semibold text-slate-800">{q.label}</div>
+            <div className="text-xs text-slate-500 mt-0.5">{q.status}</div>
+          </button>
+        ))}
+      </div>
+
+      {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
+
+      <div className="grid grid-cols-12 gap-4">
+        <Card title="Organisasjon" subtitle="Grunnleggende informasjon" className="col-span-6"
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-edit-org">Rediger →</button>}
+        >
+          {settings.isLoading && <LoadingPanel label="Laster organisasjon …" />}
+          {settings.error && (
+            <ErrorBanner title="Kunne ikke hente org-innstillinger" detail={describeError(settings.error)} onRetry={() => settings.refetch()} />
+          )}
+          {settings.data && (
+            <div className="divide-y divide-slate-100">
+              {orgFields.map((f, i) => (
+                <div key={i} className="py-3 grid grid-cols-12 gap-3 items-center" data-testid={`field-${i}`}>
+                  <div className="col-span-4 text-[11px] tracking-wider text-slate-500 uppercase">{f.label}</div>
+                  <div className="col-span-8 text-sm text-slate-800">{f.value}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        <Card title="Team-medlemmer" subtitle={users.data ? `${users.data.length} brukere · ${visibleUsers.length} vist` : "—"} className="col-span-6"
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-invite-member">+ Inviter →</button>}
+        >
+          {users.isLoading && <LoadingPanel label="Laster brukere …" />}
+          {users.error && (
+            <ErrorBanner title="Kunne ikke hente brukere" detail={describeError(users.error)} onRetry={() => users.refetch()} />
+          )}
+          {users.data && visibleUsers.length === 0 && (
+            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="state-empty-users">Ingen brukere registrert.</div>
+          )}
+          {users.data && visibleUsers.length > 0 && (
+            <ul className="divide-y divide-slate-100">
+              {visibleUsers.map((m: AdminUser) => {
+                const display = m.displayName ?? m.username;
+                return (
+                  <li key={m.id} className="py-3 flex items-center gap-3" data-testid={`member-row-${m.id}`}>
+                    <div
+                      className="w-9 h-9 rounded-full grid place-items-center text-white text-[12px] font-semibold shrink-0"
+                      style={{ background: colorFor(m.username) }}
+                      aria-label={display}
+                    >
+                      {initials(display)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium text-slate-800 truncate">{display}</div>
+                      <div className="text-[11px] text-slate-500 truncate">{m.email}</div>
+                    </div>
+                    <StatusPill tone={ROLE_TONE[m.role] ?? "neutral"}>{ROLE_LABEL[m.role] ?? m.role}</StatusPill>
+                    <div className="text-[11px] text-slate-400 font-mono whitespace-nowrap w-24 text-right">
+                      {m.lastLoginAt ? formatRelative(m.lastLoginAt) : "aldri"}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+
+        <Card title="API-nøkler" subtitle="Aktive integrasjons-nøkler i systemet" className="col-span-12"
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-add-ai-key">+ Legg til nøkkel →</button>}
+        >
+          {apiKeys.isLoading && <LoadingPanel label="Laster API-nøkler …" />}
+          {apiKeys.error && (
+            <ErrorBanner title="Kunne ikke hente API-nøkler" detail={describeError(apiKeys.error)} onRetry={() => apiKeys.refetch()} />
+          )}
+          {apiKeys.data && apiKeys.data.length === 0 && (
+            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="state-empty-keys">Ingen API-nøkler registrert.</div>
+          )}
+          {apiKeys.data && apiKeys.data.length > 0 && (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Navn</th>
+                  <th className="text-left">Nøkkel</th>
+                  <th className="text-left">Scope</th>
+                  <th className="text-left">Lagt til</th>
+                  <th className="text-left">Sist brukt</th>
+                  <th className="text-left">Status</th>
+                  <th className="text-right">Handling</th>
+                </tr>
+              </thead>
+              <tbody>
+                {apiKeys.data.map((k: AdminApiKeyRow) => (
+                  <tr key={k.id} className="border-b border-slate-50 last:border-0" data-testid={`ai-key-row-${k.id}`}>
+                    <td className="py-3 font-medium text-slate-800">{k.name}</td>
+                    <td className="font-mono text-[11px] text-slate-500">{k.keyPrefix} ••••</td>
+                    <td className="text-[12px] text-slate-600">{(k.permissions ?? []).join(", ") || "—"}</td>
+                    <td className="text-[11px] text-slate-500">{formatDateNb(k.createdAt)}</td>
+                    <td className="text-[11px] text-slate-500">{k.lastUsedAt ? formatRelative(k.lastUsedAt) : "aldri"}</td>
+                    <td>
+                      {k.isActive
+                        ? <StatusPill tone="ok">Aktiv</StatusPill>
+                        : <StatusPill tone="neutral">Inaktiv</StatusPill>}
+                    </td>
+                    <td className="text-right">
+                      <button className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-rotate-key-${k.id}`}>↻ Roter nøkkel</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      </div>
+    </NerveShell>
+  );
+}

@@ -1,13 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Scan the mockup-sandbox source so Tailwind generates utilities used by the
-   admin-shell components (NerveShell + nerve-variants), which are dynamically
-   imported into client/src/pages/admin. Without this, classes used only in
-   `artifacts/mockup-sandbox/` (e.g. `bg-slate-50`, `text-slate-900`) are
-   never generated and the admin-shell renders against the dark luxury bg. */
-@source "../../artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/**/*.{ts,tsx}";
-@source "../../artifacts/mockup-sandbox/src/components/mockups/matrixcore-logos/**/*.{ts,tsx}";
+/* Scan the admin-shell sources so Tailwind generates the utilities they use
+   (e.g. `bg-slate-50`, `text-slate-900`). Without this the dark-luxury site
+   theme would prune them and the admin shell would render unstyled. */
+@source "./pages/admin/_shell/**/*.{ts,tsx}";
 
 @custom-variant dark (&:is(.dark *));
 

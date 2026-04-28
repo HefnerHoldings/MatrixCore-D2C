@@ -12,15 +12,16 @@ import {
   useAdminNavSelect,
   useAdminPaletteSelect,
 } from "./navBridge";
+import { resolveAdminRoute } from "./_routes";
 
 type ModuleLoader = () => Promise<{ default: ComponentType<unknown> }>;
 
 const modules = import.meta.glob<{ default: ComponentType<unknown> }>(
-  "../../../../artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/*.tsx",
+  "./_shell/*.tsx",
 );
 
 function pathFor(name: string): string {
-  return `../../../../artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/${name}.tsx`;
+  return `./_shell/${name}.tsx`;
 }
 
 function isLoader(value: unknown): value is ModuleLoader {
@@ -33,33 +34,35 @@ function isAllowedComponentName(name: string): boolean {
 
 const FULLSCREEN_MOCKUPS_WITH_OWN_CLOSE = new Set(["KvitteringMal", "FakturaPdfMal"]);
 
-export default function AdminPage() {
-  return (
-    <AdminAuthGate>
-      <AdminPageBody />
-    </AdminAuthGate>
-  );
+interface AdminPageRendererProps {
+  /** Resolved component name (in `_shell/`) to render. */
+  componentName: string | null;
+  /** When true, hide the floating "tilbake"-pill (e.g. for fullscreen mockups). */
+  hideBackFloater?: boolean;
 }
 
-function AdminPageBody() {
-  const [, params] = useRoute<{ component: string }>("/admin/p/:component");
-  const name = params?.component ?? "";
+/**
+ * Internal renderer used by both the legacy `/admin/p/:component` route and
+ * the hub-aware `/admin/:hub[/:page]` routes. Wraps the resolved component in
+ * NerveShell-context providers and the segment-overlay host.
+ */
+function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRendererProps) {
   const handleNavSelect = useAdminNavSelect();
   const handleHubSelect = useAdminHubStripSelect();
   const handlePaletteSelect = useAdminPaletteSelect();
 
   const Component = useMemo(() => {
-    if (!name || !isAllowedComponentName(name)) return null;
-    const loader = modules[pathFor(name)];
+    if (!componentName || !isAllowedComponentName(componentName)) return null;
+    const loader = modules[pathFor(componentName)];
     if (!isLoader(loader)) return null;
     return lazy(async () => {
       const mod = await loader();
       if (typeof mod.default !== "function") {
-        throw new Error(`«${name}» har ingen default-eksport.`);
+        throw new Error(`«${componentName}» har ingen default-eksport.`);
       }
       return mod;
     });
-  }, [name]);
+  }, [componentName]);
 
   if (!Component) {
     return (
@@ -71,7 +74,7 @@ function AdminPageBody() {
           <p className="text-[11px] uppercase tracking-[0.18em] text-slate-500">
             ! ikke funnet
           </p>
-          <p className="mt-3 text-sm">Fant ikke komponenten «{name}».</p>
+          <p className="mt-3 text-sm">Fant ikke siden «{componentName ?? "(ukjent)"}».</p>
           <Link
             href="/admin"
             className="mt-4 inline-block rounded border border-slate-700 px-3 py-1.5 text-[12px] text-slate-200 hover:bg-slate-800"
@@ -84,7 +87,10 @@ function AdminPageBody() {
     );
   }
 
-  const hideBackFloater = FULLSCREEN_MOCKUPS_WITH_OWN_CLOSE.has(name);
+  const showBackFloater =
+    !hideBackFloater &&
+    componentName !== null &&
+    !FULLSCREEN_MOCKUPS_WITH_OWN_CLOSE.has(componentName);
 
   return (
     <div className="admin-nerve-scope relative h-screen w-screen overflow-y-auto bg-[#0B1220]" data-testid="admin-page-shell">
@@ -107,17 +113,66 @@ function AdminPageBody() {
           </NerveHubSelectProvider>
         </NerveNavSelectProvider>
       </Suspense>
-      {!hideBackFloater && (
+      {showBackFloater && (
         <Link
           href="/admin"
           className="fixed bottom-4 right-4 z-[60] flex items-center gap-2 rounded border border-slate-600 bg-[#0E1626]/95 px-3 py-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-slate-200 shadow-lg backdrop-blur hover:bg-slate-800"
           data-testid="link-back-admin"
-          title={`Tilbake til admin · ${name}`}
+          title={`Tilbake til admin · ${componentName}`}
         >
           <span>↶</span>
           <span>tilbake</span>
         </Link>
       )}
     </div>
+  );
+}
+
+/** Legacy entry point: `/admin/p/:component`. Used by navBridge for power-user
+ * navigation to any `_shell/` component by name. The hub-aware routes below
+ * are the canonical user-facing URLs.
+ */
+export default function AdminPage() {
+  return (
+    <AdminAuthGate>
+      <AdminPageBody />
+    </AdminAuthGate>
+  );
+}
+
+function AdminPageBody() {
+  const [, params] = useRoute<{ component: string }>("/admin/p/:component");
+  const name = params?.component ?? null;
+  return <AdminPageRenderer componentName={name} />;
+}
+
+/** `/admin` → MatrixCorePanel (Start) — default landing for the platform. */
+export function AdminRootPage() {
+  return (
+    <AdminAuthGate>
+      <AdminPageRenderer componentName="MatrixCorePanel" hideBackFloater />
+    </AdminAuthGate>
+  );
+}
+
+/** `/admin/:hub` → hub start page (e.g. `/admin/nettbutikk` → Butikk-puls). */
+export function AdminHubPage() {
+  const [, params] = useRoute<{ hub: string }>("/admin/:hub");
+  const componentName = resolveAdminRoute(params?.hub, null);
+  return (
+    <AdminAuthGate>
+      <AdminPageRenderer componentName={componentName} hideBackFloater />
+    </AdminAuthGate>
+  );
+}
+
+/** `/admin/:hub/:page` → specific page within hub. */
+export function AdminHubSubPage() {
+  const [, params] = useRoute<{ hub: string; page: string }>("/admin/:hub/:page");
+  const componentName = resolveAdminRoute(params?.hub, params?.page);
+  return (
+    <AdminAuthGate>
+      <AdminPageRenderer componentName={componentName} hideBackFloater />
+    </AdminAuthGate>
   );
 }

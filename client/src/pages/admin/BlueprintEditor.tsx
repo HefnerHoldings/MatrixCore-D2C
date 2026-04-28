@@ -1010,7 +1010,7 @@ export default function BlueprintEditor() {
                       <div className="flex items-center gap-2 mt-2">
                         {h.articleId && h.articleSlug && (
                           <a
-                            href={`/admin/innhold/${h.articleId}`}
+                            href={`/admin/artikkel/${h.articleId}`}
                             className="flex items-center gap-1 text-[10px] text-stone-700 hover:text-stone-900 underline"
                             data-testid={`link-history-article-${h.id}`}
                           >

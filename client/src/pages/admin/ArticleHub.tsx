@@ -208,7 +208,7 @@ export default function ArticleHub() {
         <div className="text-center" data-testid="hub-error">
           <p className="text-sm text-stone-700">Kunne ikke laste artikkel</p>
           <button
-            onClick={() => setLocation("/admin/innhold")}
+            onClick={() => setLocation("/admin/innhold/studio")}
             className="mt-3 text-xs px-3 py-1.5 border border-stone-300 hover:border-stone-500"
           >
             Tilbake
@@ -227,7 +227,7 @@ export default function ArticleHub() {
         <div className="px-6 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <button
-              onClick={() => setLocation("/admin/innhold")}
+              onClick={() => setLocation("/admin/innhold/studio")}
               className="text-stone-500 hover:text-stone-900 transition-colors"
               data-testid="button-hub-back"
               title="Tilbake til innhold"

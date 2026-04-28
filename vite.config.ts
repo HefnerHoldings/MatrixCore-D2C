@@ -35,7 +35,7 @@ export default defineConfig({
       "@": path.resolve(import.meta.dirname, "client", "src"),
       "@shared": path.resolve(import.meta.dirname, "shared"),
       "@assets": path.resolve(import.meta.dirname, "attached_assets"),
-      "@admin-nerve": path.resolve(sandboxRoot, "src/components/mockups/admin-nerve-variants"),
+      "@admin-nerve": path.resolve(import.meta.dirname, "client/src/pages/admin/_shell"),
       "@admin-nerve-lib": path.resolve(sandboxRoot, "src/lib"),
       "@admin-nerve-mockups": path.resolve(sandboxRoot, "src/components/mockups"),
       react: path.resolve(import.meta.dirname, "node_modules/react"),

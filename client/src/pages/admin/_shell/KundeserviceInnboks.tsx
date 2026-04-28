@@ -1,0 +1,282 @@
+import { useCallback, useMemo, useState } from "react";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
+import { SakDetaljDrawerOverlay, SakRecord } from "./SakDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
+import { useCommunicationLog, useCommunicationLogStats, formatRelative, type CommunicationLogRow } from "@/hooks/useAdminApi";
+
+const accent = ACCENTS.blue;
+const nav = nettbutikkNav("innboks");
+
+type Channel = "Chat" | "E-post" | "Instagram" | "Facebook" | "Telefon" | "SMS" | "WhatsApp";
+type Priority = "Høy" | "Middels" | "Lav";
+
+const channelIcon: Record<Channel, string> = {
+  "Chat":      "◐",
+  "E-post":    "✉",
+  "Instagram": "◉",
+  "Facebook":  "◈",
+  "Telefon":   "◔",
+  "SMS":       "◇",
+  "WhatsApp":  "◐",
+};
+
+function mapChannel(raw: string): Channel {
+  const k = raw.toLowerCase();
+  if (k.includes("email") || k.includes("post")) return "E-post";
+  if (k.includes("sms")) return "SMS";
+  if (k.includes("whats")) return "WhatsApp";
+  if (k.includes("chat")) return "Chat";
+  if (k.includes("instagram")) return "Instagram";
+  if (k.includes("facebook")) return "Facebook";
+  if (k.includes("phone") || k.includes("telefon")) return "Telefon";
+  return "E-post";
+}
+
+function priorityFromLog(log: CommunicationLogRow): Priority {
+  if (log.status === "failed" || log.errorMessage) return "Høy";
+  if (log.type === "order_confirmation" || log.type === "shipping") return "Middels";
+  return "Lav";
+}
+
+const tagChip: Record<string, string> = {
+  "order_confirmation": "bg-cyan-50 text-cyan-700",
+  "shipping":           "bg-amber-50 text-amber-700",
+  "marketing":          "bg-blue-50 text-blue-700",
+  "transactional":      "bg-emerald-50 text-emerald-700",
+  "review_request":     "bg-violet-50 text-violet-700",
+  "_default":           "bg-slate-100 text-slate-600",
+};
+
+const prioTone: Record<Priority, "crit" | "warn" | "info" | "neutral"> = {
+  "Høy":     "crit",
+  "Middels": "warn",
+  "Lav":     "info",
+};
+
+function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
+  const cls = tone === "warn"
+    ? "bg-amber-50 border-amber-200 text-amber-800"
+    : "bg-slate-50 border-slate-100 text-slate-500";
+  return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+}
+
+function recipientName(log: CommunicationLogRow): string {
+  return log.recipientName?.trim() || log.recipientAddress || "—";
+}
+
+function recipientInitials(log: CommunicationLogRow): string {
+  const n = (log.recipientName || "").trim();
+  if (n) {
+    const parts = n.split(/\s+/);
+    return ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "??";
+  }
+  return (log.recipientAddress || "??").slice(0, 2).toUpperCase();
+}
+
+function logToSak(log: CommunicationLogRow): SakRecord {
+  return {
+    id: log.id,
+    navn: recipientName(log),
+    initialer: recipientInitials(log),
+    kanal: mapChannel(log.channel) as SakRecord["kanal"],
+    preview: log.subject || `[${log.type}]`,
+    tag: log.type,
+    ventet: formatRelative(log.createdAt),
+    prioritet: priorityFromLog(log),
+    tildelt: "—",
+  };
+}
+
+const STATUS_FILTERS: { label: string; value: string | undefined }[] = [
+  { label: "Alle", value: undefined },
+  { label: "Sendt", value: "sent" },
+  { label: "Feilet", value: "failed" },
+  { label: "Levert", value: "delivered" },
+];
+
+export default function KundeserviceInnboks() {
+  const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
+  const [channelFilter, setChannelFilter] = useState<string | undefined>(undefined);
+
+  const logsQ = useCommunicationLog({ status: statusFilter, channel: channelFilter, limit: 50 });
+  const statsQ = useCommunicationLogStats();
+
+  const logs = logsQ.data?.logs || [];
+  const stats = statsQ.data;
+
+  const channelCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const log of logs) {
+      const ch = log.channel.toLowerCase();
+      counts.set(ch, (counts.get(ch) || 0) + 1);
+    }
+    return counts;
+  }, [logs]);
+
+  const failedLogs = useMemo(() => logs.filter((l) => l.status === "failed"), [logs]);
+
+  const resolveSak = useCallback((id: string): SakRecord | null => {
+    const log = logs.find((l) => l.id === id);
+    return log ? logToSak(log) : null;
+  }, [logs]);
+  const [valgtSak, setValgtSak] = useOverlayParam<SakRecord>("sak", resolveSak);
+  const onNavSelect = useNerveNavSelect();
+  const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
+
+  return (
+    <>
+    <NerveShell
+      activeHub="nettbutikk"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Nettbutikk", "Kundeservice-innboks"]}
+      pageTitle="Kundeservice-innboks"
+      pageSubtitle="Henvendelser fra alle kanaler — chat, e-post, sosiale, telefon"
+      nav={nav}
+      accent={accent}
+      headerActions={
+        <>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter">↗ Eksporter</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-sak">+ Ny manuell sak</button>
+        </>
+      }
+    >
+      <StateNote tone="warn" testId="state-disclaimer-innboks">
+        Backend har ikke en chat-/sak-modul ennå — siden viser utgående kommunikasjon fra communication-log som proxy for kundekontakt.
+      </StateNote>
+
+      <div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Kommunikasjons-logg</div>
+        <div className="text-sm text-slate-500 mt-0.5">
+          {stats ? `${stats.totalSent} sendt totalt · ${stats.totalFailed} feilet (${stats.failureRate.toFixed(1)} %) · ${stats.last24h} siste 24t.` : "Henter statistikk…"}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-4 gap-4">
+        <KpiCard accent={accent} label="SENDT TOTALT"   value={stats ? String(stats.totalSent) : "—"} sub="alle kanaler"      delta={stats ? `${stats.last7d} siste 7d` : "—"} deltaTone="up"   icon="✉" />
+        <KpiCard accent={accent} label="FEILET"         value={stats ? String(stats.totalFailed) : "—"} sub={stats ? `${stats.failureRate.toFixed(1)} % rate` : "—"} delta={failedLogs.length > 0 ? "krever sjekk" : "OK"} deltaTone={stats && stats.failureRate > 5 ? "down" : "up"} icon="!" />
+        <KpiCard accent={accent} label="SISTE 24t"      value={stats ? String(stats.last24h) : "—"} sub="aktiv volum"        delta={stats && stats.last24h > 0 ? "siste døgn" : "ingen"} deltaTone="neutral" icon="◔" />
+        <KpiCard accent={accent} label="SISTE 7d"       value={stats ? String(stats.last7d) : "—"} sub="snitt per dag"      delta={stats ? `${Math.round(stats.last7d / 7)}/d` : "—"} deltaTone="up" icon="✓" />
+      </div>
+
+      <AiInsightRow
+        items={[
+          { tone: stats && stats.failureRate > 5 ? "kritisk" : "advarsel", label: "LEVERANSE",
+            text: stats ? `${stats.totalFailed} feilede meldinger · ${stats.failureRate.toFixed(1)} % feilrate` : "Henter…",
+            sub: statsQ.isError ? `Feil: ${(statsQ.error as Error).message}` : "Sjekk Resend/Twilio-feilmeldinger og oppdater bounce-håndtering.",
+            onClick: goto("rapport"), testId: "ai-innboks-0" },
+          { tone: "mulighet", label: "VOLUM",
+            text: stats ? `${stats.last7d} meldinger sendt siste uke` : "Henter…",
+            sub: "Sett opp svarmaler i Klaviyo for å effektivisere.",
+            onClick: goto("rapport"), testId: "ai-innboks-1" },
+          { tone: failedLogs.length > 0 ? "advarsel" : "advarsel", label: "SAKER I VINDU",
+            text: `${logs.length} nyeste meldinger lastet inn`,
+            sub: "Filtrer på kanal eller status for å zoome inn.",
+            onClick: goto("kunder"), testId: "ai-innboks-2" },
+        ]}
+      />
+
+      <div className="grid grid-cols-12 gap-4">
+        <Card title="Filter" subtitle="Begrens listen" className="col-span-3">
+          <div className="space-y-5 text-sm">
+            <div>
+              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Kanal (fra log-data)</div>
+              <ul className="space-y-1">
+                <li>
+                  <button
+                    onClick={() => setChannelFilter(undefined)}
+                    className={`w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12px] ${!channelFilter ? `${accent.soft} ${accent.text}` : "text-slate-600 hover:bg-slate-50"}`}
+                    data-testid="filter-kanal-alle"
+                  >
+                    <span>Alle</span>
+                    <span className="tabular-nums text-slate-400">{logs.length}</span>
+                  </button>
+                </li>
+                {Array.from(channelCounts.entries()).map(([ch, n]) => (
+                  <li key={ch}>
+                    <button
+                      onClick={() => setChannelFilter(ch)}
+                      className={`w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12px] ${channelFilter === ch ? `${accent.soft} ${accent.text}` : "text-slate-600 hover:bg-slate-50"}`}
+                      data-testid={`filter-kanal-${ch}`}
+                    >
+                      <span className="capitalize">{ch}</span>
+                      <span className="tabular-nums text-slate-400">{n}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Status</div>
+              <div className="flex flex-wrap gap-1.5">
+                {STATUS_FILTERS.map((s) => (
+                  <button
+                    key={s.label}
+                    onClick={() => setStatusFilter(s.value)}
+                    className={`text-[11px] px-2 py-1 rounded-full border ${statusFilter === s.value ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                    data-testid={`filter-status-${s.label}`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        <Card title="Logg-liste" subtitle={`${logs.length} meldinger — sortert nyeste først`} className="col-span-9">
+          {logsQ.isLoading && <StateNote testId="state-logs-loading">Henter kommunikasjons-logg…</StateNote>}
+          {logsQ.isError && <StateNote testId="state-logs-error" tone="warn">Feil: {(logsQ.error as Error).message}</StateNote>}
+          {logsQ.isSuccess && logs.length === 0 && <StateNote testId="state-logs-empty">Ingen meldinger matcher filteret.</StateNote>}
+          {logs.length > 0 && (
+            <ul className="divide-y divide-slate-100 -mx-1">
+              {logs.slice(0, 30).map((log) => {
+                const sak = logToSak(log);
+                const tagCls = tagChip[log.type] || tagChip._default;
+                const activate = () => setValgtSak(sak, log.id);
+                return (
+                  <li key={log.id}>
+                    <button
+                      type="button"
+                      onClick={activate}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(); } }}
+                      className="w-full text-left px-3 py-3 rounded-md flex items-start gap-3 hover:bg-slate-50 focus:outline-none focus:bg-slate-100"
+                      aria-label={`Åpne melding til ${sak.navn}`}
+                      data-testid={`sak-${log.id}`}
+                    >
+                      <div className={`w-8 h-8 rounded-full ${accent.bg} text-white text-[11px] grid place-items-center font-semibold shrink-0`}>{sak.initialer}</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-slate-800 text-[13px] truncate">{sak.navn}</span>
+                          <span className={`w-4 h-4 grid place-items-center rounded text-[10px] ${accent.soft} ${accent.text}`} aria-label={sak.kanal}>{channelIcon[sak.kanal as Channel] ?? "✉"}</span>
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${tagCls}`}>{log.type}</span>
+                          <span className="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">{log.status}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">{sak.preview}</div>
+                        {log.errorMessage && <div className="text-[11px] text-rose-600 mt-0.5 truncate">! {log.errorMessage}</div>}
+                        <div className="flex items-center gap-2 mt-1.5">
+                          <StatusPill tone={prioTone[sak.prioritet]}>{sak.prioritet}</StatusPill>
+                          <span className="text-[10px] text-slate-400">{sak.ventet}</span>
+                        </div>
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <Card title="Backend-status" subtitle="Modul-tilgjengelighet" className="col-span-12">
+        <ul className="grid grid-cols-3 gap-4 text-[12px] text-slate-600">
+          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>Communication-log</span><span className="text-emerald-600 font-semibold">OK</span></li>
+          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>Sak-modul (chat)</span><span className="text-rose-600 font-semibold">Mangler</span></li>
+          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>AI-svar-utkast</span><span className="text-rose-600 font-semibold">Mangler</span></li>
+        </ul>
+      </Card>
+    </NerveShell>
+    {valgtSak && <SakDetaljDrawerOverlay record={valgtSak} onClose={() => setValgtSak(null)} />}
+    </>
+  );
+}
