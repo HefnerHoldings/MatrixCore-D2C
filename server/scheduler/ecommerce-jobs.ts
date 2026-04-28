@@ -8,6 +8,7 @@ let lastAudienceSyncRun: string | null = null;
 let lastHypothesisLoopRun: string | null = null;
 let lastModelRetrainingRun: string | null = null;
 let lastSubscriptionSyncRun: string | null = null;
+let lastInventorySyncAt = 0;
 
 export async function processAbandonedCartsJob(): Promise<void> {
   await processAbandonedCarts();
@@ -240,6 +241,29 @@ export async function processHypothesisLoopClosing(): Promise<void> {
     console.log(`[Scheduler] Hypothesis loop: closed ${rows.length} conversion(s)`);
   } catch (error) {
     console.error("[Scheduler] Hypothesis loop error:", error);
+  }
+}
+
+export async function processInventorySync(): Promise<void> {
+  const now = Date.now();
+  const ONE_HOUR = 60 * 60 * 1000;
+  if (now - lastInventorySyncAt < ONE_HOUR) return;
+
+  // Skip silently if WooCommerce credentials are not configured.
+  if (!process.env.WOOCOMMERCE_CONSUMER_KEY || !process.env.WOOCOMMERCE_CONSUMER_SECRET) {
+    return;
+  }
+
+  try {
+    console.log("[Scheduler] Running inventory sync...");
+    const { syncInventory } = await import("../woocommerce");
+    const result = await syncInventory();
+    lastInventorySyncAt = now;
+    console.log(
+      `[Scheduler] Inventory sync complete: ${result.created} created, ${result.updated} updated, ${result.skipped} skipped, ${result.errors} errors`,
+    );
+  } catch (error) {
+    console.error("[Scheduler] Inventory sync error:", error);
   }
 }
 

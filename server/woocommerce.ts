@@ -471,6 +471,162 @@ export async function fetchWooSubscriptions(): Promise<WooSubscription[]> {
   }
 }
 
+interface WooProductStock {
+  id: number;
+  name: string;
+  sku: string;
+  stock_quantity: number | null;
+  stock_status: string;
+  manage_stock: boolean;
+  meta_data?: Array<{ key: string; value: string }>;
+}
+
+export async function fetchWooProductStock(): Promise<WooProductStock[]> {
+  const all: WooProductStock[] = [];
+  let page = 1;
+  const perPage = 100;
+
+  try {
+    while (true) {
+      const items: WooProductStock[] = await wooFetch(
+        `/products?per_page=${perPage}&page=${page}&status=publish&_fields=id,name,sku,stock_quantity,stock_status,manage_stock,meta_data`,
+      );
+      if (!Array.isArray(items) || items.length === 0) break;
+      all.push(...items);
+      if (items.length < perPage) break;
+      page++;
+      if (page > 50) break;
+    }
+    console.log(`[WooCommerce] Fetched ${all.length} products for inventory sync (${page} pages)`);
+    return all;
+  } catch (error) {
+    console.error("[WooCommerce] Error fetching products for inventory:", error);
+    throw error;
+  }
+}
+
+export async function syncInventory(): Promise<{ synced: number; updated: number; created: number; errors: number; skipped: number }> {
+  const { db } = await import("./db");
+  const { productInventory, products: productsTable, wooSyncLog } = await import("@shared/schema");
+  const { eq } = await import("drizzle-orm");
+
+  const startedAt = new Date();
+  const [logRow] = await db.insert(wooSyncLog).values({
+    syncType: "inventory",
+    status: "running",
+  }).returning();
+
+  let created = 0;
+  let updated = 0;
+  let errors = 0;
+  let skipped = 0;
+  let processed = 0;
+  const errorMessages: string[] = [];
+
+  try {
+    const items = await fetchWooProductStock();
+
+    for (const item of items) {
+      try {
+        const sku = (item.sku || "").trim();
+        if (!sku) { skipped++; continue; }
+
+        processed++;
+
+        const productName = item.name || sku;
+        const stockQuantity = typeof item.stock_quantity === "number" ? item.stock_quantity : 0;
+        const stockStatus = item.stock_status || "instock";
+        const manageStock = item.manage_stock === true;
+
+        // Optional expiry date from meta (look for common keys)
+        let expiresAt: Date | null = null;
+        const expiryKeys = ["_expiry_date", "expiry_date", "_best_before", "best_before"];
+        for (const meta of item.meta_data || []) {
+          if (expiryKeys.includes(meta.key) && meta.value) {
+            const parsed = new Date(meta.value);
+            if (!isNaN(parsed.getTime())) { expiresAt = parsed; break; }
+          }
+        }
+
+        // Try to link to local products row by slug-like match on sku.
+        let productId: string | null = null;
+        try {
+          const [match] = await db.select({ id: productsTable.id })
+            .from(productsTable)
+            .where(eq(productsTable.slug, sku.toLowerCase()))
+            .limit(1);
+          if (match) productId = match.id;
+        } catch { /* ignore */ }
+
+        const existing = await db.select({ id: productInventory.id })
+          .from(productInventory)
+          .where(eq(productInventory.sku, sku))
+          .limit(1);
+
+        if (existing.length > 0) {
+          await db.update(productInventory).set({
+            productId,
+            wooProductId: String(item.id),
+            productName,
+            stockQuantity,
+            stockStatus,
+            manageStock,
+            expiresAt,
+            lastSyncedAt: new Date(),
+            updatedAt: new Date(),
+          }).where(eq(productInventory.sku, sku));
+          updated++;
+        } else {
+          await db.insert(productInventory).values({
+            sku,
+            productId,
+            wooProductId: String(item.id),
+            productName,
+            stockQuantity,
+            stockStatus,
+            manageStock,
+            expiresAt,
+          });
+          created++;
+        }
+      } catch (err: any) {
+        errors++;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (errorMessages.length < 5) errorMessages.push(`${item.sku || item.id}: ${msg}`);
+        console.error(`[WooCommerce] Inventory upsert error for ${item.sku || item.id}:`, msg);
+      }
+    }
+
+    const completedAt = new Date();
+    await db.update(wooSyncLog).set({
+      status: errors > 0 && (created + updated) === 0 ? "failed" : "success",
+      recordsProcessed: processed,
+      recordsCreated: created,
+      recordsUpdated: updated,
+      errors: errorMessages.length > 0 ? errorMessages.join("; ") : null,
+      completedAt,
+      duration: completedAt.getTime() - startedAt.getTime(),
+    }).where(eq(wooSyncLog.id, logRow.id));
+
+    console.log(`[WooCommerce] Inventory sync complete: ${created} created, ${updated} updated, ${skipped} skipped (no SKU), ${errors} errors`);
+    return { synced: created + updated, created, updated, errors, skipped };
+  } catch (error: any) {
+    const completedAt = new Date();
+    const msg = error instanceof Error ? error.message : String(error);
+    await db.update(wooSyncLog).set({
+      status: "failed",
+      recordsProcessed: processed,
+      recordsCreated: created,
+      recordsUpdated: updated,
+      errors: msg,
+      completedAt,
+      duration: completedAt.getTime() - startedAt.getTime(),
+    }).where(eq(wooSyncLog.id, logRow.id));
+    console.error("[WooCommerce] Inventory sync failed:", msg);
+    throw error;
+  }
+}
+
 export async function syncSubscriptions(): Promise<{ synced: number; errors: number }> {
   const { db } = await import("./db");
   const { subscriptions, customers } = await import("@shared/schema");

@@ -3,8 +3,8 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productReviews, wooSyncLog } from "@shared/schema";
-import { eq, sql, count, desc, or, and, inArray, gte } from "drizzle-orm";
+import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productInventory, productReviews, wooSyncLog } from "@shared/schema";
+import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 
 import {
@@ -120,20 +120,22 @@ export function registerIntelligenceRoutes(app: Express) {
   });
 
   // Inventory alerts — products with low/expiring stock.
-  // Conditional: if a successful WooCommerce inventory/products sync has happened we
-  // expose lastSyncedAt and start computing alerts; otherwise we report synced=false
-  // so the UI can show an "ikke synkronisert" state. The local schema does not yet
-  // have stock columns on `products`, so even with sync=true the alert list is empty
-  // until task-158's follow-up #165 ships the inventory table.
+  // Reads from the `product_inventory` table populated by the periodic
+  // WooCommerce inventory sync (server/scheduler/ecommerce-jobs.ts ::
+  // processInventorySync). Returns synced=false only when no successful
+  // inventory sync has ever run, so the UI can show an "ikke synkronisert"
+  // state. Otherwise emits real "lite på lager", "utsolgt" and "utløper snart"
+  // rows.
   app.get("/api/admin/inventory/alerts", requireAdmin, async (_req, res) => {
     try {
       type Alert = {
         productId: string;
         productName: string;
-        slug: string;
+        sku: string;
         stock: number;
         threshold: number;
         severity: "low" | "out" | "expiring";
+        expiresAt?: string;
       };
 
       const [latestInventorySync] = await db.select({
@@ -154,13 +156,57 @@ export function registerIntelligenceRoutes(app: Express) {
         });
       }
 
-      // Sync history exists. Once the products table has stock columns (follow-up #165)
-      // we'll evaluate them here. Until then we honestly report empty alerts but synced=true.
+      // 30-day expiry horizon for "expiring" severity.
+      const expiryHorizon = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+      const rows = await db.select({
+        id: productInventory.id,
+        sku: productInventory.sku,
+        productName: productInventory.productName,
+        stockQuantity: productInventory.stockQuantity,
+        lowStockThreshold: productInventory.lowStockThreshold,
+        stockStatus: productInventory.stockStatus,
+        manageStock: productInventory.manageStock,
+        expiresAt: productInventory.expiresAt,
+      }).from(productInventory)
+        .where(
+          or(
+            eq(productInventory.stockStatus, "outofstock"),
+            and(
+              eq(productInventory.manageStock, true),
+              lte(productInventory.stockQuantity, productInventory.lowStockThreshold),
+            ),
+            and(
+              sql`${productInventory.expiresAt} IS NOT NULL`,
+              lte(productInventory.expiresAt, expiryHorizon),
+            ),
+          ),
+        )
+        .orderBy(productInventory.stockQuantity);
+
+      const alerts: Alert[] = rows.map((r) => {
+        let severity: Alert["severity"] = "low";
+        if (r.stockStatus === "outofstock" || r.stockQuantity <= 0) {
+          severity = "out";
+        } else if (r.expiresAt && r.expiresAt.getTime() <= expiryHorizon.getTime()) {
+          severity = "expiring";
+        }
+        return {
+          productId: r.id,
+          productName: r.productName,
+          sku: r.sku,
+          stock: Number(r.stockQuantity ?? 0),
+          threshold: Number(r.lowStockThreshold ?? 0),
+          severity,
+          ...(r.expiresAt ? { expiresAt: r.expiresAt.toISOString() } : {}),
+        };
+      });
+
       res.json({
         synced: true,
-        alerts: [] as Alert[],
+        alerts,
         lastSyncedAt: latestInventorySync.startedAt?.toISOString() ?? null,
-        message: "Ingen produkter under terskel.",
+        message: alerts.length === 0 ? "Ingen produkter under terskel." : `${alerts.length} produkt(er) trenger oppmerksomhet.`,
       });
     } catch (error) {
       console.error("Inventory alerts error:", error);

@@ -572,3 +572,31 @@ export const insertAutopilotReviewItemSchema = createInsertSchema(autopilotRevie
 });
 export type InsertAutopilotReviewItem = z.infer<typeof insertAutopilotReviewItemSchema>;
 export type AutopilotReviewItem = typeof autopilotReviewItems.$inferSelect;
+
+export const productInventory = pgTable("product_inventory", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sku: text("sku").notNull().unique(),
+  productId: varchar("product_id").references(() => products.id),
+  wooProductId: text("woo_product_id"),
+  productName: text("product_name").notNull(),
+  stockQuantity: integer("stock_quantity").default(0).notNull(),
+  lowStockThreshold: integer("low_stock_threshold").default(10).notNull(),
+  stockStatus: text("stock_status").default("instock").notNull(),
+  manageStock: boolean("manage_stock").default(true).notNull(),
+  expiresAt: timestamp("expires_at"),
+  lastSyncedAt: timestamp("last_synced_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_inventory_sku_idx").on(table.sku),
+  index("product_inventory_product_idx").on(table.productId),
+  index("product_inventory_stock_idx").on(table.stockQuantity),
+]);
+
+export const insertProductInventorySchema = createInsertSchema(productInventory).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertProductInventory = z.infer<typeof insertProductInventorySchema>;
+export type ProductInventory = typeof productInventory.$inferSelect;
