@@ -137,16 +137,29 @@ export function computeNextBillingAt(base: Date, unit: string, value: number): D
 
 // Create an internal subscription tied to an existing order. This is what the
 // checkout integration calls when a planSlug is present in the order payload.
+// When `subscriptionCampaignId` is provided (task #194) it's stored on both
+// the subscription and the parent order so renewals can inherit it. When
+// `startPhaseId` is provided it's persisted on the subscription so the
+// renewal pricing engine begins phase walking from that phase (skipping any
+// earlier ones).
+//
+// When `tx` is supplied the writes execute inside the caller's transaction
+// so order + items + subscription can be atomic (used by
+// `createOrderWithSubscription` below). When omitted the function opens its
+// own transaction, preserving backwards compatibility.
 export async function createSubscriptionFromOrder(args: {
   plan: SubscriptionPlan;
   order: Order;
   customerId: string | null;
+  subscriptionCampaignId?: string | null;
+  startPhaseId?: string | null;
+  tx?: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 }): Promise<Subscription> {
-  const { plan, order, customerId } = args;
+  const { plan, order, customerId, subscriptionCampaignId = null, startPhaseId = null, tx: outerTx } = args;
   const startDate = order.createdAt ?? new Date();
   const nextBillingAt = computeNextBillingAt(startDate, plan.cycleFrequencyUnit, plan.cycleFrequencyValue);
 
-  return db.transaction(async (tx) => {
+  const run = async (tx: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<Subscription> => {
     const [created] = await tx.insert(subscriptions).values({
       customerId,
       phone: order.phone,
@@ -166,19 +179,72 @@ export async function createSubscriptionFromOrder(args: {
       currentCycleNumber: 0,
       nextBillingAt,
       cancelAtPeriodEnd: false,
+      subscriptionCampaignId,
+      startPhaseId,
     }).returning();
 
     // Tag the parent order so the chain is queryable in both directions.
-    await tx.update(orders).set({ subscriptionId: created.id, sourceKind: "new" }).where(eq(orders.id, order.id));
+    // Also persist subscriptionCampaignId so renewals inherit it via the
+    // parent order copy below in `recordRenewalOrder`.
+    await tx.update(orders)
+      .set({
+        subscriptionId: created.id,
+        sourceKind: "new",
+        ...(subscriptionCampaignId ? { subscriptionCampaignId } : {}),
+      })
+      .where(eq(orders.id, order.id));
 
     await tx.insert(subscriptionEvents).values({
       subscriptionId: created.id,
       kind: "subscription_created",
-      payload: { planId: plan.id, planSlug: plan.slug, sourceOrderId: order.id },
+      payload: { planId: plan.id, planSlug: plan.slug, sourceOrderId: order.id, subscriptionCampaignId, startPhaseId },
       actor: "system",
     });
 
     return created;
+  };
+
+  if (outerTx) return run(outerTx);
+  return db.transaction(run);
+}
+
+/**
+ * Atomically create the order, its order_items snapshot, and (optionally)
+ * the internal subscription that owns it — all inside a single DB
+ * transaction. Either everything commits or nothing does, so a
+ * subscription failure can never leave a stranded order behind.
+ *
+ * Used by `POST /api/order/create` whenever a campaign offer or explicit
+ * plan slug was attached to the request. Non-subscription orders continue
+ * to use `createOrder` + `createOrderItems` directly.
+ */
+export async function createOrderWithSubscription(args: {
+  order: InsertOrder;
+  items: Omit<InsertOrderItem, "orderId">[];
+  subscription?: {
+    plan: SubscriptionPlan;
+    customerId: string | null;
+    subscriptionCampaignId?: string | null;
+    startPhaseId?: string | null;
+  } | null;
+}): Promise<{ order: Order; subscription: Subscription | null }> {
+  return db.transaction(async (tx) => {
+    const [createdOrder] = await tx.insert(orders).values(args.order).returning();
+    if (args.items.length > 0) {
+      await tx.insert(orderItems).values(args.items.map(i => ({ ...i, orderId: createdOrder.id })));
+    }
+    let createdSub: Subscription | null = null;
+    if (args.subscription) {
+      createdSub = await createSubscriptionFromOrder({
+        plan: args.subscription.plan,
+        order: createdOrder,
+        customerId: args.subscription.customerId,
+        subscriptionCampaignId: args.subscription.subscriptionCampaignId ?? null,
+        startPhaseId: args.subscription.startPhaseId ?? null,
+        tx,
+      });
+    }
+    return { order: createdOrder, subscription: createdSub };
   });
 }
 
@@ -284,6 +350,10 @@ export async function recordRenewalOrder(args: {
       parentOrderId: parentOrder.id,
       sourceKind: "renewal",
       subscriptionId: subscription.id,
+      // Task #194: inherit attribution from the subscription (preferred) or
+      // the parent order so renewal contributions stay grouped with the
+      // original sales offer in Kampanje-Hub.
+      subscriptionCampaignId: subscription.subscriptionCampaignId ?? parentOrder.subscriptionCampaignId ?? null,
     }).returning();
 
     await tx.insert(orderItems).values({

@@ -14,6 +14,7 @@ import heroVideo from "../assets/videos/beach-club-hero.mp4";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
 import { trackGoogleAdsConversion, trackGoogleAdsBeginCheckout, gadsTrackAddPaymentInfo, gadsSetUserData } from "@/lib/gadsTracking";
 import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
+import { useSubscriptionOffer } from "@/hooks/useSubscriptionOffer";
 import { apiRequest } from "@/lib/queryClient";
 
 declare global {
@@ -23,6 +24,11 @@ declare global {
 }
 
 export default function Bestill() {
+  // Subscription campaign resolved from /bestill (or matching utm_campaign).
+  // When matched, its slug is forwarded so /api/order/create opens the
+  // correct internal subscription with the right starting phase.
+  const subscriptionOfferQuery = useSubscriptionOffer();
+  const offerData = subscriptionOfferQuery.data?.offer ?? null;
   const [step, setStep] = useState<"phone" | "details" | "success">("phone");
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -125,6 +131,11 @@ export default function Bestill() {
         landingPage: utmData.landingPage,
         gclid: utmData.gclid,
         fbclid: utmData.fbclid,
+        // Subscription campaign attribution (task #194). Slug shortcuts the
+        // server resolver; landingPage is the explicit fallback used when no
+        // slug matched on the client.
+        subscriptionCampaignSlug: offerData?.campaign.slug ?? null,
+        subscriptionCampaignLandingPage: typeof window !== "undefined" ? window.location.pathname : null,
       });
       const data = await response.json();
       
@@ -279,11 +290,11 @@ export default function Bestill() {
                 <div className="inline-block bg-red-500/10 text-red-600 text-xs font-bold px-3 py-1 rounded-full mb-3">
                   Spar 120,-
                 </div>
-                <div className="flex items-baseline justify-center gap-3 mb-2">
-                  <span className="text-5xl lg:text-6xl font-bold text-stone-900">179,-</span>
-                  <span className="text-xl text-stone-400 line-through">299,-</span>
+                <div className="flex items-baseline justify-center gap-3 mb-2" data-testid="text-price-hero">
+                  <span className="text-5xl lg:text-6xl font-bold text-stone-900">{offerData?.display.priceText ?? "179,-"}</span>
+                  {!offerData && <span className="text-xl text-stone-400 line-through">299,-</span>}
                 </div>
-                <p className="text-stone-500 text-sm">+ 49,- frakt = <span className="font-bold text-[#D4AF37]">228,- totalt</span></p>
+                <p className="text-stone-500 text-sm">{offerData ? offerData.display.cycleText : <>+ 49,- frakt = <span className="font-bold text-[#D4AF37]">228,- totalt</span></>}</p>
               </div>
               
               {/* CTA Button - Enhanced */}
@@ -325,9 +336,13 @@ export default function Bestill() {
               </div>
               
               {/* Subscription Note - Enhanced */}
-              <div className="bg-gradient-to-r from-stone-50 to-stone-100 rounded-xl p-4 text-center border border-stone-200">
+              <div className="bg-gradient-to-r from-stone-50 to-stone-100 rounded-xl p-4 text-center border border-stone-200" data-testid="text-cycle-note">
                 <p className="text-stone-600 text-sm">
-                  Etter intro: <span className="font-bold text-stone-800">299,-/mnd</span>
+                  {offerData ? (
+                    <>Fornyes <span className="font-bold text-stone-800">{offerData.display.cycleText}</span></>
+                  ) : (
+                    <>Etter intro: <span className="font-bold text-stone-800">299,-/mnd</span></>
+                  )}
                 </p>
                 <p className="text-stone-400 text-xs mt-1">Avslutt når som helst</p>
               </div>
@@ -498,25 +513,39 @@ export default function Bestill() {
                               className="mt-0.5 border-stone-300 data-[state=checked]:bg-[#D4AF37] data-[state=checked]:border-[#D4AF37]"
                               data-testid="checkbox-terms"
                             />
-                            <label htmlFor="terms" className="text-xs text-stone-500 leading-relaxed cursor-pointer">
-                              Jeg godtar <a href="/vilkar" target="_blank" className="text-[#B8962E] underline">vilkårene</a> og starter abonnement på 299,-/mnd etter intro.
+                            <label htmlFor="terms" className="text-xs text-stone-500 leading-relaxed cursor-pointer" data-testid="text-terms">
+                              {offerData ? (
+                                <>Jeg godtar <a href="/vilkar" target="_blank" className="text-[#B8962E] underline">vilkårene</a>. {offerData.display.termsText}</>
+                              ) : (
+                                <>Jeg godtar <a href="/vilkar" target="_blank" className="text-[#B8962E] underline">vilkårene</a> og starter abonnement på 299,-/mnd etter intro.</>
+                              )}
                             </label>
                           </div>
 
                           {/* Order Summary */}
-                          <div className="bg-stone-50 rounded-lg p-4 space-y-2 border border-stone-100">
+                          <div className="bg-stone-50 rounded-lg p-4 space-y-2 border border-stone-100" data-testid="text-order-summary">
                             <div className="flex justify-between text-sm">
-                              <span className="text-stone-600">Royal Tan</span>
-                              <span className="text-stone-800">179,-</span>
+                              <span className="text-stone-600">{offerData?.plan.productName ?? "Royal Tan"}</span>
+                              <span className="text-stone-800">{offerData?.display.priceText ?? "179,-"}</span>
                             </div>
-                            <div className="flex justify-between text-sm">
-                              <span className="text-stone-600">Frakt</span>
-                              <span className="text-stone-800">49,-</span>
-                            </div>
-                            <div className="flex justify-between text-base font-bold pt-2 border-t border-stone-200">
-                              <span className="text-stone-900">Totalt</span>
-                              <span className="text-stone-900">228,-</span>
-                            </div>
+                            {!offerData && (
+                              <>
+                                <div className="flex justify-between text-sm">
+                                  <span className="text-stone-600">Frakt</span>
+                                  <span className="text-stone-800">49,-</span>
+                                </div>
+                                <div className="flex justify-between text-base font-bold pt-2 border-t border-stone-200">
+                                  <span className="text-stone-900">Totalt</span>
+                                  <span className="text-stone-900">228,-</span>
+                                </div>
+                              </>
+                            )}
+                            {offerData && (
+                              <div className="flex justify-between text-xs pt-2 border-t border-stone-200">
+                                <span className="text-stone-500">Fornyes</span>
+                                <span className="text-stone-600">{offerData.display.cycleText}</span>
+                              </div>
+                            )}
                           </div>
 
                           <Button 
@@ -528,7 +557,9 @@ export default function Bestill() {
                             {submitting ? (
                               <Loader2 className="w-5 h-5 animate-spin" />
                             ) : (
-                              "Fullfør bestilling – 228,-"
+                              offerData
+                                ? `${offerData.display.ctaLabel} – ${offerData.display.priceText}`
+                                : "Fullfør bestilling – 228,-"
                             )}
                           </Button>
                           

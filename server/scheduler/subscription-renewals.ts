@@ -62,15 +62,28 @@ export async function processSubscriptionRenewals(now: Date = new Date()): Promi
         }
 
         const cycleNumber = (sub.currentCycleNumber || 0) + 1;
+        // Task #194: when this subscription was opened by a campaign that
+        // chose a non-default starting phase, propagate that phase id into
+        // the pricing engine so it skips the plan's earlier phases.
+        const pricingPhases = phases.map(p => ({
+          sequence: p.sequence,
+          kind: p.kind,
+          cycles: p.cycles,
+          priceMode: p.priceMode,
+          value: p.value,
+          label: p.label,
+          id: p.id,
+        }));
         const price = computeRenewalPrice({
           basePrice: plan.basePrice,
-          phases,
+          phases: pricingPhases,
           loyaltyTiers: tiers,
           subscription: {
             startDate: sub.startDate,
             currentCycleNumber: sub.currentCycleNumber,
             totalRenewals: sub.totalRenewals,
             nextPriceOverride: sub.nextPriceOverride,
+            startPhaseId: sub.startPhaseId,
           },
           cycleNumber,
           now,

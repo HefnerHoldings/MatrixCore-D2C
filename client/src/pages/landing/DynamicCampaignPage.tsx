@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRoute } from "wouter";
 import { SEOHead } from "@/components/SEOHead";
 import { useUtmCapture } from "@/hooks/useUtmCapture";
+import { useSubscriptionOffer } from "@/hooks/useSubscriptionOffer";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
@@ -559,6 +560,11 @@ export default function DynamicCampaignPage() {
   useUtmCapture();
   const [, params] = useRoute("/lp/:slug");
   const slug = params?.slug;
+  // Pre-resolve any subscription offer matching this landing page so the
+  // shared OrderSection (used in most LP layouts) and react-query consumers
+  // hit a warm cache. Result is intentionally unused here — it's wired into
+  // OrderSection / bestill via the same hook key.
+  useSubscriptionOffer();
 
   const { data: page, isLoading, error } = useQuery<CampaignPage>({
     queryKey: ["campaign-page", slug],

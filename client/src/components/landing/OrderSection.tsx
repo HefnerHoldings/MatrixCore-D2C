@@ -13,9 +13,16 @@ import { convertABTest } from "@/hooks/useABTest";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
 import { trackGoogleAdsConversion, trackGoogleAdsBeginCheckout, gadsTrackAddPaymentInfo, gadsSetUserData } from "@/lib/gadsTracking";
 import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
+import { useSubscriptionOffer } from "@/hooks/useSubscriptionOffer";
 import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
 
 export function OrderSection() {
+  // Subscription campaign resolved from the current landing path / utm. When
+  // a campaign matches, we forward its slug to /api/order/create so the back-
+  // end opens the right internal subscription. Used as `offerData?.offer`
+  // throughout the component.
+  const subscriptionOfferQuery = useSubscriptionOffer();
+  const offerData = subscriptionOfferQuery.data?.offer ?? null;
   const [step, setStep] = useState<"phone" | "details" | "success">("phone");
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -203,6 +210,11 @@ export function OrderSection() {
           landingPage: utmData.landingPage,
           gclid: utmData.gclid,
           fbclid: utmData.fbclid,
+          // Subscription campaign attribution. The slug short-circuits the
+          // server resolver; otherwise the back-end falls back to matching
+          // landingPage / utmCampaign to a campaign rule.
+          subscriptionCampaignSlug: offerData?.campaign.slug ?? null,
+          subscriptionCampaignLandingPage: typeof window !== "undefined" ? window.location.pathname : null,
         }),
       });
       
@@ -242,6 +254,10 @@ export function OrderSection() {
             originalUtmMedium: utmInfo.utmMedium || null,
             originalUtmCampaign: utmInfo.utmCampaign || null,
             originalReferrer: utmInfo.referrer || null,
+            // Persist the resolved subscription offer so /takk can show
+            // a campaign-aware "Ditt abonnement" block (next billing date,
+            // display price/cycle, etc.) without an extra API hit.
+            subscriptionOffer: offerData,
           }));
         } catch {}
         
@@ -324,13 +340,21 @@ export function OrderSection() {
                 ) : (
                   <>
                     <div className="mb-8">
-                      <h2 className="font-serif text-3xl lg:text-4xl text-white mb-2">Bestill Royal Tan™</h2>
-                      <p className="text-stone-400 mb-6"> En helhetlig skjønnhetsformel, ikke bare betakaroten - For en solbrun sommerglød, innenfra.</p>
+                      <h2 className="font-serif text-3xl lg:text-4xl text-white mb-2" data-testid="text-hero-title">
+                        {offerData?.display.heroTitle ?? "Bestill Royal Tan™"}
+                      </h2>
+                      <p className="text-stone-400 mb-6" data-testid="text-hero-subtitle">
+                        {offerData?.display.heroSubtitle ?? " En helhetlig skjønnhetsformel, ikke bare betakaroten - For en solbrun sommerglød, innenfra."}
+                      </p>
                       
                       <ul className="space-y-3 mb-8">
-                         <li className="flex items-start gap-3 text-stone-300 text-sm">
+                         <li className="flex items-start gap-3 text-stone-300 text-sm" data-testid="text-offer-summary">
                            <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
-                           <span><strong className="text-white">Velkomsttilbud -40%:</strong> 1. pakke til kun kr 179,- (Ord. kr 299,- for 30 dagers forbruk)</span>
+                           {offerData ? (
+                             <span><strong className="text-white">{offerData.campaign.name}:</strong> {offerData.display.priceText} — {offerData.display.cycleText}</span>
+                           ) : (
+                             <span><strong className="text-white">Velkomsttilbud -40%:</strong> 1. pakke til kun kr 179,- (Ord. kr 299,- for 30 dagers forbruk)</span>
+                           )}
                          </li>
                          <li className="flex items-start gap-3 text-stone-300 text-sm">
                            <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
@@ -480,8 +504,9 @@ export function OrderSection() {
                           <div className="pt-2">
                             {/* Vilkårstekst */}
                             <div className="bg-stone-900 border border-stone-700 rounded-lg p-4 mb-4 max-h-32 overflow-y-auto">
-                              <p className="text-[10px] text-stone-400 leading-relaxed">
-                                Jeg bekrefter at jeg er over 18 år, og har lest og godtatt kjøpsbetingelsene, integritetspolicyen og informasjon om angrerett og retur. Bestill Royal Tan med 40% rabatt for 30 dagers forbruk, kun kr 179,- pluss frakt 49kr, totalt kr 228. Selges som abonnement uten bindingstid. Etter velkomsttilbudet vil jeg motta tre måneders forbruk hver tredje måned frem til oppsigelse for kun kr 299,- per måned (kr 897,- pluss frakt 49kr, totalt kr 946,- hver tredje måned). For å si opp abonnementet må du kontakte kundeservice innen 14 dager etter fakturadato. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering. Vi er tilgjengelige for deg!
+                              <p className="text-[10px] text-stone-400 leading-relaxed" data-testid="text-terms-paragraph">
+                                {offerData?.display.termsText
+                                  ?? "Jeg bekrefter at jeg er over 18 år, og har lest og godtatt kjøpsbetingelsene, integritetspolicyen og informasjon om angrerett og retur. Bestill Royal Tan med 40% rabatt for 30 dagers forbruk, kun kr 179,- pluss frakt 49kr, totalt kr 228. Selges som abonnement uten bindingstid. Etter velkomsttilbudet vil jeg motta tre måneders forbruk hver tredje måned frem til oppsigelse for kun kr 299,- per måned (kr 897,- pluss frakt 49kr, totalt kr 946,- hver tredje måned). For å si opp abonnementet må du kontakte kundeservice innen 14 dager etter fakturadato. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering. Vi er tilgjengelige for deg!"}
                               </p>
                             </div>
 
@@ -512,8 +537,8 @@ export function OrderSection() {
                                 </>
                               ) : (
                                 <>
-                                  <span>FULLFØR KJØP</span>
-                                  <span>KR 228,-</span>
+                                  <span>{(offerData?.display.ctaLabel ?? "FULLFØR KJØP").toUpperCase()}</span>
+                                  <span>{offerData?.display.priceText ?? "KR 228,-"}</span>
                                 </>
                               )}
                             </Button>

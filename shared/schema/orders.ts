@@ -84,6 +84,14 @@ export const subscriptions = pgTable("subscriptions", {
   pausedUntil: timestamp("paused_until"),
   cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false),
   nextPriceOverride: integer("next_price_override"),
+  // Task #194: campaign that opened this subscription. Renewals inherit it
+  // through the parent order so attribution flows the entire lifetime.
+  subscriptionCampaignId: varchar("subscription_campaign_id"),
+  // Task #194: starting phase override picked from the campaign. When set,
+  // the renewal pricing engine begins phase walking from this phase id
+  // (skipping any phases with a lower sequence) so a campaign that points
+  // at "steady state" really skips the welcome phase.
+  startPhaseId: varchar("start_phase_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -94,6 +102,7 @@ export const subscriptions = pgTable("subscriptions", {
   index("subscriptions_engine_idx").on(table.engine),
   index("subscriptions_next_billing_idx").on(table.nextBillingAt),
   index("subscriptions_plan_idx").on(table.planId),
+  index("subscriptions_sub_campaign_idx").on(table.subscriptionCampaignId),
 ]);
 
 export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
@@ -340,6 +349,10 @@ export const orders = pgTable("orders", {
   sourceKind: text("source_kind").default("new"),
   subscriptionId: varchar("subscription_id"),
   isRenewal: boolean("is_renewal").default(false),
+  // Task #194: which sales offer (subscriptionCampaigns row) this order was
+  // attributed to. Inherited by renewal orders so Kampanje-Hub can split
+  // first-order vs renewal contributions per campaign.
+  subscriptionCampaignId: varchar("subscription_campaign_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
@@ -355,6 +368,7 @@ export const orders = pgTable("orders", {
   index("orders_parent_idx").on(table.parentOrderId),
   index("orders_subscription_idx").on(table.subscriptionId),
   index("orders_source_kind_idx").on(table.sourceKind),
+  index("orders_sub_campaign_idx").on(table.subscriptionCampaignId),
 ]);
 
 export const insertOrderSchema = createInsertSchema(orders).omit({

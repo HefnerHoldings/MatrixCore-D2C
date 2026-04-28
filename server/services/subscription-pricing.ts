@@ -12,6 +12,8 @@ export interface PricingSubscription {
   currentCycleNumber: number | null;
   totalRenewals: number | null;
   nextPriceOverride?: number | null;
+  /** Task #194 — campaign-chosen starting phase id. Optional. */
+  startPhaseId?: string | null;
 }
 
 export interface PricingPlanPhase {
@@ -21,6 +23,8 @@ export interface PricingPlanPhase {
   priceMode: string;
   value: number;
   label?: string | null;
+  /** Optional id used when the subscription has a startPhaseId override. */
+  id?: string;
 }
 
 export interface PricingLoyaltyTier {
@@ -51,9 +55,23 @@ export interface PriceComputation {
 // are consumed in `sequence` order; the first phase covers cycles 1..cycles,
 // the second covers the next chunk, etc. A phase with cycles=null is the
 // catch-all (steady state) and matches every cycle past the welcome run.
-export function pickActivePhase(phases: PricingPlanPhase[], cycleNumber: number): PricingPlanPhase | null {
+//
+// Task #194: when `startPhaseId` is provided, we drop every phase with a
+// lower sequence than the chosen start phase and re-walk from there. That
+// lets a campaign sell straight into a discounted/steady phase without
+// dragging the plan's default welcome phase along.
+export function pickActivePhase(
+  phases: PricingPlanPhase[],
+  cycleNumber: number,
+  options?: { startPhaseId?: string | null; phaseIdLookup?: (phase: PricingPlanPhase) => string | undefined },
+): PricingPlanPhase | null {
   if (phases.length === 0) return null;
-  const sorted = [...phases].sort((a, b) => a.sequence - b.sequence);
+  let sorted = [...phases].sort((a, b) => a.sequence - b.sequence);
+  if (options?.startPhaseId && options.phaseIdLookup) {
+    const startId = options.startPhaseId;
+    const idx = sorted.findIndex(p => options.phaseIdLookup!(p) === startId);
+    if (idx > 0) sorted = sorted.slice(idx);
+  }
   let consumed = 0;
   for (const phase of sorted) {
     if (phase.cycles == null) return phase; // steady state catches everything from here on
@@ -147,7 +165,14 @@ export function computeRenewalPrice(args: ComputeRenewalPriceArgs): PriceComputa
     };
   }
 
-  const phase = pickActivePhase(phases, cycleNumber);
+  // Task #194: when the subscription was opened via a campaign with an
+  // explicit start phase, every cycle (including the first) must walk phases
+  // from that point — otherwise the campaign's promised pricing collapses
+  // back to the plan's default phase 1 on the first renewal.
+  const phase = pickActivePhase(phases, cycleNumber, {
+    startPhaseId: subscription.startPhaseId ?? null,
+    phaseIdLookup: (p) => p.id,
+  });
   const phased = applyPhasePrice(basePrice, phase);
   if (phased.line) breakdown.push(phased.line);
 

@@ -105,6 +105,17 @@ export function registerCampaignHubRoutes(app: Express) {
       let websiteConversions = 0;
       let websiteRevenue = 0;
       let websiteOrders = 0;
+      // Task #194: split first-order vs renewal contribution. Renewal orders
+      // are produced by `recordRenewalOrder` and inherit the parent order's
+      // utm_campaign + subscriptionCampaignId, so they appear under the same
+      // ad campaign. We split by `orders.source_kind` (set explicitly to
+      // 'new' on first orders that opened a subscription and 'renewal' on
+      // scheduler-produced ones). Using sourceKind avoids misclassifying
+      // first orders that also have a subscriptionId set.
+      let firstOrderCount = 0;
+      let firstOrderRevenue = 0;
+      let renewalOrderCount = 0;
+      let renewalOrderRevenue = 0;
       if (utmHints.length > 0) {
         const [convRow] = await db.select({
           total: sql<number>`COUNT(*)::int`,
@@ -117,14 +128,29 @@ export function registerCampaignHubRoutes(app: Express) {
         websiteConversions = Number(convRow?.total || 0);
         websiteRevenue = Number(convRow?.revenue || 0);
 
-        const [orderRow] = await db.select({
+        const splitRows = await db.select({
+          isRenewal: sql<boolean>`(${orders.sourceKind} = 'renewal')`,
           total: sql<number>`COUNT(*)::int`,
+          revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)::int`,
         }).from(orders)
           .where(and(
             inArray(orders.utmCampaign, utmHints),
             gte(orders.createdAt, startDate),
-          ));
-        websiteOrders = Number(orderRow?.total || 0);
+          ))
+          .groupBy(sql`(${orders.sourceKind} = 'renewal')`);
+
+        for (const row of splitRows) {
+          const total = Number(row.total || 0);
+          const revenue = Number(row.revenue || 0);
+          if (row.isRenewal) {
+            renewalOrderCount = total;
+            renewalOrderRevenue = revenue;
+          } else {
+            firstOrderCount = total;
+            firstOrderRevenue = revenue;
+          }
+        }
+        websiteOrders = firstOrderCount + renewalOrderCount;
       }
 
       // Daily timeseries
@@ -168,6 +194,13 @@ export function registerCampaignHubRoutes(app: Express) {
         websiteConversions,
         websiteRevenue,
         websiteOrders,
+        // Renewal split — task #194. Surfaced separately so the Kampanje-Hub
+        // can show "Førstegangs-omsetning" and "Fornyelses-omsetning" side by
+        // side without double-counting.
+        firstOrderCount,
+        firstOrderRevenue,
+        renewalOrderCount,
+        renewalOrderRevenue,
         ctr: sumImpressions > 0 ? Math.round((sumClicks / sumImpressions) * 10000) / 100 : 0,
         cpa: sumConv > 0 ? Math.round(sumSpend / sumConv) : 0,
         roas: sumSpend > 0 ? Math.round((sumRevenue / sumSpend) * 100) / 100 : 0,

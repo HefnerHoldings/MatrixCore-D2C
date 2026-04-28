@@ -69,6 +69,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       items: [
         { id: "ordre",    label: "Ordre",              icon: <span>$</span>, badge: 24,  active: isActive("ordre") },
         { id: "abo",      label: "Abonnementer",       icon: <span>↻</span>, badge: 312, active: isActive("abo") },
+        { id: "abo-kampanjer", label: "Abo-kampanjer", icon: <span>◎</span>, active: isActive("abo-kampanjer") },
         { id: "ref",      label: "Refusjoner",         icon: <span>↶</span>, badge: 3,   active: isActive("ref") },
         { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, badge: 6,   active: isActive("svindel") },
         { id: "rabatt",   label: "Rabatter & koder",   icon: <span>%</span>, active: isActive("rabatt") },
