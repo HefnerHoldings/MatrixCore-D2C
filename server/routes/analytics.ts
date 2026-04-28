@@ -3,8 +3,8 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt, parseDateRange } from "./shared";
 import { db } from "../db";
-import { productEconomics } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { productEconomics, products, orders } from "@shared/schema";
+import { eq, sql, gte, count, desc } from "drizzle-orm";
 import { generateOrdersCSV, generateAnalyticsCSV, generateDashboardHTML, generateReportPDF } from "../export";
 import { invalidateAllStatsCaches } from "../cache";
 import { dashboardSettings } from "@shared/schema";
@@ -42,6 +42,158 @@ import {
 } from "../google-analytics";
 
 export function registerAnalyticsRoutes(app: Express) {
+  // Top products by revenue/units in selected range, with 7-day trend.
+  // Royal Tan is a single-SKU subscription site: when exactly one active product exists
+  // we attribute all order rows to it (this is correct, not synthetic). With more than
+  // one active SKU we fail loud since order line items aren't tracked yet.
+  app.get("/api/analytics/top-products", requireAdmin, async (req, res) => {
+    try {
+      const range = (req.query.range as string | undefined)?.toLowerCase() || "week";
+      const limit = clampInt(req.query.limit as string | undefined, 10, 1, 100);
+      const days = range === "today" ? 1 : range === "month" ? 30 : 7;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const activeProducts = await db.select({
+        id: products.id,
+        name: products.name,
+        slug: products.slug,
+      }).from(products).where(eq(products.status, "active"));
+
+      if (activeProducts.length === 0) {
+        return res.json({ range, days, products: [] });
+      }
+
+      if (activeProducts.length > 1) {
+        return res.status(501).json({
+          error: "Per-produkt salgstall krever ordre-linjeelementer (order_items-tabellen). Royal Tan har i dag ett aktivt produkt — denne feilen kommer når flere SKU-er er aktive samtidig. Se oppfølgingsoppgave #166.",
+          activeProductCount: activeProducts.length,
+        });
+      }
+
+      const product = activeProducts[0];
+
+      const [agg] = await db.select({
+        units: count(),
+        revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
+      }).from(orders).where(
+        sql`${orders.createdAt} >= ${startDate} AND ${orders.status} NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')`,
+      );
+
+      const trendRows = await db.execute(sql`
+        SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day,
+               COUNT(*)::int AS units,
+               COALESCE(SUM(order_value), 0)::int AS revenue
+        FROM orders
+        WHERE created_at >= NOW() - INTERVAL '7 days'
+          AND status NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')
+        GROUP BY day
+        ORDER BY day ASC
+      `);
+      const trend = (trendRows.rows as Array<{ day: string; units: number; revenue: number }>).map(r => ({
+        day: String(r.day),
+        units: Number(r.units),
+        revenue: Number(r.revenue),
+      }));
+
+      const result = [{
+        id: product.id,
+        name: product.name,
+        slug: product.slug,
+        category: "Kosttilskudd",
+        units: Number(agg?.units ?? 0),
+        revenue: Number(agg?.revenue ?? 0),
+        trend,
+        stockStatus: "unknown" as const,
+      }];
+
+      res.json({ range, days, products: result.slice(0, limit) });
+    } catch (error) {
+      console.error("Top products error:", error);
+      res.status(500).json({ error: "Kunne ikke hente toppprodukter" });
+    }
+  });
+
+  // Channel split — orders/revenue per traffic source with delta vs previous period
+  app.get("/api/analytics/channel-split", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+      const prevEndDate = new Date(startDate.getTime() - 1);
+      const prevStartDate = new Date(prevEndDate.getTime() - days * 24 * 60 * 60 * 1000);
+
+      function classify(source: string | null, medium: string | null): string {
+        const s = (source || "").toLowerCase();
+        const m = (medium || "").toLowerCase();
+        if (!s && !m) return "Direkte";
+        if (s.includes("google") || s === "adwords") return "Google";
+        if (s.includes("facebook") || s.includes("instagram") || s.includes("meta")) return "Meta/Instagram";
+        if (s.includes("klarna")) return "Klarna";
+        if (m === "email" || s.includes("mail") || s.includes("newsletter") || s.includes("klaviyo")) return "E-post";
+        if (m === "organic" || s.includes("organic") || s.includes("seo")) return "Organisk";
+        if (m === "direct") return "Direkte";
+        return s.charAt(0).toUpperCase() + s.slice(1);
+      }
+
+      type Row = { utmSource: string | null; utmMedium: string | null; orderCount: number; revenue: number };
+      const currentRows = await db.select({
+        utmSource: orders.utmSource,
+        utmMedium: orders.utmMedium,
+        orderCount: count(),
+        revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
+      }).from(orders)
+        .where(sql`${orders.createdAt} >= ${startDate} AND ${orders.status} NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')`)
+        .groupBy(orders.utmSource, orders.utmMedium);
+
+      const prevRows = await db.select({
+        utmSource: orders.utmSource,
+        utmMedium: orders.utmMedium,
+        orderCount: count(),
+        revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
+      }).from(orders)
+        .where(sql`${orders.createdAt} >= ${prevStartDate} AND ${orders.createdAt} < ${startDate} AND ${orders.status} NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')`)
+        .groupBy(orders.utmSource, orders.utmMedium);
+
+      const aggregate = (rows: Row[]) => {
+        const out = new Map<string, { orders: number; revenue: number }>();
+        for (const r of rows) {
+          const channel = classify(r.utmSource, r.utmMedium);
+          const cur = out.get(channel) || { orders: 0, revenue: 0 };
+          cur.orders += Number(r.orderCount);
+          cur.revenue += Number(r.revenue);
+          out.set(channel, cur);
+        }
+        return out;
+      };
+
+      const cur = aggregate(currentRows as Row[]);
+      const prev = aggregate(prevRows as Row[]);
+
+      const totalOrders = Array.from(cur.values()).reduce((s, v) => s + v.orders, 0);
+      const totalRevenue = Array.from(cur.values()).reduce((s, v) => s + v.revenue, 0);
+
+      const channels = Array.from(cur.entries()).map(([channel, data]) => {
+        const prevData = prev.get(channel) || { orders: 0, revenue: 0 };
+        const deltaRevenue = prevData.revenue > 0
+          ? Math.round(((data.revenue - prevData.revenue) / prevData.revenue) * 10000) / 100
+          : (data.revenue > 0 ? 100 : 0);
+        return {
+          channel,
+          orders: data.orders,
+          revenue: data.revenue,
+          share: totalRevenue > 0 ? Math.round((data.revenue / totalRevenue) * 10000) / 100 : 0,
+          deltaRevenue,
+        };
+      }).sort((a, b) => b.revenue - a.revenue);
+
+      res.json({ days, totalOrders, totalRevenue, channels });
+    } catch (error) {
+      console.error("Channel split error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kanalfordeling" });
+    }
+  });
+
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);

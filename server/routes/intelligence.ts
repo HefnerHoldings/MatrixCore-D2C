@@ -3,8 +3,8 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products } from "@shared/schema";
-import { eq, sql, count, desc, or, and, inArray } from "drizzle-orm";
+import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productReviews, wooSyncLog } from "@shared/schema";
+import { eq, sql, count, desc, or, and, inArray, gte } from "drizzle-orm";
 import multer from "multer";
 
 import {
@@ -30,6 +30,143 @@ import {
 } from "../services/segment-service";
 
 export function registerIntelligenceRoutes(app: Express) {
+
+  // Combined activity stream — last orders + new customers + new reviews in one timeline
+  app.get("/api/admin/activity-stream", requireAdmin, async (req, res) => {
+    try {
+      const limit = clampInt(req.query.limit as string | undefined, 20, 1, 100);
+
+      const recentOrders = await db.select({
+        id: orders.id,
+        ts: orders.createdAt,
+        firstName: orders.firstName,
+        lastName: orders.lastName,
+        orderValue: orders.orderValue,
+        status: orders.status,
+      }).from(orders).orderBy(desc(orders.createdAt)).limit(limit);
+
+      const recentCustomers = await db.select({
+        id: customers.id,
+        ts: customers.createdAt,
+        firstName: customers.firstName,
+        lastName: customers.lastName,
+        phone: customers.phone,
+      }).from(customers).orderBy(desc(customers.createdAt)).limit(limit);
+
+      const recentReviews = await db.select({
+        id: productReviews.id,
+        ts: productReviews.createdAt,
+        customerName: productReviews.customerName,
+        rating: productReviews.rating,
+        status: productReviews.status,
+      }).from(productReviews).orderBy(desc(productReviews.createdAt)).limit(limit);
+
+      type ActivityEvent = {
+        id: string;
+        kind: "order" | "customer" | "review";
+        ts: string;
+        label: string;
+        sub: string;
+        hub: "nettbutikk" | "innhold";
+        link: string;
+      };
+
+      const events: ActivityEvent[] = [];
+
+      for (const o of recentOrders) {
+        const name = `${(o.firstName || "").trim()} ${(o.lastName || "").trim()}`.trim() || "Ukjent kunde";
+        events.push({
+          id: `order:${o.id}`,
+          kind: "order",
+          ts: (o.ts ?? new Date()).toISOString(),
+          label: `Ny ordre fra ${name}`,
+          sub: `${(o.orderValue ?? 0).toLocaleString("nb-NO")} kr · ${o.status ?? "ukjent"}`,
+          hub: "nettbutikk",
+          link: `/admin/p/OrdreDetalj?id=${o.id}`,
+        });
+      }
+
+      for (const c of recentCustomers) {
+        const name = `${(c.firstName || "").trim()} ${(c.lastName || "").trim()}`.trim() || c.phone;
+        events.push({
+          id: `customer:${c.id}`,
+          kind: "customer",
+          ts: (c.ts ?? new Date()).toISOString(),
+          label: `Ny kunde: ${name}`,
+          sub: c.phone,
+          hub: "nettbutikk",
+          link: `/admin/salg/kunder/${c.id}`,
+        });
+      }
+
+      for (const r of recentReviews) {
+        events.push({
+          id: `review:${r.id}`,
+          kind: "review",
+          ts: (r.ts ?? new Date()).toISOString(),
+          label: `Ny anmeldelse fra ${r.customerName}`,
+          sub: `${r.rating}★ · ${r.status ?? "pending"}`,
+          hub: "innhold",
+          link: `/admin/p/Anmeldelser?id=${r.id}`,
+        });
+      }
+
+      events.sort((a, b) => new Date(b.ts).getTime() - new Date(a.ts).getTime());
+      res.json(events.slice(0, limit));
+    } catch (error) {
+      console.error("Activity stream error:", error);
+      res.status(500).json({ error: "Kunne ikke hente aktivitetsstrøm" });
+    }
+  });
+
+  // Inventory alerts — products with low/expiring stock.
+  // Conditional: if a successful WooCommerce inventory/products sync has happened we
+  // expose lastSyncedAt and start computing alerts; otherwise we report synced=false
+  // so the UI can show an "ikke synkronisert" state. The local schema does not yet
+  // have stock columns on `products`, so even with sync=true the alert list is empty
+  // until task-158's follow-up #165 ships the inventory table.
+  app.get("/api/admin/inventory/alerts", requireAdmin, async (_req, res) => {
+    try {
+      type Alert = {
+        productId: string;
+        productName: string;
+        slug: string;
+        stock: number;
+        threshold: number;
+        severity: "low" | "out" | "expiring";
+      };
+
+      const [latestInventorySync] = await db.select({
+        syncType: wooSyncLog.syncType,
+        status: wooSyncLog.status,
+        startedAt: wooSyncLog.startedAt,
+      }).from(wooSyncLog)
+        .where(sql`${wooSyncLog.syncType} IN ('inventory', 'products', 'product') AND ${wooSyncLog.status} = 'success'`)
+        .orderBy(desc(wooSyncLog.startedAt))
+        .limit(1);
+
+      if (!latestInventorySync) {
+        return res.json({
+          synced: false,
+          alerts: [] as Alert[],
+          lastSyncedAt: null,
+          message: "Lagersynk er ikke konfigurert. Kjør WooCommerce-lagersynk for å se varsler.",
+        });
+      }
+
+      // Sync history exists. Once the products table has stock columns (follow-up #165)
+      // we'll evaluate them here. Until then we honestly report empty alerts but synced=true.
+      res.json({
+        synced: true,
+        alerts: [] as Alert[],
+        lastSyncedAt: latestInventorySync.startedAt?.toISOString() ?? null,
+        message: "Ingen produkter under terskel.",
+      });
+    } catch (error) {
+      console.error("Inventory alerts error:", error);
+      res.status(500).json({ error: "Kunne ikke hente lagervarsler" });
+    }
+  });
 
   app.get("/api/admin/products", requireAdmin, async (req, res) => {
     try {

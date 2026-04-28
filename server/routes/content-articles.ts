@@ -2,12 +2,11 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { db } from "../db";
 import { requireAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
-import { insertKeywordSuggestionSchema, contentPlanItems } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { insertKeywordSuggestionSchema, contentPlanItems, articles } from "@shared/schema";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
 import { generateArticleFeaturedImage, processArticleImages, processArticleImagesV2, shouldUseVisualEngineV2, getRecentImageLog } from "../image-pipeline";
 import { imageVariants } from "@shared/schema";
-import { and, desc } from "drizzle-orm";
+import { and, desc, eq, sql, count } from "drizzle-orm";
 import { invalidateSitemapCache } from "../sitemap";
 import { pushArticleUrl, notifyContentChange } from "../indexnow";
 import { callAI } from "../anthropic/client";
@@ -18,6 +17,41 @@ import { invalidateArticleCaches } from "../cache";
 import { autoTrackArticleKeywords } from "./seo-tools";
 
 export function registerContentArticleRoutes(app: Express) {
+
+  // Content hub stats — totals, queue, review backlog, last publish
+  app.get("/api/admin/content/stats", requireAdmin, async (_req, res) => {
+    try {
+      const [totalRow] = await db.select({ value: count() }).from(articles);
+      const [publishedRow] = await db.select({ value: count() }).from(articles).where(eq(articles.status, "published"));
+      const [draftRow] = await db.select({ value: count() }).from(articles).where(eq(articles.status, "draft"));
+      const [queuedRow] = await db.select({ value: count() }).from(articles).where(eq(articles.status, "scheduled"));
+      const [reviewRow] = await db.select({ value: count() }).from(articles).where(eq(articles.reviewStatus, "pending"));
+      const [lastPublished] = await db.select({
+        title: articles.title,
+        slug: articles.slug,
+        publishedAt: articles.publishedAt,
+      }).from(articles).where(eq(articles.status, "published")).orderBy(desc(articles.publishedAt)).limit(1);
+
+      res.json({
+        totalArticles: Number(totalRow?.value ?? 0),
+        published: Number(publishedRow?.value ?? 0),
+        drafts: Number(draftRow?.value ?? 0),
+        queued: Number(queuedRow?.value ?? 0),
+        needsReview: Number(reviewRow?.value ?? 0),
+        lastPublished: lastPublished
+          ? {
+              title: lastPublished.title,
+              slug: lastPublished.slug,
+              publishedAt: lastPublished.publishedAt?.toISOString() ?? null,
+            }
+          : null,
+      });
+    } catch (error) {
+      console.error("Content stats error:", error);
+      res.status(500).json({ error: "Kunne ikke hente innholdsstatistikk" });
+    }
+  });
+
   app.post("/api/ai/suggest-links", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { content, articleId } = req.body;

@@ -137,6 +137,181 @@ export function useProductStats() {
   });
 }
 
+export interface ActivityEvent {
+  id: string;
+  kind: "order" | "customer" | "review";
+  ts: string;
+  label: string;
+  sub: string;
+  hub: "nettbutikk" | "innhold";
+  link: string;
+}
+
+export function useActivityStream(limit = 20) {
+  const url = `/api/admin/activity-stream?limit=${limit}`;
+  return useQuery<ActivityEvent[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ActivityEvent[]>(url),
+  });
+}
+
+export interface TopProductTrendPoint {
+  day: string;
+  units: number;
+  revenue: number;
+}
+
+export interface TopProductRow {
+  id: string;
+  name: string;
+  slug: string;
+  category: string;
+  units: number;
+  revenue: number;
+  trend: TopProductTrendPoint[];
+  stockStatus: "unknown" | "ok" | "low" | "out";
+}
+
+export interface TopProductsResponse {
+  range: string;
+  days: number;
+  products: TopProductRow[];
+}
+
+export function useTopProducts(opts?: { range?: "today" | "week" | "month"; limit?: number }) {
+  const params = new URLSearchParams();
+  params.set("range", opts?.range ?? "week");
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const url = `/api/analytics/top-products?${params.toString()}`;
+  return useQuery<TopProductsResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<TopProductsResponse>(url),
+  });
+}
+
+export interface ChannelSplitRow {
+  channel: string;
+  orders: number;
+  revenue: number;
+  share: number;
+  deltaRevenue: number;
+}
+
+export interface ChannelSplitResponse {
+  days: number;
+  totalOrders: number;
+  totalRevenue: number;
+  channels: ChannelSplitRow[];
+}
+
+export function useChannelSplit(days = 30) {
+  const url = `/api/analytics/channel-split?days=${days}`;
+  return useQuery<ChannelSplitResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ChannelSplitResponse>(url),
+  });
+}
+
+export interface InventoryAlert {
+  productId: string;
+  productName: string;
+  slug: string;
+  stock: number;
+  threshold: number;
+  severity: "low" | "out" | "expiring";
+}
+
+export interface InventoryAlertsResponse {
+  synced: boolean;
+  alerts: InventoryAlert[];
+  lastSyncedAt: string | null;
+  message?: string;
+}
+
+export function useInventoryAlerts() {
+  return useQuery<InventoryAlertsResponse>({
+    queryKey: ["/api/admin/inventory/alerts"],
+    queryFn: () => fetchJson<InventoryAlertsResponse>("/api/admin/inventory/alerts"),
+  });
+}
+
+export interface ContentStats {
+  totalArticles: number;
+  published: number;
+  drafts: number;
+  queued: number;
+  needsReview: number;
+  lastPublished: { title: string; slug: string; publishedAt: string | null } | null;
+}
+
+export function useContentStats() {
+  return useQuery<ContentStats>({
+    queryKey: ["/api/admin/content/stats"],
+    queryFn: () => fetchJson<ContentStats>("/api/admin/content/stats"),
+  });
+}
+
+export interface MarketingStats {
+  activeCampaigns: number;
+  openAds: number;
+  totalSpend30d: number;
+  roas: number;
+  cumulativeRevenue: number;
+  totalConversions: number;
+  activeEmailFlows: number;
+}
+
+export function useMarketingStats() {
+  return useQuery<MarketingStats>({
+    queryKey: ["/api/admin/marketing/stats"],
+    queryFn: () => fetchJson<MarketingStats>("/api/admin/marketing/stats"),
+  });
+}
+
+export type IntegrationStatusBucket = "live" | "ok" | "warn" | "down";
+
+export interface IntegrationsPlatform {
+  platform: string;
+  status: string;
+  bucket: IntegrationStatusBucket;
+  consecutiveErrors: number;
+  lastSyncAt: string | null;
+  lastSuccessfulSync: string | null;
+}
+
+export interface IntegrationsStats {
+  statusCounts: Record<IntegrationStatusBucket, number>;
+  platformStatusCounts: Record<IntegrationStatusBucket, number>;
+  webhookStatusCounts: Record<IntegrationStatusBucket, number>;
+  platforms: IntegrationsPlatform[];
+  webhooksTotal: number;
+  webhooksActive: number;
+  syncErrors24h: number;
+  lastSync: { syncType: string; status: string; startedAt: string | null } | null;
+}
+
+export function useIntegrationsStats() {
+  return useQuery<IntegrationsStats>({
+    queryKey: ["/api/admin/integrations/stats"],
+    queryFn: () => fetchJson<IntegrationsStats>("/api/admin/integrations/stats"),
+  });
+}
+
+export interface SystemStats {
+  unreadNotifications: number;
+  auditEvents24h: number;
+  automationsActive: number;
+  autopilot: { enabled: boolean; lastRunAt: string | null; nextRunAt: string | null };
+  latestAudit: { action: string; entityType: string; adminUser: string; createdAt: string | null } | null;
+}
+
+export function useSystemStats() {
+  return useQuery<SystemStats>({
+    queryKey: ["/api/admin/system/stats"],
+    queryFn: () => fetchJson<SystemStats>("/api/admin/system/stats"),
+  });
+}
+
 export function formatNok(value: number): string {
   return new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(Math.round(value));
 }
