@@ -1628,7 +1628,7 @@ export function NerveShell({
           />
 
           <div className="flex-1 min-w-0 flex items-center gap-3 whitespace-nowrap overflow-hidden">
-            <h1 className="text-[20px] font-semibold tracking-tight text-slate-900 leading-none shrink-0">{pageTitle}</h1>
+            <h1 className="tracking-tight text-slate-900 shrink-0 text-[13px] font-medium">{pageTitle}</h1>
             <span
               className="inline-flex items-center gap-1.5 text-[9px] uppercase tracking-[0.15em] font-mono font-semibold px-2 py-0.5 rounded-md shrink-0"
               style={{
