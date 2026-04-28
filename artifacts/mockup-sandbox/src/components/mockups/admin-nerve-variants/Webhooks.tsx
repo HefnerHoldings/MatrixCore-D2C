@@ -1,87 +1,101 @@
-import { useCallback, useState } from "react";
-import { ACCENTS, AiInsightRow, Bars, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { useCallback, useMemo, useState } from "react";
+import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
 import { WebhookSkaperModalOverlay } from "./WebhookSkaperModal";
 import { WebhookDetaljDrawerOverlay, WebhookRecord } from "./WebhookDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
+import {
+  AdminWebhookRow,
+  formatRelative,
+  useAdminWebhookDeliveries,
+  useAdminWebhooks,
+  useIntegrationsStats,
+} from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.emerald;
 
+type WebhookTone = "ok" | "warn" | "crit";
 
-type EventChip = { label: string };
-type Hook = {
-  navn: string;
-  url: string;
-  events: EventChip[];
-  leveringer24: string;
-  suksess: string;
-  latens: string;
-  sist: string;
-  status: "ok" | "warn" | "crit";
-};
+function bucketTone(w: AdminWebhookRow): WebhookTone {
+  const failures = w.failureCount ?? 0;
+  if (!w.isActive) return "crit";
+  if (failures >= 3) return "crit";
+  if (failures > 0) return "warn";
+  return "ok";
+}
 
-const webhooks: Hook[] = [
-  { navn: "Shopify → orders.created",         url: "https://api.royal-tan.no/hooks/shopify/orders",       events: [{ label: "orders.created" }, { label: "orders.updated" }], leveringer24: "412", suksess: "99,8 %", latens: "84 ms",   sist: "for 12 sek", status: "ok"   },
-  { navn: "Shopify → fulfillments",           url: "https://api.royal-tan.no/hooks/shopify/fulfill",      events: [{ label: "fulfillment.created" }, { label: "tracking.updated" }], leveringer24: "184", suksess: "100 %", latens: "92 ms", sist: "for 38 sek", status: "ok"   },
-  { navn: "Klaviyo → email.opened",           url: "https://api.royal-tan.no/hooks/klaviyo/opened",       events: [{ label: "email.opened" }, { label: "email.clicked" }], leveringer24: "248", suksess: "92,4 %", latens: "168 ms", sist: "for 1 min",  status: "warn" },
-  { navn: "Klaviyo → profile.updated",        url: "https://api.royal-tan.no/hooks/klaviyo/profiles",     events: [{ label: "profile.updated" }, { label: "profile.created" }], leveringer24: "92",  suksess: "78,2 %", latens: "284 ms", sist: "for 2 min",  status: "crit" },
-  { navn: "Meta → leads",                      url: "https://api.royal-tan.no/hooks/meta/leads",          events: [{ label: "lead.created" }],                       leveringer24: "48",  suksess: "100 %",  latens: "118 ms", sist: "for 4 min",  status: "ok"   },
-  { navn: "Klarna → payment.captured",        url: "https://api.royal-tan.no/hooks/klarna/payments",      events: [{ label: "payment.captured" }, { label: "payment.failed" }], leveringer24: "184", suksess: "99,2 %", latens: "62 ms",  sist: "for 14 sek", status: "ok"   },
-  { navn: "Resend → email.delivered",         url: "https://api.royal-tan.no/hooks/resend/delivery",      events: [{ label: "email.delivered" }, { label: "email.bounced" }], leveringer24: "62",  suksess: "100 %",  latens: "48 ms",  sist: "for 22 sek", status: "ok"   },
-  { navn: "Twilio → sms.delivered",           url: "https://api.royal-tan.no/hooks/twilio/sms",           events: [{ label: "sms.delivered" }],                      leveringer24: "18",  suksess: "94,4 %", latens: "112 ms", sist: "for 18 min", status: "warn" },
-];
-
-type Levering = {
-  tid: string;
-  hook: string;
-  type: string;
-  status: "ok" | "warn" | "crit";
-  latens: string;
-  preview: string;
-};
-
-const leveringer: Levering[] = [
-  { tid: "for 4 sek",  hook: "Shopify → orders.created",   type: "orders.created",     status: "ok",   latens: "84 ms",    preview: "{ \"id\": 4892, \"total\": 1240, \"customer\": \"Anna B.\" }" },
-  { tid: "for 12 sek", hook: "Klarna → payment.captured",  type: "payment.captured",   status: "ok",   latens: "62 ms",    preview: "{ \"order_id\": \"#4892\", \"amount\": 1240 }" },
-  { tid: "for 38 sek", hook: "Shopify → fulfillments",     type: "fulfillment.created",status: "ok",   latens: "92 ms",    preview: "{ \"order\": \"#4891\", \"tracking\": \"PB1248NO\" }" },
-  { tid: "for 1 min",  hook: "Klaviyo → email.opened",     type: "email.opened",       status: "warn", latens: "284 ms",   preview: "{ \"profile\": \"marius@olsen.no\", \"campaign\": \"Sommer\" }" },
-  { tid: "for 2 min",  hook: "Klaviyo → profile.updated",  type: "profile.updated",    status: "crit", latens: "5 200 ms", preview: "{ \"error\": \"signature mismatch\", \"retry\": 2 }" },
-  { tid: "for 3 min",  hook: "Meta → leads",                type: "lead.created",       status: "ok",   latens: "118 ms",   preview: "{ \"form\": \"Bronze Glow\", \"email\": \"henrik@vatn.no\" }" },
-  { tid: "for 4 min",  hook: "Resend → email.delivered",   type: "email.delivered",    status: "ok",   latens: "48 ms",    preview: "{ \"to\": \"solveig@eide.no\", \"template\": \"velkomst\" }" },
-  { tid: "for 6 min",  hook: "Klaviyo → profile.updated",  type: "profile.updated",    status: "crit", latens: "5 100 ms", preview: "{ \"error\": \"signature mismatch\", \"retry\": 1 }" },
-];
-
-const feilPerHook = [8, 4, 2, 1, 1];
-const feilLabels  = ["Klaviyo profil", "Klaviyo opened", "Twilio SMS", "Shopify ordre", "Meta leads"];
+function statusLabel(tone: WebhookTone): string {
+  if (tone === "ok") return "● live";
+  if (tone === "warn") return "▲ feiler";
+  return "! av";
+}
 
 export function WebhooksPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const [showSkaper, setShowSkaper] = useState(false);
-  const buildHook = (idx: number): WebhookRecord => {
-    const h = webhooks[idx];
+  const webhooksQ = useAdminWebhooks();
+  const statsQ = useIntegrationsStats();
+
+  const rows: AdminWebhookRow[] = webhooksQ.data ?? [];
+  const isLoading = webhooksQ.isLoading;
+  const error = webhooksQ.error;
+
+  const totals = useMemo(() => {
+    const aktive = rows.filter((r) => r.isActive).length;
+    const feilede = rows.filter((r) => (r.failureCount ?? 0) > 0).length;
+    const platformer = new Set(
+      rows.map((r) => {
+        try {
+          return new URL(r.url).hostname;
+        } catch {
+          return r.url;
+        }
+      }),
+    ).size;
+    return { aktive, feilede, platformer };
+  }, [rows]);
+
+  const buildHook = (idx: number): WebhookRecord | null => {
+    const r = rows[idx];
+    if (!r) return null;
+    const tone = bucketTone(r);
     return {
-      id: String(idx),
-      navn: h.navn,
-      url: h.url,
-      events: h.events.map((e) => e.label),
-      leveringer24: h.leveringer24,
-      suksess: h.suksess,
-      latens: h.latens,
-      sist: h.sist,
-      status: h.status,
+      id: r.id,
+      navn: r.name,
+      url: r.url,
+      events: r.events ?? [],
+      leveringer24: "—",
+      suksess: "—",
+      latens: "—",
+      sist: formatRelative(r.lastTriggeredAt),
+      status: tone,
     };
   };
-  const resolveHook = useCallback((id: string): WebhookRecord | null => {
-    const idx = parseInt(id, 10);
-    if (isNaN(idx) || idx < 0 || idx >= webhooks.length) return null;
-    return buildHook(idx);
-  }, []);
+
+  const resolveHook = useCallback(
+    (id: string): WebhookRecord | null => {
+      const idx = rows.findIndex((r) => r.id === id);
+      if (idx < 0) return null;
+      return buildHook(idx);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows],
+  );
   const [valgtHook, setValgtHook] = useOverlayParam<WebhookRecord>("webhook", resolveHook);
+
+  const subtitle = isLoading
+    ? "Laster webhook-konfigurasjon …"
+    : error
+      ? "Klarte ikke hente webhooks fra serveren."
+      : rows.length === 0
+        ? "Ingen webhooks registrert i systemet."
+        : `${totals.aktive} aktive endepunkter · ${totals.platformer} plattformer · ${totals.feilede} med feil siste døgn.`;
+
   return (
     <>
       {embedded && (
         <div className="flex items-center justify-between">
           <div>
             <div className="text-[22px] font-semibold text-slate-900">Webhooks</div>
-            <div className="text-sm text-slate-500 mt-0.5">12 aktive endepunkter · 1 248 leveringer siste døgn · 8 feilede krever oppfølging.</div>
+            <div className="text-sm text-slate-500 mt-0.5" data-testid="text-webhooks-subtitle">{subtitle}</div>
           </div>
           <div className="flex items-center gap-2">
             <button className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-test-webhook">◎ Test webhook</button>
@@ -92,151 +106,289 @@ export function WebhooksPanel({ embedded = false }: { embedded?: boolean } = {})
       {!embedded && (
         <div>
           <div className="text-[22px] font-semibold text-slate-900">Webhooks</div>
-          <div className="text-sm text-slate-500 mt-0.5">12 aktive endepunkter · 1 248 leveringer siste døgn · 8 feilede krever oppfølging.</div>
+          <div className="text-sm text-slate-500 mt-0.5" data-testid="text-webhooks-subtitle">{subtitle}</div>
         </div>
       )}
-      <WebhooksPanelBody webhooks={webhooks} buildHook={buildHook} setValgtHook={setValgtHook} />
+      <WebhooksPanelBody
+        rows={rows}
+        isLoading={isLoading}
+        errorMessage={error ? String((error as Error).message ?? error) : null}
+        totals={totals}
+        webhooksTotal={statsQ.data?.webhooksTotal ?? null}
+        statsBuckets={statsQ.data?.webhookStatusCounts ?? null}
+        statsError={statsQ.error ? String((statsQ.error as Error).message ?? statsQ.error) : null}
+        buildHook={buildHook}
+        setValgtHook={setValgtHook}
+      />
       {showSkaper && <WebhookSkaperModalOverlay onClose={() => setShowSkaper(false)} />}
       {valgtHook && <WebhookDetaljDrawerOverlay record={valgtHook} onClose={() => setValgtHook(null)} />}
     </>
   );
 }
 
-function WebhooksPanelBody({ webhooks, buildHook, setValgtHook }: {
-  webhooks: Hook[];
-  buildHook: (idx: number) => WebhookRecord;
+function WebhooksPanelBody({
+  rows,
+  isLoading,
+  errorMessage,
+  totals,
+  webhooksTotal,
+  statsBuckets,
+  statsError,
+  buildHook,
+  setValgtHook,
+}: {
+  rows: AdminWebhookRow[];
+  isLoading: boolean;
+  errorMessage: string | null;
+  totals: { aktive: number; feilede: number; platformer: number };
+  webhooksTotal: number | null;
+  statsBuckets: { live: number; ok: number; warn: number; down: number } | null;
+  statsError: string | null;
+  buildHook: (idx: number) => WebhookRecord | null;
   setValgtHook: (rec: WebhookRecord, id: string) => void;
 }) {
+  const aktiveValue = isLoading ? "…" : String(totals.aktive);
+  const feiledeValue = isLoading ? "…" : String(totals.feilede);
+  const platformValue = isLoading ? "…" : String(totals.platformer);
+  const liveValue =
+    statsBuckets ? String(statsBuckets.live) : isLoading ? "…" : "—";
+
+  const aiItems: Parameters<typeof AiInsightRow>[0]["items"] = [];
+  if (errorMessage) {
+    aiItems.push({
+      tone: "kritisk",
+      label: "DATAFEIL",
+      text: "Klarte ikke å hente webhook-listen fra serveren.",
+      sub: errorMessage,
+    });
+  } else if (rows.length === 0 && !isLoading) {
+    aiItems.push({
+      tone: "advarsel",
+      label: "INGEN WEBHOOKS",
+      text: "Ingen webhook-endepunkter er konfigurert ennå.",
+      sub: "Opprett et endepunkt for å motta sanntids-events fra koblede plattformer.",
+    });
+  } else {
+    if (totals.feilede > 0) {
+      aiItems.push({
+        tone: "advarsel",
+        label: "FEILER",
+        text: `${totals.feilede} webhook${totals.feilede === 1 ? "" : "s"} har registrert feil.`,
+        sub: "Sjekk endepunkts-signatur og at mottakeren svarer 2xx innen 5 sekunder.",
+      });
+    }
+    if (statsBuckets && statsBuckets.down > 0) {
+      aiItems.push({
+        tone: "kritisk",
+        label: "NEDE",
+        text: `${statsBuckets.down} webhook${statsBuckets.down === 1 ? " er" : "s er"} nede eller har 3+ feil på rad.`,
+        sub: "Backoff er aktivt — undersøk og reaktiver manuelt når årsaken er løst.",
+      });
+    }
+    if (aiItems.length === 0) {
+      aiItems.push({
+        tone: "mulighet",
+        label: "ALT GRØNT",
+        text: "Alle aktive webhooks svarer normalt.",
+        sub: "Ingen feilede leveringer registrert i kontrollintervallet.",
+      });
+    }
+  }
+
   return (
     <>
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE WEBHOOKS"   value="12"     sub="3 plattformer"           delta="+2 denne uka"     deltaTone="up"   icon="⊕" />
-        <KpiCard accent={accent} label="LEVERINGER 24T"    value="1 248"  sub="snitt 1 084 / døgn"      delta="+15% vs i går"    deltaTone="up"   icon="≡" />
-        <KpiCard accent={accent} label="FEILEDE"           value="8"      sub="0,64% av total"          delta="+3 vs i går"      deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label="GJ.SNITT-LATENS"   value="84 ms"  sub="måltall 250 ms"          delta="−12 ms denne uka" deltaTone="up"   icon="↻" />
+        <KpiCard accent={accent} label="AKTIVE WEBHOOKS"   value={aktiveValue} sub={`av ${webhooksTotal ?? rows.length} totalt`} icon="⊕" />
+        <KpiCard accent={accent} label="PLATTFORMER"        value={platformValue} sub="unike domener" icon="≡" />
+        <KpiCard accent={accent} label="MED FEIL"           value={feiledeValue} sub="failureCount > 0" deltaTone="down" icon="!" />
+        <KpiCard accent={accent} label="LIVE STATUS"        value={liveValue}    sub={statsBuckets ? `${statsBuckets.warn} treg · ${statsBuckets.down} nede` : "fra integrasjons-stats"} icon="↻" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "advarsel", label: "ADVARSEL · KLAVIYO", text: "profile.updated har 8 feilede leveringer siste 24 t — backoff aktivt", sub: "Endepunkt-signatur feiler. Sjekk at API-nøkkelen ikke er rotert hos Klaviyo uten oppdatering her." },
-          { tone: "mulighet", label: "OPTIMALISERING",      text: "Shopify orders.created leverer på 84 ms — godt under måltallet på 250 ms", sub: "Ingen tiltak nødvendig. Vurder å bruke samme rate-limit-konfigurasjon for fulfillment-endepunktet." },
-        ]}
-      />
-
-      <div className="grid grid-cols-12 gap-4">
-      <Card
-        title="Webhooks"
-        subtitle="Alle aktive endepunkter — sortert etter leveranse-volum"
-        className="col-span-12"
-        action={<button className={`text-[11px] ${accent.text} font-mono tracking-wider`} data-testid="btn-export-webhooks">↧ EKSPORTER LISTE</button>}
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2 font-medium">Navn</th>
-                <th className="text-left py-2 font-medium">Endepunkt</th>
-                <th className="text-left py-2 font-medium">Hendelser</th>
-                <th className="text-right py-2 font-medium">Leveringer 24t</th>
-                <th className="text-right py-2 font-medium">Suksessrate</th>
-                <th className="text-right py-2 font-medium">Gj.snitt-latens</th>
-                <th className="text-left pl-4 py-2 font-medium">Sist levert</th>
-                <th className="text-left py-2 font-medium">Status</th>
-                <th className="text-right py-2 font-medium">Handling</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {webhooks.map((h, i) => (
-                <tr
-                  key={h.navn}
-                  className="cursor-pointer hover:bg-slate-50 transition"
-                  onClick={() => setValgtHook(buildHook(i), String(i))}
-                  data-testid={`row-webhook-${i}`}
-                >
-                  <td className="py-2.5 font-medium text-slate-800">{h.navn}</td>
-                  <td className="py-2.5 font-mono text-[11px] text-slate-500 max-w-[220px] truncate">{h.url}</td>
-                  <td className="py-2.5">
-                    <div className="flex flex-wrap gap-1">
-                      {h.events.map((ev) => (
-                        <span key={ev.label} className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${accent.soft} ${accent.text}`} data-testid={`chip-event-${i}-${ev.label}`}>{ev.label}</span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="py-2.5 text-right tabular-nums font-semibold text-slate-800">{h.leveringer24}</td>
-                  <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-600">{h.suksess}</td>
-                  <td className="py-2.5 text-right font-mono text-[12px] text-slate-600 tabular-nums">{h.latens}</td>
-                  <td className="pl-4 py-2.5 text-[11px] text-slate-500 font-mono whitespace-nowrap">{h.sist}</td>
-                  <td className="py-2.5">
-                    <StatusPill tone={h.status}>
-                      {h.status === "ok" ? "● live" : h.status === "warn" ? "▲ tregt" : "! feilet"}
-                    </StatusPill>
-                  </td>
-                  <td className="py-2.5 text-right">
-                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-view-log-${i}`}>Vis logg →</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      </div>
+      {(aiItems.length > 0 || statsError) && (
+        <AiInsightRow
+          items={
+            statsError && aiItems.length === 0
+              ? [{ tone: "kritisk", label: "DATAFEIL", text: "Klarte ikke å hente integrasjons-statistikk.", sub: statsError }]
+              : aiItems
+          }
+        />
+      )}
 
       <div className="grid grid-cols-12 gap-4">
         <Card
-          className="col-span-7"
-          title="Siste leveringer"
-          subtitle="8 nyeste · sanntid"
+          title="Webhooks"
+          subtitle={
+            isLoading
+              ? "Henter konfigurasjon …"
+              : errorMessage
+                ? "Kunne ikke laste data."
+                : rows.length === 0
+                  ? "Ingen endepunkter registrert."
+                  : `${rows.length} registrerte endepunkter — sortert etter sist trigget`
+          }
+          className="col-span-12"
           action={
-            <span className={`text-[11px] ${accent.text} font-mono tracking-wider flex items-center gap-1.5`}>
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: accent.hex, boxShadow: `0 0 6px ${accent.hex}` }} />
-              STREAMER
-            </span>
+            <button
+              className={`text-[11px] ${accent.text} font-mono tracking-wider`}
+              data-testid="btn-export-webhooks"
+              disabled={rows.length === 0}
+            >
+              ↧ EKSPORTER LISTE
+            </button>
           }
         >
-          <ul className="divide-y divide-slate-100">
-            {leveringer.map((l, i) => (
-              <li key={i} className="py-2.5 grid grid-cols-12 gap-3 items-center" data-testid={`row-delivery-${i}`}>
-                <div className="col-span-2 text-[11px] font-mono text-slate-500 tabular-nums">{l.tid}</div>
-                <div className="col-span-4 min-w-0">
-                  <div className="text-[12px] font-medium text-slate-800 truncate">{l.hook}</div>
-                  <div className="text-[10px] font-mono text-slate-500 truncate">{l.type}</div>
-                </div>
-                <div className="col-span-2">
-                  <StatusPill tone={l.status}>
-                    {l.status === "ok" ? "● levert" : l.status === "warn" ? "▲ tregt" : "! feilet"}
-                  </StatusPill>
-                </div>
-                <div className={`col-span-1 text-right font-mono text-[11px] tabular-nums ${l.status === "crit" ? "text-rose-600 font-semibold" : "text-slate-600"}`}>{l.latens}</div>
-                <div className="col-span-3 text-right">
-                  <button className={`text-[10px] ${accent.text} font-mono tracking-wider hover:underline`} data-testid={`btn-view-payload-${i}`}>Vis nyttelast →</button>
-                  <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5" title={l.preview}>{l.preview}</div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Card>
-
-        <Card
-          className="col-span-5"
-          title="Feilede leveringer per webhook"
-          subtitle="Siste 24 timer · 16 totalt"
-        >
-          <Bars data={feilPerHook} color={accent.hex} labels={feilLabels} height={160} highlight={0} />
-          <ul className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100 space-y-1.5">
-            {feilPerHook.map((v, i) => (
-              <li key={feilLabels[i]} className="flex items-center justify-between" data-testid={`row-fail-${i}`}>
-                <span className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full" style={{ background: i === 0 ? "#F59E0B" : accent.hex }} />
-                  {feilLabels[i]}
-                </span>
-                <span className="tabular-nums font-semibold text-slate-700">{v}</span>
-              </li>
-            ))}
-          </ul>
+          {isLoading && (
+            <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-loading-webhooks">
+              Laster webhook-konfigurasjon …
+            </div>
+          )}
+          {!isLoading && errorMessage && (
+            <div className="py-6 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="text-error-webhooks">
+              <div className="font-semibold">Klarte ikke hente webhooks</div>
+              <div className="font-mono text-[11px] mt-1">{errorMessage}</div>
+            </div>
+          )}
+          {!isLoading && !errorMessage && rows.length === 0 && (
+            <EmptyState
+              title="Ingen webhooks konfigurert"
+              body="Når du kobler til Shopify, WooCommerce, Klaviyo eller andre plattformer vil endepunkter dukke opp her."
+              testId="empty-webhooks"
+            />
+          )}
+          {!isLoading && !errorMessage && rows.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
+                  <tr>
+                    <th className="text-left py-2 font-medium">Navn</th>
+                    <th className="text-left py-2 font-medium">Endepunkt</th>
+                    <th className="text-left py-2 font-medium">Hendelser</th>
+                    <th className="text-right py-2 font-medium">Feil-teller</th>
+                    <th className="text-left pl-4 py-2 font-medium">Sist trigget</th>
+                    <th className="text-left py-2 font-medium">Status</th>
+                    <th className="text-right py-2 font-medium">Handling</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rows.map((r, i) => {
+                    const tone = bucketTone(r);
+                    return (
+                      <tr
+                        key={r.id}
+                        className="cursor-pointer hover:bg-slate-50 transition"
+                        onClick={() => {
+                          const rec = buildHook(i);
+                          if (rec) setValgtHook(rec, r.id);
+                        }}
+                        data-testid={`row-webhook-${r.id}`}
+                      >
+                        <td className="py-2.5 font-medium text-slate-800" data-testid={`text-webhook-name-${r.id}`}>{r.name}</td>
+                        <td className="py-2.5 font-mono text-[11px] text-slate-500 max-w-[260px] truncate" data-testid={`text-webhook-url-${r.id}`}>{r.url}</td>
+                        <td className="py-2.5">
+                          <div className="flex flex-wrap gap-1">
+                            {(r.events ?? []).length === 0 && (
+                              <span className="text-[11px] text-slate-400 italic">ingen</span>
+                            )}
+                            {(r.events ?? []).map((ev) => (
+                              <span key={ev} className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${accent.soft} ${accent.text}`} data-testid={`chip-event-${r.id}-${ev}`}>{ev}</span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums font-semibold text-slate-800" data-testid={`text-webhook-failures-${r.id}`}>{r.failureCount ?? 0}</td>
+                        <td className="pl-4 py-2.5 text-[11px] text-slate-500 font-mono whitespace-nowrap" data-testid={`text-webhook-sist-${r.id}`}>{formatRelative(r.lastTriggeredAt)}</td>
+                        <td className="py-2.5">
+                          <StatusPill tone={tone}>{statusLabel(tone)}</StatusPill>
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-view-log-${r.id}`}>Vis logg →</button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
       </div>
+
+      {rows.length > 0 && <RecentDeliveriesCard webhookId={rows[0].id} webhookName={rows[0].name} />}
     </>
+  );
+}
+
+function RecentDeliveriesCard({ webhookId, webhookName }: { webhookId: string; webhookName: string }) {
+  const dq = useAdminWebhookDeliveries(webhookId);
+  const deliveries = dq.data ?? [];
+
+  return (
+    <div className="grid grid-cols-12 gap-4">
+      <Card
+        className="col-span-12"
+        title="Siste leveringer"
+        subtitle={`Endepunkt: ${webhookName} · 50 nyeste`}
+        action={
+          <span className={`text-[11px] ${accent.text} font-mono tracking-wider`}>
+            {dq.isLoading ? "LASTER …" : `${deliveries.length} REGISTRERT`}
+          </span>
+        }
+      >
+        {dq.isLoading && (
+          <div className="py-6 text-center text-[12px] text-slate-500" data-testid="text-loading-deliveries">
+            Laster leveranser …
+          </div>
+        )}
+        {dq.error && (
+          <div className="py-6 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-3" data-testid="text-error-deliveries">
+            <div className="font-semibold">Klarte ikke hente leveranser</div>
+            <div className="font-mono text-[11px] mt-1">{String((dq.error as Error).message ?? dq.error)}</div>
+          </div>
+        )}
+        {!dq.isLoading && !dq.error && deliveries.length === 0 && (
+          <EmptyState
+            title="Ingen leveringer registrert"
+            body="Når dette endepunktet trigges vil leveranse-historikk dukke opp her."
+            testId="empty-deliveries"
+          />
+        )}
+        {deliveries.length > 0 && (
+          <ul className="divide-y divide-slate-100">
+            {deliveries.map((d) => {
+              const tone: "ok" | "warn" | "crit" = d.success ? "ok" : (d.responseStatus ?? 0) >= 500 ? "crit" : "warn";
+              return (
+                <li key={d.id} className="py-2.5 grid grid-cols-12 gap-3 items-center" data-testid={`row-delivery-${d.id}`}>
+                  <div className="col-span-2 text-[11px] font-mono text-slate-500 tabular-nums">{formatRelative(d.createdAt)}</div>
+                  <div className="col-span-4 min-w-0">
+                    <div className="text-[12px] font-medium text-slate-800 truncate">{d.event}</div>
+                    <div className="text-[10px] font-mono text-slate-500 truncate">forsøk: {d.attemptCount}</div>
+                  </div>
+                  <div className="col-span-2">
+                    <StatusPill tone={tone}>
+                      {d.success ? "● levert" : d.responseStatus ? `! ${d.responseStatus}` : "! feilet"}
+                    </StatusPill>
+                  </div>
+                  <div className="col-span-1 text-right font-mono text-[11px] tabular-nums text-slate-600">{d.responseStatus ?? "—"}</div>
+                  <div className="col-span-3 text-right text-[10px] font-mono text-slate-400 truncate" title={d.payload}>{d.payload.slice(0, 60)}</div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function EmptyState({ title, body, testId }: { title: string; body: string; testId: string }) {
+  return (
+    <div
+      className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center"
+      data-testid={testId}
+    >
+      <div className="text-[13px] font-semibold text-slate-700">{title}</div>
+      <div className="text-[12px] text-slate-500 mt-1">{body}</div>
+      <div className="text-[10px] font-mono tracking-wider text-slate-400 mt-2">IKKE AKTIVERT</div>
+    </div>
   );
 }
 

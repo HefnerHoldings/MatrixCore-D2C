@@ -312,6 +312,169 @@ export function useSystemStats() {
   });
 }
 
+export interface AdminWebhookRow {
+  id: string;
+  name: string;
+  url: string;
+  events: string[] | null;
+  isActive: boolean;
+  lastTriggeredAt: string | null;
+  failureCount: number;
+  createdAt: string;
+}
+
+export function useAdminWebhooks() {
+  return useQuery<AdminWebhookRow[]>({
+    queryKey: ["/api/admin/webhooks"],
+    queryFn: () => fetchJson<AdminWebhookRow[]>("/api/admin/webhooks"),
+  });
+}
+
+export interface AdminWebhookDelivery {
+  id: string;
+  webhookId: string;
+  event: string;
+  payload: string;
+  responseStatus: number | null;
+  responseBody: string | null;
+  success: boolean;
+  attemptCount: number;
+  createdAt: string;
+}
+
+export function useAdminWebhookDeliveries(webhookId: string | null) {
+  return useQuery<AdminWebhookDelivery[]>({
+    queryKey: [`/api/admin/webhooks/${webhookId}/deliveries`],
+    queryFn: () =>
+      fetchJson<AdminWebhookDelivery[]>(
+        `/api/admin/webhooks/${webhookId}/deliveries`,
+      ),
+    enabled: !!webhookId,
+  });
+}
+
+export interface AdminApiKeyRow {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  permissions: string[] | null;
+  rateLimit: number | null;
+  isActive: boolean;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export function useAdminApiKeys() {
+  return useQuery<AdminApiKeyRow[]>({
+    queryKey: ["/api/admin/api-keys"],
+    queryFn: () => fetchJson<AdminApiKeyRow[]>("/api/admin/api-keys"),
+  });
+}
+
+export interface AdminSiteRow {
+  id: string;
+  name: string;
+  displayName: string | null;
+  siteType: string | null;
+  baseUrl: string;
+  themeColor: string | null;
+  isActive: boolean | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useAdminSites() {
+  return useQuery<AdminSiteRow[]>({
+    queryKey: ["/api/admin/sites"],
+    queryFn: () => fetchJson<AdminSiteRow[]>("/api/admin/sites"),
+  });
+}
+
+export interface CampaignPageRow {
+  id: string;
+  campaignId: string | null;
+  pageType: string;
+  title: string;
+  slug: string;
+  status: string;
+  views: number | null;
+  conversions: number | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+}
+
+export function useCampaignPages() {
+  return useQuery<CampaignPageRow[]>({
+    queryKey: ["/api/campaign-pages"],
+    queryFn: () => fetchJson<CampaignPageRow[]>("/api/campaign-pages"),
+  });
+}
+
+export interface MarketingConnectionRow {
+  id: string;
+  platform: string;
+  status: string | null;
+  consecutiveErrors: number | null;
+  lastSyncAt: string | null;
+  lastSuccessfulSync: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useMarketingConnections() {
+  return useQuery<MarketingConnectionRow[]>({
+    queryKey: ["/api/marketing/connections"],
+    queryFn: () => fetchJson<MarketingConnectionRow[]>("/api/marketing/connections"),
+  });
+}
+
+export interface WooSyncLogRow {
+  id: string;
+  syncType: string;
+  status: string;
+  recordsProcessed: number | null;
+  recordsCreated: number | null;
+  recordsUpdated: number | null;
+  errors: string | null;
+  startedAt: string;
+  completedAt: string | null;
+  duration: number | null;
+}
+
+export function useWooSyncLog(opts?: { limit?: number; sinceIso?: string }) {
+  const params = new URLSearchParams();
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.sinceIso) params.set("since", opts.sinceIso);
+  const qs = params.toString();
+  const url = `/api/admin/woo/sync-log${qs ? `?${qs}` : ""}`;
+  return useQuery<WooSyncLogRow[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<WooSyncLogRow[]>(url),
+  });
+}
+
+export interface MarketingWebhookLogRow {
+  id: string;
+  platform: string | null;
+  status: string;
+  recordsProcessed: number | null;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
+export function useMarketingWebhookLog() {
+  return useQuery<MarketingWebhookLogRow[]>({
+    queryKey: ["/api/marketing/webhook-log"],
+    queryFn: () => fetchJson<MarketingWebhookLogRow[]>("/api/marketing/webhook-log"),
+  });
+}
+
 export function formatNok(value: number): string {
   return new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(Math.round(value));
 }
