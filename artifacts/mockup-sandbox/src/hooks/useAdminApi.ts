@@ -493,6 +493,7 @@ export function useSystemStats() {
   });
 }
 
+// --- Admin: webhooks, API keys, sites (from HEAD) ---
 export interface AdminWebhookRow {
   id: string;
   name: string;
@@ -572,7 +573,96 @@ export function useAdminSites() {
   });
 }
 
-export interface CampaignPageRow {
+// --- Innhold: articles (Task #160) ---
+export interface ArticleSummary {
+  id: string;
+  title: string;
+  slug: string;
+  status: string;
+  excerpt: string | null;
+  publishedAt: string | null;
+  views: number | null;
+  categoryId: string | null;
+  featuredImageUrl: string | null;
+  featuredImageAlt: string | null;
+  authorId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  keywords: string[] | null;
+  metaTitle: string | null;
+  metaDescription: string | null;
+  imageStatus: string | null;
+  deletedAt: string | null;
+  scheduledAt: string | null;
+  unpublishAt: string | null;
+  seoScore: number | null;
+  readabilityScore: number | null;
+  aiQualityScore: number | null;
+}
+
+export interface ArticleDetail extends ArticleSummary {
+  content: string | null;
+  articleInternalLinks: unknown[] | null;
+}
+
+export function useArticles(opts?: { status?: string; categoryId?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.categoryId) params.set("categoryId", opts.categoryId);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/articles${qs ? `?${qs}` : ""}`;
+  return useQuery<ArticleSummary[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ArticleSummary[]>(url),
+  });
+}
+
+export function useArticle(id: string | null | undefined) {
+  return useQuery<ArticleDetail>({
+    queryKey: [`/api/articles/${id}`],
+    queryFn: () => fetchJson<ArticleDetail>(`/api/articles/${id}`),
+    enabled: Boolean(id),
+  });
+}
+
+// --- Innhold: media library (Task #160) ---
+export interface MediaAsset {
+  id: string;
+  type: string;
+  filename: string;
+  originalName: string | null;
+  mimeType: string | null;
+  size: number | null;
+  url: string | null;
+  altText: string | null;
+  title: string | null;
+  description: string | null;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+  thumbnailPath: string | null;
+  tags: string | null;
+  aiGenerated: boolean | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useMedia(opts?: { type?: string; search?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.type) params.set("type", opts.type);
+  if (opts?.search) params.set("search", opts.search);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/media${qs ? `?${qs}` : ""}`;
+  return useQuery<MediaAsset[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<MediaAsset[]>(url),
+  });
+}
+
+// --- Campaign pages: unified shape (HEAD utm fields + Task #160 A/B + message-match) ---
+export interface CampaignPage {
   id: string;
   campaignId: string | null;
   pageType: string;
@@ -584,18 +674,26 @@ export interface CampaignPageRow {
   utmSource: string | null;
   utmMedium: string | null;
   utmCampaign: string | null;
+  angle: string | null;
+  tone: string | null;
+  abVariantOf: string | null;
+  abVariantLabel: string | null;
+  messageMatchScore: number | null;
   createdAt: string;
   updatedAt: string;
   publishedAt: string | null;
 }
 
+export type CampaignPageRow = CampaignPage;
+
 export function useCampaignPages() {
-  return useQuery<CampaignPageRow[]>({
+  return useQuery<CampaignPage[]>({
     queryKey: ["/api/campaign-pages"],
-    queryFn: () => fetchJson<CampaignPageRow[]>("/api/campaign-pages"),
+    queryFn: () => fetchJson<CampaignPage[]>("/api/campaign-pages"),
   });
 }
 
+// --- Marketing connections, Woo sync, webhook log (from HEAD) ---
 export interface MarketingConnectionRow {
   id: string;
   platform: string;
@@ -653,6 +751,191 @@ export function useMarketingWebhookLog() {
   return useQuery<MarketingWebhookLogRow[]>({
     queryKey: ["/api/marketing/webhook-log"],
     queryFn: () => fetchJson<MarketingWebhookLogRow[]>("/api/marketing/webhook-log"),
+  });
+}
+
+// --- Innhold: keywords, AI visibility, automation, experiments, content plans, internal links (Task #160) ---
+export interface TrackedKeyword {
+  id: string;
+  keyword: string;
+  country: string | null;
+  source: string | null;
+  articleId: string | null;
+  articleTitle: string | null;
+  isActive: boolean | null;
+  position: number | null;
+  previousPosition: number | null;
+  clicks: number | null;
+  impressions: number | null;
+  ctr: number | null;
+  lastCheckedAt: string | null;
+  positionHistory: unknown;
+  serpSnapshot: unknown;
+  latestSerp: unknown;
+  createdAt: string;
+}
+
+export function useTrackedKeywords() {
+  return useQuery<TrackedKeyword[]>({
+    queryKey: ["/api/admin/keywords/tracked"],
+    queryFn: () => fetchJson<TrackedKeyword[]>("/api/admin/keywords/tracked"),
+  });
+}
+
+export interface AiVisibilityCompetitor {
+  name: string;
+  aiMentions: number;
+  avgAiPosition: number | null;
+  avgSerpPosition: number | null;
+  keywordsTracked: number;
+  trend: number | null;
+}
+
+export interface AiVisibilityKeywordResult {
+  keyword: string;
+  shareOfVoice: number;
+  sovDelta: number | null;
+  positionDelta: number | null;
+  serpPosition: number | null;
+  citedModels: number;
+  models: Record<string, { cited: boolean; position: number | null; responseType: string | null }>;
+}
+
+export interface AiVisibilityDashboard {
+  currentScore: number | null;
+  scoreTrend: number;
+  citationRate: number;
+  avgShareOfVoice: number;
+  keywordsChecked: number;
+  keywordsCited: number;
+  serpAvgPosition: number | null;
+  visibilityGap: number | null;
+  history: { score: number | null; weekNumber: number | null; createdAt: string | null }[];
+  keywordResults: AiVisibilityKeywordResult[];
+  topCompetitors: AiVisibilityCompetitor[];
+  lastCheckedAt: string | null;
+}
+
+export function useAiVisibility() {
+  return useQuery<AiVisibilityDashboard>({
+    queryKey: ["/api/admin/ai-visibility"],
+    queryFn: () => fetchJson<AiVisibilityDashboard>("/api/admin/ai-visibility"),
+  });
+}
+
+export interface ScheduleRunSuggestion {
+  type: string;
+  label: string;
+  autoChecked: boolean;
+  payload: Record<string, unknown>;
+}
+
+export interface AutomationSuggestionsResponse {
+  scheduleRunIds: string[];
+  suggestions: ScheduleRunSuggestion[];
+}
+
+export function useAutomationSuggestions() {
+  return useQuery<AutomationSuggestionsResponse>({
+    queryKey: ["/api/admin/automation/suggestions"],
+    queryFn: () => fetchJson<AutomationSuggestionsResponse>("/api/admin/automation/suggestions"),
+  });
+}
+
+export interface MarketingExperiment {
+  id: string;
+  name: string;
+  description: string | null;
+  status: string;
+  productSlug: string | null;
+  platforms: string[] | null;
+  landingPages: string[] | null;
+  weeklyBudget: number | null;
+  totalBudget: number | null;
+  utmCampaign: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  plannedDurationWeeks: number | null;
+  goalDescription: string | null;
+  goalMetric: string | null;
+  goalTarget: number | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useExperiments() {
+  return useQuery<MarketingExperiment[]>({
+    queryKey: ["/api/admin/experiments"],
+    queryFn: () => fetchJson<MarketingExperiment[]>("/api/admin/experiments"),
+  });
+}
+
+export interface ContentPlan {
+  id: string;
+  month: number;
+  year: number;
+  status: string;
+  totalArticles: number | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export function useContentPlans() {
+  return useQuery<ContentPlan[]>({
+    queryKey: ["/api/admin/content-plans"],
+    queryFn: () => fetchJson<ContentPlan[]>("/api/admin/content-plans"),
+  });
+}
+
+export interface ContentPlanItem {
+  id: string;
+  planId: string;
+  searchPhrase: string;
+  publishDate: string;
+  dayOfWeek: string | null;
+  status: string;
+  track: string | null;
+  articleId: string | null;
+  estimatedVolume: number | null;
+  estimatedTraffic: number | null;
+  competition: string | null;
+  relevanceScore: number | null;
+  estimatedValue: number | null;
+  searchIntent: string | null;
+  pillarArticleId: string | null;
+  clusterRole: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContentPlanWithItems {
+  plan: ContentPlan;
+  items: ContentPlanItem[];
+}
+
+export function useContentPlanDetail(id: string | null | undefined) {
+  return useQuery<ContentPlanWithItems>({
+    queryKey: [`/api/admin/content-plans/${id}`],
+    queryFn: () => fetchJson<ContentPlanWithItems>(`/api/admin/content-plans/${id}`),
+    enabled: Boolean(id),
+  });
+}
+
+export interface InternalLinkArticleStat {
+  id: string;
+  title: string;
+  slug: string;
+  outgoingLinks: number;
+  incomingLinks: number;
+}
+
+export function useInternalLinkStats() {
+  return useQuery<InternalLinkArticleStat[]>({
+    queryKey: ["/api/admin/internal-links/stats"],
+    queryFn: () => fetchJson<InternalLinkArticleStat[]>("/api/admin/internal-links/stats"),
   });
 }
 

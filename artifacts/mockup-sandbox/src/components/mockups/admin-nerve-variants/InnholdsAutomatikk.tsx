@@ -1,6 +1,24 @@
+import { useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
+import { useAutomationSuggestions, type ScheduleRunSuggestion } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
+
+function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+  );
+}
+
+function suggestionChannel(type: string): string {
+  if (type.includes("internal_link")) return "Intern lenking";
+  if (type.includes("topic") || type.includes("article")) return "Blogg";
+  if (type.includes("seo")) return "SEO-side";
+  if (type.includes("review")) return "Trustpilot";
+  if (type.includes("newsletter")) return "Nyhetsbrev";
+  if (type.includes("schedule")) return "Plan-justering";
+  return "Forslag";
+}
 
 
 
@@ -35,23 +53,6 @@ const pipelines: Pipeline[] = [
   { navn: "Ukentlig oppsummering — VIP",    trigger: "Ukentlig oppsummering",   modell: "GPT-4o", autoPub: false, kjort: 8,  godkjent: 38, status: "Feilet",  statusTone: "crit" },
 ];
 
-type QueueItem = {
-  tid: string;
-  pipeline: string;
-  hva: string;
-  kanal: string;
-  tokens: string;
-};
-
-const koen: QueueItem[] = [
-  { tid: "om 12 min", pipeline: "Sesong-keywords (sommer)",      hva: "Artikkel om vinter-bronze for nordmenn",       kanal: "Blogg",       tokens: "4 200" },
-  { tid: "om 1 t",    pipeline: "Manglende produkt-tekst",       hva: "Beskrivelse for Express Bronze Tan 100ml",     kanal: "SEO-side",    tokens: "1 800" },
-  { tid: "om 2 t",    pipeline: "Anmeldelse-respons (Trustpilot)", hva: "Svar på 4 nye anmeldelser fra royal-tan.no", kanal: "Trustpilot",  tokens: "1 200" },
-  { tid: "om 3 t",    pipeline: "Konkurrent-gap → blogg",         hva: "Sammenligning Self-Tan Mousse Light vs konk.", kanal: "Blogg",       tokens: "5 600" },
-  { tid: "om 5 t",    pipeline: "Lav-trafikk-keyword-fyller",     hva: "12 utkast for «bronze drops vinter 2026»",     kanal: "SEO-side",    tokens: "8 400" },
-  { tid: "om 8 t",    pipeline: "Ukentlig oppsummering — VIP",    hva: "Nyhetsbrev til 1 248 VIP-medlemmer",           kanal: "Nyhetsbrev",  tokens: "3 100" },
-];
-
 const ytelseBars = [88, 92, 74, 56, 81, 42, 96, 38];
 const ytelseLabels = ["Sesong", "Ny kat.", "Lav-traf.", "Konk.", "Mangler", "RSS", "Anmeld.", "Ukentlig"];
 
@@ -82,6 +83,9 @@ const regler: Regel[] = [
 export default function InnholdsAutomatikk() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
+  const sugQ = useAutomationSuggestions();
+  const sugData = sugQ.data;
+  const queue = useMemo<ScheduleRunSuggestion[]>(() => sugData?.suggestions ?? [], [sugData]);
   return (
     <NerveShell
       activeHub="innhold"
@@ -100,24 +104,33 @@ export default function InnholdsAutomatikk() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Innholds-automatikk — 12 aktive pipelines</div>
-        <div className="text-sm text-slate-500 mt-0.5">184 kjøringer siste 7 dager · 67 auto-publisert · 14 elementer i godkjennings-kø.</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-auto-heading">Innholds-automatikk</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-auto-sub">
+          {sugQ.isSuccess
+            ? `${queue.length} AI-forslag i køen · basert på ${sugData?.scheduleRunIds.length ?? 0} planlagte/utførte kjøringer.`
+            : "Henter automatikk-forslag…"}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE PIPELINES"   value="12"  sub="av totalt 18 oppsatte"      delta="+2 siste mnd"     deltaTone="up"      icon="↻" />
-        <KpiCard accent={accent} label="KJØRT 7d"           value="184" sub="snitt 26 / dag"             delta="+18 % vs forrige" deltaTone="up"      icon="◎" />
-        <KpiCard accent={accent} label="AUTO-PUBLISERT 7d"  value="67"  sub="36 % av alle kjøringer"     delta="+12 vs forrige"   deltaTone="up"      icon="✓" />
-        <KpiCard accent={accent} label="GODKJENNINGS-KØ"    value="14"  sub="venter på redaksjonell sjekk" delta="3 over SLA"      deltaTone="down"    icon="!" />
+        <KpiCard accent={accent} label="AI-FORSLAG I KØ"    value={sugQ.isSuccess ? String(queue.length) : "—"} sub="basert på siste analyse" icon="↻" />
+        <KpiCard accent={accent} label="PLANLAGTE KJØRINGER" value={sugQ.isSuccess ? String(sugData?.scheduleRunIds.length ?? 0) : "—"} sub="påvirket av forslagene" icon="◎" />
+        <KpiCard accent={accent} label="AKTIVE PIPELINES"   value="12"  sub="av totalt 18 oppsatte (mockup)" icon="✓" />
+        <KpiCard accent={accent} label="GODKJENNINGS-KØ"    value="14"  sub="venter på redaksjonell sjekk (mockup)" icon="!" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "mulighet", label: "MULIGHET · SESONG", text: "Auto-pipeline for sesong-keywords ville produsert 12 artikler", sub: "AI har sett etterspørsel rundt «vinter-bronze» og «julegave-self-tan» — start pipeline for å fange trafikk.", onClick: goto("art"), testId: "ai-auto-0" },
-          { tone: "advarsel", label: "ADVARSEL · KVALITET", text: "3 pipelines har høy avvisningsrate over 40 %", sub: "RSS-import, Konkurrent-gap og Ukentlig oppsummering — vurder bytte av modell eller juster prompt-mal.", onClick: goto("review"), testId: "ai-auto-1" },
-          { tone: "mulighet", label: "INFO · KOSTNAD", text: "Claude Haiku-bytte sparte kr 1 240 denne uken", sub: "Bytte fra Sonnet til Haiku på lav-kompleksitet-pipelines holdt godkjennings-rate stabil.", onClick: goto("rapport"), testId: "ai-auto-2" },
-        ]}
-      />
+      {sugQ.isSuccess && queue.length > 0 && (
+        <AiInsightRow
+          items={queue.slice(0, 3).map((s, i) => ({
+            tone: i === 0 ? "mulighet" : i === 1 ? "advarsel" : "mulighet",
+            label: suggestionChannel(s.type).toUpperCase(),
+            text: s.label,
+            sub: s.autoChecked ? "AI anbefaler å aktivere automatisk." : "Krever manuell godkjenning.",
+            onClick: goto("art"),
+            testId: `ai-auto-${i}`,
+          }))}
+        />
+      )}
 
       <div className="grid grid-cols-12 gap-4">
         <Card
@@ -191,32 +204,38 @@ export default function InnholdsAutomatikk() {
         </Card>
 
         <Card
-          title="Neste-kjøring-kø"
-          subtitle="6 oppføringer planlagt"
+          title="AI-forslag i køen"
+          subtitle={sugQ.isSuccess ? `${queue.length} forslag fra siste analyse` : "Henter…"}
           className="col-span-5"
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-queue">Se hele køen →</button>}
         >
-          <ul className="divide-y divide-slate-100">
-            {koen.map((k, i) => (
-              <li key={i} className="py-3 first:pt-0 last:pb-0" data-testid={`row-queue-${i}`}>
-                <div className="flex items-start justify-between gap-3 mb-1">
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-mono text-slate-500">{k.tid}</div>
-                    <div className="text-sm font-medium text-slate-800 truncate">{k.pipeline}</div>
+          {sugQ.isLoading && <StateNote testId="state-queue-loading">Henter AI-forslag…</StateNote>}
+          {sugQ.isError && <StateNote testId="state-queue-error">Kunne ikke hente forslag: {String((sugQ.error as Error).message)}</StateNote>}
+          {sugQ.isSuccess && queue.length === 0 && (
+            <StateNote testId="state-queue-empty">Ingen AI-forslag for øyeblikket — alt er på skinner.</StateNote>
+          )}
+          {sugQ.isSuccess && queue.length > 0 && (
+            <ul className="divide-y divide-slate-100">
+              {queue.map((k, i) => (
+                <li key={`${k.type}-${i}`} className="py-3 first:pt-0 last:pb-0" data-testid={`row-queue-${i}`}>
+                  <div className="flex items-start justify-between gap-3 mb-1">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-mono text-slate-500">{k.type}</div>
+                      <div className="text-sm font-medium text-slate-800">{k.label}</div>
+                    </div>
+                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${accent.soft} ${accent.text} shrink-0`}>{suggestionChannel(k.type)}</span>
                   </div>
-                  <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${accent.soft} ${accent.text} shrink-0`}>{k.kanal}</span>
-                </div>
-                <div className="text-[12px] text-slate-600 mb-2 leading-snug">{k.hva}</div>
-                <div className="flex items-center justify-between">
-                  <div className="text-[10px] text-slate-500">≈ {k.tokens} tokens</div>
-                  <div className="flex items-center gap-2">
-                    <button className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50" data-testid={`btn-skip-${i}`}>Hopp over</button>
-                    <button className={`text-[11px] ${accent.bg} text-white rounded-md px-2 py-1`} data-testid={`btn-run-now-${i}`}>Kjør nå</button>
+                  <div className="flex items-center justify-between mt-2">
+                    <div className="text-[10px] text-slate-500">{k.autoChecked ? "Foreslås aktivert" : "Krever godkjenning"}</div>
+                    <div className="flex items-center gap-2">
+                      <button className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50" data-testid={`btn-skip-${i}`}>Hopp over</button>
+                      <button className={`text-[11px] ${accent.bg} text-white rounded-md px-2 py-1`} data-testid={`btn-run-now-${i}`}>Kjør nå</button>
+                    </div>
                   </div>
-                </div>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       </div>
 

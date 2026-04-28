@@ -1,52 +1,116 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { NerveShell, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
 import { BulkOpplasterModalOverlay } from "./BulkOpplasterModal";
+import { useMedia, formatRelative, type MediaAsset } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
+function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+  );
+}
 
-type MediaTile = {
-  navn: string;
-  type: "JPG" | "PNG" | "MP4";
-  brukt: number;
-  ai?: boolean;
-  c1: string;
-  c2: string;
+const TYPE_BADGE_BG: Record<string, string> = {
+  image: "bg-amber-500/90",
+  video: "bg-cyan-500/90",
+  vector: "bg-violet-500/90",
+  ai: "bg-pink-500/90",
 };
 
-const tiles: MediaTile[] = [
-  { navn: "bronze-glow-hero.jpg",       type: "JPG", brukt: 8,  c1: "#D4AF37", c2: "#7C3AED" },
-  { navn: "self-tan-mousse-pack.png",   type: "PNG", brukt: 12, c1: "#7C3AED", c2: "#0F172A" },
-  { navn: "after-sun-balm-flatlay.jpg", type: "JPG", brukt: 5,  c1: "#F59E0B", c2: "#92400E" },
-  { navn: "sommer-2026-poolside.mp4",   type: "MP4", brukt: 3,  c1: "#0EA5E9", c2: "#1E3A8A" },
-  { navn: "spf50-mineral-tube.png",     type: "PNG", brukt: 7,  c1: "#A78BFA", c2: "#4C1D95" },
-  { navn: "tinted-moisturizer-skin.jpg", type: "JPG", brukt: 4,  c1: "#FB923C", c2: "#7C2D12" },
-  { navn: "ai-bronze-glow-droplet.png", type: "PNG", brukt: 0,  ai: true, c1: "#EC4899", c2: "#831843" },
-  { navn: "solskin-oil-bottle.jpg",     type: "JPG", brukt: 9,  c1: "#FBBF24", c2: "#78350F" },
-  { navn: "marianne-portrett-04.jpg",   type: "JPG", brukt: 6,  c1: "#C084FC", c2: "#581C87" },
-  { navn: "sommerguide-hero.jpg",       type: "JPG", brukt: 2,  c1: "#10B981", c2: "#064E3B" },
-  { navn: "ai-after-sun-ritual.png",    type: "PNG", brukt: 0,  ai: true, c1: "#06B6D4", c2: "#164E63" },
-  { navn: "bronze-glow-hands.jpg",      type: "JPG", brukt: 3,  c1: "#D97706", c2: "#451A03" },
-  { navn: "kampanje-sommer-loop.mp4",   type: "MP4", brukt: 1,  c1: "#3B82F6", c2: "#172554" },
-  { navn: "self-tan-step-by-step.png",  type: "PNG", brukt: 4,  c1: "#8B5CF6", c2: "#2E1065" },
-  { navn: "ai-poolside-sunrise.jpg",    type: "JPG", brukt: 0,  ai: true, c1: "#F472B6", c2: "#500724" },
-  { navn: "spf-tube-macro.png",         type: "PNG", brukt: 5,  c1: "#A855F7", c2: "#3B0764" },
-  { navn: "after-sun-flatlay-02.jpg",   type: "JPG", brukt: 2,  c1: "#F59E0B", c2: "#7C2D12" },
-  { navn: "bronze-glow-promo-cut.mp4",  type: "MP4", brukt: 4,  c1: "#0891B2", c2: "#083344" },
-];
+function typeLabel(asset: MediaAsset): string {
+  const mime = asset.mimeType || "";
+  if (mime.startsWith("image/")) {
+    const ext = mime.split("/")[1] || asset.type;
+    return ext.toUpperCase().slice(0, 4);
+  }
+  if (mime.startsWith("video/")) return "MP4";
+  if (asset.filename) {
+    const dot = asset.filename.lastIndexOf(".");
+    if (dot > -1) return asset.filename.slice(dot + 1).toUpperCase().slice(0, 4);
+  }
+  return (asset.type || "FIL").toUpperCase().slice(0, 4);
+}
 
-const filterChips = ["Alle (1 335)", "Bilder (1 248)", "Videoer (87)", "Ikke brukt (142)", "AI-generert (38)"];
+function typeBg(asset: MediaAsset): string {
+  if (asset.aiGenerated) return TYPE_BADGE_BG.ai;
+  if ((asset.mimeType || "").startsWith("video/") || asset.type === "video") return TYPE_BADGE_BG.video;
+  if ((asset.mimeType || "").includes("svg") || asset.type === "vector") return TYPE_BADGE_BG.vector;
+  return TYPE_BADGE_BG.image;
+}
 
-const typeBadgeBg: Record<MediaTile["type"], string> = {
-  JPG: "bg-amber-500/90",
-  PNG: "bg-violet-500/90",
-  MP4: "bg-cyan-500/90",
-};
+function isVideo(asset: MediaAsset): boolean {
+  return (asset.mimeType || "").startsWith("video/") || asset.type === "video";
+}
+
+function tileGradient(asset: MediaAsset): string {
+  // Stable pseudo-random gradient when no real image URL is available.
+  let h = 0;
+  const seed = asset.id || asset.filename;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  const hue = h % 360;
+  const hue2 = (hue + 60) % 360;
+  return `linear-gradient(135deg, hsl(${hue}, 70%, 55%) 0%, hsl(${hue2}, 60%, 25%) 100%)`;
+}
+
+function formatBytes(n: number | null | undefined): string {
+  if (!n) return "—";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
 
 export default function Mediebibliotek() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const [showOpplaster, setShowOpplaster] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<string>("alle");
+
+  const mediaQ = useMedia({ limit: 200 });
+  const all = useMemo(() => mediaQ.data ?? [], [mediaQ.data]);
+
+  const stats = useMemo(() => {
+    let bilder = 0, videoer = 0, vektor = 0, ai = 0, totalSize = 0;
+    for (const m of all) {
+      const mime = m.mimeType || "";
+      if (mime.startsWith("video/") || m.type === "video") videoer += 1;
+      else if (mime.includes("svg") || m.type === "vector") vektor += 1;
+      else bilder += 1;
+      if (m.aiGenerated) ai += 1;
+      totalSize += m.size ?? 0;
+    }
+    return { total: all.length, bilder, videoer, vektor, ai, totalSize };
+  }, [all]);
+
+  const visible = useMemo(() => {
+    if (typeFilter === "alle") return all;
+    if (typeFilter === "bilder") return all.filter((m) => !isVideo(m) && !((m.mimeType || "").includes("svg") || m.type === "vector"));
+    if (typeFilter === "videoer") return all.filter(isVideo);
+    if (typeFilter === "vektor") return all.filter((m) => (m.mimeType || "").includes("svg") || m.type === "vector");
+    if (typeFilter === "ai") return all.filter((m) => m.aiGenerated);
+    return all;
+  }, [all, typeFilter]);
+
+  const typeChips = [
+    { label: `Alle ${stats.total}`, slug: "alle" },
+    { label: `Bilder ${stats.bilder}`, slug: "bilder" },
+    { label: `Videoer ${stats.videoer}`, slug: "videoer" },
+    { label: `Vektor ${stats.vektor}`, slug: "vektor" },
+    { label: `AI-generert ${stats.ai}`, slug: "ai" },
+  ];
+
+  const aiInsights = mediaQ.isSuccess ? [
+    {
+      tone: "advarsel" as const,
+      label: "BIBLIOTEK",
+      text: `${stats.total} ressurser totalt — ${formatBytes(stats.totalSize)} brukt`,
+      sub: stats.ai > 0 ? `${stats.ai} AI-genererte filer i biblioteket.` : "Ingen AI-genererte ressurser registrert.",
+      onClick: goto("rapport"),
+      testId: "ai-media-0",
+    },
+  ] : [];
+
   return (
     <>
     <NerveShell
@@ -66,8 +130,12 @@ export default function Mediebibliotek() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Mediebibliotek</div>
-        <div className="text-sm text-slate-500 mt-0.5">1 248 bilder, 87 videoer, 4,2 GB total lagring — 142 ressurser ikke brukt på publisert innhold.</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-media-heading">Mediebibliotek</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-media-sub">
+          {mediaQ.isSuccess
+            ? `${stats.bilder} bilder, ${stats.videoer} videoer, ${formatBytes(stats.totalSize)} total lagring${stats.ai ? ` · ${stats.ai} AI-genererte` : ""}.`
+            : "Henter ressurser fra biblioteket…"}
+        </div>
       </div>
 
       <Card title="">
@@ -85,29 +153,13 @@ export default function Mediebibliotek() {
 
           <div className="col-span-5 flex flex-col gap-4">
             <div>
-              <div className="flex items-center justify-between mb-2">
-                <div className="text-[11px] tracking-wider text-slate-500 uppercase">Lagring</div>
-                <button className={`text-[11px] ${accent.text} hover:underline`} data-testid="link-buy-storage">Kjøp mer plass</button>
-              </div>
-              <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                <div className="h-full bg-violet-500" style={{ width: "49.6%" }} />
-              </div>
-              <div className="text-[11px] text-slate-500 mt-1.5">12,4 GB / 25 GB · 49,6%</div>
-            </div>
-
-            <div>
               <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Type</div>
               <div className="flex flex-wrap gap-1.5">
-                {[
-                  { label: "Alle 412", slug: "alle", active: true },
-                  { label: "Bilder 287", slug: "bilder", active: false },
-                  { label: "Videoer 38", slug: "videoer", active: false },
-                  { label: "Vektor 64", slug: "vektor", active: false },
-                  { label: "AI-generert 23", slug: "ai", active: false },
-                ].map((c) => (
+                {typeChips.map((c) => (
                   <button
                     key={c.slug}
-                    className={`text-[11px] px-2.5 py-1 rounded-full border transition ${c.active ? "bg-violet-500 text-white border-violet-500 font-semibold" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                    onClick={() => setTypeFilter(c.slug)}
+                    className={`text-[11px] px-2.5 py-1 rounded-full border transition ${typeFilter === c.slug ? "bg-violet-500 text-white border-violet-500 font-semibold" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
                     data-testid={`chip-type-${c.slug}`}
                   >
                     {c.label}
@@ -119,17 +171,12 @@ export default function Mediebibliotek() {
         </div>
       </Card>
 
-      <AiInsightRow
-        items={[
-          { tone: "advarsel", label: "UBRUKTE RESSURSER", text: "142 filer (820 MB) har ingen referanser — eldste er 14 mnd gammel", sub: "Arkiver eller slett for å frigi plass og rydde opp i søk-resultater.", onClick: goto("rapport"), testId: "ai-media-0" },
-          { tone: "mulighet", label: "AI-BATCH KLAR", text: "32 nye produktbilder generert av AI venter godkjenning", sub: "Royal Tan kampanje-pakke — 8 hero, 16 lifestyle, 8 detalj. Klar for publisering.", onClick: goto("review"), testId: "ai-media-1" },
-        ]}
-      />
+      {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
       <div className="grid grid-cols-12 gap-4">
       <Card
         title="Mediebibliotek"
-        subtitle="18 ressurser vist — sortert etter sist lastet opp"
+        subtitle={mediaQ.isSuccess ? `${visible.length} ressurser vist — sortert etter sist lastet opp` : "Henter biblioteket…"}
         className="col-span-12"
         action={
           <div className="flex items-center gap-2">
@@ -149,58 +196,50 @@ export default function Mediebibliotek() {
           </div>
         }
       >
-        <div className="flex flex-wrap gap-1.5 mb-4">
-          {filterChips.map((c, i) => (
-            <button
-              key={c}
-              className={`text-[11px] px-2.5 py-1 rounded-full border transition ${i === 0 ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-              data-testid={`chip-media-filter-${i}`}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-6 gap-3">
-          {tiles.map((t, i) => (
-            <div key={i} className="group" data-testid={`tile-media-${i}`}>
-              <div
-                className="relative w-full rounded-md overflow-hidden border border-slate-200"
-                style={{
-                  aspectRatio: "16 / 9",
-                  background: `linear-gradient(135deg, ${t.c1} 0%, ${t.c2} 100%)`,
-                }}
-              >
-                <span className={`absolute top-1.5 left-1.5 text-[9px] font-mono font-semibold text-white px-1.5 py-0.5 rounded ${typeBadgeBg[t.type]}`}>
-                  {t.type}
-                </span>
-                {t.ai && (
-                  <span className="absolute top-1.5 right-1.5 text-[9px] font-mono font-semibold text-white px-1.5 py-0.5 rounded bg-black/60">
-                    AI
-                  </span>
-                )}
-                {t.type === "MP4" && (
-                  <span className="absolute inset-0 grid place-items-center text-white/90 text-2xl">●</span>
-                )}
-                <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition" />
-              </div>
-              <div className="mt-1.5">
-                <div className="text-[11px] text-slate-700 truncate font-medium">{t.navn}</div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
-                  {t.brukt === 0 ? <span className="text-amber-600">Ikke brukt</span> : <>Brukt på {t.brukt} {t.brukt === 1 ? "side" : "sider"}</>}
+        {mediaQ.isLoading && <StateNote testId="state-media-loading">Henter mediebibliotek…</StateNote>}
+        {mediaQ.isError && <StateNote testId="state-media-error">Kunne ikke hente mediebibliotek: {String((mediaQ.error as Error).message)}</StateNote>}
+        {mediaQ.isSuccess && visible.length === 0 && (
+          <StateNote testId="state-media-empty">Ingen ressurser matcher dette filteret.</StateNote>
+        )}
+        {mediaQ.isSuccess && visible.length > 0 && (
+          <div className="grid grid-cols-6 gap-3">
+            {visible.map((m) => {
+              const label = typeLabel(m);
+              const video = isVideo(m);
+              const bg = m.url ? `url(${m.url}) center/cover no-repeat` : tileGradient(m);
+              return (
+                <div key={m.id} className="group" data-testid={`tile-media-${m.id}`}>
+                  <div
+                    className="relative w-full rounded-md overflow-hidden border border-slate-200"
+                    style={{ aspectRatio: "16 / 9", background: bg }}
+                  >
+                    <span className={`absolute top-1.5 left-1.5 text-[9px] font-mono font-semibold text-white px-1.5 py-0.5 rounded ${typeBg(m)}`}>
+                      {label}
+                    </span>
+                    {m.aiGenerated && (
+                      <span className="absolute top-1.5 right-1.5 text-[9px] font-mono font-semibold text-white px-1.5 py-0.5 rounded bg-black/60">
+                        AI
+                      </span>
+                    )}
+                    {video && (
+                      <span className="absolute inset-0 grid place-items-center text-white/90 text-2xl">●</span>
+                    )}
+                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition" />
+                  </div>
+                  <div className="mt-1.5">
+                    <div className="text-[11px] text-slate-700 truncate font-medium" title={m.filename}>{m.filename}</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      {m.altText ? <span title={m.altText}>{m.altText}</span> : <span>Lastet opp {formatRelative(m.createdAt)}</span>}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="flex items-center justify-between mt-5 pt-4 border-t border-slate-100 text-[11px] text-slate-500">
-          <span>Viser 18 av 1 335 ressurser</span>
-          <div className="flex items-center gap-1">
-            <button className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-50" data-testid="btn-media-prev">↶ Forrige</button>
-            <span className="px-2">Side 1 / 75</span>
-            <button className={`px-2 py-1 rounded ${accent.bg} text-white`} data-testid="btn-media-next">Neste →</button>
-          </div>
+          <span>Viser {visible.length} av {stats.total} ressurser</span>
         </div>
       </Card>
       </div>

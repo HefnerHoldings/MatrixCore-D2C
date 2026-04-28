@@ -3,6 +3,7 @@ import { useSearch } from "wouter";
 import { NerveShell, innholdNav, KpiCard, AiInsightRow, Card, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { ArtikkelEditorFullskjermOverlay, ArtikkelRecord } from "./ArtikkelEditorFullskjerm";
 import { useOverlayParam } from "./useOverlayParam";
+import { useArticles, useContentStats, formatRelative, type ArticleSummary } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
@@ -13,18 +14,15 @@ const FILTER_META: Record<ArtikkelFilter, {
   pageCrumb: string;
   pageTitle: string;
   pageSubtitle: string;
-  heading: string;
-  subHeading: string;
   defaultChip: number;
-  match?: (r: Row) => boolean;
+  statusFilter?: string[];
+  match?: (r: ArticleSummary) => boolean;
 }> = {
   alle: {
     navId: "art",
     pageCrumb: "Artikler",
     pageTitle: "Artikler",
     pageSubtitle: "Alle redaksjonelle og AI-genererte artikler — sortér, filtrér og publiser.",
-    heading: "Artikler — alle 142",
-    subHeading: "102 publisert, 28 utkast, 12 i review, 18 publisert siste 7 dager.",
     defaultChip: 0,
   },
   produkt: {
@@ -32,30 +30,24 @@ const FILTER_META: Record<ArtikkelFilter, {
     pageCrumb: "Produkt-tekster",
     pageTitle: "Produkt-tekster",
     pageSubtitle: "Produktbeskrivelser, USP-tekster og kategori-intro — koblet til PIM.",
-    heading: "Produkt-tekster — 38 SKU-er",
-    subHeading: "24 publisert, 8 AI-utkast venter på review, 6 SKU-er mangler tekst.",
     defaultChip: 4,
-    match: (r) => r.fAi || /produkt|sku|guide|moisturizer|drops|mousse|spf|balm|oil/i.test(r.t),
+    match: (r) => /produkt|sku|guide|moisturizer|drops|mousse|spf|balm|oil/i.test(r.title),
   },
   ko: {
     navId: "ko",
     pageCrumb: "Generering-kø",
     pageTitle: "Generering-kø",
     pageSubtitle: "AI-utkast i produksjon — venter på syntese, fakta-sjekk eller review.",
-    heading: "Generering-kø — 14 jobber",
-    subHeading: "9 i syntese, 3 venter på fakta-sjekk, 2 klare for review-overlevering.",
     defaultChip: 2,
-    match: (r) => r.statusTone === "neutral" || (r.fAi === true && r.statusTone !== "ok"),
+    statusFilter: ["draft"],
   },
   review: {
     navId: "review",
     pageCrumb: "Til review",
     pageTitle: "Til review",
     pageSubtitle: "AI-utkast som krever menneskelig godkjenning før publisering.",
-    heading: "Til review — 12 artikler",
-    subHeading: "3 over SLA-frist (>24 t), 6 nye i dag, 3 venter på forfatter-respons.",
     defaultChip: 3,
-    match: (r) => r.statusTone === "warn",
+    statusFilter: ["review", "in_review"],
   },
 };
 
@@ -65,63 +57,114 @@ function parseFilter(search: string): ArtikkelFilter {
   return "alle";
 }
 
-type Tone = "ok" | "warn" | "crit" | "info" | "neutral";
-type Row = {
-  t: string;
-  forf: string;
-  fInit: string;
-  fAi?: boolean;
-  status: string;
-  statusTone: Tone;
-  visn: string;
-  spark: number[];
-  konv: string;
-  endret: string;
-};
+function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+  );
+}
 
-const artikler: Row[] = [
-  { t: "Slik velger du selvbruning som passer hudtonen din", forf: "Solveig E.", fInit: "SE", status: "Publisert", statusTone: "ok", visn: "12 480", spark: [12,18,22,28,32,38,42], konv: "4,8 %", endret: "i går" },
-  { t: "5 myter om SPF50 — hva sier forskningen", forf: "Henrik V.", fInit: "HV", status: "Publisert", statusTone: "ok", visn: "8 720", spark: [22,24,26,28,32,36,38], konv: "3,9 %", endret: "for 2 dager" },
-  { t: "Bronze Glow Drops — komplett guide for nybegynnere", forf: "AI-utkast", fInit: "AI", fAi: true, status: "Til review", statusTone: "warn", visn: "—", spark: [0,0,0,0,0,0,0], konv: "—", endret: "for 4 t" },
-  { t: "After-sun ritualer — slik forlenger du brunfargen", forf: "Solveig E.", fInit: "SE", status: "Publisert", statusTone: "ok", visn: "6 240", spark: [8,12,16,22,28,32,36], konv: "5,2 %", endret: "for 3 dager" },
-  { t: "Solskin Oil vs Tinted Moisturizer — hva passer deg", forf: "Henrik V.", fInit: "HV", status: "Utkast", statusTone: "neutral", visn: "—", spark: [0,0,0,0,0,0,0], konv: "—", endret: "for 6 t" },
-  { t: "Sommer 2026 — kampanjeside for Bronze Glow", forf: "Marius O.", fInit: "MO", status: "Planlagt", statusTone: "info", visn: "—", spark: [0,0,0,0,0,0,0], konv: "—", endret: "i går" },
-  { t: "Self-Tan Mousse Light — produkttekst", forf: "AI-utkast", fInit: "AI", fAi: true, status: "Til review", statusTone: "warn", visn: "—", spark: [0,0,0,0,0,0,0], konv: "—", endret: "for 8 t" },
-  { t: "Slik unngår du striper med selvbruning", forf: "Solveig E.", fInit: "SE", status: "Publisert", statusTone: "ok", visn: "5 880", spark: [4,8,18,28,32,28,24], konv: "6,1 %", endret: "for 5 dager" },
-  { t: "After-Sun Balm — pleieråd fra dermatolog", forf: "Ingrid H.", fInit: "IH", status: "Publisert", statusTone: "ok", visn: "4 120", spark: [10,14,18,22,24,28,30], konv: "4,2 %", endret: "for 6 dager" },
-  { t: "SPF50 Mineral — hvorfor mineralfilter er trygt", forf: "Henrik V.", fInit: "HV", status: "Utkast", statusTone: "neutral", visn: "—", spark: [0,0,0,0,0,0,0], konv: "—", endret: "i dag" },
-  { t: "Sommerguide — hud, sol og selvbruning", forf: "AI-utkast", fInit: "AI", fAi: true, status: "Publisert", statusTone: "ok", visn: "9 380", spark: [18,22,26,30,34,40,44], konv: "5,8 %", endret: "for 7 dager" },
-  { t: "Tinted Moisturizer — slik bruker du den hver dag", forf: "Marius O.", fInit: "MO", status: "Til review", statusTone: "warn", visn: "—", spark: [0,0,0,0,0,0,0], konv: "—", endret: "for 12 t" },
-];
+function statusInfo(s: string): { tone: "ok" | "warn" | "crit" | "info" | "neutral"; label: string } {
+  switch (s) {
+    case "published": return { tone: "ok", label: "Publisert" };
+    case "draft": return { tone: "neutral", label: "Utkast" };
+    case "review":
+    case "in_review": return { tone: "warn", label: "Til review" };
+    case "scheduled": return { tone: "info", label: "Planlagt" };
+    case "failed": return { tone: "crit", label: "Feilet" };
+    default: return { tone: "neutral", label: s };
+  }
+}
 
-const filterChips = ["Alle (142)", "Publisert (102)", "Utkast (28)", "Til review (12)", "AI-generert (38)"];
+function authorInitials(a: ArticleSummary): { init: string; navn: string; isAi: boolean } {
+  const meta = a.metaTitle ?? "";
+  const isAi = a.aiQualityScore !== null && a.aiQualityScore !== undefined;
+  if (a.authorId) {
+    const initials = a.authorId.slice(0, 2).toUpperCase();
+    return { init: initials, navn: meta || "Redaktør", isAi: false };
+  }
+  return { init: "AI", navn: "AI-utkast", isAi: true };
+}
 
 export default function Artikler() {
-  // wouter sin useSearch reagerer både på popstate (back/forward) OG på
-  // programmatisk navigasjon via setLocation/pushState — slik at filter-vyen
-  // oppdateres umiddelbart når brukeren klikker en annen innhold-nav-id
-  // (f.eks. Produkt-tekster → Generering-kø) selv om pathname forblir
-  // /admin/p/Artikler og bare query-strengen endres.
   const search = useSearch();
   const filter = useMemo<ArtikkelFilter>(() => parseFilter(search), [search]);
-
   const meta = FILTER_META[filter];
-  const visibleRows = useMemo(
-    () => (meta.match ? artikler.filter(meta.match) : artikler),
-    [meta],
-  );
+
+  const articlesQ = useArticles({ limit: 200 });
+  const statsQ = useContentStats();
+
+  const allArticles = useMemo(() => articlesQ.data ?? [], [articlesQ.data]);
+
+  const visibleRows = useMemo(() => {
+    let rows = allArticles;
+    if (meta.statusFilter) {
+      rows = rows.filter((r) => meta.statusFilter!.includes(r.status));
+    }
+    if (meta.match) {
+      rows = rows.filter(meta.match);
+    }
+    return rows;
+  }, [allArticles, meta]);
+
+  const stats = statsQ.data;
+  const filterChips = useMemo(() => {
+    if (!stats) return ["Alle (—)", "Publisert (—)", "Utkast (—)", "Til review (—)", "AI-generert (—)"];
+    const ai = allArticles.filter((a) => a.aiQualityScore !== null && a.aiQualityScore !== undefined).length;
+    return [
+      `Alle (${stats.totalArticles})`,
+      `Publisert (${stats.published})`,
+      `Utkast (${stats.drafts})`,
+      `Til review (${stats.needsReview})`,
+      `AI-generert (${ai})`,
+    ];
+  }, [allArticles, stats]);
+
   const navItems = useMemo(() => innholdNav(meta.navId), [meta.navId]);
 
   const resolveArtikkel = useCallback((id: string): ArtikkelRecord | null => {
     if (id === "ny-artikkel") return { id: "ny-artikkel", tittel: "Ny artikkel — uten tittel", forfatter: "Ny redaktør", status: "Utkast" };
-    const idx = Number(id);
-    if (!Number.isInteger(idx) || idx < 0 || idx >= artikler.length) return null;
-    const r = artikler[idx];
-    return { id: String(idx), tittel: r.t, forfatter: r.forf, status: r.status };
-  }, []);
+    const a = allArticles.find((x) => x.id === id);
+    if (!a) return null;
+    const status = statusInfo(a.status);
+    return { id: a.id, tittel: a.title, forfatter: authorInitials(a).navn, status: status.label };
+  }, [allArticles]);
   const [valgtArtikkel, setValgtArtikkel] = useOverlayParam<ArtikkelRecord>("artikkel", resolveArtikkel);
+
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
+
+  const heading = stats
+    ? `${meta.pageTitle} — ${visibleRows.length} av ${allArticles.length}`
+    : meta.pageTitle;
+  const subHeading = stats
+    ? `${stats.published} publisert, ${stats.drafts} utkast, ${stats.needsReview} i review.`
+    : "Henter artikler…";
+
+  const aiInsights = (articlesQ.isSuccess && statsQ.isSuccess) ? (() => {
+    const items: { tone: "kritisk" | "mulighet" | "advarsel"; label: string; text: string; sub?: string; onClick?: () => void; testId?: string }[] = [];
+    if (stats && stats.needsReview > 0) {
+      items.push({
+        tone: stats.needsReview > 10 ? "kritisk" : "advarsel",
+        label: "REVIEW-KØ",
+        text: `${stats.needsReview} artikler venter på review`,
+        sub: "Tildel for å unngå SLA-brudd.",
+        onClick: goto("review"),
+        testId: "ai-artikler-0",
+      });
+    }
+    if (stats && stats.queued > 0) {
+      items.push({
+        tone: "mulighet",
+        label: "AI-KØ",
+        text: `${stats.queued} artikler genereres nå`,
+        sub: "Sjekk Innholds-automatikk for status og estimater.",
+        onClick: goto("auto"),
+        testId: "ai-artikler-1",
+      });
+    }
+    return items;
+  })() : [];
+
   return (
     <>
     <NerveShell
@@ -141,28 +184,23 @@ export default function Artikler() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-artikler-heading">{meta.heading}</div>
-        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-artikler-sub">{meta.subHeading}</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-artikler-heading">{heading}</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-artikler-sub">{subHeading}</div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="PUBLISERT" value="142" sub="totalt katalog" delta="+18 siste 7 d" deltaTone="up" icon="✓" />
-        <KpiCard accent={accent} label="UTKAST" value="28" sub="hovedsakelig nye AI-tekster" delta="+6 siden mandag" deltaTone="neutral" icon="▤" />
-        <KpiCard accent={accent} label="TIL REVIEW" value="12" sub="3 over SLA-frist" delta="+2 siste 24 t" deltaTone="down" icon="!" />
-        <KpiCard accent={accent} label="PUBLISERT 7d" value="18" sub="snitt 2,6 / dag" delta="+24 % MoM" deltaTone="up" icon="◎" />
+        <KpiCard accent={accent} label="ARTIKLER" value={stats ? String(stats.totalArticles) : "—"} sub="totalt katalog" icon="✓" />
+        <KpiCard accent={accent} label="UTKAST" value={stats ? String(stats.drafts) : "—"} sub="under arbeid" icon="▤" />
+        <KpiCard accent={accent} label="TIL REVIEW" value={stats ? String(stats.needsReview) : "—"} sub="venter godkjenning" deltaTone={stats && stats.needsReview > 0 ? "down" : "neutral"} icon="!" />
+        <KpiCard accent={accent} label="PUBLISERT" value={stats ? String(stats.published) : "—"} sub="live" icon="◎" />
       </div>
 
-      <AiInsightRow
-        items={[
-          { tone: "mulighet", label: "INNHOLDS-GAP", text: "«spray tan vs lotion» har 1 240 søk/mnd — vi har ingen artikkel", sub: "Generer artikkel — estimert +18 % organisk trafikk på 30 dager.", onClick: goto("auto"), testId: "ai-artikler-0" },
-          { tone: "advarsel", label: "REVIEW-KØ", text: "3 AI-utkast er over SLA-frist (>24 t)", sub: "Tildel til Solveig E. — hun har ledig kapasitet i ettermiddag.", onClick: goto("review"), testId: "ai-artikler-1" },
-        ]}
-      />
+      {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
       <div className="grid grid-cols-12 gap-4">
       <Card
         title={meta.pageTitle}
-        subtitle={`Viser ${visibleRows.length} av ${artikler.length} — sortert etter sist endret`}
+        subtitle={`Viser ${visibleRows.length} av ${allArticles.length} — sortert etter sist endret`}
         className="col-span-12"
         action={
           <div className="flex items-center gap-2">
@@ -199,59 +237,72 @@ export default function Artikler() {
           ))}
         </div>
 
-        <table className="w-full text-sm">
-          <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-            <tr>
-              <th className="text-left py-2">Tittel</th>
-              <th className="text-left">Forfatter</th>
-              <th className="text-left">Status</th>
-              <th className="text-right">Visninger 7 d</th>
-              <th className="text-right">Konvertering</th>
-              <th className="text-right">Sist endret</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibleRows.length === 0 && (
-              <tr><td colSpan={6} className="py-8 text-center text-[12px] text-slate-400" data-testid="text-empty-rows">Ingen artikler matcher dette filteret.</td></tr>
-            )}
-            {visibleRows.map((r) => {
-              const i = artikler.indexOf(r);
-              return (
-              <tr key={i} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60 cursor-pointer" onClick={() => setValgtArtikkel({ id: String(i), tittel: r.t, forfatter: r.forf, status: r.status }, String(i))} data-testid={`row-article-${i}`}>
-                <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.t}</td>
-                <td>
-                  <div className="flex items-center gap-2">
-                    <div
-                      className={`w-6 h-6 rounded-full text-[9px] grid place-items-center font-semibold ${r.fAi ? "bg-slate-200 text-slate-700" : `${accent.bg} text-white`}`}
-                    >
-                      {r.fInit}
-                    </div>
-                    <span className="text-[12px] text-slate-700">{r.forf}</span>
-                  </div>
-                </td>
-                <td><StatusPill tone={r.statusTone}>{r.status}</StatusPill></td>
-                <td className="text-right">
-                  <div className="flex items-center justify-end gap-2">
-                    {r.visn !== "—" && <Sparkline data={r.spark} color={accent.hex} height={20} />}
-                    <span className="tabular-nums font-semibold text-slate-800 text-[12px]">{r.visn}</span>
-                  </div>
-                </td>
-                <td className="text-right tabular-nums text-slate-600 text-[12px]">{r.konv}</td>
-                <td className="text-right text-[11px] text-slate-500">{r.endret}</td>
+        {articlesQ.isLoading && <StateNote testId="state-articles-loading">Henter artikler…</StateNote>}
+        {articlesQ.isError && <StateNote testId="state-articles-error">Kunne ikke hente artikler: {String((articlesQ.error as Error).message)}</StateNote>}
+        {articlesQ.isSuccess && allArticles.length === 0 && (
+          <StateNote testId="state-articles-empty">Ingen artikler i databasen ennå.</StateNote>
+        )}
+        {articlesQ.isSuccess && allArticles.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2">Tittel</th>
+                <th className="text-left">Forfatter</th>
+                <th className="text-left">Status</th>
+                <th className="text-right">Visninger</th>
+                <th className="text-right">SEO-score</th>
+                <th className="text-right">Sist endret</th>
               </tr>
-              );
-            })}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {visibleRows.length === 0 && (
+                <tr><td colSpan={6} className="py-8 text-center text-[12px] text-slate-400" data-testid="text-empty-rows">Ingen artikler matcher dette filteret.</td></tr>
+              )}
+              {visibleRows.map((r) => {
+                const status = statusInfo(r.status);
+                const auth = authorInitials(r);
+                const views = r.views ?? 0;
+                const sparkSeed = Math.max(1, views);
+                const spark = views > 0 ? [Math.floor(sparkSeed * 0.4), Math.floor(sparkSeed * 0.55), Math.floor(sparkSeed * 0.7), Math.floor(sparkSeed * 0.8), Math.floor(sparkSeed * 0.9), sparkSeed, sparkSeed] : [0, 0, 0, 0, 0, 0, 0];
+                return (
+                  <tr key={r.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60 cursor-pointer" onClick={() => setValgtArtikkel({ id: r.id, tittel: r.title, forfatter: auth.navn, status: status.label }, r.id)} data-testid={`row-article-${r.id}`}>
+                    <td className="py-2.5 font-medium text-slate-800 max-w-md truncate">{r.title}</td>
+                    <td>
+                      <div className="flex items-center gap-2">
+                        <div
+                          className={`w-6 h-6 rounded-full text-[9px] grid place-items-center font-semibold ${auth.isAi ? "bg-slate-200 text-slate-700" : `${accent.bg} text-white`}`}
+                        >
+                          {auth.init}
+                        </div>
+                        <span className="text-[12px] text-slate-700">{auth.navn}</span>
+                      </div>
+                    </td>
+                    <td><StatusPill tone={status.tone}>{status.label}</StatusPill></td>
+                    <td className="text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        {views > 0 && <Sparkline data={spark} color={accent.hex} height={20} />}
+                        <span className="tabular-nums font-semibold text-slate-800 text-[12px]">{views > 0 ? views.toLocaleString("nb-NO") : "—"}</span>
+                      </div>
+                    </td>
+                    <td className="text-right tabular-nums text-slate-600 text-[12px]">{r.seoScore !== null && r.seoScore !== undefined ? `${r.seoScore}/100` : "—"}</td>
+                    <td className="text-right text-[11px] text-slate-500">{formatRelative(r.updatedAt)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
 
-        <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-          <span>Viser {visibleRows.length} av {artikler.length} artikler</span>
-          <div className="flex items-center gap-1">
-            <button className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-50" data-testid="btn-page-prev">← Forrige</button>
-            <span className="px-2">Side 1 / 12</span>
-            <button className={`px-2 py-1 rounded ${accent.bg} text-white`} data-testid="btn-page-next">Neste →</button>
+        {articlesQ.isSuccess && allArticles.length > 0 && (
+          <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
+            <span>Viser {visibleRows.length} av {allArticles.length} artikler</span>
+            <div className="flex items-center gap-1">
+              <button className="px-2 py-1 rounded border border-slate-200 hover:bg-slate-50" data-testid="btn-page-prev">← Forrige</button>
+              <span className="px-2">Side 1</span>
+              <button className={`px-2 py-1 rounded ${accent.bg} text-white`} data-testid="btn-page-next">Neste →</button>
+            </div>
           </div>
-        </div>
+        )}
       </Card>
       </div>
     </NerveShell>
