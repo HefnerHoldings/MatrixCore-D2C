@@ -7,7 +7,7 @@ type HealthState = "ok" | "warn" | "crit" | "info" | "neutral";
 // Bare hubs som kan navigeres FRA matrixcore — vi viser ikke matrixcore selv som tile.
 type HubTileKey = Exclude<HubKey, "matrixcore">;
 
-const accent = ACCENTS.blue;
+const accent = ACCENTS.cyan;
 
 
 type HubStat = { label: string; value: string; sub: string; trend: string; tone: TrendTone };
