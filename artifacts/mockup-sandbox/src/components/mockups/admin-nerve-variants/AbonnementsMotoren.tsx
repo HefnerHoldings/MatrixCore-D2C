@@ -3,7 +3,7 @@ import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars
 import { ChurnRisikoDetaljDrawerOverlay, ChurnRisikoRecord } from "./ChurnRisikoDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 
-const accent = ACCENTS.emerald;
+const accent = ACCENTS.blue;
 
 const nav = nettbutikkNav("abo");
 
