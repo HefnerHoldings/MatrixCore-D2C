@@ -1,0 +1,392 @@
+// Storage layer for the internal subscription engine v1.
+// See docs/subscription-engine-v1.md.
+
+import { db } from "../db";
+import { eq, and, lte, desc, asc, isNull, or, gte, sql, inArray } from "drizzle-orm";
+import {
+  type Subscription, type InsertSubscription, type UpdateSubscription, subscriptions,
+  type SubscriptionPlan, type InsertSubscriptionPlan, subscriptionPlans,
+  type SubscriptionPlanPhase, type InsertSubscriptionPlanPhase, subscriptionPlanPhases,
+  type LoyaltyTier, type InsertLoyaltyTier, loyaltyTiers,
+  type SubscriptionEvent, type InsertSubscriptionEvent, subscriptionEvents,
+  type Order, type InsertOrder, orders,
+  type InsertOrderItem, orderItems,
+  subscriptionRenewalKeys,
+} from "@shared/schema";
+
+// ----- plans -----
+
+export async function listSubscriptionPlans(): Promise<SubscriptionPlan[]> {
+  return db.select().from(subscriptionPlans).orderBy(desc(subscriptionPlans.createdAt));
+}
+
+export async function getSubscriptionPlan(id: string): Promise<SubscriptionPlan | undefined> {
+  const [plan] = await db.select().from(subscriptionPlans).where(eq(subscriptionPlans.id, id));
+  return plan;
+}
+
+export async function getSubscriptionPlanBySlug(slug: string): Promise<SubscriptionPlan | undefined> {
+  const [plan] = await db.select().from(subscriptionPlans).where(eq(subscriptionPlans.slug, slug));
+  return plan;
+}
+
+export async function createSubscriptionPlan(data: InsertSubscriptionPlan): Promise<SubscriptionPlan> {
+  const [created] = await db.insert(subscriptionPlans).values(data).returning();
+  return created;
+}
+
+export async function updateSubscriptionPlan(id: string, data: Partial<InsertSubscriptionPlan>): Promise<SubscriptionPlan | undefined> {
+  const [updated] = await db.update(subscriptionPlans).set({ ...data, updatedAt: new Date() }).where(eq(subscriptionPlans.id, id)).returning();
+  return updated;
+}
+
+export async function deleteSubscriptionPlan(id: string): Promise<boolean> {
+  const result = await db.delete(subscriptionPlans).where(eq(subscriptionPlans.id, id)).returning({ id: subscriptionPlans.id });
+  return result.length > 0;
+}
+
+// ----- phases -----
+
+export async function listPlanPhases(planId: string): Promise<SubscriptionPlanPhase[]> {
+  return db.select().from(subscriptionPlanPhases)
+    .where(eq(subscriptionPlanPhases.planId, planId))
+    .orderBy(asc(subscriptionPlanPhases.sequence));
+}
+
+export async function createPlanPhase(data: InsertSubscriptionPlanPhase): Promise<SubscriptionPlanPhase> {
+  const [created] = await db.insert(subscriptionPlanPhases).values(data).returning();
+  return created;
+}
+
+export async function replacePlanPhases(planId: string, phases: Omit<InsertSubscriptionPlanPhase, "planId">[]): Promise<SubscriptionPlanPhase[]> {
+  return db.transaction(async (tx) => {
+    await tx.delete(subscriptionPlanPhases).where(eq(subscriptionPlanPhases.planId, planId));
+    if (phases.length === 0) return [];
+    return tx.insert(subscriptionPlanPhases).values(phases.map(p => ({ ...p, planId }))).returning();
+  });
+}
+
+export async function deletePlanPhase(id: string): Promise<boolean> {
+  const result = await db.delete(subscriptionPlanPhases).where(eq(subscriptionPlanPhases.id, id)).returning({ id: subscriptionPlanPhases.id });
+  return result.length > 0;
+}
+
+// ----- loyalty tiers -----
+
+export async function listLoyaltyTiers(planId: string): Promise<LoyaltyTier[]> {
+  return db.select().from(loyaltyTiers)
+    .where(eq(loyaltyTiers.planId, planId))
+    .orderBy(asc(loyaltyTiers.sequence));
+}
+
+export async function createLoyaltyTier(data: InsertLoyaltyTier): Promise<LoyaltyTier> {
+  const [created] = await db.insert(loyaltyTiers).values(data).returning();
+  return created;
+}
+
+export async function replaceLoyaltyTiers(planId: string, tiers: Omit<InsertLoyaltyTier, "planId">[]): Promise<LoyaltyTier[]> {
+  return db.transaction(async (tx) => {
+    await tx.delete(loyaltyTiers).where(eq(loyaltyTiers.planId, planId));
+    if (tiers.length === 0) return [];
+    return tx.insert(loyaltyTiers).values(tiers.map(t => ({ ...t, planId }))).returning();
+  });
+}
+
+export async function deleteLoyaltyTier(id: string): Promise<boolean> {
+  const result = await db.delete(loyaltyTiers).where(eq(loyaltyTiers.id, id)).returning({ id: loyaltyTiers.id });
+  return result.length > 0;
+}
+
+// ----- subscriptions (admin queries) -----
+
+export async function listSubscriptions(options?: { engine?: string; status?: string; planId?: string; limit?: number }): Promise<Subscription[]> {
+  const conds = [];
+  if (options?.engine) conds.push(eq(subscriptions.engine, options.engine));
+  if (options?.status) conds.push(eq(subscriptions.status, options.status));
+  if (options?.planId) conds.push(eq(subscriptions.planId, options.planId));
+  const q = db.select().from(subscriptions);
+  if (conds.length > 0) {
+    return q.where(and(...conds)).orderBy(desc(subscriptions.createdAt)).limit(options?.limit || 100);
+  }
+  return q.orderBy(desc(subscriptions.createdAt)).limit(options?.limit || 100);
+}
+
+export async function getSubscription(id: string): Promise<Subscription | undefined> {
+  const [sub] = await db.select().from(subscriptions).where(eq(subscriptions.id, id));
+  return sub;
+}
+
+export async function updateSubscription(id: string, data: UpdateSubscription): Promise<Subscription | undefined> {
+  const [updated] = await db.update(subscriptions).set({ ...data, updatedAt: new Date() }).where(eq(subscriptions.id, id)).returning();
+  return updated;
+}
+
+// Compute the next billing date for a cycle config relative to a base date.
+export function computeNextBillingAt(base: Date, unit: string, value: number): Date {
+  const d = new Date(base);
+  const v = Math.max(1, value | 0);
+  switch (unit) {
+    case "day": d.setUTCDate(d.getUTCDate() + v); break;
+    case "week": d.setUTCDate(d.getUTCDate() + v * 7); break;
+    case "month": d.setUTCMonth(d.getUTCMonth() + v); break;
+    case "year": d.setUTCFullYear(d.getUTCFullYear() + v); break;
+    default: d.setUTCMonth(d.getUTCMonth() + v); break;
+  }
+  return d;
+}
+
+// Create an internal subscription tied to an existing order. This is what the
+// checkout integration calls when a planSlug is present in the order payload.
+export async function createSubscriptionFromOrder(args: {
+  plan: SubscriptionPlan;
+  order: Order;
+  customerId: string | null;
+}): Promise<Subscription> {
+  const { plan, order, customerId } = args;
+  const startDate = order.createdAt ?? new Date();
+  const nextBillingAt = computeNextBillingAt(startDate, plan.cycleFrequencyUnit, plan.cycleFrequencyValue);
+
+  return db.transaction(async (tx) => {
+    const [created] = await tx.insert(subscriptions).values({
+      customerId,
+      phone: order.phone,
+      status: "active",
+      startDate,
+      nextPaymentDate: nextBillingAt,
+      billingPeriod: plan.cycleFrequencyUnit,
+      billingInterval: plan.cycleFrequencyValue,
+      totalRenewals: 0,
+      recurringAmount: plan.basePrice,
+      engine: "internal",
+      planId: plan.id,
+      sourceOrderId: order.id,
+      cycleFrequencyUnit: plan.cycleFrequencyUnit,
+      cycleFrequencyValue: plan.cycleFrequencyValue,
+      quantityPerDelivery: plan.quantityPerDelivery,
+      currentCycleNumber: 0,
+      nextBillingAt,
+      cancelAtPeriodEnd: false,
+    }).returning();
+
+    // Tag the parent order so the chain is queryable in both directions.
+    await tx.update(orders).set({ subscriptionId: created.id, sourceKind: "new" }).where(eq(orders.id, order.id));
+
+    await tx.insert(subscriptionEvents).values({
+      subscriptionId: created.id,
+      kind: "subscription_created",
+      payload: { planId: plan.id, planSlug: plan.slug, sourceOrderId: order.id },
+      actor: "system",
+    });
+
+    return created;
+  });
+}
+
+// Find subscriptions whose next billing date has passed and are eligible
+// for renewal. Skips paused / cancelled / completed.
+export async function findDueSubscriptions(now: Date, limit = 100): Promise<Subscription[]> {
+  return db.select().from(subscriptions)
+    .where(and(
+      eq(subscriptions.engine, "internal"),
+      eq(subscriptions.status, "active"),
+      lte(subscriptions.nextBillingAt, now),
+    ))
+    .orderBy(asc(subscriptions.nextBillingAt))
+    .limit(limit);
+}
+
+// Resume any paused subscriptions whose `pausedUntil` has elapsed. Used by
+// the renewal scheduler to pick them up on the next pass.
+export async function resumeExpiredPauses(now: Date): Promise<number> {
+  const rows = await db.update(subscriptions).set({
+    status: "active",
+    pausedUntil: null,
+    updatedAt: new Date(),
+  })
+    .where(and(
+      eq(subscriptions.engine, "internal"),
+      eq(subscriptions.status, "paused"),
+      lte(subscriptions.pausedUntil, now),
+    ))
+    .returning({ id: subscriptions.id });
+  return rows.length;
+}
+
+// ----- events / audit log -----
+
+export async function recordSubscriptionEvent(data: InsertSubscriptionEvent): Promise<SubscriptionEvent> {
+  const [created] = await db.insert(subscriptionEvents).values(data).returning();
+  return created;
+}
+
+export async function listSubscriptionEvents(subscriptionId: string, limit = 100): Promise<SubscriptionEvent[]> {
+  return db.select().from(subscriptionEvents)
+    .where(eq(subscriptionEvents.subscriptionId, subscriptionId))
+    .orderBy(desc(subscriptionEvents.createdAt))
+    .limit(limit);
+}
+
+// ----- renewal recording -----
+
+// Atomic renewal step. Inserts an idempotency key first (subId, cycleNumber);
+// if that conflicts, returns null and we know another worker is on it.
+// Otherwise creates the order + order_items, advances the subscription
+// pointers, logs an event, and returns the new order.
+export async function recordRenewalOrder(args: {
+  subscription: Subscription;
+  parentOrder: Order;
+  unitPrice: number;
+  quantity: number;
+  productName: string;
+  productSlug: string | null;
+  productId: string | null;
+  cycleNumber: number;
+  nextBillingAt: Date;
+  discountBreakdown: Array<{ kind: string; label: string; amount?: number; pct?: number }>;
+}): Promise<{ order: Order; alreadyExisted: boolean } | null> {
+  const { subscription, parentOrder, unitPrice, quantity, productName, productSlug, productId, cycleNumber, nextBillingAt, discountBreakdown } = args;
+
+  return db.transaction(async (tx) => {
+    // Idempotency: insert key first.
+    try {
+      await tx.insert(subscriptionRenewalKeys).values({
+        subscriptionId: subscription.id,
+        cycleNumber,
+      });
+    } catch (err) {
+      // unique violation — another worker already produced this renewal.
+      const [existingKey] = await tx.select().from(subscriptionRenewalKeys)
+        .where(and(eq(subscriptionRenewalKeys.subscriptionId, subscription.id), eq(subscriptionRenewalKeys.cycleNumber, cycleNumber)));
+      if (existingKey?.orderId) {
+        const [existingOrder] = await tx.select().from(orders).where(eq(orders.id, existingKey.orderId));
+        if (existingOrder) return { order: existingOrder, alreadyExisted: true };
+      }
+      return null;
+    }
+
+    const orderValue = unitPrice * quantity;
+
+    const [newOrder] = await tx.insert(orders).values({
+      firstName: parentOrder.firstName,
+      lastName: parentOrder.lastName,
+      email: parentOrder.email,
+      phone: parentOrder.phone,
+      address: parentOrder.address,
+      zipCode: parentOrder.zipCode,
+      city: parentOrder.city,
+      orderValue,
+      status: "pending",
+      currency: parentOrder.currency || "NOK",
+      customerId: parentOrder.customerId,
+      utmSource: parentOrder.utmSource,
+      utmMedium: parentOrder.utmMedium,
+      utmCampaign: parentOrder.utmCampaign,
+      parentOrderId: parentOrder.id,
+      sourceKind: "renewal",
+      subscriptionId: subscription.id,
+    }).returning();
+
+    await tx.insert(orderItems).values({
+      orderId: newOrder.id,
+      productId,
+      productName,
+      productSlug,
+      quantity,
+      unitPrice,
+    });
+
+    await tx.update(subscriptionRenewalKeys).set({ orderId: newOrder.id })
+      .where(and(eq(subscriptionRenewalKeys.subscriptionId, subscription.id), eq(subscriptionRenewalKeys.cycleNumber, cycleNumber)));
+
+    // Advance subscription pointers + clear one-shot price override.
+    await tx.update(subscriptions).set({
+      currentCycleNumber: cycleNumber,
+      totalRenewals: (subscription.totalRenewals || 0) + 1,
+      nextBillingAt,
+      nextPaymentDate: nextBillingAt,
+      nextPriceOverride: null,
+      // Cancel-at-period-end terminates the sub once the renewal lands.
+      status: subscription.cancelAtPeriodEnd ? "cancelled" : subscription.status,
+      cancelledDate: subscription.cancelAtPeriodEnd ? new Date() : subscription.cancelledDate,
+      updatedAt: new Date(),
+    }).where(eq(subscriptions.id, subscription.id));
+
+    await tx.insert(subscriptionEvents).values({
+      subscriptionId: subscription.id,
+      kind: "renewal_created",
+      payload: { cycleNumber, orderId: newOrder.id, unitPrice, quantity, orderValue, discountBreakdown },
+      actor: "scheduler",
+    });
+
+    return { order: newOrder, alreadyExisted: false };
+  });
+}
+
+// ----- reports -----
+
+export async function getSubscriptionReport(): Promise<{
+  active: number;
+  paused: number;
+  cancelled: number;
+  mrrOre: number;
+  expectedNext30DaysOre: number;
+  renewalsLast30Days: number;
+  renewalSuccessRate: number;
+  churnLast30Days: number;
+}> {
+  const [counts] = await db.select({
+    active: sql<number>`count(*) filter (where ${subscriptions.status} = 'active' and ${subscriptions.engine} = 'internal')::int`,
+    paused: sql<number>`count(*) filter (where ${subscriptions.status} = 'paused' and ${subscriptions.engine} = 'internal')::int`,
+    cancelled: sql<number>`count(*) filter (where ${subscriptions.status} = 'cancelled' and ${subscriptions.engine} = 'internal')::int`,
+    mrrOre: sql<number>`coalesce(sum(${subscriptions.recurringAmount}) filter (where ${subscriptions.status} = 'active' and ${subscriptions.engine} = 'internal'), 0)::int`,
+  }).from(subscriptions);
+
+  const next30 = new Date();
+  next30.setUTCDate(next30.getUTCDate() + 30);
+  const [exp] = await db.select({
+    expectedNext30DaysOre: sql<number>`coalesce(sum(${subscriptions.recurringAmount}), 0)::int`,
+  })
+    .from(subscriptions)
+    .where(and(
+      eq(subscriptions.engine, "internal"),
+      eq(subscriptions.status, "active"),
+      lte(subscriptions.nextBillingAt, next30),
+    ));
+
+  const last30 = new Date();
+  last30.setUTCDate(last30.getUTCDate() - 30);
+  const [renewalRow] = await db.select({
+    total: sql<number>`count(*)::int`,
+    successful: sql<number>`count(*) filter (where ${orders.status} not in ('failed','woo_failed','woo_failed_permanent','cancelled','refunded'))::int`,
+  })
+    .from(orders)
+    .where(and(
+      eq(orders.sourceKind, "renewal"),
+      gte(orders.createdAt, last30),
+    ));
+
+  const [churnRow] = await db.select({
+    churn: sql<number>`count(*) filter (where ${subscriptions.cancelledDate} >= ${last30} and ${subscriptions.engine} = 'internal')::int`,
+  }).from(subscriptions);
+
+  const total = Number(renewalRow?.total || 0);
+  const successful = Number(renewalRow?.successful || 0);
+
+  return {
+    active: Number(counts?.active || 0),
+    paused: Number(counts?.paused || 0),
+    cancelled: Number(counts?.cancelled || 0),
+    mrrOre: Number(counts?.mrrOre || 0),
+    expectedNext30DaysOre: Number(exp?.expectedNext30DaysOre || 0),
+    renewalsLast30Days: total,
+    renewalSuccessRate: total > 0 ? Math.round((successful / total) * 1000) / 10 : 0,
+    churnLast30Days: Number(churnRow?.churn || 0),
+  };
+}
+
+// Order chain for a subscription — parent + all renewal orders.
+export async function listSubscriptionOrders(subscriptionId: string): Promise<Order[]> {
+  return db.select().from(orders)
+    .where(eq(orders.subscriptionId, subscriptionId))
+    .orderBy(asc(orders.createdAt));
+}

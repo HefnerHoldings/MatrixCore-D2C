@@ -223,6 +223,30 @@ export function registerOrderRoutes(app: Express) {
         });
       }
 
+      // Subscription engine v1: if the checkout payload references an
+      // active plan slug, open an internal subscription tied to this order.
+      // Failure here must not break the order flow — log and continue.
+      if (parsed.data.planSlug) {
+        try {
+          const subStorage = await import("../storage/subscriptions");
+          const plan = await subStorage.getSubscriptionPlanBySlug(parsed.data.planSlug);
+          if (plan && plan.status === "active") {
+            await subStorage.createSubscriptionFromOrder({
+              plan,
+              order: localOrder,
+              customerId: customer.id,
+            });
+            logger.info("Order", `Opened internal subscription for plan=${plan.slug} on order ${localOrder.id}`);
+          } else {
+            logger.warn("Order", `planSlug=${parsed.data.planSlug} did not match an active plan; treating as one-shot order`);
+          }
+        } catch (err) {
+          logger.error("Order", `Failed to open subscription for order ${localOrder.id}`, {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+
       invalidateOrderCaches();
 
       if (fraudResult.shouldHold) {

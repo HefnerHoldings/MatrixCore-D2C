@@ -1,0 +1,165 @@
+// Pricing engine for the subscription engine v1.
+// Pure / testable in isolation — no DB calls.
+
+import type { LoyaltyTier, SubscriptionPlanPhase } from "@shared/schema";
+
+export type PriceMode = "free" | "percent_off" | "amount_off" | "fixed_price";
+export type DiscountMode = "percent_off" | "amount_off";
+export type ThresholdKind = "renewals" | "days_active";
+
+export interface PricingSubscription {
+  startDate: Date | string | null;
+  currentCycleNumber: number | null;
+  totalRenewals: number | null;
+  nextPriceOverride?: number | null;
+}
+
+export interface PricingPlanPhase {
+  sequence: number;
+  kind: string; // welcome | steady
+  cycles: number | null;
+  priceMode: string;
+  value: number;
+  label?: string | null;
+}
+
+export interface PricingLoyaltyTier {
+  sequence: number;
+  name?: string | null;
+  thresholdKind: string;
+  threshold: number;
+  discountMode: string;
+  value: number;
+}
+
+export interface DiscountLine {
+  kind: "phase" | "loyalty" | "override";
+  label: string;
+  amountOre?: number;
+  pct?: number;
+}
+
+export interface PriceComputation {
+  unitPrice: number; // in øre/kroner — same unit as basePrice (we use kroner integers across the codebase)
+  basePrice: number;
+  appliedPhase: PricingPlanPhase | null;
+  appliedTier: PricingLoyaltyTier | null;
+  discountBreakdown: DiscountLine[];
+}
+
+// Pick the active phase based on which cycle we are about to renew. Phases
+// are consumed in `sequence` order; the first phase covers cycles 1..cycles,
+// the second covers the next chunk, etc. A phase with cycles=null is the
+// catch-all (steady state) and matches every cycle past the welcome run.
+export function pickActivePhase(phases: PricingPlanPhase[], cycleNumber: number): PricingPlanPhase | null {
+  if (phases.length === 0) return null;
+  const sorted = [...phases].sort((a, b) => a.sequence - b.sequence);
+  let consumed = 0;
+  for (const phase of sorted) {
+    if (phase.cycles == null) return phase; // steady state catches everything from here on
+    const next = consumed + phase.cycles;
+    if (cycleNumber <= next) return phase;
+    consumed = next;
+  }
+  // No catch-all phase defined — fall back to last welcome-style phase.
+  return sorted[sorted.length - 1] ?? null;
+}
+
+// Pick the highest-threshold tier whose threshold has been reached.
+export function pickActiveTier(tiers: PricingLoyaltyTier[], subscription: PricingSubscription, now: Date = new Date()): PricingLoyaltyTier | null {
+  if (tiers.length === 0) return null;
+  const totalRenewals = subscription.totalRenewals || 0;
+  const startDate = subscription.startDate ? new Date(subscription.startDate) : null;
+  const daysActive = startDate ? Math.floor((now.getTime() - startDate.getTime()) / (24 * 60 * 60 * 1000)) : 0;
+  let best: PricingLoyaltyTier | null = null;
+  for (const tier of tiers) {
+    const reached = tier.thresholdKind === "days_active" ? daysActive >= tier.threshold : totalRenewals >= tier.threshold;
+    if (reached) {
+      if (!best || tier.threshold > best.threshold) best = tier;
+    }
+  }
+  return best;
+}
+
+function applyPhasePrice(basePrice: number, phase: PricingPlanPhase | null): { unitPrice: number; line: DiscountLine | null } {
+  if (!phase) return { unitPrice: basePrice, line: null };
+  switch (phase.priceMode) {
+    case "free":
+      return { unitPrice: 0, line: { kind: "phase", label: phase.label || `${phase.kind} (gratis)`, pct: 100 } };
+    case "percent_off": {
+      const off = Math.round((basePrice * phase.value) / 100);
+      const unit = Math.max(0, basePrice - off);
+      return { unitPrice: unit, line: { kind: "phase", label: phase.label || `${phase.kind} (${phase.value}% rabatt)`, amountOre: off, pct: phase.value } };
+    }
+    case "amount_off": {
+      const unit = Math.max(0, basePrice - phase.value);
+      return { unitPrice: unit, line: { kind: "phase", label: phase.label || `${phase.kind} (-${phase.value} kr)`, amountOre: phase.value } };
+    }
+    case "fixed_price": {
+      const unit = Math.max(0, phase.value);
+      const diff = basePrice - unit;
+      return { unitPrice: unit, line: { kind: "phase", label: phase.label || `${phase.kind} (fast pris ${phase.value})`, amountOre: diff > 0 ? diff : 0 } };
+    }
+    default:
+      return { unitPrice: basePrice, line: null };
+  }
+}
+
+function applyLoyalty(unit: number, tier: PricingLoyaltyTier | null): { unitPrice: number; line: DiscountLine | null } {
+  if (!tier) return { unitPrice: unit, line: null };
+  if (tier.discountMode === "percent_off") {
+    const off = Math.round((unit * tier.value) / 100);
+    const next = Math.max(0, unit - off);
+    return { unitPrice: next, line: { kind: "loyalty", label: tier.name || `Lojalitet (${tier.value}% rabatt)`, amountOre: off, pct: tier.value } };
+  }
+  if (tier.discountMode === "amount_off") {
+    const next = Math.max(0, unit - tier.value);
+    return { unitPrice: next, line: { kind: "loyalty", label: tier.name || `Lojalitet (-${tier.value} kr)`, amountOre: tier.value } };
+  }
+  return { unitPrice: unit, line: null };
+}
+
+export interface ComputeRenewalPriceArgs {
+  basePrice: number;
+  phases: PricingPlanPhase[];
+  loyaltyTiers: PricingLoyaltyTier[];
+  subscription: PricingSubscription;
+  cycleNumber: number;
+  now?: Date;
+}
+
+export function computeRenewalPrice(args: ComputeRenewalPriceArgs): PriceComputation {
+  const { basePrice, phases, loyaltyTiers, subscription, cycleNumber, now } = args;
+  const breakdown: DiscountLine[] = [];
+
+  // Override wins over everything else; one-shot.
+  if (subscription.nextPriceOverride != null) {
+    return {
+      unitPrice: Math.max(0, subscription.nextPriceOverride),
+      basePrice,
+      appliedPhase: null,
+      appliedTier: null,
+      discountBreakdown: [{
+        kind: "override",
+        label: `Overstyrt pris (${subscription.nextPriceOverride} kr)`,
+        amountOre: Math.max(0, basePrice - subscription.nextPriceOverride),
+      }],
+    };
+  }
+
+  const phase = pickActivePhase(phases, cycleNumber);
+  const phased = applyPhasePrice(basePrice, phase);
+  if (phased.line) breakdown.push(phased.line);
+
+  const tier = pickActiveTier(loyaltyTiers, subscription, now);
+  const loyal = applyLoyalty(phased.unitPrice, tier);
+  if (loyal.line) breakdown.push(loyal.line);
+
+  return {
+    unitPrice: loyal.unitPrice,
+    basePrice,
+    appliedPhase: phase,
+    appliedTier: tier,
+    discountBreakdown: breakdown,
+  };
+}

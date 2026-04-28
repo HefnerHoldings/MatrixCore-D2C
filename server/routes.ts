@@ -22,6 +22,7 @@ import { runFullAudit, fixCheck } from "./seo-audit";
 import { registerContentCategoryRoutes } from "./routes/content-categories";
 import { registerContentArticleRoutes } from "./routes/content-articles";
 import { registerOrderRoutes } from "./routes/orders";
+import { registerSubscriptionAdminRoutes } from "./routes/subscriptions-admin";
 import { registerTrackingRoutes } from "./routes/tracking";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerIntelligenceRoutes } from "./routes/intelligence";
@@ -467,6 +468,7 @@ export async function registerRoutes(
   registerAnalyticsRoutes(app);
   registerTrackingRoutes(app);
   registerOrderRoutes(app);
+  registerSubscriptionAdminRoutes(app);
   registerIntelligenceRoutes(app);
   registerMediaSeoRoutes(app);
   registerReviewRoutes(app);

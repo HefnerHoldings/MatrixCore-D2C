@@ -179,6 +179,7 @@ async function runQuickTasks(): Promise<void> {
       logger.info("Scheduler", `Unpublished ${unpublishedCount} article(s)`);
     }
 
+    const { processSubscriptionRenewals } = await import("./subscription-renewals");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -186,9 +187,10 @@ async function runQuickTasks(): Promise<void> {
       processConversionRetry(),
       processReviewRequests(),
       processScheduledRuns(),
+      processSubscriptionRenewals(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests", "ScheduledRuns"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);

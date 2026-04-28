@@ -98,6 +98,10 @@ export const orderDataSchema = z.object({
   city: z.string().min(1, "Poststed er påkrevd"),
   email: z.string().email("Ugyldig e-postadresse"),
   phone: z.string().regex(/^\d{8}$/, "Telefonnummer må være 8 siffer"),
+  // Optional: when set, the order also opens an internal subscription against
+  // the matching plan (engine='internal'). Falls back to one-shot order if
+  // the slug doesn't match an active plan.
+  planSlug: z.string().min(1).max(120).optional(),
 });
 
 export const abandonedCartSchema = z.object({
