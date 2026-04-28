@@ -3,7 +3,7 @@ import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donu
 import { Kunde360DrawerOverlay, KundeRecord } from "./Kunde360Drawer";
 import { useOverlayParam } from "./useOverlayParam";
 
-const accent = ACCENTS.cyan;
+const accent = ACCENTS.blue;
 
 const nav = nettbutikkNav("kunder");
 
