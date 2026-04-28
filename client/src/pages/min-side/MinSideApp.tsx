@@ -36,6 +36,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { cn } from "@/lib/utils";
+import { getLoyaltyTierStyle } from "@/lib/loyalty-tier";
 
 // ---------- Types ----------
 
@@ -482,31 +484,45 @@ function SubscriptionCard({ sub, customer }: { sub: PortalSubscription; customer
           </div>
         </div>
 
-        {sub.loyalty && (sub.loyalty.tierName || sub.loyalty.discountValue > 0 || sub.loyalty.nextTierName) && (
-          <div
-            className="text-xs bg-[#FAF6EC] border border-[#E8DDB8] rounded p-3 space-y-1"
-            data-testid={`section-loyalty-${sub.id}`}
-          >
-            {sub.loyalty.tierName && (
-              <p className="text-[#1C1C1C]" data-testid={`text-loyalty-tier-${sub.id}`}>
-                <span className="font-medium">Lojalitetsnivå:</span> {sub.loyalty.tierName}
-                {sub.loyalty.discountValue > 0 && (
-                  <span className="ml-1 text-[#B8962E]">
-                    {sub.loyalty.discountMode === "percent"
-                      ? ` (${sub.loyalty.discountValue}% rabatt)`
-                      : ` (${(sub.loyalty.discountValue / 100).toLocaleString("nb-NO")} kr rabatt)`}
+        {sub.loyalty && (sub.loyalty.tierName || sub.loyalty.discountValue > 0 || sub.loyalty.nextTierName) && (() => {
+          const loyaltyTierStyle = getLoyaltyTierStyle(sub.loyalty.tierName);
+          const isTopLoyaltyTier = Boolean(sub.loyalty.tierName && !sub.loyalty.nextTierName);
+          return (
+            <div
+              className="text-xs bg-[#FAF6EC] border border-[#E8DDB8] rounded p-3 space-y-1"
+              data-testid={`section-loyalty-${sub.id}`}
+            >
+              {sub.loyalty.tierName && (
+                <p className="text-[#1C1C1C] flex items-center gap-2 flex-wrap" data-testid={`text-loyalty-tier-${sub.id}`}>
+                  <span className="font-medium">Lojalitetsnivå:</span>
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
+                      isTopLoyaltyTier ? loyaltyTierStyle.solidBadgeClass : loyaltyTierStyle.badgeClass
+                    )}
+                    title={`Lojalitetsnivå: ${sub.loyalty.tierName}`}
+                    data-testid={`badge-loyalty-tier-${sub.id}`}
+                  >
+                    {sub.loyalty.tierName}
                   </span>
-                )}
-              </p>
-            )}
-            {sub.loyalty.nextTierName && sub.loyalty.renewalsToNextTier != null && sub.loyalty.renewalsToNextTier > 0 && (
-              <p className="text-stone-600" data-testid={`text-loyalty-next-${sub.id}`}>
-                Du når <span className="font-medium">{sub.loyalty.nextTierName}</span> om{" "}
-                {sub.loyalty.renewalsToNextTier} {sub.loyalty.renewalsToNextTier === 1 ? "leveranse" : "leveranser"}.
-              </p>
-            )}
-          </div>
-        )}
+                  {sub.loyalty.discountValue > 0 && (
+                    <span className="text-[#B8962E]">
+                      {sub.loyalty.discountMode === "percent"
+                        ? `${sub.loyalty.discountValue}% rabatt`
+                        : `${(sub.loyalty.discountValue / 100).toLocaleString("nb-NO")} kr rabatt`}
+                    </span>
+                  )}
+                </p>
+              )}
+              {sub.loyalty.nextTierName && sub.loyalty.renewalsToNextTier != null && sub.loyalty.renewalsToNextTier > 0 && (
+                <p className="text-stone-600" data-testid={`text-loyalty-next-${sub.id}`}>
+                  Du når <span className="font-medium">{sub.loyalty.nextTierName}</span> om{" "}
+                  {sub.loyalty.renewalsToNextTier} {sub.loyalty.renewalsToNextTier === 1 ? "leveranse" : "leveranser"}.
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
         {sub.engine !== "internal" && (
           <div className="text-xs text-stone-500 bg-stone-50 border border-stone-200 rounded p-3" data-testid={`note-legacy-${sub.id}`}>

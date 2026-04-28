@@ -25,6 +25,7 @@ import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { getLoyaltyTierStyle } from "@/lib/loyalty-tier";
 
 export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
@@ -93,6 +94,7 @@ export function Header() {
     )
     .sort((a, b) => b.tierSequence - a.tierSequence)[0] ?? null;
   const isTopTier = Boolean(topLoyalty && !topLoyalty.nextTierName);
+  const tierStyle = getLoyaltyTierStyle(topLoyalty?.tierName);
   const isHome = location === '/';
   const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/virkestoffer', '/bestill', '/takk', '/historier', '/', '/blogg', '/lp/solklar', '/lp/naturlig-glod', '/lp/tilbud', '/lp/vitenskap', '/erfaringer', '/videoomtale', '/vilkar-produktomtaler'];
   const isBlogArticle = location.startsWith('/') && !darkHeroPages.includes(location) && location !== '/blogg' && location !== '/support' && location !== '/personvern' && location !== '/vilkar' && location !== '/admin' && location.length > 1;
@@ -262,9 +264,7 @@ export function Header() {
                       <span
                         className={cn(
                           "hidden md:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider normal-case",
-                          isTopTier
-                            ? "bg-[#D4AF37] text-[#1C1C1C]"
-                            : "bg-[#D4AF37]/15 text-[#7A5C00] ring-1 ring-[#D4AF37]/40"
+                          isTopTier ? tierStyle.solidBadgeClass : tierStyle.badgeClass
                         )}
                         title={`Lojalitetsnivå: ${topLoyalty.tierName}`}
                         aria-label={`Lojalitetsnivå: ${topLoyalty.tierName}`}
@@ -396,9 +396,7 @@ export function Header() {
                     <span
                       className={cn(
                         "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
-                        isTopTier
-                          ? "bg-[#D4AF37] text-[#1C1C1C]"
-                          : "bg-[#D4AF37]/15 text-[#7A5C00] ring-1 ring-[#D4AF37]/40"
+                        isTopTier ? tierStyle.solidBadgeClass : tierStyle.badgeClass
                       )}
                       title={`Lojalitetsnivå: ${topLoyalty.tierName}`}
                       aria-label={`Lojalitetsnivå: ${topLoyalty.tierName}`}
