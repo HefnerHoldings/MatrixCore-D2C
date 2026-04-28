@@ -19,7 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
-import { Menu, X, ShoppingBag, User, LogOut, ChevronRight } from "lucide-react";
+import { Menu, X, ShoppingBag, User, LogOut, ChevronRight, Star } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -42,6 +42,13 @@ export function Header() {
       email?: string | null;
       phone?: string | null;
     };
+    subscriptions?: Array<{
+      loyalty: {
+        tierName: string | null;
+        tierSequence: number;
+        nextTierName: string | null;
+      } | null;
+    }>;
   } | null;
   const { data: portalMe } = useQuery<PortalMe>({
     queryKey: ["/api/customer-portal/me"],
@@ -76,6 +83,16 @@ export function Header() {
   const accountSubline = customerFirstName
     ? (customer?.email?.trim() || customer?.phone?.trim() || "Innlogget")
     : "Innlogget";
+
+  // Pick the highest loyalty tier across the customer's subscriptions.
+  // Falls back to null silently when no loyalty info is available.
+  const topLoyalty = (portalMe?.subscriptions ?? [])
+    .map((s) => s.loyalty)
+    .filter((l): l is { tierName: string | null; tierSequence: number; nextTierName: string | null } =>
+      Boolean(l && l.tierName)
+    )
+    .sort((a, b) => b.tierSequence - a.tierSequence)[0] ?? null;
+  const isTopTier = Boolean(topLoyalty && !topLoyalty.nextTierName);
   const isHome = location === '/';
   const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/virkestoffer', '/bestill', '/takk', '/historier', '/', '/blogg', '/lp/solklar', '/lp/naturlig-glod', '/lp/tilbud', '/lp/vitenskap', '/erfaringer', '/videoomtale', '/vilkar-produktomtaler'];
   const isBlogArticle = location.startsWith('/') && !darkHeroPages.includes(location) && location !== '/blogg' && location !== '/support' && location !== '/personvern' && location !== '/vilkar' && location !== '/admin' && location.length > 1;
@@ -241,6 +258,22 @@ export function Header() {
                     <span className="md:hidden font-semibold normal-case tracking-normal" data-testid="text-customer-initials-header">
                       {customerInitials || customerFirstName || "Min side"}
                     </span>
+                    {topLoyalty?.tierName && (
+                      <span
+                        className={cn(
+                          "hidden md:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider normal-case",
+                          isTopTier
+                            ? "bg-[#D4AF37] text-[#1C1C1C]"
+                            : "bg-[#D4AF37]/15 text-[#7A5C00] ring-1 ring-[#D4AF37]/40"
+                        )}
+                        title={`Lojalitetsnivå: ${topLoyalty.tierName}`}
+                        aria-label={`Lojalitetsnivå: ${topLoyalty.tierName}`}
+                        data-testid="badge-loyalty-tier-header"
+                      >
+                        {isTopTier && <Star size={10} className="fill-current" />}
+                        <span className="tracking-normal">{topLoyalty.tierName}</span>
+                      </span>
+                    )}
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56" data-testid="menu-min-side">
@@ -350,7 +383,7 @@ export function Header() {
                   isLoggedIn ? "" : "border-b border-stone-50"
                 )}
               >
-                <span className="flex items-center gap-3">
+                <span className="flex items-center gap-3 flex-wrap">
                   <User size={20} className={cn(isLoggedIn ? "text-[#D4AF37]" : "text-stone-500")} />
                   {isLoggedIn ? (
                     <span data-testid="text-customer-name-mobile">
@@ -358,6 +391,22 @@ export function Header() {
                     </span>
                   ) : (
                     "Min side"
+                  )}
+                  {isLoggedIn && topLoyalty?.tierName && (
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
+                        isTopTier
+                          ? "bg-[#D4AF37] text-[#1C1C1C]"
+                          : "bg-[#D4AF37]/15 text-[#7A5C00] ring-1 ring-[#D4AF37]/40"
+                      )}
+                      title={`Lojalitetsnivå: ${topLoyalty.tierName}`}
+                      aria-label={`Lojalitetsnivå: ${topLoyalty.tierName}`}
+                      data-testid="badge-loyalty-tier-mobile"
+                    >
+                      {isTopTier && <Star size={10} className="fill-current" />}
+                      <span className="tracking-normal">{topLoyalty.tierName}</span>
+                    </span>
                   )}
                 </span>
                 <span className="text-[#D4AF37] opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all">→</span>
