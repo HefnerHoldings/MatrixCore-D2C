@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useLocation } from "wouter";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import {
   useOrderStats,
@@ -54,7 +55,6 @@ export default function EcomKommandoSentral() {
   const todayQ = useOrderStats(1);
   const snapQ = useDailySnapshot(7);
   const monthQ = useMonthlyRevenue(12);
-  const topQ = useTopProducts({ range: "today", limit: 5 });
   const chQ = useChannelSplit(1);
   const actQ = useActivityStream(8);
   const invQ = useInventoryAlerts();
@@ -259,101 +259,50 @@ export default function EcomKommandoSentral() {
         </Card>
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
-        <Card title="Topp-produkter i dag" subtitle="Etter omsetning" className="col-span-2">
-          {topQ.isLoading && <StateNote testId="state-top-loading">Henter topp-produkter…</StateNote>}
-          {topQ.isError && <StateNote testId="state-top-error">Kunne ikke hente topp-produkter: {(topQ.error as Error).message}</StateNote>}
-          {topQ.isSuccess && topQ.data.products.length === 0 && (
-            <StateNote testId="state-top-empty">Ingen produktsalg registrert i dag ennå.</StateNote>
-          )}
-          {topQ.isSuccess && topQ.data.products.length > 0 && (
-            <table className="w-full text-sm">
-              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-                <tr>
-                  <th className="text-left py-2">Produkt</th>
-                  <th className="text-left">Kategori</th>
-                  <th className="text-right">Solgt</th>
-                  <th className="text-right">Omsetning</th>
-                  <th className="text-right">Trend</th>
-                  <th className="text-right">Lager</th>
-                </tr>
-              </thead>
-              <tbody className="text-sm">
-                {topQ.data.products.map((r) => {
-                  const target = r.stockStatus === "low" || r.stockStatus === "out" ? "lager" : "prod";
-                  const activate = goto(target);
-                  return (
-                    <tr
-                      key={r.id}
-                      className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100"
-                      onClick={activate}
-                      {...rowKeyboardProps(activate)}
-                      aria-label={`Åpne produkt ${r.name}`}
-                      data-testid={`row-produkt-${r.slug}`}
-                    >
-                      <td className="py-2.5 font-medium text-slate-800">{r.name}</td>
-                      <td className="text-slate-500 text-xs">{r.category || "—"}</td>
-                      <td className="text-right">{r.units}</td>
-                      <td className="text-right font-semibold">{formatNok(r.revenue)}</td>
-                      <td className="text-right">
-                        <div className="inline-block">
-                          {r.trend.length > 0 ? <Sparkline data={r.trend.map((p) => p.units)} color={accent.hex} /> : <span className="text-[10px] text-slate-400">—</span>}
-                        </div>
-                      </td>
-                      <td className="text-right">
-                        <StatusPill tone={stockTone(r.stockStatus)}>{stockText(r.stockStatus)}</StatusPill>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      <div className="grid grid-cols-2 gap-4">
+        <Card title="Konvertering" subtitle="Fullførte ordre / totalt i dag">
+          {snapQ.isLoading && <StateNote testId="state-konv-loading">Henter…</StateNote>}
+          {snapQ.isError && <StateNote testId="state-konv-error">Feil: {(snapQ.error as Error).message}</StateNote>}
+          {todayB && (
+            <>
+              <div className="flex justify-center">
+                <Donut
+                  value={konvI}
+                  label={`${konvI}%`}
+                  sub="FULLFØRT I DAG"
+                  color={accent.hex}
+                />
+              </div>
+              <div className="text-[11px] text-slate-500 text-center mt-2">{todayB.completed} av {todayB.orders} ordre fullført</div>
+            </>
           )}
         </Card>
-
-        <div className="space-y-4">
-          <Card title="Konvertering" subtitle="Fullførte ordre / totalt i dag">
-            {snapQ.isLoading && <StateNote testId="state-konv-loading">Henter…</StateNote>}
-            {snapQ.isError && <StateNote testId="state-konv-error">Feil: {(snapQ.error as Error).message}</StateNote>}
-            {todayB && (
-              <>
-                <div className="flex justify-center">
-                  <Donut
-                    value={konvI}
-                    label={`${konvI}%`}
-                    sub="FULLFØRT I DAG"
-                    color={accent.hex}
-                  />
-                </div>
-                <div className="text-[11px] text-slate-500 text-center mt-2">{todayB.completed} av {todayB.orders} ordre fullført</div>
-              </>
-            )}
-          </Card>
-          <Card title="Live-aktivitet" subtitle="Siste hendelser — oppfrisker hvert 15. sek">
-            {actQ.isLoading && <StateNote testId="state-act-loading">Henter aktivitet…</StateNote>}
-            {actQ.isError && <StateNote testId="state-act-error">Feil: {(actQ.error as Error).message}</StateNote>}
-            {actQ.isSuccess && actQ.data.length === 0 && (
-              <StateNote testId="state-act-empty">Ingen aktivitet siste tiden.</StateNote>
-            )}
-            {actQ.isSuccess && actQ.data.length > 0 && (
-              <ul className="space-y-2 text-[12px]">
-                {actQ.data.slice(0, 6).map((e: ActivityEvent) => {
-                  const tone = e.kind === "order" ? accent.text : e.kind === "customer" ? "text-emerald-600" : "text-amber-600";
-                  return (
-                    <li key={e.id} className="flex gap-2 items-start" data-testid={`row-aktivitet-${e.id}`}>
-                      <span className="text-[10px] tabular-nums text-slate-400 pt-0.5">{formatRelative(e.ts)}</span>
-                      <div className="flex-1 min-w-0">
-                        <div className={`font-medium ${tone} truncate`}>{e.label}</div>
-                        <div className="text-slate-500 truncate">{e.sub}</div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Card>
-        </div>
+        <Card title="Live-aktivitet" subtitle="Siste hendelser — oppfrisker hvert 15. sek">
+          {actQ.isLoading && <StateNote testId="state-act-loading">Henter aktivitet…</StateNote>}
+          {actQ.isError && <StateNote testId="state-act-error">Feil: {(actQ.error as Error).message}</StateNote>}
+          {actQ.isSuccess && actQ.data.length === 0 && (
+            <StateNote testId="state-act-empty">Ingen aktivitet siste tiden.</StateNote>
+          )}
+          {actQ.isSuccess && actQ.data.length > 0 && (
+            <ul className="space-y-2 text-[12px]">
+              {actQ.data.slice(0, 6).map((e: ActivityEvent) => {
+                const tone = e.kind === "order" ? accent.text : e.kind === "customer" ? "text-emerald-600" : "text-amber-600";
+                return (
+                  <li key={e.id} className="flex gap-2 items-start" data-testid={`row-aktivitet-${e.id}`}>
+                    <span className="text-[10px] tabular-nums text-slate-400 pt-0.5">{formatRelative(e.ts)}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className={`font-medium ${tone} truncate`}>{e.label}</div>
+                      <div className="text-slate-500 truncate">{e.sub}</div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
       </div>
+
+      <SalgPerProduktWidget />
 
       <Card title="Kanal-fordeling" subtitle="Siste døgn — andel av omsetning">
         {chQ.isLoading && <StateNote testId="state-kanal-loading">Henter kanal-fordeling…</StateNote>}
@@ -380,5 +329,195 @@ export default function EcomKommandoSentral() {
         )}
       </Card>
     </NerveShell>
+  );
+}
+
+type RangeKey = "today" | "week" | "month";
+type SortKey = "units" | "revenue" | "name";
+
+const RANGE_OPTIONS: { key: RangeKey; label: string; sub: string }[] = [
+  { key: "today", label: "I dag", sub: "Siste 24 timer" },
+  { key: "week", label: "Uke", sub: "Siste 7 dager" },
+  { key: "month", label: "Måned", sub: "Siste 30 dager" },
+];
+
+function SalgPerProduktWidget() {
+  const [, setLocation] = useLocation();
+  const [range, setRange] = useState<RangeKey>("week");
+  const [sortKey, setSortKey] = useState<SortKey>("revenue");
+  const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
+
+  const q = useTopProducts({ range, limit: 25 });
+  const products = q.data?.products ?? [];
+  const rangeMeta = RANGE_OPTIONS.find((r) => r.key === range)!;
+
+  const sorted = useMemo(() => {
+    const copy = [...products];
+    copy.sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === "name") {
+        cmp = a.name.localeCompare(b.name, "nb");
+      } else if (sortKey === "units") {
+        cmp = a.units - b.units;
+      } else {
+        cmp = a.revenue - b.revenue;
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+    return copy;
+  }, [products, sortKey, sortDir]);
+
+  const totalUnits = products.reduce((s, p) => s + p.units, 0);
+  const totalRevenue = products.reduce((s, p) => s + p.revenue, 0);
+
+  const setSort = (key: SortKey) => {
+    if (key === sortKey) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "name" ? "asc" : "desc");
+    }
+  };
+
+  const sortIndicator = (key: SortKey) => {
+    if (key !== sortKey) return <span className="text-slate-300">↕</span>;
+    return <span className="text-slate-700">{sortDir === "desc" ? "↓" : "↑"}</span>;
+  };
+
+  const openProductDetail = (slug: string, name: string) => {
+    setLocation(`/admin/p/ProduktDetalj?id=${encodeURIComponent(slug)}&from=salgs-dashbord&name=${encodeURIComponent(name)}`);
+  };
+
+  return (
+    <Card
+      title="Salg per produkt"
+      subtitle={`${rangeMeta.sub} — sortbar oversikt over hver SKU med trend og lenke til Creative Intelligence`}
+      action={
+        <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-md p-0.5" data-testid="group-range">
+          {RANGE_OPTIONS.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              onClick={() => setRange(r.key)}
+              className={`text-[11px] px-2.5 py-1 rounded ${range === r.key ? `${accent.bg} text-white` : "text-slate-600 hover:bg-white"}`}
+              data-testid={`btn-range-${r.key}`}
+              aria-pressed={range === r.key}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+      }
+    >
+      {q.isLoading && <StateNote testId="state-salg-prod-loading">Henter salg per produkt…</StateNote>}
+      {q.isError && (
+        <StateNote testId="state-salg-prod-error">
+          Kunne ikke hente salg per produkt: {(q.error as Error).message}
+        </StateNote>
+      )}
+      {q.isSuccess && products.length === 0 && (
+        <StateNote testId="state-salg-prod-empty">Ingen produktsalg registrert i valgt periode.</StateNote>
+      )}
+      {q.isSuccess && products.length > 0 && (
+        <>
+          <div className="flex items-center justify-between text-[11px] text-slate-500 mb-2">
+            <div data-testid="text-salg-prod-summary">
+              {products.length} produkt{products.length === 1 ? "" : "er"} · {totalUnits} solgte enheter ·{" "}
+              <span className="text-slate-700 font-semibold">{formatNok(totalRevenue)} kr</span> totalt
+            </div>
+            <div className="text-slate-400">Klikk en rad for å åpne produkt-detaljside i Creative Intelligence</div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm" data-testid="table-salg-per-produkt">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">
+                    <button
+                      type="button"
+                      onClick={() => setSort("name")}
+                      className="inline-flex items-center gap-1 hover:text-slate-700"
+                      data-testid="btn-sort-name"
+                    >
+                      Produkt {sortIndicator("name")}
+                    </button>
+                  </th>
+                  <th className="text-left">Kategori</th>
+                  <th className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => setSort("units")}
+                      className="inline-flex items-center gap-1 hover:text-slate-700"
+                      data-testid="btn-sort-units"
+                    >
+                      Solgt {sortIndicator("units")}
+                    </button>
+                  </th>
+                  <th className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => setSort("revenue")}
+                      className="inline-flex items-center gap-1 hover:text-slate-700"
+                      data-testid="btn-sort-revenue"
+                    >
+                      Omsetning {sortIndicator("revenue")}
+                    </button>
+                  </th>
+                  <th className="text-right">7d trend</th>
+                  <th className="text-right">Lager</th>
+                  <th className="text-right">CI</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.map((r) => {
+                  const sharePct = totalRevenue > 0 ? Math.round((r.revenue / totalRevenue) * 100) : 0;
+                  const activate = () => openProductDetail(r.slug || r.id, r.name);
+                  return (
+                    <tr
+                      key={r.id}
+                      className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100"
+                      onClick={activate}
+                      {...rowKeyboardProps(activate)}
+                      aria-label={`Åpne produkt-detaljside for ${r.name} i Creative Intelligence`}
+                      data-testid={`row-salg-prod-${r.slug || r.id}`}
+                    >
+                      <td className="py-2.5 font-medium text-slate-800">{r.name}</td>
+                      <td className="text-slate-500 text-xs">{r.category || "—"}</td>
+                      <td className="text-right tabular-nums">{r.units}</td>
+                      <td className="text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <span className="text-[10px] text-slate-400 tabular-nums">{sharePct}%</span>
+                          <span className="font-semibold tabular-nums" data-testid={`text-revenue-${r.slug || r.id}`}>{formatNok(r.revenue)}</span>
+                        </div>
+                      </td>
+                      <td className="text-right">
+                        <div className="inline-block" data-testid={`spark-${r.slug || r.id}`}>
+                          {r.trend.length > 1
+                            ? <Sparkline data={r.trend.map((p) => p.units)} color={accent.hex} />
+                            : <span className="text-[10px] text-slate-400">—</span>}
+                        </div>
+                      </td>
+                      <td className="text-right">
+                        <StatusPill tone={stockTone(r.stockStatus)}>{stockText(r.stockStatus)}</StatusPill>
+                      </td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          className={`text-[11px] ${accent.text} hover:underline`}
+                          onClick={(e) => { e.stopPropagation(); activate(); }}
+                          data-testid={`btn-open-ci-${r.slug || r.id}`}
+                          aria-label={`Åpne ${r.name} i Creative Intelligence`}
+                        >
+                          Åpne →
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </Card>
   );
 }
