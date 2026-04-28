@@ -23,7 +23,7 @@ export function Header() {
 
   // Detect if customer has an active portal session (cookie-based).
   // We don't render anything different if it fails — just used to label the link.
-  const { data: portalMe } = useQuery<{ customer?: unknown } | null>({
+  const { data: portalMe } = useQuery<{ customer?: { firstName: string | null; lastName: string | null } } | null>({
     queryKey: ["/api/customer-portal/me"],
     queryFn: async ({ queryKey }) => {
       const res = await fetch(queryKey.join("/") as string, { credentials: "include" });
@@ -34,7 +34,15 @@ export function Header() {
     retry: false,
     staleTime: 60_000,
   });
-  const isLoggedIn = Boolean(portalMe);
+  const isLoggedIn = Boolean(portalMe?.customer);
+  const customerFirstName = portalMe?.customer?.firstName?.trim() || "";
+  const customerLastName = portalMe?.customer?.lastName?.trim() || "";
+  const customerInitials = [customerFirstName, customerLastName]
+    .filter(Boolean)
+    .map((n) => n.charAt(0).toUpperCase())
+    .join("")
+    .slice(0, 2);
+  const customerLabel = customerFirstName || customerInitials || "Min side";
   const isHome = location === '/';
   const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/virkestoffer', '/bestill', '/takk', '/historier', '/', '/blogg', '/lp/solklar', '/lp/naturlig-glod', '/lp/tilbud', '/lp/vitenskap', '/erfaringer', '/videoomtale', '/vilkar-produktomtaler'];
   const isBlogArticle = location.startsWith('/') && !darkHeroPages.includes(location) && location !== '/blogg' && location !== '/support' && location !== '/personvern' && location !== '/vilkar' && location !== '/admin' && location.length > 1;
@@ -177,8 +185,8 @@ export function Header() {
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
-                    aria-label="Min side-meny"
-                    title="Min side"
+                    aria-label={`Min side-meny${customerFirstName ? ` (innlogget som ${customerFirstName})` : ""}`}
+                    title={customerFirstName ? `Innlogget som ${customerFirstName}` : "Min side"}
                     data-testid="button-min-side-header"
                     className={cn(
                       "flex items-center gap-2 rounded-full transition-colors hover:text-[#D4AF37] px-3 py-2 md:px-4 text-sm font-medium uppercase tracking-wider ring-1 ring-[#D4AF37]/40",
@@ -186,7 +194,15 @@ export function Header() {
                     )}
                   >
                     <User size={16} className="text-[#D4AF37]" />
-                    <span className="hidden md:inline">Min side</span>
+                    <span className="hidden md:inline normal-case tracking-normal">
+                      Hei,{" "}
+                      <span className="font-semibold" data-testid="text-customer-name-header">
+                        {customerLabel}
+                      </span>
+                    </span>
+                    <span className="md:hidden font-semibold normal-case tracking-normal" data-testid="text-customer-initials-header">
+                      {customerInitials || customerFirstName || "Min side"}
+                    </span>
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44" data-testid="menu-min-side">
@@ -281,7 +297,13 @@ export function Header() {
               >
                 <span className="flex items-center gap-3">
                   <User size={20} className={cn(isLoggedIn ? "text-[#D4AF37]" : "text-stone-500")} />
-                  Min side
+                  {isLoggedIn ? (
+                    <span data-testid="text-customer-name-mobile">
+                      Hei, <span className="font-semibold">{customerLabel}</span>
+                    </span>
+                  ) : (
+                    "Min side"
+                  )}
                 </span>
                 <span className="text-[#D4AF37] opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all">→</span>
               </button>
