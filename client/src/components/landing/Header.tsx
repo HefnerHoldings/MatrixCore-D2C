@@ -4,6 +4,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -23,7 +24,15 @@ export function Header() {
 
   // Detect if customer has an active portal session (cookie-based).
   // We don't render anything different if it fails — just used to label the link.
-  const { data: portalMe } = useQuery<{ customer?: { firstName: string | null; lastName: string | null } } | null>({
+  type PortalMe = {
+    customer?: {
+      firstName?: string | null;
+      lastName?: string | null;
+      email?: string | null;
+      phone?: string | null;
+    };
+  } | null;
+  const { data: portalMe } = useQuery<PortalMe>({
     queryKey: ["/api/customer-portal/me"],
     queryFn: async ({ queryKey }) => {
       const res = await fetch(queryKey.join("/") as string, { credentials: "include" });
@@ -35,14 +44,27 @@ export function Header() {
     staleTime: 60_000,
   });
   const isLoggedIn = Boolean(portalMe?.customer);
-  const customerFirstName = portalMe?.customer?.firstName?.trim() || "";
-  const customerLastName = portalMe?.customer?.lastName?.trim() || "";
+  const customer = portalMe?.customer;
+  const customerFirstName = customer?.firstName?.trim() || "";
+  const customerLastName = customer?.lastName?.trim() || "";
   const customerInitials = [customerFirstName, customerLastName]
     .filter(Boolean)
     .map((n) => n.charAt(0).toUpperCase())
     .join("")
     .slice(0, 2);
   const customerLabel = customerFirstName || customerInitials || "Min side";
+  const accountDisplayName = (
+    customerFirstName ||
+    customer?.email?.trim() ||
+    customer?.phone?.trim() ||
+    "Innlogget"
+  );
+  // Subline shows the account identifier when we already used the name as the
+  // headline, otherwise just confirms the session state. We avoid implying a
+  // last-login timestamp we don't actually track on the customer record.
+  const accountSubline = customerFirstName
+    ? (customer?.email?.trim() || customer?.phone?.trim() || "Innlogget")
+    : "Innlogget";
   const isHome = location === '/';
   const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/virkestoffer', '/bestill', '/takk', '/historier', '/', '/blogg', '/lp/solklar', '/lp/naturlig-glod', '/lp/tilbud', '/lp/vitenskap', '/erfaringer', '/videoomtale', '/vilkar-produktomtaler'];
   const isBlogArticle = location.startsWith('/') && !darkHeroPages.includes(location) && location !== '/blogg' && location !== '/support' && location !== '/personvern' && location !== '/vilkar' && location !== '/admin' && location.length > 1;
@@ -205,7 +227,24 @@ export function Header() {
                     </span>
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44" data-testid="menu-min-side">
+                <DropdownMenuContent align="end" className="w-56" data-testid="menu-min-side">
+                  <DropdownMenuLabel className="px-2 py-2">
+                    <div
+                      className="text-sm font-serif text-stone-900 truncate"
+                      data-testid="text-account-name-header"
+                      title={accountDisplayName}
+                    >
+                      {accountDisplayName}
+                    </div>
+                    <div
+                      className="text-[11px] text-stone-500 font-normal mt-0.5 truncate"
+                      data-testid="text-account-subline-header"
+                      title={accountSubline}
+                    >
+                      {accountSubline}
+                    </div>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem
                     data-testid="menu-item-min-side"
                     onSelect={() => { setMobileMenuOpen(false); setLocation('/min-side'); }}
@@ -308,17 +347,38 @@ export function Header() {
                 <span className="text-[#D4AF37] opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all">→</span>
               </button>
               {isLoggedIn && (
-                <button
-                  onClick={() => { void handleLogout(); }}
-                  data-testid="button-logout-mobile"
-                  className="text-left py-3 pl-9 text-stone-600 text-base border-b border-stone-50 flex justify-between items-center group"
-                >
-                  <span className="flex items-center gap-3">
-                    <LogOut size={18} className="text-stone-500" />
-                    Logg ut
-                  </span>
-                  <ChevronRight size={16} className="text-stone-400 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </button>
+                <>
+                  <div
+                    className="pl-9 pr-1 py-2 border-b border-stone-50"
+                    data-testid="account-info-mobile"
+                  >
+                    <div
+                      className="text-sm font-serif text-stone-900 truncate"
+                      data-testid="text-account-name-mobile"
+                      title={accountDisplayName}
+                    >
+                      {accountDisplayName}
+                    </div>
+                    <div
+                      className="text-[11px] text-stone-500 mt-0.5 truncate"
+                      data-testid="text-account-subline-mobile"
+                      title={accountSubline}
+                    >
+                      {accountSubline}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => { void handleLogout(); }}
+                    data-testid="button-logout-mobile"
+                    className="text-left py-3 pl-9 text-stone-600 text-base border-b border-stone-50 flex justify-between items-center group"
+                  >
+                    <span className="flex items-center gap-3">
+                      <LogOut size={18} className="text-stone-500" />
+                      Logg ut
+                    </span>
+                    <ChevronRight size={16} className="text-stone-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </button>
+                </>
               )}
               <div className="pt-4">
                 <Button 
