@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions } from "@shared/schema";
+import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray } from "drizzle-orm";
 import multer from "multer";
 
@@ -30,6 +30,37 @@ import {
 } from "../services/segment-service";
 
 export function registerIntelligenceRoutes(app: Express) {
+
+  app.get("/api/admin/products", requireAdmin, async (req, res) => {
+    try {
+      const limit = clampInt(req.query.limit as string | undefined, 100, 1, 500);
+      const rows = await db.select().from(products).orderBy(desc(products.updatedAt)).limit(limit);
+      res.json(rows);
+    } catch (error) {
+      console.error("Get products error:", error);
+      res.status(500).json({ error: "Kunne ikke hente produkter" });
+    }
+  });
+
+  app.get("/api/admin/products/stats", requireAdmin, async (_req, res) => {
+    try {
+      const [agg] = await db.select({
+        total: count(),
+        active: sql<number>`count(*) filter (where ${products.status} = 'active')`,
+        draft: sql<number>`count(*) filter (where ${products.status} = 'draft')`,
+        archived: sql<number>`count(*) filter (where ${products.status} = 'archived')`,
+      }).from(products);
+      res.json({
+        total: Number(agg?.total || 0),
+        active: Number(agg?.active || 0),
+        draft: Number(agg?.draft || 0),
+        archived: Number(agg?.archived || 0),
+      });
+    } catch (error) {
+      console.error("Get product stats error:", error);
+      res.status(500).json({ error: "Kunne ikke hente produktstatistikk" });
+    }
+  });
 
   app.get("/api/admin/customers", requireAdmin, async (req, res) => {
     try {

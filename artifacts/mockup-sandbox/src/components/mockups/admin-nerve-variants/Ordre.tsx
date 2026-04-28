@@ -1,66 +1,115 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { NyOrdreModalOverlay } from "./NyOrdreModal";
 import { OrdreDetaljDrawerOverlay, OrdreRecord } from "./OrdreDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
+import { useOrders, useOrderStats, formatNok, formatRelative, customerName, rowKeyboardProps, type OrderRow } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 
 const nav = nettbutikkNav("ordre");
 
-const ordrePerTime = [3, 2, 1, 1, 0, 1, 2, 4, 6, 9, 12, 14, 16, 18, 17, 15, 14, 12, 10, 8, 7, 5, 4, 3];
-const timeLabels = ["00", "02", "04", "06", "08", "10", "12", "14", "16", "18", "20", "22"];
+const PENDING_STATUSES = new Set(["pending", "woo_created", "processing"]);
+const SENT_STATUSES = new Set(["completed", "shipped", "delivered"]);
+const CANCELLED_STATUSES = new Set(["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"]);
 
-type OrderRow = {
-  id: string;
-  tid: string;
-  kunde: string;
-  linjer: string;
-  belop: string;
-  status: "Ny" | "Behandles" | "Sendt" | "Levert" | "Returnert";
-  plattform: "S" | "W";
-};
-
-const orders: OrderRow[] = [
-  { id: "#4892", tid: "for 2 min",  kunde: "Anna Bergersen",   linjer: "3 produkter", belop: "kr 1 240", status: "Ny",        plattform: "S" },
-  { id: "#4891", tid: "for 8 min",  kunde: "Marius Olsen",     linjer: "2 produkter", belop: "kr 689",   status: "Ny",        plattform: "S" },
-  { id: "#4890", tid: "for 14 min", kunde: "Ingrid Halvorsen", linjer: "5 produkter", belop: "kr 2 480", status: "Behandles", plattform: "S" },
-  { id: "#4889", tid: "for 22 min", kunde: "Lars Pedersen",    linjer: "1 produkt",   belop: "kr 489",   status: "Behandles", plattform: "W" },
-  { id: "#4888", tid: "for 31 min", kunde: "Kari Nordmann",    linjer: "4 produkter", belop: "kr 1 890", status: "Behandles", plattform: "S" },
-  { id: "#4887", tid: "for 48 min", kunde: "Solveig Eide",     linjer: "2 produkter", belop: "kr 990",   status: "Sendt",     plattform: "S" },
-  { id: "#4886", tid: "for 1 t",    kunde: "Henrik Vatn",      linjer: "3 produkter", belop: "kr 1 470", status: "Sendt",     plattform: "S" },
-  { id: "#4885", tid: "for 2 t",    kunde: "Marte Lie",        linjer: "1 produkt",   belop: "kr 690",   status: "Sendt",     plattform: "W" },
-  { id: "#4884", tid: "for 3 t",    kunde: "Jonas Strand",     linjer: "2 produkter", belop: "kr 1 180", status: "Levert",    plattform: "S" },
-  { id: "#4883", tid: "for 5 t",    kunde: "Camilla Berg",     linjer: "4 produkter", belop: "kr 2 010", status: "Returnert", plattform: "S" },
-];
-
-function statusTone(s: OrderRow["status"]): "info" | "warn" | "ok" | "neutral" | "crit" {
-  switch (s) {
-    case "Ny":        return "info";
-    case "Behandles": return "warn";
-    case "Sendt":     return "ok";
-    case "Levert":    return "neutral";
-    case "Returnert": return "crit";
-  }
+function statusLabel(s: string): "Ny" | "Behandles" | "Sendt" | "Levert" | "Returnert" | "Avbrutt" {
+  if (s === "pending") return "Ny";
+  if (s === "woo_created" || s === "processing") return "Behandles";
+  if (s === "shipped") return "Sendt";
+  if (s === "completed" || s === "delivered") return "Levert";
+  if (s === "refunded") return "Returnert";
+  if (CANCELLED_STATUSES.has(s)) return "Avbrutt";
+  return "Behandles";
 }
 
-const filterChips: { label: string; count: number; active?: boolean }[] = [
-  { label: "Alle",      count: 24, active: true },
-  { label: "Ny",        count: 8 },
-  { label: "Behandles", count: 12 },
-  { label: "Sendt",     count: 4 },
-];
+function statusTone(s: string): "info" | "warn" | "ok" | "neutral" | "crit" {
+  if (s === "pending") return "info";
+  if (s === "woo_created" || s === "processing") return "warn";
+  if (s === "shipped") return "ok";
+  if (s === "completed" || s === "delivered") return "neutral";
+  if (CANCELLED_STATUSES.has(s)) return "crit";
+  return "neutral";
+}
+
+function platformOf(o: OrderRow): "S" | "W" {
+  return (o.source && o.source.toLowerCase().includes("woo")) ? "W" : "S";
+}
+
+function StateNote({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded" data-testid={testId}>{children}</div>
+  );
+}
+
+function buildHourlyBuckets(orders: OrderRow[]): { series: number[]; labels: string[]; total: number } {
+  const buckets = new Array(24).fill(0);
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  let total = 0;
+  for (const o of orders) {
+    const t = new Date(o.createdAt).getTime();
+    if (t < cutoff) continue;
+    const h = new Date(t).getHours();
+    buckets[h] += 1;
+    total += 1;
+  }
+  const reduced: number[] = [];
+  const labels: string[] = [];
+  for (let i = 0; i < 24; i += 2) {
+    reduced.push(buckets[i] + (buckets[i + 1] || 0));
+    labels.push(String(i).padStart(2, "0"));
+  }
+  return { series: reduced, labels, total };
+}
 
 export default function Ordre() {
   const [showNyOrdre, setShowNyOrdre] = useState(false);
+  const ordersQ = useOrders({ limit: 50 });
+  const statsQ = useOrderStats(30);
+
+  const all = ordersQ.data || [];
+  const stats = statsQ.data;
+
+  const counts = useMemo(() => {
+    const c = { ny: 0, behandles: 0, sendt: 0, levert: 0, avbrutt: 0 };
+    for (const o of all) {
+      const lab = statusLabel(o.status);
+      if (lab === "Ny") c.ny += 1;
+      else if (lab === "Behandles") c.behandles += 1;
+      else if (lab === "Sendt") c.sendt += 1;
+      else if (lab === "Levert") c.levert += 1;
+      else if (lab === "Avbrutt") c.avbrutt += 1;
+    }
+    return c;
+  }, [all]);
+
+  const open = useMemo(() => all.filter((o) => PENDING_STATUSES.has(o.status) || o.status === "shipped"), [all]);
+  const visible = useMemo(() => all.slice(0, 10), [all]);
+
+  const hourly = useMemo(() => buildHourlyBuckets(all), [all]);
+
+  const lateRisk = useMemo(() => {
+    const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+    return all.filter((o) => PENDING_STATUSES.has(o.status) && new Date(o.createdAt).getTime() < cutoff).length;
+  }, [all]);
+
+  const filterChips = [
+    { label: "Alle",      count: all.length, active: true },
+    { label: "Ny",        count: counts.ny },
+    { label: "Behandles", count: counts.behandles },
+    { label: "Sendt",     count: counts.sendt },
+  ];
+
   const resolveOrdre = useCallback((id: string): OrdreRecord | null => {
-    const o = orders.find((x) => x.id.replace("#", "") === id);
+    const o = all.find((x) => x.id === id);
     if (!o) return null;
-    return { id: o.id, kunde: o.kunde, tid: o.tid, belop: o.belop, status: o.status };
-  }, []);
+    const navn = customerName(o);
+    return { id: `#${o.orderNumber || o.id.slice(0, 6)}`, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: statusLabel(o.status) };
+  }, [all]);
   const [valgtOrdre, setValgtOrdre] = useOverlayParam<OrdreRecord>("ordre", resolveOrdre);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
+
   return (
     <>
     <NerveShell
@@ -69,7 +118,7 @@ export default function Ordre() {
       productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Ordre"]}
       pageTitle="Ordre"
-      pageSubtitle="Alle ordre — siste 24 timer"
+      pageSubtitle={stats ? `${stats.totalOrders} ordre siste 30 dager — kr ${formatNok(stats.totalRevenue)} omsetning` : "Henter ordre…"}
       nav={nav}
       accent={accent}
       headerActions={
@@ -81,24 +130,30 @@ export default function Ordre() {
     >
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Ordre</div>
-        <div className="text-sm text-slate-500 mt-0.5">24 åpne ordre, 18 under behandling, 6 klare for plukk.</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
+          {stats ? `${stats.pendingOrders} åpne, ${stats.completedOrders} fullført, ${stats.cancelledOrders} avbrutt` : "Henter statistikk…"}.
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="ÅPNE"                  value="24" sub="ikke ferdig pakket" delta="+4 vs i går"     deltaTone="up"   icon="$" />
-        <KpiCard accent={accent} label="BEHANDLES"             value="18" sub="hos lager nå"        delta="+2 siste time"   deltaTone="up"   icon="↻" />
-        <KpiCard accent={accent} label="KLAR FOR PLUKK"        value="6"  sub="venter på plukker"   delta="-3 vs snitt"     deltaTone="down" icon="▦" />
-        <KpiCard accent={accent} label="SENT-LEVERANSE-RISIKO" value="3"  sub="over 48 t i pipeline" delta="+1 siste time"  deltaTone="down" icon="!" />
+        <KpiCard accent={accent} label="ÅPNE" value={stats ? String(stats.pendingOrders) : "—"} sub="ikke ferdig pakket" delta={stats ? `kr ${formatNok(stats.pendingRevenue)} pendende` : "henter…"} deltaTone={stats && stats.pendingOrders > 0 ? "up" : "neutral"} icon="$" />
+        <KpiCard accent={accent} label="FULLFØRT 30 D" value={stats ? String(stats.completedOrders) : "—"} sub="leverte ordre" delta={stats ? `snitt kr ${formatNok(stats.averageOrderValue)}` : "henter…"} deltaTone="up" icon="↻" />
+        <KpiCard accent={accent} label="OMSETNING 30 D" value={stats ? `kr ${formatNok(stats.totalRevenue)}` : "—"} sub="kun fullførte" delta={stats ? `${stats.totalOrders} ordre i alt` : ""} deltaTone="up" icon="▦" />
+        <KpiCard accent={accent} label="SENT-LEVERANSE" value={ordersQ.data ? String(lateRisk) : "—"} sub="over 48 t i pendende" delta={lateRisk > 0 ? "krever handling" : "ingen forsinkelser"} deltaTone={lateRisk > 0 ? "down" : "up"} icon="!" />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "ADVARSEL", text: "3 ordre over 48 timer i Behandles-status", sub: "Ordrer #4884, #4883 og #4881 venter på lager-bekreftelse fra Bergen.", onClick: goto("lager"), testId: "ai-ordre-0" },
-          { tone: "mulighet", label: "MULIGHET", text: "Topp-time i dag: 14:00 med 18 ordre/time",  sub: "Vurder å skalere lager-bemanning kl. 13–15 for raskere flyt.", onClick: goto("lager"), testId: "ai-ordre-1" },
+          { tone: "advarsel", label: "ADVARSEL",
+            text: ordersQ.isError ? "Ordredata utilgjengelig" : (ordersQ.isSuccess ? (lateRisk > 0 ? `${lateRisk} ordre over 48 timer i pending` : "Ingen ordre over 48 t i pending") : "Henter forsinkelsesdata…"),
+            sub: ordersQ.isError ? `Feil: ${(ordersQ.error as Error).message}` : "Sjekk lager-bekreftelse og fraktstatus.", onClick: goto("lager"), testId: "ai-ordre-0" },
+          { tone: "mulighet", label: "MULIGHET",
+            text: ordersQ.isError ? "Aktivitetsdata utilgjengelig" : (ordersQ.isSuccess && hourly.total > 0 ? `Topp-time siste døgn med ${Math.max(...hourly.series)} ordre` : "Henter aktivitetsmønster…"),
+            sub: ordersQ.isError ? "Kan ikke beregne topp-timer før ordrene er hentet." : "Vurder å skalere lager-bemanning rundt topp-timer.", onClick: goto("lager"), testId: "ai-ordre-1" },
         ]}
       />
 
-      <Card title="Ordre — siste 24 t" subtitle="Sortert etter nyeste først" className="col-span-12"
+      <Card title="Ordre" subtitle={ordersQ.data ? `${visible.length} av ${all.length} hentet — sortert nyeste først` : "Henter…"} className="col-span-12"
         action={
           <div className="flex gap-1.5">
             {filterChips.map((c, i) => (
@@ -113,67 +168,86 @@ export default function Ordre() {
           </div>
         }
       >
-        <table className="w-full text-sm">
-          <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-            <tr>
-              <th className="text-left py-2">#</th>
-              <th className="text-left">Tid</th>
-              <th className="text-left">Kunde</th>
-              <th className="text-left">Linjer</th>
-              <th className="text-right">Beløp</th>
-              <th className="text-left pl-4">Status</th>
-              <th className="text-center">Plattform</th>
-              <th className="text-right">Handling</th>
-            </tr>
-          </thead>
-          <tbody>
-            {orders.map((o) => (
-              <tr key={o.id} className="border-b border-slate-50 last:border-0" data-testid={`row-ordre-${o.id.replace("#", "")}`}>
-                <td className="py-2.5 font-medium text-slate-800 tabular-nums">{o.id}</td>
-                <td className="text-slate-500 text-xs">{o.tid}</td>
-                <td className="text-slate-800">{o.kunde}</td>
-                <td className="text-slate-500 text-xs">{o.linjer}</td>
-                <td className="text-right font-semibold tabular-nums">{o.belop}</td>
-                <td className="pl-4"><StatusPill tone={statusTone(o.status)}>{o.status}</StatusPill></td>
-                <td className="text-center">
-                  <span className={`inline-grid place-items-center w-5 h-5 rounded text-[10px] font-bold text-white ${o.plattform === "S" ? "bg-[#95BF47]" : "bg-[#7F54B3]"}`}>{o.plattform}</span>
-                </td>
-                <td className="text-right">
-                  <button onClick={() => setValgtOrdre({ id: o.id, kunde: o.kunde, tid: o.tid, belop: o.belop, status: o.status }, o.id.replace("#", ""))} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id.replace("#", "")}`}>Vis →</button>
-                </td>
+        {ordersQ.isLoading && <StateNote testId="state-ordre-loading">Henter ordre fra databasen…</StateNote>}
+        {ordersQ.error && <StateNote testId="state-ordre-error">Kunne ikke hente ordre: {String((ordersQ.error as Error).message)}</StateNote>}
+        {!ordersQ.isLoading && !ordersQ.error && visible.length === 0 && (
+          <StateNote testId="state-ordre-empty">Ingen ordre funnet i databasen.</StateNote>
+        )}
+        {visible.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2">#</th>
+                <th className="text-left">Tid</th>
+                <th className="text-left">Kunde</th>
+                <th className="text-left">Linjer</th>
+                <th className="text-right">Beløp</th>
+                <th className="text-left pl-4">Status</th>
+                <th className="text-center">Plattform</th>
+                <th className="text-right">Handling</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {visible.map((o) => {
+                const display = `#${o.orderNumber || o.id.slice(0, 6).toUpperCase()}`;
+                const lab = statusLabel(o.status);
+                const navn = customerName(o);
+                const linjer = o.itemCount ? `${o.itemCount} ${o.itemCount === 1 ? "produkt" : "produkter"}` : "—";
+                const plat = platformOf(o);
+                const activate = () => setValgtOrdre({ id: display, kunde: navn, tid: formatRelative(o.createdAt), belop: `kr ${formatNok(o.orderValue)}`, status: lab }, o.id);
+                return (
+                  <tr key={o.id} className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50/60 focus:outline-none focus:bg-slate-100" onClick={activate} {...rowKeyboardProps(activate)} aria-label={`Åpne ordre ${display}`} data-testid={`row-ordre-${o.id.slice(0, 8)}`}>
+                    <td className="py-2.5 font-medium text-slate-800 tabular-nums">{display}</td>
+                    <td className="text-slate-500 text-xs">{formatRelative(o.createdAt)}</td>
+                    <td className="text-slate-800">{navn}</td>
+                    <td className="text-slate-500 text-xs">{linjer}</td>
+                    <td className="text-right font-semibold tabular-nums">kr {formatNok(o.orderValue)}</td>
+                    <td className="pl-4"><StatusPill tone={statusTone(o.status)}>{lab}</StatusPill></td>
+                    <td className="text-center">
+                      <span className={`inline-grid place-items-center w-5 h-5 rounded text-[10px] font-bold text-white ${plat === "S" ? "bg-[#95BF47]" : "bg-[#7F54B3]"}`}>{plat}</span>
+                    </td>
+                    <td className="text-right">
+                      <button onClick={(e) => { e.stopPropagation(); activate(); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id.slice(0, 8)}`}>Vis →</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </Card>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Ordre per time" subtitle="Siste 24 timer" className="col-span-6">
-          <LineChart series={ordrePerTime} color={accent.hex} labels={timeLabels} />
-          <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
-            <div>Total siste 24 t: <span className="font-semibold text-slate-800">187</span></div>
-            <div className="text-emerald-600">+8% vs forrige døgn</div>
-          </div>
+        <Card title="Ordre per time" subtitle="Siste 24 timer (2-timers binner)" className="col-span-6">
+          {ordersQ.isLoading && <StateNote testId="state-time-loading">Henter…</StateNote>}
+          {ordersQ.data && hourly.total === 0 && <StateNote testId="state-time-empty">Ingen ordre siste 24 t.</StateNote>}
+          {ordersQ.data && hourly.total > 0 && (
+            <>
+              <LineChart series={hourly.series} color={accent.hex} labels={hourly.labels} />
+              <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
+                <div>Total siste 24 t: <span className="font-semibold text-slate-800">{hourly.total}</span></div>
+                <div>{open.length} aktive nå</div>
+              </div>
+            </>
+          )}
         </Card>
 
-        <Card title="Status-fordeling" subtitle="Alle åpne ordre" className="col-span-6">
-          <div className="flex items-center gap-6">
-            <Donut value={75} label="24" sub="ÅPNE ORDRE" color={accent.hex} />
-            <ul className="flex-1 text-[12px] space-y-2">
-              {[
-                { c: "bg-blue-500",    l: "Ny",        v: 8 },
-                { c: "bg-amber-500",   l: "Behandles", v: 12 },
-                { c: "bg-emerald-500", l: "Sendt",     v: 4 },
-                { c: "bg-slate-300",   l: "Levert",    v: 38 },
-                { c: "bg-rose-500",    l: "Returnert", v: 2 },
-              ].map((s, i) => (
-                <li key={i} className="flex items-center justify-between">
-                  <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${s.c}`} />{s.l}</span>
-                  <span className="text-slate-500 tabular-nums">{s.v}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+        <Card title="Status-fordeling" subtitle={stats ? `${stats.totalOrders} ordre siste 30 d` : "Laster…"} className="col-span-6">
+          {statsQ.isLoading && <StateNote testId="state-status-loading">Henter status-fordeling…</StateNote>}
+          {statsQ.isError && <StateNote testId="state-status-error">Kunne ikke hente status-fordeling: {String((statsQ.error as Error).message)}</StateNote>}
+          {stats && (
+            <div className="flex items-center gap-6">
+              <Donut value={stats.totalOrders > 0 ? Math.round((stats.completedOrders / stats.totalOrders) * 100) : 0} label={String(stats.completedOrders)} sub="FULLFØRT" color={accent.hex} />
+              <ul className="flex-1 text-[12px] space-y-2">
+                {stats.ordersByStatus.slice(0, 5).map((s, i) => (
+                  <li key={i} className="flex items-center justify-between">
+                    <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-blue-500" />{statusLabel(s.status)}</span>
+                    <span className="text-slate-500 tabular-nums">{s.count}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Card>
       </div>
     </NerveShell>

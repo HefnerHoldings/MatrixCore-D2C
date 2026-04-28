@@ -172,3 +172,30 @@ Alle 5 hub-er bruker nå sentrale nav-helpers fra `_shell.tsx` (én sannhetskild
 **Unicode-rensing:** Erstattet 6 forbudte tegn i `_shell.tsx` (kun tillatt liste): `↑` (CSV-import) → `→`, `⇆` (Webhooks) → `↻`, `≣` (Sporings-snippets) → `⊙`, `≣` (Audit-logg) → `▤`, `◍` (Org-profil) → `◉`, `⛨` (SSO & MFA) → `✓`. Også team → `◐` for å unngå duplikat-ikon med org-profil.
 
 **Gjenstår (steg 2-7):** Flytt Lojalitet/Gavekort/Returer i nettbutikkNav, bygg manglende liste-sider (Kampanjer, Segmenter, Aktivitets-strøm), bygg manglende AI-produksjon-sider (Generering-kø, Til review, Produkt-tekster), bygg manglende infrastruktur-sider (Sporings-snippets, Feilrapport), hub-fargen gjennom alt. Code review (Apr 27) anbefaler også typestramning til hub-spesifikke ID-unioner senere.
+
+### Datalag-mønster — sandkasse mot ekte API (Apr 28, 2026 — runde 10)
+Nettbutikk-hubens 4 nøkkelsider (`KundeVerkstedet`, `Ordre`, `Produkter`, `Lager`) i `artifacts/mockup-sandbox/src/components/mockups/admin-nerve-variants/` bruker nå ekte data fra hovedappens API i stedet for hardkodede mock-arrays. Mønsteret skal gjenbrukes for resten av sidene.
+
+**Sandkasse-bridge (`artifacts/mockup-sandbox/vite.config.ts`):**
+- `server.proxy["/api"]` → `http://127.0.0.1:5000` (hovedappens port). Sandkassens `fetch("/api/...")` treffer hovedappens Express via proxy.
+- `dedupe: ["react", "react-dom", "@tanstack/react-query"]` + alias mot root `node_modules` så React Query bruker samme React-instans (samme problem som beskrevet i sandkasse React-dedupe-fixet).
+- `@tanstack/react-query` lagt til i sandkassens `package.json`; `main.tsx` wrapper roten i `<QueryClientProvider>`.
+
+**Datalag (`artifacts/mockup-sandbox/src/hooks/useAdminApi.ts`):**
+- Hooks: `useCustomerStats`, `useCustomers`, `useOrderStats`, `useOrders`, `useProducts`, `useProductStats` — alle React Query med `credentials: "include"` for session-cookien.
+- Helpers: `formatNok`, `formatRelative`, `customerName`, `customerInitials`, `rowKeyboardProps` (a11y for klikkbare table-rader).
+- `fetchJson` kaster Error med status + body — strikt fail-loud; ingen silent fallback til mock.
+
+**Backend-endepunkter (i `server/routes/intelligence.ts`):**
+- `GET /api/admin/products` — returnerer drizzle-rader fra `products`-tabellen (default limit 100, maks 500).
+- `GET /api/admin/products/stats` — aggregert `count() filter (where status = ...)` for `total/active/draft/archived`.
+- Begge bak `requireAdmin` som auto-loginer i dev via `ADMIN_USERNAME`-env.
+
+**Fail-loud i sider:**
+- Hver query har 3 grener: `isLoading` → "Henter…", `isError` → eksplisitt "Kunne ikke hente …: <feil>" i UI, ellers ekte data.
+- AI-insight-tekst er gated på `isSuccess`/`isError` så feil ikke maskeres som "Ingen avbrutte ordre". Ved feil: "Data utilgjengelig" + feilmelding i sub-tekst.
+- Lager-status-fordelingen bruker aggregat fra `/products/stats` (ikke klient-slice av paginert liste), med disclaimer om utvalg vs total når utvalget er mindre enn aggregatet.
+
+**A11y:** Klikkbare `<tr>`-rader bruker `rowKeyboardProps()` som setter `role="button"`, `tabIndex=0`, `onKeyDown` for Enter/Space, pluss `aria-label` per rad og `focus:bg-slate-100`.
+
+**Lager-side er bevisst transparent:** Lokal `products`-tabell har ingen beholdning. Sider viser katalog-status fra DB + Datakilde-kort som forklarer at lagerdata kommer fra WooCommerce og at synk-koblingen ikke er aktivert ennå. "Bestill alle kritiske"-knapp er disabled.
