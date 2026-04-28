@@ -658,3 +658,92 @@ export async function getBehavior(days: number) {
   };
 }
 
+
+export async function getDailySnapshot(days: number = 7) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const weekStart = new Date(today);
+  weekStart.setDate(weekStart.getDate() - (days - 1));
+
+  const rows = await db
+    .select({
+      day: sql<string>`TO_CHAR(${orders.createdAt}, 'YYYY-MM-DD')`,
+      revenue: sql<number>`COALESCE(SUM(${orders.orderValue}) FILTER (WHERE ${orders.status} = 'completed'), 0)`,
+      orders: count(),
+      completed: sql<number>`COUNT(*) FILTER (WHERE ${orders.status} = 'completed')`,
+      pending: sql<number>`COUNT(*) FILTER (WHERE ${orders.status} IN ('pending','woo_created','processing'))`,
+      cancelled: sql<number>`COUNT(*) FILTER (WHERE ${orders.status} IN ('cancelled','refunded','fraud_held','failed','woo_failed','woo_failed_permanent'))`,
+    })
+    .from(orders)
+    .where(gte(orders.createdAt, weekStart))
+    .groupBy(sql`TO_CHAR(${orders.createdAt}, 'YYYY-MM-DD')`);
+
+  const dayNames = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
+  const map = new Map(rows.map((r) => [String(r.day), r] as const));
+
+  const buckets: { day: string; label: string; revenue: number; orders: number; completed: number; pending: number; cancelled: number }[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const r = map.get(key);
+    buckets.push({
+      day: key,
+      label: dayNames[d.getDay()],
+      revenue: r ? Number(r.revenue) || 0 : 0,
+      orders: r ? Number(r.orders) || 0 : 0,
+      completed: r ? Number(r.completed) || 0 : 0,
+      pending: r ? Number(r.pending) || 0 : 0,
+      cancelled: r ? Number(r.cancelled) || 0 : 0,
+    });
+  }
+
+  const todayBucket = buckets[buckets.length - 1] ?? { day: "", label: "", revenue: 0, orders: 0, completed: 0, pending: 0, cancelled: 0 };
+  const yesterdayBucket = buckets[buckets.length - 2] ?? { day: "", label: "", revenue: 0, orders: 0, completed: 0, pending: 0, cancelled: 0 };
+
+  return { today: todayBucket, yesterday: yesterdayBucket, buckets, days };
+}
+
+export async function getMonthlyRevenue(months: number = 12) {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
+  const prevStart = new Date(start.getFullYear() - 1, start.getMonth(), 1);
+  const prevEnd = new Date(now.getFullYear() - 1, now.getMonth() + 1, 0, 23, 59, 59, 999);
+
+  const rows = await db
+    .select({
+      ym: sql<string>`TO_CHAR(${orders.createdAt}, 'YYYY-MM')`,
+      revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
+      count: count(),
+    })
+    .from(orders)
+    .where(and(
+      gte(orders.createdAt, prevStart),
+      sql`${orders.createdAt} <= ${prevEnd}`,
+      sql`${orders.status} NOT IN ('cancelled', 'failed')`,
+    ))
+    .groupBy(sql`TO_CHAR(${orders.createdAt}, 'YYYY-MM')`);
+
+  const byKey = new Map<string, { revenue: number; orders: number }>();
+  for (const r of rows) {
+    byKey.set(String(r.ym), { revenue: Number(r.revenue) || 0, orders: Number(r.count) || 0 });
+  }
+
+  const labels: string[] = [];
+  const current: number[] = [];
+  const previous: number[] = [];
+  const currentOrders: number[] = [];
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];
+
+  for (let i = 0; i < months; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth() + i, 1);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const prevKey = `${d.getFullYear() - 1}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    labels.push(monthNames[d.getMonth()]);
+    current.push(byKey.get(key)?.revenue ?? 0);
+    previous.push(byKey.get(prevKey)?.revenue ?? 0);
+    currentOrders.push(byKey.get(key)?.orders ?? 0);
+  }
+
+  return { labels, current, previous, currentOrders, months };
+}

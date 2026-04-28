@@ -1,78 +1,71 @@
+import { useMemo } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, Sparkline, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
+import { useOrders, useOrderStats, formatNok, formatRelative, type OrderRow } from "../../../hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-
 const nav = nettbutikkNav("rma");
 
-type Arsak = "Feil-størrelse" | "Defekt" | "Ombestemt" | "Aldri-mottatt" | "Annet";
-const arsakChip: Record<Arsak, string> = {
-  "Feil-størrelse": "bg-cyan-50 text-cyan-700",
-  "Defekt":         "bg-rose-50 text-rose-700",
-  "Ombestemt":      "bg-slate-100 text-slate-700",
-  "Aldri-mottatt":  "bg-amber-50 text-amber-700",
-  "Annet":          "bg-violet-50 text-violet-700",
+const cancelStatusTone: Record<string, "info" | "warn" | "ok" | "neutral" | "crit"> = {
+  cancelled:  "neutral",
+  refunded:   "ok",
+  failed:     "crit",
+  fraud_held: "warn",
 };
 
-type SporingsStatus = "Forespurt" | "Etikett-sendt" | "Returnert" | "Mottatt" | "Refundert";
-const sporingsTone: Record<SporingsStatus, "info" | "warn" | "ok" | "neutral" | "crit"> = {
-  "Forespurt":     "info",
-  "Etikett-sendt": "warn",
-  "Returnert":     "warn",
-  "Mottatt":       "ok",
-  "Refundert":     "neutral",
-};
-
-type RmaRow = {
-  id: string;
-  ordre: string;
-  kunde: string;
-  produkt: string;
-  arsak: Arsak;
-  belop: string;
-  status: SporingsStatus;
-  ai: string;
-};
-
-const rmaSaker: RmaRow[] = [
-  { id: "RMA-2041", ordre: "#4892", kunde: "Anna Bergersen",   produkt: "Self-Tan Mousse Light",  arsak: "Defekt",         belop: "kr 690",   status: "Forespurt",     ai: "Godkjenn — batch B-2412 har avvik" },
-  { id: "RMA-2040", ordre: "#4890", kunde: "Marius Olsen",     produkt: "Bronze Glow Drops",      arsak: "Feil-størrelse", belop: "kr 489",   status: "Etikett-sendt", ai: "Tilby bytte med 30ml-versjon" },
-  { id: "RMA-2039", ordre: "#4886", kunde: "Solveig Eide",     produkt: "Express Bronze Tan",     arsak: "Ombestemt",      belop: "kr 990",   status: "Returnert",     ai: "Auto-godkjenn — under terskel" },
-  { id: "RMA-2038", ordre: "#4884", kunde: "Henrik Vatn",      produkt: "Self-Tan Mousse Light",  arsak: "Defekt",         belop: "kr 690",   status: "Mottatt",       ai: "Godkjenn — batch B-2412" },
-  { id: "RMA-2037", ordre: "#4881", kunde: "Lars Pedersen",    produkt: "Bronze Glow Drops",      arsak: "Aldri-mottatt",  belop: "kr 489",   status: "Forespurt",     ai: "Eskaler — sjekk mot PostNord-spor" },
-  { id: "RMA-2036", ordre: "#4877", kunde: "Ingrid Halvorsen", produkt: "Express Bronze Tan",     arsak: "Defekt",         belop: "kr 990",   status: "Refundert",     ai: "Behandlet" },
-  { id: "RMA-2035", ordre: "#4874", kunde: "Kari Nordmann",    produkt: "Self-Tan Mousse Light",  arsak: "Ombestemt",      belop: "kr 690",   status: "Refundert",     ai: "Behandlet" },
-  { id: "RMA-2034", ordre: "#4870", kunde: "Marte Lie",        produkt: "Bronze Glow Drops",      arsak: "Feil-størrelse", belop: "kr 489",   status: "Refundert",     ai: "Behandlet" },
-];
-
-const arsakSegments = [
-  { c: "bg-cyan-500",   l: "Feil-størrelse", v: 38 },
-  { c: "bg-rose-500",   l: "Defekt",         v: 22 },
-  { c: "bg-slate-400",  l: "Ombestemt",      v: 18 },
-  { c: "bg-amber-500",  l: "Aldri-mottatt",  v: 12 },
-  { c: "bg-violet-500", l: "Annet",          v: 10 },
-];
-
-const produkter = [
-  { navn: "Self-Tan Mousse Light", solgt: 482, ret: 58, rate: 12.0, trend: [3,4,6,8,10,12,12], flagg: true },
-  { navn: "Bronze Glow Drops",     solgt: 318, ret: 14, rate: 4.4,  trend: [4,5,4,5,4,5,4],     flagg: false },
-  { navn: "Express Bronze Tan",    solgt: 256, ret: 11, rate: 4.3,  trend: [5,4,5,4,5,4,4],     flagg: false },
-  { navn: "After-Sun Balm",        solgt: 198, ret: 6,  rate: 3.0,  trend: [3,3,3,4,3,3,3],     flagg: false },
-  { navn: "Tan Eraser Mitt",       solgt: 142, ret: 4,  rate: 2.8,  trend: [3,2,3,2,3,2,2],     flagg: false },
-  { navn: "Tinted Moisturizer",    solgt: 124, ret: 3,  rate: 2.4,  trend: [2,2,2,3,2,2,2],     flagg: false },
-];
+function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
+  const cls = tone === "warn"
+    ? "bg-amber-50 border-amber-200 text-amber-800"
+    : "bg-slate-50 border-slate-100 text-slate-500";
+  return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+}
 
 const policyToggles = [
-  { label: "Auto-godkjenn under kr 500",                     paa: true,  desc: "Lave-risiko refusjoner ferdigbehandles uten manuell sjekk." },
-  { label: "Krev bilde-bevis for defekt",                    paa: true,  desc: "Kunde må laste opp minst ett bilde før RMA-saken kan opprettes." },
-  { label: "Auto-send retur-etikett (PostNord)",             paa: true,  desc: "PostNord-etikett genereres og sendes på e-post når RMA godkjennes." },
-  { label: "Refunder ved mottak",                            paa: false, desc: "Pengene returneres så snart pakken er skannet inn på lager." },
-  { label: "Bytte-kupong i stedet for refusjon",             paa: false, desc: "Tilby kupong med +10% bonus før refusjon utbetales." },
-  { label: "Begrens til 30 dager fra kjøp",                  paa: true,  desc: "Hindrer at gamle ordre åpner nye RMA-saker." },
+  { label: "Auto-godkjenn under kr 500",          paa: true,  desc: "Lave-risiko refusjoner ferdigbehandles uten manuell sjekk." },
+  { label: "Krev bilde-bevis for defekt",         paa: true,  desc: "Kunde må laste opp minst ett bilde før RMA-saken kan opprettes." },
+  { label: "Auto-send retur-etikett (PostNord)",  paa: true,  desc: "PostNord-etikett genereres og sendes på e-post når RMA godkjennes." },
+  { label: "Refunder ved mottak",                 paa: false, desc: "Pengene returneres så snart pakken er skannet inn på lager." },
+  { label: "Bytte-kupong i stedet for refusjon",  paa: false, desc: "Tilby kupong med +10% bonus før refusjon utbetales." },
+  { label: "Begrens til 30 dager fra kjøp",       paa: true,  desc: "Hindrer at gamle ordre åpner nye RMA-saker." },
 ];
 
+function ordreLabel(o: OrderRow): string {
+  const fn = (o.firstName || "").trim();
+  const ln = (o.lastName || "").trim();
+  return `${fn} ${ln}`.trim() || o.phone;
+}
+
 export default function Returbehandling() {
+  const ordersQ = useOrders({ limit: 100 });
+  const statsQ = useOrderStats(30);
+
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
+
+  const all = ordersQ.data || [];
+  const stats = statsQ.data;
+
+  const cancelled = useMemo(
+    () => all.filter((o) => ["cancelled", "refunded", "failed", "fraud_held"].includes(o.status)),
+    [all],
+  );
+
+  const cancelByStatus = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const o of cancelled) m.set(o.status, (m.get(o.status) || 0) + 1);
+    return Array.from(m.entries());
+  }, [cancelled]);
+
+  const cancelByCustomer = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const o of cancelled) {
+      const k = ordreLabel(o);
+      m.set(k, (m.get(k) || 0) + 1);
+    }
+    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  }, [cancelled]);
+
+  const totalAvbruttBelop = cancelled.reduce((s, o) => s + Number(o.orderValue || 0), 0);
+
   return (
     <NerveShell
       activeHub="nettbutikk"
@@ -90,118 +83,124 @@ export default function Returbehandling() {
         </>
       }
     >
+      <StateNote tone="warn" testId="state-disclaimer-rma">
+        Backend har ingen returer/RMA-tabell — siden viser kansellerte/feilede ordre fra orders-tabellen som proxy for retur-volum.
+      </StateNote>
+
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">RMA-oversikt</div>
-        <div className="text-sm text-slate-500 mt-0.5">7 åpne RMA-saker · snitt 2,1 dager fra forespørsel til refusjon.</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Avbrutte ordre-saker</div>
+        <div className="text-sm text-slate-500 mt-0.5">
+          {ordersQ.isSuccess
+            ? `${cancelled.length} avbrutte ordre i nyeste ${all.length} · totalt ${formatNok(totalAvbruttBelop)} kr.`
+            : "Henter ordre…"}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="ÅPNE RMA-SAKER"        value="7"          sub="3 venter inspeksjon"  delta="-2 vs i går"      deltaTone="up"   icon="↶" />
-        <KpiCard accent={accent} label="RETUR-RATE"            value="4,2 %"      sub="snitt siste 30 d"     delta="+0,4 % MoM"       deltaTone="down" icon="↘" />
-        <KpiCard accent={accent} label="SNITT-BEHANDLINGSTID"  value="2,1 dager"  sub="mål: under 3 dager"   delta="-0,4 d denne uka" deltaTone="up"   icon="◔" />
-        <KpiCard accent={accent} label="REFUNDERT 7d"          value="kr 18 400"  sub="14 saker fullført"    delta="+kr 4 200 vs uka" deltaTone="down" icon="$" />
+        <KpiCard accent={accent} label="AVBRUTTE ORDRE"  value={String(cancelled.length)} sub={`av ${all.length} hentet`} delta={stats ? `${stats.cancelledOrders} totalt 30d` : "—"} deltaTone="down" icon="↶" />
+        <KpiCard accent={accent} label="AVBRUTT-BELØP"   value={`${Math.round(totalAvbruttBelop / 1000)}k`} sub="NOK · sum"             delta="utvalg-data" deltaTone="neutral" icon="$" />
+        <KpiCard accent={accent} label="FEILEDE ORDRE"   value={stats ? String(stats.failedOrders) : "—"} sub="status: failed"          delta={stats && stats.totalOrders > 0 ? `${Math.round((stats.failedOrders / stats.totalOrders) * 100)}%` : "—"} deltaTone="down" icon="!" />
+        <KpiCard accent={accent} label="GJ.SNITT-ORDREVERDI" value={stats ? formatNok(stats.averageOrderValue) : "—"} sub="snitt 30 d" delta="ref" deltaTone="neutral" icon="◔" />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: "kritisk",  label: "KRITISK · KATALOG", text: "Batch B-2412 av Self-Tan Mousse Light har 12% retur-rate — over 3x normalt", sub: "Stopp salg på batchen og varsle leverandør Solskinn Lab innen kvelden.", onClick: goto("prod"), testId: "ai-rma-0" },
-          { tone: "mulighet", label: "MULIGHET · DRIFT", text: "Auto-godkjenn returer under kr 500 ville spart 6 t/uke for KS-team", sub: "57 av 124 saker siste 30 d kvalifiserer — risiko-modell viser 0,3% feilrate.", onClick: goto("rapport"), testId: "ai-rma-1" },
-          { tone: "advarsel", label: "INFO · MARKED",    text: "Returer fra royal-tan.se økte 18% etter siste batch-leveranse", sub: "Sjekk om svenske Klarna-policy har påvirket forventninger til frakt-frist.", onClick: goto("rapport"), testId: "ai-rma-2" },
+          { tone: cancelled.length > 0 ? "advarsel" : "advarsel", label: "AVBRUDD",
+            text: `${cancelled.length} avbrutte ordre i utvalget`,
+            sub: ordersQ.isError ? `Feil: ${(ordersQ.error as Error).message}` : "Bygg returer-tabell for å skille mellom kunde-angre og leverings-feil.",
+            onClick: goto("ordre"), testId: "ai-rma-0" },
+          { tone: stats && stats.failedOrders > 0 ? "kritisk" : "advarsel", label: "FEILEDE",
+            text: stats ? `${stats.failedOrders} feilede ordre siste 30d` : "Henter…",
+            sub: "Sjekk Vipps/Klarna-webhooks om feilraten øker.",
+            onClick: goto("svindel"), testId: "ai-rma-1" },
         ]}
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Aktive RMA-saker" subtitle="7 åpne — sortert nyeste først" className="col-span-7">
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">RMA</th>
-                <th className="text-left">Ordre</th>
-                <th className="text-left">Kunde</th>
-                <th className="text-left">Produkt</th>
-                <th className="text-left">Årsak</th>
-                <th className="text-right">Beløp</th>
-                <th className="text-left pl-4">Sporing</th>
-                <th className="text-left pl-3">AI-anbefaling</th>
-                <th className="text-right">Handling</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rmaSaker.map((r) => (
-                <tr key={r.id} className="border-b border-slate-50 last:border-0" data-testid={`row-rma-${r.id}`}>
-                  <td className="py-2.5 font-mono text-[12px] text-slate-700">{r.id}</td>
-                  <td className="font-medium text-slate-800 tabular-nums">{r.ordre}</td>
-                  <td className="text-slate-800 text-[13px]">{r.kunde}</td>
-                  <td className="text-slate-700 text-[12px]">{r.produkt}</td>
-                  <td><span className={`text-[11px] font-medium px-2 py-0.5 rounded ${arsakChip[r.arsak]}`}>{r.arsak}</span></td>
-                  <td className="text-right font-semibold tabular-nums">{r.belop}</td>
-                  <td className="pl-4"><StatusPill tone={sporingsTone[r.status]}>{r.status}</StatusPill></td>
-                  <td className="pl-3 text-[11px] text-slate-500 max-w-[180px] truncate">{r.ai}</td>
-                  <td className="text-right">
-                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-behandle-${r.id}`}>Behandle →</button>
-                  </td>
+        <Card title="Avbrutte ordre" subtitle={`${cancelled.length} saker — sortert nyeste først`} className="col-span-7">
+          {ordersQ.isLoading && <StateNote testId="state-rma-loading">Henter ordre…</StateNote>}
+          {ordersQ.isError && <StateNote testId="state-rma-error" tone="warn">Feil: {(ordersQ.error as Error).message}</StateNote>}
+          {ordersQ.isSuccess && cancelled.length === 0 && <StateNote testId="state-rma-empty">Ingen avbrutte ordre i utvalget.</StateNote>}
+          {cancelled.length > 0 && (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Ordre</th>
+                  <th className="text-left">Kunde</th>
+                  <th className="text-left">Kanal</th>
+                  <th className="text-right">Beløp</th>
+                  <th className="text-left pl-4">Status</th>
+                  <th className="text-right">Tid</th>
+                  <th className="text-right">Handling</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {cancelled.slice(0, 20).map((o) => (
+                  <tr key={o.id} className="border-b border-slate-50 last:border-0" data-testid={`row-rma-${o.id}`}>
+                    <td className="py-2.5 font-mono text-[12px] text-slate-700">{o.orderNumber || o.id.slice(0, 8)}</td>
+                    <td className="text-slate-800 text-[13px]">{ordreLabel(o)}</td>
+                    <td className="text-slate-600 text-[12px]">{o.source || "—"}</td>
+                    <td className="text-right font-semibold tabular-nums">{formatNok(Number(o.orderValue || 0))}</td>
+                    <td className="pl-4"><StatusPill tone={cancelStatusTone[o.status] || "neutral"}>{o.status}</StatusPill></td>
+                    <td className="text-right text-[11px] text-slate-500">{formatRelative(o.createdAt)}</td>
+                    <td className="text-right">
+                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-behandle-${o.id}`}>Behandle →</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </Card>
 
-        <Card title="Retur-årsaker siste 30d" subtitle="124 saker totalt" className="col-span-5">
-          <div className="flex items-center gap-6">
-            <Donut value={62} label="124" sub="RETURER 30D" color={accent.hex} />
-            <ul className="flex-1 text-[12px] space-y-2">
-              {arsakSegments.map((s, i) => (
-                <li key={i} className="flex items-center justify-between" data-testid={`legend-arsak-${i}`}>
-                  <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${s.c}`} />{s.l}</span>
-                  <span className="text-slate-500 tabular-nums">{s.v} %</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-            Topp-årsak: <span className="font-semibold text-cyan-700">Feil-størrelse — 38%</span> · vurder bedre størrelses-guide på produktside.
-          </div>
+        <Card title="Status-fordeling" subtitle={`${cancelled.length} avbrutte i utvalget`} className="col-span-5">
+          {cancelByStatus.length === 0 ? (
+            <StateNote testId="state-status-empty">Ingen data.</StateNote>
+          ) : (
+            <div className="flex items-center gap-6">
+              <Donut value={cancelled.length > 0 ? Math.round(((cancelByStatus.find((x) => x[0] === "cancelled")?.[1] || 0) / cancelled.length) * 100) : 0} label={String(cancelled.length)} sub="AVBRUTT" color={accent.hex} />
+              <ul className="flex-1 text-[12px] space-y-2">
+                {cancelByStatus.map(([s, n], i) => (
+                  <li key={s} className="flex items-center justify-between" data-testid={`legend-status-${i}`}>
+                    <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />{s}</span>
+                    <span className="text-slate-500 tabular-nums">{n}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Card>
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Retur-rate per produkt" subtitle="Siste 30 dager — topp 6" className="col-span-7">
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Produkt</th>
-                <th className="text-right">Solgt 30d</th>
-                <th className="text-right">Returnert</th>
-                <th className="text-left pl-4">Retur-rate</th>
-                <th className="text-right">Trend</th>
-                <th className="text-right">Varsel</th>
-              </tr>
-            </thead>
-            <tbody>
-              {produkter.map((p) => (
-                <tr key={p.navn} className="border-b border-slate-50 last:border-0" data-testid={`row-produkt-${p.navn.replace(/\s+/g, "-").toLowerCase()}`}>
-                  <td className="py-2.5 font-medium text-slate-800 text-[13px]">{p.navn}</td>
-                  <td className="text-right tabular-nums">{p.solgt}</td>
-                  <td className="text-right tabular-nums">{p.ret}</td>
-                  <td className="pl-4">
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden" style={{ maxWidth: 100 }}>
-                        <div className={`h-full ${p.flagg ? "bg-rose-500" : "bg-blue-500"}`} style={{ width: `${Math.min(p.rate * 6, 100)}%` }} />
-                      </div>
-                      <span className={`text-[12px] font-semibold tabular-nums ${p.flagg ? "text-rose-600" : "text-slate-700"}`}>{p.rate.toString().replace(".", ",")} %</span>
-                    </div>
-                  </td>
-                  <td className="text-right"><div className="inline-block"><Sparkline data={p.trend} color={p.flagg ? "#e11d48" : accent.hex} /></div></td>
-                  <td className="text-right">
-                    {p.flagg ? <span className="text-[11px] text-rose-600 font-semibold">! Over snitt</span> : <span className="text-[10px] text-slate-400">OK</span>}
-                  </td>
+        <Card title="Topp-kunder etter avbrudd" subtitle="I utvalget" className="col-span-7">
+          {cancelByCustomer.length === 0 ? (
+            <StateNote testId="state-cust-empty">Ingen avbrudd å fordele.</StateNote>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Kunde</th>
+                  <th className="text-right">Avbrudd</th>
+                  <th className="text-right">Andel</th>
+                  <th className="text-right">Trend (visualisering)</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {cancelByCustomer.map(([navn, n]) => (
+                  <tr key={navn} className="border-b border-slate-50 last:border-0" data-testid={`row-customer-${navn.replace(/\s+/g, "-").toLowerCase()}`}>
+                    <td className="py-2.5 font-medium text-slate-800 text-[13px]">{navn}</td>
+                    <td className="text-right tabular-nums">{n}</td>
+                    <td className="text-right tabular-nums text-slate-600">{cancelled.length > 0 ? `${Math.round((n / cancelled.length) * 100)}%` : "—"}</td>
+                    <td className="text-right"><div className="inline-block"><Sparkline data={[1, 1, n - 1, n, n]} color={accent.hex} /></div></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </Card>
 
-        <Card title="RMA-policy" subtitle="Aktive regler for refusjons-flyt" className="col-span-5">
+        <Card title="RMA-policy (ikke koblet)" subtitle="Visuell — backend mangler" className="col-span-5">
           <ul className="divide-y divide-slate-100">
             {policyToggles.map((p, i) => (
               <li key={i} className="py-3 flex items-start gap-3 first:pt-0 last:pb-0">

@@ -1,5 +1,6 @@
 import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
+import { useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok } from "../../../hooks/useAdminApi";
 
 const HUB_ACCENT: Record<HubName, keyof typeof ACCENTS> = {
   matrixcore: "cyan",
@@ -17,7 +18,6 @@ const HUB_CRUMB: Record<HubName, string> = {
   koblinger: "Koblinger",
 };
 
-
 type FieldGroup = { label: string; color: string; soft: string; fields: string[] };
 
 const fieldGroups: FieldGroup[] = [
@@ -27,24 +27,28 @@ const fieldGroups: FieldGroup[] = [
   { label: "ARTIKKEL",  color: "text-violet-700",  soft: "bg-violet-50",  fields: ["tittel", "visninger", "CTR", "konvertering", "publisert", "forfatter"] },
 ];
 
-const lineSeries = [82, 96, 108, 124, 142, 158, 176, 184, 198, 212, 228, 248, 262, 278, 296, 314, 332, 348, 362, 378, 394, 412, 428, 442, 458, 472, 488, 502, 518, 534];
-const lineLabels = ["1. mar", "5", "10", "15", "20", "25", "30. mar"];
-
-const tableRows = [
-  { kanal: "Meta",      ordre: 412, omsetning: "kr 482 400", aov: "kr 1 171", konv: "4,8 %" },
-  { kanal: "Google",    ordre: 318, omsetning: "kr 384 200", aov: "kr 1 208", konv: "3,9 %" },
-  { kanal: "Organisk",  ordre: 248, omsetning: "kr 296 800", aov: "kr 1 197", konv: "5,2 %" },
-  { kanal: "E-post",    ordre: 184, omsetning: "kr 248 400", aov: "kr 1 350", konv: "12,4 %" },
-  { kanal: "Direkte",   ordre: 96,  omsetning: "kr 132 800", aov: "kr 1 383", konv: "—" },
-];
-
 const filterChips = ["Periode: Siste 30 d", "Plattform: Alle", "Valuta: NOK", "Eksklusive returnerte"];
-
 const recipientChips = ["silje@royal-tan.no", "marius@royal-tan.no", "⊕ legg til"];
+
+function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
+  const cls = tone === "warn"
+    ? "bg-amber-50 border-amber-200 text-amber-800"
+    : "bg-slate-50 border-slate-100 text-slate-500";
+  return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+}
 
 export default function RapportBygger() {
   const hub = useHubFromQuery() ?? "matrixcore";
   const accent = ACCENTS[HUB_ACCENT[hub]];
+
+  const channelQ = useChannelSplit(30);
+  const revenueQ = useMonthlyRevenue(12);
+  const statsQ = useOrderStats(30);
+
+  const channels = channelQ.data?.channels || [];
+  const revenue = revenueQ.data;
+  const stats = statsQ.data;
+
   return (
     <NerveShell
       activeHub={hub}
@@ -64,15 +68,17 @@ export default function RapportBygger() {
     >
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Salg per kanal — siste 30 dager</div>
-        <div className="text-sm text-slate-500 mt-0.5">Utkast · sist endret av Silje L. for 14 min siden · ikke planlagt for levering ennå</div>
+        <div className="text-sm text-slate-500 mt-0.5">
+          {stats ? `${stats.totalOrders} ordre · ${formatNok(stats.totalRevenue)} kr omsetning · snitt ${formatNok(stats.averageOrderValue)} kr/ordre.` : "Henter rapport-data…"}
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
         {[
-          { slug: "salg-mnd",   title: "Salg-månedsrapport", desc: "Inntekt, ROAS, topp-produkter",        used: "Brukt 24x", bar: "bg-cyan-500" },
-          { slug: "roas-kanal", title: "ROAS pr kanal",       desc: "Meta vs Google vs TikTok vs E-post",   used: "Brukt 18x", bar: "bg-pink-500" },
-          { slug: "innhold",    title: "Innhold-ytelse",      desc: "Topp-artikler, SEO-vekst, AI-bidrag",  used: "Brukt 12x", bar: "bg-violet-500" },
-          { slug: "kohort",     title: "Kunde-kohort",        desc: "MRR-bevegelse, churn, LTV",            used: "Brukt 9x",  bar: "bg-blue-500" },
+          { slug: "salg-mnd",   title: "Salg-månedsrapport", desc: "Inntekt, ROAS, topp-produkter",        used: "Mal",     bar: "bg-cyan-500" },
+          { slug: "roas-kanal", title: "ROAS pr kanal",       desc: "Meta vs Google vs TikTok vs E-post",   used: "Mal",     bar: "bg-pink-500" },
+          { slug: "innhold",    title: "Innhold-ytelse",      desc: "Topp-artikler, SEO-vekst, AI-bidrag",  used: "Mal",     bar: "bg-violet-500" },
+          { slug: "kohort",     title: "Kunde-kohort",        desc: "MRR-bevegelse, churn, LTV",            used: "Mal",     bar: "bg-blue-500" },
         ].map((m) => (
           <div key={m.slug} className="relative bg-white rounded-lg border border-slate-200 overflow-hidden p-4 pl-5" data-testid={`card-mal-${m.slug}`}>
             <span className={`absolute left-0 top-0 bottom-0 w-1 ${m.bar}`} />
@@ -86,7 +92,7 @@ export default function RapportBygger() {
         ))}
       </div>
 
-      <Card title="Mine planlagte rapporter" subtitle="5 aktive leveranser" className="col-span-12"
+      <Card title="Mine planlagte rapporter" subtitle="Visuell — backend mangler scheduler-tabell" className="col-span-12"
         action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-new-schedule">+ Ny planlagt →</button>}
       >
         <table className="w-full text-sm">
@@ -102,11 +108,11 @@ export default function RapportBygger() {
           </thead>
           <tbody>
             {[
-              { name: "Salg-månedsrapport",       schedule: "Månedlig 1. kl 07:00",  recipients: ["AB", "MO", "SE"], extra: 0, format: "PDF",   tone: "info" as const,    last: "1 apr 07:02" },
-              { name: "ROAS pr kanal — uke",      schedule: "Hver mandag 08:00",     recipients: ["MO", "HV"],       extra: 2, format: "Excel", tone: "ok" as const,      last: "29 apr 08:00" },
-              { name: "Topp-artikler ukentlig",   schedule: "Hver fredag 16:00",     recipients: ["AB", "IH"],       extra: 0, format: "PDF",   tone: "info" as const,    last: "26 apr 16:00" },
-              { name: "Lager — lavbeholdning",    schedule: "Daglig 06:30",          recipients: ["LP", "MO"],       extra: 4, format: "CSV",   tone: "neutral" as const, last: "30 apr 06:30" },
-              { name: "Kunde-kohort kvartal",     schedule: "Kvartalsvis 1. kl 09",  recipients: ["AB"],             extra: 0, format: "Excel", tone: "ok" as const,      last: "1 apr 09:01" },
+              { name: "Salg-månedsrapport",       schedule: "Månedlig 1. kl 07:00",  recipients: ["AB", "MO", "SE"], extra: 0, format: "PDF",   tone: "info" as const,    last: "—" },
+              { name: "ROAS pr kanal — uke",      schedule: "Hver mandag 08:00",     recipients: ["MO", "HV"],       extra: 2, format: "Excel", tone: "ok" as const,      last: "—" },
+              { name: "Topp-artikler ukentlig",   schedule: "Hver fredag 16:00",     recipients: ["AB", "IH"],       extra: 0, format: "PDF",   tone: "info" as const,    last: "—" },
+              { name: "Lager — lavbeholdning",    schedule: "Daglig 06:30",          recipients: ["LP", "MO"],       extra: 4, format: "CSV",   tone: "neutral" as const, last: "—" },
+              { name: "Kunde-kohort kvartal",     schedule: "Kvartalsvis 1. kl 09",  recipients: ["AB"],             extra: 0, format: "Excel", tone: "ok" as const,      last: "—" },
             ].map((r, i) => (
               <tr key={r.name} className="border-b border-slate-50 last:border-0" data-testid={`row-schedule-${i}`}>
                 <td className="py-3 font-medium text-slate-800">{r.name}</td>
@@ -134,8 +140,12 @@ export default function RapportBygger() {
 
       <AiInsightRow
         items={[
-          { tone: "mulighet", label: "MULIGHET", text: "Du bygger ofte salg-per-kanal — vil du lage en planlagt versjon hver mandag 08:00?", sub: "AI kan sette opp leveransen til 3 mottakere automatisk." },
-          { tone: "advarsel", label: "TIPS",     text: "Donut passer bedre når du har færre enn 6 kategorier — du har 5 kanaler nå",        sub: "Bytt visualisering i Innstillinger til høyre." },
+          { tone: "mulighet", label: "MULIGHET",
+            text: revenue ? `Omsetning siste 12 mnd: ${formatNok(revenue.current.reduce((s, n) => s + n, 0))} kr` : "Henter…",
+            sub: "Sett opp planlagt månedsrapport for omsetnings-trend." },
+          { tone: "advarsel", label: "TIPS",
+            text: channels.length > 0 ? `${channels.length} kanaler i datasettet — bruk linjegraf for trend, donut for fordeling` : "Ingen kanal-data ennå",
+            sub: "Bytt visualisering i Innstillinger til høyre." },
         ]}
       />
 
@@ -186,34 +196,46 @@ export default function RapportBygger() {
           </div>
 
           <div className="border border-slate-200 rounded-md p-4 bg-slate-50/40">
-            <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Linjegraf · omsetning per dag</div>
-            <LineChart series={lineSeries} color={accent.hex} labels={lineLabels} height={200} />
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Linjegraf · omsetning per måned (siste 12)</div>
+            {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
+            {revenueQ.isError && <StateNote testId="state-rev-error" tone="warn">Feil: {(revenueQ.error as Error).message}</StateNote>}
+            {revenue && <LineChart series={revenue.current.map((v) => Math.round(v / 1000))} color={accent.hex} labels={revenue.labels.map((l) => l.slice(0, 3))} height={200} />}
           </div>
 
           <div className="mt-4">
-            <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Datatabell</div>
-            <table className="w-full text-sm">
-              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-                <tr>
-                  <th className="text-left py-2">Kanal</th>
-                  <th className="text-right">Ordre</th>
-                  <th className="text-right">Omsetning</th>
-                  <th className="text-right">AOV</th>
-                  <th className="text-right">Konvertering</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tableRows.map((r, i) => (
-                  <tr key={r.kanal} className="border-b border-slate-50 last:border-0" data-testid={`row-canvas-${i}`}>
-                    <td className="py-2 font-medium text-slate-800">{r.kanal}</td>
-                    <td className="text-right tabular-nums">{r.ordre}</td>
-                    <td className="text-right tabular-nums font-semibold">{r.omsetning}</td>
-                    <td className="text-right tabular-nums text-slate-600">{r.aov}</td>
-                    <td className="text-right tabular-nums text-slate-600">{r.konv}</td>
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Datatabell — kanal-fordeling</div>
+            {channelQ.isLoading && <StateNote testId="state-ch-loading">Henter kanal-data…</StateNote>}
+            {channelQ.isError && <StateNote testId="state-ch-error" tone="warn">Feil: {(channelQ.error as Error).message}</StateNote>}
+            {channelQ.isSuccess && channels.length === 0 && <StateNote testId="state-ch-empty">Ingen kanal-data tilgjengelig.</StateNote>}
+            {channels.length > 0 && (
+              <table className="w-full text-sm">
+                <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                  <tr>
+                    <th className="text-left py-2">Kanal</th>
+                    <th className="text-right">Ordre</th>
+                    <th className="text-right">Omsetning</th>
+                    <th className="text-right">AOV</th>
+                    <th className="text-right">Andel</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {channels.map((r, i) => {
+                    const aov = r.orders > 0 ? r.revenue / r.orders : 0;
+                    const total = channels.reduce((s, c) => s + c.revenue, 0);
+                    const share = total > 0 ? (r.revenue / total) * 100 : 0;
+                    return (
+                      <tr key={r.channel} className="border-b border-slate-50 last:border-0" data-testid={`row-canvas-${i}`}>
+                        <td className="py-2 font-medium text-slate-800">{r.channel}</td>
+                        <td className="text-right tabular-nums">{r.orders}</td>
+                        <td className="text-right tabular-nums font-semibold">{formatNok(r.revenue)}</td>
+                        <td className="text-right tabular-nums text-slate-600">{formatNok(aov)}</td>
+                        <td className="text-right tabular-nums text-slate-600">{share.toFixed(1)} %</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
         </Card>
 

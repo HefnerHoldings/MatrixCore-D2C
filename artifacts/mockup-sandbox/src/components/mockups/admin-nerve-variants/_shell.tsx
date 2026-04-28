@@ -1912,11 +1912,14 @@ export function Sparkline({ data, color = "#2563EB", height = 32 }: { data: numb
   );
 }
 
-export function LineChart({ series, height = 200, color = "#2563EB", labels }: { series: number[]; height?: number; color?: string; labels?: string[] }) {
+export function LineChart({ series, previousSeries, height = 200, color = "#2563EB", previousColor = "#CBD5E1", labels }: { series: number[]; previousSeries?: number[]; height?: number; color?: string; previousColor?: string; labels?: string[] }) {
   const w = 600;
-  const max = Math.max(...series), min = Math.min(...series);
+  const all = previousSeries ? [...series, ...previousSeries] : series;
+  const max = Math.max(...all), min = Math.min(...all);
   const range = max - min || 1;
-  const pts = series.map((v, i) => `${(i / (series.length - 1)) * w},${height - ((v - min) / range) * (height - 30) - 10}`).join(" ");
+  const toPts = (s: number[]) => s.map((v, i) => `${(i / (s.length - 1)) * w},${height - ((v - min) / range) * (height - 30) - 10}`).join(" ");
+  const pts = toPts(series);
+  const prevPts = previousSeries && previousSeries.length === series.length ? toPts(previousSeries) : null;
   const area = `${pts} ${w},${height} 0,${height}`;
   return (
     <svg viewBox={`0 0 ${w} ${height + 20}`} className="w-full">
@@ -1927,6 +1930,9 @@ export function LineChart({ series, height = 200, color = "#2563EB", labels }: {
         </linearGradient>
       </defs>
       <polygon points={area} fill={`url(#lg-${color.slice(1)})`} />
+      {prevPts && (
+        <polyline points={prevPts} fill="none" stroke={previousColor} strokeWidth="1.5" strokeDasharray="4 3" />
+      )}
       <polyline points={pts} fill="none" stroke={color} strokeWidth="2" />
       {labels && (
         <g className="text-[9px] fill-slate-400">

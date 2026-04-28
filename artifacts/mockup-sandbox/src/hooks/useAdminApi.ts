@@ -152,6 +152,33 @@ export function useActivityStream(limit = 20) {
   return useQuery<ActivityEvent[]>({
     queryKey: [url],
     queryFn: () => fetchJson<ActivityEvent[]>(url),
+    refetchInterval: 15000,
+  });
+}
+
+export interface DailyBucket {
+  day: string;
+  label: string;
+  revenue: number;
+  orders: number;
+  completed: number;
+  pending: number;
+  cancelled: number;
+}
+
+export interface DailySnapshot {
+  today: DailyBucket;
+  yesterday: DailyBucket;
+  buckets: DailyBucket[];
+  days: number;
+}
+
+export function useDailySnapshot(days = 7) {
+  const url = `/api/analytics/daily-snapshot?days=${days}`;
+  return useQuery<DailySnapshot>({
+    queryKey: [url],
+    queryFn: () => fetchJson<DailySnapshot>(url),
+    refetchInterval: 30000,
   });
 }
 
@@ -1258,6 +1285,169 @@ export function formatTimeNb(iso: string | null | undefined): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(d);
+}
+
+export interface MonthlyRevenue {
+  labels: string[];
+  current: number[];
+  previous: number[];
+  currentOrders: number[];
+  months: number;
+}
+
+export function useMonthlyRevenue(months = 12) {
+  const url = `/api/analytics/monthly-revenue?months=${months}`;
+  return useQuery<MonthlyRevenue>({
+    queryKey: [url],
+    queryFn: () => fetchJson<MonthlyRevenue>(url),
+  });
+}
+
+export interface ReviewRow {
+  id: string;
+  productId: string | null;
+  customerName: string | null;
+  customerEmail: string | null;
+  rating: number;
+  title: string | null;
+  reviewText: string | null;
+  status: string;
+  helpfulCount: number | null;
+  notHelpfulCount: number | null;
+  gyllenGlod: number | null;
+  hudkvalitet: number | null;
+  opplevdVerdi: number | null;
+  brukervennlighet: number | null;
+  villeAnbefalt: number | null;
+  createdAt: string;
+}
+
+export function useAdminReviews(opts?: { status?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/reviews${qs ? `?${qs}` : ""}`;
+  return useQuery<ReviewRow[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ReviewRow[]>(url),
+  });
+}
+
+export interface ReviewStats {
+  totalReviews: number;
+  approvedReviews: number;
+  pendingReviews: number;
+  averageRating: number;
+  attributeAverages: {
+    gyllenGlod: number;
+    hudkvalitet: number;
+    opplevdVerdi: number;
+    brukervennlighet: number;
+    villeAnbefalt: number;
+  };
+}
+
+export function useAdminReviewStats() {
+  return useQuery<ReviewStats>({
+    queryKey: ["/api/admin/reviews/stats"],
+    queryFn: () => fetchJson<ReviewStats>("/api/admin/reviews/stats"),
+  });
+}
+
+export interface CommunicationLogRow {
+  id: string;
+  channel: string;
+  type: string;
+  recipientAddress: string | null;
+  recipientName: string | null;
+  senderAddress: string | null;
+  subject: string | null;
+  status: string;
+  errorMessage: string | null;
+  relatedEntityType: string | null;
+  relatedEntityId: string | null;
+  createdAt: string;
+}
+
+export interface CommunicationLogResponse {
+  logs: CommunicationLogRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export function useCommunicationLog(opts?: { channel?: string; status?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.channel) params.set("channel", opts.channel);
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/communication-log${qs ? `?${qs}` : ""}`;
+  return useQuery<CommunicationLogResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<CommunicationLogResponse>(url),
+  });
+}
+
+export interface CommunicationLogStats {
+  totalSent: number;
+  totalFailed: number;
+  failureRate: number;
+  last24h: number;
+  last7d: number;
+}
+
+export function useCommunicationLogStats() {
+  return useQuery<CommunicationLogStats>({
+    queryKey: ["/api/admin/communication-log/stats"],
+    queryFn: () => fetchJson<CommunicationLogStats>("/api/admin/communication-log/stats"),
+  });
+}
+
+export interface FraudOrder {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  orderValue: number | null;
+  status: string;
+  fraudScore: number | null;
+  fraudFlags: string | null;
+  fraudReviewed: boolean | null;
+  ipAddress: string | null;
+  city: string | null;
+  createdAt: string;
+}
+
+export function useFraudHighRisk(opts?: { minScore?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.minScore != null) params.set("minScore", String(opts.minScore));
+  const qs = params.toString();
+  const url = `/api/admin/fraud/high-risk-orders${qs ? `?${qs}` : ""}`;
+  return useQuery<FraudOrder[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<FraudOrder[]>(url),
+  });
+}
+
+export interface FraudProfile {
+  id: string;
+  name: string | null;
+  description: string | null;
+  riskScore: number | null;
+  isActive: boolean | null;
+  matchCount: number | null;
+  lastMatchedAt: string | null;
+  createdAt: string;
+}
+
+export function useFraudProfiles() {
+  return useQuery<FraudProfile[]>({
+    queryKey: ["/api/admin/fraud/profiles"],
+    queryFn: () => fetchJson<FraudProfile[]>("/api/admin/fraud/profiles"),
+  });
 }
 
 import type { KeyboardEvent } from "react";

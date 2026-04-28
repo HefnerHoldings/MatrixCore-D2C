@@ -11,6 +11,8 @@ import { dashboardSettings } from "@shared/schema";
 import {
   getComparisonStats,
   getDailyTrends,
+  getDailySnapshot,
+  getMonthlyRevenue,
   getPagesByConversion,
   getSourcesByConversion,
   getPurchaseJourneys,
@@ -297,6 +299,28 @@ export function registerAnalyticsRoutes(app: Express) {
     } catch (error) {
       console.error("Daily trends error:", error);
       res.status(500).json({ error: "Kunne ikke hente daglige trender" });
+    }
+  });
+
+  app.get("/api/analytics/daily-snapshot", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 7, 1, 30);
+      const result = await getDailySnapshot(days);
+      res.json(result);
+    } catch (error) {
+      console.error("Daily snapshot error:", error);
+      res.status(500).json({ error: "Kunne ikke hente daglig oversikt" });
+    }
+  });
+
+  app.get("/api/analytics/monthly-revenue", requireAdmin, async (req, res) => {
+    try {
+      const months = clampInt(req.query.months as string | undefined, 12, 1, 24);
+      const result = await getMonthlyRevenue(months);
+      res.json(result);
+    } catch (error) {
+      console.error("Monthly revenue error:", error);
+      res.status(500).json({ error: "Kunne ikke hente månedsomsetning" });
     }
   });
 
