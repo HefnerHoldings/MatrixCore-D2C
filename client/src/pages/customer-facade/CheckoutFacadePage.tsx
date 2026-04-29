@@ -72,6 +72,30 @@ interface SubmitErrorPayload {
   providers?: string[];
 }
 
+interface PspSessionResponse {
+  ok: boolean;
+  provider: "stripe" | "vipps" | "klarna";
+  mode: "redirect" | "intent";
+  paymentId?: string;
+  redirectUrl?: string;
+  sessionId?: string;
+  htmlSnippet?: string | null;
+  message?: string;
+  error?: string;
+}
+
+type PspMethod = "vipps" | "klarna" | "card" | "stripe";
+
+function isPspMethod(method: string): method is PspMethod {
+  return method === "vipps" || method === "klarna" || method === "card" || method === "stripe";
+}
+
+function methodToProvider(method: PspMethod): "vipps" | "klarna" | "stripe" {
+  if (method === "vipps") return "vipps";
+  if (method === "klarna") return "klarna";
+  return "stripe";
+}
+
 const NOK = (cents: number): string => `${(cents / 100).toFixed(2).replace(".", ",")} kr`;
 
 function maskPhoneDisplay(phone: string): string {
@@ -242,9 +266,84 @@ function SharedCheckoutForm(props: {
   const [error, setError] = useState<SubmitErrorPayload | null>(null);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
   const [showSms, setShowSms] = useState(false);
+  // Når kunden velger Vipps/Klarna lager vi en PSP-session etter at
+  // ordren er opprettet. For Klarna injiserer vi `htmlSnippet` i en
+  // container; for Vipps/Stripe redirecter vi nettleseren.
+  const [klarnaSnippet, setKlarnaSnippet] = useState<string | null>(null);
+  const klarnaContainerRef = useRef<HTMLDivElement | null>(null);
 
   function setField<K extends keyof FormState>(k: K, v: FormState[K]): void {
     setForm((prev) => ({ ...prev, [k]: v }));
+  }
+
+  // Klarna sin html_snippet inneholder `<script>`-tagger som ikke kjører
+  // når vi setter den via `innerHTML`. Vi må derfor parse ut alle
+  // script-noder og re-injisere dem som ekte `<script>`-elementer.
+  useEffect(() => {
+    if (!klarnaSnippet || !klarnaContainerRef.current) return;
+    const container = klarnaContainerRef.current;
+    container.innerHTML = klarnaSnippet;
+    const scripts = Array.from(container.querySelectorAll("script"));
+    for (const old of scripts) {
+      const fresh = document.createElement("script");
+      for (const attr of Array.from(old.attributes)) {
+        fresh.setAttribute(attr.name, attr.value);
+      }
+      fresh.text = old.text;
+      old.parentNode?.replaceChild(fresh, old);
+    }
+  }, [klarnaSnippet]);
+
+  async function startPspSession(orderId: string, method: PspMethod): Promise<void> {
+    const provider = methodToProvider(method);
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const successUrl = `${origin}/c/takk/${orderId}`;
+    const cancelUrl = typeof window !== "undefined" ? window.location.href : successUrl;
+    try {
+      const r = await fetch("/api/checkout/psp-session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId,
+          provider,
+          mode: "redirect",
+          successUrl,
+          cancelUrl,
+        }),
+      });
+      const data = (await r.json()) as PspSessionResponse;
+      if (!r.ok || !data.ok) {
+        setError({
+          ok: false,
+          code: data.error ?? "psp_failed",
+          message: data.message ?? `Kunne ikke starte ${provider}-betaling. Prøv en annen betalingsmetode.`,
+        });
+        setSubmitting(false);
+        return;
+      }
+      if (provider === "klarna" && data.htmlSnippet) {
+        // Render Klarna-widgeten på siden — kunden fullfører betalingen
+        // her, og Klarnas push-melding markerer ordren som betalt via
+        // /api/webhooks/klarna/<frontId>.
+        setKlarnaSnippet(data.htmlSnippet);
+        setSubmitting(false);
+        return;
+      }
+      if (data.redirectUrl) {
+        // Vipps/Stripe redirect — overlat resten til PSP-en.
+        window.location.assign(data.redirectUrl);
+        return;
+      }
+      setError({
+        ok: false,
+        code: "psp_no_redirect",
+        message: `${provider} returnerte ingen betalings-URL. Prøv igjen.`,
+      });
+      setSubmitting(false);
+    } catch {
+      setError({ ok: false, message: "Nettverksfeil mot betalings-tjenesten. Prøv igjen." });
+      setSubmitting(false);
+    }
   }
 
   async function doSubmit(tokenOverride?: string | null): Promise<void> {
@@ -288,18 +387,26 @@ function SharedCheckoutForm(props: {
             );
           }
         });
+        // Hvis kunden valgte en PSP-metode (vipps/klarna/card/stripe)
+        // er ordren bare opprettet med status psp_pending — vi må nå
+        // åpne PSP-flyten. For invoice/faktura går vi rett til takk.
+        if (isPspMethod(form.paymentMethod)) {
+          await startPspSession(data.orderId as string, form.paymentMethod);
+          return;
+        }
         setLocation(`/c/takk/${data.orderId}`);
         return;
       }
       // Feil
       if (data.code === "verification_required") {
         setShowSms(true);
+        setSubmitting(false);
         return;
       }
       setError(data as SubmitErrorPayload);
+      setSubmitting(false);
     } catch {
       setError({ ok: false, message: "Nettverksfeil. Prøv igjen." });
-    } finally {
       setSubmitting(false);
     }
   }
@@ -352,19 +459,11 @@ function SharedCheckoutForm(props: {
         </div>
 
         {variant !== "form_invoice" && (
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Betalingsmetode</label>
-            <select
-              value={form.paymentMethod}
-              onChange={(e) => setField("paymentMethod", e.target.value)}
-              className="w-full border border-slate-300 rounded px-3 py-2"
-              data-testid="select-payment-method"
-            >
-              {policy.allowedPaymentMethods.map((m) => (
-                <option key={m} value={m}>{m === "invoice" ? "Faktura" : m === "vipps" ? "Vipps" : m === "card" ? "Kort" : m === "klarna" ? "Klarna" : m}</option>
-              ))}
-            </select>
-          </div>
+          <PaymentMethodPicker
+            methods={policy.allowedPaymentMethods}
+            value={form.paymentMethod}
+            onChange={(v) => setField("paymentMethod", v)}
+          />
         )}
 
         <label className="flex items-start gap-2 text-sm">
@@ -379,21 +478,74 @@ function SharedCheckoutForm(props: {
         {error && (
           <div className="border border-rose-300 bg-rose-50 text-rose-800 rounded p-3 text-sm" data-testid="text-error">
             {error.message ?? "En feil oppstod."}
-            {error.requirePsp && error.providers && (
-              <div className="mt-1">Velg: {error.providers.join(" / ")}</div>
+            {error.requirePsp && error.providers && error.providers.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2" data-testid="psp-fallback-options">
+                {error.providers.map((p) => {
+                  const method: PspMethod = p === "vipps" ? "vipps" : p === "klarna" ? "klarna" : "card";
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => {
+                        setField("paymentMethod", method);
+                        setError(null);
+                        void doSubmit();
+                      }}
+                      disabled={submitting}
+                      className="px-3 py-1.5 bg-white border border-rose-400 text-rose-800 rounded text-sm hover:bg-rose-100 disabled:opacity-50"
+                      data-testid={`button-psp-fallback-${p}`}
+                    >
+                      Betal med {p === "vipps" ? "Vipps" : p === "klarna" ? "Klarna" : p === "stripe" ? "kort (Stripe)" : p}
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         )}
 
-        <button
-          type="submit"
-          disabled={submitting || !form.acceptTerms}
-          className="w-full bg-emerald-600 text-white font-semibold py-3 rounded disabled:bg-slate-300"
-          data-testid="button-submit"
-        >
-          {submitting ? "Sender…" : variant === "form_invoice" ? "Bestill — betal etterpå" : "Bestill og betal"}
-        </button>
+        {!klarnaSnippet && (
+          <button
+            type="submit"
+            disabled={submitting || !form.acceptTerms}
+            className="w-full bg-emerald-600 text-white font-semibold py-3 rounded disabled:bg-slate-300"
+            data-testid="button-submit"
+          >
+            {submitting
+              ? form.paymentMethod === "vipps" ? "Åpner Vipps…"
+              : form.paymentMethod === "klarna" ? "Henter Klarna…"
+              : "Sender…"
+              : variant === "form_invoice"
+                ? "Bestill — betal etterpå"
+                : form.paymentMethod === "vipps" ? "Bestill og betal med Vipps"
+                : form.paymentMethod === "klarna" ? "Bestill og betal med Klarna"
+                : "Bestill og betal"}
+          </button>
+        )}
       </form>
+
+      {/* Klarna Checkout-widget — Klarna sin html_snippet rendres her
+          når kunden har valgt Klarna og ordren er opprettet. Push-
+          meldingen fra Klarna webhook-endpointet markerer ordren som
+          betalt; kunden blir automatisk omdirigert til /c/takk når
+          Klarna selv lukker widgeten. */}
+      {klarnaSnippet && (
+        <div className="mt-6" data-testid="klarna-checkout-container">
+          <h2 className="text-lg font-semibold mb-3">Fullfør betalingen med Klarna</h2>
+          <div ref={klarnaContainerRef} data-testid="klarna-snippet-target" />
+          <button
+            type="button"
+            onClick={() => {
+              setKlarnaSnippet(null);
+              setError(null);
+            }}
+            className="mt-3 text-xs text-slate-500 hover:text-slate-800"
+            data-testid="button-klarna-cancel"
+          >
+            Avbryt og velg annen betalingsmetode
+          </button>
+        </div>
+      )}
 
       {showSms && (
         <SmsVerifyModal
@@ -423,6 +575,67 @@ function Field(props: { label: string; testId: string; value: string; onChange: 
         className="w-full border border-slate-300 rounded px-3 py-2"
         data-testid={props.testId}
       />
+    </div>
+  );
+}
+
+const METHOD_LABEL: Record<string, { name: string; tag: string; bg: string; fg: string }> = {
+  invoice: { name: "Faktura", tag: "FAKTURA", bg: "bg-slate-700", fg: "text-white" },
+  vipps: { name: "Vipps", tag: "Vipps", bg: "bg-orange-500", fg: "text-white" },
+  klarna: { name: "Klarna", tag: "Klarna.", bg: "bg-pink-200", fg: "text-pink-900" },
+  card: { name: "Kort", tag: "VISA / MC", bg: "bg-slate-200", fg: "text-slate-700" },
+  stripe: { name: "Kort (Stripe)", tag: "VISA / MC", bg: "bg-indigo-100", fg: "text-indigo-800" },
+};
+
+function PaymentMethodPicker(props: {
+  methods: string[];
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div>
+      <label className="block text-xs font-medium text-slate-700 mb-2">Betalingsmetode</label>
+      <div className="space-y-2" data-testid="payment-method-picker">
+        {props.methods.map((m) => {
+          const meta = METHOD_LABEL[m] ?? { name: m, tag: m, bg: "bg-slate-100", fg: "text-slate-700" };
+          const selected = props.value === m;
+          return (
+            <label
+              key={m}
+              className={`flex items-center gap-3 px-3 py-2 border rounded cursor-pointer ${
+                selected ? "border-emerald-600 bg-emerald-50" : "border-slate-300 hover:border-slate-400"
+              }`}
+              data-testid={`option-payment-${m}`}
+            >
+              <input
+                type="radio"
+                name="paymentMethod"
+                value={m}
+                checked={selected}
+                onChange={() => props.onChange(m)}
+                className="accent-emerald-600"
+                data-testid={`radio-payment-${m}`}
+              />
+              <span className={`inline-block px-2 py-0.5 rounded text-xs font-bold ${meta.bg} ${meta.fg}`}>{meta.tag}</span>
+              <span className="text-sm font-medium text-slate-900">{meta.name}</span>
+            </label>
+          );
+        })}
+      </div>
+      {/* Skjult input slik at eksisterende e2e-tester som leter etter
+          `select-payment-method` fortsatt får et element å snakke med. */}
+      <select
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        className="sr-only"
+        data-testid="select-payment-method"
+        aria-hidden="true"
+        tabIndex={-1}
+      >
+        {props.methods.map((m) => (
+          <option key={m} value={m}>{METHOD_LABEL[m]?.name ?? m}</option>
+        ))}
+      </select>
     </div>
   );
 }

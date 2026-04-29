@@ -228,6 +228,16 @@ export function registerPaymentRoutes(app: Express): void {
         };
 
         if (effectiveMode === "redirect") {
+          // Klarna trenger en push-URL slik at vi får ordrebekreftelsen
+          // (Klarna sender ingen client-side callback ved iframe-flyt —
+          // det er push-meldingen som flipper status til paid via
+          // klarna-webhook-handler).
+          const sessionMetadata: Record<string, string> = {};
+          if (providerKey === "klarna") {
+            const frontIdSegment = order.frontId ?? "default";
+            sessionMetadata.pushUrl =
+              `${req.protocol}://${req.get("host")}/api/webhooks/klarna/${encodeURIComponent(frontIdSegment)}`;
+          }
           const session = await provider.createCheckoutSession({
             orderId: order.id,
             amount,
@@ -236,6 +246,7 @@ export function registerPaymentRoutes(app: Express): void {
             successUrl: parsed.data.successUrl ?? `${req.protocol}://${req.get("host")}/checkout/success?orderId=${order.id}`,
             cancelUrl: parsed.data.cancelUrl ?? `${req.protocol}://${req.get("host")}/checkout/cancelled?orderId=${order.id}`,
             description: `Ordre ${order.id}`,
+            metadata: sessionMetadata,
           });
           res.json({
             ok: true,
@@ -244,6 +255,11 @@ export function registerPaymentRoutes(app: Express): void {
             paymentId: session.paymentId,
             redirectUrl: session.redirectUrl,
             sessionId: session.providerCheckoutSessionId,
+            // Klarna leverer hele checkout-widget-en som html_snippet —
+            // klienten injiserer den i en container slik at kunden kan
+            // betale uten å forlate vår fasade. Andre PSP-er sender
+            // null/undefined her.
+            htmlSnippet: session.htmlSnippet ?? null,
           });
           return;
         }

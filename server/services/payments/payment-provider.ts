@@ -54,6 +54,11 @@ export interface CreateCheckoutSessionResult {
   paymentId: string;
   providerCheckoutSessionId: string;
   redirectUrl: string;
+  // Klarna Checkout v3 returnerer en `html_snippet` som rendres som
+  // widget på siden vår (ikke en redirect). Andre PSP-er lar dette være
+  // udefinert. Klienten bruker dette feltet til å velge mellom redirect
+  // (vipps/stripe) og inline-widget (klarna).
+  htmlSnippet?: string;
 }
 
 export interface CreateSubscriptionArgs {
