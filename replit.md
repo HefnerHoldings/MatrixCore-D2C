@@ -308,6 +308,33 @@ T2 av ordre-arkitekturen: faktura-kjernen, 3PL-kontrakten og NS 4102-regnskap. S
 - Smoke-verifisert: alle nye admin-routes returnerer 200; `POST /api/admin/billing/invoices/issue` mot seedet `ord-test-1` produserte fakturanummer `2026-01-00001` med KID `202601000013`. Object-storage-sidecar avviste skriving i dev-containeren ("no allowed resources"), så sekvens-bevarende void-path utløstes — fakturanummeret er forbrukt iht. Bokføringsloven §10. Happy path forventes i produksjon der sidecar har tillatelser.
 - 3PL-poller, overdue-cron og Woo-hook registreres ved oppstart i `server/scheduler/index.ts`.
 
+### E-post-spor + angrerett (Apr 29, 2026 — task #224)
+T3 av ordre-arkitekturen: full e-post-livssyklus rundt ordre + Forbrukertilsynet-konform angrerett. Se `docs/architecture/03b-email-and-withdrawal.md` for detaljert lov-grunnlag, datamodell, mal-arv og endepunkter.
+
+**Nye tabeller (`shared/schema/billing.ts`):** `customer_documents` (kvitteringer/fakturaer/angrerettskjema med SHA-256 + retention), `withdrawal_requests` (status pending/approved/rejected/refunded + admin-felter), `email_template_overrides` (per-front-overstyringer, fallback til `email_sender_profiles.templates` → defaults). `email_outbox` utvidet med `kind`, `relatedOrderId`, `relatedCustomerId`, `messageId`, `bouncedAt`, `complainedAt`, `deliveredAt`, `attachmentRefs[]` + `UNIQUE (related_order_id, kind)` for idempotens. `npm run db:push --force` synket alt rent.
+
+**Backend-tjenester:**
+- `server/services/email/dispatcher.ts` — `sendOrderEmail({ orderId, kind, attachments? })`, `sendCustomerEmail(...)`, `recordWebhookEvent(...)`. Idempotent (UNIQUE constraint), engine-aware (`DEFAULT_ENGINE_POLICIES`: order/shipping/invoice = `if_woo_off`, withdrawal/refund = `always`), mal-arv, vedlegg lagret i `customer_documents`, communicationLog backfill. Resend kalles via `REPLIT_CONNECTORS_HOSTNAME` per integrations-skill.
+- `server/services/email/withdrawal-pdf.ts` — Forbrukertilsynets standardiserte angrerettskjema som PDF. Snapshotter aktiv `terms_versions`-rad (`kind='withdrawal'`).
+- `server/email-templates-defaults.ts` — 6 nye defaults: `shipping_confirmation`, `invoice_issued`, `withdrawal_received`, `withdrawal_approved`, `withdrawal_rejected`, `refund_receipt` med `SAMPLE_DATA`.
+- `server/fraud-engine.ts::recordBounceSignal(orderId)` — kalt fra Resend-webhook ved bounce/complaint, oppretter fraud-signal.
+- T2-`shipment-service.ts::markShipped()` utvidet til å kalle dispatcher: `shipping_confirmation` + angrerettskjema som vedlegg + faktura-vedlegg når `deliveryMethod='email'` + separat `invoice_issued`-mail.
+
+**Routes:**
+- `server/routes/customer-portal.ts` (utvidet) — `GET /api/customer-portal/orders/:orderId` (detalj med dokumenter + withdrawal-status), `POST /api/customer-portal/orders/:orderId/withdrawal` (påberop angrerett, idempotent), `GET /api/customer-portal/withdrawals/:id`, `GET /api/customer-portal/orders/:orderId/documents`, `GET /api/customer-portal/documents/:docId` (signert lenke).
+- `server/routes/withdrawals-admin.ts` — `GET /api/admin/withdrawals` (liste m/ filter status/limit), `GET /api/admin/withdrawals/:id`, `PATCH /api/admin/withdrawals/:id` (action `approve`/`reject`/`mark_refunded` + adminNote + refundAmount). Sender `withdrawal_approved`/`withdrawal_rejected`/`refund_receipt` via dispatcher.
+- `server/routes/webhooks-resend.ts` — `POST /api/webhooks/resend` med Svix-signaturverifisering (RESEND_WEBHOOK_SECRET), kaller `recordWebhookEvent()` og `recordBounceSignal()`.
+- Alt registrert i `server/routes.ts`.
+
+**Frontend:**
+- `client/src/hooks/useAdminApi.ts` — ny `useWithdrawals({ status?, limit? })` + `WithdrawalRow`-type.
+- `client/src/pages/admin/_shell/Returbehandling.tsx` — ny "Angrerett-saker"-seksjon (4 KPIer + tabell med Mottatt/Kunde/Front/Ordre/Beløp/Status/Begrunnelse) over den eksisterende avbrutte-ordre-seksjonen, koblet til `/api/admin/withdrawals`.
+
+**Drift-merknader:**
+- Resend-webhook krever `RESEND_WEBHOOK_SECRET` (Svix) — ikke satt i dev; webhook returnerer 401 inntil secret er satt i prod.
+- Mal-arv: `email_template_overrides` (front_id, kind) → `email_sender_profiles.templates[kind]` → `DEFAULT_TEMPLATES[kind]`. Admin-UI for overstyringer kommer i senere task.
+- Refund-utbetaling via PSP er stub'et til `mark_refunded` (manuell admin-handling); PSP-integrasjon kommer i T5/T8.
+
 ### Ordre-arkitektur T4 — Sequential checkout pipeline (Apr 29, 2026 — task #225)
 Bygd full sekvensiell checkout-pipeline (form_invoice / form_payment / cart) med kunde-vendt standalone-route `/c/:frontSlug/:orderDraftId`, identitets-graf, SMS-verifisering, kreditt-policy-motor, fraud-blokk og tracking-firewall. Se `docs/architecture/03-checkout-pipeline.md`, `07-fraud-and-identity.md`, `08-tracking-firewall.md`, `09-credit-policy.md` for design.
 

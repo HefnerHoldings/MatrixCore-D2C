@@ -16,6 +16,11 @@ import {
 import { logger } from "../../logger";
 import { issueInvoice } from "../billing/invoice-service";
 import { signedArchiveUrl } from "../billing/archive";
+import { sendOrderEmail } from "../email/dispatcher";
+import { generateWithdrawalFormPdf } from "../email/withdrawal-pdf";
+import { resolveFrontById, resolveDefaultFront } from "../front-resolver";
+import { customers, termsVersions } from "@shared/schema";
+import { desc } from "drizzle-orm";
 
 const TAG = "ShipmentService";
 
@@ -162,11 +167,110 @@ export async function markShipped(args: MarkShippedArgs): Promise<Shipment> {
   await db.update(orders).set({ status: "shipped", updatedAt: new Date() })
     .where(eq(orders.id, ship.orderId));
 
-  // Utsted faktura hvis deliveryMethod='email'
+  // Utsted faktura hvis deliveryMethod='email' — skjer FØR e-post-trigger så
+  // vi kan vedlegge fakturaen i samme sending som forsendelses-bekreftelsen.
   const [order] = await db.select().from(orders).where(eq(orders.id, ship.orderId));
+  let invoicePdfPath: string | null = null;
+  let invoiceNumber: string | null = null;
   if (order && order.deliveryMethod === "email") {
-    try { await issueInvoice(order.id); }
-    catch (err: unknown) { logger.error(TAG, "Invoice issuance on shipped failed", { orderId: order.id, error: String(err) }); }
+    try {
+      const result = await issueInvoice(order.id);
+      invoicePdfPath = result.pdfPath || null;
+      invoiceNumber = result.invoiceNumber || null;
+    } catch (err: unknown) {
+      logger.error(TAG, "Invoice issuance on shipped failed", { orderId: order.id, error: String(err) });
+    }
+  }
+
+  // Send shipping_confirmation + angreskjema (+ faktura hvis e-postlevering).
+  // EmailDispatcher er idempotent på (orderId, kind), så et retry-anrop er trygt.
+  if (order) {
+    try {
+      const trackingTemplate = updated.carrier?.toLowerCase().includes("posten")
+        ? `https://sporing.posten.no/sporing?KOLLINUMMER=${encodeURIComponent(updated.trackingNumber ?? "")}`
+        : `https://tracking.bring.no/tracking/${encodeURIComponent(updated.trackingNumber ?? "")}`;
+
+      const ctx = order.frontId ? await resolveFrontById(order.frontId) : await resolveDefaultFront();
+      const [customer] = order.customerId
+        ? await db.select().from(customers).where(eq(customers.id, order.customerId)).limit(1)
+        : [null];
+
+      // Hent gjeldende vilkårs-versjon for angrerett (front-spesifikk hvis finnes,
+      // ellers global). Vi snapshotter mot denne så skjemaet er sporbart.
+      let withdrawalTerms = null;
+      if (order.frontId) {
+        const [v] = await db.select().from(termsVersions)
+          .where(and(eq(termsVersions.kind, "withdrawal"), eq(termsVersions.frontId, order.frontId)))
+          .orderBy(desc(termsVersions.effectiveAt))
+          .limit(1);
+        withdrawalTerms = v ?? null;
+      }
+      if (!withdrawalTerms) {
+        const [v] = await db.select().from(termsVersions)
+          .where(eq(termsVersions.kind, "withdrawal"))
+          .orderBy(desc(termsVersions.effectiveAt))
+          .limit(1);
+        withdrawalTerms = v ?? null;
+      }
+
+      const withdrawalPdf = await generateWithdrawalFormPdf({
+        order,
+        customer: customer ?? null,
+        company: ctx?.company ?? null,
+        terms: withdrawalTerms,
+        brandName: ctx?.front.name ?? "Royal Tan",
+        supportEmail: ctx?.emailSender?.replyToEmail ?? ctx?.company?.email ?? "support@vitapura.com",
+      });
+
+      const attachments: Array<{
+        kind: "invoice" | "withdrawal_form";
+        pdf?: Buffer;
+        pdfPath?: string;
+        filename: string;
+      }> = [{
+        kind: "withdrawal_form",
+        pdf: withdrawalPdf,
+        filename: `angreskjema-${order.wooOrderId ?? order.id}.pdf`,
+      }];
+      if (invoicePdfPath) {
+        attachments.push({
+          kind: "invoice",
+          pdfPath: invoicePdfPath,
+          filename: `faktura-${invoiceNumber ?? order.id}.pdf`,
+        });
+      }
+
+      await sendOrderEmail({
+        kind: "shipping_confirmation",
+        orderId: order.id,
+        attachments,
+        variables: {
+          trackingNumber: updated.trackingNumber ?? "",
+          trackingUrl: trackingTemplate,
+          carrierName: updated.carrier ?? "Posten",
+        },
+      });
+
+      // Hvis e-postlevering, send egen invoice_issued-mail i tillegg
+      // (uavhengig kind = idempotent egen rad).
+      if (order.deliveryMethod === "email" && invoicePdfPath) {
+        await sendOrderEmail({
+          kind: "invoice_issued",
+          orderId: order.id,
+          attachments: [{
+            kind: "invoice",
+            pdfPath: invoicePdfPath,
+            filename: `faktura-${invoiceNumber ?? order.id}.pdf`,
+          }],
+          variables: {
+            invoiceNumber: invoiceNumber ?? "",
+            accountNumber: ctx?.company?.bankAccount ?? "",
+          },
+        });
+      }
+    } catch (err: unknown) {
+      logger.error(TAG, "shipping_confirmation email failed", { orderId: order.id, error: String(err) });
+    }
   }
 
   return updated;

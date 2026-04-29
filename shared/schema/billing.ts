@@ -4,7 +4,7 @@
 // `docs/architecture/05-3pl-integration.md`.
 
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, bigint, index, uniqueIndex, jsonb, date } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, bigint, boolean, index, uniqueIndex, jsonb, date } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -155,3 +155,108 @@ export interface TrackingEvent {
   rawId?: string; // dedup-id fra carrier
   raw?: unknown;
 }
+
+// =====================================================================
+// customer_documents — Task #224 (T3). Hver PDF eller dokument-asset
+// vi har sendt til kunden. Driver Kunde-360 (T6) sin dokument-historikk
+// og gjør at innloggede kunder kan re-laste fakturaer / angrerett-
+// skjema fra portalen.
+// =====================================================================
+export const customerDocuments = pgTable("customer_documents", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  customerId: varchar("customer_id"),
+  relatedOrderId: varchar("related_order_id"),
+  // 'invoice' | 'credit_note' | 'withdrawal_form' | 'shipping_label' | 'other'
+  kind: text("kind").notNull(),
+  pdfPath: text("pdf_path").notNull(),
+  pdfHash: text("pdf_hash"),
+  byteLength: integer("byte_length"),
+  recipientEmail: text("recipient_email"),
+  // Bindeledd til email_outbox.message_id når dokumentet ble sendt som vedlegg.
+  emailMessageId: text("email_message_id"),
+  sentAt: timestamp("sent_at"),
+  metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_documents_customer_idx").on(table.customerId),
+  index("customer_documents_order_idx").on(table.relatedOrderId),
+  index("customer_documents_kind_idx").on(table.kind),
+  index("customer_documents_front_idx").on(table.frontId),
+]);
+
+export const insertCustomerDocumentSchema = createInsertSchema(customerDocuments).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCustomerDocument = z.infer<typeof insertCustomerDocumentSchema>;
+export type CustomerDocument = typeof customerDocuments.$inferSelect;
+
+// =====================================================================
+// withdrawal_requests — Task #224 (T3). Angrerett-saker fra kunde-
+// portalen. Per Angrerettloven §20 har kunden 14 dager fra varen er
+// mottatt på å ombestemme seg. Vi snapshotter `terms_versions` ved
+// opprettelse så vi alltid vet hvilke vilkår saken gjelder.
+// =====================================================================
+export const withdrawalRequests = pgTable("withdrawal_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").notNull(),
+  frontId: varchar("front_id"),
+  customerId: varchar("customer_id"),
+  requestedAt: timestamp("requested_at").defaultNow().notNull(),
+  reason: text("reason"),
+  // 'pending' | 'approved' | 'rejected' | 'refunded'
+  status: text("status").notNull().default("pending"),
+  refundedAt: timestamp("refunded_at"),
+  refundAmount: integer("refund_amount"), // i øre
+  refundReference: text("refund_reference"),
+  adminNote: text("admin_note"),
+  termsVersionId: varchar("terms_version_id"),
+  withdrawalFormDocumentId: varchar("withdrawal_form_document_id"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("withdrawal_requests_order_idx").on(table.orderId),
+  index("withdrawal_requests_status_idx").on(table.status),
+  index("withdrawal_requests_front_idx").on(table.frontId),
+  index("withdrawal_requests_customer_idx").on(table.customerId),
+]);
+
+export const insertWithdrawalRequestSchema = createInsertSchema(withdrawalRequests).omit({
+  id: true,
+  requestedAt: true,
+  updatedAt: true,
+});
+export type InsertWithdrawalRequest = z.infer<typeof insertWithdrawalRequestSchema>;
+export type WithdrawalRequest = typeof withdrawalRequests.$inferSelect;
+
+// =====================================================================
+// email_template_overrides — Task #224 (T3). Per-front-overstyring av
+// en mal. Mal velges via prioritet front-overstyring → admin-redigert
+// global → kompilert default. `engineMode` styrer om vi sender selv
+// eller overlater til Woo i woo_only/hybrid-modus.
+// =====================================================================
+export const emailTemplateOverrides = pgTable("email_template_overrides", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  templateType: text("template_type").notNull(),
+  language: text("language").notNull().default("nb-NO"),
+  subject: text("subject"),
+  htmlContent: text("html_content"),
+  // 'always' | 'never' | 'if_woo_off'
+  engineMode: text("engine_mode").default("always"),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("email_template_overrides_uq").on(table.frontId, table.templateType, table.language),
+  index("email_template_overrides_front_idx").on(table.frontId),
+  index("email_template_overrides_type_idx").on(table.templateType),
+]);
+
+export const insertEmailTemplateOverrideSchema = createInsertSchema(emailTemplateOverrides).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertEmailTemplateOverride = z.infer<typeof insertEmailTemplateOverrideSchema>;
+export type EmailTemplateOverride = typeof emailTemplateOverrides.$inferSelect;

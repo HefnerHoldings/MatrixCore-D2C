@@ -445,3 +445,41 @@ export async function recordFraudSignal(
     isActive: true,
   });
 }
+
+/**
+ * Task #224 (T3): Resend-webhook rapporterer at en e-post bounce-et eller
+ * markerte oss som spam. Vi anser det som et tidlig fraud-signal — spesielt
+ * når det skjer på `order_confirmation` (kunden oppga ugyldig e-post).
+ * Logger som fraud_profile-rad så Manuell QC og scoring tar det med.
+ */
+export async function recordBounceSignal(args: {
+  orderId: string;
+  kind: string;
+  bounceType: "bounced" | "complained";
+}): Promise<void> {
+  try {
+    const order = await storage.getOrderById(args.orderId);
+    if (!order) return;
+    const phoneNorm = order.phone || "";
+    const emailNorm = normalizeEmail(order.email || "");
+    const addressHash = order.address && order.zipCode && order.city
+      ? computeAddressHash(order.address, order.zipCode, order.city)
+      : "";
+    // 'complained' (spam-flagging) er alvorligere enn 'bounced'.
+    const severity: "low" | "medium" | "high" = args.bounceType === "complained" ? "high" : "medium";
+    await recordFraudSignal(
+      phoneNorm,
+      emailNorm,
+      undefined,
+      addressHash,
+      "email_delivery_failed",
+      severity,
+      `resend_webhook:${args.bounceType}`,
+      order.wooOrderId ?? undefined,
+      `${args.bounceType} på ${args.kind} for ordre ${order.wooOrderId ?? order.id}`,
+    );
+  } catch {
+    // Ikke la feil her påvirke webhook-svaret — webhook-integrasjonen er
+    // best-effort for fraud-signaler.
+  }
+}

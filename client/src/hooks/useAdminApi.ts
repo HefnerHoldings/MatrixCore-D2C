@@ -1524,3 +1524,41 @@ export function rowKeyboardProps(onActivate: () => void) {
     },
   };
 }
+
+// Task #224 (T3): Angrerett-saker for Returbehandling-skjermen.
+export interface WithdrawalRow {
+  withdrawal: {
+    id: string;
+    orderId: string;
+    customerId: string | null;
+    frontId: string | null;
+    requestedAt: string;
+    reason: string | null;
+    status: "pending" | "approved" | "rejected" | "refunded";
+    refundedAt: string | null;
+    refundAmount: number | null;
+    adminNote: string | null;
+  };
+  order: {
+    id: string;
+    wooOrderId: string | null;
+    firstName: string;
+    lastName: string;
+    orderValue: number | null;
+    status: string | null;
+  } | null;
+  customer: { id: string; firstName: string | null; lastName: string | null; email: string | null } | null;
+  front: { id: string; name: string } | null;
+}
+
+export function useWithdrawals(opts?: { status?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.status) params.set("status", opts.status);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/withdrawals${qs ? `?${qs}` : ""}`;
+  return useQuery<{ withdrawals: WithdrawalRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ withdrawals: WithdrawalRow[] }>(url),
+  });
+}

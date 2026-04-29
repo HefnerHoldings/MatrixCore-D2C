@@ -6,7 +6,7 @@
 // metoder. All per-front-konfigurasjon ligger i databasen — ingen branching
 // i UI-koden. Se `docs/architecture/01-multi-front.md`.
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -364,6 +364,19 @@ export const emailOutbox = pgTable("email_outbox", {
   // 'queued' | 'sending' | 'sent' | 'failed' | 'bounced'
   status: text("status").default("queued"),
   templateKey: text("template_key"),
+  // T3: alias for templateKey som dispatcher-API bruker. Begge populeres
+  // ved utsending så eldre lesere fortsatt finner template_key.
+  kind: text("kind"),
+  // T3: kobling tilbake til ordre/kunde — driver idempotens og Kunde-360.
+  relatedOrderId: varchar("related_order_id"),
+  relatedCustomerId: varchar("related_customer_id"),
+  // T3: Resend-side message-id + webhook-statusfelt.
+  messageId: text("message_id"),
+  bouncedAt: timestamp("bounced_at"),
+  complainedAt: timestamp("complained_at"),
+  deliveredAt: timestamp("delivered_at"),
+  // T3: vedlegg-IDer i customer_documents-tabellen.
+  attachmentRefs: text("attachment_refs").array().default(sql`'{}'::text[]`),
   metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
   attemptCount: integer("attempt_count").default(0),
   lastError: text("last_error"),
@@ -376,6 +389,13 @@ export const emailOutbox = pgTable("email_outbox", {
   index("email_outbox_front_idx").on(table.frontId),
   index("email_outbox_scheduled_idx").on(table.scheduledFor),
   index("email_outbox_to_idx").on(table.toEmail),
+  index("email_outbox_message_idx").on(table.messageId),
+  index("email_outbox_related_order_idx").on(table.relatedOrderId),
+  // T3: idempotens — én ordre + ett kind = maks én rad. Brukes av
+  // EmailDispatcher.send() til å forhindre dupliserte utsendinger.
+  uniqueIndex("email_outbox_order_kind_uq")
+    .on(table.relatedOrderId, table.kind)
+    .where(sql`${table.relatedOrderId} IS NOT NULL AND ${table.kind} IS NOT NULL`),
 ]);
 
 export const insertEmailOutboxSchema = createInsertSchema(emailOutbox).omit({

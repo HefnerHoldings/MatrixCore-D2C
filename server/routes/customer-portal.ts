@@ -595,6 +595,189 @@ export function registerCustomerPortalRoutes(app: Express) {
     });
   });
 
+  // ---------- Order detail + Angrerett (Task #224 / T3) ----------
+
+  // Hjelper: bekreft at en ordre tilhører innlogget kunde (via customerId
+  // ELLER telefonvarianter — eldre ordre kan mangle customerId).
+  async function loadOwnedOrder(req: Request, orderId: string) {
+    const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+    if (!order) return { ok: false as const, status: 404, error: "Ordre finnes ikke" };
+    const [customer] = await db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, req.session.customerId!))
+      .limit(1);
+    if (!customer) return { ok: false as const, status: 401, error: "Bruker finnes ikke" };
+    if (order.customerId === customer.id) return { ok: true as const, order, customer };
+    const phoneSet = customerPhoneSearchSet(customer);
+    if (order.phone && phoneSet.includes(order.phone)) return { ok: true as const, order, customer };
+    return { ok: false as const, status: 403, error: "Du har ikke tilgang til denne ordren" };
+  }
+
+  app.get("/api/customer-portal/orders/:orderId", requireCustomerSession, async (req, res) => {
+    const owned = await loadOwnedOrder(req, req.params.orderId);
+    if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+    const { order } = owned;
+
+    const { customerDocuments, withdrawalRequests, shipments, communicationLogs } = await import("@shared/schema");
+
+    const [items, docs, withdrawal, shipRows, commLogs] = await Promise.all([
+      db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
+      db.select().from(customerDocuments).where(eq(customerDocuments.relatedOrderId, order.id)).orderBy(desc(customerDocuments.createdAt)),
+      db.select().from(withdrawalRequests).where(eq(withdrawalRequests.orderId, order.id)).orderBy(desc(withdrawalRequests.requestedAt)).limit(1),
+      db.select().from(shipments).where(eq(shipments.orderId, order.id)).orderBy(desc(shipments.createdAt)),
+      db.select().from(communicationLogs).where(and(eq(communicationLogs.relatedEntityType, "order"), eq(communicationLogs.relatedEntityId, order.id))).orderBy(desc(communicationLogs.createdAt)).limit(20),
+    ]);
+
+    // Angrerett-nedtelling — hvis withdrawalDeadline finnes og er i fremtiden.
+    let withdrawalCountdownDays: number | null = null;
+    if (order.withdrawalDeadline) {
+      const ms = new Date(order.withdrawalDeadline).getTime() - Date.now();
+      withdrawalCountdownDays = ms > 0 ? Math.ceil(ms / 86400000) : 0;
+    }
+
+    return res.json({
+      order: {
+        id: order.id,
+        ref: order.wooOrderId ?? order.id,
+        status: order.status,
+        engine: order.engine,
+        deliveryMethod: order.deliveryMethod,
+        total: order.orderValue,
+        createdAt: order.createdAt,
+        withdrawalDeadline: order.withdrawalDeadline,
+        withdrawalCountdownDays,
+        canWithdraw: !withdrawal[0] && (withdrawalCountdownDays ?? 0) > 0,
+      },
+      items: items.map((it) => ({
+        productName: it.productName,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+      })),
+      shipments: shipRows.map((s) => ({
+        id: s.id,
+        status: s.status,
+        carrier: s.carrier,
+        trackingNumber: s.trackingNumber,
+        shippedAt: s.shippedAt,
+        deliveredAt: s.deliveredAt,
+      })),
+      documents: docs.map((d) => ({
+        id: d.id,
+        kind: d.kind,
+        sentAt: d.sentAt,
+        downloadUrl: `/api/customer-portal/documents/${d.id}`,
+      })),
+      timeline: commLogs.map((c) => ({
+        at: c.createdAt,
+        kind: c.type,
+        channel: c.channel,
+        subject: c.subject,
+        status: c.status,
+      })),
+      withdrawal: withdrawal[0] ? {
+        id: withdrawal[0].id,
+        status: withdrawal[0].status,
+        requestedAt: withdrawal[0].requestedAt,
+        reason: withdrawal[0].reason,
+        refundedAt: withdrawal[0].refundedAt,
+        refundAmount: withdrawal[0].refundAmount,
+        adminNote: withdrawal[0].adminNote,
+      } : null,
+    });
+  });
+
+  // POST: kunde melder bruk av angreretten.
+  const withdrawalRequestSchema = z.object({
+    reason: z.string().max(2000).optional(),
+  });
+  app.post("/api/customer-portal/orders/:orderId/withdrawal", requireCustomerSession, async (req, res) => {
+    const owned = await loadOwnedOrder(req, req.params.orderId);
+    if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+    const parsed = withdrawalRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: "Ugyldig forespørsel" });
+
+    const { withdrawalRequests, termsVersions } = await import("@shared/schema");
+    const { sendOrderEmail } = await import("../services/email/dispatcher");
+
+    // Idempotent — én pending/approved sak per ordre.
+    const [existing] = await db.select().from(withdrawalRequests)
+      .where(and(eq(withdrawalRequests.orderId, owned.order.id), inArray(withdrawalRequests.status, ["pending", "approved", "refunded"])))
+      .limit(1);
+    if (existing) {
+      return res.json({ id: existing.id, status: existing.status, alreadyExists: true });
+    }
+
+    // Snapshot vilkår.
+    const [terms] = await db.select().from(termsVersions)
+      .where(eq(termsVersions.kind, "withdrawal"))
+      .orderBy(desc(termsVersions.effectiveAt)).limit(1);
+
+    const [created] = await db.insert(withdrawalRequests).values({
+      orderId: owned.order.id,
+      frontId: owned.order.frontId ?? null,
+      customerId: owned.customer.id,
+      reason: parsed.data.reason ?? null,
+      status: "pending",
+      termsVersionId: terms?.id ?? null,
+    }).returning();
+
+    // E-post til kunden — bekrefter mottak. Idempotent via outbox.
+    try {
+      await sendOrderEmail({
+        kind: "withdrawal_received",
+        orderId: owned.order.id,
+      });
+    } catch (err: unknown) {
+      logger.error("CustomerPortal", "withdrawal_received email failed", { orderId: owned.order.id, error: String(err) });
+    }
+
+    return res.json({ id: created.id, status: created.status, requestedAt: created.requestedAt });
+  });
+
+  app.get("/api/customer-portal/orders/:orderId/withdrawal", requireCustomerSession, async (req, res) => {
+    const owned = await loadOwnedOrder(req, req.params.orderId);
+    if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+    const { withdrawalRequests } = await import("@shared/schema");
+    const [row] = await db.select().from(withdrawalRequests)
+      .where(eq(withdrawalRequests.orderId, owned.order.id))
+      .orderBy(desc(withdrawalRequests.requestedAt)).limit(1);
+    if (!row) return res.status(404).json({ error: "Ingen angre-sak funnet" });
+    return res.json({
+      id: row.id,
+      status: row.status,
+      requestedAt: row.requestedAt,
+      reason: row.reason,
+      refundedAt: row.refundedAt,
+      refundAmount: row.refundAmount,
+      adminNote: row.adminNote,
+    });
+  });
+
+  // Last ned et lagret kunde-dokument (faktura/angreskjema/etc).
+  app.get("/api/customer-portal/documents/:docId", requireCustomerSession, async (req, res) => {
+    const { customerDocuments } = await import("@shared/schema");
+    const [doc] = await db.select().from(customerDocuments).where(eq(customerDocuments.id, req.params.docId)).limit(1);
+    if (!doc) return res.status(404).json({ error: "Dokument finnes ikke" });
+    if (!doc.relatedOrderId) return res.status(403).json({ error: "Ikke tilgjengelig" });
+    const owned = await loadOwnedOrder(req, doc.relatedOrderId);
+    if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+    try {
+      const { objectStorageClient } = await import("../replit_integrations/object_storage");
+      const path = doc.pdfPath.startsWith("/") ? doc.pdfPath : `/${doc.pdfPath}`;
+      const parts = path.split("/").filter((p) => p.length > 0);
+      const [bucketName, ...rest] = parts;
+      const file = objectStorageClient.bucket(bucketName).file(rest.join("/"));
+      const [bytes] = await file.download();
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `inline; filename="${doc.kind}-${doc.id}.pdf"`);
+      return res.send(bytes);
+    } catch (err: unknown) {
+      logger.error("CustomerPortal", "document download failed", { docId: doc.id, error: String(err) });
+      return res.status(500).json({ error: "Kunne ikke hente dokumentet" });
+    }
+  });
+
   // ---------- Subscription actions ----------
 
   app.post(
