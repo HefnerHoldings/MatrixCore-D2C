@@ -1,6 +1,5 @@
 import { ChangeEvent, ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
 import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
-import { OrbSummonButton } from "@/components/admin/OrbSummonButton";
 
 export type NavSection = {
   label: string;
@@ -1337,10 +1336,6 @@ export function NerveShell({
             )}
           </div>
 
-          {/* AI-orb trigger — voice-first assistent. Selve widget-en monteres
-              i admin Page-shellen, denne knappen sender bare et signal om å
-              hente orben frem. ⌘K-snarveien for kommando-paletten beholdes. */}
-          <OrbSummonButton variant="dark" />
         </div>
       </div>
       {/* Body — sidebar + main */}

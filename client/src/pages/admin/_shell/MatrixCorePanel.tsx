@@ -1,5 +1,4 @@
 import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav, useNerveHubSelect, useNerveNavSelect } from "./_shell";
-import { OrbSummonButton } from "@/components/admin/OrbSummonButton";
 import type { HubKey } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 import {
@@ -333,10 +332,7 @@ export default function MatrixCorePanel() {
       accent={accent}
       liveLabel={isLoading ? "LASTER …" : "ALLE HUBS LIVE"}
       headerActions={
-        <>
-          <OrbSummonButton variant="light" />
-          <button className="px-3 py-1.5 text-xs bg-slate-900 text-white rounded-md hover:bg-slate-800 font-mono tracking-wider" data-testid="btn-ny-kilde">+ KOBLE NY KILDE</button>
-        </>
+        <button className="px-3 py-1.5 text-xs bg-slate-900 text-white rounded-md hover:bg-slate-800 font-mono tracking-wider" data-testid="btn-ny-kilde">+ KOBLE NY KILDE</button>
       }
     >
       {errorList.length > 0 && (
