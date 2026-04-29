@@ -3398,6 +3398,42 @@ export function useScheduleRunsRecent(limit = 100) {
   });
 }
 
+// Task #436 — Historikk for én planlagt jobb (siste ~10 søsken-kjøringer).
+export interface ScheduleRunHistoryRow {
+  id: string;
+  status: ScheduleRunStatus;
+  mode: string | null;
+  articleId: string | null;
+  articleTitle: string | null;
+  articleSlug: string | null;
+  articleStatus: string | null;
+  keyword: string | null;
+  errorMessage: string | null;
+  costActualNok: number | null;
+  costEstimatedNok: number | null;
+  qualityAvg: number | null;
+  settingsSnapshot: Record<string, unknown> | null;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface ScheduleRunHistoryResponse {
+  groupKey: "scheduleId" | "articleId" | "keyword" | "none";
+  items: ScheduleRunHistoryRow[];
+}
+
+export function useScheduleRunHistory(id: string | null | undefined) {
+  return useQuery<ScheduleRunHistoryResponse>({
+    queryKey: [...SCHEDULE_RUNS_KEY, "history", id ?? null],
+    queryFn: () =>
+      fetchJson<ScheduleRunHistoryResponse>(
+        `/api/admin/schedule-runs/${encodeURIComponent(String(id))}/history`,
+      ),
+    enabled: !!id,
+    staleTime: 5_000,
+  });
+}
+
 export function useRetryScheduleRun() {
   const qc = useQueryClient();
   return useMutation<{ id: string; status: string }, Error, { id: string }>({

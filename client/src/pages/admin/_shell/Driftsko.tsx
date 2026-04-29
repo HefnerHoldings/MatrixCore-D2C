@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useLocation } from "wouter";
 import {
   AlertTriangle,
   BarChart3,
@@ -46,12 +47,14 @@ import {
   useRenderJobs,
   useRenderQueue,
   useRetryScheduleRun,
+  useScheduleRunHistory,
   useScheduleRunsRecent,
   useSourceHealthSummary,
   useWooSyncStatus,
   adminModulesApi,
   type RenderJobRow,
   type RenderJobStatus,
+  type ScheduleRunHistoryRow,
   type ScheduleRunRow,
   type ScheduleRunStatus,
   type SourceHealthSummaryRow,
@@ -166,6 +169,23 @@ function scheduleTitle(row: ScheduleRunRow): string {
   if (snapTitle) return snapTitle;
   const modeLbl = row.mode ? row.mode.charAt(0).toUpperCase() + row.mode.slice(1) : "Kjøring";
   return `${modeLbl} · ${shortId(row.id)}`;
+}
+
+// Task #436 — finn beste output-URL for en kjøring (artikkel, eksplisitt
+// outputUrl i settings_snapshot, eller null hvis ingen artefakt enda).
+// Brukes både av drawer-headerens "Åpne resultat"-CTA og hver historikk-rad.
+function scheduleOutputUrl(
+  row: { articleId?: string | null; settingsSnapshot?: Record<string, unknown> | null },
+): string | null {
+  if (row.articleId) return `/admin/artikkel/${row.articleId}`;
+  const snap = row.settingsSnapshot ?? null;
+  if (snap && typeof snap === "object") {
+    const direct = snap.outputUrl;
+    if (typeof direct === "string" && direct.trim()) return direct;
+    const reportUrl = snap.reportUrl;
+    if (typeof reportUrl === "string" && reportUrl.trim()) return reportUrl;
+  }
+  return null;
 }
 
 // ---------- source icon ----------
@@ -1100,6 +1120,18 @@ function ScheduleDetailDrawer({
   const k = SCHEDULE_KIND_META[detectScheduleKind(run)];
   const Icon = k.icon;
   const cost = run.costActualNok ?? run.costEstimatedNok;
+  const [, navigate] = useLocation();
+  // Task #436 — siste ~10 søsken-kjøringer for samme planlagte jobb.
+  const historyQ = useScheduleRunHistory(run.id);
+  const outputUrl = run.status === "completed" ? scheduleOutputUrl(run) : null;
+  const handleOpenOutput = (url: string) => {
+    if (/^https?:\/\//i.test(url)) {
+      window.open(url, "_blank", "noopener,noreferrer");
+    } else {
+      navigate(url);
+      onClose();
+    }
+  };
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end"
@@ -1112,20 +1144,32 @@ function ScheduleDetailDrawer({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-stone-200">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 ${k.color} text-[9px] font-medium uppercase tracking-wider`}>
               <Icon className="w-2.5 h-2.5" /> {k.label}
             </span>
             <h2 className="text-[14px] font-semibold text-stone-900">Kjøring</h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-stone-500 hover:text-stone-900"
-            data-testid="btn-close-drawer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {outputUrl && (
+              <button
+                type="button"
+                onClick={() => handleOpenOutput(outputUrl)}
+                className="text-[11px] px-2 py-1 bg-stone-900 text-white hover:bg-stone-800 inline-flex items-center gap-1.5"
+                data-testid="btn-drawer-open-output"
+              >
+                <ExternalLink className="w-3 h-3" /> Åpne resultat
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-stone-500 hover:text-stone-900"
+              data-testid="btn-close-drawer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
         <div className="px-5 py-4 space-y-4 text-[12px] text-stone-800">
           <div>
@@ -1176,6 +1220,14 @@ function ScheduleDetailDrawer({
             <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">ID</div>
             <div className="font-mono text-[11px] text-stone-600 break-all">{run.id}</div>
           </div>
+
+          {/* Task #436 — Historikk for samme planlagte jobb */}
+          <ScheduleRunHistorySection
+            loading={historyQ.isLoading}
+            error={historyQ.error?.message ?? null}
+            items={historyQ.data?.items ?? []}
+            onOpenOutput={handleOpenOutput}
+          />
         </div>
         <div className="px-5 py-4 border-t border-stone-200 flex items-center gap-2">
           {run.status === "failed" && (
@@ -1209,6 +1261,101 @@ function ScheduleDetailDrawer({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ---------- detail drawer: history section ----------
+// Task #436 — viser de siste søsken-kjøringene for samme planlagte jobb,
+// med status, varighet og lenke til output (artikkel/rapport/sms-utsending).
+function ScheduleRunHistorySection({
+  loading,
+  error,
+  items,
+  onOpenOutput,
+}: {
+  loading: boolean;
+  error: string | null;
+  items: ScheduleRunHistoryRow[];
+  onOpenOutput: (url: string) => void;
+}) {
+  return (
+    <div data-testid="section-schedule-history">
+      <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-2">
+        Historikk · siste kjøringer
+      </div>
+      {loading && (
+        <div className="text-[11px] text-stone-500" data-testid="status-history-loading">
+          Henter historikk…
+        </div>
+      )}
+      {!loading && error && (
+        <div
+          className="text-[11px] text-red-700 border border-red-200 bg-red-50 px-2 py-1.5"
+          data-testid="status-history-error"
+        >
+          {error}
+        </div>
+      )}
+      {!loading && !error && items.length === 0 && (
+        <div className="text-[11px] text-stone-500" data-testid="status-history-empty">
+          Ingen tidligere kjøringer for denne jobben.
+        </div>
+      )}
+      {!loading && !error && items.length > 0 && (
+        <ul className="divide-y divide-stone-100 border border-stone-200">
+          {items.map((row) => {
+            const url = row.status === "completed" ? scheduleOutputUrl(row) : null;
+            return (
+              <li
+                key={row.id}
+                className="px-2.5 py-2 flex items-center justify-between gap-2"
+                data-testid={`row-history-${row.id}`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <DriftStatusChip status={scheduleStatusToDrift(row.status)} />
+                    <span
+                      className="text-[11px] text-stone-600"
+                      data-testid={`text-history-duration-${row.id}`}
+                    >
+                      {formatDuration(row.startedAt, row.completedAt)}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-stone-500 mt-0.5">
+                    {formatRelative(row.startedAt)}
+                  </div>
+                  {row.errorMessage && (
+                    <div
+                      className="text-[10px] text-red-700 mt-1 line-clamp-2"
+                      title={row.errorMessage}
+                    >
+                      {row.errorMessage}
+                    </div>
+                  )}
+                </div>
+                {url ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenOutput(url)}
+                    className="text-[10px] px-2 py-1 border border-stone-200 hover:bg-stone-100 inline-flex items-center gap-1 shrink-0"
+                    data-testid={`btn-history-open-${row.id}`}
+                  >
+                    <ExternalLink className="w-3 h-3" /> Åpne
+                  </button>
+                ) : (
+                  <span
+                    className="text-[10px] text-stone-400 shrink-0"
+                    data-testid={`text-history-no-output-${row.id}`}
+                  >
+                    —
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { z } from "zod";
-import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
 import { scheduleRuns } from "@shared/schema";
@@ -202,6 +202,92 @@ export function registerScheduleRunRoutes(app: Express): void {
     } catch (err: unknown) {
       logger.error("ScheduleRuns", "Failed to list schedule runs", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke hente kjøringer" });
+    }
+  });
+
+  // Task #436 — Historikk for en planlagt jobb.
+  // Returnerer de siste ~10 kjøringene som tilhører samme "planlagte jobb"
+  // som den valgte raden, slik at operatører i Driftskø-skuffen kan se om
+  // en feil er gjentakende eller en engangshendelse.
+  //
+  // Grupperingsnøkkel — i prioritert rekkefølge:
+  //   1) `schedule_id` (samme cron/plan-rad)
+  //   2) `article_id`  (samme artikkel re-prosessert flere ganger)
+  //   3) `keyword` + `mode` (best-effort for ad-hoc/manuelle kjøringer
+  //      uten plan-id eller artikkel-id)
+  // Den valgte raden ekskluderes fra resultatet. Maks 10 elementer,
+  // sortert med nyeste først.
+  app.get("/api/admin/schedule-runs/:id/history", requireAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id ?? "").trim();
+      if (!id) return res.status(400).json({ error: "Mangler id" });
+
+      const [current] = await db
+        .select({
+          id: scheduleRuns.id,
+          scheduleId: scheduleRuns.scheduleId,
+          articleId: scheduleRuns.articleId,
+          keyword: scheduleRuns.keyword,
+          mode: scheduleRuns.mode,
+        })
+        .from(scheduleRuns)
+        .where(eq(scheduleRuns.id, id));
+      if (!current) return res.status(404).json({ error: "Kjøringen finnes ikke" });
+
+      let groupCondition: SQL | undefined;
+      let groupKey: "scheduleId" | "articleId" | "keyword" | "none" = "none";
+      if (current.scheduleId) {
+        groupCondition = eq(scheduleRuns.scheduleId, current.scheduleId);
+        groupKey = "scheduleId";
+      } else if (current.articleId) {
+        groupCondition = eq(scheduleRuns.articleId, current.articleId);
+        groupKey = "articleId";
+      } else if (current.keyword && current.mode) {
+        groupCondition = and(
+          eq(scheduleRuns.keyword, current.keyword),
+          eq(scheduleRuns.mode, current.mode),
+        );
+        groupKey = "keyword";
+      }
+
+      if (!groupCondition) {
+        // Ingen identifiserbar gruppe — denne kjøringen står alene.
+        return res.json({ groupKey, items: [] });
+      }
+
+      const whereClause = and(
+        groupCondition,
+        sql`${scheduleRuns.id} <> ${id}`,
+      );
+
+      const rows = await db
+        .select({
+          id: scheduleRuns.id,
+          status: scheduleRuns.status,
+          mode: scheduleRuns.mode,
+          articleId: scheduleRuns.articleId,
+          articleTitle: articles.title,
+          articleSlug: articles.slug,
+          articleStatus: articles.status,
+          keyword: scheduleRuns.keyword,
+          errorMessage: scheduleRuns.errorMessage,
+          costActualNok: scheduleRuns.costActualNok,
+          costEstimatedNok: scheduleRuns.costEstimatedNok,
+          qualityAvg: scheduleRuns.qualityAvg,
+          settingsSnapshot: scheduleRuns.settingsSnapshot,
+          startedAt: scheduleRuns.startedAt,
+          completedAt: scheduleRuns.completedAt,
+        })
+        .from(scheduleRuns)
+        .leftJoin(articles, eq(scheduleRuns.articleId, articles.id))
+        .where(whereClause)
+        .orderBy(desc(scheduleRuns.startedAt))
+        .limit(10);
+
+      res.json({ groupKey, items: rows });
+    } catch (err: unknown) {
+      logger.error("ScheduleRuns", "Failed to fetch run history", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente historikk" });
     }
   });
 
