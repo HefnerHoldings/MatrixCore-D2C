@@ -3737,3 +3737,72 @@ export function useCustomerJourney(customerId: string | null | undefined) {
     enabled: !!customerId,
   });
 }
+
+// ===== Org-profil auto-fyll: Brønnøysund + nettside-skann =====
+
+export interface OrgLookupBrregFields {
+  companyName?: string;
+  orgNumber?: string;
+  contactAddress?: string;
+  contactZipCode?: string;
+  contactCity?: string;
+  homepage?: string;
+}
+
+export interface OrgLookupBrregResponse {
+  source: "brreg";
+  orgNumber: string;
+  fields: OrgLookupBrregFields;
+  meta: {
+    orgform?: string;
+    naering?: string;
+    antallAnsatte?: number | null;
+    stiftet?: string | null;
+    konkurs?: boolean;
+    underAvvikling?: boolean;
+  };
+}
+
+export function useOrgLookupBrregMutation() {
+  return useMutation<OrgLookupBrregResponse, Error, { orgNumber: string }>({
+    mutationFn: async ({ orgNumber }) => {
+      const res = await apiRequest("POST", "/api/admin/org-lookup/brreg", { orgNumber });
+      return res.json();
+    },
+  });
+}
+
+export interface OrgLookupScanFields {
+  siteName?: string;
+  tagline?: string;
+  seoDefaultTitle?: string;
+  seoDefaultDescription?: string;
+  logoUrl?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  socialFacebook?: string;
+  socialInstagram?: string;
+  socialTiktok?: string;
+  socialYoutube?: string;
+}
+
+export interface OrgLookupScanResponse {
+  source: "website";
+  url: string;
+  fields: OrgLookupScanFields;
+  meta: {
+    finalUrl: string;
+    title?: string;
+    bytes: number;
+    truncated: boolean;
+  };
+}
+
+export function useOrgLookupScanMutation() {
+  return useMutation<OrgLookupScanResponse, Error, { url: string }>({
+    mutationFn: async ({ url }) => {
+      const res = await apiRequest("POST", "/api/admin/org-lookup/scan-website", { url });
+      return res.json();
+    },
+  });
+}

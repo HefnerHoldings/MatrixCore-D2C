@@ -38,6 +38,7 @@ import { registerIntelligenceRoutes } from "./routes/intelligence";
 import { registerSidebarCountsRoutes } from "./routes/sidebar-counts";
 import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
+import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
 import { registerAdminDiscountCodeRoutes } from "./routes/admin-discount-codes";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
@@ -534,6 +535,7 @@ export async function registerRoutes(
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
+  registerAdminOrgLookupRoutes(app);
   registerAdminInviteRoutes(app);
   registerAdminDiscountCodeRoutes(app);
   registerContentCategoryRoutes(app);
