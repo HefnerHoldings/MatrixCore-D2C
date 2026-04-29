@@ -289,6 +289,21 @@ function ordTeller(avsnitt: string[]): number {
   return avsnitt.reduce((acc, p) => acc + p.trim().split(/\s+/).filter(Boolean).length, 0);
 }
 
+// Fjerner dev-only "TODO:"-strenger fra fixture-data så de ikke lekker ut
+// til ekte admin-brukere. I dev (mockup-sandbox) beholder vi dem så designere
+// fortsatt ser hvor det mangler innhold.
+const IS_DEV_FIXTURE = import.meta.env.DEV;
+function sanitizeFixtureAvsnitt(avsnitt: string[]): string[] {
+  if (IS_DEV_FIXTURE) return avsnitt;
+  return avsnitt.filter((line) => !/^\s*TODO\b/i.test(line));
+}
+function sanitizeFixtureDetalj(d: ArtikkelDetalj): ArtikkelDetalj {
+  if (IS_DEV_FIXTURE) return d;
+  const cleaned = sanitizeFixtureAvsnitt(d.avsnitt);
+  if (cleaned.length === d.avsnitt.length) return d;
+  return { ...d, avsnitt: cleaned };
+}
+
 function EditorBody({ onClose, record }: { onClose: () => void; record?: ArtikkelRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
@@ -322,7 +337,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
     realDetalj ??
     (resourceState.status === "ready"
       ? resourceState.data
-      : detaljerByArtikkel[r.id] ?? standardDetalj);
+      : sanitizeFixtureDetalj(detaljerByArtikkel[r.id] ?? standardDetalj));
   const dashOffset = `${detalj.kvalitetScore} 100`;
 
   const historikkNokkel = `artikkel-historikk:${r.id}`;

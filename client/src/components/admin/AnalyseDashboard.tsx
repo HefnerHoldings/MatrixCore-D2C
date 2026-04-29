@@ -58,9 +58,16 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
   const avgTimeToConvert = overview?.avgTimeToConvert ?? 0;
 
   const totalTracked = emqStats?.reduce((s: number, e: any) => s + e.count, 0) ?? 0;
-  const avgSuccessRate = emqStats && emqStats.length > 0
-    ? emqStats.reduce((s: number, e: any) => s + e.successRate * e.count, 0) / (totalTracked || 1)
-    : 0;
+  // Defensive: unngå NaN/0-divisjon når ingen events er sporet ennå.
+  const avgSuccessRate = emqStats && emqStats.length > 0 && totalTracked > 0
+    ? emqStats.reduce((s: number, e: any) => s + e.successRate * e.count, 0) / totalTracked
+    : null;
+  const emqScore = emqStats && emqStats.length > 0 && totalTracked > 0
+    ? Math.min(
+        (emqStats.reduce((s: number, e: any) => s + e.avgParams * e.count, 0) / totalTracked / 13) * 10,
+        10,
+      ).toFixed(1)
+    : "—";
 
   return (
     <div data-testid="panel-analyse-dashboard">
@@ -142,8 +149,8 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
       >
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <SummaryCard label="Hendelser sendt" value={fmtCompact(totalTracked)} sub="Siste 7 dager" />
-          <SummaryCard label="Suksessrate" value={fmtPercent(avgSuccessRate)} sub="Facebook CAPI" />
-          <SummaryCard label="EMQ Score" value={emqStats && emqStats.length > 0 ? (Math.min((emqStats.reduce((s: number, e: any) => s + e.avgParams * e.count, 0) / (totalTracked || 1) / 13) * 10, 10)).toFixed(1) : "—"} sub="Datakvalitet" />
+          <SummaryCard label="Suksessrate" value={avgSuccessRate === null ? "—" : fmtPercent(avgSuccessRate)} sub="Facebook CAPI" />
+          <SummaryCard label="EMQ Score" value={emqScore} sub="Datakvalitet" />
           <SummaryCard label="Hendelsestyper" value={emqStats?.length ?? 0} sub="Unike hendelser" />
         </div>
       </DashboardSection>
@@ -184,14 +191,21 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ga4-status"] });
-      queryClient.invalidateQueries({ queryKey: ["ga4-metrics"] });
+      // Bruk predicate så vi treffer alle dag-spesifikke metrics-keys
+      // (`["ga4-metrics", "7"]`, `["ga4-metrics", "30"]`, …) selv om
+      // brukeren har byttet periode siden sist invalidering.
+      queryClient.invalidateQueries({
+        predicate: (q) => Array.isArray(q.queryKey) && q.queryKey[0] === "ga4-metrics",
+      });
     },
   });
 
   const syncMutation = useMutation({
     mutationFn: () => apiRequest("/api/ga4/sync", { method: "POST" }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["ga4-metrics"] });
+      queryClient.invalidateQueries({
+        predicate: (q) => Array.isArray(q.queryKey) && q.queryKey[0] === "ga4-metrics",
+      });
     },
   });
 

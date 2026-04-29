@@ -310,7 +310,10 @@ export default function Setup() {
   const summary = useMemo(() => {
     if (!health.data) return null;
     const { totalDone, totalSteps, requiredOutstanding } = health.data;
-    return { pct: Math.round((totalDone / totalSteps) * 100), requiredOutstanding };
+    // Guard mot NaN/Infinity når serveren returnerer 0 totale steg
+    // (kan skje før migrasjoner har kjørt eller hvis steg-listen er tom).
+    const pct = totalSteps > 0 ? Math.round((totalDone / totalSteps) * 100) : null;
+    return { pct, pctLabel: pct === null ? "—" : `${pct}%`, requiredOutstanding };
   }, [health.data]);
 
   const activeStep = activeStepId && health.data
@@ -356,6 +359,10 @@ export default function Setup() {
           <div className="grid grid-cols-12 gap-4">
             <Card title="Fremdrift" subtitle={`${health.data.totalDone} av ${health.data.totalSteps} steg ferdig`} className="col-span-8">
               <div className="space-y-3">
+                <div className="flex items-center justify-between text-[12px] font-mono text-slate-500">
+                  <span>Fremdrift</span>
+                  <span className="tabular-nums" data-testid="text-progress-percent">{summary?.pctLabel ?? "—"}</span>
+                </div>
                 <div className="h-2 bg-slate-100 rounded-full overflow-hidden" data-testid="progress-bar">
                   <div className={`h-full ${accent.bg}`} style={{ width: `${summary?.pct ?? 0}%` }} />
                 </div>

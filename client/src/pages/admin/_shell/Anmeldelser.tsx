@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { AnmeldelseDetaljDrawerOverlay, AnmeldelseRecord } from "./AnmeldelseDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
@@ -53,6 +53,11 @@ export default function Anmeldelser() {
   const pending = useMemo(() => all.filter((r) => r.status === "pending"), [all]);
   const flagged = useMemo(() => all.filter((r) => aiCheckFromText(r.reviewText, r.rating) !== "Ren"), [all]);
 
+  // Ekte filter-state (erstatter dead onClick på "Filter på flagg").
+  const [filter, setFilter] = useState<"alle" | "flagged">("alle");
+  const visibleReviews = filter === "flagged" ? flagged : all;
+  const toggleFlaggedFilter = () => setFilter((f) => (f === "flagged" ? "alle" : "flagged"));
+
   const perProdukt = useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of all) {
@@ -86,8 +91,28 @@ export default function Anmeldelser() {
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-filter-flagged">◐ Filter på flagg</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-send-email-request">✉ Send e-post-forespørsel</button>
+          <button
+            type="button"
+            onClick={toggleFlaggedFilter}
+            aria-pressed={filter === "flagged"}
+            className={`text-sm border rounded-md px-3 py-1.5 transition ${
+              filter === "flagged"
+                ? `${accent.bg} text-white border-transparent`
+                : "border-slate-200 hover:bg-slate-50"
+            }`}
+            data-testid="btn-filter-flagged"
+          >
+            ◐ {filter === "flagged" ? `Viser flaggede (${flagged.length})` : "Filter på flagg"}
+          </button>
+          <button
+            type="button"
+            disabled
+            title="E-post-forespørsel er ikke koblet opp i denne admin-versjonen"
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 opacity-60 cursor-not-allowed`}
+            data-testid="btn-send-email-request"
+          >
+            ✉ Send e-post-forespørsel
+          </button>
         </>
       }
     >
@@ -123,15 +148,27 @@ export default function Anmeldelser() {
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Modereringskø" subtitle={pending.length > 0 ? `${pending.length} venter avgjørelse` : "Alle behandlet"} className="col-span-8">
+        <Card
+          title={filter === "flagged" ? "Flaggede anmeldelser" : "Modereringskø"}
+          subtitle={
+            filter === "flagged"
+              ? `${flagged.length} flaggede anmeldelser`
+              : pending.length > 0
+                ? `${pending.length} venter avgjørelse`
+                : "Alle behandlet"
+          }
+          className="col-span-8"
+        >
           {reviewsQ.isLoading && <StateNote testId="state-anm-loading">Henter anmeldelser…</StateNote>}
           {reviewsQ.isError && <StateNote testId="state-anm-error">Kunne ikke hente anmeldelser: {(reviewsQ.error as Error).message}</StateNote>}
-          {reviewsQ.isSuccess && all.length === 0 && (
-            <StateNote testId="state-anm-empty">Ingen anmeldelser i databasen ennå.</StateNote>
+          {reviewsQ.isSuccess && visibleReviews.length === 0 && (
+            <StateNote testId="state-anm-empty">
+              {filter === "flagged" ? "Ingen flaggede anmeldelser akkurat nå." : "Ingen anmeldelser i databasen ennå."}
+            </StateNote>
           )}
-          {all.length > 0 && (
-            <ul className="space-y-3">
-              {all.slice(0, 12).map((r) => {
+          {visibleReviews.length > 0 && (
+            <ul className="space-y-3" data-testid={`list-anmeldelser-${filter}`}>
+              {visibleReviews.slice(0, 12).map((r) => {
                 const ai = aiCheckFromText(r.reviewText, r.rating);
                 const navn = r.customerName || "Anonym";
                 const verifisert = !!r.customerEmail;

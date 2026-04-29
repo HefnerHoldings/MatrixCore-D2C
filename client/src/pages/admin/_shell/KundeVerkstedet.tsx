@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { Kunde360DrawerOverlay, KundeRecord } from "./Kunde360Drawer";
 import { useOverlayParam } from "./useOverlayParam";
+import { ErrorBanner, describeError } from "./_states";
 import { useCustomerStats, useCustomers, useOrderStats, customerName, customerInitials, formatNok, formatRelative, rowKeyboardProps, type CustomerRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
@@ -134,6 +135,30 @@ export default function KundeVerkstedet() {
           {stats ? `, ${stats.atRisk} kunder i risiko` : ""}.
         </div>
       </div>
+
+      {/* Topp-banner ved 5xx eller nettverksfeil — bryter "evig skeleton"-loopen
+          ved at brukeren får en eksplisitt "Prøv igjen"-knapp. */}
+      {customerStats.isError && (
+        <ErrorBanner
+          title="Kunne ikke hente kundestatistikk"
+          detail={describeError(customerStats.error)}
+          onRetry={() => customerStats.refetch()}
+        />
+      )}
+      {topCustomers.isError && (
+        <ErrorBanner
+          title="Kunne ikke hente topp-kunder"
+          detail={describeError(topCustomers.error)}
+          onRetry={() => topCustomers.refetch()}
+        />
+      )}
+      {orderStats.isError && (
+        <ErrorBanner
+          title="Kunne ikke hente ordrestatistikk"
+          detail={describeError(orderStats.error)}
+          onRetry={() => orderStats.refetch()}
+        />
+      )}
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="AKTIVE KUNDER" value={stats ? stats.total.toLocaleString("nb-NO") : "—"} sub="hele basen" delta={stats ? `${stats.champions + stats.loyal} lønnsomme` : "henter…"} deltaTone={stats ? "up" : "neutral"} icon="◉"
