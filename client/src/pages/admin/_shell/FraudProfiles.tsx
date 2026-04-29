@@ -383,7 +383,21 @@ export default function FraudProfiles() {
                       </td>
                       <td className="py-2 pr-3">
                         {chip ? (
-                          <span className={`px-2 py-0.5 text-[11px] rounded ${chip.cls}`} data-testid={`label-chip-${p.id}`}>{chip.text}</span>
+                          <div className="flex flex-col gap-0.5">
+                            <span className={`px-2 py-0.5 text-[11px] rounded inline-block w-fit ${chip.cls}`} data-testid={`label-chip-${p.id}`}>{chip.text}</span>
+                            {/* Task #327 — vis begrunnelsen direkte i listen så
+                                analytikere slipper å åpne detaljkortet for å
+                                forstå hvorfor en profil ble merket. */}
+                            {p.label_reason && (
+                              <span
+                                className="text-[11px] text-slate-500 italic max-w-[220px] truncate"
+                                title={p.label_reason}
+                                data-testid={`label-reason-${p.id}`}
+                              >
+                                «{p.label_reason}»
+                              </span>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-slate-400 text-[12px]">—</span>
                         )}
@@ -474,6 +488,37 @@ export default function FraudProfiles() {
                     </span>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {/* Task #327 — vis aktiv etikett, hvem som satte den, når og
+                begrunnelsen analytikeren skrev så review-historikken er
+                lett å lese fra detaljkortet. */}
+            {selected.manual_label && (
+              <div className="mt-4 p-3 rounded border border-slate-200 bg-slate-50" data-testid="panel-current-label">
+                <div className="flex items-center gap-2 mb-1">
+                  {(() => {
+                    const chip = labelChip(selected.manual_label);
+                    return chip ? (
+                      <span className={`px-2 py-0.5 text-[11px] rounded ${chip.cls}`} data-testid="text-detail-label">
+                        {chip.text}
+                      </span>
+                    ) : null;
+                  })()}
+                  <span className="text-[11px] text-slate-500" data-testid="text-detail-label-meta">
+                    {selected.labeled_by ? `av ${selected.labeled_by}` : ""}
+                    {selected.labeled_at ? ` · ${fmtAbs(selected.labeled_at)}` : ""}
+                  </span>
+                </div>
+                {selected.label_reason ? (
+                  <div className="text-[12px] text-slate-700 italic" data-testid="text-detail-label-reason">
+                    «{selected.label_reason}»
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-400 italic" data-testid="text-detail-label-no-reason">
+                    Ingen begrunnelse oppgitt.
+                  </div>
+                )}
               </div>
             )}
 

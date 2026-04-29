@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -24,6 +25,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Textarea } from "@/components/ui/textarea";
 import {
   type Order,
   type CustomerJourney,
@@ -60,9 +63,98 @@ interface BehavioralProfileSummary {
   manual_label: string | null;
 }
 
+// Task #327 — gjenbrukbar form-blokk for popover-en som ber saksbehandleren
+// skrive en kort begrunnelse før etiketten sendes. Holdes lokalt i denne
+// filen siden den kun brukes herfra; tar imot tekst-state fra forelderen
+// så fraud- og safe-knappene kan dele samme `reasonText`.
+function ReasonForm({
+  title,
+  description,
+  placeholder,
+  confirmLabel,
+  confirmClass,
+  value,
+  onChange,
+  onConfirm,
+  onCancel,
+  pending,
+  valid,
+}: {
+  title: string;
+  description: string;
+  placeholder: string;
+  confirmLabel: string;
+  confirmClass: string;
+  value: string;
+  onChange: (v: string) => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+  pending: boolean;
+  valid: boolean;
+}) {
+  return (
+    <div className="space-y-2" data-testid="form-reason">
+      <div>
+        <div className="text-[13px] font-medium text-stone-800">{title}</div>
+        <div className="text-[11px] text-stone-500 mt-0.5">{description}</div>
+      </div>
+      <Textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        rows={3}
+        maxLength={500}
+        autoFocus
+        disabled={pending}
+        className="text-[12px]"
+        data-testid="input-label-reason"
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span
+          className={`text-[10px] tabular-nums ${valid ? "text-stone-400" : "text-amber-600"}`}
+          data-testid="text-reason-count"
+        >
+          {valid ? `${value.length}/500` : "Begrunnelse er påkrevd"}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={pending}
+            className="px-2.5 py-1 text-[12px] border bg-white text-stone-700 border-stone-200 hover:bg-stone-50 disabled:opacity-50"
+            data-testid="button-cancel-reason"
+          >
+            Avbryt
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={pending || !valid}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium border disabled:opacity-50 ${confirmClass}`}
+            data-testid="button-confirm-reason"
+          >
+            {pending && <Loader2 size={12} className="animate-spin" />}
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  // Task #327 — saksbehandlere må nå skrive en kort begrunnelse i en
+  // popover før etiketten sendes. Vi holder hvilken etikett popoveren
+  // gjelder og selve teksten i lokal state slik at fraud- og safe-knappene
+  // kan dele samme popover-mal uten ekstra komponenter. Begrunnelsen er
+  // påkrevd (trimmet) — hele poenget med tasken er at modell-trening og
+  // review skal få faktisk kontekst, ikke tomme rader.
+  const [reasonPopover, setReasonPopover] = useState<null | "confirmed_fraud" | "confirmed_safe">(null);
+  const [reasonText, setReasonText] = useState("");
+  const reasonTrimmed = reasonText.trim();
+  const reasonValid = reasonTrimmed.length > 0;
 
   const { data: journey, isLoading: journeyLoading } = useQuery<CustomerJourney>({
     queryKey: ["order-journey", order.id],
@@ -97,13 +189,26 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
   });
 
   const labelMutation = useMutation({
-    mutationFn: async (label: "confirmed_fraud" | "confirmed_safe" | "retire") => {
+    mutationFn: async (vars: {
+      label: "confirmed_fraud" | "confirmed_safe" | "retire";
+      reason?: string;
+    }) => {
       if (!behavioralProfile?.id) throw new Error("Mangler adferds-profil for denne ordren");
+      // Task #327 — for fraud/safe håndhever UI-en at brukeren skrev en
+      // ikke-tom begrunnelse; "retire" sender ingen reason. Vi trimmer for
+      // å unngå at "   " sniker seg inn som gyldig tekst.
+      const trimmed = vars.reason?.trim();
+      if (vars.label !== "retire" && !trimmed) {
+        throw new Error("Begrunnelse er påkrevd");
+      }
       await apiRequest(`/api/admin/behavioral/profiles/${behavioralProfile.id}/label`, {
         method: "POST",
-        body: JSON.stringify({ label, reason: "Markert fra ordrevisning" }),
+        body: JSON.stringify({
+          label: vars.label,
+          ...(trimmed ? { reason: trimmed } : {}),
+        }),
       });
-      return label;
+      return vars.label;
     },
     onSuccess: (label) => {
       // Oppdater chip-fargen lokalt uten reload — react-query cache holder
@@ -115,6 +220,9 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       );
       // Profil-listen kan vise samme visitor — invalider for å unngå stale data.
       queryClient.invalidateQueries({ queryKey: ["admin", "behavioral", "profiles"] });
+      // Lukk popover og nullstill teksten etter en vellykket lagring.
+      setReasonPopover(null);
+      setReasonText("");
       toast({
         title:
           label === "confirmed_fraud"
@@ -337,29 +445,89 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   hvis profilen ennå ikke er materialisert (queue ikke kjørt). */}
               {order.visitorId && behavioralProfile?.id && (
                 <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="actions-mark-fraud">
-                  <button
-                    type="button"
-                    disabled={labelMutation.isPending}
-                    onClick={() => labelMutation.mutate("confirmed_fraud")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-rose-600 text-white border-rose-600 hover:bg-rose-700 disabled:opacity-50"
-                    data-testid="button-mark-fraud"
+                  {/* Task #327 — popover med begrunnelse-felt for "svindel". */}
+                  <Popover
+                    open={reasonPopover === "confirmed_fraud"}
+                    onOpenChange={(o) => {
+                      if (o) {
+                        setReasonPopover("confirmed_fraud");
+                        setReasonText("");
+                      } else if (!labelMutation.isPending) {
+                        setReasonPopover(null);
+                      }
+                    }}
                   >
-                    <ShieldAlert size={12} /> Marker som svindel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={labelMutation.isPending}
-                    onClick={() => labelMutation.mutate("confirmed_safe")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
-                    data-testid="button-mark-safe"
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={labelMutation.isPending}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-rose-600 text-white border-rose-600 hover:bg-rose-700 disabled:opacity-50"
+                        data-testid="button-mark-fraud"
+                      >
+                        <ShieldAlert size={12} /> Marker som svindel
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-80 p-3" data-testid="popover-reason-fraud">
+                      <ReasonForm
+                        title="Marker som svindel"
+                        description="Skriv kort hvorfor — hjelper trening og senere review."
+                        placeholder="F.eks. samme IP som tidligere kjent svindler"
+                        confirmLabel="Bekreft svindel"
+                        confirmClass="bg-rose-600 hover:bg-rose-700 text-white border-rose-600"
+                        value={reasonText}
+                        onChange={setReasonText}
+                        onCancel={() => setReasonPopover(null)}
+                        onConfirm={() => labelMutation.mutate({ label: "confirmed_fraud", reason: reasonText })}
+                        pending={labelMutation.isPending}
+                        valid={reasonValid}
+                      />
+                    </PopoverContent>
+                  </Popover>
+
+                  {/* Task #327 — samme popover-pattern for "trygg". */}
+                  <Popover
+                    open={reasonPopover === "confirmed_safe"}
+                    onOpenChange={(o) => {
+                      if (o) {
+                        setReasonPopover("confirmed_safe");
+                        setReasonText("");
+                      } else if (!labelMutation.isPending) {
+                        setReasonPopover(null);
+                      }
+                    }}
                   >
-                    <ShieldCheck size={12} /> Marker som trygg
-                  </button>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={labelMutation.isPending}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
+                        data-testid="button-mark-safe"
+                      >
+                        <ShieldCheck size={12} /> Marker som trygg
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-80 p-3" data-testid="popover-reason-safe">
+                      <ReasonForm
+                        title="Marker som trygg"
+                        description="Skriv kort hvorfor — f.eks. bekreftet med kunde."
+                        placeholder="F.eks. kunde bekreftet via telefon"
+                        confirmLabel="Bekreft trygg"
+                        confirmClass="bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600"
+                        value={reasonText}
+                        onChange={setReasonText}
+                        onCancel={() => setReasonPopover(null)}
+                        onConfirm={() => labelMutation.mutate({ label: "confirmed_safe", reason: reasonText })}
+                        pending={labelMutation.isPending}
+                        valid={reasonValid}
+                      />
+                    </PopoverContent>
+                  </Popover>
+
                   {behavioralProfile.manual_label && (
                     <button
                       type="button"
                       disabled={labelMutation.isPending}
-                      onClick={() => labelMutation.mutate("retire")}
+                      onClick={() => labelMutation.mutate({ label: "retire" })}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-white text-stone-700 border-stone-200 hover:bg-stone-50 disabled:opacity-50"
                       data-testid="button-clear-label"
                     >
