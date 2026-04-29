@@ -45,6 +45,7 @@ const FilmPage = lazy(() => import("@/pages/landing/FilmPage"));
 const ErfaringerPage = lazy(() => import("@/pages/erfaringer"));
 const VideoomtalePage = lazy(() => import("@/pages/videoomtale"));
 const VilkarProduktomtalerPage = lazy(() => import("@/pages/vilkar-produktomtaler"));
+const AcceptInvitePage = lazy(() => import("@/pages/AcceptInvite"));
 import {
   default as AdminPage,
   AdminRootPage,
@@ -52,6 +53,7 @@ import {
   AdminHubSubPage,
   AdminHubSubStepPage,
 } from "@/pages/admin/Page";
+const AdminLoginPage = lazy(() => import("@/pages/admin/login"));
 const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
 // Task #301 — adferdsmotor (også eksponert som /admin/fraud/* alias)
@@ -222,6 +224,7 @@ function Router() {
         <Route path="/historier/marianne" component={CaseStudyPage} />
         <Route path="/historier/lene" component={StoryLenePage} />
         <Route path="/anmeldelse/:token" component={AnmeldelsePage} />
+        <Route path="/accept-invite/:token" component={AcceptInvitePage} />
         <Route path="/erfaringer" component={ErfaringerPage} />
         <Route path="/videoomtale" component={VideoomtalePage} />
         <Route path="/vilkar-produktomtaler" component={VilkarProduktomtalerPage} />
@@ -239,6 +242,19 @@ function Router() {
             <Suspense fallback={<div className="p-8 text-slate-400">Laster bestillingen…</div>}>
               <CheckoutFacadePage />
             </Suspense>
+          )}
+        </Route>
+        {/* Eksplisitt login-side. Brukes både som direkte URL og som
+            redirect-target når en intern admin-hook (f.eks. useAdminMe)
+            ser at sesjonen har utløpt. ?return=... peker på siden brukeren
+            kom fra slik at vi kan sende dem tilbake etter ny innlogging. */}
+        <Route path="/admin/innlogging">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminLoginPage onLogin={() => { /* AdminLoginPage håndterer egen redirect via ?return */ }} />
+              </Suspense>
+            </AdminErrorBoundary>
           )}
         </Route>
         {/* Power-user fallback: any `_shell/`-component by name. */}

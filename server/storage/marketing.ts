@@ -15,6 +15,7 @@ import {
   type ProductReferenceImage, type InsertProductReferenceImage, productReferenceImages,
   type VideoRenderJob, type InsertVideoRenderJob, videoRenderJobs,
   type CampaignPack, type InsertCampaignPack, campaignPacks,
+  type CreativeFeedback, type InsertCreativeFeedback, creativeFeedback,
 } from "@shared/schema";
 
 export async function createAdCampaign(data: InsertAdCampaign): Promise<AdCampaign> {
@@ -493,6 +494,62 @@ export async function getCampaignPack(id: string): Promise<CampaignPack | undefi
 
 export async function updateCampaignPack(id: string, data: Partial<InsertCampaignPack>): Promise<CampaignPack | undefined> {
   const [updated] = await db.update(campaignPacks).set(data).where(eq(campaignPacks.id, id)).returning();
+  return updated;
+}
+
+export async function createCreativeFeedback(data: InsertCreativeFeedback): Promise<CreativeFeedback> {
+  const [feedback] = await db.insert(creativeFeedback).values(data).returning();
+  return feedback;
+}
+
+export async function getFeedbackByCreative(creativeId: string): Promise<CreativeFeedback[]> {
+  return db.select().from(creativeFeedback)
+    .where(eq(creativeFeedback.creativeId, creativeId))
+    .orderBy(desc(creativeFeedback.createdAt));
+}
+
+export async function getFeedbackSummaryByCreative(creativeId: string): Promise<{
+  count: number;
+  averageRating: number;
+  averageJudgeScore: number | null;
+  ratingHistogram: Record<number, number>;
+}> {
+  const rows = await db.select().from(creativeFeedback)
+    .where(eq(creativeFeedback.creativeId, creativeId));
+  const histogram: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let ratingSum = 0;
+  let judgeSum = 0;
+  let judgeCount = 0;
+  for (const row of rows) {
+    const rating = Number(row.rating);
+    if (Number.isFinite(rating) && rating >= 1 && rating <= 5) {
+      histogram[rating] = (histogram[rating] ?? 0) + 1;
+      ratingSum += rating;
+    }
+    if (row.judgeScore !== null && row.judgeScore !== undefined) {
+      const score = Number(row.judgeScore);
+      if (Number.isFinite(score)) {
+        judgeSum += score;
+        judgeCount += 1;
+      }
+    }
+  }
+  return {
+    count: rows.length,
+    averageRating: rows.length > 0 ? Number((ratingSum / rows.length).toFixed(2)) : 0,
+    averageJudgeScore: judgeCount > 0 ? Number((judgeSum / judgeCount).toFixed(2)) : null,
+    ratingHistogram: histogram,
+  };
+}
+
+export async function updateCreativeFeedbackJudge(
+  id: string,
+  data: { judgeScore: number | null; judgeNotes: string | null; judgeModel: string | null },
+): Promise<CreativeFeedback | undefined> {
+  const [updated] = await db.update(creativeFeedback)
+    .set(data)
+    .where(eq(creativeFeedback.id, id))
+    .returning();
   return updated;
 }
 

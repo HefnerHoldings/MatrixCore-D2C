@@ -32,14 +32,14 @@ export type GavekortRecord = {
 };
 
 const standardRecord: GavekortRecord = {
-  id: "RT-4821-9938",
-  kode: "RT-4821-9938",
-  kjopt: "12.04.2026",
-  kjoper: "Anna Bergersen",
-  mottaker: "Marit Bergersen",
-  verdi: "kr 1 000",
-  gjenstaar: "kr 1 000",
-  utlop: "12.04.2028",
+  id: "RT-0000-0000",
+  kode: "RT-0000-0000",
+  kjopt: "—",
+  kjoper: "—",
+  mottaker: "—",
+  verdi: "—",
+  gjenstaar: "—",
+  utlop: "—",
   status: "Aktiv",
 };
 

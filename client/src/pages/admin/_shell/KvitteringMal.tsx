@@ -113,7 +113,7 @@ function buildKvitteringTekst(
   lines.push(sep);
   lines.push(center("Takk for handelen *"));
   lines.push(center("Bytte: 30 dager med kvittering"));
-  lines.push(center("royal-tan.no"));
+  lines.push(center("eksempel.no"));
   lines.push("");
   return lines.join("\n");
 }
@@ -301,7 +301,7 @@ export default function KvitteringMal() {
         <div className="text-center text-[11px] mt-4 leading-tight">
           <div>Takk for handelen <span aria-hidden>★</span></div>
           <div className="text-slate-600 mt-1">Bytte: 30 dager med kvittering</div>
-          <div className="text-slate-700 mt-1">royal-tan.no</div>
+          <div className="text-slate-700 mt-1">eksempel.no</div>
         </div>
       </div>
     </div>

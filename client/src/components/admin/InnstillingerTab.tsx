@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Image, ExternalLink, Key, Users, ClipboardList, Globe } from "lucide-react";
+import { Link } from "wouter";
+import { Image, ExternalLink, Key, Users, ClipboardList, Globe, ArrowRight } from "lucide-react";
 import { SubNav } from "@/components/admin/shared/SubNav";
 import MediaLibrary from "@/components/MediaLibrary";
 import { RedirectsTab } from "@/components/admin/RedirectsTab";
-import { IntegrationsTab } from "@/components/IntegrationsTab";
 import { UsersTab } from "@/components/admin/UsersTab";
 import { AuditLogTab } from "@/components/admin/AuditLogTab";
 import { SiteSettingsTab } from "@/components/admin/SiteSettingsTab";
@@ -20,6 +20,44 @@ const SUB_NAV_ITEMS_BASE = [
 
 interface InnstillingerTabProps {
   isSuperAdmin?: boolean;
+}
+
+// Integrasjoner-fanen ble tidligere håndtert av en stor inline-komponent
+// (IntegrationsTab) som duplikerte funksjonaliteten i koblings-huben. Den
+// kanoniske visningen ligger nå på `/admin/koblinger/tjenester`. Denne
+// fanen viser kun en lenke dit slik at brukeren ikke møter to ulike sider
+// for samme oppgave.
+function IntegrasjonerRedirectPanel() {
+  return (
+    <div
+      className="border border-slate-200 rounded-lg p-6 bg-white"
+      data-testid="panel-integrasjoner-redirect"
+    >
+      <div className="flex items-start gap-3">
+        <div className="w-9 h-9 rounded-md bg-slate-100 grid place-items-center text-slate-600">
+          <Key size={16} />
+        </div>
+        <div className="flex-1">
+          <div className="text-sm font-semibold text-slate-900">
+            Integrasjoner har flyttet
+          </div>
+          <p className="text-[13px] text-slate-600 mt-1">
+            Tjenester, API-nøkler og webhooks administreres nå sentralt under
+            Koblinger → Tjenester. Det gir én oversikt på tvers av butikk,
+            innhold og marked.
+          </p>
+          <Link
+            href="/admin/koblinger/tjenester"
+            className="inline-flex items-center gap-1.5 mt-3 text-[13px] font-medium text-slate-900 hover:underline"
+            data-testid="link-aapne-tjenester"
+          >
+            Åpne Tjenester-oversikten
+            <ArrowRight size={14} />
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function InnstillingerTab({ isSuperAdmin }: InnstillingerTabProps) {
@@ -42,7 +80,7 @@ export function InnstillingerTab({ isSuperAdmin }: InnstillingerTabProps) {
       {activeSection === "nettsted" && <SiteSettingsTab />}
       {activeSection === "media" && <MediaLibrary />}
       {activeSection === "redirects" && <RedirectsTab />}
-      {activeSection === "integrasjoner" && <IntegrationsTab />}
+      {activeSection === "integrasjoner" && <IntegrasjonerRedirectPanel />}
       {activeSection === "brukere" && isSuperAdmin && <UsersTab />}
       {activeSection === "aktivitetslogg" && <AuditLogTab />}
     </div>

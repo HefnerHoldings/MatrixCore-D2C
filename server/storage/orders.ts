@@ -284,7 +284,7 @@ export async function createFunnelEvent(event: InsertFunnelEvent): Promise<Funne
   return newEvent;
 }
 
-export async function getFunnelStats(days: number = 30): Promise<{
+export async function getFunnelStats(days: number = 30, opts?: { excludeAdmin?: boolean }): Promise<{
   landing: number;
   productView: number;
   checkoutStart: number;
@@ -297,11 +297,17 @@ export async function getFunnelStats(days: number = 30): Promise<{
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
 
+  // Task #361 — filtrer ut funnel-events knyttet til admin-sesjoner.
+  const conditions = [gte(funnelEvents.createdAt, startDate)];
+  if (opts?.excludeAdmin) {
+    conditions.push(sql`(${funnelEvents.sessionId} IS NULL OR ${funnelEvents.sessionId} NOT IN (SELECT id FROM sessions WHERE is_admin = true))`);
+  }
+
   const rows = await db.select({
     step: funnelEvents.step,
     cnt: count(),
   }).from(funnelEvents)
-    .where(gte(funnelEvents.createdAt, startDate))
+    .where(and(...conditions))
     .groupBy(funnelEvents.step);
 
   const c = (step: string) => rows.find(r => r.step === step)?.cnt ?? 0;
@@ -758,8 +764,15 @@ export async function getVisitorProfiles(limit: number, offset: number): Promise
   return db.select().from(visitorProfiles).orderBy(desc(visitorProfiles.updatedAt)).limit(limit).offset(offset);
 }
 
-export async function getVisitorProfileCount(): Promise<number> {
-  const [result] = await db.select({ count: count() }).from(visitorProfiles);
+// Task #361 — visitor_profiles har ingen is_admin, så vi ekskluderer
+// besøkende som har minst én admin-sesjon registrert.
+const adminVisitorFilter = sql`${visitorProfiles.visitorId} NOT IN (SELECT visitor_id FROM sessions WHERE is_admin = true)`;
+
+export async function getVisitorProfileCount(opts?: { excludeAdmin?: boolean }): Promise<number> {
+  const query = db.select({ count: count() }).from(visitorProfiles);
+  const [result] = opts?.excludeAdmin
+    ? await query.where(adminVisitorFilter)
+    : await query;
   return Number(result?.count || 0);
 }
 
@@ -768,20 +781,36 @@ export async function getVisitorProfileByVisitorId(visitorId: string): Promise<V
   return profile;
 }
 
-export async function getAdBlockerStats(): Promise<{ total: number; blocked: number; percentage: number }> {
-  const [totalResult] = await db.select({ count: count() }).from(visitorProfiles);
+export async function getAdBlockerStats(opts?: { excludeAdmin?: boolean }): Promise<{ total: number; blocked: number; percentage: number }> {
+  const totalQuery = db.select({ count: count() }).from(visitorProfiles);
+  const [totalResult] = opts?.excludeAdmin
+    ? await totalQuery.where(adminVisitorFilter)
+    : await totalQuery;
   const total = Number(totalResult?.count || 0);
-  const [blockedResult] = await db.select({ count: count() }).from(visitorProfiles).where(eq(visitorProfiles.adBlocker, true));
+
+  const blockedQuery = db.select({ count: count() }).from(visitorProfiles);
+  const [blockedResult] = opts?.excludeAdmin
+    ? await blockedQuery.where(and(eq(visitorProfiles.adBlocker, true), adminVisitorFilter))
+    : await blockedQuery.where(eq(visitorProfiles.adBlocker, true));
   const blocked = Number(blockedResult?.count || 0);
+
   const percentage = total > 0 ? Math.round((blocked / total) * 100) : 0;
   return { total, blocked, percentage };
 }
 
-export async function getVpnStats(): Promise<{ total: number; vpnSuspected: number; percentage: number }> {
-  const [totalResult] = await db.select({ count: count() }).from(visitorProfiles);
+export async function getVpnStats(opts?: { excludeAdmin?: boolean }): Promise<{ total: number; vpnSuspected: number; percentage: number }> {
+  const totalQuery = db.select({ count: count() }).from(visitorProfiles);
+  const [totalResult] = opts?.excludeAdmin
+    ? await totalQuery.where(adminVisitorFilter)
+    : await totalQuery;
   const total = Number(totalResult?.count || 0);
-  const [vpnResult] = await db.select({ count: count() }).from(visitorProfiles).where(eq(visitorProfiles.vpnSuspected, true));
+
+  const vpnQuery = db.select({ count: count() }).from(visitorProfiles);
+  const [vpnResult] = opts?.excludeAdmin
+    ? await vpnQuery.where(and(eq(visitorProfiles.vpnSuspected, true), adminVisitorFilter))
+    : await vpnQuery.where(eq(visitorProfiles.vpnSuspected, true));
   const vpnSuspected = Number(vpnResult?.count || 0);
+
   const percentage = total > 0 ? Math.round((vpnSuspected / total) * 100) : 0;
   return { total, vpnSuspected, percentage };
 }

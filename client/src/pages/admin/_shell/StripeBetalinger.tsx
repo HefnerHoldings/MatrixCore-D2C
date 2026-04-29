@@ -141,7 +141,15 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
   const [form, setForm] = useState<ProviderForm>(EMPTY_FORM);
   const [showForm, setShowForm] = useState(false);
 
-  const upsertM = useMutation({
+  // Optimistic toggle/upsert: cancel pågående refetcher først så raske,
+  // samtidige klikk (typisk på `isActive`-toggle) ikke gir inkonsistent UI
+  // mens siste mutasjon lander. Snapshot rulles tilbake ved feil.
+  const upsertM = useMutation<
+    unknown,
+    unknown,
+    ProviderForm,
+    { previous: { ok: boolean; providers: PaymentProviderRow[] } | undefined }
+  >({
     mutationFn: (data: ProviderForm) => postJson(`/api/admin/payment-providers`, {
       id: data.id ?? undefined,
       provider: "stripe",
@@ -154,16 +162,65 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
       markets: data.markets.split(",").map((s) => s.trim()).filter(Boolean),
       isActive: data.isActive,
     }),
+    onMutate: async (data) => {
+      await qc.cancelQueries({ queryKey: ["/api/admin/payment-providers", "stripe"] });
+      const previous = qc.getQueryData<{ ok: boolean; providers: PaymentProviderRow[] }>(["/api/admin/payment-providers", "stripe"]);
+      if (previous && data.id) {
+        // Optimistic toggle: speil isActive/mode/markets på den valgte raden
+        // umiddelbart slik at ny rask klikk ikke ser stale verdi.
+        qc.setQueryData<{ ok: boolean; providers: PaymentProviderRow[] }>(["/api/admin/payment-providers", "stripe"], {
+          ...previous,
+          providers: previous.providers.map((p) => p.id === data.id ? {
+            ...p,
+            isActive: data.isActive,
+            mode: data.mode,
+            accountLabel: data.accountLabel || p.accountLabel,
+            markets: data.markets.split(",").map((s) => s.trim()).filter(Boolean),
+          } : p),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) {
+        qc.setQueryData(["/api/admin/payment-providers", "stripe"], ctx.previous);
+      }
+    },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/admin/payment-providers", "stripe"] });
       setForm(EMPTY_FORM);
       setShowForm(false);
     },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/payment-providers", "stripe"] });
+    },
   });
 
-  const deleteM = useMutation({
+  const deleteM = useMutation<
+    unknown,
+    unknown,
+    string,
+    { previous: { ok: boolean; providers: PaymentProviderRow[] } | undefined }
+  >({
     mutationFn: (id: string) => postJson(`/api/admin/payment-providers/${id}`, {}, "DELETE"),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/payment-providers", "stripe"] }),
+    onMutate: async (id) => {
+      await qc.cancelQueries({ queryKey: ["/api/admin/payment-providers", "stripe"] });
+      const previous = qc.getQueryData<{ ok: boolean; providers: PaymentProviderRow[] }>(["/api/admin/payment-providers", "stripe"]);
+      if (previous) {
+        qc.setQueryData<{ ok: boolean; providers: PaymentProviderRow[] }>(["/api/admin/payment-providers", "stripe"], {
+          ...previous,
+          providers: previous.providers.filter((p) => p.id !== id),
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) {
+        qc.setQueryData(["/api/admin/payment-providers", "stripe"], ctx.previous);
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/payment-providers", "stripe"] });
+    },
   });
 
   const totals = useMemo(() => {

@@ -40,6 +40,7 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "ai-pol": "AiPolicies",
       audit: "AuditLogg",
       innst: "Innstillinger",
+      epostmaler: "EpostMalerSide",
       // Multi-front fundament (Task #222)
       setup: "Setup",
       fronts: "Fronts",
@@ -96,6 +97,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       abtest: "AbTestOppsetter",
       rapport: "RapportBygger",
       ai: "AiAssistent",
+      // Fullskjerm-modus av artikkel-editoren. Brukes både som inline overlay
+      // fra Artikler-listen og som canonical mål for "Ny artikkel"-handlingen
+      // i kommando-paletten (PALETTE_ACTION_FALLBACK).
+      editor: "ArtikkelEditorFullskjerm",
     },
   },
   marked: {
@@ -127,6 +132,7 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       synclog: "KoblingerHub",
       tracking: "SporingsSnippets",
       feil: "Feilrapport",
+      kilde: "KildeDetalj",
       // Regnskaps-system-konnektorer (Task #228)
       regnskap: "RegnskapsKonnektor",
       // Betalingsleverandører (Task #226 / #229)

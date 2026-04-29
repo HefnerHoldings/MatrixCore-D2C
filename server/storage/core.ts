@@ -433,17 +433,21 @@ export async function updatePageViewDuration(url: string, visitorId: string | nu
     .where(and(...conditions));
 }
 
-export async function getPageViews(options?: { startDate?: Date; endDate?: Date; limit?: number }): Promise<PageView[]> {
+export async function getPageViews(options?: { startDate?: Date; endDate?: Date; limit?: number; excludeAdmin?: boolean }): Promise<PageView[]> {
   let query = db.select().from(pageViews);
   const conditions = [];
-  
+
   if (options?.startDate) {
     conditions.push(gte(pageViews.createdAt, options.startDate));
   }
   if (options?.endDate) {
     conditions.push(lte(pageViews.createdAt, options.endDate));
   }
-  
+  // Task #361 — filtrer bort admin-trafikk via sessions.is_admin.
+  if (options?.excludeAdmin) {
+    conditions.push(sql`(${pageViews.sessionId} IS NULL OR ${pageViews.sessionId} NOT IN (SELECT id FROM sessions WHERE is_admin = true))`);
+  }
+
   if (conditions.length > 0) {
     query = query.where(and(...conditions)) as typeof query;
   }
@@ -462,17 +466,21 @@ export async function createConversion(conversion: InsertConversion): Promise<Co
   return newConversion;
 }
 
-export async function getConversions(options?: { startDate?: Date; endDate?: Date }): Promise<Conversion[]> {
+export async function getConversions(options?: { startDate?: Date; endDate?: Date; excludeAdmin?: boolean }): Promise<Conversion[]> {
   let query = db.select().from(conversions);
   const conditions = [];
-  
+
   if (options?.startDate) {
     conditions.push(gte(conversions.createdAt, options.startDate));
   }
   if (options?.endDate) {
     conditions.push(lte(conversions.createdAt, options.endDate));
   }
-  
+  // Task #361 — filtrer bort admin-konverteringer via sessions.is_admin.
+  if (options?.excludeAdmin) {
+    conditions.push(sql`(${conversions.sessionId} IS NULL OR ${conversions.sessionId} NOT IN (SELECT id FROM sessions WHERE is_admin = true))`);
+  }
+
   if (conditions.length > 0) {
     query = query.where(and(...conditions)) as typeof query;
   }
@@ -480,16 +488,31 @@ export async function getConversions(options?: { startDate?: Date; endDate?: Dat
   return query.orderBy(desc(conversions.createdAt));
 }
 
-export async function getAnalyticsOverview(days: number = 30): Promise<{
+export async function getAnalyticsOverview(days: number = 30, opts?: { excludeAdmin?: boolean }): Promise<{
   totalPageViews: number;
   uniqueVisitors: number;
   totalConversions: number;
   conversionRate: number;
   topSources: { source: string; count: number }[];
   topPages: { url: string; count: number }[];
+  excludeAdmin: boolean;
+  adminPageViews: number;
+  adminConversions: number;
 }> {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
+  const excludeAdmin = !!opts?.excludeAdmin;
+
+  // Task #361 — del-spørringer for admin-tellinger slik at frontend kan
+  // vise "kun reell trafikk" vs "inkl. admin" for sanity-sjekk.
+  const adminPvFilter = sql`${pageViews.sessionId} IN (SELECT id FROM sessions WHERE is_admin = true)`;
+  const nonAdminPvFilter = sql`(${pageViews.sessionId} IS NULL OR ${pageViews.sessionId} NOT IN (SELECT id FROM sessions WHERE is_admin = true))`;
+  const adminConvFilter = sql`${conversions.sessionId} IN (SELECT id FROM sessions WHERE is_admin = true)`;
+  const nonAdminConvFilter = sql`(${conversions.sessionId} IS NULL OR ${conversions.sessionId} NOT IN (SELECT id FROM sessions WHERE is_admin = true))`;
+
+  const pvWhere = excludeAdmin
+    ? and(gte(pageViews.createdAt, startDate), nonAdminPvFilter)
+    : gte(pageViews.createdAt, startDate);
 
   const [pvStats] = await db
     .select({
@@ -497,17 +520,35 @@ export async function getAnalyticsOverview(days: number = 30): Promise<{
       unique: sql<number>`COUNT(DISTINCT ${pageViews.visitorId})`,
     })
     .from(pageViews)
-    .where(gte(pageViews.createdAt, startDate));
+    .where(pvWhere);
 
   const totalPageViews = pvStats?.total ?? 0;
   const uniqueVisitors = pvStats?.unique ?? 0;
 
+  const convWhere = excludeAdmin
+    ? and(gte(conversions.createdAt, startDate), nonAdminConvFilter)
+    : gte(conversions.createdAt, startDate);
+
   const [convStats] = await db
     .select({ total: count() })
     .from(conversions)
-    .where(gte(conversions.createdAt, startDate));
+    .where(convWhere);
 
   const totalConversions = convStats?.total ?? 0;
+
+  // Sanity-tellere: hvor mange rader skiller admin-trafikken fra resten.
+  const [adminPv] = await db
+    .select({ total: count() })
+    .from(pageViews)
+    .where(and(gte(pageViews.createdAt, startDate), adminPvFilter));
+  const [adminConv] = await db
+    .select({ total: count() })
+    .from(conversions)
+    .where(and(gte(conversions.createdAt, startDate), adminConvFilter));
+
+  const sessionsWhere = excludeAdmin
+    ? and(gte(sessions.firstSeen, startDate), eq(sessions.isAdmin, false))
+    : gte(sessions.firstSeen, startDate);
 
   const topSourcesRaw = await db
     .select({
@@ -515,7 +556,7 @@ export async function getAnalyticsOverview(days: number = 30): Promise<{
       count: count(),
     })
     .from(sessions)
-    .where(gte(sessions.firstSeen, startDate))
+    .where(sessionsWhere)
     .groupBy(sql`COALESCE(${sessions.utmSource}, ${sessions.referrer}, 'direct')`)
     .orderBy(sql`count(*) DESC`)
     .limit(10);
@@ -526,7 +567,7 @@ export async function getAnalyticsOverview(days: number = 30): Promise<{
       count: count(),
     })
     .from(pageViews)
-    .where(gte(pageViews.createdAt, startDate))
+    .where(pvWhere)
     .groupBy(pageViews.url)
     .orderBy(sql`count(*) DESC`)
     .limit(10);
@@ -542,6 +583,9 @@ export async function getAnalyticsOverview(days: number = 30): Promise<{
     conversionRate,
     topSources: topSourcesRaw.map(s => ({ source: s.source, count: Number(s.count) })),
     topPages: topPagesRaw.map(p => ({ url: p.url, count: Number(p.count) })),
+    excludeAdmin,
+    adminPageViews: Number(adminPv?.total ?? 0),
+    adminConversions: Number(adminConv?.total ?? 0),
   };
 }
 

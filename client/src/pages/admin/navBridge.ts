@@ -33,9 +33,7 @@ type NavTarget =
   /** Root — `/admin` (MatrixCorePanel). */
   | { kind: "root" }
   /** Open an overlay drawer via search-param without changing route. */
-  | { kind: "overlayParam"; param: string; value: string }
-  /** No-op (handled internally by the rendered component, e.g. inline tabs). */
-  | { kind: "noop" };
+  | { kind: "overlayParam"; param: string; value: string };
 
 const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> = {
   _global: {
@@ -134,24 +132,25 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     mal: { kind: "hubPage", hub: "marked", page: "mal" },
   },
   koblinger: {
-    // Alle interne nav-id-er håndteres som faner i KoblingerHub. TAB_ALIAS
-    // i komponenten plukker dem opp og bytter aktiv intern tab — inkl.
-    // webhooks / apinokler / synclog som rendrer Webhooks/ApiNokler/SyncLogg
-    // EMBEDDED inline i samme NerveShell.
-    oversikt: { kind: "noop" },
-    kilder: { kind: "noop" },
-    butikker: { kind: "noop" },
-    landings: { kind: "noop" },
-    kanaler: { kind: "noop" },
-    import: { kind: "noop" },
+    // Alle interne nav-id-er navigerer til /admin/koblinger/<page> som rendrer
+    // KoblingerHub. Hub-en leser :page-segmentet og setter aktiv intern tab
+    // via TAB_ALIAS — inkl. webhooks / apinokler / synclog som rendrer
+    // Webhooks/ApiNokler/SyncLogg EMBEDDED inline i samme NerveShell.
+    // Når brukeren allerede er inne i KoblingerHub fanger den lokale
+    // NerveNavSelectProvider id-en først og bytter tab uten URL-endring.
+    oversikt: { kind: "hub", hub: "koblinger" },
+    butikker: { kind: "hubPage", hub: "koblinger", page: "butikker" },
+    landings: { kind: "hubPage", hub: "koblinger", page: "landings" },
+    kanaler: { kind: "hubPage", hub: "koblinger", page: "kanaler" },
+    import: { kind: "hubPage", hub: "koblinger", page: "import" },
     // Standalone-sider — ikke embedded som tabs i KoblingerHub.
     tracking: { kind: "hubPage", hub: "koblinger", page: "tracking" },
     feil: { kind: "hubPage", hub: "koblinger", page: "feil" },
     // Tjenester-oversikt (standalone-side, ikke embedded tab i KoblingerHub).
     tjenester: { kind: "hubPage", hub: "koblinger", page: "tjenester" },
-    webhooks: { kind: "noop" },
-    apinokler: { kind: "noop" },
-    synclog: { kind: "noop" },
+    webhooks: { kind: "hubPage", hub: "koblinger", page: "webhooks" },
+    apinokler: { kind: "hubPage", hub: "koblinger", page: "apinokler" },
+    synclog: { kind: "hubPage", hub: "koblinger", page: "synclog" },
     // Task #260 — Webhook-replay-side. 3-segments-rute
     // /admin/koblinger/betalinger/replay rendrer WebhookReplay.
     "betalinger/replay": { kind: "hubPage", hub: "koblinger", page: "betalinger/replay" },
@@ -206,8 +205,6 @@ export function useAdminNavSelect() {
       const target = lookupNavTarget(id, currentNerveHub);
       if (!target) return;
       switch (target.kind) {
-        case "noop":
-          return;
         case "root":
           setLocation("/admin");
           return;
@@ -293,15 +290,13 @@ export function useAdminPaletteSelect() {
         }
         return;
       }
-      // "customer": gå til kundedetaljer for den valgte kunden. customerId
-      // sendes som query-param slik at KundeDetalj kan slå opp riktig kunde
-      // i mock-api/customers. KundeDetalj er en standalone-komponent (ikke
-      // i noen hub) så den brukes /admin/p/-fallback.
+      // "customer": gå til Kunde-verkstedet (liste-siden). customerId sendes
+      // som query-param `customer` slik at KundeVerkstedet kan auto-åpne
+      // Kunde360-drawer for valgt kunde. Tidligere åpnet vi en standalone
+      // KundeDetalj-side, men den er erstattet av Kunde360Drawer som drawer.
       if (item.kind === "customer") {
-        const path = item.customerId
-          ? buildComponentPath("KundeDetalj", { id: item.customerId })
-          : buildComponentPath("KundeDetalj");
-        setLocation(path);
+        const params = item.customerId ? { customer: item.customerId } : undefined;
+        setLocation(buildHubPagePath("nettbutikk", "kunder", params));
         return;
       }
     },

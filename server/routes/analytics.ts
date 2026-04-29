@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
-import { clampInt, parseDateRange } from "./shared";
+import { clampInt, parseDateRange, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
 import { productEconomics, products, orders } from "@shared/schema";
 import { eq, sql, gte, count, desc } from "drizzle-orm";
@@ -180,7 +180,9 @@ export function registerAnalyticsRoutes(app: Express) {
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
-      const stats = await storage.getFunnelStats(days);
+      // Task #361 — admin-trafikk filtreres som standard.
+      const includeAdmin = parseIncludeAdmin(req.query as any);
+      const stats = await storage.getFunnelStats(days, { excludeAdmin: !includeAdmin });
       res.json(stats);
     } catch (error) {
       console.error("Funnel stats error:", error);

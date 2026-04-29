@@ -24,7 +24,9 @@ import {
 import type { CrossMatrixData, AdCreativeData, TargetSuggestion, ExperimentListItem } from "./types";
 import { fmt, crColor, platformColor, platformIcon } from "./utils";
 
-export function AdTestSection({ days }: { days: number }) {
+export function AdTestSection({ days, includeAdmin: _includeAdmin = false }: { days: number; includeAdmin?: boolean }) {
+  // Task #361 — annonse-eksperiment-data leses fra experiment_results og
+  // ad_spend, som ikke fanger admin-browsing. Vi godtar prop for konsistens.
   const [selectedExperiment, setSelectedExperiment] = useState<string>("all");
   const [matrixView, setMatrixView] = useState<"matrix" | "creatives" | "targeting">("matrix");
 

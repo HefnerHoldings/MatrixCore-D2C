@@ -960,6 +960,80 @@ export const insertEmailTemplateSchema = createInsertSchema(emailTemplates).omit
 export type InsertEmailTemplate = z.infer<typeof insertEmailTemplateSchema>;
 export type EmailTemplate = typeof emailTemplates.$inferSelect;
 
+// =====================================================================
+// user_invites — utestående bruker-invitasjoner. Token sendes per e-post,
+// utløper etter 7 dager. Når mottaker setter passord på `/accept-invite/:token`
+// opprettes en `users`-rad med ønsket rolle og invitasjonen markeres akseptert.
+// =====================================================================
+export const userInvites = pgTable("user_invites", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: text("email").notNull(),
+  role: text("role").notNull().default("viewer"),
+  displayName: text("display_name"),
+  token: text("token").notNull().unique(),
+  invitedByUserId: varchar("invited_by_user_id"),
+  invitedByEmail: text("invited_by_email"),
+  expiresAt: timestamp("expires_at").notNull(),
+  acceptedAt: timestamp("accepted_at"),
+  acceptedByUserId: varchar("accepted_by_user_id"),
+  revokedAt: timestamp("revoked_at"),
+  emailSentAt: timestamp("email_sent_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("user_invites_email_idx").on(table.email),
+  index("user_invites_token_idx").on(table.token),
+  index("user_invites_status_idx").on(table.acceptedAt, table.revokedAt, table.expiresAt),
+]);
+
+export const insertUserInviteSchema = createInsertSchema(userInvites).omit({
+  id: true,
+  createdAt: true,
+  acceptedAt: true,
+  acceptedByUserId: true,
+  revokedAt: true,
+  emailSentAt: true,
+});
+export type InsertUserInvite = z.infer<typeof insertUserInviteSchema>;
+export type UserInvite = typeof userInvites.$inferSelect;
+
+// =====================================================================
+// discount_codes — rabatt-koder for ordre-checkout. Hver kode har type
+// (percentage / fixed_amount / free_shipping), verdi og enkle bruksregler.
+// Brukstellere oppdateres når kode innløses.
+// =====================================================================
+export const discountCodes = pgTable("discount_codes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  code: text("code").notNull().unique(),
+  description: text("description"),
+  discountType: text("discount_type").notNull().default("percentage"),
+  discountValue: integer("discount_value").notNull().default(0),
+  minOrderValue: integer("min_order_value").default(0),
+  maxUses: integer("max_uses"),
+  maxUsesPerCustomer: integer("max_uses_per_customer").default(1),
+  usesCount: integer("uses_count").notNull().default(0),
+  startsAt: timestamp("starts_at"),
+  expiresAt: timestamp("expires_at"),
+  isActive: boolean("is_active").notNull().default(true),
+  stackable: boolean("stackable").notNull().default(false),
+  channels: text("channels").array().default(sql`'{}'::text[]`),
+  audience: text("audience"),
+  createdByUserId: varchar("created_by_user_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("discount_codes_code_idx").on(table.code),
+  index("discount_codes_active_idx").on(table.isActive, table.expiresAt),
+]);
+
+export const insertDiscountCodeSchema = createInsertSchema(discountCodes).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  usesCount: true,
+});
+export type InsertDiscountCode = z.infer<typeof insertDiscountCodeSchema>;
+export type DiscountCode = typeof discountCodes.$inferSelect;
+
 export const sessionStore = pgTable("session", {
   sid: varchar("sid").primaryKey(),
   sess: json("sess").notNull(),

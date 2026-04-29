@@ -72,7 +72,7 @@ export default function SsoKonfig() {
                 <label className="text-[12px] font-medium text-slate-700">Domene</label>
                 <input
                   type="text"
-                  defaultValue="royal-tan.no"
+                  defaultValue="eksempel.no"
                   className="mt-1.5 w-full text-sm border border-slate-200 rounded-md px-3 py-2 font-mono focus:outline-none focus:ring-1 focus:ring-cyan-500"
                   data-testid="input-domene"
                 />

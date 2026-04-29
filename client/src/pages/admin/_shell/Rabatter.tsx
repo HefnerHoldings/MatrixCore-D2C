@@ -1,24 +1,59 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, ACCENTS, useNerveNavSelect } from "./_shell";
 import { RabattSkaperOverlay } from "./RabattSkaper";
-import { useOrderStats } from "@/hooks/useAdminApi";
+import { RabattKodeDetaljDrawerOverlay } from "./RabattKodeDetaljDrawer";
+import { useDiscountCodes, useOrderStats, type DiscountCodeRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rabatt");
 
-function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
-  const cls = tone === "warn"
-    ? "bg-amber-50 border-amber-200 text-amber-800"
-    : "bg-slate-50 border-slate-100 text-slate-500";
-  return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+const TYPE_LABEL: Record<DiscountCodeRow["discountType"], string> = {
+  percentage: "%",
+  fixed_amount: "kr",
+  free_shipping: "Frakt-fri",
+};
+
+const TYPE_CHIP: Record<DiscountCodeRow["discountType"], string> = {
+  percentage: "bg-blue-50 text-blue-700",
+  fixed_amount: "bg-emerald-50 text-emerald-700",
+  free_shipping: "bg-cyan-50 text-cyan-700",
+};
+
+function statusFor(r: DiscountCodeRow): { label: string; tone: string; bg: string } {
+  const now = Date.now();
+  if (!r.isActive) return { label: "Pauset", tone: "text-amber-700", bg: "bg-amber-50" };
+  if (r.expiresAt && new Date(r.expiresAt).getTime() < now) return { label: "Utløpt", tone: "text-slate-500", bg: "bg-slate-100" };
+  if (r.startsAt && new Date(r.startsAt).getTime() > now) return { label: "Planlagt", tone: "text-blue-700", bg: "bg-blue-50" };
+  return { label: "Aktiv", tone: "text-emerald-700", bg: "bg-emerald-50" };
+}
+
+function formatVerdi(r: DiscountCodeRow): string {
+  if (r.discountType === "percentage") return `${r.discountValue} %`;
+  if (r.discountType === "fixed_amount") return `kr ${r.discountValue}`;
+  return "Frakt gratis";
+}
+
+function formatDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("nb-NO", { day: "numeric", month: "short" });
 }
 
 export default function Rabatter() {
   const [visSkaper, setVisSkaper] = useState(false);
+  const [valgtId, setValgtId] = useState<string | null>(null);
+  const codesQuery = useDiscountCodes();
   const statsQ = useOrderStats(30);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   const stats = statsQ.data;
+
+  const codes = codesQuery.data ?? [];
+  const valgt = codes.find((c) => c.id === valgtId) ?? null;
+
+  const aktiveAntall = useMemo(() => codes.filter((c) => statusFor(c).label === "Aktiv").length, [codes]);
+  const totalBruk = useMemo(() => codes.reduce((sum, c) => sum + c.usesCount, 0), [codes]);
 
   return (
     <>
@@ -38,55 +73,94 @@ export default function Rabatter() {
         </>
       }
     >
-      <StateNote tone="warn" testId="state-disclaimer-rabatt">
-        Backend har ingen rabatt-/coupon-tabell ennå — siden viser ordre-omfang som referanse for fremtidig rabatt-impact-måling. Reelle rabatt-koder må implementeres som egen modul.
-      </StateNote>
-
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Rabatt-koder (planlagt)</div>
-        <div className="text-sm text-slate-500 mt-0.5">
-          {stats ? `Plattform har ${stats.totalOrders} ordre siste 30d som basis for fremtidig kampanje-måling.` : "Henter ordre-statistikk…"}
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Rabatt-koder</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-rabatt-summary">
+          {codesQuery.isLoading ? "Henter rabatt-koder …" : `${codes.length} koder · ${aktiveAntall} aktive · ${totalBruk} totale innløsninger`}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE KODER"          value="—"     sub="modul ikke aktiv" delta="bygg modul"   deltaTone="neutral" icon="%" />
+        <KpiCard accent={accent} label="AKTIVE KODER"          value={String(aktiveAntall)} sub={`av ${codes.length} totalt`} delta={codesQuery.isLoading ? "henter…" : "live"} deltaTone="neutral" icon="%" />
         <KpiCard accent={accent} label="ORDRE 30d"             value={stats ? String(stats.totalOrders) : "—"} sub="basis for måling" delta={stats ? `${stats.completedOrders} fullført` : "henter…"} deltaTone="up" icon="◎" />
-        <KpiCard accent={accent} label="OMSETNING 30d"         value={stats ? `${Math.round(stats.totalRevenue / 1000)}k` : "—"} sub="NOK · alle ordre" delta="ref-tall"     deltaTone="neutral" icon="$" />
-        <KpiCard accent={accent} label="KONVERTERINGS-LØFT"    value="—"     sub="ikke målt"        delta="krev modul"   deltaTone="neutral" icon="↗" />
+        <KpiCard accent={accent} label="OMSETNING 30d"         value={stats ? `${Math.round(stats.totalRevenue / 1000)}k` : "—"} sub="NOK · alle ordre" delta="ref-tall" deltaTone="neutral" icon="$" />
+        <KpiCard accent={accent} label="INNLØSNINGER"          value={String(totalBruk)} sub="alle koder · all-time" delta="rå-tall" deltaTone="neutral" icon="↗" />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "MODUL · MANGLER",
-            text: "Rabatt-/kupong-modul må implementeres i backend før reell drift",
-            sub: "Forslag: discount_codes-tabell + applied_discounts-relasjon på orders.",
-            onClick: goto("rapport"), testId: "ai-rabatt-0" },
+          { tone: "advarsel", label: "STATUS",
+            text: codesQuery.isLoading ? "Henter rabatt-koder …" : `${aktiveAntall} aktive koder klare for kampanje`,
+            sub: "Bruk «+ Ny kode» for å sette opp en ny kupong.",
+            onClick: () => setVisSkaper(true), testId: "ai-rabatt-0" },
           { tone: "mulighet", label: "POTENSIAL",
-            text: stats ? `${stats.totalOrders} ordre / 30d kan måles for kampanje-effekt` : "Henter…",
-            sub: "Når modulen er på plass kan vi fordele AOV-løft per kode.",
+            text: stats ? `${stats.totalOrders} ordre / 30d kan måles for kampanje-effekt` : "Henter ordre …",
+            sub: "Knytt rabatt-bruk til ordre for å fordele AOV-løft per kode.",
             onClick: goto("rapport"), testId: "ai-rabatt-1" },
         ]}
       />
 
-      <Card title="Rabatt-koder" subtitle="Tabellen krever backend-implementering" className="col-span-12">
-        <StateNote testId="state-rabatt-empty">
-          Ingen rabatt-koder kan vises før discount_codes-tabellen er bygget. Bruk «+ Ny kode» for å åpne skisse-skjema (lagrer ikke).
-        </StateNote>
-      </Card>
-
-      <Card title="Backend-status" subtitle="Modul-tilgjengelighet" className="col-span-12">
-        <ul className="grid grid-cols-3 gap-4 text-[12px] text-slate-600">
-          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>discount_codes-tabell</span><span className="text-rose-600 font-semibold">Mangler</span></li>
-          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>applied_discounts-relasjon</span><span className="text-rose-600 font-semibold">Mangler</span></li>
-          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>Misbruks-overvåking</span><span className="text-rose-600 font-semibold">Mangler</span></li>
-          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>orders-tabell</span><span className="text-emerald-600 font-semibold">OK</span></li>
-          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>order-stats endpoint</span><span className="text-emerald-600 font-semibold">OK</span></li>
-          <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>Vipps/Klarna-integrasjon</span><span className="text-emerald-600 font-semibold">OK</span></li>
-        </ul>
+      <Card title="Rabatt-koder" subtitle={codes.length > 0 ? `${codes.length} koder` : "Ingen koder enda"} className="col-span-12">
+        {codesQuery.isLoading && (
+          <div className="text-[12px] text-slate-500 py-6 text-center" data-testid="text-rabatt-loading">Henter rabatt-koder …</div>
+        )}
+        {codesQuery.isError && (
+          <div className="text-[12px] text-rose-600 py-6 text-center" data-testid="text-rabatt-error">Kunne ikke hente rabatt-koder.</div>
+        )}
+        {!codesQuery.isLoading && !codesQuery.isError && codes.length === 0 && (
+          <div className="text-[12px] text-slate-500 py-6 text-center" data-testid="text-rabatt-empty">
+            Ingen rabatt-koder enda. Bruk &quot;+ Ny kode&quot; for å opprette den første.
+          </div>
+        )}
+        {!codesQuery.isLoading && !codesQuery.isError && codes.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2">Kode</th>
+                <th className="text-left">Type</th>
+                <th className="text-left">Verdi</th>
+                <th className="text-left">Bruk</th>
+                <th className="text-left">Gyldig til</th>
+                <th className="text-left">Status</th>
+                <th className="text-right">Handling</th>
+              </tr>
+            </thead>
+            <tbody>
+              {codes.map((c) => {
+                const status = statusFor(c);
+                const usesLabel = c.maxUses != null ? `${c.usesCount} / ${c.maxUses}` : `${c.usesCount}`;
+                return (
+                  <tr key={c.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60" data-testid={`row-rabatt-${c.id}`}>
+                    <td className="py-2.5">
+                      <div className="font-mono text-slate-900 font-semibold" data-testid={`text-rabatt-code-${c.id}`}>{c.code}</div>
+                      {c.description && <div className="text-[11px] text-slate-500 truncate max-w-xs">{c.description}</div>}
+                    </td>
+                    <td>
+                      <span className={`text-[11px] font-medium px-2 py-0.5 rounded ${TYPE_CHIP[c.discountType]}`}>{TYPE_LABEL[c.discountType]}</span>
+                    </td>
+                    <td className="tabular-nums text-slate-800">{formatVerdi(c)}</td>
+                    <td className="tabular-nums text-slate-700">{usesLabel}</td>
+                    <td className="text-[12px] text-slate-600">{formatDate(c.expiresAt)}</td>
+                    <td>
+                      <span className={`text-[11px] font-medium px-2 py-0.5 rounded ${status.bg} ${status.tone}`} data-testid={`text-rabatt-status-${c.id}`}>{status.label}</span>
+                    </td>
+                    <td className="text-right">
+                      <button
+                        onClick={() => setValgtId(c.id)}
+                        className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700"
+                        data-testid={`btn-rabatt-aapne-${c.id}`}
+                      >Åpne →</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </Card>
     </NerveShell>
     {visSkaper && <RabattSkaperOverlay onClose={() => setVisSkaper(false)} />}
+    {valgt && <RabattKodeDetaljDrawerOverlay record={valgt} onClose={() => setValgtId(null)} />}
     </>
   );
 }

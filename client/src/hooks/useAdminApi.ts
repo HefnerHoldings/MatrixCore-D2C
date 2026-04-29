@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
 
 export async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { credentials: "include" });
@@ -1173,12 +1174,28 @@ export interface SiteSettings {
   seoDefaultDescription: string | null;
   seoDefaultKeywords: string | null;
   seoOgImage: string | null;
+  orgNumber: string | null;
 }
 
 export function useSiteSettings() {
   return useQuery<SiteSettings>({
     queryKey: ["/api/admin/site-settings"],
     queryFn: () => fetchJson<SiteSettings>("/api/admin/site-settings"),
+  });
+}
+
+export function useUpdateSiteSettingsMutation() {
+  const qc = useQueryClient();
+  return useMutation<SiteSettings, Error, Partial<SiteSettings>>({
+    mutationFn: async (patch) => {
+      const res = await apiRequest("PUT", "/api/admin/site-settings", patch);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/site-settings"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/org-settings"] });
+      qc.invalidateQueries({ queryKey: ["/api/site-settings"] });
+    },
   });
 }
 
@@ -1228,6 +1245,90 @@ export function useGlobalSearch(q: string) {
     queryKey: [url],
     queryFn: () => fetchJson<GlobalSearchResponse>(url),
     enabled,
+  });
+}
+
+export interface AdminTeamMember {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+export function useAdminTeam() {
+  return useQuery<AdminTeamMember[]>({
+    queryKey: ["/api/admin/team"],
+    queryFn: () => fetchJson<AdminTeamMember[]>("/api/admin/team"),
+    staleTime: 60_000,
+  });
+}
+
+export interface InvoiceRecipient {
+  name: string;
+  email: string;
+  type: "Faktura" | "Kvittering";
+  enabled: boolean;
+}
+
+export interface OrgSettings {
+  companyName: string | null;
+  contactEmail: string | null;
+  contactAddress: string | null;
+  contactZipCode: string | null;
+  contactCity: string | null;
+  orgNumber: string | null;
+  invoiceRecipients: InvoiceRecipient[];
+}
+
+export function useOrgSettings() {
+  return useQuery<OrgSettings>({
+    queryKey: ["/api/admin/org-settings"],
+    queryFn: () => fetchJson<OrgSettings>("/api/admin/org-settings"),
+    staleTime: 60_000,
+  });
+}
+
+export function useUpdateInvoiceRecipientsMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; invoiceRecipients: InvoiceRecipient[] }, Error, InvoiceRecipient[]>({
+    mutationFn: async (recipients) => {
+      const res = await apiRequest("PUT", "/api/admin/org-settings/invoice-recipients", { recipients });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/org-settings"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/site-settings"] });
+    },
+  });
+}
+
+export interface SegmentPreviewSampleRecipient {
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+}
+
+export interface SegmentPreviewResponse {
+  segmentName: string;
+  totalMatched: number;
+  preview: Array<{
+    phoneMasked: string | null;
+    emailMasked: string | null;
+    phoneHash: string | null;
+    emailHash: string | null;
+    orders: number;
+    revenue: number;
+    clv?: number;
+  }>;
+  sampleRecipient: SegmentPreviewSampleRecipient | null;
+}
+
+export function useSegmentPreview(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/preview` : "";
+  return useQuery<SegmentPreviewResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentPreviewResponse>(url),
+    enabled: Boolean(segmentId),
   });
 }
 
@@ -1646,4 +1747,334 @@ export function useDefaultFront() {
     q.data?.[0] ??
     null;
   return { ...q, front };
+}
+
+// =====================================================================
+// Task #340 — bruker-invitasjoner
+// =====================================================================
+export type InviteStatus = "pending" | "accepted" | "revoked" | "expired";
+
+export interface UserInviteRow {
+  id: string;
+  email: string;
+  role: string;
+  displayName: string | null;
+  invitedByEmail: string | null;
+  expiresAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+  emailSentAt: string | null;
+  createdAt: string;
+  status: InviteStatus;
+}
+
+export function useUserInvites() {
+  return useQuery<UserInviteRow[]>({
+    queryKey: ["/api/admin/invites"],
+    queryFn: () => fetchJson<UserInviteRow[]>("/api/admin/invites"),
+  });
+}
+
+// =====================================================================
+// Task #340 — rabatt-koder
+// =====================================================================
+export interface DiscountCodeRow {
+  id: string;
+  code: string;
+  description: string | null;
+  discountType: "percentage" | "fixed_amount" | "free_shipping";
+  discountValue: number;
+  minOrderValue: number | null;
+  maxUses: number | null;
+  maxUsesPerCustomer: number | null;
+  usesCount: number;
+  startsAt: string | null;
+  expiresAt: string | null;
+  isActive: boolean;
+  stackable: boolean;
+  channels: string[] | null;
+  audience: string | null;
+  createdByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useDiscountCodes() {
+  return useQuery<DiscountCodeRow[]>({
+    queryKey: ["/api/admin/discount-codes"],
+    queryFn: () => fetchJson<DiscountCodeRow[]>("/api/admin/discount-codes"),
+  });
+}
+
+// =====================================================================
+// Sidebar counts (Task #336)
+// =====================================================================
+export type SidebarHubKey = "nettbutikk" | "innhold" | "marked" | "koblinger" | "matrixcore";
+
+export interface SidebarCountsResponse {
+  hubs: Record<string, Record<string, number>>;
+  generatedAt: string;
+  durationMs: number;
+}
+
+export const SIDEBAR_COUNTS_QUERY_KEY = ["/api/admin/sidebar-counts"] as const;
+
+export function useSidebarCounts(hub: SidebarHubKey) {
+  const query = useQuery<SidebarCountsResponse>({
+    queryKey: SIDEBAR_COUNTS_QUERY_KEY,
+    queryFn: () => fetchJson<SidebarCountsResponse>("/api/admin/sidebar-counts"),
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    staleTime: 30_000,
+    retry: 1,
+  });
+  const counts = (query.data?.hubs?.[hub] ?? {}) as Record<string, number>;
+  return {
+    counts,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
+  };
+}
+
+export interface PlatformBilling {
+  plan: string | null;
+  monthlyAmountOre: number | null;
+  currency: string;
+  nextInvoiceAt: string | null;
+  cardBrand: string | null;
+  cardLast4: string | null;
+  cardExpiry: string | null;
+  configured: boolean;
+}
+
+export function usePlatformBilling() {
+  return useQuery<PlatformBilling>({
+    queryKey: ["/api/admin/platform-billing"],
+    queryFn: () => fetchJson<PlatformBilling>("/api/admin/platform-billing"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export interface OrderMargin {
+  orderId: string | null;
+  orderNumber: string | null;
+  revenueOre: number;
+  cogsOre: number;
+  marginOre: number;
+  marginPercent: number | null;
+  items: number;
+  available: boolean;
+}
+
+export function useOrderMargin(id?: string | null) {
+  const target = id && id.length > 0 ? id : "latest";
+  return useQuery<OrderMargin>({
+    queryKey: ["/api/admin/orders", target, "margin"],
+    queryFn: () => fetchJson<OrderMargin>(`/api/admin/orders/${encodeURIComponent(target)}/margin`),
+    staleTime: 60_000,
+  });
+}
+
+export interface WooSyncStatus {
+  latest: { id: string; syncType: string; status: string; startedAt: string; completedAt: string | null; recordsProcessed: number | null; errors: string | null } | null;
+  latestInventory: { id: string; syncType: string; status: string; startedAt: string; completedAt: string | null; recordsProcessed: number | null; errors: string | null } | null;
+  connected: boolean;
+  totalLast24h: number;
+  failuresLast24h: number;
+  successLast24h: number;
+}
+
+export function useWooSyncStatus() {
+  return useQuery<WooSyncStatus>({
+    queryKey: ["/api/admin/woo-sync/status"],
+    queryFn: () => fetchJson<WooSyncStatus>("/api/admin/woo-sync/status"),
+    staleTime: 60_000,
+  });
+}
+
+export function useInvalidateSidebarCounts() {
+  const queryClient = useQueryClient();
+  return () => {
+    queryClient.invalidateQueries({ queryKey: SIDEBAR_COUNTS_QUERY_KEY });
+  };
+}
+
+// =====================================================================
+// Task #337 — Admin "mockup → real data" hooks for de syv sidene.
+// =====================================================================
+
+export interface PageList<T> { rows: T[]; page: number; pageSize: number; total: number }
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+  return res.json() as Promise<T>;
+}
+async function patchJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+  return res.json() as Promise<T>;
+}
+async function deleteRequest(url: string): Promise<void> {
+  const res = await fetch(url, { method: "DELETE", credentials: "include" });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+}
+
+export const adminModulesApi = {
+  // Loyalty
+  loyaltyPrograms: (q: { page?: number; search?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.page) sp.set("page", String(q.page));
+    if (q.search) sp.set("search", q.search);
+    return fetchJson<PageList<LoyaltyProgramRow>>(`/api/admin/loyalty/programs${sp.toString() ? `?${sp}` : ""}`);
+  },
+  createLoyaltyProgram: (body: Record<string, unknown>) => postJson<LoyaltyProgramRow>("/api/admin/loyalty/programs", body),
+  updateLoyaltyProgram: (id: string, body: Record<string, unknown>) => patchJson<LoyaltyProgramRow>(`/api/admin/loyalty/programs/${id}`, body),
+  deleteLoyaltyProgram: (id: string) => deleteRequest(`/api/admin/loyalty/programs/${id}`),
+  loyaltyRewards: (programId?: string) => fetchJson<{ rows: LoyaltyRewardRow[] }>(`/api/admin/loyalty/rewards${programId ? `?programId=${programId}` : ""}`),
+  createLoyaltyReward: (body: Record<string, unknown>) => postJson<LoyaltyRewardRow>("/api/admin/loyalty/rewards", body),
+  updateLoyaltyReward: (id: string, body: Record<string, unknown>) => patchJson<LoyaltyRewardRow>(`/api/admin/loyalty/rewards/${id}`, body),
+  deleteLoyaltyReward: (id: string) => deleteRequest(`/api/admin/loyalty/rewards/${id}`),
+
+  // Content pipelines
+  contentPipelines: (q: { page?: number; search?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.page) sp.set("page", String(q.page));
+    if (q.search) sp.set("search", q.search);
+    return fetchJson<PageList<ContentPipelineRow>>(`/api/admin/content/pipelines${sp.toString() ? `?${sp}` : ""}`);
+  },
+  createContentPipeline: (body: Record<string, unknown>) => postJson<ContentPipelineRow>("/api/admin/content/pipelines", body),
+  updateContentPipeline: (id: string, body: Record<string, unknown>) => patchJson<ContentPipelineRow>(`/api/admin/content/pipelines/${id}`, body),
+  deleteContentPipeline: (id: string) => deleteRequest(`/api/admin/content/pipelines/${id}`),
+
+  // SMS
+  smsFlows: (q: { page?: number; search?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.page) sp.set("page", String(q.page));
+    if (q.search) sp.set("search", q.search);
+    return fetchJson<PageList<SmsFlowRow>>(`/api/admin/sms/flows${sp.toString() ? `?${sp}` : ""}`);
+  },
+  createSmsFlow: (body: Record<string, unknown>) => postJson<SmsFlowRow>("/api/admin/sms/flows", body),
+  updateSmsFlow: (id: string, body: Record<string, unknown>) => patchJson<SmsFlowRow>(`/api/admin/sms/flows/${id}`, body),
+  deleteSmsFlow: (id: string) => deleteRequest(`/api/admin/sms/flows/${id}`),
+  twilioStatus: () => fetchJson<{ connected: boolean; accountSid?: string; reason?: string }>("/api/admin/sms/twilio-status"),
+
+  // Reports
+  reportDefinitions: (q: { page?: number; search?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.page) sp.set("page", String(q.page));
+    if (q.search) sp.set("search", q.search);
+    return fetchJson<PageList<ReportDefinitionRow>>(`/api/admin/report-definitions${sp.toString() ? `?${sp}` : ""}`);
+  },
+  createReportDefinition: (body: Record<string, unknown>) => postJson<ReportDefinitionRow>("/api/admin/report-definitions", body),
+  updateReportDefinition: (id: string, body: Record<string, unknown>) => patchJson<ReportDefinitionRow>(`/api/admin/report-definitions/${id}`, body),
+  deleteReportDefinition: (id: string) => deleteRequest(`/api/admin/report-definitions/${id}`),
+
+  // Gift card designs
+  giftCardDesigns: (q: { page?: number; search?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.page) sp.set("page", String(q.page));
+    if (q.search) sp.set("search", q.search);
+    return fetchJson<PageList<GiftCardDesignRow>>(`/api/admin/gift-cards/designs${sp.toString() ? `?${sp}` : ""}`);
+  },
+  createGiftCardDesign: (body: Record<string, unknown>) => postJson<GiftCardDesignRow>("/api/admin/gift-cards/designs", body),
+  updateGiftCardDesign: (id: string, body: Record<string, unknown>) => patchJson<GiftCardDesignRow>(`/api/admin/gift-cards/designs/${id}`, body),
+  deleteGiftCardDesign: (id: string) => deleteRequest(`/api/admin/gift-cards/designs/${id}`),
+
+  // Source health
+  sourceHealth: (sourceId: string) => fetchJson<{ rows: SourceHealthCheckRow[] }>(`/api/admin/sources/${sourceId}/health`),
+  createSourceHealth: (sourceId: string, body: Record<string, unknown>) => postJson<SourceHealthCheckRow>(`/api/admin/sources/${sourceId}/health`, body),
+  deleteSourceHealth: (id: string) => deleteRequest(`/api/admin/sources/health/${id}`),
+};
+
+export interface LoyaltyProgramRow {
+  id: string; frontId: string | null; name: string; description: string | null;
+  pointsPerNok: number; isActive: boolean; createdAt: string; updatedAt: string;
+}
+export interface LoyaltyRewardRow {
+  id: string; programId: string; name: string; kind: string;
+  pointsCost: number; valueText: string | null; isActive: boolean; createdAt: string;
+}
+export interface ContentPipelineRow {
+  id: string; frontId: string | null; name: string; trigger: string;
+  model: string; autoPublish: boolean; status: string; settings: Record<string, unknown>;
+  runCount7d: number; approvalRate: number; lastRunAt: string | null; createdAt: string; updatedAt: string;
+}
+export interface SmsFlowRow {
+  id: string; frontId: string | null; name: string; trigger: string;
+  description: string | null; isActive: boolean; createdAt: string; updatedAt: string;
+}
+export interface ReportDefinitionRow {
+  id: string; frontId: string | null; name: string; dataSource: string; visualization: string;
+  filters: Record<string, unknown>; schedule: string | null; recipients: string[]; format: string;
+  lastSentAt: string | null; createdAt: string; updatedAt: string;
+}
+export interface GiftCardDesignRow {
+  id: string; frontId: string | null; name: string; gradient: string;
+  isDefault: boolean; isActive: boolean; createdAt: string;
+}
+export interface SourceHealthCheckRow {
+  id: string; sourceId: string; label: string; status: string;
+  note: string | null; lastRunAt: string; createdAt: string;
+}
+
+export function useLoyaltyPrograms(opts: { page?: number; search?: string } = {}) {
+  return useQuery<PageList<LoyaltyProgramRow>>({
+    queryKey: ["/api/admin/loyalty/programs", opts],
+    queryFn: () => adminModulesApi.loyaltyPrograms(opts),
+  });
+}
+export function useLoyaltyRewards(programId?: string) {
+  return useQuery<{ rows: LoyaltyRewardRow[] }>({
+    queryKey: ["/api/admin/loyalty/rewards", programId ?? null],
+    queryFn: () => adminModulesApi.loyaltyRewards(programId),
+  });
+}
+export function useContentPipelines(opts: { page?: number; search?: string } = {}) {
+  return useQuery<PageList<ContentPipelineRow>>({
+    queryKey: ["/api/admin/content/pipelines", opts],
+    queryFn: () => adminModulesApi.contentPipelines(opts),
+  });
+}
+export function useSmsFlows(opts: { page?: number; search?: string } = {}) {
+  return useQuery<PageList<SmsFlowRow>>({
+    queryKey: ["/api/admin/sms/flows", opts],
+    queryFn: () => adminModulesApi.smsFlows(opts),
+  });
+}
+export function useTwilioStatus() {
+  return useQuery<{ connected: boolean; accountSid?: string; reason?: string }>({
+    queryKey: ["/api/admin/sms/twilio-status"],
+    queryFn: () => adminModulesApi.twilioStatus(),
+  });
+}
+export function useReportDefinitions(opts: { page?: number; search?: string } = {}) {
+  return useQuery<PageList<ReportDefinitionRow>>({
+    queryKey: ["/api/admin/report-definitions", opts],
+    queryFn: () => adminModulesApi.reportDefinitions(opts),
+  });
+}
+export function useGiftCardDesigns(opts: { page?: number; search?: string } = {}) {
+  return useQuery<PageList<GiftCardDesignRow>>({
+    queryKey: ["/api/admin/gift-cards/designs", opts],
+    queryFn: () => adminModulesApi.giftCardDesigns(opts),
+  });
+}
+export function useSourceHealth(sourceId: string) {
+  return useQuery<{ rows: SourceHealthCheckRow[] }>({
+    queryKey: ["/api/admin/sources/health", sourceId],
+    queryFn: () => adminModulesApi.sourceHealth(sourceId),
+    enabled: !!sourceId,
+  });
 }

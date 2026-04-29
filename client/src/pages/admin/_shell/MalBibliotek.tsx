@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useLocation } from "wouter";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { useEmailTemplates, type EmailTemplateRow } from "@/hooks/useAdminApi";
 
@@ -47,6 +48,7 @@ function previewFra(t: EmailTemplateRow): string {
 }
 
 export default function MalBibliotek() {
+  const [, setLocation] = useLocation();
   const templates = useEmailTemplates();
   const [kategori, setKategori] = useState<string>("Alle");
   const [statusFilter, setStatusFilter] = useState<Status | "alle">("alle");
@@ -242,7 +244,7 @@ export default function MalBibliotek() {
                               </div>
                             )}
                             <div className="flex gap-2 pt-1">
-                              <button onClick={(e) => { e.stopPropagation(); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700" data-testid={`btn-mal-rediger-${i}`}>Rediger →</button>
+                              <button onClick={(e) => { e.stopPropagation(); setLocation(`/admin/matrixcore/epostmaler?type=${encodeURIComponent(m.type)}`); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700" data-testid={`btn-mal-rediger-${i}`}>Rediger →</button>
                               <button onClick={(e) => { e.stopPropagation(); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700" data-testid={`btn-mal-dupliser-${i}`}>Dupliser</button>
                             </div>
                           </div>

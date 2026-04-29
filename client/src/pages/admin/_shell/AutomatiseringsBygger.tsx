@@ -107,7 +107,7 @@ export default function AutomatiseringsBygger() {
           <div>
             <div className="text-[10px] tracking-wider text-slate-500 uppercase">Automatisering</div>
             <div className="text-sm font-semibold text-slate-900">Etter-kjøp anmeldelses-bro</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Eier: Silje Larsen — royal-tan.no</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Eier: —</div>
           </div>
 
           <div className="bg-slate-50 border border-slate-200 rounded-md p-3 space-y-2">

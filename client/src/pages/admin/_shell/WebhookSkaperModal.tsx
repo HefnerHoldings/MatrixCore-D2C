@@ -61,7 +61,7 @@ export function WebhookSkaperModalOverlay({ onClose }: { onClose: () => void }) 
               <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1.5">Endpoint-URL</label>
               <input
                 type="text"
-                defaultValue="https://crm.royal-tan.no/webhook"
+                defaultValue="https://crm.eksempel.no/webhook"
                 className="w-full text-sm font-mono border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
                 data-testid="input-url"
               />

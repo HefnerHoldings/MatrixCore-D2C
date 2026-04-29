@@ -41,6 +41,9 @@ export function useOverlayParam<T>(
 
   useEffect(() => {
     const onPop = () => {
+      // Sync rene state-overganger fra URL — vi rydder *ikke* orphan-parametere
+      // her fordi datasettet kan være under første lasting (deep-link / bookmark).
+      // Eksplisitt close og drawer-bytte håndteres i `setOverlay` under.
       const id = readParam(param);
       setRecord(id ? resolve(id) : null);
       ownsHistoryRef.current = isOwnedState(window.history.state, param);

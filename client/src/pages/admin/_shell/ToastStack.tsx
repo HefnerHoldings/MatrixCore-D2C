@@ -11,7 +11,7 @@ const toasts: Toast[] = [
     tone: "success",
     icon: "✓",
     title: "Ordre #RT-10847 oppdatert",
-    body: "kr 1 890 refundert til Anna Bergersen via Vipps.",
+    body: "kr 1 890 refundert til kunden via Vipps.",
     time: "Akkurat nå",
   },
   {

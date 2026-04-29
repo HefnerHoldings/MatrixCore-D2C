@@ -10,6 +10,12 @@ import { orders, orderItems, customers, conversions, pendingConversions, product
 import { sql, eq, gt, and } from "drizzle-orm";
 import { logger } from "../logger";
 import { invalidateOrderCaches } from "../cache";
+import {
+  issueLookupToken,
+  verifyLookupToken,
+  consumeLookupToken,
+  emailBindingHash,
+} from "../security/lookup-token";
 
 const recentOrders = new Map<string, number>();
 const fraudBlocked = new Map<string, string>();
@@ -44,11 +50,42 @@ export function unblockFraudOrder(orderId: string) {
 }
 
 export function registerOrderRoutes(app: Express) {
+  // Task #332: utstedelse av engangs-token for telefonoppslag. Frontend
+  // (checkout/bestill-side) kaller dette ved sideinnlasting og bruker
+  // tokenet på neste lookup-kall. Tokenet er signert (HMAC), har 5 min
+  // utløp og kan kun brukes én gang.
+  app.post("/api/order/lookup-token", orderLookupLimiter, (_req, res) => {
+    const { token, expiresAt } = issueLookupToken({ purpose: "order-lookup" });
+    res.json({ token, expiresAt });
+  });
+
   app.post("/api/order/lookup", orderLookupLimiter, async (req, res) => {
     try {
       const { phone } = req.body;
       if (!phone || typeof phone !== "string") {
         return res.status(400).json({ error: "Telefonnummer er påkrevd" });
+      }
+      // Task #332: blokker uautentisert PII-eksponering. Tilgang krever
+      // enten innlogget admin/kunde-sesjon eller signert engangs-token
+      // utstedt fra checkout-flyten via /api/order/lookup-token.
+      const isAdmin = req.session.isAdmin === true;
+      const isCustomer = !!req.session.customerId;
+      if (!isAdmin && !isCustomer) {
+        const headerToken = (req.headers["x-lookup-token"] as string | undefined)?.trim();
+        const bodyToken = typeof req.body?.lookupToken === "string" ? req.body.lookupToken.trim() : "";
+        const token = headerToken || bodyToken;
+        if (!token) {
+          return res.status(401).json({ error: "Token mangler" });
+        }
+        const verified = verifyLookupToken(token, { purpose: "order-lookup" });
+        if (!verified.ok) {
+          logger.warn("OrderLookup", "Token-validering feilet", {
+            reason: verified.reason,
+            ip: (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip,
+          });
+          return res.status(401).json({ error: "Token er ugyldig eller utløpt" });
+        }
+        consumeLookupToken(token);
       }
       const result = await lookupCustomerByPhone(phone);
       res.json(result);
@@ -491,6 +528,11 @@ export function registerOrderRoutes(app: Express) {
   });
 
   // Abandoned Cart: recover by token
+  // Task #332: i tillegg til at tokenet har utløpsdato, krever vi nå en
+  // e-post-hash binding (`?eh=<hash>`). Hashen genereres serverside fra
+  // cart.email og legges i recovery-URL som sendes via e-post/SMS. En
+  // angriper som bare gjetter tokens får dermed ikke ut PII uten også å
+  // kjenne hashen — som krever tilgang til den utgående beskjeden.
   app.get("/api/abandoned-cart/recover/:token", publicLimiter, async (req, res) => {
     try {
       const token = req.params.token;
@@ -500,6 +542,16 @@ export function registerOrderRoutes(app: Express) {
       const cart = await storage.getAbandonedCartByToken(token);
       if (!cart || cart.recovered || cart.expiresAt < new Date()) {
         return res.status(404).json({ error: "Ugyldig eller utløpt lenke" });
+      }
+      if (cart.email) {
+        const expectedHash = emailBindingHash(cart.email);
+        const providedHash = (req.query.eh as string | undefined)?.trim();
+        if (!providedHash || providedHash !== expectedHash) {
+          logger.warn("AbandonedCart", "Recovery uten gyldig e-post-binding", {
+            ip: (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip,
+          });
+          return res.status(401).json({ error: "Mangler eller ugyldig binding" });
+        }
       }
       res.setHeader('Referrer-Policy', 'no-referrer');
       res.json({

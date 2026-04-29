@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
-import { clampInt } from "./shared";
+import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
 import {
   marketingExperiments,
@@ -27,6 +27,23 @@ function experimentFilter(query: any) {
   return query.experimentId ? String(query.experimentId) : null;
 }
 
+// Task #361 — felles SQL-fragmenter som ekskluderer admin-trafikk fra
+// aggregeringer. Tabeller med nullable session_id beholder NULL-rader
+// (legacy) — vi filtrerer kun bort sesjoner vi vet er admin.
+function pvAdminFilter(includeAdmin: boolean) {
+  return includeAdmin
+    ? sql``
+    : sql`AND (${pageViews.sessionId} IS NULL OR ${pageViews.sessionId} NOT IN (SELECT id FROM sessions WHERE is_admin = true))`;
+}
+function convAdminFilter(includeAdmin: boolean) {
+  return includeAdmin
+    ? sql``
+    : sql`AND (${conversions.sessionId} IS NULL OR ${conversions.sessionId} NOT IN (SELECT id FROM sessions WHERE is_admin = true))`;
+}
+function sessionsAdminFilter(includeAdmin: boolean) {
+  return includeAdmin ? sql`` : sql`AND ${sessions.isAdmin} = false`;
+}
+
 export function registerMarketingCenterRoutes(app: Express) {
 
   app.get("/api/admin/marketing-center/overview", requireAdmin, async (req, res) => {
@@ -35,6 +52,11 @@ export function registerMarketingCenterRoutes(app: Express) {
       const expId = experimentFilter(req.query);
       const startDate = getStartDate(days);
       const prevStartDate = getStartDate(days * 2);
+      // Task #361 — admin-trafikk filtreres ut som standard. Brukeren
+      // kan slå på "Inkluder admin-trafikk"-toggle for å se rådata.
+      const includeAdmin = parseIncludeAdmin(req.query as any);
+      const convAdmin = convAdminFilter(includeAdmin);
+      const sessAdmin = sessionsAdminFilter(includeAdmin);
 
       let utmCampaignFilter: string | null = null;
       if (expId) {
@@ -56,13 +78,15 @@ export function registerMarketingCenterRoutes(app: Express) {
       const [currentConv] = await db.select({
         total: count(),
         revenue: sql<number>`COALESCE(SUM(${conversions.value}), 0)`,
-      }).from(conversions).where(sql`${conversions.createdAt} >= ${startDate} ${campaignCondition}`);
+      }).from(conversions).where(sql`${conversions.createdAt} >= ${startDate} ${campaignCondition} ${convAdmin}`);
 
       const [prevConv] = await db.select({
         total: count(),
         revenue: sql<number>`COALESCE(SUM(${conversions.value}), 0)`,
-      }).from(conversions).where(sql`${conversions.createdAt} >= ${prevStartDate} AND ${conversions.createdAt} < ${startDate} ${campaignCondition}`);
+      }).from(conversions).where(sql`${conversions.createdAt} >= ${prevStartDate} AND ${conversions.createdAt} < ${startDate} ${campaignCondition} ${convAdmin}`);
 
+      // Ordrer er forretningsdata og påvirkes ikke av admin-browsing,
+      // så vi lar dem stå uten admin-filter.
       const [currentOrders] = await db.select({
         total: count(),
         revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
@@ -75,11 +99,19 @@ export function registerMarketingCenterRoutes(app: Express) {
 
       const [currentVisitors] = await db.select({
         total: sql<number>`COUNT(DISTINCT ${sessions.visitorId})`,
-      }).from(sessions).where(sql`${sessions.firstSeen} >= ${startDate} ${sessionCampaignCondition}`);
+      }).from(sessions).where(sql`${sessions.firstSeen} >= ${startDate} ${sessionCampaignCondition} ${sessAdmin}`);
 
       const [prevVisitors] = await db.select({
         total: sql<number>`COUNT(DISTINCT ${sessions.visitorId})`,
-      }).from(sessions).where(sql`${sessions.firstSeen} >= ${prevStartDate} AND ${sessions.firstSeen} < ${startDate} ${sessionCampaignCondition}`);
+      }).from(sessions).where(sql`${sessions.firstSeen} >= ${prevStartDate} AND ${sessions.firstSeen} < ${startDate} ${sessionCampaignCondition} ${sessAdmin}`);
+
+      // Task #361 — sanity-tellere så frontend kan vise "kun reell
+      // trafikk" vs "inkl. admin" ved siden av KPI-ene.
+      const [adminVisitorsRow] = await db.select({
+        total: sql<number>`COUNT(DISTINCT ${sessions.visitorId})`,
+      }).from(sessions).where(sql`${sessions.firstSeen} >= ${startDate} ${sessionCampaignCondition} AND ${sessions.isAdmin} = true`);
+      const [adminConvRow] = await db.select({ total: count() }).from(conversions)
+        .where(sql`${conversions.createdAt} >= ${startDate} ${campaignCondition} AND ${conversions.sessionId} IN (SELECT id FROM sessions WHERE is_admin = true)`);
 
       const adCondition = utmCampaignFilter
         ? sql`AND ${adSpend.campaignName} = ${utmCampaignFilter}`
@@ -142,6 +174,20 @@ export function registerMarketingCenterRoutes(app: Express) {
         .filter(Boolean)
         .sort((a, b) => new Date(b!).getTime() - new Date(a!).getTime())[0];
 
+      // Task #361 — sanity-tall som vises ved siden av KPI-ene så
+      // brukeren ser hvor mye admin-browsing utgjør i perioden.
+      const adminVisitorsCount = Number(adminVisitorsRow?.total ?? 0);
+      const adminConversionsCount = Number(adminConvRow?.total ?? 0);
+      const adminTraffic = {
+        excludeAdmin: !includeAdmin,
+        realVisitors: includeAdmin ? Math.max(0, curVisitors - adminVisitorsCount) : curVisitors,
+        adminVisitors: adminVisitorsCount,
+        totalVisitorsInclAdmin: includeAdmin ? curVisitors : curVisitors + adminVisitorsCount,
+        realConversions: includeAdmin ? Math.max(0, curConvCount - adminConversionsCount) : curConvCount,
+        adminConversions: adminConversionsCount,
+        totalConversionsInclAdmin: includeAdmin ? curConvCount : curConvCount + adminConversionsCount,
+      };
+
       res.json({
         kpis: {
           revenue: { current: curRevenue, previous: prRevenue, trend: trend(curRevenue, prRevenue) },
@@ -162,6 +208,7 @@ export function registerMarketingCenterRoutes(app: Express) {
         },
         days,
         experimentId: expId,
+        adminTraffic,
       });
     } catch (error) {
       console.error("Marketing center overview error:", error);
@@ -174,6 +221,8 @@ export function registerMarketingCenterRoutes(app: Express) {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const expId = experimentFilter(req.query);
       const startDate = getStartDate(days);
+      // Task #361 — admin-trafikk filtreres som standard.
+      const includeAdmin = parseIncludeAdmin(req.query as any);
 
       let utmCampaignFilter: string | null = null;
       if (expId) {
@@ -230,7 +279,7 @@ export function registerMarketingCenterRoutes(app: Express) {
         convCount: count(),
         revenue: sql<number>`COALESCE(SUM(${conversions.value}), 0)`,
       }).from(conversions)
-        .where(gte(conversions.createdAt, startDate))
+        .where(sql`${conversions.createdAt} >= ${startDate} ${convAdminFilter(includeAdmin)}`)
         .groupBy(conversions.landingPage)
         .orderBy(desc(sql`COALESCE(SUM(${conversions.value}), 0)`));
 
@@ -239,7 +288,7 @@ export function registerMarketingCenterRoutes(app: Express) {
         viewCount: count(),
         uniqueVisitors: sql<number>`COUNT(DISTINCT ${pageViews.visitorId})`,
       }).from(pageViews)
-        .where(gte(pageViews.createdAt, startDate))
+        .where(sql`${pageViews.createdAt} >= ${startDate} ${pvAdminFilter(includeAdmin)}`)
         .groupBy(pageViews.url);
 
       const viewsMap = new Map(lpViews.map(v => [v.url, { views: Number(v.viewCount), unique: Number(v.uniqueVisitors) }]));
@@ -339,8 +388,26 @@ export function registerMarketingCenterRoutes(app: Express) {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const expId = experimentFilter(req.query);
 
+      // Task #333 — ikke returner tom matrise og lyv om "alt er greit".
+      // Krev gyldig experimentId og verifiser at eksperimentet finnes,
+      // ellers svar 400 så frontend kan vise tydelig feilmelding.
       if (!expId) {
-        return res.json({ matrix: [], message: "Velg et eksperiment for å se kryssmatrise", days });
+        return res.status(400).json({
+          error: "experimentId er påkrevd for kryssmatrise",
+          code: "missing_experiment_id",
+        });
+      }
+
+      const [experiment] = await db.select({ id: marketingExperiments.id })
+        .from(marketingExperiments)
+        .where(eq(marketingExperiments.id, expId))
+        .limit(1);
+      if (!experiment) {
+        return res.status(400).json({
+          error: "Ukjent experimentId",
+          code: "invalid_experiment_id",
+          experimentId: expId,
+        });
       }
 
       const results = await db.select()
@@ -417,6 +484,9 @@ export function registerMarketingCenterRoutes(app: Express) {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const startDate = getStartDate(days);
+      // Task #361 — admin-trafikk filtreres som standard så artikkel-
+      // statistikken viser reelle lesere.
+      const includeAdmin = parseIncludeAdmin(req.query as any);
 
       const publishedArticles = await db.select({
         id: articles.id,
@@ -442,7 +512,10 @@ export function registerMarketingCenterRoutes(app: Express) {
           }).from(pageViews)
             .where(and(
               gte(pageViews.createdAt, startDate),
-              inArray(pageViews.url, articleSlugs)
+              inArray(pageViews.url, articleSlugs),
+              includeAdmin
+                ? sql`true`
+                : sql`(${pageViews.sessionId} IS NULL OR ${pageViews.sessionId} NOT IN (SELECT id FROM sessions WHERE is_admin = true))`,
             ))
             .groupBy(pageViews.url)
         : [];
@@ -454,7 +527,7 @@ export function registerMarketingCenterRoutes(app: Express) {
         convCount: count(),
         revenue: sql<number>`COALESCE(SUM(${conversions.value}), 0)`,
       }).from(conversions)
-        .where(gte(conversions.createdAt, startDate))
+        .where(sql`${conversions.createdAt} >= ${startDate} ${convAdminFilter(includeAdmin)}`)
         .groupBy(conversions.landingPage);
 
       const convMap = new Map(conversionsByLP.map(c => [c.landingPage, { count: Number(c.convCount), revenue: Number(c.revenue) }]));
@@ -511,6 +584,8 @@ export function registerMarketingCenterRoutes(app: Express) {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const expId = experimentFilter(req.query);
       const startDate = getStartDate(days);
+      // Task #361 — admin-trafikk filtreres som standard.
+      const includeAdmin = parseIncludeAdmin(req.query as any);
 
       if (expId) {
         const results = await db.select()
@@ -547,7 +622,7 @@ export function registerMarketingCenterRoutes(app: Express) {
         convCount: count(),
         revenue: sql<number>`COALESCE(SUM(${conversions.value}), 0)`,
       }).from(conversions)
-        .where(gte(conversions.createdAt, startDate))
+        .where(sql`${conversions.createdAt} >= ${startDate} ${convAdminFilter(includeAdmin)}`)
         .groupBy(sql`DATE(${conversions.createdAt})`)
         .orderBy(sql`DATE(${conversions.createdAt})`);
 
@@ -555,7 +630,7 @@ export function registerMarketingCenterRoutes(app: Express) {
         date: sql<string>`DATE(${sessions.firstSeen})`,
         visitors: sql<number>`COUNT(DISTINCT ${sessions.visitorId})`,
       }).from(sessions)
-        .where(gte(sessions.firstSeen, startDate))
+        .where(sql`${sessions.firstSeen} >= ${startDate} ${sessionsAdminFilter(includeAdmin)}`)
         .groupBy(sql`DATE(${sessions.firstSeen})`);
 
       const dailyAd = await db.select({

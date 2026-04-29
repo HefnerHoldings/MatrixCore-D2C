@@ -11,6 +11,10 @@ export const users = pgTable("users", {
   role: text("role").notNull().default("admin"),
   displayName: text("display_name"),
   active: boolean("active").notNull().default(true),
+  // Multi-front: knytter en admin-bruker til én front. NULL = global tilgang
+  // (typisk superadmin). Brukes til å hindre kryss-front-tilgang på
+  // faktura-, betalings- og ordre-endepunkter.
+  frontId: varchar("front_id"),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -179,12 +183,16 @@ export const sessions = pgTable("sessions", {
   browser: text("browser"),
   country: text("country"),
   trafficType: text("traffic_type"),
+  // Task #333 — admin-trafikk telles, men flagges slik at rapporter kan
+  // filtrere bort intern trafikk via WHERE sessions.is_admin = false.
+  isAdmin: boolean("is_admin").notNull().default(false),
   firstSeen: timestamp("first_seen").defaultNow().notNull(),
   lastSeen: timestamp("last_seen").defaultNow().notNull(),
 }, (table) => [
   index("sessions_visitor_idx").on(table.visitorId),
   index("sessions_traffic_type_idx").on(table.trafficType),
   index("sessions_tenant_idx").on(table.tenantId),
+  index("sessions_is_admin_idx").on(table.isAdmin),
 ]);
 
 export const insertSessionSchema = createInsertSchema(sessions).omit({

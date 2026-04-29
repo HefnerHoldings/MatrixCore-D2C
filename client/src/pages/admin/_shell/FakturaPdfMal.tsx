@@ -17,9 +17,9 @@ import {
   type FakturaLinje,
   type FakturaRecord,
 } from "./FakturaDetaljDrawer";
-import { fakturaMottakere, type FakturaMottaker } from "./fakturaMottakere";
+import { useOrgSettings, type InvoiceRecipient } from "@/hooks/useAdminApi";
 
-const MOTTAKER_EPOST = "faktura@royaltan.no";
+type FakturaMottaker = { navn: string; epost: string; type: "Faktura" | "Kvittering"; paa: boolean };
 
 function readFakturaNrFromSearch(search: string): string {
   const params = new URLSearchParams(search);
@@ -116,6 +116,7 @@ function SendEpostModal({
   fakturaNr,
   mottakerNavn,
   defaultEpost,
+  interneFakturaMottakere,
   onClose,
   onMottakerSendt,
   onMottakerFeilet,
@@ -124,16 +125,12 @@ function SendEpostModal({
   fakturaNr: string;
   mottakerNavn: string;
   defaultEpost: string;
+  interneFakturaMottakere: FakturaMottaker[];
   onClose: () => void;
   onMottakerSendt: (m: SendMottaker) => void;
   onMottakerFeilet: (m: SendMottaker, feilmelding: string) => void;
   onSekvensFerdig: (resultat: SekvensResultat) => void;
 }) {
-  const interneFakturaMottakere = useMemo<FakturaMottaker[]>(
-    () => fakturaMottakere.filter((m) => m.type === "Faktura"),
-    [],
-  );
-
   const [kundeEpost, setKundeEpost] = useState(defaultEpost);
   const [valgteIder, setValgteIder] = useState<Set<string>>(() => {
     const s = new Set<string>([KUNDE_ID]);
@@ -898,6 +895,20 @@ export default function FakturaPdfMal() {
   const [, setLocation] = useLocation();
   const [modalApen, setModalApen] = useState(false);
   const [toast, setToast] = useState<SekvensResultat | null>(null);
+  const { data: org } = useOrgSettings();
+  const interneFakturaMottakere = useMemo<FakturaMottaker[]>(
+    () =>
+      (org?.invoiceRecipients ?? [])
+        .filter((m: InvoiceRecipient) => m.type === "Faktura")
+        .map((m: InvoiceRecipient) => ({
+          navn: m.name || m.email,
+          epost: m.email,
+          type: m.type,
+          paa: m.enabled,
+        })),
+    [org?.invoiceRecipients],
+  );
+  const defaultKundeEpost = (org?.contactEmail ?? "").trim() || "faktura@kunde.no";
 
   useEffect(() => {
     const styleId = "faktura-print-style";
@@ -988,7 +999,7 @@ export default function FakturaPdfMal() {
       kid,
       fakturaDato,
       mottakerNavn: fakturaMottaker.navn,
-      mottakerEpost: MOTTAKER_EPOST,
+      mottakerEpost: defaultKundeEpost,
     });
   }
 
@@ -1120,7 +1131,8 @@ export default function FakturaPdfMal() {
         <SendEpostModal
           fakturaNr={fakturaNr}
           mottakerNavn={fakturaMottaker.navn}
-          defaultEpost={MOTTAKER_EPOST}
+          defaultEpost={defaultKundeEpost}
+          interneFakturaMottakere={interneFakturaMottakere}
           onClose={() => setModalApen(false)}
           onMottakerSendt={handleMottakerSendt}
           onMottakerFeilet={handleMottakerFeilet}

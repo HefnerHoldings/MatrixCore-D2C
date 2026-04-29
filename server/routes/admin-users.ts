@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin, requireSuperAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
 import { publicLimiter, unsubscribeSchema } from "./shared";
 import { db } from "../db";
-import { users } from "@shared/schema";
+import { users, pageSeo } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -369,7 +369,23 @@ export function registerAdminUserRoutes(app: Express) {
     }
   });
 
-  app.get("/api/newsletter/export", requireAdmin, requireSection("markedsforing"), async (req, res) => {
+  // Task #332: bulk-eksport av nyhetsbrev-mottakere lekker PII for hele
+  // basen. Heves til superadmin og rate-limites til 1 kall per 5 min per
+  // session for å begrense skade ved kompromittert admin-konto.
+  const newsletterExportTracker = new Map<string, number>();
+  const NEWSLETTER_EXPORT_WINDOW_MS = 5 * 60 * 1000;
+  app.get("/api/newsletter/export", requireSuperAdmin, (req, res, next) => {
+    const key = req.session.userId || req.ip || "anon";
+    const last = newsletterExportTracker.get(key) ?? 0;
+    if (Date.now() - last < NEWSLETTER_EXPORT_WINDOW_MS) {
+      const waitS = Math.ceil((NEWSLETTER_EXPORT_WINDOW_MS - (Date.now() - last)) / 1000);
+      return res.status(429).json({
+        error: `For mange eksporter. Prøv igjen om ${waitS}s.`,
+      });
+    }
+    newsletterExportTracker.set(key, Date.now());
+    next();
+  }, async (req, res) => {
     try {
       const format = (req.query.format as string) || "csv";
       const statusFilter = (req.query.status as string) || "active";
@@ -446,6 +462,70 @@ export function registerAdminUserRoutes(app: Express) {
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke eksportere abonnenter", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke eksportere abonnenter" });
+    }
+  });
+
+  // Task #333 — slå opp ekte content-template fra `users` (forfatter) og
+  // `page_seo` (SEO-mal for sti). Tidligere returnerte stubben `null` og
+  // lot frontend tro at det fantes en mal. Nå svarer vi 404 hvis den
+  // faktisk ikke finnes, og 200 med ekte data hvis den gjør.
+  app.get("/api/admin/users/content-template", requireAdmin, async (req, res) => {
+    try {
+      const path = typeof req.query.path === "string" ? req.query.path.trim() : "";
+      const authorId = typeof req.query.authorId === "string" ? req.query.authorId.trim() : "";
+
+      if (!path) {
+        return res.status(400).json({
+          error: "path er påkrevd",
+          code: "missing_path",
+        });
+      }
+
+      const [seo] = await db.select().from(pageSeo).where(eq(pageSeo.path, path)).limit(1);
+
+      let author = null;
+      if (authorId) {
+        const [u] = await db
+          .select({ id: users.id, displayName: users.displayName, email: users.email, role: users.role })
+          .from(users)
+          .where(eq(users.id, authorId))
+          .limit(1);
+        if (u) author = u;
+      }
+
+      if (!seo && !author) {
+        return res.status(404).json({
+          error: "Ingen mal funnet",
+          code: "template_not_found",
+          path,
+          authorId: authorId || null,
+        });
+      }
+
+      res.json({
+        path,
+        template: seo
+          ? {
+              title: seo.title,
+              metaTitle: seo.metaTitle,
+              metaDescription: seo.metaDescription,
+              keywords: seo.keywords,
+              ogTitle: seo.ogTitle,
+              ogDescription: seo.ogDescription,
+              ogImage: seo.ogImage,
+              canonicalUrl: seo.canonicalUrl,
+              seoScore: seo.seoScore,
+              lastAnalyzed: seo.lastAnalyzed,
+            }
+          : null,
+        author,
+      });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente content-template", { error: String(error) });
+      res.status(500).json({
+        error: "Kunne ikke hente content-template",
+        details: String(error),
+      });
     }
   });
 }

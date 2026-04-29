@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { useSearch } from "wouter";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation, useSearch } from "wouter";
 import { ACCENTS, AiInsightRow, Card, KpiCard, NerveNavSelectProvider, NerveShell, StatusPill, koblingerNav, markedNav, useNerveNavSelect } from "./_shell";
 import { WebhooksPanel } from "./Webhooks";
 import { ApiNoklerPanel } from "./ApiNokler";
@@ -118,9 +118,29 @@ function MarkedPlatformView({ source }: { source: string }) {
   );
 }
 
+// Trekker ut siste URL-segment fra `/admin/koblinger[/:page]` slik at
+// hub-en kan initialisere aktiv tab basert på inn-rute. Dette lar
+// sidebar-lenker fra andre hubs (eller dyp-lenker) lande på riktig fane
+// uten å være avhengig av lokal state.
+function tabFromPath(path: string): KoblingerTab {
+  const match = path.match(/^\/admin\/koblinger\/([^/?#]+)/);
+  if (!match) return "oversikt";
+  const slug = match[1];
+  return TAB_ALIAS[slug] ?? "oversikt";
+}
+
 function KoblingerHubInner() {
-  const [activeTab, setActiveTab] = useState<KoblingerTab>("oversikt");
+  const [location, setLocation] = useLocation();
+  const [activeTab, setActiveTab] = useState<KoblingerTab>(() => tabFromPath(location));
   const parentNavSelect = useNerveNavSelect();
+
+  // Hold tab i sync når brukeren navigerer fram/tilbake i nettleseren eller
+  // klikker en sidebar-lenke som endrer URL-en.
+  useEffect(() => {
+    const next = tabFromPath(location);
+    setActiveTab((prev) => (prev === next ? prev : next));
+  }, [location]);
+
   const nav = useMemo(
     () => koblingerNav((id: string) => TAB_ALIAS[id] === activeTab),
     [activeTab],
@@ -129,6 +149,9 @@ function KoblingerHubInner() {
   const handleNavSelect = (id: string, currentHub?: Parameters<NonNullable<typeof parentNavSelect>>[1]) => {
     if (id in TAB_ALIAS) {
       setActiveTab(TAB_ALIAS[id]);
+      // Speil tab-valget i URL så dyp-lenking og back/forward fungerer.
+      const target = id === "oversikt" ? "/admin/koblinger" : `/admin/koblinger/${id}`;
+      if (location !== target) setLocation(target);
       return;
     }
     parentNavSelect?.(id, currentHub);

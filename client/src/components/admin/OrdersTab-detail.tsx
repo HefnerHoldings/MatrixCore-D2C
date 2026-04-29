@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -15,6 +16,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   Fingerprint,
+  ChevronDown,
+  ChevronRight,
+  History,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
@@ -24,6 +28,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Textarea } from "@/components/ui/textarea";
 import {
   type Order,
   type CustomerJourney,
@@ -37,6 +43,7 @@ import {
   formatDate,
 } from "./OrdersTab-types";
 import { formatKr } from "@/lib/admin-utils";
+import { BehaviorScoreWhyPopover } from "./BehaviorScoreWhyPopover";
 
 // Task #301 — adferds-score farger samkjørt med /admin/fraud/profiles.
 function compositeScoreClass(score: number): string {
@@ -53,15 +60,138 @@ function compositeScoreLabel(score: number): string {
   return "Trygg";
 }
 
+interface LabelHistoryEntry {
+  id: string;
+  label: string;
+  reason: string | null;
+  labeled_by: string | null;
+  labeled_at: string | null;
+}
+
 interface BehavioralProfileSummary {
   id: string;
   visitor_id: string;
   manual_label: string | null;
+  label_reason: string | null;
+  labeled_by: string | null;
+  labeled_at: string | null;
+  labelHistory?: LabelHistoryEntry[];
+}
+
+// Task #344 — kortform for de tre etikettene som kan dukke opp i historikken.
+function labelChipClass(label: string): string {
+  if (label === "confirmed_fraud") return "bg-rose-50 text-rose-700 border-rose-200";
+  if (label === "confirmed_safe") return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  return "bg-stone-100 text-stone-700 border-stone-200";
+}
+
+function labelChipText(label: string): string {
+  if (label === "confirmed_fraud") return "Svindel";
+  if (label === "confirmed_safe") return "Trygg";
+  if (label === "retire") return "Etikett fjernet";
+  return label;
+}
+
+// Task #327 — gjenbrukbar form-blokk for popover-en som ber saksbehandleren
+// skrive en kort begrunnelse før etiketten sendes. Holdes lokalt i denne
+// filen siden den kun brukes herfra; tar imot tekst-state fra forelderen
+// så fraud- og safe-knappene kan dele samme `reasonText`.
+function ReasonForm({
+  title,
+  description,
+  placeholder,
+  confirmLabel,
+  confirmClass,
+  value,
+  onChange,
+  onConfirm,
+  onCancel,
+  pending,
+  valid,
+}: {
+  title: string;
+  description: string;
+  placeholder: string;
+  confirmLabel: string;
+  confirmClass: string;
+  value: string;
+  onChange: (v: string) => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+  pending: boolean;
+  valid: boolean;
+}) {
+  return (
+    <div className="space-y-2" data-testid="form-reason">
+      <div>
+        <div className="text-[13px] font-medium text-stone-800">{title}</div>
+        <div className="text-[11px] text-stone-500 mt-0.5">{description}</div>
+      </div>
+      <Textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        rows={3}
+        maxLength={500}
+        autoFocus
+        disabled={pending}
+        className="text-[12px]"
+        data-testid="input-label-reason"
+      />
+      <div className="flex items-center justify-between gap-2">
+        <span
+          className={`text-[10px] tabular-nums ${valid ? "text-stone-400" : "text-amber-600"}`}
+          data-testid="text-reason-count"
+        >
+          {valid ? `${value.length}/500` : "Begrunnelse er påkrevd"}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={pending}
+            className="px-2.5 py-1 text-[12px] border bg-white text-stone-700 border-stone-200 hover:bg-stone-50 disabled:opacity-50"
+            data-testid="button-cancel-reason"
+          >
+            Avbryt
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={pending || !valid}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium border disabled:opacity-50 ${confirmClass}`}
+            data-testid="button-confirm-reason"
+          >
+            {pending && <Loader2 size={12} className="animate-spin" />}
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  // Task #327 — saksbehandlere må nå skrive en kort begrunnelse i en
+  // popover før etiketten sendes. Vi holder hvilken etikett popoveren
+  // gjelder og selve teksten i lokal state slik at fraud- og safe-knappene
+  // kan dele samme popover-mal uten ekstra komponenter. Begrunnelsen er
+  // påkrevd (trimmet) — hele poenget med tasken er at modell-trening og
+  // review skal få faktisk kontekst, ikke tomme rader.
+  const [reasonPopover, setReasonPopover] = useState<null | "confirmed_fraud" | "confirmed_safe">(null);
+  const [reasonText, setReasonText] = useState("");
+  const reasonTrimmed = reasonText.trim();
+  const reasonValid = reasonTrimmed.length > 0;
+  // Task #344 — historikk-disclosure er kollapset som standard slik at
+  // metadatalinjen forblir kompakt; saksbehandleren åpner kun ved behov.
+  // Nullstilles når dialogen åpnes/byttes til en annen ordre, slik at
+  // tilstanden ikke "blør" mellom forskjellige ordrer.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => {
+    if (!open) setHistoryOpen(false);
+  }, [open, order.id]);
 
   const { data: journey, isLoading: journeyLoading } = useQuery<CustomerJourney>({
     queryKey: ["order-journey", order.id],
@@ -96,24 +226,48 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
   });
 
   const labelMutation = useMutation({
-    mutationFn: async (label: "confirmed_fraud" | "confirmed_safe" | "retire") => {
+    mutationFn: async (vars: {
+      label: "confirmed_fraud" | "confirmed_safe" | "retire";
+      reason?: string;
+    }) => {
       if (!behavioralProfile?.id) throw new Error("Mangler adferds-profil for denne ordren");
+      // Task #327 — for fraud/safe håndhever UI-en at brukeren skrev en
+      // ikke-tom begrunnelse; "retire" sender ingen reason. Vi trimmer for
+      // å unngå at "   " sniker seg inn som gyldig tekst.
+      const trimmed = vars.reason?.trim();
+      if (vars.label !== "retire" && !trimmed) {
+        throw new Error("Begrunnelse er påkrevd");
+      }
       await apiRequest(`/api/admin/behavioral/profiles/${behavioralProfile.id}/label`, {
         method: "POST",
-        body: JSON.stringify({ label, reason: "Markert fra ordrevisning" }),
+        body: JSON.stringify({
+          label: vars.label,
+          ...(trimmed ? { reason: trimmed } : {}),
+        }),
       });
-      return label;
+      return vars.label;
     },
     onSuccess: (label) => {
       // Oppdater chip-fargen lokalt uten reload — react-query cache holder
       // OrderDetailDialog konsistent når brukeren lukker/åpner ordren igjen.
       queryClient.setQueryData<BehavioralProfileSummary | null>(profileQueryKey, (prev) =>
         prev
-          ? { ...prev, manual_label: label === "retire" ? null : label }
+          ? {
+              ...prev,
+              manual_label: label === "retire" ? null : label,
+              label_reason: label === "retire" ? null : prev.label_reason,
+              labeled_by: label === "retire" ? null : prev.labeled_by,
+              labeled_at: label === "retire" ? null : prev.labeled_at,
+            }
           : prev,
       );
+      // Hent ferske labeled_by/labeled_at fra serveren (vi har ikke admin-eposten lokalt).
+      queryClient.invalidateQueries({ queryKey: profileQueryKey });
       // Profil-listen kan vise samme visitor — invalider for å unngå stale data.
       queryClient.invalidateQueries({ queryKey: ["admin", "behavioral", "profiles"] });
+      // Lukk popover og nullstill teksten etter en vellykket lagring.
+      setReasonPopover(null);
+      setReasonText("");
       toast({
         title:
           label === "confirmed_fraud"
@@ -270,15 +424,38 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
               </h4>
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 {order.compositeFraudScore !== null && order.compositeFraudScore !== undefined && (
-                  <div
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 border text-[12px] font-medium ${compositeScoreClass(order.compositeFraudScore)}`}
-                    data-testid="text-composite-fraud-score"
-                  >
-                    <span className="tabular-nums">{order.compositeFraudScore}</span>
-                    <span className="text-[11px] uppercase tracking-wider opacity-80">
-                      {compositeScoreLabel(order.compositeFraudScore)}
-                    </span>
-                  </div>
+                  // Task #324 — chippen åpner en popover med topp-signalene fra
+                  // `last_score_breakdown` når vi har en visitor-id å slå opp på.
+                  order.visitorId ? (
+                    <BehaviorScoreWhyPopover
+                      visitorId={order.visitorId}
+                      score={order.compositeFraudScore}
+                      testIdSuffix={order.id}
+                    >
+                      <button
+                        type="button"
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 border text-[12px] font-medium cursor-help hover:brightness-95 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 ${compositeScoreClass(order.compositeFraudScore)}`}
+                        title="Klikk for å se hvilke signaler som dro scoren opp"
+                        data-testid="text-composite-fraud-score"
+                      >
+                        <span className="tabular-nums">{order.compositeFraudScore}</span>
+                        <span className="text-[11px] uppercase tracking-wider opacity-80">
+                          {compositeScoreLabel(order.compositeFraudScore)}
+                        </span>
+                        <span className="text-[10px] opacity-70">Hvorfor?</span>
+                      </button>
+                    </BehaviorScoreWhyPopover>
+                  ) : (
+                    <div
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 border text-[12px] font-medium ${compositeScoreClass(order.compositeFraudScore)}`}
+                      data-testid="text-composite-fraud-score"
+                    >
+                      <span className="tabular-nums">{order.compositeFraudScore}</span>
+                      <span className="text-[11px] uppercase tracking-wider opacity-80">
+                        {compositeScoreLabel(order.compositeFraudScore)}
+                      </span>
+                    </div>
+                  )
                 )}
                 {behavioralProfile?.manual_label === "confirmed_fraud" && (
                   <span
@@ -313,29 +490,89 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   hvis profilen ennå ikke er materialisert (queue ikke kjørt). */}
               {order.visitorId && behavioralProfile?.id && (
                 <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="actions-mark-fraud">
-                  <button
-                    type="button"
-                    disabled={labelMutation.isPending}
-                    onClick={() => labelMutation.mutate("confirmed_fraud")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-rose-600 text-white border-rose-600 hover:bg-rose-700 disabled:opacity-50"
-                    data-testid="button-mark-fraud"
+                  {/* Task #327 — popover med begrunnelse-felt for "svindel". */}
+                  <Popover
+                    open={reasonPopover === "confirmed_fraud"}
+                    onOpenChange={(o) => {
+                      if (o) {
+                        setReasonPopover("confirmed_fraud");
+                        setReasonText("");
+                      } else if (!labelMutation.isPending) {
+                        setReasonPopover(null);
+                      }
+                    }}
                   >
-                    <ShieldAlert size={12} /> Marker som svindel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={labelMutation.isPending}
-                    onClick={() => labelMutation.mutate("confirmed_safe")}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
-                    data-testid="button-mark-safe"
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={labelMutation.isPending}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-rose-600 text-white border-rose-600 hover:bg-rose-700 disabled:opacity-50"
+                        data-testid="button-mark-fraud"
+                      >
+                        <ShieldAlert size={12} /> Marker som svindel
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-80 p-3" data-testid="popover-reason-fraud">
+                      <ReasonForm
+                        title="Marker som svindel"
+                        description="Skriv kort hvorfor — hjelper trening og senere review."
+                        placeholder="F.eks. samme IP som tidligere kjent svindler"
+                        confirmLabel="Bekreft svindel"
+                        confirmClass="bg-rose-600 hover:bg-rose-700 text-white border-rose-600"
+                        value={reasonText}
+                        onChange={setReasonText}
+                        onCancel={() => setReasonPopover(null)}
+                        onConfirm={() => labelMutation.mutate({ label: "confirmed_fraud", reason: reasonText })}
+                        pending={labelMutation.isPending}
+                        valid={reasonValid}
+                      />
+                    </PopoverContent>
+                  </Popover>
+
+                  {/* Task #327 — samme popover-pattern for "trygg". */}
+                  <Popover
+                    open={reasonPopover === "confirmed_safe"}
+                    onOpenChange={(o) => {
+                      if (o) {
+                        setReasonPopover("confirmed_safe");
+                        setReasonText("");
+                      } else if (!labelMutation.isPending) {
+                        setReasonPopover(null);
+                      }
+                    }}
                   >
-                    <ShieldCheck size={12} /> Marker som trygg
-                  </button>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={labelMutation.isPending}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
+                        data-testid="button-mark-safe"
+                      >
+                        <ShieldCheck size={12} /> Marker som trygg
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-80 p-3" data-testid="popover-reason-safe">
+                      <ReasonForm
+                        title="Marker som trygg"
+                        description="Skriv kort hvorfor — f.eks. bekreftet med kunde."
+                        placeholder="F.eks. kunde bekreftet via telefon"
+                        confirmLabel="Bekreft trygg"
+                        confirmClass="bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600"
+                        value={reasonText}
+                        onChange={setReasonText}
+                        onCancel={() => setReasonPopover(null)}
+                        onConfirm={() => labelMutation.mutate({ label: "confirmed_safe", reason: reasonText })}
+                        pending={labelMutation.isPending}
+                        valid={reasonValid}
+                      />
+                    </PopoverContent>
+                  </Popover>
+
                   {behavioralProfile.manual_label && (
                     <button
                       type="button"
                       disabled={labelMutation.isPending}
-                      onClick={() => labelMutation.mutate("retire")}
+                      onClick={() => labelMutation.mutate({ label: "retire" })}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-white text-stone-700 border-stone-200 hover:bg-stone-50 disabled:opacity-50"
                       data-testid="button-clear-label"
                     >
@@ -349,6 +586,103 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   )}
                 </div>
               )}
+              {/* Task #328 — vis hvem som sist merket ordren + når, slik at
+                  saksbehandlere ser at andre allerede har vurdert profilen.
+                  Skjules helt når profilen er umarkert (manual_label = null). */}
+              {behavioralProfile?.manual_label && (behavioralProfile.labeled_by || behavioralProfile.labeled_at) && (
+                <div
+                  className="mt-2 text-[11px] text-stone-500"
+                  data-testid="text-label-meta"
+                >
+                  Sist markert
+                  {behavioralProfile.labeled_by ? (
+                    <>
+                      {" av "}
+                      <span className="font-medium text-stone-700" data-testid="text-label-meta-by">
+                        {behavioralProfile.labeled_by}
+                      </span>
+                    </>
+                  ) : null}
+                  {behavioralProfile.labeled_at ? (
+                    <>
+                      {" — "}
+                      <span data-testid="text-label-meta-at">{formatDateTime(behavioralProfile.labeled_at)}</span>
+                    </>
+                  ) : null}
+                </div>
+              )}
+              {/* Task #343 — vis begrunnelsen analytikeren skrev da ordren ble
+                  markert (label_reason). Gir saksbehandleren rask kontekst på
+                  *hvorfor* profilen ble vurdert som svindel/trygg. Skjules
+                  pent når feltet er tomt. */}
+              {behavioralProfile?.manual_label && behavioralProfile.label_reason && (
+                <div
+                  className="mt-1 text-[11px] italic text-stone-500 whitespace-pre-wrap"
+                  data-testid="text-label-reason"
+                >
+                  «{behavioralProfile.label_reason}»
+                </div>
+              )}
+
+              {/* Task #344 — disclosure som lister alle tidligere merkinger
+                  fra `analyst_labels` (sortert nyeste først). Hjelper
+                  saksbehandleren å se om profilen har vippet frem og tilbake
+                  mellom svindel/trygg. Skjules helt om historikken er tom. */}
+              {behavioralProfile?.labelHistory && behavioralProfile.labelHistory.length > 0 && (
+                <div className="mt-2" data-testid="panel-label-history">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] text-stone-600 hover:text-stone-900"
+                    aria-expanded={historyOpen}
+                    data-testid="button-toggle-label-history"
+                  >
+                    {historyOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    <History size={12} />
+                    {historyOpen ? "Skjul historikk" : "Vis historikk"}
+                    <span className="text-stone-400">({behavioralProfile.labelHistory.length})</span>
+                  </button>
+                  {historyOpen && (
+                    <ul className="mt-2 space-y-1.5 border-t border-stone-200 pt-2" data-testid="list-label-history">
+                      {behavioralProfile.labelHistory.map((entry) => (
+                        <li
+                          key={entry.id}
+                          className="flex flex-wrap items-start gap-2 text-[11px] text-stone-600"
+                          data-testid={`row-label-history-${entry.id}`}
+                        >
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 border text-[10px] font-medium ${labelChipClass(entry.label)}`}
+                            data-testid={`chip-label-history-${entry.id}`}
+                          >
+                            {entry.label === "confirmed_fraud" && <ShieldAlert size={10} />}
+                            {entry.label === "confirmed_safe" && <ShieldCheck size={10} />}
+                            {labelChipText(entry.label)}
+                          </span>
+                          {entry.labeled_at && (
+                            <span className="text-stone-500" data-testid={`text-label-history-at-${entry.id}`}>
+                              {formatDateTime(entry.labeled_at)}
+                            </span>
+                          )}
+                          {entry.labeled_by && (
+                            <span data-testid={`text-label-history-by-${entry.id}`}>
+                              av <span className="font-medium text-stone-700">{entry.labeled_by}</span>
+                            </span>
+                          )}
+                          {entry.reason && (
+                            <span
+                              className="basis-full text-stone-500 italic pl-0.5"
+                              data-testid={`text-label-history-reason-${entry.id}`}
+                            >
+                              «{entry.reason}»
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
               {order.signatureMatchIds && order.signatureMatchIds.length > 0 && (
                 <div className="mt-3">
                   <div className="text-[11px] uppercase tracking-wider text-stone-500 mb-1.5">

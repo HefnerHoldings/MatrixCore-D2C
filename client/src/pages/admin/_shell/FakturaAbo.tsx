@@ -1,10 +1,12 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { FakturaDetaljDrawerOverlay, FakturaRecord, fakturaer, fakturaerByNr } from "./FakturaDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { formatHendelseTidKort, useAlleFakturaHendelser } from "./fakturaHendelser";
-import { fakturaMottakere } from "./fakturaMottakere";
+import { useOrgSettings, useUpdateInvoiceRecipientsMutation, type InvoiceRecipient } from "@/hooks/useAdminApi";
 import { MockDataDisclaimer } from "./_states";
+import { usePlatformBilling } from "@/hooks/useAdminApi";
+import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.cyan;
 
@@ -23,7 +25,7 @@ const forbruk: Forbruk[] = [
 
 const betalingsmetoder = [
   { type: "Visa **** 4242",   sub: "Utløper 12/27 · primær",       primary: true  },
-  { type: "Apple Pay",        sub: "Backup · @silje@royal-tan.no", primary: false },
+  { type: "Apple Pay",        sub: "Backup · primær admin-konto",  primary: false },
   { type: "Faktura-EHF",      sub: "Bedrifts-faktura · 14 dgr",    primary: false },
 ];
 
@@ -37,16 +39,183 @@ function ProgressBar({ brukt, tak }: { brukt: number; tak: number }) {
   );
 }
 
-function Switch({ on, idx }: { on: boolean; idx: number }) {
+function Switch({ on, idx, onToggle, disabled }: { on: boolean; idx: number; onToggle: () => void; disabled?: boolean }) {
   return (
     <button
       type="button"
-      className={`relative w-8 h-4 rounded-full transition ${on ? accent.bg : "bg-slate-300"}`}
+      onClick={onToggle}
+      disabled={disabled}
+      className={`relative w-8 h-4 rounded-full transition ${on ? accent.bg : "bg-slate-300"} disabled:opacity-50`}
       data-testid={`toggle-mottaker-${idx}`}
       aria-pressed={on}
     >
       <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-all ${on ? "left-[18px]" : "left-0.5"}`} />
     </button>
+  );
+}
+
+function formatPrisOre(amountOre: number | null, currency: string): string {
+  if (amountOre == null) return "—";
+  const v = (amountOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 });
+  return currency === "NOK" ? `kr ${v}` : `${currency} ${v}`;
+}
+
+function formatNorskDato(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" });
+}
+
+function daysUntil(iso: string | null): string {
+  if (!iso) return "—";
+  const target = new Date(iso).getTime();
+  if (Number.isNaN(target)) return "—";
+  const days = Math.ceil((target - Date.now()) / (24 * 60 * 60 * 1000));
+  if (days < 0) return `${Math.abs(days)} dager siden`;
+  if (days === 0) return "i dag";
+  if (days === 1) return "om 1 dag";
+  return `om ${days} dager`;
+}
+
+type RecipientFormState = {
+  name: string;
+  email: string;
+  type: "Faktura" | "Kvittering";
+  enabled: boolean;
+};
+
+const EMPTY_RECIPIENT: RecipientFormState = { name: "", email: "", type: "Faktura", enabled: true };
+
+function MottakerModal({
+  initial,
+  isEdit,
+  onClose,
+  onSubmit,
+  saving,
+}: {
+  initial: RecipientFormState;
+  isEdit: boolean;
+  onClose: () => void;
+  onSubmit: (r: RecipientFormState) => void;
+  saving: boolean;
+}) {
+  const [form, setForm] = useState<RecipientFormState>(initial);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setForm(initial);
+    setError(null);
+  }, [initial]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedEmail = form.email.trim();
+    if (!trimmedEmail) {
+      setError("E-post er påkrevd");
+      return;
+    }
+    // simple email check; backend validates with zod email()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError("Ugyldig e-postadresse");
+      return;
+    }
+    setError(null);
+    onSubmit({ ...form, name: form.name.trim(), email: trimmedEmail });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4" data-testid="modal-mottaker">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 space-y-4"
+      >
+        <div>
+          <div className="text-[16px] font-semibold text-slate-900">
+            {isEdit ? "Rediger mottaker" : "Ny faktura-mottaker"}
+          </div>
+          <div className="text-[12px] text-slate-500 mt-0.5">
+            Lagres på org-innstillingene og brukes ved utsending av faktura/kvittering.
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1" htmlFor="input-mottaker-navn">Navn</label>
+            <input
+              id="input-mottaker-navn"
+              type="text"
+              value={form.name}
+              onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+              placeholder="Kari Nordmann"
+              className="w-full text-sm border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+              data-testid="input-mottaker-navn"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1" htmlFor="input-mottaker-epost">E-post *</label>
+            <input
+              id="input-mottaker-epost"
+              type="email"
+              required
+              value={form.email}
+              onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+              placeholder="faktura@firma.no"
+              className="w-full text-sm border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+              data-testid="input-mottaker-epost"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] tracking-wider text-slate-500 uppercase block mb-1" htmlFor="select-mottaker-type">Type</label>
+            <select
+              id="select-mottaker-type"
+              value={form.type}
+              onChange={(e) => setForm((p) => ({ ...p, type: e.target.value as "Faktura" | "Kvittering" }))}
+              className="w-full text-sm border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+              data-testid="select-mottaker-type"
+            >
+              <option value="Faktura">Faktura</option>
+              <option value="Kvittering">Kvittering</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={form.enabled}
+              onChange={(e) => setForm((p) => ({ ...p, enabled: e.target.checked }))}
+              data-testid="checkbox-mottaker-aktiv"
+            />
+            Aktiv (skal motta utsendelser)
+          </label>
+        </div>
+
+        {error && (
+          <div className="text-[12px] text-rose-600 bg-rose-50 border border-rose-100 rounded px-2 py-1.5" data-testid="error-mottaker">
+            {error}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+            data-testid="btn-cancel-mottaker"
+          >
+            Avbryt
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+            data-testid="btn-save-mottaker"
+          >
+            {saving ? "Lagrer …" : isEdit ? "Lagre endringer" : "Legg til"}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -56,6 +225,101 @@ export default function FakturaAbo() {
   }, []);
   const [valgtFaktura, setValgtFaktura] = useOverlayParam<FakturaRecord>("faktura", resolveFaktura);
   const alleHendelser = useAlleFakturaHendelser();
+  const { data: org } = useOrgSettings();
+  const fakturaMottakere = org?.invoiceRecipients ?? [];
+  const aktiveAntall = fakturaMottakere.filter((m) => m.enabled).length;
+  const billingQuery = usePlatformBilling();
+  const billing = billingQuery.data;
+  const billingLoading = billingQuery.isLoading;
+  const planValue = billingLoading ? "—" : billing?.plan ?? "Ikke konfigurert";
+  const priceValue = billingLoading
+    ? "—"
+    : formatPrisOre(billing?.monthlyAmountOre ?? null, billing?.currency ?? "NOK");
+  const nextInvoiceValue = billingLoading
+    ? "—"
+    : billing?.nextInvoiceAt
+    ? formatNorskDato(billing.nextInvoiceAt)
+    : "Ikke konfigurert";
+  const nextInvoiceSub = billingLoading
+    ? ""
+    : billing?.nextInvoiceAt
+    ? daysUntil(billing.nextInvoiceAt)
+    : "ingen plan registrert";
+  const cardValue = billingLoading
+    ? "—"
+    : billing?.cardExpiry ?? (billing?.cardLast4 ? `**** ${billing.cardLast4}` : "—");
+  const cardSub =
+    billing?.cardBrand && billing?.cardLast4
+      ? `${billing.cardBrand} **** ${billing.cardLast4}`
+      : "ingen kort registrert";
+
+  const updateRecipientsMut = useUpdateInvoiceRecipientsMutation();
+  const { toast } = useToast();
+  const [modalState, setModalState] = useState<
+    | { mode: "closed" }
+    | { mode: "create" }
+    | { mode: "edit"; index: number }
+  >({ mode: "closed" });
+
+  const persist = useCallback(
+    (next: InvoiceRecipient[], successMessage: string) => {
+      updateRecipientsMut.mutate(next, {
+        onSuccess: () => {
+          toast({ title: successMessage });
+          setModalState({ mode: "closed" });
+        },
+        onError: (err) => {
+          toast({
+            title: "Kunne ikke lagre faktura-mottakere",
+            description: err instanceof Error ? err.message : String(err),
+            variant: "destructive",
+          });
+        },
+      });
+    },
+    [updateRecipientsMut, toast],
+  );
+
+  const handleAddOrEdit = (form: RecipientFormState) => {
+    const recipient: InvoiceRecipient = {
+      name: form.name,
+      email: form.email,
+      type: form.type,
+      enabled: form.enabled,
+    };
+    if (modalState.mode === "edit") {
+      const next = fakturaMottakere.map((m, i) => (i === modalState.index ? recipient : m));
+      persist(next, "Mottaker oppdatert");
+    } else {
+      const next = [...fakturaMottakere, recipient];
+      persist(next, "Mottaker lagt til");
+    }
+  };
+
+  const handleToggle = (idx: number) => {
+    const next = fakturaMottakere.map((m, i) => (i === idx ? { ...m, enabled: !m.enabled } : m));
+    persist(next, "Mottaker oppdatert");
+  };
+
+  const handleRemove = (idx: number) => {
+    const target = fakturaMottakere[idx];
+    if (!target) return;
+    const label = target.name || target.email;
+    if (typeof window !== "undefined" && !window.confirm(`Fjerne mottaker "${label}"?`)) return;
+    const next = fakturaMottakere.filter((_, i) => i !== idx);
+    persist(next, "Mottaker fjernet");
+  };
+
+  const modalInitial: RecipientFormState =
+    modalState.mode === "edit"
+      ? {
+          name: fakturaMottakere[modalState.index]?.name ?? "",
+          email: fakturaMottakere[modalState.index]?.email ?? "",
+          type: fakturaMottakere[modalState.index]?.type ?? "Faktura",
+          enabled: fakturaMottakere[modalState.index]?.enabled ?? true,
+        }
+      : EMPTY_RECIPIENT;
+
   return (
     <>
     <NerveShell
@@ -80,7 +344,10 @@ export default function FakturaAbo() {
 
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Faktura & abo</div>
-        <div className="text-sm text-slate-500 mt-0.5">Enterprise-plan · neste faktura 1. mai 2026 · Visa **** 4242</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-billing-summary">
+          {planValue} · neste faktura {nextInvoiceValue.toLowerCase()}
+          {billing?.cardBrand && billing?.cardLast4 ? ` · ${billing.cardBrand} **** ${billing.cardLast4}` : ""}
+        </div>
       </div>
 
       <div className="border-b border-slate-200">
@@ -101,10 +368,10 @@ export default function FakturaAbo() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIV PLAN"    value="Enterprise" sub="ubegrenset hubs · 25 brukere" delta="aktiv siden jan 2025" deltaTone="neutral" icon="◈" />
-        <KpiCard accent={accent} label="MND.PRIS"      value="kr 18 400"  sub="ekskl. AI-bruk og MVA"        delta="+0% siste 12 mnd"     deltaTone="neutral" icon="$" />
-        <KpiCard accent={accent} label="NESTE FAKTURA" value="1. mai 2026" sub="estimert kr 19 480"          delta="om 7 dager"           deltaTone="neutral" icon="≡" />
-        <KpiCard accent={accent} label="KORT-UTLØP"    value="12/27"      sub="Visa **** 4242"               delta="20 mnd igjen"         deltaTone="up"      icon="◎" />
+        <KpiCard accent={accent} label="AKTIV PLAN"    value={planValue}        sub={billing?.configured ? "fra system_settings" : "system_settings.platform_billing mangler"} delta=""               deltaTone="neutral" icon="◈" />
+        <KpiCard accent={accent} label="MND.PRIS"      value={priceValue}       sub="ekskl. AI-bruk og MVA"                                                                  delta=""               deltaTone="neutral" icon="$" />
+        <KpiCard accent={accent} label="NESTE FAKTURA" value={nextInvoiceValue} sub={nextInvoiceSub}                                                                          delta=""               deltaTone="neutral" icon="≡" />
+        <KpiCard accent={accent} label="KORT-UTLØP"    value={cardValue}        sub={cardSub}                                                                                 delta=""               deltaTone="neutral" icon="◎" />
       </div>
 
       <AiInsightRow
@@ -231,25 +498,68 @@ export default function FakturaAbo() {
           </ul>
         </Card>
 
-        <Card title="Faktura-mottakere" subtitle="4 mottakere · 3 aktive" className="col-span-5"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-add-recipient">+ Legg til</button>}
+        <Card title="Faktura-mottakere" subtitle={`${fakturaMottakere.length} mottakere · ${aktiveAntall} aktive`} className="col-span-5"
+          action={
+            <button
+              type="button"
+              onClick={() => setModalState({ mode: "create" })}
+              disabled={updateRecipientsMut.isPending}
+              className={`text-[11px] ${accent.text} disabled:opacity-50`}
+              data-testid="btn-add-recipient"
+            >
+              + Legg til
+            </button>
+          }
         >
-          <ul className="divide-y divide-slate-100">
-            {fakturaMottakere.map((m, i) => (
-              <li key={i} className="py-3 flex items-center gap-3" data-testid={`mottaker-row-${i}`}>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-slate-800 truncate">{m.navn}</div>
-                  <div className="text-[11px] text-slate-500 truncate">{m.epost}</div>
-                </div>
-                <StatusPill tone={m.type === "Faktura" ? "info" : "neutral"}>{m.type}</StatusPill>
-                <Switch on={m.paa} idx={i} />
-              </li>
-            ))}
-          </ul>
+          {fakturaMottakere.length === 0 ? (
+            <div className="text-[12px] text-slate-500 py-4" data-testid="empty-faktura-mottakere">
+              Ingen faktura-mottakere registrert ennå. Trykk «+ Legg til» for å opprette.
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {fakturaMottakere.map((m, i) => (
+                <li key={`${m.email}-${i}`} className="py-3 flex items-center gap-3" data-testid={`mottaker-row-${i}`}>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-slate-800 truncate" data-testid={`text-mottaker-navn-${i}`}>{m.name || m.email}</div>
+                    <div className="text-[11px] text-slate-500 truncate" data-testid={`text-mottaker-epost-${i}`}>{m.email}</div>
+                  </div>
+                  <StatusPill tone={m.type === "Faktura" ? "info" : "neutral"}>{m.type}</StatusPill>
+                  <Switch on={m.enabled} idx={i} onToggle={() => handleToggle(i)} disabled={updateRecipientsMut.isPending} />
+                  <button
+                    type="button"
+                    onClick={() => setModalState({ mode: "edit", index: i })}
+                    disabled={updateRecipientsMut.isPending}
+                    className={`text-[11px] ${accent.text} hover:underline disabled:opacity-50`}
+                    data-testid={`btn-edit-mottaker-${i}`}
+                  >
+                    Rediger
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemove(i)}
+                    disabled={updateRecipientsMut.isPending}
+                    className="text-[11px] text-rose-600 hover:underline disabled:opacity-50"
+                    data-testid={`btn-delete-mottaker-${i}`}
+                  >
+                    Slett
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       </div>
     </NerveShell>
     {valgtFaktura && <FakturaDetaljDrawerOverlay record={valgtFaktura} onClose={() => setValgtFaktura(null)} />}
+    {modalState.mode !== "closed" && (
+      <MottakerModal
+        initial={modalInitial}
+        isEdit={modalState.mode === "edit"}
+        onClose={() => setModalState({ mode: "closed" })}
+        onSubmit={handleAddOrEdit}
+        saving={updateRecipientsMut.isPending}
+      />
+    )}
     </>
   );
 }

@@ -26,7 +26,9 @@ import type { ProductEconomicsData, CpaScalingData, BudgetRecommendationData, Hy
 import { fmt } from "./utils";
 import { formatKr } from "@/lib/admin-utils";
 
-export function BudgetSection({ days }: { days: number }) {
+export function BudgetSection({ days, includeAdmin: _includeAdmin = false }: { days: number; includeAdmin?: boolean }) {
+  // Task #361 — budsjett/CPA-data baseres på adSpend og orders, som
+  // ikke påvirkes av admin-browsing. Vi godtar prop for konsistens.
   const [insightSearch, setInsightSearch] = useState("");
   const [showAllInsights, setShowAllInsights] = useState(false);
 

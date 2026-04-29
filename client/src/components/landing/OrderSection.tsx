@@ -115,9 +115,14 @@ export function OrderSection() {
     setLoading(true);
     
     try {
+      const lookupToken = await (await import("@/lib/lookupToken")).getLookupToken();
       const response = await fetch("/api/order/lookup", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          ...(lookupToken ? { "X-Lookup-Token": lookupToken } : {}),
+        },
         body: JSON.stringify({ phone: phoneNumber }),
       });
       

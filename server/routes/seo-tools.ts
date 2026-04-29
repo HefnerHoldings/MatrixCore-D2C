@@ -6,6 +6,20 @@ import { eq, desc, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 export function registerSeoToolsRoutes(app: Express) {
+  // Task #333 — ærlig status. Generisk POST /api/seo/analyze har ingen
+  // pipeline; den ekte SEO-analysen kjøres av POST /api/article-seo/analyze
+  // (per artikkel) som finnes i media-seo.ts. Returner 501 i stedet for
+  // å vise `{success:true}` uten at noe faktisk ble analysert.
+  app.post("/api/seo/analyze", requireAdmin, async (_req: Request, res: Response) => {
+    res.status(501).json({
+      error: "Ikke implementert",
+      code: "not_implemented",
+      message:
+        "Generisk SEO-analyse er ikke implementert. Bruk POST /api/article-seo/analyze med articleId for per-artikkel-analyse.",
+      alternative: "/api/article-seo/analyze",
+    });
+  });
+
   app.get("/api/admin/keywords/tracked", requireAdmin, async (_req: Request, res: Response) => {
     try {
       const keywords = await db.select().from(trackedKeywords)

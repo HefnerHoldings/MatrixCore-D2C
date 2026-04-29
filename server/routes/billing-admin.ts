@@ -8,7 +8,7 @@ import { eq, desc, sql, and, inArray } from "drizzle-orm";
 import {
   invoices, invoiceExtra, invoiceLedger, invoiceArchive, customers, fronts, orders,
 } from "@shared/schema";
-import { requireAdmin } from "../auth";
+import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
 import {
   issueInvoice, markInvoicePaid, creditInvoice, writeoffInvoice,
   flagOverdueInvoices, getRestkontroll,
@@ -18,18 +18,45 @@ import { logger } from "../logger";
 
 const TAG = "BillingAdmin";
 
+// Task #332: hjelper — last fakturaen + sjekk at innlogget admin har
+// tilgang til ressursens front før vi gjør noe annet.
+async function loadInvoiceWithAccessCheck(req: Request, res: Response, id: string) {
+  const [inv] = await db.select().from(invoices).where(eq(invoices.id, id));
+  if (!inv) {
+    res.status(404).json({ error: "not found" });
+    return null;
+  }
+  if (!userCanAccessFront(req, inv.frontId ?? null)) {
+    res.status(403).json({ error: "front_mismatch" });
+    return null;
+  }
+  return inv;
+}
+
 export function registerBillingAdminRoutes(app: Express): void {
   // GET /api/admin/billing/invoices — list med filtre
   app.get("/api/admin/billing/invoices", requireAdmin, async (req: Request, res: Response) => {
     try {
       const status = (req.query.status as string | undefined)?.split(",").filter(Boolean);
-      const frontId = req.query.frontId as string | undefined;
+      const frontIdQuery = req.query.frontId as string | undefined;
       const search = req.query.q as string | undefined;
       const limit = Math.min(parseInt((req.query.limit as string) ?? "100", 10), 500);
 
+      // Task #332: tving frontId-filter til admin-brukerens front hvis
+      // hen er bundet (ikke superadmin uten frontId).
+      const sessionFrontId = currentSessionFrontId(req);
+      let effectiveFrontId = frontIdQuery;
+      if (sessionFrontId) {
+        if (frontIdQuery && frontIdQuery !== sessionFrontId) {
+          res.status(403).json({ error: "front_mismatch" });
+          return;
+        }
+        effectiveFrontId = sessionFrontId;
+      }
+
       const conds = [];
       if (status && status.length > 0) conds.push(inArray(invoices.status, status));
-      if (frontId) conds.push(eq(invoices.frontId, frontId));
+      if (effectiveFrontId) conds.push(eq(invoices.frontId, effectiveFrontId));
       if (search) conds.push(sql`${invoices.invoiceNumber} ILIKE ${`%${search}%`}`);
       const rows = await db.select({
         invoice: invoices,
@@ -51,8 +78,8 @@ export function registerBillingAdminRoutes(app: Express): void {
   // GET /api/admin/billing/invoices/:id — detalj
   app.get("/api/admin/billing/invoices/:id", requireAdmin, async (req, res) => {
     try {
-      const [inv] = await db.select().from(invoices).where(eq(invoices.id, req.params.id));
-      if (!inv) { res.status(404).json({ error: "not found" }); return; }
+      const inv = await loadInvoiceWithAccessCheck(req, res, req.params.id);
+      if (!inv) return;
       const [extra] = await db.select().from(invoiceExtra).where(eq(invoiceExtra.invoiceId, inv.id));
       const ledger = await db.select().from(invoiceLedger)
         .where(eq(invoiceLedger.invoiceId, inv.id))
@@ -73,6 +100,14 @@ export function registerBillingAdminRoutes(app: Express): void {
   app.post("/api/admin/billing/invoices/issue", requireAdmin, async (req, res) => {
     try {
       const body = issueSchema.parse(req.body);
+      // Task #332: sjekk at admin har tilgang til ordrens front før vi
+      // skriver ut faktura.
+      const [order] = await db.select().from(orders).where(eq(orders.id, body.orderId)).limit(1);
+      if (!order) { res.status(404).json({ error: "order not found" }); return; }
+      if (!userCanAccessFront(req, order.frontId ?? null)) {
+        res.status(403).json({ error: "front_mismatch" });
+        return;
+      }
       const result = await issueInvoice(body.orderId);
       res.json(result);
     } catch (err: unknown) {
@@ -86,6 +121,8 @@ export function registerBillingAdminRoutes(app: Express): void {
   app.post("/api/admin/billing/invoices/:id/pay", requireAdmin, async (req, res) => {
     try {
       const body = paySchema.parse(req.body ?? {});
+      const existing = await loadInvoiceWithAccessCheck(req, res, req.params.id);
+      if (!existing) return;
       const inv = await markInvoicePaid(req.params.id, body.amount, body.reference);
       res.json({ invoice: inv });
     } catch (err: unknown) {
@@ -98,6 +135,8 @@ export function registerBillingAdminRoutes(app: Express): void {
   app.post("/api/admin/billing/invoices/:id/credit", requireAdmin, async (req, res) => {
     try {
       const body = creditSchema.parse(req.body ?? {});
+      const existing = await loadInvoiceWithAccessCheck(req, res, req.params.id);
+      if (!existing) return;
       const credit = await creditInvoice(req.params.id, body.reason);
       res.json({ creditNote: credit });
     } catch (err: unknown) {
@@ -110,6 +149,8 @@ export function registerBillingAdminRoutes(app: Express): void {
   app.post("/api/admin/billing/invoices/:id/writeoff", requireAdmin, async (req, res) => {
     try {
       const body = writeoffSchema.parse(req.body ?? {});
+      const existing = await loadInvoiceWithAccessCheck(req, res, req.params.id);
+      if (!existing) return;
       await writeoffInvoice(req.params.id, body.amount);
       res.json({ ok: true });
     } catch (err: unknown) {

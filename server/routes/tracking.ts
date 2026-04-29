@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
-import { trackingLimiter, publicLimiter, pageviewSchema, conversionSchema, fbTrackSchema, funnelSchema, touchpointSchema, clampInt } from "./shared";
+import { trackingLimiter, publicLimiter, pageviewSchema, conversionSchema, fbTrackSchema, funnelSchema, touchpointSchema, clampInt, parseIncludeAdmin } from "./shared";
 import { trackViewContent, trackInitiateCheckout, trackAddPaymentInfo, trackSubscribe, trackPurchase, trackLead, trackPageView, generateEventId } from "../facebook";
 import { uploadEnhancedConversion, isGoogleAdsConfigured } from "../google-ads";
 import { closeHypothesisLoop } from "../dropout-analyzer";
@@ -17,7 +17,11 @@ import { ensureBehavioralTables } from "../services/behavior-engine";
 export function registerTrackingRoutes(app: Express) {
   app.post("/api/analytics/pageview", trackingLimiter, async (req, res) => {
     try {
-      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
+      // Task #333 — admin-trafikk telles, men flagges via sessions.is_admin
+      // slik at rapporter kan filtrere bort intern aktivitet. Tidligere
+      // early-return skjulte at admin brukte appen og gjorde det umulig
+      // å feilsøke "ingenting blir tracket"-problemer i admin-pålogget kontekst.
+      const isAdminTraffic = !!(req.session as any)?.isAdmin;
       const parsed = pageviewSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
       const { url, title, referrer, visitorId, sessionId, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, utmId, gclid, fbclid, device, browser } = parsed.data;
@@ -39,6 +43,7 @@ export function registerTrackingRoutes(app: Express) {
           device: device || null,
           browser: browser || null,
           trafficType: traffic.type,
+          isAdmin: isAdminTraffic,
         });
       } else {
         if (!session.utmSource && utmSource) {
@@ -153,7 +158,8 @@ export function registerTrackingRoutes(app: Express) {
 
   app.post("/api/analytics/conversion", trackingLimiter, async (req, res) => {
     try {
-      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
+      // Task #333 — admin-konverteringer telles. Filtrer ut i rapporter
+      // ved å joine sessions WHERE is_admin = false.
       const parsed = conversionSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
       const { sessionId, visitorId, orderId, value, utmSource, utmMedium, utmCampaign, landingPage } = parsed.data;
@@ -299,7 +305,10 @@ export function registerTrackingRoutes(app: Express) {
   app.get("/api/analytics/overview", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
-      const overview = await storage.getAnalyticsOverview(days);
+      // Task #361 — admin-trafikk filtreres ut som standard. Send
+      // ?includeAdmin=true for å vise alt (toggle "Inkluder admin-trafikk").
+      const includeAdmin = parseIncludeAdmin(req.query as any);
+      const overview = await storage.getAnalyticsOverview(days, { excludeAdmin: !includeAdmin });
       res.json(overview);
     } catch (error) {
       console.error("Analytics overview error:", error);
@@ -311,10 +320,11 @@ export function registerTrackingRoutes(app: Express) {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 100, 1, 1000);
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const includeAdmin = parseIncludeAdmin(req.query as any);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
-      
-      const pageViews = await storage.getPageViews({ startDate, limit });
+
+      const pageViews = await storage.getPageViews({ startDate, limit, excludeAdmin: !includeAdmin });
       res.json(pageViews);
     } catch (error) {
       console.error("Analytics pageviews error:", error);
@@ -325,10 +335,11 @@ export function registerTrackingRoutes(app: Express) {
   app.get("/api/analytics/conversions", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const includeAdmin = parseIncludeAdmin(req.query as any);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
-      
-      const conversionsList = await storage.getConversions({ startDate });
+
+      const conversionsList = await storage.getConversions({ startDate, excludeAdmin: !includeAdmin });
       res.json(conversionsList);
     } catch (error) {
       console.error("Analytics conversions error:", error);
@@ -338,7 +349,8 @@ export function registerTrackingRoutes(app: Express) {
 
   app.post("/api/analytics/funnel", trackingLimiter, async (req, res) => {
     try {
-      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
+      // Task #333 — admin-funnelhendelser telles. Sessions-tabellen har
+      // is_admin-flagget for å skille intern trafikk i rapporter.
       const parsed = funnelSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
       const { step, visitorId, sessionId, page, utmSource, utmMedium, utmCampaign } = parsed.data;
@@ -360,7 +372,8 @@ export function registerTrackingRoutes(app: Express) {
 
   app.post("/api/analytics/duration", trackingLimiter, async (req, res) => {
     try {
-      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
+      // Task #333 — varigheten oppdateres alltid; intern trafikk filtreres
+      // bort på rapport-siden via sessions.is_admin.
       const { url, duration, visitorId, sessionId } = req.body;
       if (!url || typeof duration !== 'number' || duration < 1 || duration > 1800) {
         return res.status(400).json({ error: "Invalid data" });
@@ -376,7 +389,8 @@ export function registerTrackingRoutes(app: Express) {
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
-      const stats = await storage.getFunnelStats(days);
+      const includeAdmin = parseIncludeAdmin(req.query as any);
+      const stats = await storage.getFunnelStats(days, { excludeAdmin: !includeAdmin });
       res.json(stats);
     } catch (error) {
       console.error("Funnel stats error:", error);
@@ -386,7 +400,8 @@ export function registerTrackingRoutes(app: Express) {
 
   app.post("/api/touchpoint", trackingLimiter, async (req, res) => {
     try {
-      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
+      // Task #333 — admin-touchpoints telles. Filtreres ut i rapporter
+      // ved å joine sessions WHERE is_admin = false.
       const parsed = touchpointSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
       const { visitorId, sessionId, page, scrollDepthMax, scrollDepthAvg, timeOnPageMs, ctaClicks, ctaClickCount, formInteractions, exitIntent, exitIntentCount, bounced, screenWidth, screenHeight, deviceType } = parsed.data;

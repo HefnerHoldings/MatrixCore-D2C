@@ -1,308 +1,167 @@
+import { useMemo, useState } from "react";
+import { useSearch } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { useSourceHealth, adminModulesApi, type SourceHealthCheckRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.emerald;
 
-
-const aiInsights = [
-  {
-    tone: "mulighet" as const,
-    label: "OK",
-    text: "Tilkoblingen til Shopify er stabil — 99,92 % oppetid siste 30 dager",
-    sub: "Ingen feilede webhook-forsøk siste 24 timer. Sync-latency på 184 ms er innenfor måltallet.",
-  },
-  {
-    tone: "advarsel" as const,
-    label: "ADVARSEL",
-    text: "Webhook for fulfillment-events svarer tregere enn vanlig (4,2 sek)",
-    sub: "Påvirker 8 ordre i kø. Vurder å bytte til polling, eller varsle drift.",
-  },
-];
-
-type DetailRow = { label: string; value: React.ReactNode; mono?: boolean };
-
-const detaljer: DetailRow[] = [
-  { label: "Plattform", value: "Shopify" },
-  { label: "Domene", value: "royal-tan.no", mono: true },
-  { label: "Butikk-ID", value: "rt-prod-2025", mono: true },
-  { label: "API-versjon", value: "2026-01", mono: true },
-  { label: "Etablert", value: "12. mar 2025" },
-  { label: "Eier", value: "Silje Larsen — Daglig leder" },
-];
-
-const helsesjekker = [
-  { label: "OAuth-token gyldig", status: "ok", note: "fornyes automatisk om 28 dager" },
-  { label: "Webhook-mottak", status: "ok", note: "184 events siste time" },
-  { label: "Produktkatalog-sync", status: "ok", note: "sist synket for 2 min" },
-  { label: "Ordre-stream", status: "warn", note: "fulfillment forsinket 4,2 sek" },
-  { label: "Lagerbeholdning", status: "ok", note: "match 100 % på 87 SKUer" },
-];
-
-const skopes = [
-  "read_orders",
-  "write_orders",
-  "read_products",
-  "write_products",
-  "read_customers",
-  "read_fulfillments",
-  "read_inventory",
-  "write_inventory",
-];
-
-const mapping = [
-  { from: "order.id", to: "orders.external_id", transform: "direkte" },
-  { from: "order.total_price", to: "orders.amount_nok", transform: "1:1 (NOK)" },
-  { from: "order.created_at", to: "orders.placed_at", transform: "ISO 8601 → UTC" },
-  { from: "order.customer.email", to: "customers.email", transform: "lowercase + trim" },
-  { from: "order.shipping_address.zip", to: "addresses.postnummer", transform: "padding 4 siffer" },
-  { from: "order.line_items[].sku", to: "order_lines.sku", transform: "direkte" },
-  { from: "product.id", to: "products.external_id", transform: "direkte" },
-  { from: "product.variant.price", to: "products.price_nok", transform: "1:1 (NOK)" },
-  { from: "customer.tags", to: "customers.segments", transform: "splitt på komma" },
-  { from: "fulfillment.tracking_number", to: "shipments.tracking_no", transform: "direkte" },
-];
+function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
+  const cls = tone === "warn" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-slate-50 border-slate-100 text-slate-500";
+  return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+}
 
 function HealthDot({ tone }: { tone: "ok" | "warn" | "crit" }) {
   const color = tone === "ok" ? "#10B981" : tone === "warn" ? "#F59E0B" : "#F43F5E";
+  return <span className="inline-block w-2 h-2 rounded-full shrink-0" style={{ background: color, boxShadow: `0 0 6px ${color}` }} aria-hidden="true" />;
+}
+
+function HealthCheckDrawer({ open, onClose, onSaved, sourceId }: { open: boolean; onClose: () => void; onSaved: () => void; sourceId: string }) {
+  const [label, setLabel] = useState("");
+  const [status, setStatus] = useState("ok");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!open) return null;
   return (
-    <span
-      className="inline-block w-2 h-2 rounded-full shrink-0"
-      style={{ background: color, boxShadow: `0 0 6px ${color}` }}
-      aria-hidden="true"
-    />
+    <div className="fixed inset-0 z-50 flex" data-testid="overlay-health-drawer">
+      <div className="flex-1 bg-black/40" onClick={onClose} />
+      <div className="w-[420px] bg-white shadow-2xl p-6 overflow-y-auto">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold">Ny helse-sjekk</h2>
+          <button onClick={onClose} className="text-slate-500" data-testid="btn-close-health-drawer">✕</button>
+        </div>
+        <div className="space-y-4">
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Etikett</label>
+            <input value={label} onChange={(e) => setLabel(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-health-label" placeholder="OAuth-token gyldig" />
+          </div>
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Status</label>
+            <select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-health-status">
+              <option value="ok">OK</option><option value="warn">Advarsel</option><option value="crit">Kritisk</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Notat</label>
+            <input value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-health-note" placeholder="fornyes automatisk om 28 dager" />
+          </div>
+          {error && <div className="text-[12px] text-rose-600">{error}</div>}
+          <div className="flex justify-end gap-2 pt-4 border-t">
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            <button
+              disabled={!label.trim() || saving}
+              onClick={async () => {
+                setSaving(true); setError(null);
+                try {
+                  await adminModulesApi.createSourceHealth(sourceId, { label: label.trim(), status, note: note || null });
+                  onSaved(); onClose();
+                  setLabel(""); setNote(""); setStatus("ok");
+                } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setSaving(false); }
+              }}
+              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+              data-testid="btn-save-health"
+            >{saving ? "Lagrer…" : "Opprett sjekk"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
 export default function KildeDetalj() {
+  const search = useSearch();
+  const sourceId = useMemo(() => {
+    const params = new URLSearchParams(search);
+    return params.get("sourceId") || "default";
+  }, [search]);
+  const qc = useQueryClient();
+
+  const healthQ = useSourceHealth(sourceId);
+  const checks = useMemo<SourceHealthCheckRow[]>(() => healthQ.data?.rows ?? [], [healthQ.data]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/sources/health", sourceId] });
+
+  const onDelete = async (h: SourceHealthCheckRow) => {
+    if (!confirm(`Slette sjekk «${h.label}»?`)) return;
+    await adminModulesApi.deleteSourceHealth(h.id);
+    refresh();
+  };
+
+  const okCount = checks.filter((c) => c.status === "ok").length;
+  const warnCount = checks.filter((c) => c.status !== "ok").length;
+  const aiInsights = useMemo(() => {
+    if (!healthQ.isSuccess) return [];
+    if (checks.length === 0) {
+      return [{ tone: "advarsel" as const, label: "INGEN DATA", text: "Ingen helse-sjekker registrert", sub: "Legg til sjekker for å overvåke tilkoblingen." }];
+    }
+    return [
+      { tone: warnCount === 0 ? ("mulighet" as const) : ("advarsel" as const), label: warnCount === 0 ? "OK" : "ADVARSEL",
+        text: warnCount === 0 ? "Alle sjekker er OK" : `${warnCount} sjekker krever oppmerksomhet`,
+        sub: warnCount === 0 ? "Tilkoblingen er stabil." : "Vurder å re-syncher eller kontakte drift." },
+      { tone: "mulighet" as const, label: "OPPETID", text: `${okCount}/${checks.length} sjekker grønne`, sub: "Sjekkene oppdateres når du legger inn nye observasjoner." },
+    ];
+  }, [healthQ.isSuccess, checks.length, okCount, warnCount]);
+
   return (
+    <>
     <NerveShell
-      activeHub="koblinger"
-      brand="Royal Tan"
-      productName="MATRIX"
-      pageCrumbs={["Koblinger", "Kilder", "Shopify"]}
-      pageTitle="Shopify — royal-tan.no"
-      pageSubtitle="Tilkobling, helsestatus og felt-mapping for hovedbutikken"
-      nav={koblingerNav("butikker")}
-      accent={accent}
+      activeHub="koblinger" brand="Royal Tan" productName="MATRIX"
+      pageCrumbs={["Koblinger", "Kilder", sourceId]}
+      pageTitle={`Kilde — ${sourceId}`}
+      pageSubtitle="Tilkobling og helsestatus"
+      nav={koblingerNav("butikker")} accent={accent}
       headerActions={
-        <>
-          <button
-            className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
-            data-testid="btn-test-connection"
-          >
-            ◎ Test tilkobling
-          </button>
-          <button
-            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
-            data-testid="btn-resync-now"
-          >
-            ↻ Re-syncher nå
-          </button>
-        </>
+        <button onClick={() => setDrawerOpen(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-health-check">+ Ny helse-sjekk</button>
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Shopify — royal-tan.no</div>
-        <div className="text-sm text-slate-500 mt-0.5">
-          Hovedbutikk · 87 produkter · 1 432 aktive kunder · alle hubs leser fra denne kilden.
+        <div className="text-[22px] font-semibold text-slate-900">Kilde — {sourceId}</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-source-sub">
+          {healthQ.isSuccess ? `${checks.length} helse-sjekker · ${okCount} OK · ${warnCount} ikke-OK` : "Henter helse-data…"}
         </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 border-l-4 border-l-emerald-500 bg-gradient-to-r from-emerald-50 to-white p-6">
-        <div className="grid grid-cols-4 gap-6">
-          <div data-testid="banner-col-status">
-            <div className="flex items-start gap-3">
-              <span
-                className="w-4 h-4 rounded-full bg-emerald-500 mt-1.5 shrink-0"
-                style={{ boxShadow: "0 0 8px #10B981" }}
-                aria-hidden="true"
-              />
-              <div>
-                <div className="text-xl font-semibold text-slate-900 leading-tight">Tilkoblet</div>
-                <div className="text-[12px] text-slate-500 mt-0.5">Stabil siden 12 dager</div>
-                <span className="inline-block mt-2 text-[10px] font-mono tracking-wider px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">PRODUKSJON</span>
-              </div>
-            </div>
-          </div>
-
-          <div data-testid="banner-col-sync">
-            <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">Siste sync</div>
-            <div className="text-lg font-semibold text-slate-900 mt-1 leading-none">for 2 min</div>
-            <div className="text-[12px] text-slate-600 mt-1">produkter + ordre</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Neste om 8 min</div>
-            <button
-              className="mt-2 text-[11px] font-medium text-emerald-700 border border-emerald-300 rounded px-2.5 py-1 hover:bg-emerald-50"
-              data-testid="btn-force-sync"
-            >
-              ↻ Tving sync nå
-            </button>
-          </div>
-
-          <div data-testid="banner-col-helse">
-            <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Helse</div>
-            <ul className="space-y-1 text-[12px] text-slate-700">
-              <li><span className="text-slate-500">Latency:</span> <span className="font-mono">142 ms</span> <span className="text-slate-400">(snitt 7d)</span></li>
-              <li><span className="text-slate-500">Oppetid:</span> <span className="font-mono">99,92 %</span></li>
-              <li><span className="text-slate-500">Feil siste 24t:</span> <span className="font-mono">0</span></li>
-            </ul>
-          </div>
-
-          <div data-testid="banner-col-versjon">
-            <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Versjon</div>
-            <ul className="space-y-1 text-[12px] text-slate-700">
-              <li>Shopify Plus 2024-04</li>
-              <li>API <span className="font-mono">v2024-04</span></li>
-              <li>Webhooks: <span className="font-mono">8 aktive</span></li>
-              <li>Felt-mapping: <span className="font-mono">47/47</span> <span className="text-emerald-600">✓</span></li>
-            </ul>
-          </div>
-        </div>
-      </div>
-
-      <AiInsightRow items={aiInsights} />
+      {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
       <div className="grid grid-cols-12 gap-4">
         <Card
-          className="col-span-8"
-          title="Tilkoblings-detaljer"
-          subtitle="OAuth-basert · administrert av matrixCORE"
-          action={
-            <button
-              className={`text-[11px] ${accent.text} font-mono tracking-wider`}
-              data-testid="btn-edit-connection"
-            >
-              REDIGER →
-            </button>
-          }
-        >
-          <dl className="divide-y divide-slate-100 text-sm">
-            {detaljer.map((d) => (
-              <div
-                key={d.label}
-                className="grid grid-cols-3 gap-4 py-2.5 first:pt-0 last:pb-0"
-                data-testid={`row-detail-${d.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-              >
-                <dt className="text-[11px] uppercase tracking-[0.15em] text-slate-500 font-mono pt-0.5">
-                  {d.label}
-                </dt>
-                <dd className={`col-span-2 text-slate-800 ${d.mono ? "font-mono text-[13px]" : ""}`}>
-                  {d.value}
-                </dd>
-              </div>
-            ))}
-
-            <div className="grid grid-cols-3 gap-4 py-2.5">
-              <dt className="text-[11px] uppercase tracking-[0.15em] text-slate-500 font-mono pt-0.5">
-                Webhook-URL
-              </dt>
-              <dd className="col-span-2 flex items-center gap-2">
-                <code className="flex-1 text-[12px] text-slate-700 font-mono bg-slate-50 border border-slate-200 rounded px-2 py-1 truncate">
-                  https://api.royaltan.no/hooks/shopify/abc123
-                </code>
-                <button
-                  className="text-[11px] px-2 py-1 border border-slate-300 rounded hover:bg-slate-50 font-mono tracking-wider"
-                  data-testid="btn-copy-webhook"
-                >
-                  ▤ Kopier
-                </button>
-              </dd>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4 py-2.5 last:pb-0">
-              <dt className="text-[11px] uppercase tracking-[0.15em] text-slate-500 font-mono pt-0.5">
-                Skopes
-              </dt>
-              <dd className="col-span-2 flex flex-wrap gap-1.5">
-                {skopes.map((s) => (
-                  <span
-                    key={s}
-                    className={`text-[11px] font-mono px-2 py-0.5 rounded ${accent.soft} ${accent.text}`}
-                    data-testid={`chip-scope-${s}`}
-                  >
-                    {s}
-                  </span>
-                ))}
-              </dd>
-            </div>
-          </dl>
-        </Card>
-
-        <Card
-          className="col-span-4"
+          className="col-span-12"
           title="Helsestatus"
-          subtitle="Sjekker hver 60. sekund"
-          action={
-            <span className={`text-[11px] ${accent.text} font-mono tracking-wider`}>4 OK · 1 !</span>
-          }
+          subtitle="Real-time sjekker fra databasen"
+          action={<span className={`text-[11px] ${accent.text} font-mono tracking-wider`}>{okCount} OK · {warnCount} !</span>}
         >
-          <ul className="space-y-3">
-            {helsesjekker.map((h) => (
-              <li
-                key={h.label}
-                className="flex items-start gap-3"
-                data-testid={`row-health-${h.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-              >
-                <HealthDot tone={h.status as "ok" | "warn" | "crit"} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-slate-800 leading-tight">{h.label}</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{h.note}</div>
-                </div>
-                <StatusPill tone={h.status === "ok" ? "ok" : "warn"}>
-                  {h.status === "ok" ? "OK" : "Treg"}
-                </StatusPill>
-              </li>
-            ))}
-          </ul>
+          {healthQ.isLoading && <StateNote testId="state-health-loading">Henter helse-sjekker…</StateNote>}
+          {healthQ.isError && <StateNote testId="state-health-error" tone="warn">Feil: {(healthQ.error as Error).message}</StateNote>}
+          {healthQ.isSuccess && checks.length === 0 && (
+            <div className="py-10 text-center" data-testid="empty-health-checks">
+              <div className="text-sm text-slate-700 font-medium">Ingen helse-sjekker ennå.</div>
+              <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett din første helse-sjekk for denne kilden.</div>
+              <button onClick={() => setDrawerOpen(true)} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-health">Opprett din første helse-sjekk</button>
+            </div>
+          )}
+          {checks.length > 0 && (
+            <ul className="space-y-3">
+              {checks.map((h) => (
+                <li key={h.id} className="flex items-start gap-3" data-testid={`row-health-${h.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}>
+                  <HealthDot tone={(h.status as "ok" | "warn" | "crit")} />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-slate-800 leading-tight">{h.label}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{h.note ?? "—"} · sjekket {new Date(h.lastRunAt).toLocaleString("nb-NO")}</div>
+                  </div>
+                  <StatusPill tone={h.status === "ok" ? "ok" : h.status === "crit" ? "crit" : "warn"}>
+                    {h.status === "ok" ? "OK" : h.status === "crit" ? "Kritisk" : "Treg"}
+                  </StatusPill>
+                  <button onClick={() => onDelete(h)} className="text-[11px] text-rose-600 hover:underline shrink-0" data-testid={`btn-delete-health-${h.id}`}>Slett</button>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       </div>
-
-      <Card
-        title="Felt-mapping"
-        subtitle="10 av 18 felter — automatisk foreslått av matrixCORE"
-        action={
-          <button
-            className={`text-[11px] ${accent.text} font-mono tracking-wider`}
-            data-testid="btn-add-mapping"
-          >
-            + LEGG TIL MAPPING
-          </button>
-        }
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2 font-medium">Shopify-felt</th>
-                <th className="text-left py-2 font-medium w-6"></th>
-                <th className="text-left py-2 font-medium">Matrix-felt</th>
-                <th className="text-left py-2 font-medium">Transform</th>
-                <th className="text-right py-2 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {mapping.map((m, i) => (
-                <tr
-                  key={m.from}
-                  className="hover:bg-slate-50 transition"
-                  data-testid={`row-mapping-${i}`}
-                >
-                  <td className="py-2.5 font-mono text-[12px] text-slate-700">{m.from}</td>
-                  <td className="py-2.5 text-slate-400 text-center">→</td>
-                  <td className="py-2.5 font-mono text-[12px] text-slate-700">{m.to}</td>
-                  <td className="py-2.5 text-[12px] text-slate-500">{m.transform}</td>
-                  <td className="py-2.5 text-right">
-                    <button
-                      className={`text-[11px] ${accent.text} font-mono tracking-wider`}
-                      data-testid={`btn-edit-mapping-${i}`}
-                    >
-                      ENDRE →
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
     </NerveShell>
+    <HealthCheckDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} sourceId={sourceId} />
+    </>
   );
 }

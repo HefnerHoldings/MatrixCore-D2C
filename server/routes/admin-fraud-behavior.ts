@@ -51,7 +51,28 @@ export function registerAdminBehavioralFraudRoutes(app: Express) {
         ORDER BY COALESCE(last_composite_score, 0) DESC, last_seen_at DESC
         LIMIT ${limit}
     `);
-    res.json({ profiles: rows.rows });
+
+    // Task #344 — når oppslaget er på en spesifikk visitor (typisk fra
+    // OrderDetailDialog), vedlegger vi hele label-historikken slik at
+    // saksbehandleren kan se om profilen har vippet frem og tilbake.
+    // For listevisning (uten visitorId) hopper vi over dette for å unngå
+    // én ekstra query per rad.
+    let profiles = rows.rows as Array<Record<string, unknown> & { id: string; tenant_id: string }>;
+    if (visitorIdFilter && profiles.length > 0) {
+      const profile = profiles[0];
+      const history = await db.execute<Record<string, unknown>>(sql`
+        SELECT id, label, reason, labeled_by, labeled_at
+          FROM analyst_labels
+          WHERE tenant_id = ${profile.tenant_id}
+            AND reference_kind = 'profile'
+            AND reference_id = ${profile.id}
+          ORDER BY labeled_at DESC
+          LIMIT 50
+      `);
+      profiles = [{ ...profile, labelHistory: history.rows }, ...profiles.slice(1)];
+    }
+
+    res.json({ profiles });
   }));
 
   app.get("/api/admin/behavioral/profiles/:id", requireAdmin, asyncHandler(async (req, res) => {
@@ -103,7 +124,10 @@ export function registerAdminBehavioralFraudRoutes(app: Express) {
     if (!p) return res.status(404).json({ error: "profil ikke funnet" });
 
     const sess = (req as unknown as { session?: { adminUserId?: string; userId?: string } }).session;
-    const adminId = sess?.adminUserId ?? sess?.userId ?? "admin";
+    const adminId = sess?.adminUserId ?? sess?.userId;
+    if (!adminId) {
+      return res.status(401).json({ error: "Ikke autorisert" });
+    }
     const label = parsed.data.label;
 
     if (label === "retire") {
@@ -168,7 +192,10 @@ export function registerAdminBehavioralFraudRoutes(app: Express) {
     const s = sig.rows[0];
     if (!s) return res.status(404).json({ error: "signatur ikke funnet" });
     const sess = (req as unknown as { session?: { adminUserId?: string; userId?: string } }).session;
-    const adminId = sess?.adminUserId ?? sess?.userId ?? "admin";
+    const adminId = sess?.adminUserId ?? sess?.userId;
+    if (!adminId) {
+      return res.status(401).json({ error: "Ikke autorisert" });
+    }
 
     if (parsed.data.label === "retire") {
       await db.execute(sql`

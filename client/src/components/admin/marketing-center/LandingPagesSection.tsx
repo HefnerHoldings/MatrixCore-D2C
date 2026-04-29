@@ -10,12 +10,12 @@ import {
 import type { LandingPagesResponse } from "./types";
 import { fmt, crColor } from "./utils";
 
-export function LandingPagesSection({ days }: { days: number }) {
+export function LandingPagesSection({ days, includeAdmin = false }: { days: number; includeAdmin?: boolean }) {
   const [expandedPage, setExpandedPage] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery<LandingPagesResponse>({
-    queryKey: ["mc-landing-pages", days],
-    queryFn: () => apiRequest<LandingPagesResponse>(`/api/admin/marketing-center/landing-pages?days=${days}`),
+    queryKey: ["mc-landing-pages", days, includeAdmin],
+    queryFn: () => apiRequest<LandingPagesResponse>(`/api/admin/marketing-center/landing-pages?days=${days}&includeAdmin=${includeAdmin}`),
     refetchInterval: 60000,
   });
 

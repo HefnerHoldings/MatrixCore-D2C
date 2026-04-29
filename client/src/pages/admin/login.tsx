@@ -4,9 +4,29 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Lock, User, AlertCircle } from "lucide-react";
 import { Link, useLocation } from "wouter";
+import { queryClient } from "@/lib/queryClient";
 
 interface AdminLoginProps {
   onLogin: () => void;
+}
+
+/**
+ * Henter `?return=<encoded-path>` fra URL-en. Vi godtar kun interne
+ * admin-paths (som starter med `/admin`) for å hindre open-redirect mot
+ * eksterne mål.
+ */
+function readSafeReturnPath(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("return");
+  if (!raw) return null;
+  try {
+    const decoded = decodeURIComponent(raw);
+    if (!decoded.startsWith("/admin")) return null;
+    if (decoded.startsWith("/admin/innlogging")) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
 }
 
 export default function AdminLogin({ onLogin }: AdminLoginProps) {
@@ -49,8 +69,14 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
       const data = await res.json();
 
       if (res.ok && data.success) {
+        // Tving bort cachet "ikke-pålogget"-tilstand fra useAdminMe
+        // før vi navigerer videre — ellers ser shellet en stund tilbake
+        // på den gamle 401-svar.
+        await queryClient.invalidateQueries({ queryKey: ["/api/admin/me"] });
+        await queryClient.invalidateQueries({ queryKey: ["/api/admin/session"] });
         onLogin();
-        setLocation("/admin");
+        const target = readSafeReturnPath() ?? "/admin";
+        setLocation(target);
       } else {
         setError(data.error || "Innlogging feilet");
       }

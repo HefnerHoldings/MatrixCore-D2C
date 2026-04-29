@@ -264,7 +264,16 @@ export default function RetargetPage() {
     if (phoneNumber.length < 8) return;
     setLoading(true);
     try {
-      const response = await apiRequest("POST", "/api/order/lookup", { phone: phoneNumber });
+      const lookupToken = await (await import("@/lib/lookupToken")).getLookupToken();
+      const response = await fetch("/api/order/lookup", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          ...(lookupToken ? { "X-Lookup-Token": lookupToken } : {}),
+        },
+        body: JSON.stringify({ phone: phoneNumber }),
+      });
       const data = await response.json();
       if (data.found && data.customer) {
         setFormData({

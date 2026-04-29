@@ -24,6 +24,18 @@ export interface OverviewData {
   };
   days: number;
   experimentId: string | null;
+  // Task #361 — sanity-tellere: viser hvor mye admin-trafikken
+  // utgjør i perioden så frontend kan rendre "kun reell trafikk"
+  // vs "inkl. admin" ved siden av KPI-ene.
+  adminTraffic?: {
+    excludeAdmin: boolean;
+    realVisitors: number;
+    adminVisitors: number;
+    totalVisitorsInclAdmin: number;
+    realConversions: number;
+    adminConversions: number;
+    totalConversionsInclAdmin: number;
+  };
 }
 
 export interface LandingPageData {

@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, setupCustomerPortalSession, adminLogin, adminLogout, checkAdminSession, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
+import { setupAuth, setupCustomerPortalSession, adminLogin, adminLogout, checkAdminSession, getAdminMe, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
@@ -35,8 +35,11 @@ import { registerSubscriptionCampaignRoutes } from "./routes/subscription-campai
 import { registerTrackingRoutes } from "./routes/tracking";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerIntelligenceRoutes } from "./routes/intelligence";
+import { registerSidebarCountsRoutes } from "./routes/sidebar-counts";
 import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
+import { registerAdminInviteRoutes } from "./routes/admin-invites";
+import { registerAdminDiscountCodeRoutes } from "./routes/admin-discount-codes";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
 import { registerReviewRoutes } from "./routes/reviews";
 import { registerPipelineProposalRoutes } from "./routes/pipeline-proposals";
@@ -76,6 +79,7 @@ import { registerPortalRoutes } from "./routes/portal";
 import { registerPartnerRoutes } from "./routes/partner";
 import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerAdminServicesRoutes } from "./routes/admin-services";
+import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerCheckoutRoutes } from "./routes/checkout";
 import { registerEngineApiRoutes } from "./routes/engine-api";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
@@ -168,6 +172,19 @@ async function ensureRetryCountColumn(): Promise<void> {
   }
 }
 
+// Task #332: legg til front_id på users så vi kan binde admin-brukere til
+// en spesifikk front og hindre kryss-front-tilgang i faktura/betalings-API.
+async function ensureUsersFrontIdColumn(): Promise<void> {
+  try {
+    await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS front_id VARCHAR`);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!message.includes('already exists')) {
+      logger.error("Schema", "Failed to add users.front_id column", { error: message });
+    }
+  }
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -176,6 +193,7 @@ export async function registerRoutes(
   setupAuth(app);
   app.use(csrfProtection);
 
+  await ensureUsersFrontIdColumn();
   await seedSuperAdmin();
   await seedAdminKaisa();
   await ensureRetryCountColumn();
@@ -511,9 +529,12 @@ export async function registerRoutes(
   app.post("/api/admin/login", loginLimiter, adminLogin);
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
+  app.get("/api/admin/me", getAdminMe);
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
+  registerAdminInviteRoutes(app);
+  registerAdminDiscountCodeRoutes(app);
   registerContentCategoryRoutes(app);
   registerContentArticleRoutes(app);
   registerAnalyticsRoutes(app);
@@ -522,6 +543,7 @@ export async function registerRoutes(
   registerSubscriptionAdminRoutes(app);
   registerSubscriptionCampaignRoutes(app);
   registerIntelligenceRoutes(app);
+  registerSidebarCountsRoutes(app);
   registerMediaSeoRoutes(app);
   registerReviewRoutes(app);
   registerPipelineProposalRoutes(app);
@@ -560,6 +582,7 @@ export async function registerRoutes(
   setupCustomerPortalSession(app);
   registerCustomerPortalRoutes(app);
   registerAdminServicesRoutes(app);
+  registerAdminModulesRoutes(app);
   registerCheckoutRoutes(app);
   await registerEngineApiRoutes(app);
   registerCreativeStudioRoutes(app);

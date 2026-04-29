@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useEscClose } from "./_shell";
 import { useMockApiMutation, useMockApiResource } from "@/lib/useMockApi";
 import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
-import IdentitetsGraf from "./IdentitetsGraf";
+import IdentitetsGraf from "./_IdentitetsGraf";
 import { formatNok } from "@/hooks/useAdminApi";
 
 // Task #227 (T7) — utvidet Kunde-360: 5 nye faner + identitets-graf + saksmappe-eksport.
@@ -110,10 +110,9 @@ export type KundeRecord = {
 };
 
 const standardRecord: KundeRecord = {
-  id: "AB",
-  navn: "Anna Bergersen",
-  initialer: "AB",
-  segment: "VIP",
+  id: "—",
+  navn: "—",
+  initialer: "—",
 };
 
 const tagTone: Record<string, string> = {

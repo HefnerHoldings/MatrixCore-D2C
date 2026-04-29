@@ -227,7 +227,15 @@ export default function Abokampanjer() {
     }
   }, [selected, creating]);
 
-  const upsert = useMutation({
+  // Optimistic upsert: oppdaterer kampanjelisten umiddelbart, og ruller
+  // tilbake til snapshot ved feil (typisk 409 fra slug-konflikter).
+  // `onSettled` re-invaliderer alltid så server blir ny sannhets-kilde.
+  const upsert = useMutation<
+    { campaign: SubscriptionCampaignRow },
+    unknown,
+    void,
+    { previous: { campaigns: SubscriptionCampaignRow[] } | undefined }
+  >({
     mutationFn: async () => {
       const body = {
         name: form.name,
@@ -259,23 +267,73 @@ export default function Abokampanjer() {
         body: JSON.stringify(body),
       });
     },
+    onMutate: async () => {
+      // Stopp pågående refetcher så de ikke overskriver vår optimistiske
+      // snapshot mellom mutate og settled.
+      await queryClient.cancelQueries({ queryKey: ["admin", "subscription-campaigns"] });
+      const previous = queryClient.getQueryData<{ campaigns: SubscriptionCampaignRow[] }>(["admin", "subscription-campaigns"]);
+      if (previous && !creating && selected) {
+        // Optimistisk: oppdater navn/status/slug på selektert rad slik at
+        // listen reflekterer endringen umiddelbart.
+        queryClient.setQueryData<{ campaigns: SubscriptionCampaignRow[] }>(["admin", "subscription-campaigns"], {
+          campaigns: previous.campaigns.map((c) =>
+            c.id === selected.id ? { ...c, name: form.name, slug: form.slug, status: form.status } : c,
+          ),
+        });
+      }
+      return { previous };
+    },
+    onError: (err, _vars, ctx) => {
+      // Rull tilbake snapshot ved feil (409, 500, nettverksfeil, …).
+      if (ctx?.previous) {
+        queryClient.setQueryData(["admin", "subscription-campaigns"], ctx.previous);
+      }
+      toast({ title: "Lagring feilet", description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    },
     onSuccess: (r) => {
       toast({ title: creating ? "Abo-kampanje opprettet" : "Endringer lagret" });
-      queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaigns"] });
       setCreating(false);
       setSelectedId(r.campaign.id);
     },
-    onError: (err) => toast({ title: "Lagring feilet", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
   });
 
-  const remove = useMutation({
+  // Optimistic delete: fjern raden umiddelbart, rull tilbake hvis serveren
+  // svarer med feil. `onSettled` re-synkroniserer uansett resultat.
+  const remove = useMutation<
+    unknown,
+    unknown,
+    void,
+    { previous: { campaigns: SubscriptionCampaignRow[] } | undefined; deletedId: string | null }
+  >({
     mutationFn: () => apiRequest(`/api/admin/subscription-campaigns/${selected!.id}`, { method: "DELETE" }),
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: ["admin", "subscription-campaigns"] });
+      const previous = queryClient.getQueryData<{ campaigns: SubscriptionCampaignRow[] }>(["admin", "subscription-campaigns"]);
+      const deletedId = selected?.id ?? null;
+      if (previous && deletedId) {
+        queryClient.setQueryData<{ campaigns: SubscriptionCampaignRow[] }>(["admin", "subscription-campaigns"], {
+          campaigns: previous.campaigns.filter((c) => c.id !== deletedId),
+        });
+      }
+      return { previous, deletedId };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(["admin", "subscription-campaigns"], ctx.previous);
+      }
+      toast({ title: "Sletting feilet", description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+    },
     onSuccess: () => {
       toast({ title: "Kampanjen ble slettet" });
-      queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaigns"] });
       setSelectedId(null);
     },
-    onError: (err) => toast({ title: "Sletting feilet", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaigns"] });
+    },
   });
 
   const testOrder = useMutation({
@@ -286,6 +344,7 @@ export default function Abokampanjer() {
     onSuccess: (r) => {
       toast({ title: "Test-bestilling opprettet", description: `Ordre ${r.orderId.slice(0, 8)} • abonnement ${r.subscriptionId ? r.subscriptionId.slice(0, 8) : "—"}` });
       queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
     },
     onError: (err) => toast({ title: "Test-bestilling feilet", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
   });

@@ -18,6 +18,7 @@ import {
   CopyButton, StatusBadge, KPICard, SectionPanel, TagInput,
   MiniStat, CopyAllButton,
 } from "./AdsManagerTab-helpers";
+import { CreativeFeedbackPanel } from "./CreativeFeedbackPanel";
 
 export function CampaignListView({ campaigns, onSelect }: { campaigns: Campaign[]; onSelect: (id: string) => void }) {
   if (campaigns.length === 0) {
@@ -245,6 +246,14 @@ export function AdSetDetailView({ campaignId, campaigns, onEdit }: {
                     <MiniStat label="CPA" value={variant.cpa > 0 ? formatKr(variant.cpa) : "–"} />
                   </div>
                 )}
+              </div>
+
+              <div className="mt-4 -mx-5 -mb-5 border-t border-stone-100">
+                <CreativeFeedbackPanel
+                  creativeId={variant.creativeId}
+                  variantId={variant.id}
+                  compact
+                />
               </div>
             </div>
           ))

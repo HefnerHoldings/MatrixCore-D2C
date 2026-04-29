@@ -3,6 +3,7 @@ import { useEscClose } from "./_shell";
 import { loadArticleDraft, saveArticleDraft, loadJSON, saveJSON, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { useMockApiResource, useMockApiMutation } from "@/lib/useMockApi";
 import { useArticle } from "@/hooks/useAdminApi";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,7 +45,6 @@ type ArtikkelDetalj = {
 const standardRecord: ArtikkelRecord = {
   id: "Ny",
   tittel: "Slik velger du riktig sjattering for din hudtype",
-  forfatter: "Solveig Eide",
   status: "Utkast",
 };
 
@@ -289,9 +289,26 @@ function ordTeller(avsnitt: string[]): number {
   return avsnitt.reduce((acc, p) => acc + p.trim().split(/\s+/).filter(Boolean).length, 0);
 }
 
+// Fjerner dev-only "TODO:"-strenger fra fixture-data så de ikke lekker ut
+// til ekte admin-brukere. I dev (mockup-sandbox) beholder vi dem så designere
+// fortsatt ser hvor det mangler innhold.
+const IS_DEV_FIXTURE = import.meta.env.DEV;
+function sanitizeFixtureAvsnitt(avsnitt: string[]): string[] {
+  if (IS_DEV_FIXTURE) return avsnitt;
+  return avsnitt.filter((line) => !/^\s*TODO\b/i.test(line));
+}
+function sanitizeFixtureDetalj(d: ArtikkelDetalj): ArtikkelDetalj {
+  if (IS_DEV_FIXTURE) return d;
+  const cleaned = sanitizeFixtureAvsnitt(d.avsnitt);
+  if (cleaned.length === d.avsnitt.length) return d;
+  return { ...d, avsnitt: cleaned };
+}
+
 function EditorBody({ onClose, record }: { onClose: () => void; record?: ArtikkelRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
+  const { user: innloggetBruker } = useAdminMe();
+  const innloggetNavn = innloggetBruker?.name ?? "—";
   const isUuid = UUID_RE.test(r.id);
 
   // Når r.id er en UUID, hent ekte artikkel fra backend.
@@ -322,12 +339,12 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
     realDetalj ??
     (resourceState.status === "ready"
       ? resourceState.data
-      : detaljerByArtikkel[r.id] ?? standardDetalj);
+      : sanitizeFixtureDetalj(detaljerByArtikkel[r.id] ?? standardDetalj));
   const dashOffset = `${detalj.kvalitetScore} 100`;
 
   const historikkNokkel = `artikkel-historikk:${r.id}`;
   const seedUtkast: ArtikkelUtkast = { tittel: r.tittel, avsnitt: detalj.avsnitt };
-  const forfatterNavn = r.forfatter ?? "Solveig Eide";
+  const forfatterNavn = r.forfatter ?? innloggetNavn;
 
   const [tittel, setTittel] = useState<string>(r.tittel);
   const [avsnitt, setAvsnitt] = useState<string[]>(detalj.avsnitt);
@@ -577,7 +594,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       </div>
 
       <footer className="h-14 bg-white border-t border-slate-200 flex items-center justify-between px-4">
-        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? "Solveig Eide"}</div>
+        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? innloggetNavn}</div>
         <div className="flex items-center gap-2">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">Forhåndsvis</button>
           <button onClick={() => lagreNa(tittel, avsnitt)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">Lagre utkast</button>

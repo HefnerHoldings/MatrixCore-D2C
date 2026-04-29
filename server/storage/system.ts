@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { eq, ne, desc, and, gte, lte, sql, count } from "drizzle-orm";
+import { eq, ne, desc, and, gte, lte, sql, count, isNull, or, gt } from "drizzle-orm";
 import {
   type Site, type InsertSite, sites,
   type ApiKey, type InsertApiKey, apiKeys,
@@ -16,6 +16,8 @@ import {
   type AdminNotification, type InsertAdminNotification, adminNotifications,
   type CommunicationLog, type InsertCommunicationLog, communicationLogs,
   type EmailTemplate, type InsertEmailTemplate, emailTemplates,
+  type UserInvite, type InsertUserInvite, userInvites,
+  type DiscountCode, type InsertDiscountCode, discountCodes,
 } from "@shared/schema";
 
 export async function getSites(): Promise<Site[]> {
@@ -689,4 +691,118 @@ export async function setEmailTemplateActive(type: string, isActive: boolean, de
     isActive,
   }).returning();
   return created;
+}
+
+// =====================================================================
+// User invites
+// =====================================================================
+
+export async function listUserInvites(): Promise<UserInvite[]> {
+  return db.select().from(userInvites).orderBy(desc(userInvites.createdAt));
+}
+
+export async function getPendingUserInvites(): Promise<UserInvite[]> {
+  const now = new Date();
+  return db
+    .select()
+    .from(userInvites)
+    .where(
+      and(
+        isNull(userInvites.acceptedAt),
+        isNull(userInvites.revokedAt),
+        gt(userInvites.expiresAt, now),
+      ),
+    )
+    .orderBy(desc(userInvites.createdAt));
+}
+
+export async function getUserInviteByToken(token: string): Promise<UserInvite | undefined> {
+  const [invite] = await db.select().from(userInvites).where(eq(userInvites.token, token));
+  return invite;
+}
+
+export async function getUserInviteById(id: string): Promise<UserInvite | undefined> {
+  const [invite] = await db.select().from(userInvites).where(eq(userInvites.id, id));
+  return invite;
+}
+
+export async function getActiveInviteByEmail(email: string): Promise<UserInvite | undefined> {
+  const now = new Date();
+  const [invite] = await db
+    .select()
+    .from(userInvites)
+    .where(
+      and(
+        eq(userInvites.email, email),
+        isNull(userInvites.acceptedAt),
+        isNull(userInvites.revokedAt),
+        gt(userInvites.expiresAt, now),
+      ),
+    )
+    .orderBy(desc(userInvites.createdAt));
+  return invite;
+}
+
+export async function createUserInvite(data: InsertUserInvite): Promise<UserInvite> {
+  const [invite] = await db.insert(userInvites).values(data).returning();
+  return invite;
+}
+
+export async function markInviteEmailSent(id: string): Promise<void> {
+  await db.update(userInvites).set({ emailSentAt: new Date() }).where(eq(userInvites.id, id));
+}
+
+export async function revokeUserInvite(id: string): Promise<UserInvite | undefined> {
+  const [invite] = await db
+    .update(userInvites)
+    .set({ revokedAt: new Date() })
+    .where(eq(userInvites.id, id))
+    .returning();
+  return invite;
+}
+
+export async function acceptUserInvite(id: string, userId: string): Promise<void> {
+  await db
+    .update(userInvites)
+    .set({ acceptedAt: new Date(), acceptedByUserId: userId })
+    .where(eq(userInvites.id, id));
+}
+
+// =====================================================================
+// Discount codes
+// =====================================================================
+
+export async function listDiscountCodes(): Promise<DiscountCode[]> {
+  return db.select().from(discountCodes).orderBy(desc(discountCodes.createdAt));
+}
+
+export async function getDiscountCodeById(id: string): Promise<DiscountCode | undefined> {
+  const [code] = await db.select().from(discountCodes).where(eq(discountCodes.id, id));
+  return code;
+}
+
+export async function getDiscountCodeByCode(code: string): Promise<DiscountCode | undefined> {
+  const [row] = await db.select().from(discountCodes).where(eq(discountCodes.code, code));
+  return row;
+}
+
+export async function createDiscountCode(data: InsertDiscountCode): Promise<DiscountCode> {
+  const [created] = await db.insert(discountCodes).values(data).returning();
+  return created;
+}
+
+export async function updateDiscountCode(
+  id: string,
+  data: Partial<InsertDiscountCode>,
+): Promise<DiscountCode | undefined> {
+  const [updated] = await db
+    .update(discountCodes)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(discountCodes.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteDiscountCode(id: string): Promise<void> {
+  await db.delete(discountCodes).where(eq(discountCodes.id, id));
 }

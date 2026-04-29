@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
-import { clampInt } from "./shared";
+import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
 import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productInventory, productEconomics, productReviews, wooSyncLog } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
@@ -505,8 +505,13 @@ export function registerIntelligenceRoutes(app: Express) {
       const result = await getBadgeCounts();
       res.json(result);
     } catch (error) {
+      // Task #333 — ikke svelg DB-feil. Frontend må kunne vise rødt
+      // varsel-indikator i sidebaren istedenfor falske nuller.
       console.error("Badge counts error:", error);
-      res.json({ orders: 0, fraud: 0, customers: 0, pendingReviews: 0 });
+      res.status(500).json({
+        error: "Kunne ikke hente badge-tellinger",
+        details: error instanceof Error ? error.message : String(error),
+      });
     }
   });
 
@@ -515,8 +520,13 @@ export function registerIntelligenceRoutes(app: Express) {
       const result = await getActionItems();
       res.json(result);
     } catch (error) {
+      // Task #333 — ikke returner tomme lister ved DB-feil. Det skjuler
+      // reelle problemer og gir falsk trygghet om at "alt er greit".
       console.error("Action items error:", error);
-      res.json({ pendingReviewArticles: [], fraudHeldOrders: [] });
+      res.status(500).json({
+        error: "Kunne ikke hente handlingspunkter",
+        details: error instanceof Error ? error.message : String(error),
+      });
     }
   });
 
@@ -524,10 +534,19 @@ export function registerIntelligenceRoutes(app: Express) {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 50, 1, 200);
       const offset = clampInt(req.query.offset as string | undefined, 0, 0, 100000);
+      // Task #361 — admin-trafikk filtreres ut fra totalen som standard
+      // for å gi rene besøkstall i intelligence-dashbordet.
+      const includeAdmin = parseIncludeAdmin(req.query as any);
       const profiles = await storage.getVisitorProfiles(limit, offset);
-      const totalCount = await storage.getVisitorProfileCount();
+      const totalCount = await storage.getVisitorProfileCount({ excludeAdmin: !includeAdmin });
+      const totalIncludingAdmin = await storage.getVisitorProfileCount();
       const mapped = profiles.map(mapVisitorProfile);
-      res.json({ visitors: mapped, total: totalCount });
+      res.json({
+        visitors: mapped,
+        total: totalCount,
+        totalIncludingAdmin,
+        excludeAdmin: !includeAdmin,
+      });
     } catch (error) {
       console.error("Visitor profiles error:", error);
       res.status(500).json({ error: "Could not get visitor profiles" });
@@ -575,7 +594,10 @@ export function registerIntelligenceRoutes(app: Express) {
 
   app.get("/api/admin/adblocker-stats", requireAdmin, async (req, res) => {
     try {
-      const stats = await storage.getAdBlockerStats();
+      // Task #361 — admin-trafikk ekskluderes som standard så
+      // adblock-andelen reflekterer faktiske besøkende.
+      const includeAdmin = parseIncludeAdmin(req.query as any);
+      const stats = await storage.getAdBlockerStats({ excludeAdmin: !includeAdmin });
       res.json(stats);
     } catch (error) {
       console.error("Ad blocker stats error:", error);
@@ -585,7 +607,8 @@ export function registerIntelligenceRoutes(app: Express) {
 
   app.get("/api/admin/vpn-stats", requireAdmin, async (req, res) => {
     try {
-      const stats = await storage.getVpnStats();
+      const includeAdmin = parseIncludeAdmin(req.query as any);
+      const stats = await storage.getVpnStats({ excludeAdmin: !includeAdmin });
       res.json(stats);
     } catch (error) {
       console.error("Failed to get VPN stats:", error);

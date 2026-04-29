@@ -427,7 +427,11 @@ function SalgPerProduktWidget() {
   };
 
   const openProductDetail = (slug: string, name: string) => {
-    setLocation(`/admin/p/ProduktDetalj?id=${encodeURIComponent(slug)}&from=salgs-dashbord&name=${encodeURIComponent(name)}`);
+    // Tidligere standalone-side ProduktDetalj er fjernet — bruk Produkter-
+    // listen i nettbutikk-huben. ProduktDetaljDrawer åpnes derfra ved klikk
+    // på rad. ?focus=<slug> brukes som hint slik at listen kan auto-åpne
+    // drawer for valgt produkt.
+    setLocation(`/admin/nettbutikk/prod?focus=${encodeURIComponent(slug)}&from=salgs-dashbord&name=${encodeURIComponent(name)}`);
   };
 
   return (

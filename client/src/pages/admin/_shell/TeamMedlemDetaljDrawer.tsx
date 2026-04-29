@@ -31,13 +31,13 @@ export type TeamMedlemRecord = {
 };
 
 const standardRecord: TeamMedlemRecord = {
-  id: "silje@royal-tan.no",
-  name: "Silje Larsen",
-  email: "silje@royal-tan.no",
+  id: "—",
+  name: "—",
+  email: "—",
   role: "Admin",
-  last: "for 4 min",
-  mfa: true,
-  initials: "SL",
+  last: "—",
+  mfa: false,
+  initials: "—",
   color: "#0891B2",
 };
 

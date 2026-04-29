@@ -62,6 +62,7 @@ import type {
   ProductReferenceImage, InsertProductReferenceImage,
   VideoRenderJob, InsertVideoRenderJob,
   CampaignPack, InsertCampaignPack,
+  CreativeFeedback, InsertCreativeFeedback,
   CommunicationLog, InsertCommunicationLog,
   EmailTemplate, InsertEmailTemplate,
 } from "@shared/schema";
@@ -515,6 +516,19 @@ export interface IStorage {
   getCampaignPack(id: string): Promise<CampaignPack | undefined>;
   updateCampaignPack(id: string, data: Partial<InsertCampaignPack>): Promise<CampaignPack | undefined>;
   cleanupStuckCampaignPacks(): Promise<number>;
+
+  createCreativeFeedback(data: InsertCreativeFeedback): Promise<CreativeFeedback>;
+  getFeedbackByCreative(creativeId: string): Promise<CreativeFeedback[]>;
+  getFeedbackSummaryByCreative(creativeId: string): Promise<{
+    count: number;
+    averageRating: number;
+    averageJudgeScore: number | null;
+    ratingHistogram: Record<number, number>;
+  }>;
+  updateCreativeFeedbackJudge(
+    id: string,
+    data: { judgeScore: number | null; judgeNotes: string | null; judgeModel: string | null },
+  ): Promise<CreativeFeedback | undefined>;
 
   createCommunicationLog(data: InsertCommunicationLog): Promise<CommunicationLog>;
   getCommunicationLogs(options?: { channel?: string; type?: string; status?: string; dateFrom?: Date; dateTo?: Date; search?: string; limit?: number; offset?: number }): Promise<CommunicationLog[]>;

@@ -275,7 +275,11 @@ export async function sendAbandonedCartEmail(cart: {
 }, baseUrl: string): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const recoveryLink = `${baseUrl}/bestill?recover=${cart.recoveryToken}`;
+    // Task #332: bind token til e-post-hash slik at en lekket recovery-URL
+    // ikke kan kombineres med en gjettet token for å hente ut PII.
+    const { emailBindingHash } = await import("./security/lookup-token");
+    const eh = emailBindingHash(cart.email);
+    const recoveryLink = `${baseUrl}/bestill?recover=${cart.recoveryToken}&eh=${eh}`;
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
     const __tpl = await resolveTemplateWithDb("abandoned_cart", {
@@ -491,6 +495,53 @@ export async function sendCustomerPortalEmail(params: {
     return true;
   } catch (error) {
     console.error(`[Email] Failed to send customer portal email (${params.templateType}):`, error);
+    return false;
+  }
+}
+
+export async function sendUserInviteEmail(params: {
+  to: string;
+  acceptUrl: string;
+  role: string;
+  inviterName?: string | null;
+  expiresAt: Date;
+}): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+
+    const inviter = params.inviterName ? escapeHtml(params.inviterName) : 'Royal Tan-teamet';
+    const expires = params.expiresAt.toLocaleDateString('nb-NO', {
+      day: '2-digit', month: 'long', year: 'numeric',
+    });
+
+    const subject = `Du er invitert til Royal Tan admin (${params.role})`;
+    const html = `
+<!doctype html><html lang="nb"><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;padding:32px;color:#0f172a">
+  <table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#fff;border-radius:8px;border:1px solid #e2e8f0;padding:32px">
+    <tr><td>
+      <h1 style="margin:0 0 8px;font-size:20px;color:#0f172a">Velkommen til Royal Tan admin</h1>
+      <p style="margin:0 0 16px;color:#475569;line-height:1.5">${inviter} har invitert deg til admin-panelet med rollen <strong>${escapeHtml(params.role)}</strong>.</p>
+      <p style="margin:0 0 24px;color:#475569;line-height:1.5">Klikk knappen under for å sette passord og fullføre kontoen din. Lenken er gyldig til <strong>${expires}</strong>.</p>
+      <p style="margin:0 0 24px"><a href="${params.acceptUrl}" style="display:inline-block;background:#0f172a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600">Aksepter invitasjon</a></p>
+      <p style="margin:0;color:#94a3b8;font-size:12px;line-height:1.5">Hvis knappen ikke virker, kopier denne lenken inn i nettleseren:<br><span style="word-break:break-all">${params.acceptUrl}</span></p>
+    </td></tr>
+  </table>
+</body></html>`;
+
+    await logAndSend(client, {
+      type: 'user_invite',
+      to: params.to,
+      from,
+      subject,
+      html,
+      relatedEntityType: 'user_invite',
+      metadata: { role: params.role, expiresAt: params.expiresAt.toISOString() },
+    });
+    console.log(`[Email] Invite sent to ${params.to} (role=${params.role})`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send invite email:', error);
     return false;
   }
 }

@@ -1104,4 +1104,36 @@ export const insertCampaignArticleLinkSchema = createInsertSchema(campaignArticl
   createdAt: true,
 });
 export type InsertCampaignArticleLink = z.infer<typeof insertCampaignArticleLinkSchema>;
+
+export const creativeFeedback = pgTable("creative_feedback", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  creativeId: varchar("creative_id").notNull(),
+  variantId: varchar("variant_id"),
+  raterId: varchar("rater_id"),
+  raterName: text("rater_name"),
+  rating: integer("rating").notNull(),
+  notes: text("notes"),
+  judgeScore: real("judge_score"),
+  judgeNotes: text("judge_notes"),
+  judgeModel: text("judge_model"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("creative_feedback_creative_idx").on(table.creativeId),
+  index("creative_feedback_variant_idx").on(table.variantId),
+  index("creative_feedback_rater_idx").on(table.raterId),
+]);
+
+export const insertCreativeFeedbackSchema = createInsertSchema(creativeFeedback).omit({
+  id: true,
+  createdAt: true,
+  judgeScore: true,
+  judgeNotes: true,
+  judgeModel: true,
+}).extend({
+  rating: z.number().int().min(1).max(5),
+  notes: z.string().max(2000).optional().nullable(),
+  variantId: z.string().optional().nullable(),
+});
+export type InsertCreativeFeedback = z.infer<typeof insertCreativeFeedbackSchema>;
+export type CreativeFeedback = typeof creativeFeedback.$inferSelect;
 export type CampaignArticleLink = typeof campaignArticleLinks.$inferSelect;

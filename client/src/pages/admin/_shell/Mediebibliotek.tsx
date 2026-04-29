@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { NerveShell, AiInsightRow, Card, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
-import { BulkOpplasterModalOverlay } from "./BulkOpplasterModal";
+import { BulkOpplasterModalOverlay } from "./_BulkOpplasterOverlay";
 import { useMedia, formatRelative, type MediaAsset } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;

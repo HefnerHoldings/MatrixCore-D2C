@@ -339,7 +339,7 @@ export default function LandingsBygger() {
                   <span className="text-[11px] text-slate-600 block mb-1">Bilde-URL</span>
                   <input
                     type="text"
-                    defaultValue="https://cdn.royal-tan.no/lp/sommer26/hero.jpg"
+                    defaultValue="https://cdn.eksempel.no/lp/sommer26/hero.jpg"
                     className="w-full text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
                     data-testid="input-hero-image"
                   />

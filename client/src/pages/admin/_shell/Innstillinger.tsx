@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 import { apiRequest } from "@/lib/queryClient";
+import { InviterMedlemModal } from "./InviterMedlemModal";
 import {
   formatDateNb,
   formatRelative,
@@ -128,6 +129,7 @@ export default function Innstillinger() {
   const audit = useAuditLogs({ limit: 1 });
   const sysStats = useSystemStats();
   const autopilot = useAutopilotDashboard();
+  const [visInviter, setVisInviter] = useState(false);
 
   const errorList = [
     settings.error,
@@ -316,7 +318,7 @@ export default function Innstillinger() {
         </Card>
 
         <Card title="Team-medlemmer" subtitle={users.data ? `${users.data.length} brukere · ${visibleUsers.length} vist` : "—"} className="col-span-6"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-invite-member">+ Inviter →</button>}
+          action={<button onClick={() => setVisInviter(true)} className={`text-[11px] ${accent.text}`} data-testid="btn-invite-member">+ Inviter →</button>}
         >
           {users.isLoading && <LoadingPanel label="Laster brukere …" />}
           {users.error && (
@@ -399,6 +401,7 @@ export default function Innstillinger() {
           )}
         </Card>
       </div>
+      {visInviter && <InviterMedlemModal onClose={() => setVisInviter(false)} />}
     </NerveShell>
   );
 }

@@ -150,6 +150,7 @@ export default function Fronts() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
       setEditingId(null);
     },
   });
@@ -159,7 +160,10 @@ export default function Fronts() {
       const res = await apiRequest("POST", `/api/admin/fronts/${id}/set-default`, {});
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
   });
 
   const deleteMut = useMutation({
@@ -167,7 +171,10 @@ export default function Fronts() {
       const res = await apiRequest("DELETE", `/api/admin/fronts/${id}`);
       return res.json();
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
   });
 
   return (

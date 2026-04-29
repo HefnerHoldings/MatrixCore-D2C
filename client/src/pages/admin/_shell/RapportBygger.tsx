@@ -1,25 +1,20 @@
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
-import { useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok } from "@/hooks/useAdminApi";
+import {
+  useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok,
+  useReportDefinitions, adminModulesApi, type ReportDefinitionRow,
+} from "@/hooks/useAdminApi";
 
 const HUB_ACCENT: Record<HubName, keyof typeof ACCENTS> = {
-  matrixcore: "cyan",
-  nettbutikk: "blue",
-  innhold: "violet",
-  marked: "pink",
-  koblinger: "emerald",
+  matrixcore: "cyan", nettbutikk: "blue", innhold: "violet", marked: "pink", koblinger: "emerald",
 };
-
 const HUB_CRUMB: Record<HubName, string> = {
-  matrixcore: "MatrixCore",
-  nettbutikk: "Nettbutikk",
-  innhold: "Innhold & SEO",
-  marked: "Marked & vekst",
-  koblinger: "Koblinger",
+  matrixcore: "MatrixCore", nettbutikk: "Nettbutikk", innhold: "Innhold & SEO", marked: "Marked & vekst", koblinger: "Koblinger",
 };
 
 type FieldGroup = { label: string; color: string; soft: string; fields: string[] };
-
 const fieldGroups: FieldGroup[] = [
   { label: "ORDRE",     color: "text-blue-700",    soft: "bg-blue-50",    fields: ["ordrenummer", "beløp", "kunde", "status", "kanal", "dato"] },
   { label: "PRODUKT",   color: "text-emerald-700", soft: "bg-emerald-50", fields: ["navn", "SKU", "kategori", "lagerbeholdning", "pris", "kostpris"] },
@@ -27,43 +22,138 @@ const fieldGroups: FieldGroup[] = [
   { label: "ARTIKKEL",  color: "text-violet-700",  soft: "bg-violet-50",  fields: ["tittel", "visninger", "CTR", "konvertering", "publisert", "forfatter"] },
 ];
 
-const filterChips = ["Periode: Siste 30 d", "Plattform: Alle", "Valuta: NOK", "Eksklusive returnerte"];
-const recipientChips = ["silje@royal-tan.no", "marius@royal-tan.no", "⊕ legg til"];
-
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
-  const cls = tone === "warn"
-    ? "bg-amber-50 border-amber-200 text-amber-800"
-    : "bg-slate-50 border-slate-100 text-slate-500";
+  const cls = tone === "warn" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-slate-50 border-slate-100 text-slate-500";
   return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+}
+
+const FORMAT_TONE: Record<string, "info" | "ok" | "neutral" | "warn"> = { pdf: "info", excel: "ok", csv: "neutral" };
+
+function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
+  open: boolean; onClose: () => void; onSaved: () => void; editing: ReportDefinitionRow | null; accentBg: string;
+}) {
+  const [name, setName] = useState(editing?.name ?? "");
+  const [dataSource, setDataSource] = useState(editing?.dataSource ?? "orders");
+  const [visualization, setVisualization] = useState(editing?.visualization ?? "line");
+  const [schedule, setSchedule] = useState(editing?.schedule ?? "weekly");
+  const [recipients, setRecipients] = useState((editing?.recipients ?? []).join(", "));
+  const [format, setFormat] = useState(editing?.format ?? "pdf");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex" data-testid="overlay-report-drawer">
+      <div className="flex-1 bg-black/40" onClick={onClose} />
+      <div className="w-[460px] bg-white shadow-2xl p-6 overflow-y-auto">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold">{editing ? "Rediger rapport" : "Ny planlagt rapport"}</h2>
+          <button onClick={onClose} className="text-slate-500" data-testid="btn-close-report-drawer">✕</button>
+        </div>
+        <div className="space-y-4">
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Navn</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-report-name" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Datakilde</label>
+              <select value={dataSource} onChange={(e) => setDataSource(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-datasource">
+                <option value="orders">Ordre</option><option value="products">Produkter</option>
+                <option value="customers">Kunder</option><option value="campaigns">Kampanjer</option><option value="articles">Artikler</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Visualisering</label>
+              <select value={visualization} onChange={(e) => setVisualization(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-viz">
+                <option value="line">Linje</option><option value="bars">Stolper</option><option value="table">Tabell</option><option value="donut">Donut</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Tidsplan</label>
+              <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-schedule">
+                <option value="daily">Daglig</option><option value="weekly">Ukentlig</option>
+                <option value="monthly">Månedlig</option><option value="quarterly">Kvartalsvis</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Format</label>
+              <select value={format} onChange={(e) => setFormat(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-format">
+                <option value="pdf">PDF</option><option value="excel">Excel</option><option value="csv">CSV</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Mottakere (komma-separert)</label>
+            <input value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="silje@royal-tan.no, marius@royal-tan.no" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-report-recipients" />
+          </div>
+          {error && <div className="text-[12px] text-rose-600">{error}</div>}
+          <div className="flex justify-end gap-2 pt-4 border-t">
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            <button
+              disabled={!name.trim() || saving}
+              onClick={async () => {
+                setSaving(true); setError(null);
+                try {
+                  const body = {
+                    name: name.trim(), dataSource, visualization, schedule, format,
+                    recipients: recipients.split(",").map((r) => r.trim()).filter(Boolean),
+                  };
+                  if (editing) await adminModulesApi.updateReportDefinition(editing.id, body);
+                  else await adminModulesApi.createReportDefinition(body);
+                  onSaved(); onClose();
+                } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setSaving(false); }
+              }}
+              className={`text-sm ${accentBg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+              data-testid="btn-save-report"
+            >{saving ? "Lagrer…" : editing ? "Lagre" : "Opprett"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function RapportBygger() {
   const hub = useHubFromQuery() ?? "matrixcore";
   const accent = ACCENTS[HUB_ACCENT[hub]];
+  const qc = useQueryClient();
 
   const channelQ = useChannelSplit(30);
   const revenueQ = useMonthlyRevenue(12);
   const statsQ = useOrderStats(30);
-
   const channels = channelQ.data?.channels || [];
   const revenue = revenueQ.data;
   const stats = statsQ.data;
 
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const reportsQ = useReportDefinitions({ page, search });
+  const reports = reportsQ.data?.rows ?? [];
+  const total = reportsQ.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / 25));
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editing, setEditing] = useState<ReportDefinitionRow | null>(null);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/report-definitions"] });
+
+  const onDelete = async (r: ReportDefinitionRow) => {
+    if (!confirm(`Slette rapport «${r.name}»?`)) return;
+    await adminModulesApi.deleteReportDefinition(r.id);
+    refresh();
+  };
+
   return (
     <NerveShell
-      activeHub={hub}
-      brand="Royal Tan"
-      productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
+      activeHub={hub} brand="Royal Tan" productName={hub === "matrixcore" ? "MATRIXCORE" : "MATRIX"}
       pageCrumbs={[HUB_CRUMB[hub], "Rapport-bygger"]}
-      pageTitle="Rapport-bygger"
-      pageSubtitle="Bygg, lagre og planlegg rapporter på tvers av alle hubs"
-      nav={navForHub(hub, "rapport")}
-      accent={accent}
+      pageTitle="Rapport-bygger" pageSubtitle="Bygg, lagre og planlegg rapporter på tvers av alle hubs"
+      nav={navForHub(hub, "rapport")} accent={accent}
       headerActions={
-        <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-save-report">✓ Lagre</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-export-pdf">▤ Eksporter PDF</button>
-        </>
+        <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-schedule">+ Ny planlagt rapport</button>
       }
     >
       <div>
@@ -73,69 +163,56 @@ export default function RapportBygger() {
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        {[
-          { slug: "salg-mnd",   title: "Salg-månedsrapport", desc: "Inntekt, ROAS, topp-produkter",        used: "Mal",     bar: "bg-cyan-500" },
-          { slug: "roas-kanal", title: "ROAS pr kanal",       desc: "Meta vs Google vs TikTok vs E-post",   used: "Mal",     bar: "bg-pink-500" },
-          { slug: "innhold",    title: "Innhold-ytelse",      desc: "Topp-artikler, SEO-vekst, AI-bidrag",  used: "Mal",     bar: "bg-violet-500" },
-          { slug: "kohort",     title: "Kunde-kohort",        desc: "MRR-bevegelse, churn, LTV",            used: "Mal",     bar: "bg-blue-500" },
-        ].map((m) => (
-          <div key={m.slug} className="relative bg-white rounded-lg border border-slate-200 overflow-hidden p-4 pl-5" data-testid={`card-mal-${m.slug}`}>
-            <span className={`absolute left-0 top-0 bottom-0 w-1 ${m.bar}`} />
-            <div className="text-sm font-semibold text-slate-800">{m.title}</div>
-            <div className="text-[12px] text-slate-500 mt-1 leading-snug">{m.desc}</div>
-            <div className="flex items-center justify-between mt-3">
-              <span className="text-[10px] tracking-wider text-slate-400 uppercase">{m.used}</span>
-              <button className={`text-[11px] ${accent.bg} text-white rounded px-2.5 py-1`} data-testid={`btn-bruk-mal-${m.slug}`}>Bruk mal</button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <Card title="Mine planlagte rapporter" subtitle="Visuell — backend mangler scheduler-tabell" className="col-span-12"
-        action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-new-schedule">+ Ny planlagt →</button>}
+      <Card title="Mine planlagte rapporter" subtitle={reportsQ.isSuccess ? `${total} rapport-definisjoner` : "Henter…"}
+        action={
+          <input type="text" placeholder="Søk rapport…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-search-report" />
+        }
       >
-        <table className="w-full text-sm">
-          <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-            <tr>
-              <th className="text-left py-2">Navn</th>
-              <th className="text-left">Tidsplan</th>
-              <th className="text-left">Mottakere</th>
-              <th className="text-left">Format</th>
-              <th className="text-left">Siste sendt</th>
-              <th className="text-right">Handling</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[
-              { name: "Salg-månedsrapport",       schedule: "Månedlig 1. kl 07:00",  recipients: ["AB", "MO", "SE"], extra: 0, format: "PDF",   tone: "info" as const,    last: "—" },
-              { name: "ROAS pr kanal — uke",      schedule: "Hver mandag 08:00",     recipients: ["MO", "HV"],       extra: 2, format: "Excel", tone: "ok" as const,      last: "—" },
-              { name: "Topp-artikler ukentlig",   schedule: "Hver fredag 16:00",     recipients: ["AB", "IH"],       extra: 0, format: "PDF",   tone: "info" as const,    last: "—" },
-              { name: "Lager — lavbeholdning",    schedule: "Daglig 06:30",          recipients: ["LP", "MO"],       extra: 4, format: "CSV",   tone: "neutral" as const, last: "—" },
-              { name: "Kunde-kohort kvartal",     schedule: "Kvartalsvis 1. kl 09",  recipients: ["AB"],             extra: 0, format: "Excel", tone: "ok" as const,      last: "—" },
-            ].map((r, i) => (
-              <tr key={r.name} className="border-b border-slate-50 last:border-0" data-testid={`row-schedule-${i}`}>
-                <td className="py-3 font-medium text-slate-800">{r.name}</td>
-                <td className="text-[12px] text-slate-600">{r.schedule}</td>
-                <td>
-                  <div className="flex items-center">
-                    <div className="flex -space-x-1.5">
-                      {r.recipients.map((init, j) => (
-                        <span key={j} className="w-6 h-6 rounded-full bg-slate-200 border-2 border-white grid place-items-center text-[9px] font-semibold text-slate-700">{init}</span>
-                      ))}
-                    </div>
-                    {r.extra > 0 && <span className="ml-1.5 text-[11px] text-slate-500">+{r.extra}</span>}
-                  </div>
-                </td>
-                <td><StatusPill tone={r.tone}>{r.format}</StatusPill></td>
-                <td className="text-[11px] text-slate-500 font-mono">{r.last}</td>
-                <td className="text-right">
-                  <button className={`text-[11px] ${accent.text}`} data-testid={`btn-edit-schedule-${i}`}>Rediger →</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {reportsQ.isLoading && <StateNote testId="state-rep-loading">Henter rapporter…</StateNote>}
+        {reportsQ.isError && <StateNote testId="state-rep-error" tone="warn">Feil: {(reportsQ.error as Error).message}</StateNote>}
+        {reportsQ.isSuccess && reports.length === 0 && (
+          <div className="py-10 text-center" data-testid="empty-reports">
+            <div className="text-sm text-slate-700 font-medium">Ingen planlagte rapporter ennå.</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett din første planlagte rapport og få tallene levert automatisk.</div>
+            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-report">Opprett din første rapport</button>
+          </div>
+        )}
+        {reports.length > 0 && (
+          <>
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Navn</th><th className="text-left">Tidsplan</th>
+                  <th className="text-left">Mottakere</th><th className="text-left">Format</th>
+                  <th className="text-left">Siste sendt</th><th className="text-right">Handling</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reports.map((r, i) => (
+                  <tr key={r.id} className="border-b border-slate-50 last:border-0" data-testid={`row-schedule-${i}`}>
+                    <td className="py-3 font-medium text-slate-800">{r.name}</td>
+                    <td className="text-[12px] text-slate-600">{r.schedule ?? "—"}</td>
+                    <td className="text-[12px] text-slate-600">{r.recipients.length === 0 ? <span className="text-slate-400">—</span> : `${r.recipients.length} mottakere`}</td>
+                    <td><StatusPill tone={FORMAT_TONE[r.format] ?? "neutral"}>{r.format.toUpperCase()}</StatusPill></td>
+                    <td className="text-[11px] text-slate-500 font-mono">{r.lastSentAt ?? "—"}</td>
+                    <td className="text-right space-x-2">
+                      <button onClick={() => { setEditing(r); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-schedule-${i}`}>Rediger</button>
+                      <button onClick={() => onDelete(r)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-schedule-${i}`}>Slett</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100">
+              <div className="text-[11px] text-slate-500" data-testid="text-pagination">Side {page} av {totalPages} · {total} totalt</div>
+              <div className="flex gap-2">
+                <button disabled={page <= 1} onClick={() => setPage(page - 1)} className="text-[11px] border border-slate-200 rounded px-2 py-1 disabled:opacity-50" data-testid="btn-prev-page">← Forrige</button>
+                <button disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="text-[11px] border border-slate-200 rounded px-2 py-1 disabled:opacity-50" data-testid="btn-next-page">Neste →</button>
+              </div>
+            </div>
+          </>
+        )}
       </Card>
 
       <AiInsightRow
@@ -145,29 +222,21 @@ export default function RapportBygger() {
             sub: "Sett opp planlagt månedsrapport for omsetnings-trend." },
           { tone: "advarsel", label: "TIPS",
             text: channels.length > 0 ? `${channels.length} kanaler i datasettet — bruk linjegraf for trend, donut for fordeling` : "Ingen kanal-data ennå",
-            sub: "Bytt visualisering i Innstillinger til høyre." },
+            sub: "Bytt visualisering i rapport-definisjonen." },
         ]}
       />
 
       <div className="grid grid-cols-12 gap-4">
         <Card title="Felt-bibliotek" subtitle="Dra felt inn i kanvas" className="col-span-3">
-          <input
-            type="text"
-            placeholder="Søk i felt…"
-            className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 mb-3 focus:outline-none focus:ring-1 focus:ring-cyan-500"
-            data-testid="input-field-search"
-          />
+          <input type="text" placeholder="Søk i felt…"
+            className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 mb-3 focus:outline-none focus:ring-1 focus:ring-cyan-500" data-testid="input-field-search" />
           <div className="space-y-4">
             {fieldGroups.map((g) => (
               <div key={g.label}>
                 <div className={`text-[10px] tracking-wider ${g.color} uppercase font-semibold mb-1.5`}>{g.label}</div>
                 <ul className="space-y-1">
                   {g.fields.map((f, i) => (
-                    <li
-                      key={f}
-                      className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50 cursor-grab"
-                      data-testid={`field-${g.label.toLowerCase()}-${i}`}
-                    >
+                    <li key={f} className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50" data-testid={`field-${g.label.toLowerCase()}-${i}`}>
                       <span className="text-slate-400 text-[10px] font-mono select-none">≡</span>
                       <span className="flex-1">{f}</span>
                       <span className={`text-[9px] tracking-wider px-1 py-0.5 rounded ${g.soft} ${g.color}`}>{g.label.charAt(0)}</span>
@@ -179,22 +248,7 @@ export default function RapportBygger() {
           </div>
         </Card>
 
-        <Card title="Rapport-kanvas" subtitle="Salg per kanal — siste 30 dager" className="col-span-6"
-          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-clear-canvas">Tøm kanvas →</button>}
-        >
-          <div className="flex items-center gap-1.5 flex-wrap mb-4">
-            {filterChips.map((c, i) => (
-              <span
-                key={c}
-                className={`text-[11px] px-2.5 py-1 rounded-full ${accent.soft} ${accent.text} font-medium`}
-                data-testid={`chip-filter-${i}`}
-              >
-                {c} <button className="ml-1 text-slate-400" data-testid={`btn-remove-chip-${i}`}>!</button>
-              </span>
-            ))}
-            <button className="text-[11px] px-2.5 py-1 rounded-full border border-dashed border-slate-300 text-slate-500 hover:bg-slate-50" data-testid="btn-add-filter">+ Legg til filter</button>
-          </div>
-
+        <Card title="Rapport-kanvas" subtitle="Salg per kanal — siste 30 dager" className="col-span-9">
           <div className="border border-slate-200 rounded-md p-4 bg-slate-50/40">
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Linjegraf · omsetning per måned (siste 12)</div>
             {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
@@ -210,19 +264,13 @@ export default function RapportBygger() {
             {channels.length > 0 && (
               <table className="w-full text-sm">
                 <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-                  <tr>
-                    <th className="text-left py-2">Kanal</th>
-                    <th className="text-right">Ordre</th>
-                    <th className="text-right">Omsetning</th>
-                    <th className="text-right">AOV</th>
-                    <th className="text-right">Andel</th>
-                  </tr>
+                  <tr><th className="text-left py-2">Kanal</th><th className="text-right">Ordre</th><th className="text-right">Omsetning</th><th className="text-right">AOV</th><th className="text-right">Andel</th></tr>
                 </thead>
                 <tbody>
                   {channels.map((r, i) => {
                     const aov = r.orders > 0 ? r.revenue / r.orders : 0;
-                    const total = channels.reduce((s, c) => s + c.revenue, 0);
-                    const share = total > 0 ? (r.revenue / total) * 100 : 0;
+                    const totalRev = channels.reduce((s, c) => s + c.revenue, 0);
+                    const share = totalRev > 0 ? (r.revenue / totalRev) * 100 : 0;
                     return (
                       <tr key={r.channel} className="border-b border-slate-50 last:border-0" data-testid={`row-canvas-${i}`}>
                         <td className="py-2 font-medium text-slate-800">{r.channel}</td>
@@ -238,90 +286,9 @@ export default function RapportBygger() {
             )}
           </div>
         </Card>
-
-        <Card title="Innstillinger" subtitle="Tilpass valgt visualisering" className="col-span-3">
-          <div className="space-y-4 text-sm">
-            <div>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5">Type</div>
-              <select className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 bg-white text-slate-700" data-testid="select-chart-type">
-                <option>Linjegraf</option>
-                <option>Stolper</option>
-                <option>Tabell</option>
-                <option>Donut</option>
-              </select>
-            </div>
-
-            <div>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5">X-akse</div>
-              <select className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 bg-white text-slate-700" data-testid="select-x-axis">
-                <option>Dato (dag)</option>
-                <option>Dato (uke)</option>
-                <option>Kanal</option>
-                <option>Produktkategori</option>
-              </select>
-            </div>
-
-            <div>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5">Y-akse</div>
-              <select className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 bg-white text-slate-700" data-testid="select-y-axis">
-                <option>Omsetning (NOK)</option>
-                <option>Antall ordre</option>
-                <option>AOV</option>
-                <option>Konvertering %</option>
-              </select>
-            </div>
-
-            <div>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5">Gruppering</div>
-              <select className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 bg-white text-slate-700" data-testid="select-group-by">
-                <option>Per kanal</option>
-                <option>Per produkt</option>
-                <option>Per kunde-segment</option>
-                <option>Ingen</option>
-              </select>
-            </div>
-
-            <div>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5">Fargetema</div>
-              <div className="flex gap-1.5">
-                {["#0891B2", "#2563EB", "#7C3AED", "#DB2777", "#059669", "#F59E0B"].map((c) => (
-                  <button
-                    key={c}
-                    className="w-6 h-6 rounded-full border-2 border-slate-200 hover:border-slate-400"
-                    style={{ background: c, borderColor: c === accent.hex ? "#0891B2" : undefined }}
-                    data-testid={`btn-color-${c.replace("#", "")}`}
-                    aria-label={`Fargetema ${c}`}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div className="border-t border-slate-100 pt-4">
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Planlagt levering</div>
-              <label className="flex items-center justify-between text-slate-700 mb-1.5" data-testid="toggle-daily">
-                <span>Daglig kl. 08:00</span>
-                <input type="checkbox" className="rounded border-slate-300" data-testid="checkbox-daily" />
-              </label>
-              <label className="flex items-center justify-between text-slate-700 mb-2.5" data-testid="toggle-weekly">
-                <span>Ukentlig (man.)</span>
-                <input type="checkbox" defaultChecked className="rounded border-slate-300" data-testid="checkbox-weekly" />
-              </label>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1.5">Mottakere</div>
-              <div className="flex flex-wrap gap-1.5">
-                {recipientChips.map((r, i) => (
-                  <span
-                    key={r}
-                    className={`text-[11px] px-2 py-1 rounded ${i === recipientChips.length - 1 ? "border border-dashed border-slate-300 text-slate-500" : `${accent.soft} ${accent.text}`}`}
-                    data-testid={`chip-recipient-${i}`}
-                  >
-                    {r}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </Card>
       </div>
+
+      <ReportDefinitionDrawer key={editing?.id ?? "new"} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} editing={editing} accentBg={accent.bg} />
     </NerveShell>
   );
 }

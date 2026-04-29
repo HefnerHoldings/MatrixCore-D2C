@@ -162,6 +162,7 @@ export function useArticleHandlers(deps: ArticleHandlersDeps) {
       setHasUnsavedChanges(false);
       queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
       queryClient.invalidateQueries({ queryKey: [`/api/articles/${article?.id}/versions`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
       
       toast({
         title: "Lagret",
@@ -187,6 +188,7 @@ export function useArticleHandlers(deps: ArticleHandlersDeps) {
     try {
       await apiRequest("DELETE", `/api/articles/${article.id}`);
       queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
       toast({ title: "Slettet", description: "Artikkelen er slettet." });
       onClose();
     } catch (error) {

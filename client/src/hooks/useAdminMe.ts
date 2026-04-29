@@ -1,0 +1,42 @@
+import { useQuery } from "@tanstack/react-query";
+
+export interface AdminMe {
+  id: string;
+  name: string;
+  email: string;
+  initials: string;
+  role: string;
+  roleLabel: string;
+  frontId: string | null;
+}
+
+const STALE_MS = 30 * 1000;
+
+async function fetchAdminMe(): Promise<AdminMe | null> {
+  const res = await fetch("/api/admin/me", { credentials: "include" });
+  if (res.status === 401) return null;
+  if (!res.ok) {
+    const text = (await res.text()) || res.statusText;
+    throw new Error(`${res.status}: ${text}`);
+  }
+  return (await res.json()) as AdminMe;
+}
+
+export function useAdminMe() {
+  const query = useQuery<AdminMe | null>({
+    queryKey: ["/api/admin/me"],
+    queryFn: fetchAdminMe,
+    staleTime: STALE_MS,
+    gcTime: STALE_MS,
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+
+  return {
+    user: query.data ?? null,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    isUnauthorized: query.data === null && !query.isLoading && !query.isError,
+    refetch: query.refetch,
+  };
+}
