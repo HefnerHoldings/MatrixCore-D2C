@@ -47,6 +47,47 @@ export const STATE_CFG: Record<OrbStateAnim, {
   },
 };
 
+/**
+ * Hub-palett: holder orben i farge med aktivt hub. Kun idle/dreaming
+ * tintes — listening/thinking/speaking beholder semantiske farger
+ * (blå/lilla/grønn) som kommuniserer AI-status.
+ *
+ * Fargene speiler MatrixCore-strip i `_shell.tsx` linje 340-344.
+ */
+export const HUB_PALETTE: Record<string, { glow: string; idle: string[] }> = {
+  matrixcore: {
+    glow: "#D4AF37",
+    idle: ["#D4AF37", "#c8930a", "#f0d060", "#e8c030"],
+  },
+  nettbutikk: {
+    glow: "#3B82F6",
+    idle: ["#3B82F6", "#1d4ed8", "#60a5fa", "#93c5fd"],
+  },
+  innhold: {
+    glow: "#8B5CF6",
+    idle: ["#8B5CF6", "#6d28d9", "#a78bfa", "#c4b5fd"],
+  },
+  marked: {
+    glow: "#EC4899",
+    idle: ["#EC4899", "#be185d", "#f472b6", "#fbcfe8"],
+  },
+  koblinger: {
+    glow: "#10B981",
+    idle: ["#10B981", "#047857", "#34d399", "#6ee7b7"],
+  },
+};
+
+/**
+ * Resolver hub-nøkkel fra `activeTab`-strengen som OrbWidget får inn.
+ * Faller tilbake til `matrixcore` (gull) for ukjente / dashbord-ruter.
+ */
+export function resolveHubKey(activeTab?: string): string {
+  if (!activeTab) return "matrixcore";
+  if (HUB_PALETTE[activeTab]) return activeTab;
+  if (activeTab === "dashboard" || activeTab === "start") return "matrixcore";
+  return "matrixcore";
+}
+
 export const DRAG_THRESHOLD = 10;
 export const EDGE_PADDING = 24;
 // Versjonert nøkkel: når vi endrer størrelse / margin-regler vil gamle
