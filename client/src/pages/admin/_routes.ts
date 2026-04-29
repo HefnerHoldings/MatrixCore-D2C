@@ -63,6 +63,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       kunder: "KundeVerkstedet",
       abo: "AbonnementsMotoren",
       "abo-kampanjer": "Abokampanjer",
+      // Task #386 — plan-editor for abonnementer
+      "abo-planer": "Abonnementsplaner",
       innboks: "KundeserviceInnboks",
       rma: "Returbehandling",
       loyal: "Lojalitetsprogram",

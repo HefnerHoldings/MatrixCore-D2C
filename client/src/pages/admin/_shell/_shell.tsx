@@ -112,6 +112,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "ordre",    label: "Ordre",              icon: <span>$</span>, active: isActive("ordre") },
         { id: "abo",      label: "Abonnementer",       icon: <span>↻</span>, active: isActive("abo") },
         { id: "abo-kampanjer", label: "Abo-kampanjer", icon: <span>◎</span>, active: isActive("abo-kampanjer") },
+        { id: "abo-planer",    label: "Abo-planer",    icon: <span>≣</span>, active: isActive("abo-planer") },
         { id: "ref",      label: "Refusjoner",         icon: <span>↶</span>, active: isActive("ref") },
         { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, active: isActive("svindel") },
         { id: "rabatt",   label: "Rabatter & koder",   icon: <span>%</span>, active: isActive("rabatt") },

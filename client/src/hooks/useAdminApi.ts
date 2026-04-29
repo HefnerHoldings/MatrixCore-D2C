@@ -1549,6 +1549,152 @@ export function useSubscriptionStats() {
   });
 }
 
+// ----- Subscription plan editor (Task #386) -----
+
+export type SubscriptionPlanPhaseRow = {
+  id: string;
+  planId: string;
+  sequence: number;
+  kind: string;
+  cycles: number | null;
+  priceMode: string;
+  value: number;
+  label: string | null;
+  createdAt: string;
+};
+
+export type LoyaltyTierRow = {
+  id: string;
+  planId: string;
+  sequence: number;
+  name: string | null;
+  thresholdKind: string;
+  threshold: number;
+  discountMode: string;
+  value: number;
+  createdAt: string;
+};
+
+export type SubscriptionPlanRow = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  productId: string | null;
+  productName: string;
+  productSlug: string | null;
+  basePrice: number;
+  status: string;
+  cycleFrequencyUnit: string;
+  cycleFrequencyValue: number;
+  quantityPerDelivery: number;
+  defaultCycle: unknown;
+  createdAt: string;
+  updatedAt: string;
+  phases: SubscriptionPlanPhaseRow[];
+  loyaltyTiers: LoyaltyTierRow[];
+  activeSubscriptionsCount: number;
+};
+
+export type SubscriptionPlanPhaseInput = {
+  sequence: number;
+  kind: string;
+  cycles: number | null;
+  priceMode: string;
+  value: number;
+  label: string | null;
+};
+
+export type LoyaltyTierInput = {
+  sequence: number;
+  name: string | null;
+  thresholdKind: string;
+  threshold: number;
+  discountMode: string;
+  value: number;
+};
+
+export type UpsertSubscriptionPlanInput = {
+  id?: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  productName: string;
+  productSlug: string | null;
+  basePrice: number;
+  status: string;
+  cycleFrequencyUnit: string;
+  cycleFrequencyValue: number;
+  quantityPerDelivery: number;
+  phases: SubscriptionPlanPhaseInput[];
+  loyaltyTiers: LoyaltyTierInput[];
+};
+
+export function useSubscriptionPlans() {
+  return useQuery<SubscriptionPlanRow[]>({
+    queryKey: ["/api/admin/subscription-plans"],
+    queryFn: () => fetchJson<SubscriptionPlanRow[]>("/api/admin/subscription-plans"),
+  });
+}
+
+export function useSubscriptionPlan(id: string | null | undefined) {
+  return useQuery<SubscriptionPlanRow>({
+    queryKey: ["/api/admin/subscription-plans", id],
+    queryFn: () => fetchJson<SubscriptionPlanRow>(`/api/admin/subscription-plans/${id}`),
+    enabled: !!id,
+  });
+}
+
+export function useUpsertSubscriptionPlan() {
+  const qc = useQueryClient();
+  return useMutation<SubscriptionPlanRow, Error, UpsertSubscriptionPlanInput>({
+    mutationFn: async (input) => {
+      const { id, ...body } = input;
+      const url = id
+        ? `/api/admin/subscription-plans/${id}`
+        : `/api/admin/subscription-plans`;
+      const method = id ? "PATCH" : "POST";
+      const res = await fetch(url, {
+        method,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || err.message || `Lagring feilet (${res.status})`);
+      }
+      return res.json();
+    },
+    onSuccess: (plan) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans", plan.id] });
+      qc.invalidateQueries({ queryKey: ["admin", "subscription-plans"] });
+    },
+  });
+}
+
+export function useDeleteSubscriptionPlan() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: true }, Error, string>({
+    mutationFn: async (id) => {
+      const res = await fetch(`/api/admin/subscription-plans/${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || err.message || `Sletting feilet (${res.status})`);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans"] });
+      qc.invalidateQueries({ queryKey: ["admin", "subscription-plans"] });
+    },
+  });
+}
+
 export interface AtRiskSubscriptionRow {
   id: string;
   status: string;

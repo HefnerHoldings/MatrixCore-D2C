@@ -19,10 +19,12 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
   // ===== Plans =====
   app.get("/api/admin/subscription-plans", requireAdmin, asyncHandler(async (_req, res) => {
     const plans = await subStorage.listSubscriptionPlans();
+    const counts = await subStorage.countActiveSubscriptionsByPlan();
     const expanded = await Promise.all(plans.map(async (plan) => ({
       ...plan,
       phases: await subStorage.listPlanPhases(plan.id),
       loyaltyTiers: await subStorage.listLoyaltyTiers(plan.id),
+      activeSubscriptionsCount: counts[plan.id] ?? 0,
     })));
     res.json(expanded);
   }));
@@ -32,7 +34,8 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     if (!plan) return res.status(404).json({ error: "Plan ikke funnet" });
     const phases = await subStorage.listPlanPhases(plan.id);
     const tiers = await subStorage.listLoyaltyTiers(plan.id);
-    res.json({ ...plan, phases, loyaltyTiers: tiers });
+    const activeSubscriptionsCount = await subStorage.countActiveSubscriptionsForPlan(plan.id);
+    res.json({ ...plan, phases, loyaltyTiers: tiers, activeSubscriptionsCount });
   }));
 
   app.post("/api/admin/subscription-plans", requireAdmin, asyncHandler(async (req, res) => {
@@ -71,6 +74,13 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
   }));
 
   app.delete("/api/admin/subscription-plans/:id", requireAdmin, asyncHandler(async (req, res) => {
+    const activeCount = await subStorage.countActiveSubscriptionsForPlan(req.params.id);
+    if (activeCount > 0) {
+      return res.status(409).json({
+        error: `Kan ikke slette planen — ${activeCount} aktive abonnement${activeCount === 1 ? "" : "er"} bruker den. Migrer eller kanseller disse først.`,
+        activeSubscriptionsCount: activeCount,
+      });
+    }
     const ok = await subStorage.deleteSubscriptionPlan(req.params.id);
     if (!ok) return res.status(404).json({ error: "Plan ikke funnet" });
     res.json({ ok: true });

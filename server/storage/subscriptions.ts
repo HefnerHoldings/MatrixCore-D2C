@@ -98,6 +98,42 @@ export async function deleteLoyaltyTier(id: string): Promise<boolean> {
   return result.length > 0;
 }
 
+// Aggregate active-subscription counts per plan. Used by the admin
+// plan-editor to (a) display "antall aktive" in the listevisning og
+// (b) blokkere sletting når en plan har aktive abonnementer. We treat
+// 'active', 'paused' og 'on-hold' som "i bruk" — alle disse vil bli
+// rammet av en plan-sletting fordi planId er en FK.
+export async function countActiveSubscriptionsByPlan(): Promise<Record<string, number>> {
+  const rows = await db
+    .select({
+      planId: subscriptions.planId,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(subscriptions)
+    .where(and(
+      eq(subscriptions.engine, "internal"),
+      inArray(subscriptions.status, ["active", "paused", "on-hold", "pending-cancel"]),
+    ))
+    .groupBy(subscriptions.planId);
+  const result: Record<string, number> = {};
+  for (const row of rows) {
+    if (row.planId) result[row.planId] = row.count;
+  }
+  return result;
+}
+
+export async function countActiveSubscriptionsForPlan(planId: string): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(subscriptions)
+    .where(and(
+      eq(subscriptions.planId, planId),
+      eq(subscriptions.engine, "internal"),
+      inArray(subscriptions.status, ["active", "paused", "on-hold", "pending-cancel"]),
+    ));
+  return row?.count ?? 0;
+}
+
 // ----- subscriptions (admin queries) -----
 
 export async function listSubscriptions(options?: { engine?: string; status?: string; planId?: string; limit?: number }): Promise<Subscription[]> {
