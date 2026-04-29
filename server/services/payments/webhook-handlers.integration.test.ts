@@ -19,7 +19,7 @@
 // (`scripts/run-tests.sh`). Hver test rydder etter seg via
 // `cleanupByMarker(marker)` som matcher unike test-ID-er på `metadata.marker`.
 
-import { test, before, after } from "node:test";
+import { test as nodeTest, before as nodeBefore, after as nodeAfter } from "node:test";
 import { strict as assert } from "node:assert";
 import { eq, sql } from "drizzle-orm";
 
@@ -35,6 +35,43 @@ import {
   type KlarnaFetchedOrderState,
 } from "./klarna-webhook-handler";
 import type { KlarnaAdapter } from "./klarna-adapter";
+
+// ---------------------------------------------------------------------------
+// DB-availability guard (Task #273)
+// ---------------------------------------------------------------------------
+// Disse testene kjører ekte INSERT/UPDATE mot Postgres. På utviklerlaptopper
+// og i vanlig CI er `DATABASE_URL` satt og alt funker. For lette CI-job-er
+// (f.eks. en "smoke"-pipeline uten DB) ville filen krasje på første
+// `db.insert(...)`. For å holde `scripts/run-tests.sh` grønn uavhengig av
+// DB-tilgjengelighet wrapper vi `test`/`before`/`after` og:
+//   - markerer hver test som skipped med en tydelig melding når
+//     `DATABASE_URL` mangler,
+//   - no-op-er `before`/`after`-hookene så vi aldri rører `pool`/`db`.
+// Resultatet vises som "skipped" i test-runneren, ikke som en silent pass.
+const SKIP_REASON: string | null = process.env.DATABASE_URL
+  ? null
+  : "DATABASE_URL er ikke satt — hopper over Vipps/Klarna webhook-integrasjonstester (krever Postgres).";
+
+type TestBody = (t: unknown) => unknown | Promise<unknown>;
+type HookBody = () => unknown | Promise<unknown>;
+
+function test(name: string, fn: TestBody): void {
+  if (SKIP_REASON) {
+    nodeTest(name, { skip: SKIP_REASON }, fn as never);
+    return;
+  }
+  nodeTest(name, fn as never);
+}
+
+function before(fn: HookBody): void {
+  if (SKIP_REASON) return;
+  nodeBefore(fn);
+}
+
+function after(fn: HookBody): void {
+  if (SKIP_REASON) return;
+  nodeAfter(fn);
+}
 
 // ---------------------------------------------------------------------------
 // Test-harness — fixtures + cleanup
