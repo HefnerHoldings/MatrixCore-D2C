@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Link } from "wouter";
+import { Link, useRoute } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import { 
   CheckCircle, 
   Package, 
@@ -116,8 +117,20 @@ export default function TakkPage() {
   });
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
 
-  const params = new URLSearchParams(window.location.search);
-  const orderId = params.get("orderId");
+  // Task #263 — takkesiden treffes nå fra to ruter:
+  //   1) `/c/takk/:orderId` (PSP-redirect + invoice-flyt fra checkout-facaden)
+  //   2) `/takk?orderId=…`  (legacy bestill-flyten)
+  // Vi leser ordreId fra route-paramet først, ellers fra query-stringen.
+  const [matchedTakkRoute, routeParams] = useRoute<{ orderId: string }>("/c/takk/:orderId");
+  const routeOrderId = matchedTakkRoute ? routeParams?.orderId ?? null : null;
+  const queryOrderId = (() => {
+    try {
+      return new URLSearchParams(window.location.search).get("orderId");
+    } catch {
+      return null;
+    }
+  })();
+  const orderId = routeOrderId ?? queryOrderId;
 
   // Stored at order-submit time (OrderSection / bestill). May include a
   // resolved subscription offer from task #194 — when present we render the
@@ -134,13 +147,110 @@ export default function TakkPage() {
       display: { priceText: string; cycleText: string; termsText: string };
     } | null;
   };
-  const orderData = (() => {
+  const storedOrderData = (() => {
     try {
       const raw = sessionStorage.getItem("orderData");
       if (raw) return JSON.parse(raw) as StoredOrder;
     } catch {}
     return null;
   })();
+
+  // Når kunden kommer fra facade-flyten har vi sjelden noe i sessionStorage
+  // (PSP-redirect bytter origin/historikk). Vi henter da bekreftelsen fra
+  // server-endepunktet `/api/order/:id/confirmation` som er kunde-vendt.
+  type OrderConfirmation = {
+    ok: true;
+    order: {
+      id: string;
+      firstName: string; lastName: string;
+      email: string; phone: string;
+      address: string | null; zipCode: string | null; city: string | null;
+      orderValue: number | null;
+      currency: string | null;
+      status: string | null;
+      paymentMethod: string | null;
+      paymentStatus: string | null;
+      createdAt: string;
+      subscriptionId: string | null;
+      subscriptionCampaignId: string | null;
+      frontId: string | null;
+      items: Array<{
+        productId: string | null;
+        productName: string;
+        productSlug: string | null;
+        sku: string | null;
+        quantity: number;
+        unitPrice: number;
+      }>;
+      subscription: {
+        id: string;
+        campaign: { id: string; name: string; slug: string | null } | null;
+        plan: {
+          id: string;
+          name: string;
+          productName: string | null;
+          cycleFrequencyUnit: string;
+          cycleFrequencyValue: number;
+          quantityPerDelivery: number;
+          basePrice: number;
+        } | null;
+        display: { priceText: string; cycleText: string; termsText: string } | null;
+      } | null;
+    };
+  };
+  const { data: fetched } = useQuery<OrderConfirmation>({
+    queryKey: ["/api/order", orderId, "confirmation"],
+    enabled: !!orderId,
+    retry: 1,
+    staleTime: 60 * 1000,
+  });
+  const fetchedOrder = fetched?.ok ? fetched.order : null;
+
+  // Sammenslått view-model: server-data har forrang når den finnes (riktig
+  // for facade-/PSP-flyten der sessionStorage typisk er tom), ellers faller
+  // vi tilbake på sessionStorage (legacy bestill-flyten).
+  const orderData: StoredOrder | null = fetchedOrder
+    ? {
+        orderId: fetchedOrder.id,
+        firstName: fetchedOrder.firstName,
+        lastName: fetchedOrder.lastName,
+        phone: fetchedOrder.phone,
+        email: fetchedOrder.email,
+        address: fetchedOrder.address ?? undefined,
+        zipCode: fetchedOrder.zipCode ?? undefined,
+        city: fetchedOrder.city ?? undefined,
+        orderDate: fetchedOrder.createdAt,
+        // UTM-feltene brukes kun til cross-sell-attribusjon — beholder
+        // sessionStorage-verdien hvis vi tilfeldigvis har den.
+        originalUtmSource: storedOrderData?.originalUtmSource ?? null,
+        originalUtmMedium: storedOrderData?.originalUtmMedium ?? null,
+        originalUtmCampaign: storedOrderData?.originalUtmCampaign ?? null,
+        originalReferrer: storedOrderData?.originalReferrer ?? null,
+        // Foretrekk sessionStorage hvis den finnes (har samme form fra
+        // bestill-flyten), ellers bygg fra serverens berikede payload
+        // slik at PSP-retur også får riktig "Ditt abonnement"-blokk.
+        subscriptionOffer:
+          storedOrderData?.subscriptionOffer ??
+          (fetchedOrder.subscription &&
+          fetchedOrder.subscription.campaign &&
+          fetchedOrder.subscription.plan &&
+          fetchedOrder.subscription.display
+            ? {
+                campaign: {
+                  id: fetchedOrder.subscription.campaign.id,
+                  slug: fetchedOrder.subscription.campaign.slug ?? "",
+                  name: fetchedOrder.subscription.campaign.name,
+                },
+                plan: {
+                  name: fetchedOrder.subscription.plan.name,
+                  cycleFrequencyUnit: fetchedOrder.subscription.plan.cycleFrequencyUnit,
+                  cycleFrequencyValue: fetchedOrder.subscription.plan.cycleFrequencyValue,
+                },
+                display: fetchedOrder.subscription.display,
+              }
+            : null),
+      }
+    : storedOrderData;
   const subscriptionOffer = orderData?.subscriptionOffer ?? null;
 
   // Compute next billing date from the campaign's plan cycle. Aligns with
@@ -163,6 +273,46 @@ export default function TakkPage() {
   })();
 
   const displayOrderId = orderId || orderData?.orderId || null;
+
+  // Brukervennlig label for betalingsmetoden. PSP-koder (vipps/klarna/card/
+  // stripe) kommer fra checkout-pipelinen — invoice/faktura-kunden skal se
+  // standardteksten "Faktura – betal når du mottar varen" som tidligere.
+  const paymentMethodLabel = (() => {
+    const m = fetchedOrder?.paymentMethod;
+    switch (m) {
+      case "vipps": return "Vipps";
+      case "klarna": return "Klarna";
+      case "stripe":
+      case "card":
+        return "Kort (Stripe)";
+      case "invoice":
+      case null:
+      case undefined:
+      default:
+        return "Faktura – betal når du mottar varen";
+    }
+  })();
+
+  // Faktiske ordreverdier (kr) når serveren har gitt oss bekreftelsen.
+  // Faller tilbake på 228 kr (vita pura-flyten) for legacy-bestill-flyten,
+  // som er det denne siden alltid har vist tidligere.
+  // Merk: `order_value` lagres dels i kr (legacy `/api/order/create`-flyten,
+  // og alt etter `ore-to-kroner-migration` har kjørt) og dels i øre (nye
+  // facade-ordre fra checkout-pipeline før migrasjon kjøres). Vi bruker
+  // samme heuristikk som migrasjonen: > 1000 = øre, ellers = kr — så takk-
+  // siden viser riktig totalbeløp uavhengig av når migrasjonen har kjørt.
+  const orderTotalKr = (() => {
+    const raw = fetchedOrder?.orderValue;
+    if (raw == null) return 228;
+    return raw > 1000 ? raw / 100 : raw;
+  })();
+  const fetchedItems = fetchedOrder?.items ?? [];
+  // Tilsvarende for line items: unitPrice fra checkout-pipeline er i øre.
+  const itemUnitPriceKr = (unit: number) => unit > 1000 ? unit / 100 : unit;
+  const formatKr = (kr: number) => new Intl.NumberFormat("nb-NO", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(kr);
 
   useEffect(() => {
     if (!displayOrderId) return;
@@ -458,7 +608,9 @@ export default function TakkPage() {
                     </div>
                     <div className="border-t border-stone-100 pt-3 mt-3">
                       <p className="text-stone-500 mb-2">Betalingsmetode:</p>
-                      <p className="text-[#1C1C1C]">Faktura – betal når du mottar varen</p>
+                      <p className="text-[#1C1C1C]" data-testid="text-payment-method">
+                        {paymentMethodLabel}
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -467,34 +619,64 @@ export default function TakkPage() {
                 <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-pricing">
                   <h3 className="font-serif text-lg text-[#1C1C1C] mb-4">Din bestilling</h3>
                   <div className="space-y-3">
-                    <div className="flex items-start gap-4 pb-4 border-b border-stone-100">
-                      <div className="w-20 h-24 bg-[#F5F2ED] rounded-lg flex items-center justify-center flex-shrink-0 p-2">
-                        <img src={royalTanProduct} alt="Royal Tan" className="w-full h-full object-contain" />
+                    {fetchedItems.length > 0 ? (
+                      <div className="space-y-3 pb-4 border-b border-stone-100">
+                        {fetchedItems.map((item, idx) => (
+                          <div
+                            key={`${item.productId ?? "noid"}-${idx}`}
+                            className="flex items-start gap-4 text-sm"
+                            data-testid={`row-order-item-${idx}`}
+                          >
+                            <div className="flex-1">
+                              <p className="font-medium text-[#1C1C1C]" data-testid={`text-item-name-${idx}`}>
+                                {item.productName}
+                              </p>
+                              <p className="text-stone-500">
+                                Antall: {item.quantity}
+                              </p>
+                            </div>
+                            <p className="text-[#1C1C1C]" data-testid={`text-item-price-${idx}`}>
+                              kr {formatKr(itemUnitPriceKr(item.unitPrice) * item.quantity)}
+                            </p>
+                          </div>
+                        ))}
                       </div>
-                      <div className="flex-1 text-sm">
-                        <p className="font-medium text-[#1C1C1C]">ROYAL TAN</p>
-                        <p className="text-stone-500">1 Måneds forbruk (60 tabletter)</p>
-                        <p className="text-[#D4AF37] mt-1">
-                          Velkomsttilbud: 40% rabatt på 1. pakke
-                        </p>
-                      </div>
-                    </div>
-                    
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-stone-500">Tilbudspris</span>
-                        <div className="text-right">
-                          <span className="text-[#1C1C1C]">kr 179,00</span>
-                          <p className="text-stone-400 line-through text-xs">ordinærpris kr 299,00</p>
+                    ) : (
+                      <div className="flex items-start gap-4 pb-4 border-b border-stone-100">
+                        <div className="w-20 h-24 bg-[#F5F2ED] rounded-lg flex items-center justify-center flex-shrink-0 p-2">
+                          <img src={royalTanProduct} alt="Royal Tan" className="w-full h-full object-contain" />
+                        </div>
+                        <div className="flex-1 text-sm">
+                          <p className="font-medium text-[#1C1C1C]">ROYAL TAN</p>
+                          <p className="text-stone-500">1 Måneds forbruk (60 tabletter)</p>
+                          <p className="text-[#D4AF37] mt-1">
+                            Velkomsttilbud: 40% rabatt på 1. pakke
+                          </p>
                         </div>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-stone-500">Fraktkost</span>
-                        <span className="text-[#1C1C1C]">kr 49,00</span>
-                      </div>
+                    )}
+
+                    <div className="space-y-2 text-sm">
+                      {fetchedItems.length === 0 && (
+                        <>
+                          <div className="flex justify-between">
+                            <span className="text-stone-500">Tilbudspris</span>
+                            <div className="text-right">
+                              <span className="text-[#1C1C1C]">kr 179,00</span>
+                              <p className="text-stone-400 line-through text-xs">ordinærpris kr 299,00</p>
+                            </div>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-stone-500">Fraktkost</span>
+                            <span className="text-[#1C1C1C]">kr 49,00</span>
+                          </div>
+                        </>
+                      )}
                       <div className="flex justify-between pt-2 border-t border-stone-100 font-bold">
                         <span className="text-[#1C1C1C]">Totalbeløp</span>
-                        <span className="text-[#1C1C1C]" data-testid="text-order-total">kr 228,00</span>
+                        <span className="text-[#1C1C1C]" data-testid="text-order-total">
+                          kr {formatKr(orderTotalKr)}
+                        </span>
                       </div>
                     </div>
 
