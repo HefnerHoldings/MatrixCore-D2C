@@ -77,11 +77,14 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
   }));
 
   // ===== Subscriptions =====
+  // Task #384 — Paginert + søkbar admin-liste over interne abonnementer.
+  // Returnerer `{ rows, total, limit, offset }` slik at frontend kan vise
+  // server-side paginering og total-teller. Beholder også de gamle
+  // query-paramene `status` og `planId` for bakoverkompatibilitet.
   app.get("/api/admin/internal-subscriptions", requireAdmin, asyncHandler(async (req, res) => {
-    const status = typeof req.query.status === "string" ? req.query.status : undefined;
-    const planId = typeof req.query.planId === "string" ? req.query.planId : undefined;
-    const subs = await subStorage.listSubscriptions({ engine: "internal", status, planId, limit: 200 });
-    res.json(subs);
+    const params = subStorage.normalizeAdminListParams(req.query as Record<string, unknown>);
+    const page = await subStorage.listSubscriptionsForAdmin({ ...params, engine: "internal" });
+    res.json(page);
   }));
 
   app.get("/api/admin/internal-subscriptions/:id", requireAdmin, asyncHandler(async (req, res) => {

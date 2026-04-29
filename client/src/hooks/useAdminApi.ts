@@ -1522,6 +1522,135 @@ export function useAtRiskSubscriptions(limit = 10) {
   });
 }
 
+// =====================================================================
+// Task #384 — Interne abonnementer: paginert liste, søk, filter,
+// hurtighandlinger.
+// =====================================================================
+
+export type InternalSubscriptionNextWindow = "today" | "next7" | "next30" | "overdue";
+
+export interface InternalSubscriptionRow {
+  id: string;
+  status: string;
+  cancelAtPeriodEnd: boolean | null;
+  cancelledDate: string | null;
+  nextBillingAt: string | null;
+  recurringAmount: number | null;
+  billingPeriod: string | null;
+  totalRenewals: number | null;
+  engine: string;
+  planId: string | null;
+  startDate: string | null;
+  updatedAt: string | null;
+  createdAt: string | null;
+  customerId: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  rfmSegment: string | null;
+  clv: number | null;
+}
+
+export interface InternalSubscriptionsPage {
+  rows: InternalSubscriptionRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface InternalSubscriptionsParams {
+  status?: string;
+  planId?: string;
+  search?: string;
+  nextWindow?: InternalSubscriptionNextWindow;
+  limit?: number;
+  offset?: number;
+}
+
+export const INTERNAL_SUBSCRIPTIONS_QUERY_KEY = ["/api/admin/internal-subscriptions"] as const;
+
+function buildInternalSubscriptionsUrl(params: InternalSubscriptionsParams): string {
+  const qs = new URLSearchParams();
+  if (params.status) qs.set("status", params.status);
+  if (params.planId) qs.set("planId", params.planId);
+  if (params.search) qs.set("search", params.search);
+  if (params.nextWindow) qs.set("nextWindow", params.nextWindow);
+  qs.set("limit", String(params.limit ?? 25));
+  qs.set("offset", String(params.offset ?? 0));
+  return `/api/admin/internal-subscriptions?${qs.toString()}`;
+}
+
+export function useInternalSubscriptions(params: InternalSubscriptionsParams) {
+  const url = buildInternalSubscriptionsUrl(params);
+  return useQuery<InternalSubscriptionsPage>({
+    queryKey: [...INTERNAL_SUBSCRIPTIONS_QUERY_KEY, params],
+    queryFn: () => fetchJson<InternalSubscriptionsPage>(url),
+    placeholderData: (previousData) => previousData,
+  });
+}
+
+export interface SubscriptionPlanLite {
+  id: string;
+  name: string;
+  slug: string;
+  basePrice: number;
+  cycleFrequencyUnit: string;
+  cycleFrequencyValue: number;
+  active?: boolean;
+}
+
+export function useSubscriptionPlans() {
+  return useQuery<SubscriptionPlanLite[]>({
+    queryKey: ["/api/admin/subscription-plans"],
+    queryFn: () => fetchJson<SubscriptionPlanLite[]>("/api/admin/subscription-plans"),
+  });
+}
+
+function invalidateInternalSubscriptionLists(qc: ReturnType<typeof useQueryClient>): void {
+  qc.invalidateQueries({ queryKey: INTERNAL_SUBSCRIPTIONS_QUERY_KEY });
+  qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+  qc.invalidateQueries({ queryKey: ["/api/admin/subscriptions/stats"] });
+  qc.invalidateQueries({ queryKey: [`/api/admin/subscriptions/at-risk?limit=10`] });
+}
+
+async function postSubscriptionAction(id: string, action: string, body?: unknown): Promise<unknown> {
+  const res = await apiRequest("POST", `/api/admin/internal-subscriptions/${id}/${action}`, body ?? {});
+  return res.json();
+}
+
+export function usePauseSubscription() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; until?: string | null }>({
+    mutationFn: ({ id, until }) => postSubscriptionAction(id, "pause", until ? { until } : {}),
+    onSuccess: () => invalidateInternalSubscriptionLists(qc),
+  });
+}
+
+export function useResumeSubscription() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string }>({
+    mutationFn: ({ id }) => postSubscriptionAction(id, "resume"),
+    onSuccess: () => invalidateInternalSubscriptionLists(qc),
+  });
+}
+
+export function useSkipNextSubscription() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string }>({
+    mutationFn: ({ id }) => postSubscriptionAction(id, "skip-next"),
+    onSuccess: () => invalidateInternalSubscriptionLists(qc),
+  });
+}
+
+export function useCancelSubscription() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; atPeriodEnd: boolean }>({
+    mutationFn: ({ id, atPeriodEnd }) => postSubscriptionAction(id, "cancel", { atPeriodEnd }),
+    onSuccess: () => invalidateInternalSubscriptionLists(qc),
+  });
+}
+
 export interface ReviewRow {
   id: string;
   productId: string | null;

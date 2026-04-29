@@ -2,7 +2,7 @@
 // See docs/subscription-engine-v1.md.
 
 import { db } from "../db";
-import { eq, and, lte, desc, asc, isNull, or, gte, sql, inArray } from "drizzle-orm";
+import { eq, and, lte, desc, asc, isNull, or, gte, lt, sql, inArray, ilike } from "drizzle-orm";
 import {
   type Subscription, type InsertSubscription, type UpdateSubscription, subscriptions,
   type SubscriptionPlan, type InsertSubscriptionPlan, subscriptionPlans,
@@ -12,6 +12,7 @@ import {
   type Order, type InsertOrder, orders,
   type InsertOrderItem, orderItems,
   subscriptionRenewalKeys,
+  customers,
 } from "@shared/schema";
 
 // ----- plans -----
@@ -109,6 +110,191 @@ export async function listSubscriptions(options?: { engine?: string; status?: st
     return q.where(and(...conds)).orderBy(desc(subscriptions.createdAt)).limit(options?.limit || 100);
   }
   return q.orderBy(desc(subscriptions.createdAt)).limit(options?.limit || 100);
+}
+
+// Task #384 — Pure helper: gjør om "neste-fornying-vindu"-filteret fra UI-en
+// til et tidsintervall som kan brukes mot `next_billing_at`. Returnerer null
+// for ukjent eller manglende vindu. Eksportert separat for å være lett å
+// regresjonsteste uten DB.
+export type NextWindow = "today" | "next7" | "next30" | "overdue";
+
+export interface NextWindowRange {
+  // Inkluderende start (>=) på filteret. Null betyr ingen nedre grense
+  // (brukes for "overdue" der vi vil ha alt før now).
+  start: Date | null;
+  // Eksklusiv slutt (<). Null betyr ingen øvre grense.
+  end: Date | null;
+}
+
+export function buildNextWindowRange(window: NextWindow | undefined | null, now: Date): NextWindowRange | null {
+  if (!window) return null;
+  const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const startOfTomorrow = new Date(startOfToday);
+  startOfTomorrow.setUTCDate(startOfTomorrow.getUTCDate() + 1);
+  switch (window) {
+    case "today":
+      return { start: startOfToday, end: startOfTomorrow };
+    case "next7": {
+      const end = new Date(startOfToday);
+      end.setUTCDate(end.getUTCDate() + 8); // inkluder dag 0..7
+      return { start: startOfToday, end };
+    }
+    case "next30": {
+      const end = new Date(startOfToday);
+      end.setUTCDate(end.getUTCDate() + 31);
+      return { start: startOfToday, end };
+    }
+    case "overdue":
+      return { start: null, end: startOfToday };
+    default:
+      return null;
+  }
+}
+
+// Task #384 — Pure helper: parse + clamp paginering- og filter-paramene fra
+// `req.query`. Eksportert for unit-testing uten å trenge en Express-app.
+export interface AdminListParams {
+  status?: string;
+  planId?: string;
+  search?: string;
+  nextWindow?: NextWindow;
+  limit: number;
+  offset: number;
+}
+
+const VALID_STATUSES = new Set(["active", "paused", "on-hold", "pending-cancel", "cancelled", "expired"]);
+const VALID_WINDOWS: ReadonlySet<NextWindow> = new Set(["today", "next7", "next30", "overdue"] as NextWindow[]);
+
+export function normalizeAdminListParams(query: Record<string, unknown>): AdminListParams {
+  const pickStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  const limitRaw = Number.parseInt(String(query.limit ?? "25"), 10);
+  const offsetRaw = Number.parseInt(String(query.offset ?? "0"), 10);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 25;
+  const offset = Number.isFinite(offsetRaw) ? Math.max(offsetRaw, 0) : 0;
+  const status = pickStr(query.status);
+  const planId = pickStr(query.planId);
+  const search = pickStr(query.search);
+  const nextWindowRaw = pickStr(query.nextWindow);
+  const nextWindow = nextWindowRaw && VALID_WINDOWS.has(nextWindowRaw as NextWindow)
+    ? (nextWindowRaw as NextWindow)
+    : undefined;
+  return {
+    status: status && VALID_STATUSES.has(status) ? status : undefined,
+    planId,
+    search,
+    nextWindow,
+    limit,
+    offset,
+  };
+}
+
+// Task #384 — Hent paginert admin-liste over abonnementer joinet med
+// kunde-info (navn, e-post, telefon, RFM). Returnerer både rader og total
+// for paginerings-UI.
+export interface AdminSubscriptionRow {
+  id: string;
+  status: string;
+  cancelAtPeriodEnd: boolean | null;
+  cancelledDate: Date | null;
+  nextBillingAt: Date | null;
+  recurringAmount: number | null;
+  billingPeriod: string | null;
+  totalRenewals: number | null;
+  engine: string;
+  planId: string | null;
+  startDate: Date | null;
+  updatedAt: Date | null;
+  createdAt: Date | null;
+  customerId: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  rfmSegment: string | null;
+  clv: number | null;
+}
+
+export interface AdminSubscriptionsPage {
+  rows: AdminSubscriptionRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export async function listSubscriptionsForAdmin(
+  params: AdminListParams & { engine?: string; now?: Date },
+): Promise<AdminSubscriptionsPage> {
+  const conds = [] as ReturnType<typeof eq>[];
+  if (params.engine) conds.push(eq(subscriptions.engine, params.engine));
+  if (params.status) conds.push(eq(subscriptions.status, params.status));
+  if (params.planId) conds.push(eq(subscriptions.planId, params.planId));
+  if (params.search) {
+    const term = `%${params.search.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`;
+    conds.push(or(
+      ilike(customers.firstName, term),
+      ilike(customers.lastName, term),
+      ilike(customers.email, term),
+      ilike(customers.phone, term),
+      ilike(subscriptions.phone, term),
+      sql`(${customers.firstName} || ' ' || ${customers.lastName}) ILIKE ${term}`,
+    )!);
+  }
+  const range = buildNextWindowRange(params.nextWindow, params.now ?? new Date());
+  if (range) {
+    if (range.start && range.end) {
+      conds.push(and(gte(subscriptions.nextBillingAt, range.start), lt(subscriptions.nextBillingAt, range.end))!);
+    } else if (range.end) {
+      conds.push(and(lt(subscriptions.nextBillingAt, range.end), inArray(subscriptions.status, ["active", "on-hold"]))!);
+    } else if (range.start) {
+      conds.push(gte(subscriptions.nextBillingAt, range.start));
+    }
+  }
+
+  const whereExpr = conds.length > 0 ? and(...conds) : undefined;
+
+  const baseRowsQ = db.select({
+    id: subscriptions.id,
+    status: subscriptions.status,
+    cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
+    cancelledDate: subscriptions.cancelledDate,
+    nextBillingAt: subscriptions.nextBillingAt,
+    recurringAmount: subscriptions.recurringAmount,
+    billingPeriod: subscriptions.billingPeriod,
+    totalRenewals: subscriptions.totalRenewals,
+    engine: subscriptions.engine,
+    planId: subscriptions.planId,
+    startDate: subscriptions.startDate,
+    updatedAt: subscriptions.updatedAt,
+    createdAt: subscriptions.createdAt,
+    customerId: customers.id,
+    firstName: customers.firstName,
+    lastName: customers.lastName,
+    email: customers.email,
+    phone: customers.phone,
+    rfmSegment: customers.rfmSegment,
+    clv: customers.clv,
+  })
+    .from(subscriptions)
+    .leftJoin(customers, eq(customers.id, subscriptions.customerId));
+
+  const rowsQ = whereExpr ? baseRowsQ.where(whereExpr) : baseRowsQ;
+  const rows = await rowsQ
+    .orderBy(desc(subscriptions.updatedAt))
+    .limit(params.limit)
+    .offset(params.offset);
+
+  const baseCountQ = db.select({ value: sql<number>`count(*)::int` })
+    .from(subscriptions)
+    .leftJoin(customers, eq(customers.id, subscriptions.customerId));
+  const countQ = whereExpr ? baseCountQ.where(whereExpr) : baseCountQ;
+  const [countRow] = await countQ;
+
+  return {
+    rows: rows as AdminSubscriptionRow[],
+    total: countRow?.value ?? 0,
+    limit: params.limit,
+    offset: params.offset,
+  };
 }
 
 export async function getSubscription(id: string): Promise<Subscription | undefined> {
