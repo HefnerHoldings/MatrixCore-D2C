@@ -369,3 +369,36 @@ Bygd full sekvensiell checkout-pipeline (form_invoice / form_payment / cart) med
 - `pending_tracking_queue`-kolonnen heter `attempt_count` i DB (ikke `attempts`); admin-endepunktet aliaser `attempt_count AS "attempts"` i SQL.
 - `NerveShell` krever `brand`, `productName`, `pageCrumbs`, `pageTitle`, `pageSubtitle`, `nav`, `accent` (ikke `hub`/`title`/`testId`); `Card` har ikke `testId`-prop (bruk wrappende div eller la være).
 - Smoke-testet end-to-end: `POST /api/checkout/draft` → `GET /api/checkout/draft/:id` returnerer draft + policy korrekt. Admin-endepunkter `pending-tracking`, `phone-blacklist`, `credit-policies` returnerer tomme tabeller (forventet — ingen data ennå).
+
+
+### Ordre-arkitektur T5 — Stripe payment-provider (Apr 29, 2026 — task #226)
+Bygd PSP-lag etter adapter-mønster med Stripe som første implementasjon. Per-front-credentials i `payment_providers`, idempotent webhook med `provider_event_id` som unique-konstraint, refusjoner via T2-faktura-hooks, alle suksess-events går via T4 `TrackingDispatcher`. Norsk admin-UI under `koblinger/betalinger`.
+
+**Adapter-mønster** (`server/services/payments/payment-provider.ts`): `PaymentProvider`-interface med `createPaymentIntent`, `createCheckoutSession`, `createSubscription`, `createRefund`, `verifyWebhookSignature`, `dispatchWebhookEvent`. `PaymentProviderError` har stabile koder (`provider_not_configured`, `invalid_amount`, `stripe_*`). Nye PSPer (Vipps T8, Klarna) implementerer interfacet og registreres i `registry.ts` uten å røre webhook- eller checkout-koden.
+
+**Backend-filer:**
+- `server/services/payments/stripe-adapter.ts` — wrapper rundt Stripe SDK med idempotency-keys på alle write-kall (`pi:<orderId>`, `cust:<orderId>:<email>`, `sub:<subscriptionId>`, `refund:<paymentId>:<amount>`). Støtter både on-session (Elements) og off-session (recurring renewal) PaymentIntents.
+- `server/services/payments/registry.ts` — `resolveProvider(frontId, "stripe")` med in-memory-cache; oppslag i `payment_providers`-tabell (per-front rad), så fallback til `sites.psp_*`-kolonner, så env-variabler. `clearProviderCache` ved create/update/delete fra admin-UI.
+- `server/services/payments/stripe-webhook-handler.ts` — idempotent dispatcher (`payment_events` UNIQUE på `provider_event_id`). Håndterer `payment_intent.succeeded/failed`, `charge.refunded`, `invoice.paid` (recurring renewal), `customer.subscription.updated`, `checkout.session.completed`. Suksess kaller T2 `markInvoicePaid` på linket faktura, full refusjon kaller `creditInvoice`. Alle suksess-events fyrer både `purchase_pixel` og `purchase_capi` via T4 `TrackingDispatcher.fire` for klient/server-tracking.
+- `server/services/payments/stripe-billing-adapter.ts` — implementerer T4-`BillingAdapter`-interfacet for abo-fornyelser. Finner forrige vellykkede betaling for `subscriptionId`, gjenbruker `providerCustomerId` + lagret `paymentMethodId`, og oppretter off-session PaymentIntent. Faller tilbake til faktura-flyt hvis Stripe ikke konfigurert eller ingen lagret betalingsmetode finnes. Aktiveres ved oppstart i `server/index.ts` via `maybeActivateStripeBilling`.
+- `server/routes/payments.ts` — `POST /api/webhooks/stripe/:frontId` (rå-body via `req.rawBody` fra eksisterende JSON-middleware-verify-hook), `POST /api/checkout/psp-session` (intent|redirect-modus), `GET /api/checkout/psp-config`, `POST /api/admin/orders/:id/refund` (full eller delvis), `GET /api/admin/payments[/:id]?provider=&status=&frontId=&limit=`, CRUD `/api/admin/payment-providers` med maskerte secrets (`••••<last4>`).
+
+**Schema-tilegg (`shared/schema/payments.ts`):**
+- `payments` — én rad per PaymentIntent. Felter: `orderId`, `subscriptionId`, `frontId`, `provider`, `status`, `amount` (øre), `refundedAmount`, `currency`, `providerPaymentIntentId`, `providerChargeId`, `providerCustomerId`, `providerSubscriptionId`, `failureCode`, `failureMessage`, `metadata`. UNIQUE `(provider, providerPaymentIntentId)`.
+- `payment_providers` — per-front PSP-konfig. UNIQUE `(frontId, provider)`. Felter: `mode` (test|live), `accountLabel`, `publishableKey`, `secretKey`, `webhookSecret`, `markets`, `isActive`. Row-type heter `PaymentProviderConfig` (interface-navn `PaymentProvider` reservert til adapter).
+- Utvidelse av `payment_events` (`shared/schema/fronts.ts`): `providerEventId` (UNIQUE — idempotency-grunnlag), `paymentId`-fkey.
+
+**Frontend-filer:**
+- `client/src/pages/admin/_shell/StripeBetalinger.tsx` — single-file admin-side under `/admin/koblinger/betalinger`. Lister Stripe-konti per front (med fallback-rad), viser maskerte secrets, KPI-kort (aktive/live/fullførte/omsetning), AI-innsikt (advarsel ved kun-test-modus eller mislykkede betalinger), inline-form for opprett/rediger/slett, tabell over siste 50 transaksjoner med status-pill og feilkoder.
+- `client/src/pages/admin/_routes.ts` — `betalinger: "StripeBetalinger"` registrert under `koblinger`-namespace.
+- `client/src/pages/admin/_shell/_shell.tsx` — `koblingerNav` utvidet med "Betalinger (Stripe)" under INFRASTRUKTUR-seksjonen.
+
+**Drift-merknader:**
+- `npm run db:push` (uten `--force`) gikk gjennom for `payment_providers` + `payments`. Eksisterende `payment_events`-tabell utvidet additivt med `provider_event_id` (unique) + `payment_id` — ingen prompter.
+- Stripe SDK installert via package-management (`stripe` npm-pakke). Versjon plukkes opp av Stripe-konstruktøren default — ikke pin `apiVersion` i adapteren (Stripe sin `LatestApiVersion` namespace-eksport finnes ikke i v18-typene).
+- Stripe-typene har gått over til expanded-only på `Invoice.subscription`/`Invoice.payment_intent`/`Invoice.charge`. Webhook-handleren caster til lett interface for å hente IDs uten å miste type-trygghet andre steder.
+- `orders`-tabellen har **ingen** `updatedAt`-kolonne — `db.update(orders).set({ paymentStatus, ... })` skal ikke inkludere `updatedAt`.
+- `TrackingEventKind` i `shared/schema/checkout.ts` har ikke generisk `"purchase"` — bruk `purchase_pixel` (klient) + `purchase_capi` (server). Webhook-handleren fyrer begge ved `payment_intent.succeeded`.
+- Webhook-URL pattern: `/api/webhooks/stripe/<frontId|"default">`. Bruk samme strenger som `frontId` i `payment_providers` (eller `"default"` for fallback-rad).
+- `req.rawBody` settes opp av JSON-middleware-verify-hook i `server/index.ts` (allerede på plass før T5). Webhook-routen bruker det direkte for `stripe.webhooks.constructEvent(rawBody, sig, secret)`.
+- Smoke-verifisert: app starter uten feil med `[StripeBilling] Ingen aktiv Stripe-konfig funnet — beholder noop billing-adapter.` (forventet — ingen `payment_providers`-rader ennå). Når en Stripe-konto opprettes via admin-UI, vil neste oppstart aktivere `StripeBillingAdapter` for abo-fornyelser.

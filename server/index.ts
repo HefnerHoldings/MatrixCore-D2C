@@ -150,6 +150,14 @@ function gracefulShutdown(signal: string) {
 (async () => {
   await registerRoutes(httpServer, app);
 
+  // Aktivér Stripe billing-adapter for abo-fornyelser hvis konfigurert.
+  try {
+    const { maybeActivateStripeBilling } = await import("./services/payments/stripe-billing-adapter");
+    await maybeActivateStripeBilling();
+  } catch (err) {
+    logger.warn("Bootstrap", "Stripe billing-adapter kunne ikke aktiveres", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return;
     const status = err.status || err.statusCode || 500;

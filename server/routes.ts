@@ -27,6 +27,7 @@ import { register3PLRoutes } from "./routes/threepl";
 import { registerBillingAdminRoutes } from "./routes/billing-admin";
 import { registerWithdrawalsAdminRoutes } from "./routes/withdrawals-admin";
 import { registerResendWebhookRoutes } from "./routes/webhooks-resend";
+import { registerPaymentRoutes } from "./routes/payments";
 import { registerAccountingAdminRoutes } from "./routes/accounting-admin";
 import { registerAccountingReportsRoutes } from "./routes/accounting-reports";
 import { registerSubscriptionCampaignRoutes } from "./routes/subscription-campaigns";
@@ -555,6 +556,7 @@ export async function registerRoutes(
   registerBillingAdminRoutes(app);
   registerWithdrawalsAdminRoutes(app);
   registerResendWebhookRoutes(app);
+  registerPaymentRoutes(app);
   registerAccountingAdminRoutes(app);
   registerAccountingReportsRoutes(app);
   app.use(emailTemplateRoutes);

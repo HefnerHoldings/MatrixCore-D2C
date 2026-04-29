@@ -1,0 +1,328 @@
+// Task #226 (T5) — Stripe webhook event-handler.
+//
+// Idempotent på `event.id` via UNIQUE-constraint på
+// `payment_events.providerEventId`. Dispatcher-pattern: hver event-type
+// har en isolert handler. Ukjente event-typer logges men returnerer
+// 200 så Stripe ikke retriggrer.
+
+import Stripe from "stripe";
+import { db } from "../../db";
+import { eq, and, sql } from "drizzle-orm";
+import { payments, type Payment } from "@shared/schema/payments";
+import { paymentEvents, invoices } from "@shared/schema/fronts";
+import { orders } from "@shared/schema/orders";
+import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
+import { fire as fireTracking } from "../tracking-dispatcher";
+import { mapPaymentIntentStatus } from "./stripe-adapter";
+import { logger } from "../../logger";
+
+const TAG = "StripeWebhookHandler";
+
+export type HandleResult =
+  | { ok: true; deduped: boolean; eventType: string }
+  | { ok: false; error: string };
+
+export async function handleStripeEvent(
+  event: Stripe.Event,
+  frontId: string | null,
+): Promise<HandleResult> {
+  // 1) Idempotency-check + audit-log insert. UNIQUE constraint på
+  //    providerEventId fanger duplikater.
+  try {
+    await db.insert(paymentEvents).values({
+      frontId,
+      paymentMethodCode: "stripe",
+      eventType: event.type,
+      providerEventId: event.id,
+      reference: extractReference(event),
+      rawPayload: event as unknown as Record<string, unknown>,
+    });
+  } catch (err: unknown) {
+    const msg = String(err);
+    if (msg.includes("payment_events_provider_event_uq") || msg.includes("duplicate key")) {
+      logger.info(TAG, `dedup ${event.id} (${event.type})`);
+      return { ok: true, deduped: true, eventType: event.type };
+    }
+    throw err;
+  }
+
+  // 2) Dispatch til handler. Feil her skal *ikke* rulles tilbake — audit
+  //    er allerede skrevet, og Stripe vil retry'e basert på 5xx-status.
+  try {
+    switch (event.type) {
+      case "payment_intent.succeeded":
+        await onPaymentIntentSucceeded(event.data.object as Stripe.PaymentIntent);
+        break;
+      case "payment_intent.payment_failed":
+        await onPaymentIntentFailed(event.data.object as Stripe.PaymentIntent);
+        break;
+      case "charge.refunded":
+        await onChargeRefunded(event.data.object as Stripe.Charge);
+        break;
+      case "invoice.paid":
+      case "invoice.payment_succeeded":
+        await onInvoicePaid(event.data.object as Stripe.Invoice, frontId);
+        break;
+      case "customer.subscription.updated":
+      case "customer.subscription.deleted":
+        await onSubscriptionUpdated(event.data.object as Stripe.Subscription);
+        break;
+      case "checkout.session.completed":
+        await onCheckoutSessionCompleted(event.data.object as Stripe.Checkout.Session);
+        break;
+      default:
+        logger.info(TAG, `unhandled ${event.type} (id=${event.id})`);
+    }
+    return { ok: true, deduped: false, eventType: event.type };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error(TAG, `handler failed ${event.type}`, { id: event.id, error: msg });
+    return { ok: false, error: msg };
+  }
+}
+
+function extractReference(event: Stripe.Event): string | null {
+  const obj = (event.data as { object?: { id?: string } }).object;
+  return obj?.id ?? null;
+}
+
+async function findPaymentByIntent(intentId: string): Promise<Payment | null> {
+  const rows = await db.select().from(payments).where(
+    and(eq(payments.provider, "stripe"), eq(payments.providerPaymentIntentId, intentId)),
+  ).limit(1);
+  return rows[0] ?? null;
+}
+
+async function onPaymentIntentSucceeded(intent: Stripe.PaymentIntent): Promise<void> {
+  const charge = intent.latest_charge as string | null;
+  const customerId = typeof intent.customer === "string" ? intent.customer : intent.customer?.id ?? null;
+
+  // upsert payments-rad
+  let payment = await findPaymentByIntent(intent.id);
+  if (!payment) {
+    // Webhook kom før vår createPaymentIntent persisterte — opprett rad
+    // basert på metadata.orderId.
+    const orderId = intent.metadata?.orderId ?? null;
+    const inserted = await db.insert(payments).values({
+      orderId,
+      frontId: intent.metadata?.frontId || null,
+      provider: "stripe",
+      status: "succeeded",
+      amount: intent.amount,
+      currency: (intent.currency ?? "nok").toUpperCase(),
+      providerPaymentIntentId: intent.id,
+      providerChargeId: typeof charge === "string" ? charge : null,
+      providerCustomerId: customerId,
+      metadata: { source: "webhook" },
+    }).onConflictDoNothing().returning();
+    payment = inserted[0] ?? await findPaymentByIntent(intent.id);
+  } else {
+    await db.update(payments).set({
+      status: "succeeded",
+      providerChargeId: typeof charge === "string" ? charge : payment.providerChargeId,
+      providerCustomerId: customerId ?? payment.providerCustomerId,
+      updatedAt: new Date(),
+    }).where(eq(payments.id, payment.id));
+  }
+
+  if (!payment?.orderId) {
+    logger.info(TAG, `payment_intent.succeeded uten orderId for ${intent.id}`);
+    return;
+  }
+
+  // Oppdater ordre-status
+  await db.update(orders).set({
+    paymentStatus: "paid",
+    status: sql`CASE WHEN ${orders.status} IN ('pending', 'awaiting_payment') THEN 'paid' ELSE ${orders.status} END`,
+  }).where(eq(orders.id, payment.orderId));
+
+  // Bokfør i invoice_ledger hvis det finnes faktura
+  if (payment.invoiceId) {
+    try {
+      await markInvoicePaid(payment.invoiceId, Number(payment.amount), `stripe:${intent.id}`);
+    } catch (err: unknown) {
+      logger.error(TAG, `markInvoicePaid feilet`, { invoiceId: payment.invoiceId, error: String(err) });
+    }
+  } else {
+    // For in_package-flyt: utsted faktura nå (den ligger klar til 3PL).
+    const [order] = await db.select({
+      id: orders.id, deliveryMethod: orders.deliveryMethod, frontId: orders.frontId,
+    }).from(orders).where(eq(orders.id, payment.orderId)).limit(1);
+    if (order && (order.deliveryMethod ?? "portal_only") !== "email") {
+      try {
+        const issued = await issueInvoice(order.id);
+        await db.update(payments).set({ invoiceId: issued.invoice.id, updatedAt: new Date() })
+          .where(eq(payments.id, payment.id));
+        await markInvoicePaid(issued.invoice.id, Number(payment.amount), `stripe:${intent.id}`);
+      } catch (err: unknown) {
+        logger.error(TAG, `issueInvoice feilet`, { orderId: order.id, error: String(err) });
+      }
+    }
+  }
+
+  // Tracking — ALLTID via dispatcher (T4-firewall). Vi fyrer pixel-event
+  // og CAPI-event så både klient-side gate og server-side rapportering
+  // får en kanonisk 'purchase'.
+  for (const eventKind of ["purchase_pixel", "purchase_capi"] as const) {
+    try {
+      await fireTracking({
+        orderId: payment.orderId,
+        eventKind,
+        payload: {
+          orderId: payment.orderId,
+          amount: Number(payment.amount),
+          currency: payment.currency,
+          provider: "stripe",
+          paymentIntentId: intent.id,
+        },
+      });
+    } catch (err: unknown) {
+      logger.error(TAG, `tracking-dispatcher feilet`, { orderId: payment.orderId, eventKind, error: String(err) });
+    }
+  }
+}
+
+async function onPaymentIntentFailed(intent: Stripe.PaymentIntent): Promise<void> {
+  const payment = await findPaymentByIntent(intent.id);
+  const failureCode = intent.last_payment_error?.code ?? null;
+  const failureMessage = intent.last_payment_error?.message ?? null;
+  if (payment) {
+    await db.update(payments).set({
+      status: "failed",
+      failureCode,
+      failureMessage,
+      updatedAt: new Date(),
+    }).where(eq(payments.id, payment.id));
+    if (payment.orderId) {
+      await db.update(orders).set({
+        paymentStatus: "psp_failed",
+      }).where(eq(orders.id, payment.orderId));
+    }
+  }
+}
+
+async function onChargeRefunded(charge: Stripe.Charge): Promise<void> {
+  const intentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
+  if (!intentId) return;
+  const payment = await findPaymentByIntent(intentId);
+  if (!payment) return;
+
+  const totalRefunded = charge.amount_refunded ?? 0;
+  const originalAmount = Number(payment.amount);
+  const isFullRefund = totalRefunded >= originalAmount;
+  const newStatus = isFullRefund ? "refunded" : "partially_refunded";
+
+  await db.update(payments).set({
+    status: newStatus,
+    refundedAmount: totalRefunded,
+    updatedAt: new Date(),
+  }).where(eq(payments.id, payment.id));
+
+  if (payment.orderId) {
+    await db.update(orders).set({
+      paymentStatus: isFullRefund ? "refunded" : "partially_refunded",
+    }).where(eq(orders.id, payment.orderId));
+  }
+
+  // T2-hook: kreditnota for full refusjon hvis vi har faktura. Delvis
+  // refusjon krediteres heller via admin-flow så regnskap kan fordele
+  // riktige beløp.
+  if (isFullRefund && payment.invoiceId) {
+    try {
+      await creditInvoice(payment.invoiceId, `Stripe full refund ${charge.id}`);
+    } catch (err: unknown) {
+      logger.error(TAG, `creditInvoice feilet`, { invoiceId: payment.invoiceId, error: String(err) });
+    }
+  }
+}
+
+async function onInvoicePaid(invoice: Stripe.Invoice, frontId: string | null): Promise<void> {
+  // Recurring renewal — opprett ny payments-rad for cycle.
+  // Stripe-typene har gått over til expanded-only på `subscription`/
+  // `payment_intent`/`charge` på Invoice. Cast til lett interface.
+  const inv = invoice as unknown as {
+    id?: string;
+    subscription?: string | { id?: string } | null;
+    payment_intent?: string | { id?: string } | null;
+    charge?: string | { id?: string } | null;
+    amount_paid: number;
+    currency: string;
+    customer: string | { id?: string } | null;
+    period_end?: number;
+  };
+  const subId = typeof inv.subscription === "string" ? inv.subscription : inv.subscription?.id;
+  const intentId = typeof inv.payment_intent === "string" ? inv.payment_intent : inv.payment_intent?.id;
+  if (!subId || !intentId) return;
+
+  // Finn vår intern subscription via providerSubscriptionId
+  const existing = await db.select().from(payments).where(
+    and(eq(payments.provider, "stripe"), eq(payments.providerSubscriptionId, subId)),
+  ).limit(1);
+
+  const internalSubId = existing[0]?.subscriptionId ?? null;
+  if (!internalSubId) {
+    logger.info(TAG, `invoice.paid for ukjent subscription ${subId}`);
+    return;
+  }
+
+  await db.insert(payments).values({
+    subscriptionId: internalSubId,
+    frontId,
+    provider: "stripe",
+    status: "succeeded",
+    amount: inv.amount_paid,
+    currency: (inv.currency ?? "nok").toUpperCase(),
+    providerPaymentIntentId: intentId,
+    providerChargeId: typeof inv.charge === "string" ? inv.charge : null,
+    providerCustomerId: typeof inv.customer === "string" ? inv.customer : inv.customer?.id ?? null,
+    providerSubscriptionId: subId,
+    metadata: { source: "renewal", stripeInvoiceId: inv.id, periodEnd: inv.period_end },
+  }).onConflictDoNothing();
+}
+
+async function onSubscriptionUpdated(sub: Stripe.Subscription): Promise<void> {
+  const internalSubId = sub.metadata?.subscriptionId;
+  if (!internalSubId) return;
+
+  // Mapp Stripe-status til intern status. Vi oppdaterer kun selve subscription-tabellen
+  // hvis vi finner en match — full sync skjer i T8/recurring-modulen.
+  // Dette er en best-effort speiling.
+  const { subscriptions } = await import("@shared/schema/orders");
+  const internalStatus = mapStripeSubscriptionStatus(sub.status);
+  await db.update(subscriptions).set({
+    status: internalStatus,
+    updatedAt: new Date(),
+  }).where(eq(subscriptions.id, internalSubId));
+}
+
+function mapStripeSubscriptionStatus(s: Stripe.Subscription.Status): string {
+  switch (s) {
+    case "active":
+    case "trialing":
+      return "active";
+    case "past_due":
+    case "unpaid":
+      return "active"; // fortsatt aktiv inntil retry feiler endelig
+    case "canceled":
+    case "incomplete_expired":
+      return "cancelled";
+    case "paused":
+      return "paused";
+    default:
+      return "active";
+  }
+}
+
+async function onCheckoutSessionCompleted(session: Stripe.Checkout.Session): Promise<void> {
+  if (!session.payment_intent) return;
+  const intentId = typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent.id;
+  // Oppdater payments med intent-id når Checkout først får den
+  const rows = await db.select().from(payments).where(
+    and(eq(payments.provider, "stripe"), eq(payments.providerCheckoutSessionId, session.id)),
+  ).limit(1);
+  if (!rows[0]) return;
+  await db.update(payments).set({
+    providerPaymentIntentId: intentId,
+    updatedAt: new Date(),
+  }).where(eq(payments.id, rows[0].id));
+}

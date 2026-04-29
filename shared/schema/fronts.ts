@@ -291,6 +291,11 @@ export const paymentEvents = pgTable("payment_events", {
   amount: integer("amount"),
   currency: text("currency").default("NOK"),
   reference: text("reference"),                 // PSP-referanse
+  // Task #226: idempotency-nøkkel for webhook-events. Stripe `event.id`
+  // (evt_…) lagres her med UNIQUE-constraint så samme event aldri
+  // håndteres to ganger.
+  providerEventId: text("provider_event_id"),
+  paymentId: varchar("payment_id"),              // -> payments.id (T5+)
   rawPayload: jsonb("raw_payload"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
@@ -298,6 +303,8 @@ export const paymentEvents = pgTable("payment_events", {
   index("payment_events_invoice_idx").on(table.invoiceId),
   index("payment_events_front_idx").on(table.frontId),
   index("payment_events_type_idx").on(table.eventType),
+  index("payment_events_payment_idx").on(table.paymentId),
+  uniqueIndex("payment_events_provider_event_uq").on(table.providerEventId),
 ]);
 
 export const insertPaymentEventSchema = createInsertSchema(paymentEvents).omit({
