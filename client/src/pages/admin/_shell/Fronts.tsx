@@ -1,0 +1,492 @@
+// Front-administrasjon — opprett, rediger, slett, sett som default.
+// Full T1-versjon med branding, profil-bindinger (firma/tracking/avsender),
+// tillatte betalingsmetoder og default-checkout-type.
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
+import { LoadingPanel, ErrorBanner, describeError } from "./_states";
+import { fetchJson } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/queryClient";
+
+const accent = ACCENTS.cyan;
+
+interface FrontRow {
+  id: string;
+  slug: string;
+  name: string;
+  domain: string | null;
+  hostAliases: string[] | null;
+  primaryColor: string | null;
+  logoUrl: string | null;
+  brandingExtra: Record<string, unknown> | null;
+  companyProfileId: string | null;
+  trackingProfileId: string | null;
+  emailSenderProfileId: string | null;
+  smsSenderProfileId: string | null;
+  allowedPaymentMethods: string[] | null;
+  defaultCheckoutType: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+  createdAt: string;
+}
+
+interface ProfileLite { id: string; name: string; isDefault?: boolean | null }
+interface PaymentMethodLite { id: string; code: string; label: string; isActive: boolean | null }
+
+const CHECKOUT_TYPES: Array<{ v: string; label: string; desc: string }> = [
+  { v: "standard", label: "Standard checkout", desc: "Full kassen med alle steg." },
+  { v: "express",  label: "Ekspress",          desc: "1-klikk for gjenkjente kunder." },
+  { v: "embedded", label: "Innebygd",          desc: "Iframe/widget på landingsside." },
+];
+
+interface FrontFormState {
+  name: string;
+  slug: string;
+  domain: string;
+  hostAliases: string;            // komma-separert i UI
+  primaryColor: string;
+  logoUrl: string;
+  companyProfileId: string;       // "" = arv default
+  trackingProfileId: string;
+  emailSenderProfileId: string;
+  smsSenderProfileId: string;
+  allowedPaymentMethods: string[]; // tom = arv default
+  defaultCheckoutType: string;
+  isActive: boolean;
+}
+
+const EMPTY_FORM: FrontFormState = {
+  name: "", slug: "", domain: "", hostAliases: "",
+  primaryColor: "#0891B2", logoUrl: "",
+  companyProfileId: "", trackingProfileId: "",
+  emailSenderProfileId: "", smsSenderProfileId: "",
+  allowedPaymentMethods: [],
+  defaultCheckoutType: "standard",
+  isActive: true,
+};
+
+function frontToForm(f: FrontRow): FrontFormState {
+  return {
+    name: f.name,
+    slug: f.slug,
+    domain: f.domain ?? "",
+    hostAliases: (f.hostAliases ?? []).join(", "),
+    primaryColor: f.primaryColor ?? "#0891B2",
+    logoUrl: f.logoUrl ?? "",
+    companyProfileId: f.companyProfileId ?? "",
+    trackingProfileId: f.trackingProfileId ?? "",
+    emailSenderProfileId: f.emailSenderProfileId ?? "",
+    smsSenderProfileId: f.smsSenderProfileId ?? "",
+    allowedPaymentMethods: f.allowedPaymentMethods ?? [],
+    defaultCheckoutType: f.defaultCheckoutType ?? "standard",
+    isActive: f.isActive,
+  };
+}
+
+function formToBody(form: FrontFormState) {
+  return {
+    name: form.name,
+    slug: form.slug,
+    domain: form.domain.trim() || null,
+    hostAliases: form.hostAliases.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+    primaryColor: form.primaryColor || null,
+    logoUrl: form.logoUrl.trim() || null,
+    companyProfileId: form.companyProfileId || null,
+    trackingProfileId: form.trackingProfileId || null,
+    emailSenderProfileId: form.emailSenderProfileId || null,
+    smsSenderProfileId: form.smsSenderProfileId || null,
+    allowedPaymentMethods: form.allowedPaymentMethods,
+    defaultCheckoutType: form.defaultCheckoutType,
+    isActive: form.isActive,
+  };
+}
+
+export default function Fronts() {
+  const qc = useQueryClient();
+  const fronts = useQuery<FrontRow[]>({
+    queryKey: ["/api/admin/fronts"],
+    queryFn: () => fetchJson<FrontRow[]>("/api/admin/fronts"),
+  });
+  const companies = useQuery<ProfileLite[]>({
+    queryKey: ["/api/admin/company-profiles"],
+    queryFn: () => fetchJson<ProfileLite[]>("/api/admin/company-profiles"),
+  });
+  const trackings = useQuery<ProfileLite[]>({
+    queryKey: ["/api/admin/tracking-profiles"],
+    queryFn: () => fetchJson<ProfileLite[]>("/api/admin/tracking-profiles"),
+  });
+  const senders = useQuery<ProfileLite[]>({
+    queryKey: ["/api/admin/email-sender-profiles"],
+    queryFn: () => fetchJson<ProfileLite[]>("/api/admin/email-sender-profiles"),
+  });
+  const paymentMethods = useQuery<PaymentMethodLite[]>({
+    queryKey: ["/api/admin/payment-methods"],
+    queryFn: () => fetchJson<PaymentMethodLite[]>("/api/admin/payment-methods"),
+  });
+
+  const [editingId, setEditingId] = useState<string | "new" | null>(null);
+  const [form, setForm] = useState<FrontFormState>(EMPTY_FORM);
+  const editing = useMemo(() => {
+    if (editingId && editingId !== "new") return fronts.data?.find((f) => f.id === editingId) ?? null;
+    return null;
+  }, [editingId, fronts.data]);
+
+  // Sync form state when opening modal
+  useEffect(() => {
+    if (editingId === "new") setForm(EMPTY_FORM);
+    else if (editing) setForm(frontToForm(editing));
+  }, [editingId, editing]);
+
+  const saveMut = useMutation({
+    mutationFn: async () => {
+      const body = formToBody(form);
+      if (editingId === "new") {
+        const res = await apiRequest("POST", "/api/admin/fronts", body);
+        return res.json();
+      } else if (editingId) {
+        const res = await apiRequest("PATCH", `/api/admin/fronts/${editingId}`, body);
+        return res.json();
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
+      setEditingId(null);
+    },
+  });
+
+  const setDefaultMut = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("POST", `/api/admin/fronts/${id}/set-default`, {});
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] }),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("DELETE", `/api/admin/fronts/${id}`);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] }),
+  });
+
+  return (
+    <NerveShell
+      activeHub="matrixcore"
+      brand="Royal Tan"
+      productName="MATRIXCORE"
+      pageCrumbs={["MatrixCore", "Fronter"]}
+      pageTitle="Fronter"
+      pageSubtitle="Kunde-vendte enheter (nettbutikk, landings-merker, partnere)"
+      nav={matrixcoreNav("fronts")}
+      accent={accent}
+      headerActions={
+        <button
+          type="button"
+          onClick={() => setEditingId("new")}
+          className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
+          data-testid="btn-create-front"
+        >
+          + Ny front
+        </button>
+      }
+    >
+      {fronts.isLoading && <LoadingPanel label="Laster fronter …" />}
+      {fronts.error && <ErrorBanner title="Kunne ikke hente fronter" detail={describeError(fronts.error)} onRetry={() => fronts.refetch()} />}
+
+      {editingId !== null && (
+        <FrontEditorModal
+          form={form}
+          setForm={setForm}
+          isNew={editingId === "new"}
+          companies={companies.data ?? []}
+          trackings={trackings.data ?? []}
+          senders={senders.data ?? []}
+          paymentMethods={paymentMethods.data ?? []}
+          saving={saveMut.isPending}
+          error={saveMut.error ? describeError(saveMut.error as Error) : null}
+          onCancel={() => setEditingId(null)}
+          onSubmit={() => saveMut.mutate()}
+        />
+      )}
+
+      {fronts.data && (
+        <Card title="Alle fronter" subtitle={`${fronts.data.length} totalt`}>
+          {fronts.data.length === 0 ? (
+            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="state-empty-fronts">
+              Ingen fronter ennå. Klikk "+ Ny front" for å starte.
+            </div>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Navn</th>
+                  <th className="text-left">Slug</th>
+                  <th className="text-left">Domene</th>
+                  <th className="text-left">Checkout</th>
+                  <th className="text-left">Status</th>
+                  <th className="text-right">Handling</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fronts.data.map((f) => (
+                  <tr key={f.id} className="border-b border-slate-50 last:border-0" data-testid={`row-front-${f.id}`}>
+                    <td className="py-3 font-medium text-slate-800">
+                      <span className="inline-block w-2 h-2 rounded-full mr-2 align-middle" style={{ background: f.primaryColor ?? "#94a3b8" }} />
+                      {f.name}
+                    </td>
+                    <td className="font-mono text-[11px] text-slate-500">{f.slug}</td>
+                    <td className="text-[12px] text-slate-600">
+                      {f.domain ?? "—"}
+                      {(f.hostAliases?.length ?? 0) > 0 && (
+                        <div className="text-[10px] text-slate-400 mt-0.5">+{f.hostAliases!.length} alias</div>
+                      )}
+                    </td>
+                    <td className="text-[12px] text-slate-600 font-mono">{f.defaultCheckoutType ?? "standard"}</td>
+                    <td>
+                      {f.isDefault && <StatusPill tone="warn">Default</StatusPill>}
+                      {!f.isDefault && f.isActive && <StatusPill tone="ok">Aktiv</StatusPill>}
+                      {!f.isActive && <StatusPill tone="neutral">Inaktiv</StatusPill>}
+                    </td>
+                    <td className="text-right space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(f.id)}
+                        className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                        data-testid={`btn-edit-${f.id}`}
+                      >
+                        Rediger
+                      </button>
+                      {!f.isDefault && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setDefaultMut.mutate(f.id)}
+                            disabled={setDefaultMut.isPending}
+                            className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                            data-testid={`btn-set-default-${f.id}`}
+                          >
+                            Sett som default
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { if (confirm(`Slette front "${f.name}"?`)) deleteMut.mutate(f.id); }}
+                            disabled={deleteMut.isPending}
+                            className="text-[11px] border border-red-200 text-red-700 rounded px-2 py-1 hover:bg-red-50"
+                            data-testid={`btn-delete-${f.id}`}
+                          >
+                            Slett
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      )}
+    </NerveShell>
+  );
+}
+
+interface EditorProps {
+  form: FrontFormState;
+  setForm: React.Dispatch<React.SetStateAction<FrontFormState>>;
+  isNew: boolean;
+  companies: ProfileLite[];
+  trackings: ProfileLite[];
+  senders: ProfileLite[];
+  paymentMethods: PaymentMethodLite[];
+  saving: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onSubmit: () => void;
+}
+
+function FrontEditorModal(props: EditorProps) {
+  const { form, setForm, isNew, companies, trackings, senders, paymentMethods, saving, error, onCancel, onSubmit } = props;
+
+  const togglePm = (code: string) => {
+    setForm((f) => ({
+      ...f,
+      allowedPaymentMethods: f.allowedPaymentMethods.includes(code)
+        ? f.allowedPaymentMethods.filter((c) => c !== code)
+        : [...f.allowedPaymentMethods, code],
+    }));
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm grid place-items-center p-6 overflow-y-auto" onClick={onCancel}>
+      <div className="bg-white rounded-lg max-w-3xl w-full shadow-xl my-8" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-4 border-b border-slate-100">
+          <h2 className="text-base font-semibold text-slate-900" data-testid="text-editor-title">
+            {isNew ? "Opprett ny front" : "Rediger front"}
+          </h2>
+          <button type="button" onClick={onCancel} className="text-slate-400 hover:text-slate-700" data-testid="btn-close-editor">✕</button>
+        </div>
+
+        <form className="p-4 space-y-5" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+          {/* ----- Identitet ----- */}
+          <section className="space-y-2">
+            <h3 className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Identitet</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-[12px] text-slate-600">
+                Navn
+                <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required
+                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1 text-sm" data-testid="input-front-name" />
+              </label>
+              <label className="text-[12px] text-slate-600">
+                Slug
+                <input value={form.slug} onChange={(e) => setForm((f) => ({ ...f, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") }))} required
+                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1 text-sm font-mono" data-testid="input-front-slug" />
+              </label>
+              <label className="text-[12px] text-slate-600">
+                Primærdomene
+                <input value={form.domain} onChange={(e) => setForm((f) => ({ ...f, domain: e.target.value }))}
+                  placeholder="butikk.example.com"
+                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1 text-sm" data-testid="input-front-domain" />
+              </label>
+              <label className="text-[12px] text-slate-600">
+                Host-aliaser (komma-separert)
+                <input value={form.hostAliases} onChange={(e) => setForm((f) => ({ ...f, hostAliases: e.target.value }))}
+                  placeholder="www.example.com, eksempel.no"
+                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1 text-sm" data-testid="input-front-aliases" />
+              </label>
+            </div>
+          </section>
+
+          {/* ----- Branding ----- */}
+          <section className="space-y-2">
+            <h3 className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Branding</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-[12px] text-slate-600">
+                Primærfarge
+                <div className="flex items-center gap-2 mt-1">
+                  <input type="color" value={form.primaryColor} onChange={(e) => setForm((f) => ({ ...f, primaryColor: e.target.value }))}
+                    className="h-9 w-14 rounded border border-slate-200" data-testid="input-front-color" />
+                  <input value={form.primaryColor} onChange={(e) => setForm((f) => ({ ...f, primaryColor: e.target.value }))}
+                    className="flex-1 rounded border border-slate-200 px-2 py-1 text-sm font-mono" data-testid="input-front-color-hex" />
+                </div>
+              </label>
+              <label className="text-[12px] text-slate-600">
+                Logo-URL
+                <input value={form.logoUrl} onChange={(e) => setForm((f) => ({ ...f, logoUrl: e.target.value }))}
+                  placeholder="https://…"
+                  className="mt-1 w-full rounded border border-slate-200 px-2 py-1 text-sm" data-testid="input-front-logo" />
+              </label>
+            </div>
+          </section>
+
+          {/* ----- Profil-bindinger ----- */}
+          <section className="space-y-2">
+            <h3 className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Profiler</h3>
+            <div className="text-[11px] text-slate-500 mb-1">«Arver default» = bruker default-profilen fra setup-wizardet.</div>
+            <div className="grid grid-cols-2 gap-3">
+              <ProfileSelect label="Firma-profil" value={form.companyProfileId} options={companies}
+                onChange={(v) => setForm((f) => ({ ...f, companyProfileId: v }))} testId="select-front-company" />
+              <ProfileSelect label="Tracking-profil" value={form.trackingProfileId} options={trackings}
+                onChange={(v) => setForm((f) => ({ ...f, trackingProfileId: v }))} testId="select-front-tracking" />
+              <ProfileSelect label="E-post-avsender" value={form.emailSenderProfileId} options={senders}
+                onChange={(v) => setForm((f) => ({ ...f, emailSenderProfileId: v }))} testId="select-front-email" />
+              <ProfileSelect label="SMS-avsender" value={form.smsSenderProfileId} options={[]}
+                onChange={(v) => setForm((f) => ({ ...f, smsSenderProfileId: v }))} testId="select-front-sms"
+                emptyHint="Ingen SMS-avsendere konfigurert ennå." />
+            </div>
+          </section>
+
+          {/* ----- Betaling + Checkout ----- */}
+          <section className="space-y-2">
+            <h3 className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Betaling & checkout</h3>
+            <div>
+              <div className="text-[12px] text-slate-600 mb-1">Tillatte betalingsmetoder (tom liste = arver default)</div>
+              {paymentMethods.length === 0 ? (
+                <div className="text-[12px] text-slate-500 italic" data-testid="state-no-payment-methods">
+                  Ingen betalingsmetoder registrert ennå.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2" data-testid="checkbox-payment-methods">
+                  {paymentMethods.map((m) => {
+                    const checked = form.allowedPaymentMethods.includes(m.code);
+                    return (
+                      <button
+                        key={m.code}
+                        type="button"
+                        onClick={() => togglePm(m.code)}
+                        className={`text-[12px] px-3 py-1.5 rounded border ${
+                          checked ? `${accent.bg} text-white border-transparent` : "border-slate-200 hover:bg-slate-50"
+                        }`}
+                        data-testid={`btn-pm-${m.code}`}
+                      >
+                        {m.label} <span className="opacity-60">— {m.code}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <label className="text-[12px] text-slate-600 block mt-3">
+              Default checkout-type
+              <select value={form.defaultCheckoutType} onChange={(e) => setForm((f) => ({ ...f, defaultCheckoutType: e.target.value }))}
+                className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm" data-testid="select-front-checkout-type">
+                {CHECKOUT_TYPES.map((c) => (
+                  <option key={c.v} value={c.v}>{c.label} — {c.desc}</option>
+                ))}
+              </select>
+            </label>
+          </section>
+
+          {/* ----- Aktiv/inaktiv ----- */}
+          <section className="space-y-2">
+            <label className="text-[12px] text-slate-600 flex items-center gap-2">
+              <input type="checkbox" checked={form.isActive} onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))}
+                data-testid="checkbox-front-active" />
+              Aktiv (deaktiverte fronter er fortsatt resolvable, men flagges i admin)
+            </label>
+          </section>
+
+          {error && <div className="text-[12px] text-red-600 bg-red-50 border border-red-200 rounded p-2" data-testid="text-editor-error">{error}</div>}
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <button type="button" onClick={onCancel}
+              className="text-sm border border-slate-200 rounded-md px-3 py-1.5" data-testid="btn-cancel-editor">
+              Avbryt
+            </button>
+            <button type="submit" disabled={saving}
+              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`} data-testid="btn-submit-editor">
+              {saving ? "Lagrer …" : (isNew ? "Opprett front" : "Lagre endringer")}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function ProfileSelect(props: {
+  label: string;
+  value: string;
+  options: ProfileLite[];
+  onChange: (v: string) => void;
+  testId: string;
+  emptyHint?: string;
+}) {
+  return (
+    <label className="text-[12px] text-slate-600">
+      {props.label}
+      <select value={props.value} onChange={(e) => props.onChange(e.target.value)}
+        className="mt-1 w-full rounded border border-slate-200 px-2 py-1.5 text-sm" data-testid={props.testId}>
+        <option value="">— Arver default —</option>
+        {props.options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}{o.isDefault ? " (default)" : ""}
+          </option>
+        ))}
+      </select>
+      {props.options.length === 0 && props.emptyHint && (
+        <div className="text-[10px] text-slate-400 mt-1">{props.emptyHint}</div>
+      )}
+    </label>
+  );
+}

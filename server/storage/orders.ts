@@ -175,7 +175,7 @@ export async function updateOrderStatus(id: string, status: string): Promise<Ord
   return updated;
 }
 
-export async function getOrderStats(days: number = 30): Promise<{
+export interface OrderStatsResult {
   totalOrders: number;
   completedOrders: number;
   pendingOrders: number;
@@ -186,52 +186,96 @@ export async function getOrderStats(days: number = 30): Promise<{
   averageOrderValue: number;
   ordersBySource: { source: string; count: number; revenue: number }[];
   ordersByStatus: { status: string; count: number }[];
-}> {
+}
+
+const EMPTY_ORDER_STATS: OrderStatsResult = {
+  totalOrders: 0,
+  completedOrders: 0,
+  pendingOrders: 0,
+  cancelledOrders: 0,
+  failedOrders: 0,
+  totalRevenue: 0,
+  pendingRevenue: 0,
+  averageOrderValue: 0,
+  ordersBySource: [],
+  ordersByStatus: [],
+};
+
+// Defensiv versjon — returnerer alltid en gyldig payload selv om en enkelt
+// del-spørring kaster (f.eks. ny kolonne ikke ennå migrert i en deploy).
+// Tidligere versjoner kunne returnere `null` fra cachen og forårsake 500
+// nedstrøms. Per-del-spørring try/catch sikrer at totalsum og kilde-/status-
+// nedbryting kan svikte uavhengig.
+export async function getOrderStats(days: number = 30): Promise<OrderStatsResult> {
+  const safeDays = Number.isFinite(days) && days > 0 ? Math.floor(days) : 30;
   const startDate = new Date();
-  startDate.setDate(startDate.getDate() - days);
+  startDate.setDate(startDate.getDate() - safeDays);
 
-  const pendingStatuses = ["pending", "woo_created", "processing"];
-  const cancelledStatuses = ["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"];
+  let agg: {
+    totalOrders: number;
+    completedOrders: number;
+    pendingOrders: number;
+    cancelledOrders: number;
+    failedOrders: number;
+    totalRevenue: number;
+    pendingRevenue: number;
+  } | undefined;
+  try {
+    [agg] = await db.select({
+      totalOrders: count(),
+      completedOrders: sql<number>`count(*) filter (where ${orders.status} = 'completed')`,
+      pendingOrders: sql<number>`count(*) filter (where ${orders.status} in ('pending','woo_created','processing'))`,
+      cancelledOrders: sql<number>`count(*) filter (where ${orders.status} in ('cancelled','refunded','fraud_held','failed','woo_failed','woo_failed_permanent'))`,
+      failedOrders: sql<number>`count(*) filter (where ${orders.status} = 'failed')`,
+      totalRevenue: sql<number>`coalesce(sum(${orders.orderValue}) filter (where ${orders.status} = 'completed'), 0)`,
+      pendingRevenue: sql<number>`coalesce(sum(${orders.orderValue}) filter (where ${orders.status} in ('pending','woo_created','processing')), 0)`,
+    }).from(orders).where(gte(orders.createdAt, startDate));
+  } catch (err: unknown) {
+    console.error("[orders.getOrderStats] aggregate query failed", err);
+    return { ...EMPTY_ORDER_STATS };
+  }
 
-  const [agg] = await db.select({
-    totalOrders: count(),
-    completedOrders: sql<number>`count(*) filter (where ${orders.status} = 'completed')`,
-    pendingOrders: sql<number>`count(*) filter (where ${orders.status} in ('pending','woo_created','processing'))`,
-    cancelledOrders: sql<number>`count(*) filter (where ${orders.status} in ('cancelled','refunded','fraud_held','failed','woo_failed','woo_failed_permanent'))`,
-    failedOrders: sql<number>`count(*) filter (where ${orders.status} = 'failed')`,
-    totalRevenue: sql<number>`coalesce(sum(${orders.orderValue}) filter (where ${orders.status} = 'completed'), 0)`,
-    pendingRevenue: sql<number>`coalesce(sum(${orders.orderValue}) filter (where ${orders.status} in ('pending','woo_created','processing')), 0)`,
-  }).from(orders).where(gte(orders.createdAt, startDate));
+  const completedCount = Number(agg?.completedOrders ?? 0);
+  const totalRev = Number(agg?.totalRevenue ?? 0);
 
-  const completedCount = Number(agg?.completedOrders || 0);
-  const totalRev = Number(agg?.totalRevenue || 0);
+  let sourceRows: { source: string; count: number; revenue: number }[] = [];
+  try {
+    const rows = await db.select({
+      source: sql<string>`coalesce(${orders.utmSource}, 'direct')`.as('source'),
+      count: count(),
+      revenue: sql<number>`coalesce(sum(${orders.orderValue}) filter (where ${orders.status} = 'completed'), 0)`.as('rev'),
+    }).from(orders).where(gte(orders.createdAt, startDate))
+      .groupBy(sql`coalesce(${orders.utmSource}, 'direct')`)
+      .orderBy(sql`count(*) desc`);
+    sourceRows = rows.map(r => ({ source: r.source ?? 'direct', count: Number(r.count ?? 0), revenue: Number(r.revenue ?? 0) }));
+  } catch (err: unknown) {
+    console.error("[orders.getOrderStats] sources query failed", err);
+  }
 
-  const sourceRows = await db.select({
-    source: sql<string>`coalesce(${orders.utmSource}, 'direct')`.as('source'),
-    count: count(),
-    revenue: sql<number>`coalesce(sum(${orders.orderValue}) filter (where ${orders.status} = 'completed'), 0)`.as('rev'),
-  }).from(orders).where(gte(orders.createdAt, startDate))
-    .groupBy(sql`coalesce(${orders.utmSource}, 'direct')`)
-    .orderBy(sql`count(*) desc`);
-
-  const statusRows = await db.select({
-    status: sql<string>`coalesce(${orders.status}, 'pending')`.as('status'),
-    count: count(),
-  }).from(orders).where(gte(orders.createdAt, startDate))
-    .groupBy(sql`coalesce(${orders.status}, 'pending')`)
-    .orderBy(sql`count(*) desc`);
+  let statusRows: { status: string; count: number }[] = [];
+  try {
+    const rows = await db.select({
+      status: sql<string>`coalesce(${orders.status}, 'pending')`.as('status'),
+      count: count(),
+    }).from(orders).where(gte(orders.createdAt, startDate))
+      .groupBy(sql`coalesce(${orders.status}, 'pending')`)
+      .orderBy(sql`count(*) desc`);
+    statusRows = rows.map(r => ({ status: r.status ?? 'pending', count: Number(r.count ?? 0) }));
+  } catch (err: unknown) {
+    console.error("[orders.getOrderStats] status query failed", err);
+  }
 
   return {
-    totalOrders: agg?.totalOrders || 0,
+    totalOrders: Number(agg?.totalOrders ?? 0),
     completedOrders: completedCount,
-    pendingOrders: Number(agg?.pendingOrders || 0),
-    cancelledOrders: Number(agg?.cancelledOrders || 0),
-    failedOrders: Number(agg?.failedOrders || 0),
+    pendingOrders: Number(agg?.pendingOrders ?? 0),
+    cancelledOrders: Number(agg?.cancelledOrders ?? 0),
+    failedOrders: Number(agg?.failedOrders ?? 0),
     totalRevenue: totalRev,
-    pendingRevenue: Number(agg?.pendingRevenue || 0),
+    pendingRevenue: Number(agg?.pendingRevenue ?? 0),
     averageOrderValue: completedCount > 0 ? Math.round(totalRev / completedCount) : 0,
-    ordersBySource: sourceRows.map(r => ({ source: r.source, count: r.count, revenue: Number(r.revenue) })),
-    ordersByStatus: statusRows.map(r => ({ status: r.status, count: r.count })),
+    ordersBySource: sourceRows,
+    ordersByStatus: statusRows,
   };
 }
 

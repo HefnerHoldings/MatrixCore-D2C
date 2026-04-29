@@ -5,6 +5,7 @@ import * as ordersFns from "./storage/orders";
 import * as content from "./storage/content";
 import * as marketing from "./storage/marketing";
 import * as system from "./storage/system";
+import * as frontsModule from "./storage/fronts";
 import { statsCache, CACHE_KEYS } from "./cache";
 
 export class DatabaseStorage implements IStorage {
@@ -377,6 +378,21 @@ export class DatabaseStorage implements IStorage {
   upsertEmailTemplate = system.upsertEmailTemplate;
   deleteEmailTemplate = system.deleteEmailTemplate;
   setEmailTemplateActive = system.setEmailTemplateActive;
+
+  // Multi-front fundament (Task #222)
+  getSystemSetting = frontsModule.getSystemSetting;
+  setSystemSetting = frontsModule.setSystemSetting;
+  listSystemSettings = frontsModule.listSystemSettings;
+  getFronts = frontsModule.getFronts;
+  getFrontById = frontsModule.getFrontById;
+  getFrontBySlug = frontsModule.getFrontBySlug;
+  getFrontByDomain = frontsModule.getFrontByDomain;
+  getDefaultFront = frontsModule.getDefaultFront;
+  createFront = frontsModule.createFront;
+  updateFront = frontsModule.updateFront;
+  setDefaultFront = frontsModule.setDefaultFront;
+  deleteFront = frontsModule.deleteFront;
+  ensureDefaultFront = frontsModule.ensureDefaultFront;
 }
 
 export const storage = new DatabaseStorage();

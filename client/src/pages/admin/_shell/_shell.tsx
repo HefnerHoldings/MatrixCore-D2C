@@ -245,6 +245,51 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
  * The HUBS group is intentionally NOT here — hub switching belongs to the
  * top hub-strip, putting it in the sidebar would duplicate that affordance.
  */
+// SetupBanner — sjekker /api/setup/health og viser en gul banner hvis
+// påkrevde steg gjenstår. Lukkes per session via sessionStorage. Refresh
+// hver 5. minutt så endringer blir synlige uten reload. Task #222.
+interface SetupHealthLite { ok: boolean; requiredOutstanding: number; totalDone: number; totalSteps: number; }
+function SetupBanner() {
+  const [health, setHealth] = useState<SetupHealthLite | null>(null);
+  const [dismissed, setDismissed] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return sessionStorage.getItem("setup-banner-dismissed") === "1";
+  });
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/setup/health", { credentials: "include" });
+        if (!res.ok) return;
+        const data: SetupHealthLite = await res.json();
+        if (!cancelled) setHealth(data);
+      } catch {
+        // stille — banneret er ikke kritisk
+      }
+    };
+    load();
+    const id = setInterval(load, 5 * 60 * 1000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, []);
+  if (dismissed) return null;
+  if (!health || health.ok) return null;
+  return (
+    <div className="px-8 py-2 bg-amber-50 border-b border-amber-200 flex items-center gap-3 text-[13px] text-amber-900" data-testid="banner-setup">
+      <span aria-hidden>⚠</span>
+      <span className="font-medium">Setup ufullstendig</span>
+      <span className="text-amber-800">{health.requiredOutstanding} påkrevd(e) steg gjenstår ({health.totalDone}/{health.totalSteps} ferdig).</span>
+      <a href="/admin/matrixcore/setup" className="ml-auto underline font-medium" data-testid="link-banner-setup">Gå til setup-wizard →</a>
+      <button
+        type="button"
+        onClick={() => { sessionStorage.setItem("setup-banner-dismissed", "1"); setDismissed(true); }}
+        className="text-amber-700 hover:text-amber-900 px-1"
+        aria-label="Lukk"
+        data-testid="btn-dismiss-banner"
+      >×</button>
+    </div>
+  );
+}
+
 export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
   const isActive = matcher(active);
   return [
@@ -280,6 +325,13 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "ai-pol",    label: "AI-policies",         icon: <span>◇</span>, active: isActive("ai-pol") },
         { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
+      ],
+    },
+    {
+      label: "MULTI-FRONT",
+      items: [
+        { id: "setup",     label: "Setup-wizard",        icon: <span>◐</span>, active: isActive("setup") },
+        { id: "fronts",    label: "Fronter",             icon: <span>◧</span>, active: isActive("fronts") },
       ],
     },
     {
@@ -1639,6 +1691,9 @@ export function NerveShell({
             <div className="flex items-center gap-2 shrink-0">{headerActions}</div>
           )}
         </header>
+
+        {/* Setup-status — vises kun når påkrevde steg gjenstår (Task #222) */}
+        <SetupBanner />
 
         {/* Content */}
         <main className="flex-1 min-h-0 overflow-y-auto px-8 py-6 space-y-6">{children}</main>
