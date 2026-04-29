@@ -1717,3 +1717,60 @@ export function useDefaultFront() {
     null;
   return { ...q, front };
 }
+
+// =====================================================================
+// Task #340 — bruker-invitasjoner
+// =====================================================================
+export type InviteStatus = "pending" | "accepted" | "revoked" | "expired";
+
+export interface UserInviteRow {
+  id: string;
+  email: string;
+  role: string;
+  displayName: string | null;
+  invitedByEmail: string | null;
+  expiresAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+  emailSentAt: string | null;
+  createdAt: string;
+  status: InviteStatus;
+}
+
+export function useUserInvites() {
+  return useQuery<UserInviteRow[]>({
+    queryKey: ["/api/admin/invites"],
+    queryFn: () => fetchJson<UserInviteRow[]>("/api/admin/invites"),
+  });
+}
+
+// =====================================================================
+// Task #340 — rabatt-koder
+// =====================================================================
+export interface DiscountCodeRow {
+  id: string;
+  code: string;
+  description: string | null;
+  discountType: "percentage" | "fixed_amount" | "free_shipping";
+  discountValue: number;
+  minOrderValue: number | null;
+  maxUses: number | null;
+  maxUsesPerCustomer: number | null;
+  usesCount: number;
+  startsAt: string | null;
+  expiresAt: string | null;
+  isActive: boolean;
+  stackable: boolean;
+  channels: string[] | null;
+  audience: string | null;
+  createdByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useDiscountCodes() {
+  return useQuery<DiscountCodeRow[]>({
+    queryKey: ["/api/admin/discount-codes"],
+    queryFn: () => fetchJson<DiscountCodeRow[]>("/api/admin/discount-codes"),
+  });
+}

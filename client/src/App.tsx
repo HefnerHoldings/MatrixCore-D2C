@@ -45,6 +45,7 @@ const FilmPage = lazy(() => import("@/pages/landing/FilmPage"));
 const ErfaringerPage = lazy(() => import("@/pages/erfaringer"));
 const VideoomtalePage = lazy(() => import("@/pages/videoomtale"));
 const VilkarProduktomtalerPage = lazy(() => import("@/pages/vilkar-produktomtaler"));
+const AcceptInvitePage = lazy(() => import("@/pages/AcceptInvite"));
 import {
   default as AdminPage,
   AdminRootPage,
@@ -223,6 +224,7 @@ function Router() {
         <Route path="/historier/marianne" component={CaseStudyPage} />
         <Route path="/historier/lene" component={StoryLenePage} />
         <Route path="/anmeldelse/:token" component={AnmeldelsePage} />
+        <Route path="/accept-invite/:token" component={AcceptInvitePage} />
         <Route path="/erfaringer" component={ErfaringerPage} />
         <Route path="/videoomtale" component={VideoomtalePage} />
         <Route path="/vilkar-produktomtaler" component={VilkarProduktomtalerPage} />

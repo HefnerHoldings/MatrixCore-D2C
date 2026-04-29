@@ -40,6 +40,7 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "ai-pol": "AiPolicies",
       audit: "AuditLogg",
       innst: "Innstillinger",
+      epostmaler: "EpostMalerSide",
       // Multi-front fundament (Task #222)
       setup: "Setup",
       fronts: "Fronts",

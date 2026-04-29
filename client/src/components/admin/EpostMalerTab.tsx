@@ -46,9 +46,13 @@ const TYPE_ICONS: Record<string, string> = {
 
 type ViewMode = "visual" | "code" | "preview";
 
-export function EpostMalerTab() {
+interface EpostMalerTabProps {
+  initialType?: string | null;
+}
+
+export function EpostMalerTab({ initialType = null }: EpostMalerTabProps = {}) {
   const queryClient = useQueryClient();
-  const [selectedType, setSelectedType] = useState<string | null>(null);
+  const [selectedType, setSelectedType] = useState<string | null>(initialType);
   const [editSubject, setEditSubject] = useState("");
   const [editHtml, setEditHtml] = useState("");
   const [editDesign, setEditDesign] = useState<any | null>(null);

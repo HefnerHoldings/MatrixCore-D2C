@@ -1,7 +1,10 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, AiInsightRow, Card, Donut, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { TeamMedlemDetaljDrawerOverlay, TeamMedlemRecord } from "./TeamMedlemDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
+import { InviterMedlemModal } from "./InviterMedlemModal";
+import { useUserInvites, type UserInviteRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.cyan;
 
@@ -87,6 +90,10 @@ export default function TeamRoller() {
     return idx >= 0 ? buildMember(members[idx], idx) : null;
   }, []);
   const [valgtMedlem, setValgtMedlem] = useOverlayParam<TeamMedlemRecord>("medlem", resolveMember);
+  const [visInviter, setVisInviter] = useState(false);
+  const invitesQuery = useUserInvites();
+  const pendingInvites = (invitesQuery.data ?? []).filter((i) => i.status === "pending");
+
   return (
     <>
     <NerveShell
@@ -99,12 +106,14 @@ export default function TeamRoller() {
       nav={matrixcoreNav("team")}
       accent={accent}
       headerActions={
-        <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-invite-member">+ Inviter medlem</button>
+        <button onClick={() => setVisInviter(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-invite-member">+ Inviter medlem</button>
       }
     >
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Team & roller</div>
-        <div className="text-sm text-slate-500 mt-0.5">12 aktive medlemmer · 4 roller · 8 åpne invitasjoner venter på aksept</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-team-summary">
+          12 aktive medlemmer · 4 roller · {invitesQuery.isLoading ? "…" : pendingInvites.length} åpne invitasjoner venter på aksept
+        </div>
       </div>
 
       <div className="border-b border-slate-200">
@@ -253,8 +262,128 @@ export default function TeamRoller() {
           </div>
         </Card>
       </div>
+      <InvitasjonerKort invites={invitesQuery.data ?? []} loading={invitesQuery.isLoading} error={invitesQuery.isError ? "Kunne ikke hente invitasjoner." : null} />
     </NerveShell>
     {valgtMedlem && <TeamMedlemDetaljDrawerOverlay record={valgtMedlem} onClose={() => setValgtMedlem(null)} />}
+    {visInviter && <InviterMedlemModal onClose={() => setVisInviter(false)} />}
     </>
+  );
+}
+
+function InvitasjonerKort({
+  invites,
+  loading,
+  error,
+}: {
+  invites: UserInviteRow[];
+  loading: boolean;
+  error: string | null;
+}) {
+  const queryClient = useQueryClient();
+
+  const resendMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch(`/api/admin/invites/${id}/resend`, {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "Kunne ikke sende på nytt");
+      }
+      return res.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/admin/invites"] }),
+  });
+
+  const revokeMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch(`/api/admin/invites/${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "Kunne ikke trekke tilbake");
+      }
+      return res.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/admin/invites"] }),
+  });
+
+  const sorted = [...invites].sort((a, b) => {
+    const order: Record<string, number> = { pending: 0, accepted: 1, expired: 2, revoked: 3 };
+    return (order[a.status] ?? 9) - (order[b.status] ?? 9);
+  });
+
+  return (
+    <Card title="Invitasjoner" subtitle={`${invites.length} totalt — ${invites.filter((i) => i.status === "pending").length} venter`} className="col-span-12">
+      {loading && <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="text-invites-loading">Henter invitasjoner …</div>}
+      {error && <div className="text-[12px] text-rose-600 py-4 text-center" data-testid="text-invites-error">{error}</div>}
+      {!loading && !error && sorted.length === 0 && (
+        <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="text-invites-empty">
+          Ingen invitasjoner sendt enda. Bruk &quot;+ Inviter medlem&quot; for å sende den første.
+        </div>
+      )}
+      {!loading && !error && sorted.length > 0 && (
+        <table className="w-full text-sm">
+          <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+            <tr>
+              <th className="text-left py-2">E-post</th>
+              <th className="text-left">Rolle</th>
+              <th className="text-left">Status</th>
+              <th className="text-left">Sendt</th>
+              <th className="text-left">Utløper</th>
+              <th className="text-right">Handling</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map((inv) => (
+              <tr key={inv.id} className="border-b border-slate-50 last:border-0" data-testid={`row-invite-${inv.id}`}>
+                <td className="py-2.5 text-slate-800" data-testid={`text-invite-email-${inv.id}`}>{inv.email}</td>
+                <td className="text-[12px] text-slate-700">{inv.role}</td>
+                <td>
+                  <StatusPill tone={
+                    inv.status === "pending" ? "info" :
+                    inv.status === "accepted" ? "ok" :
+                    inv.status === "expired" ? "warn" : "neutral"
+                  }>
+                    {inv.status === "pending" ? "Venter" :
+                     inv.status === "accepted" ? "Akseptert" :
+                     inv.status === "expired" ? "Utløpt" : "Trukket"}
+                  </StatusPill>
+                </td>
+                <td className="text-[11px] text-slate-500">{inv.emailSentAt ? new Date(inv.emailSentAt).toLocaleDateString("nb-NO") : "—"}</td>
+                <td className="text-[11px] text-slate-500">{new Date(inv.expiresAt).toLocaleDateString("nb-NO")}</td>
+                <td className="text-right">
+                  {inv.status === "pending" ? (
+                    <div className="inline-flex gap-1">
+                      <button
+                        onClick={() => resendMutation.mutate(inv.id)}
+                        disabled={resendMutation.isPending}
+                        className="text-[11px] border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50 text-slate-700 disabled:opacity-50"
+                        data-testid={`btn-invite-resend-${inv.id}`}
+                      >
+                        Send på nytt
+                      </button>
+                      <button
+                        onClick={() => revokeMutation.mutate(inv.id)}
+                        disabled={revokeMutation.isPending}
+                        className="text-[11px] border border-rose-200 text-rose-700 rounded-md px-2 py-1 hover:bg-rose-50 disabled:opacity-50"
+                        data-testid={`btn-invite-revoke-${inv.id}`}
+                      >
+                        Trekk tilbake
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-slate-400">—</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
   );
 }

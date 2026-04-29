@@ -1,0 +1,191 @@
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEscClose } from "./_shell";
+
+const ROLES: { value: string; label: string; sub: string }[] = [
+  { value: "viewer", label: "Lese", sub: "Kun lese-tilgang" },
+  { value: "marketer", label: "Marked", sub: "Markedsføring + kampanjer" },
+  { value: "editor", label: "Redaktør", sub: "Innhold + kampanjer" },
+  { value: "admin", label: "Admin", sub: "Full tilgang" },
+  { value: "superadmin", label: "Superadmin", sub: "Bruker- og rollestyring" },
+];
+
+interface InviteResult {
+  invite: { id: string; email: string; role: string; status: string };
+  emailSent: boolean;
+  acceptUrl: string;
+}
+
+export function InviterMedlemModal({
+  onClose,
+  onInvited,
+}: {
+  onClose: () => void;
+  onInvited?: (result: InviteResult) => void;
+}) {
+  useEscClose(onClose);
+  const queryClient = useQueryClient();
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("viewer");
+  const [displayName, setDisplayName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<InviteResult | null>(null);
+
+  const inviteMutation = useMutation<InviteResult, Error>({
+    mutationFn: async () => {
+      const res = await fetch("/api/admin/invites", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), role, displayName: displayName.trim() || undefined }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "Kunne ikke sende invitasjon");
+      return data as InviteResult;
+    },
+    onSuccess: (data) => {
+      setResult(data);
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/invites"] });
+      onInvited?.(data);
+    },
+    onError: (err) => setError(err.message),
+  });
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!email.trim()) {
+      setError("E-post er påkrevd.");
+      return;
+    }
+    inviteMutation.mutate();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50" data-testid="overlay-inviter-medlem">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-inviter-medlem" />
+      <div className="relative z-10 min-h-screen grid place-items-center p-8 pointer-events-none">
+        <div className="bg-white rounded-lg shadow-2xl w-full max-w-lg border border-slate-200 pointer-events-auto" data-testid="modal-inviter-medlem">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+            <div>
+              <div className="text-base font-semibold text-slate-900">Inviter medlem</div>
+              <div className="text-[12px] text-slate-500 mt-0.5">Send invitasjon på e-post — gyldig i 7 dager.</div>
+            </div>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-inviter">Lukk</button>
+          </div>
+
+          {!result ? (
+            <form onSubmit={submit} className="p-6 space-y-4" data-testid="form-inviter">
+              <label className="block">
+                <span className="text-[11px] tracking-wider text-slate-500 uppercase">E-post</span>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  placeholder="navn@eksempel.no"
+                  required
+                  data-testid="input-invite-email"
+                />
+              </label>
+
+              <label className="block">
+                <span className="text-[11px] tracking-wider text-slate-500 uppercase">Visningsnavn (valgfritt)</span>
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  placeholder="Fornavn Etternavn"
+                  data-testid="input-invite-name"
+                />
+              </label>
+
+              <div>
+                <span className="text-[11px] tracking-wider text-slate-500 uppercase">Rolle</span>
+                <div className="mt-1 grid grid-cols-1 gap-2">
+                  {ROLES.map((r) => {
+                    const active = role === r.value;
+                    return (
+                      <label
+                        key={r.value}
+                        className={`flex items-start gap-3 border rounded-md p-3 cursor-pointer ${active ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:bg-slate-50"}`}
+                        data-testid={`radio-role-${r.value}`}
+                      >
+                        <input
+                          type="radio"
+                          name="role"
+                          value={r.value}
+                          checked={active}
+                          onChange={() => setRole(r.value)}
+                          className="mt-0.5"
+                        />
+                        <div>
+                          <div className="text-sm font-medium text-slate-800">{r.label}</div>
+                          <div className="text-[11px] text-slate-500">{r.sub}</div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {error && (
+                <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-2" data-testid="text-invite-form-error">
+                  {error}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+                  data-testid="btn-invite-avbryt"
+                >
+                  Avbryt
+                </button>
+                <button
+                  type="submit"
+                  disabled={inviteMutation.isPending}
+                  className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
+                  data-testid="btn-invite-send"
+                >
+                  {inviteMutation.isPending ? "Sender …" : "Send invitasjon"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="p-6 space-y-4" data-testid="invite-success">
+              <div className={`rounded-md border p-3 text-sm ${result.emailSent ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+                {result.emailSent
+                  ? `Invitasjon sendt til ${result.invite.email}.`
+                  : `Invitasjon opprettet, men e-post kunne ikke sendes. Del lenken manuelt.`}
+              </div>
+              <div>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">Invitasjonslenke</div>
+                <input
+                  readOnly
+                  value={result.acceptUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full text-[12px] font-mono border border-slate-200 rounded-md px-3 py-2 bg-slate-50"
+                  data-testid="input-invite-link"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5"
+                  data-testid="btn-invite-ferdig"
+                >
+                  Ferdig
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

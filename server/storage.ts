@@ -379,6 +379,25 @@ export class DatabaseStorage implements IStorage {
   deleteEmailTemplate = system.deleteEmailTemplate;
   setEmailTemplateActive = system.setEmailTemplateActive;
 
+  // User invites (Task #340)
+  listUserInvites = system.listUserInvites;
+  getPendingUserInvites = system.getPendingUserInvites;
+  getUserInviteByToken = system.getUserInviteByToken;
+  getUserInviteById = system.getUserInviteById;
+  getActiveInviteByEmail = system.getActiveInviteByEmail;
+  createUserInvite = system.createUserInvite;
+  markInviteEmailSent = system.markInviteEmailSent;
+  revokeUserInvite = system.revokeUserInvite;
+  acceptUserInvite = system.acceptUserInvite;
+
+  // Discount codes (Task #340)
+  listDiscountCodes = system.listDiscountCodes;
+  getDiscountCodeById = system.getDiscountCodeById;
+  getDiscountCodeByCode = system.getDiscountCodeByCode;
+  createDiscountCode = system.createDiscountCode;
+  updateDiscountCode = system.updateDiscountCode;
+  deleteDiscountCode = system.deleteDiscountCode;
+
   // Multi-front fundament (Task #222)
   getSystemSetting = frontsModule.getSystemSetting;
   setSystemSetting = frontsModule.setSystemSetting;
