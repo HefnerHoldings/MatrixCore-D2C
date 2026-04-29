@@ -50,6 +50,19 @@ interface AccessTokenCacheEntry {
 }
 
 /**
+ * Robust 404-deteksjon for feil kastet av `vippsFetch`. Kan ikke bare
+ * sjekke `code === "vipps_http_404"` fordi Vipps' problem-payload kan
+ * sette en typed `type`-felt som overstyrer fallback-koden. Vi leser derfor
+ * også rå-status fra `cause.status` (satt av `vippsFetch`).
+ */
+function isVippsNotFound(err: unknown): boolean {
+  if (!(err instanceof PaymentProviderError)) return false;
+  if (err.code === "vipps_http_404") return true;
+  const causeStatus = (err.cause as { status?: number } | undefined)?.status;
+  return causeStatus === 404;
+}
+
+/**
  * Mapper Vipps ePayment-status til vår interne `PaymentStatus`. Listen er
  * komplett mht. v1-states; ukjent status faller tilbake til `pending`.
  */
@@ -167,7 +180,10 @@ export class VippsAdapter implements PaymentProvider {
         ?? (json as { title?: string } | null)?.title
         ?? text
         ?? `Vipps ${res.status}`;
-      throw new PaymentProviderError(errMsg, errCode, res.status >= 500 ? 502 : 400);
+      // Eksponer rå HTTP-status via `cause` så callere kan skille 404 fra
+      // andre 4xx selv når Vipps' problem-payload setter `type` (som blir
+      // `code`) til noe annet enn `vipps_http_404` (Task #267 review).
+      throw new PaymentProviderError(errMsg, errCode, res.status >= 500 ? 502 : 400, { status: res.status });
     }
     return json;
   }
@@ -366,6 +382,27 @@ export class VippsAdapter implements PaymentProvider {
     };
   }
 
+  /**
+   * Henter en eksisterende Recurring Agreement fra Vipps. Brukes av
+   * `vipps-reconcile.ts` for å oppdage avtaler som er EXPIRED/STOPPED hos
+   * Vipps men fortsatt står som `active` internt (Task #267).
+   *
+   * Returnerer `{ status: "NOT_FOUND" }` hvis Vipps svarer 404, slik at
+   * caller kan behandle det som en terminal-tilstand uten å throwe.
+   */
+  async getAgreement(agreementId: string): Promise<{ status: string }> {
+    try {
+      const agreement = await this.vippsFetch(
+        `/recurring/v3/agreements/${encodeURIComponent(agreementId)}`,
+        { method: "GET" },
+      ) as { status?: string } | null;
+      return { status: (agreement?.status ?? "").toUpperCase() };
+    } catch (err: unknown) {
+      if (isVippsNotFound(err)) return { status: "NOT_FOUND" };
+      throw err;
+    }
+  }
+
   async cancelSubscription(providerSubscriptionId: string): Promise<void> {
     try {
       await this.vippsFetch(`/recurring/v3/agreements/${encodeURIComponent(providerSubscriptionId)}`, {
@@ -373,7 +410,7 @@ export class VippsAdapter implements PaymentProvider {
         body: { status: "STOPPED" },
       });
     } catch (err: unknown) {
-      if (err instanceof PaymentProviderError && err.code === "vipps_http_404") return;
+      if (isVippsNotFound(err)) return;
       throw err;
     }
   }
