@@ -447,6 +447,23 @@ export function registerAdminModulesRoutes(app: Express): void {
     } catch (err) { fail(res, "DELETE sources/health", err); }
   });
 
+  // Task #393 — aggregert helse-status pr kilde + manuell test-nå.
+  app.get("/api/admin/sources/health-summary", requireAdmin, async (_req, res) => {
+    try {
+      const { getSourceHealthSummary } = await import("../jobs/source-health-check");
+      const rows = await getSourceHealthSummary();
+      res.json({ rows });
+    } catch (err) { fail(res, "GET sources/health-summary", err); }
+  });
+
+  app.post("/api/admin/sources/:sourceId/health/test-now", requireAdmin, async (req, res) => {
+    try {
+      const { runSourceHealthCheckForId } = await import("../jobs/source-health-check");
+      const result = await runSourceHealthCheckForId(req.params.sourceId);
+      res.json(result);
+    } catch (err) { fail(res, "POST sources/health/test-now", err); }
+  });
+
   // =================================================================
   // 8. SPORINGS-SNIPPETS — admin CRUD + public live-injection (Task #394)
   // =================================================================

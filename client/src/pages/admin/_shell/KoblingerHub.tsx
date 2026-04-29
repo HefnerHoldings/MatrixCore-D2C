@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, KpiCard, NerveNavSelectProvider, NerveShell, StatusPill, koblingerNav, markedNav, useNerveNavSelect } from "./_shell";
 import { WebhooksPanel } from "./Webhooks";
 import { ApiNoklerPanel } from "./ApiNokler";
 import { SyncLoggPanel } from "./SyncLogg";
 import {
   AdminSiteRow,
+  adminModulesApi,
   CampaignPageRow,
   formatRelative,
   MarketingConnectionRow,
+  SourceHealthSummaryRow,
+  SourceHealthTestResult,
   useAdminSites,
   useAdminWebhooks,
   useCampaignPages,
   useIntegrationsStats,
   useMarketingConnections,
+  useSourceHealthSummary,
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.emerald;
@@ -59,6 +64,29 @@ const PLATFORM_COLORS: Record<string, string> = {
 
 function platformColor(key: string): string {
   return PLATFORM_COLORS[key.toLowerCase()] ?? "#64748B";
+}
+
+// Task #393 — Helse-prikk gjenbrukt fra KildeDetalj. Viser aggregert helse fra
+// `source_health_checks` ved siden av hver kilde-rad i Koblinger-hub.
+function HealthDot({ tone, title }: { tone: "ok" | "warn" | "crit" | "unknown"; title?: string }) {
+  const color =
+    tone === "ok" ? "#10B981" : tone === "warn" ? "#F59E0B" : tone === "crit" ? "#F43F5E" : "#94A3B8";
+  return (
+    <span
+      title={title}
+      className="inline-block w-2 h-2 rounded-full shrink-0"
+      style={{ background: color, boxShadow: tone === "unknown" ? undefined : `0 0 6px ${color}` }}
+      aria-hidden="true"
+      data-testid={`health-dot-${tone}`}
+    />
+  );
+}
+
+function formatHealthTooltip(row: SourceHealthSummaryRow | undefined): string {
+  if (!row) return "Ingen helse-sjekk registrert ennå";
+  const when = row.lastRunAt ? new Date(row.lastRunAt).toLocaleString("nb-NO") : "ukjent tid";
+  const note = row.note ? ` — ${row.note}` : "";
+  return `Sist sjekk: ${when}${note}`;
 }
 
 const platformLogos = [
@@ -270,6 +298,8 @@ function OversiktPane() {
   const connQ = useMarketingConnections();
   const webhooksQ = useAdminWebhooks();
   const statsQ = useIntegrationsStats();
+  const healthQ = useSourceHealthSummary();
+  const qc = useQueryClient();
 
   const sites = sitesQ.data ?? [];
   const campaignPages = cpQ.data ?? [];
@@ -280,6 +310,43 @@ function OversiktPane() {
     () => buildCombinedSources(sites, campaignPages, connections),
     [sites, campaignPages, connections],
   );
+
+  // Task #393 — Map sourceId → siste helse-rad for rask oppslag i tabellen.
+  const healthBySource = useMemo(() => {
+    const m = new Map<string, SourceHealthSummaryRow>();
+    for (const r of healthQ.data?.rows ?? []) m.set(r.sourceId, r);
+    return m;
+  }, [healthQ.data]);
+  const healthCriticalCount = useMemo(
+    () => (healthQ.data?.rows ?? []).filter((r) => r.status === "crit").length,
+    [healthQ.data],
+  );
+
+  // Synkron "Test kobling nå" — trigger jobb for én kilde og refresh alle
+  // helserelaterte queries så hub-en oppdateres umiddelbart.
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [lastTestResult, setLastTestResult] = useState<SourceHealthTestResult | null>(null);
+  const handleTestNow = async (sourceId: string) => {
+    setTestingId(sourceId);
+    setLastTestResult(null);
+    try {
+      const result = await adminModulesApi.testSourceHealthNow(sourceId);
+      setLastTestResult(result);
+      await qc.invalidateQueries({ queryKey: ["/api/admin/sources/health-summary"] });
+      await qc.invalidateQueries({ queryKey: ["/api/admin/sources/health", sourceId] });
+      await qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    } catch (err) {
+      setLastTestResult({
+        sourceId,
+        sourceName: sourceId,
+        status: "crit",
+        note: err instanceof Error ? err.message : String(err),
+        durationMs: 0,
+      });
+    } finally {
+      setTestingId(null);
+    }
+  };
 
   const isLoading = sitesQ.isLoading || cpQ.isLoading || connQ.isLoading || webhooksQ.isLoading;
   const error = sitesQ.error || cpQ.error || connQ.error || webhooksQ.error;
@@ -313,6 +380,14 @@ function OversiktPane() {
   } else {
     const trege = sources.filter((s) => s.status === "warn").length;
     const nede = sources.filter((s) => s.status === "crit").length;
+    if (healthCriticalCount > 0) {
+      aiItems.push({
+        tone: "kritisk",
+        label: "HELSE-FEIL",
+        text: `${healthCriticalCount} kilde${healthCriticalCount === 1 ? "" : "r"} har siste auto-sjekk i status «kritisk».`,
+        sub: "Bakgrunnsjobben skriver ny rad hver 10. min — kjør «Test kobling nå» for umiddelbar verifisering.",
+      });
+    }
     if (nede > 0) {
       aiItems.push({
         tone: "kritisk",
@@ -416,35 +491,75 @@ function OversiktPane() {
           )}
           {!isLoading && !error && sources.length > 0 && (
             <div className="overflow-x-auto">
+              {lastTestResult && (
+                <div
+                  className={`mb-2 text-[11px] px-3 py-2 rounded border ${
+                    lastTestResult.status === "ok"
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                      : lastTestResult.status === "warn"
+                        ? "bg-amber-50 border-amber-200 text-amber-800"
+                        : "bg-rose-50 border-rose-200 text-rose-800"
+                  }`}
+                  data-testid="text-test-result"
+                >
+                  <span className="font-semibold">{lastTestResult.sourceName}</span>: {lastTestResult.status.toUpperCase()} — {lastTestResult.note} ({lastTestResult.durationMs} ms)
+                </div>
+              )}
               <table className="w-full text-sm">
                 <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
                   <tr>
+                    <th className="text-left py-2 font-medium w-6"></th>
                     <th className="text-left py-2 font-medium">Navn</th>
                     <th className="text-left py-2 font-medium">Plattform</th>
                     <th className="text-left py-2 font-medium">Domene</th>
                     <th className="text-left py-2 font-medium">Status</th>
                     <th className="text-right py-2 font-medium">Sist sync</th>
                     <th className="text-right py-2 font-medium">Visninger</th>
+                    <th className="text-right py-2 font-medium">Helse</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {sources.map((k) => (
-                    <tr key={k.id} className="hover:bg-slate-50 transition" data-testid={`row-kobling-${k.id}`}>
-                      <td className="py-2.5 font-medium text-slate-800" data-testid={`text-kobling-name-${k.id}`}>{k.name}</td>
-                      <td className="py-2.5">
-                        <span className="inline-flex items-center gap-1.5 text-[11px]">
-                          <span className="w-2 h-2 rounded-sm" style={{ background: k.color }} />
-                          <span className="text-slate-600">{k.platform}</span>
-                        </span>
-                      </td>
-                      <td className="py-2.5 text-[11px] text-slate-500 font-mono">{k.domain}</td>
-                      <td className="py-2.5">
-                        <StatusPill tone={k.status}>{k.statusLabel}</StatusPill>
-                      </td>
-                      <td className="py-2.5 text-right text-[11px] text-slate-500 font-mono">{k.last}</td>
-                      <td className="py-2.5 text-right font-semibold text-slate-800 tabular-nums">{k.events}</td>
-                    </tr>
-                  ))}
+                  {sources.map((k) => {
+                    const health = healthBySource.get(k.id);
+                    const tone: "ok" | "warn" | "crit" | "unknown" = health?.status ?? "unknown";
+                    const tooltip = formatHealthTooltip(health);
+                    const supportsTest = k.id.startsWith("site-") || k.id.startsWith("conn-");
+                    return (
+                      <tr key={k.id} className="hover:bg-slate-50 transition" data-testid={`row-kobling-${k.id}`}>
+                        <td className="py-2.5">
+                          <span data-testid={`health-${k.id}`}><HealthDot tone={tone} title={tooltip} /></span>
+                        </td>
+                        <td className="py-2.5 font-medium text-slate-800" data-testid={`text-kobling-name-${k.id}`}>{k.name}</td>
+                        <td className="py-2.5">
+                          <span className="inline-flex items-center gap-1.5 text-[11px]">
+                            <span className="w-2 h-2 rounded-sm" style={{ background: k.color }} />
+                            <span className="text-slate-600">{k.platform}</span>
+                          </span>
+                        </td>
+                        <td className="py-2.5 text-[11px] text-slate-500 font-mono">{k.domain}</td>
+                        <td className="py-2.5">
+                          <StatusPill tone={k.status}>{k.statusLabel}</StatusPill>
+                        </td>
+                        <td className="py-2.5 text-right text-[11px] text-slate-500 font-mono">{k.last}</td>
+                        <td className="py-2.5 text-right font-semibold text-slate-800 tabular-nums">{k.events}</td>
+                        <td className="py-2.5 text-right">
+                          {supportsTest ? (
+                            <button
+                              onClick={() => handleTestNow(k.id)}
+                              disabled={testingId === k.id}
+                              className="text-[10px] font-mono tracking-wider border border-slate-300 rounded px-2 py-1 hover:bg-slate-100 disabled:opacity-50"
+                              data-testid={`btn-test-now-${k.id}`}
+                              title={tooltip}
+                            >
+                              {testingId === k.id ? "TESTER…" : "⟳ TEST NÅ"}
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 font-mono" title="Helsesjekk gjelder kun butikker og kanaler">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

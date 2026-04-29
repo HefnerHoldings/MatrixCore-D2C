@@ -2441,6 +2441,10 @@ export const adminModulesApi = {
   sourceHealth: (sourceId: string) => fetchJson<{ rows: SourceHealthCheckRow[] }>(`/api/admin/sources/${sourceId}/health`),
   createSourceHealth: (sourceId: string, body: Record<string, unknown>) => postJson<SourceHealthCheckRow>(`/api/admin/sources/${sourceId}/health`, body),
   deleteSourceHealth: (id: string) => deleteRequest(`/api/admin/sources/health/${id}`),
+  // Task #393 — aggregert helse pr kilde + manuell test-nå.
+  sourceHealthSummary: () => fetchJson<{ rows: SourceHealthSummaryRow[] }>("/api/admin/sources/health-summary"),
+  testSourceHealthNow: (sourceId: string) =>
+    postJson<SourceHealthTestResult>(`/api/admin/sources/${sourceId}/health/test-now`, {}),
 
   // Snippets (Task #394)
   snippets: (q: { page?: number; search?: string; frontId?: string } = {}) => {
@@ -2484,6 +2488,21 @@ export interface GiftCardDesignRow {
 export interface SourceHealthCheckRow {
   id: string; sourceId: string; label: string; status: string;
   note: string | null; lastRunAt: string; createdAt: string;
+}
+export interface SourceHealthSummaryRow {
+  sourceId: string;
+  status: "ok" | "warn" | "crit" | "unknown";
+  consecutiveErrors: number;
+  lastRunAt: string | null;
+  note: string | null;
+  label: string | null;
+}
+export interface SourceHealthTestResult {
+  sourceId: string;
+  sourceName: string;
+  status: "ok" | "warn" | "crit";
+  note: string;
+  durationMs: number;
 }
 export type SnippetProvider = "meta" | "ga4" | "gtm" | "tiktok" | "linkedin" | "pinterest" | "snapchat" | "klaviyo" | "custom";
 export type SnippetLocation = "head_start" | "head_end" | "body_start" | "body_end";
@@ -2550,6 +2569,16 @@ export function useSourceHealth(sourceId: string) {
     queryKey: ["/api/admin/sources/health", sourceId],
     queryFn: () => adminModulesApi.sourceHealth(sourceId),
     enabled: !!sourceId,
+  });
+}
+// Task #393 — aggregert helse pr kilde, brukes av Koblinger-hub for å vise
+// HealthDot på hvert kilde-kort. Refetcher hvert minutt så bakgrunnsjobben blir
+// synlig uten manuell reload.
+export function useSourceHealthSummary() {
+  return useQuery<{ rows: SourceHealthSummaryRow[] }>({
+    queryKey: ["/api/admin/sources/health-summary"],
+    queryFn: () => adminModulesApi.sourceHealthSummary(),
+    refetchInterval: 60_000,
   });
 }
 

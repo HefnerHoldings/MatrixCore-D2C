@@ -134,6 +134,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       synclog: "KoblingerHub",
       tracking: "SporingsSnippets",
       feil: "Feilrapport",
+      // Task #393 — sidebar-snarvei "Helse-feil" landes på Koblinger-hub-en
+      // (oversikt) der hver kilde-rad får en HealthDot + "Test kobling nå".
+      "koblinger-helse-feil": "KoblingerHub",
       kilde: "KildeDetalj",
       // Regnskaps-system-konnektorer (Task #228)
       regnskap: "RegnskapsKonnektor",

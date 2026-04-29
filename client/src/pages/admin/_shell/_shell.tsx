@@ -83,7 +83,7 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   nettbutikk: ["ordre", "abo", "svindel", "lager", "anm"],
   innhold: ["art", "review"],
   marked: ["kamp", "ann"],
-  koblinger: ["butikker", "webhooks", "synclog", "feil"],
+  koblinger: ["butikker", "webhooks", "synclog", "feil", "koblinger-helse-feil"],
   matrixcore: [],
 };
 
@@ -305,6 +305,10 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "synclog",   label: "Sync-logg",          icon: <span>↻</span>,  active: isActive("synclog") },
         { id: "feil",      label: "Feilrapport",        icon: <span>!</span>,  active: isActive("feil") },
+        // Task #393 — live-badge for kilder med siste status `crit` fra
+        // source_health_checks. Klikk fører tilbake til Oversikt der hver
+        // kilde-rad får en HealthDot.
+        { id: "koblinger-helse-feil", label: "Helse-feil", icon: <span>◉</span>, active: isActive("koblinger-helse-feil") },
       ],
     },
   ];
@@ -1616,6 +1620,21 @@ export function NerveShell({
                         }
                         const value = live ? live.value : it.badge;
                         if (value == null) return null;
+                        // Task #393 — kritiske helse-feil rendres rødt så
+                        // driftsteamet ser dem uten å åpne hub-en.
+                        const isCriticalBadge =
+                          it.id === "koblinger-helse-feil" && typeof value === "number" && value > 0;
+                        if (isCriticalBadge) {
+                          return (
+                            <span
+                              data-testid={`badge-${it.id}`}
+                              className="text-[9px] px-1.5 py-0.5 rounded-sm font-mono tabular-nums text-white"
+                              style={{ background: "rgb(244 63 94)", boxShadow: "0 0 8px rgba(244,63,94,0.6)" }}
+                            >
+                              {value}
+                            </span>
+                          );
+                        }
                         return (
                           <span
                             data-testid={`badge-${it.id}`}

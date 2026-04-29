@@ -21,6 +21,10 @@ let cache: { at: number; data: SidebarCountsResponse } | null = null;
 
 export interface SidebarCountsResponse {
   hubs: Record<string, Record<string, number>>;
+  /** Task #393 — antall kilder med siste auto-helse-sjekk i status `crit`.
+   *  Eksponert som top-level felt i tillegg til `hubs.koblinger["koblinger-helse-feil"]`
+   *  så eksterne klienter (dashboards, varsler) kan lese verdien direkte. */
+  sourceHealthCritical: number;
   generatedAt: string;
   durationMs: number;
 }
@@ -36,6 +40,8 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
   const today = startOfTodayUtc();
   const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
+  const { countSourceHealthCritical } = await import("../jobs/source-health-check");
+
   const [
     ordersToday,
     activeSubs,
@@ -50,6 +56,7 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     activeFronts,
     totalSyncLogs,
     syncFailures,
+    sourceHealthCritical,
   ] = await Promise.all([
     db.select({ c: sql<number>`count(*)::int` }).from(orders).where(gte(orders.createdAt, today)),
     db.select({ c: sql<number>`count(*)::int` }).from(subscriptions).where(eq(subscriptions.status, "active")),
@@ -73,6 +80,7 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     db.select({ c: sql<number>`count(*)::int` }).from(wooSyncLog).where(
       and(gte(wooSyncLog.startedAt, dayAgo), ne(wooSyncLog.status, "success")),
     ),
+    countSourceHealthCritical(),
   ]);
 
   const v = (rows: { c: number }[]) => Number(rows[0]?.c ?? 0);
@@ -98,12 +106,14 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
       webhooks: v(totalWebhooks),
       synclog: v(totalSyncLogs),
       feil: v(syncFailures),
+      "koblinger-helse-feil": Number(sourceHealthCritical ?? 0),
     },
     matrixcore: {},
   };
 
   return {
     hubs,
+    sourceHealthCritical: Number(sourceHealthCritical ?? 0),
     generatedAt: new Date().toISOString(),
     durationMs: Date.now() - t0,
   };
