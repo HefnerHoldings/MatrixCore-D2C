@@ -369,7 +369,23 @@ export function registerAdminUserRoutes(app: Express) {
     }
   });
 
-  app.get("/api/newsletter/export", requireAdmin, requireSection("markedsforing"), async (req, res) => {
+  // Task #332: bulk-eksport av nyhetsbrev-mottakere lekker PII for hele
+  // basen. Heves til superadmin og rate-limites til 1 kall per 5 min per
+  // session for å begrense skade ved kompromittert admin-konto.
+  const newsletterExportTracker = new Map<string, number>();
+  const NEWSLETTER_EXPORT_WINDOW_MS = 5 * 60 * 1000;
+  app.get("/api/newsletter/export", requireSuperAdmin, (req, res, next) => {
+    const key = req.session.userId || req.ip || "anon";
+    const last = newsletterExportTracker.get(key) ?? 0;
+    if (Date.now() - last < NEWSLETTER_EXPORT_WINDOW_MS) {
+      const waitS = Math.ceil((NEWSLETTER_EXPORT_WINDOW_MS - (Date.now() - last)) / 1000);
+      return res.status(429).json({
+        error: `For mange eksporter. Prøv igjen om ${waitS}s.`,
+      });
+    }
+    newsletterExportTracker.set(key, Date.now());
+    next();
+  }, async (req, res) => {
     try {
       const format = (req.query.format as string) || "csv";
       const statusFilter = (req.query.status as string) || "active";

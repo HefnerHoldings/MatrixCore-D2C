@@ -13,7 +13,7 @@ import { handleVippsEvent } from "../services/payments/vipps-webhook-handler";
 import { handleKlarnaEvent } from "../services/payments/klarna-webhook-handler";
 import { KlarnaAdapter } from "../services/payments/klarna-adapter";
 import { PaymentProviderError } from "../services/payments/payment-provider";
-import { requireAdmin } from "../auth";
+import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { asyncHandler } from "./shared";
 
@@ -354,6 +354,12 @@ export function registerPaymentRoutes(app: Express): void {
         res.status(404).json({ ok: false, error: "no_payment" });
         return;
       }
+      // Task #332: front-isolering — admin må tilhøre samme front som
+      // ordren/betalingen (eller være global superadmin).
+      if (!userCanAccessFront(req, payment.frontId ?? null)) {
+        res.status(403).json({ ok: false, error: "front_mismatch" });
+        return;
+      }
       if (payment.status !== "succeeded" && payment.status !== "partially_refunded") {
         res.status(400).json({ ok: false, error: `payment_status_${payment.status}` });
         return;
@@ -423,6 +429,11 @@ export function registerPaymentRoutes(app: Express): void {
       }
       const [payment] = await db.select().from(payments).where(eq(payments.id, req.params.id)).limit(1);
       if (!payment) { res.status(404).json({ ok: false, error: "not_found" }); return; }
+      // Task #332: front-isolering på manuell capture.
+      if (!userCanAccessFront(req, payment.frontId ?? null)) {
+        res.status(403).json({ ok: false, error: "front_mismatch" });
+        return;
+      }
       try {
         const provider = await resolveProvider(payment.frontId ?? null, payment.provider);
         if (typeof provider.capturePayment !== "function") {
@@ -454,6 +465,11 @@ export function registerPaymentRoutes(app: Express): void {
     asyncHandler(async (req: Request, res: Response) => {
       const [row] = await db.select().from(payments).where(eq(payments.id, req.params.id)).limit(1);
       if (!row) { res.status(404).json({ ok: false }); return; }
+      // Task #332: front-isolering på detaljvisning.
+      if (!userCanAccessFront(req, row.frontId ?? null)) {
+        res.status(403).json({ ok: false, error: "front_mismatch" });
+        return;
+      }
       res.json({ ok: true, payment: row });
     }),
   );
@@ -466,14 +482,26 @@ export function registerPaymentRoutes(app: Express): void {
     requireAdmin,
     asyncHandler(async (req: Request, res: Response) => {
       const orderId = req.query.orderId as string | undefined;
-      const frontId = req.query.frontId as string | undefined;
+      const frontIdQuery = req.query.frontId as string | undefined;
       const status = req.query.status as string | undefined;
       const provider = req.query.provider as string | undefined;
       const limitRaw = parseInt((req.query.limit as string) ?? "200", 10);
       const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 500) : 200;
+      // Task #332: front-isolering på liste. Hvis admin-brukeren er
+      // bundet til en spesifikk front, tving filteret til den fronten
+      // (og avvis hvis klienten har bedt om en annen).
+      const sessionFrontId = currentSessionFrontId(req);
+      let effectiveFrontId = frontIdQuery;
+      if (sessionFrontId) {
+        if (frontIdQuery && frontIdQuery !== sessionFrontId) {
+          res.status(403).json({ ok: false, error: "front_mismatch" });
+          return;
+        }
+        effectiveFrontId = sessionFrontId;
+      }
       const conds = [] as ReturnType<typeof eq>[];
       if (orderId) conds.push(eq(payments.orderId, orderId));
-      if (frontId) conds.push(eq(payments.frontId, frontId));
+      if (effectiveFrontId) conds.push(eq(payments.frontId, effectiveFrontId));
       if (status) conds.push(eq(payments.status, status));
       if (provider) conds.push(eq(payments.provider, provider));
       const rows = await db.select().from(payments)
@@ -508,14 +536,27 @@ export function registerPaymentRoutes(app: Express): void {
   // Felt-navn vi anser som hemmelige i `payment_providers.config`.
   // OBS: `key` matcher subscriptionKey/apiKey/accessKey etc. — `clientId`,
   // `username`, `merchantSerialNumber` matcher ikke.
-  const SENSITIVE_CONFIG_KEY = /secret|password|token|private|key/i;
+  // Task #332: utvidet til å også maskere `app_id`/`appId` og
+  // `partner_id`/`partnerId` siden disse identifiserer integrasjonen og
+  // kan brukes til misbruk hvis eksponert via admin-UI.
+  const SENSITIVE_CONFIG_KEY = /secret|password|token|private|key|app[_-]?id|partner[_-]?id/i;
+  const MIN_VISIBLE_LEN = 16;
+
+  // Task #332: Maskerings-hjelper. For korte hemmeligheter (<16 tegn)
+  // viser vi bare '•••' uten å avsløre siste 4 tegn — siste 4 av en
+  // 8-tegns nøkkel lekker halve nøkkelen.
+  function maskSecret(value: string | null | undefined): string | null {
+    if (!value) return null;
+    if (value.length < MIN_VISIBLE_LEN) return "•••";
+    return `••••${value.slice(-4)}`;
+  }
 
   function maskedView(row: typeof paymentProviders.$inferSelect) {
     const rawConfig = (row.config as Record<string, unknown> | null) ?? {};
     const safeConfig: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(rawConfig)) {
       if (SENSITIVE_CONFIG_KEY.test(k) && typeof v === "string" && v.length > 0) {
-        safeConfig[k] = `••••${v.slice(-4)}`;
+        safeConfig[k] = maskSecret(v);
       } else {
         safeConfig[k] = v;
       }
@@ -527,8 +568,8 @@ export function registerPaymentRoutes(app: Express): void {
       mode: row.mode,
       accountLabel: row.accountLabel,
       publishableKey: row.publishableKey,
-      secretKeyLast4: row.secretKey ? `••••${row.secretKey.slice(-4)}` : null,
-      webhookSecretLast4: row.webhookSecret ? `••••${row.webhookSecret.slice(-4)}` : null,
+      secretKeyLast4: maskSecret(row.secretKey),
+      webhookSecretLast4: maskSecret(row.webhookSecret),
       config: safeConfig,
       markets: row.markets ?? [],
       isActive: row.isActive,
@@ -682,8 +723,27 @@ export function registerPaymentRoutes(app: Express): void {
       res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? "invalid_body" });
       return;
     }
-    const { provider: providerName, frontId, body: rawBodyString, signature, mockKlarnaOrder } = parsed.data;
+    const { provider: providerName, frontId, body: rawBodyString, signature } = parsed.data;
+    let { mockKlarnaOrder } = parsed.data;
     const normFrontId = frontId ?? null;
+    // Task #332: aldri tillat at mockKlarnaOrder fra request-body styrer
+    // hva handleren skriver til DB i produksjon — det åpner for at en
+    // angriper med admin-tilgang kan smelle inn forfalsket Klarna-data
+    // (status, captured_amount) ved å replay-e en signert webhook.
+    if (mockKlarnaOrder) {
+      if (process.env.NODE_ENV === "production") {
+        logger.warn(TAG, "mockKlarnaOrder ignorert i produksjon", {
+          provider: providerName,
+          frontId: normFrontId,
+        });
+        mockKlarnaOrder = null;
+      } else {
+        logger.warn(TAG, "mockKlarnaOrder brukt i replay (kun tillatt utenfor produksjon)", {
+          provider: providerName,
+          frontId: normFrontId,
+        });
+      }
+    }
 
     // Forsøk å parse JSON før vi sender til handleren — gir bedre feilmelding.
     let parsedBody: Record<string, unknown>;

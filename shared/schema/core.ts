@@ -11,6 +11,10 @@ export const users = pgTable("users", {
   role: text("role").notNull().default("admin"),
   displayName: text("display_name"),
   active: boolean("active").notNull().default(true),
+  // Multi-front: knytter en admin-bruker til én front. NULL = global tilgang
+  // (typisk superadmin). Brukes til å hindre kryss-front-tilgang på
+  // faktura-, betalings- og ordre-endepunkter.
+  frontId: varchar("front_id"),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

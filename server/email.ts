@@ -275,7 +275,11 @@ export async function sendAbandonedCartEmail(cart: {
 }, baseUrl: string): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    const recoveryLink = `${baseUrl}/bestill?recover=${cart.recoveryToken}`;
+    // Task #332: bind token til e-post-hash slik at en lekket recovery-URL
+    // ikke kan kombineres med en gjettet token for å hente ut PII.
+    const { emailBindingHash } = await import("./security/lookup-token");
+    const eh = emailBindingHash(cart.email);
+    const recoveryLink = `${baseUrl}/bestill?recover=${cart.recoveryToken}&eh=${eh}`;
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
     const __tpl = await resolveTemplateWithDb("abandoned_cart", {

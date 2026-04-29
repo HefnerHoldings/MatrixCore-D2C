@@ -1,6 +1,7 @@
 import { storage } from './storage';
 import { sendAbandonedCartEmail } from './email';
 import { sendAbandonedCartSMS } from './sms';
+import { emailBindingHash } from './security/lookup-token';
 
 const BASE_URL = process.env.SITE_URL || 'https://betakaroten.plus';
 
@@ -27,7 +28,10 @@ export async function processAbandonedCarts(): Promise<{ emailsSent: number; sms
     const cartsForSms = await storage.getCartsNeedingSms(120);
     for (const cart of cartsForSms) {
       if (!cart.phone || !cart.firstName) continue;
-      const recoveryUrl = `${BASE_URL}/bestill?recover=${cart.recoveryToken}`;
+      // Task #332: bind token til e-post-hash så ren token-gjetting ikke
+      // gir tilgang til PII via /api/abandoned-cart/recover.
+      const eh = cart.email ? `&eh=${emailBindingHash(cart.email)}` : '';
+      const recoveryUrl = `${BASE_URL}/bestill?recover=${cart.recoveryToken}${eh}`;
       const sent = await sendAbandonedCartSMS(cart.phone, cart.firstName, recoveryUrl);
       if (sent) {
         await storage.markCartSmsSent(cart.id);

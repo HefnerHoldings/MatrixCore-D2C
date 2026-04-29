@@ -16,6 +16,10 @@ declare module "express-session" {
     userId: string;
     isAdmin: boolean;
     role: string;
+    // Hvilken front admin-brukeren er bundet til. NULL/undefined = global
+    // (typisk superadmin). Sjekkes på faktura-/betalings-endepunkter for å
+    // hindre kryss-front-tilgang.
+    frontId: string | null;
     portalUserId: string;
     portalModules: string[];
     partnerId: string;
@@ -58,7 +62,7 @@ export function setupAuth(app: any) {
   // Skip the admin/global session entirely for customer-portal paths so its
   // res.end wrapper doesn't overwrite the customer-portal Set-Cookie header.
   // Customer-portal routes run their own isolated session middleware.
-  app.use((req, res, next) => {
+  app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith("/api/customer-portal")) return next();
     return adminSession(req, res, next);
   });
@@ -205,6 +209,7 @@ export async function adminLogin(req: Request, res: Response) {
       req.session.userId = user.id;
       req.session.isAdmin = true;
       req.session.role = user.role;
+      req.session.frontId = user.frontId ?? null;
       
       db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id)).catch((err) => {
         logger.warn("Auth", "Failed to update lastLoginAt", { userId: user.id, error: err instanceof Error ? err.message : String(err) });
@@ -243,6 +248,7 @@ export async function checkAdminSession(req: Request, res: Response) {
           req.session.userId = admin.id;
           req.session.isAdmin = true;
           req.session.role = admin.role;
+          req.session.frontId = admin.frontId ?? null;
         }
       }
     } catch (err) {
@@ -283,6 +289,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
           req.session.userId = admin.id;
           req.session.isAdmin = true;
           req.session.role = admin.role;
+          req.session.frontId = admin.frontId ?? null;
           return next();
         }
       }
@@ -292,6 +299,26 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
   }
 
   return res.status(401).json({ error: "Ikke autorisert" });
+}
+
+// Helper: kan innlogget admin se/endre en ressurs som tilhører `resourceFrontId`?
+// Regler:
+//   - Superadmin uten frontId → tilgang til alt (global)
+//   - Bruker med samme frontId som ressursen → tilgang
+//   - Eldre ressurser uten frontId (NULL) → tilgang for alle admin (legacy)
+//   - Ellers nektet
+export function userCanAccessFront(req: Request, resourceFrontId: string | null | undefined): boolean {
+  if (req.session.isAdmin !== true) return false;
+  const userFrontId = req.session.frontId ?? null;
+  const role = req.session.role;
+  if (role === "superadmin" && !userFrontId) return true;
+  if (!resourceFrontId) return true;
+  return userFrontId === resourceFrontId;
+}
+
+// Returner aktiv frontId fra session (eller null for superadmin/global).
+export function currentSessionFrontId(req: Request): string | null {
+  return req.session.frontId ?? null;
 }
 
 export function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {

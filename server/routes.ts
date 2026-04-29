@@ -168,6 +168,19 @@ async function ensureRetryCountColumn(): Promise<void> {
   }
 }
 
+// Task #332: legg til front_id på users så vi kan binde admin-brukere til
+// en spesifikk front og hindre kryss-front-tilgang i faktura/betalings-API.
+async function ensureUsersFrontIdColumn(): Promise<void> {
+  try {
+    await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS front_id VARCHAR`);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!message.includes('already exists')) {
+      logger.error("Schema", "Failed to add users.front_id column", { error: message });
+    }
+  }
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -176,6 +189,7 @@ export async function registerRoutes(
   setupAuth(app);
   app.use(csrfProtection);
 
+  await ensureUsersFrontIdColumn();
   await seedSuperAdmin();
   await seedAdminKaisa();
   await ensureRetryCountColumn();
