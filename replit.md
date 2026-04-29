@@ -489,3 +489,57 @@ Aktivert behavioral fraud-engine i checkout-pipeline trinn 7.5. Fronten samler t
 - `db.execute<T>` krever at T extends `Record<string, unknown>` — `SessionMetricsRow` i `ruleEvaluator.ts` har derfor `[key: string]: unknown` index-signatur.
 - Composite-vekter: regler 0.40, supervisert 0.35, anomali 0.10, signaturer 0.15. Pipeline-vekt for composite mot total: 0.30. Promotering: ≥5 obs + ≥80% precision → active; <40% precision → retired.
 - Behavior-tracker er idempotent — `installBehaviorTracker()` trygt å kalle ved hver `useEffect`-render. PushState-patchen brukes for å avregistrere listeners ved navigasjon inn i /admin.
+
+## Tjenester-oversikt i admin (Apr 2026)
+
+Samlet status- og oppsett-side for alle eksterne tjenester appen bruker.
+Tilgjengelig på `/admin/koblinger/tjenester` — sidebar-element i Koblinger-hub
+under INFRASTRUKTUR.
+
+**Backend** (`server/routes/admin-services.ts`):
+- `GET /api/admin/services` — beriket status for 8 tjenester med summary
+  (connected/missing/error/total). Statusberegning skjer live ved hvert kall.
+- `POST /api/admin/services/:slug/test` — gjør et faktisk kall mot leverandøren
+  (Twilio fetch account, Resend list domains, Anthropic /v1/models, OpenAI
+  /v1/models, Object Storage bucket.exists, payment_providers count).
+- Tre credential-mekanismer som speiles i `credentialKind`-enum:
+  - `replit_connector` — Twilio, Resend, OpenAI, Object Storage. Vi prober
+    `https://$REPLIT_CONNECTORS_HOSTNAME/api/v2/connection?include_secrets=true`.
+  - `env_var` — Anthropic (`ANTHROPIC_API_KEY`). OpenAI faller automatisk
+    tilbake til `OPENAI_API_KEY` hvis konnektor mangler — både status og
+    live-test gir da samme svar.
+  - `db_row` — Stripe/Vipps/Klarna fra `payment_providers`-tabellen
+    (multi-tenant, en rad per front).
+- Begge endepunkter beskyttet av `requireAdmin` fra `server/auth.ts`.
+- Connector-secrets returneres aldri i payload — kun ja/nei + statustekst.
+
+**Frontend** (`client/src/pages/admin/_shell/Tjenester.tsx`):
+- KPI-rad med tilkoblet/ikke-koblet/feil-tellere.
+- Tjenester gruppert per kategori (kommunikasjon/AI/lagring/betaling).
+- Per rad: status-pill + credential-type-tag + setup-instruksjon (kun
+  synlig når status≠connected) + "Test tilkobling"-knapp + kontekstuell
+  CTA ("Konfigurer →" for db_row, "Connectors-panel"/"Secrets-panel"-hint
+  for de andre to).
+- Test-mutation invalideringsstrategi: refresh av status etter hvert
+  vellykket testkall slik at endringer i Connectors/Secrets reflekteres
+  umiddelbart.
+
+**Registrering:**
+- `server/routes.ts` — `registerAdminServicesRoutes(app)` (linje ~565).
+- `client/src/pages/admin/_routes.ts` — `tjenester: "Tjenester"` i
+  koblinger.pages-mapping.
+- `client/src/pages/admin/_shell/_shell.tsx` — `koblingerNav()` legger
+  til `tjenester` som første element i INFRASTRUKTUR-seksjonen.
+- `client/src/pages/admin/navBridge.ts` — `tjenester:
+  { kind: "hubPage", hub: "koblinger", page: "tjenester" }` i koblinger-mapping
+  så sidebar-klikk faktisk navigerer (ikke noop).
+
+**Drift-merknader:**
+- Ved oppstart kjører `engine-api.ts` `ALTER TABLE ADD COLUMN IF NOT
+  EXISTS` for `signature_lookups.request_id/api_key_hint` og
+  `tenant_registry.api_key_hint` — back-fill etter schema-endringer fra
+  fraud-arbeidet, så server starter rent uten manuell `db:push`.
+- Live-test for AI-leverandørene treffer modellliste-endepunktene
+  (gratis), ikke chat-API (koster). For Stripe/Vipps/Klarna returnerer
+  testen kun antall aktive fronts — psp-spesifikke health-checks gjøres
+  via webhook-replay-siden.

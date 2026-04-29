@@ -36,6 +36,9 @@ export interface Order {
   gclid: string | null;
   fbclid: string | null;
   createdAt: string;
+  // Task #301 — adferdsmotor (composite fraud-score + signaturer som slo til).
+  compositeFraudScore?: number | null;
+  signatureMatchIds?: string[] | null;
 }
 
 export interface OrderStats {

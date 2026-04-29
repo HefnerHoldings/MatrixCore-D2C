@@ -12,6 +12,8 @@ import {
   Navigation,
   Loader2,
   ExternalLink,
+  ShieldAlert,
+  Fingerprint,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -33,6 +35,21 @@ import {
   formatDate,
 } from "./OrdersTab-types";
 import { formatKr } from "@/lib/admin-utils";
+
+// Task #301 — adferds-score farger samkjørt med /admin/fraud/profiles.
+function compositeScoreClass(score: number): string {
+  if (score >= 85) return "text-rose-700 bg-rose-50 border-rose-200";
+  if (score >= 60) return "text-amber-700 bg-amber-50 border-amber-200";
+  if (score >= 30) return "text-yellow-700 bg-yellow-50 border-yellow-200";
+  return "text-emerald-700 bg-emerald-50 border-emerald-200";
+}
+
+function compositeScoreLabel(score: number): string {
+  if (score >= 85) return "Høy risiko";
+  if (score >= 60) return "Til vurdering";
+  if (score >= 30) return "Lett mistanke";
+  return "Trygg";
+}
 
 export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { data: journey, isLoading: journeyLoading } = useQuery<CustomerJourney>({
@@ -175,6 +192,72 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
               </div>
             </div>
           </div>
+
+          {(order.compositeFraudScore !== null && order.compositeFraudScore !== undefined) ||
+          (order.signatureMatchIds && order.signatureMatchIds.length > 0) ||
+          order.visitorId ? (
+            <div className="bg-stone-50 p-4" data-testid="panel-behavioral-fraud">
+              <h4 className="font-medium text-stone-800 mb-3 text-sm flex items-center gap-2">
+                <ShieldAlert size={16} className="text-[#D4AF37]" />
+                Adferds-analyse
+              </h4>
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                {order.compositeFraudScore !== null && order.compositeFraudScore !== undefined && (
+                  <div
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 border text-[12px] font-medium ${compositeScoreClass(order.compositeFraudScore)}`}
+                    data-testid="text-composite-fraud-score"
+                  >
+                    <span className="tabular-nums">{order.compositeFraudScore}</span>
+                    <span className="text-[11px] uppercase tracking-wider opacity-80">
+                      {compositeScoreLabel(order.compositeFraudScore)}
+                    </span>
+                  </div>
+                )}
+                {order.visitorId && (
+                  <Link
+                    href={`/admin/fraud/profiles?visitor=${encodeURIComponent(order.visitorId)}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-700 hover:text-[#D4AF37]"
+                    data-testid="link-behavioral-profile"
+                  >
+                    <Fingerprint size={12} /> Åpne adferds-profil
+                  </Link>
+                )}
+              </div>
+              {order.signatureMatchIds && order.signatureMatchIds.length > 0 && (
+                <div className="mt-3">
+                  <div className="text-[11px] uppercase tracking-wider text-stone-500 mb-1.5">
+                    Signatur-treff ({order.signatureMatchIds.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5" data-testid="list-signature-matches">
+                    {order.signatureMatchIds.map((sigId) => (
+                      <Link
+                        key={sigId}
+                        href={`/admin/fraud/signatures?highlight=${encodeURIComponent(sigId)}`}
+                        className="inline-flex items-center gap-1 font-mono text-[11px] px-2 py-1 bg-white border border-stone-200 text-stone-700 hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                        data-testid={`chip-signature-${sigId}`}
+                      >
+                        {sigId.slice(0, 12)}…
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {(!order.signatureMatchIds || order.signatureMatchIds.length === 0) &&
+                order.compositeFraudScore !== null &&
+                order.compositeFraudScore !== undefined && (
+                  <div className="mt-2 text-[12px] text-stone-500" data-testid="text-no-signature-matches">
+                    Ingen signaturer slo til på denne ordren.
+                  </div>
+                )}
+              {(order.compositeFraudScore === null || order.compositeFraudScore === undefined) &&
+                (!order.signatureMatchIds || order.signatureMatchIds.length === 0) &&
+                order.visitorId && (
+                  <div className="mt-2 text-[12px] text-stone-500" data-testid="text-no-behavior-score">
+                    Ingen adferds-score er beregnet for denne ordren ennå.
+                  </div>
+                )}
+            </div>
+          ) : null}
 
           <div className="bg-stone-50 p-4" data-testid="panel-customer-journey">
             <h4 className="font-medium text-stone-800 mb-3 text-sm flex items-center gap-2">

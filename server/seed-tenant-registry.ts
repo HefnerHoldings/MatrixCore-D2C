@@ -5,10 +5,19 @@
 // rader (se `shared/schema/behavioral.ts:DEFAULT_TENANT_ID`). Denne
 // seederen er idempotent — den tar `ON CONFLICT DO NOTHING` på primær-
 // nøkkel slik at den kan kjøres på hver oppstart uten bivirkninger.
+//
+// matrixCORE-raden er en intern default-eiendom uten ekstern API-tilgang;
+// vi setter derfor `api_key_hash` til en umulig sentinel (samme mønster
+// som SHARED_TENANT i engine-api.ts). Skjemaet (Task #302/F5) krever
+// at kolonnen er NOT NULL fordi engine-auth gjør timing-safe compare
+// mot den.
 
 import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { tenantRegistry, DEFAULT_TENANT_ID } from "@shared/schema";
+
+const NO_API_ACCESS_HASH =
+  "0000000000000000000000000000000000000000000000000000000000000000";
 
 export async function seedTenantRegistry(): Promise<void> {
   await db
@@ -16,7 +25,7 @@ export async function seedTenantRegistry(): Promise<void> {
     .values({
       id: DEFAULT_TENANT_ID,
       displayName: "matrixCORE",
-      apiKeyHash: null,
+      apiKeyHash: NO_API_ACCESS_HASH,
       scoringWeights: sql`'{}'::jsonb`,
       shareSignaturesIn: true,
       shareSignaturesOut: true,

@@ -14,7 +14,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
-import { ensureBehavioralTables, promoteSignatures } from "../services/behavior-engine";
+import { ensureBehavioralTables, promoteSignatures, getModelStatus, trainSupervisedModel } from "../services/behavior-engine";
 
 const labelSchema = z.object({
   label: z.enum(["confirmed_fraud", "confirmed_safe", "retire"]),
@@ -29,6 +29,13 @@ export function registerAdminBehavioralFraudRoutes(app: Express) {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 50)));
     const minScore = req.query.minScore ? Number(req.query.minScore) : null;
     const labelFilter = typeof req.query.label === "string" ? req.query.label : null;
+    // Task #310 — `visitorId` brukes av lenker fra ordre-detalj og review-kø
+    // for å hente riktig profil uten å scrolle gjennom listen. Filtreres på
+    // server-side slik at oppslag fungerer selv om visitor-en ligger utenfor
+    // de første 100 høyest-scorende profilene.
+    const visitorIdFilter = typeof req.query.visitorId === "string" && req.query.visitorId.length > 0
+      ? req.query.visitorId
+      : null;
 
     const rows = await db.execute<Record<string, unknown>>(sql`
       SELECT id, tenant_id, visitor_id, customer_id, session_count, order_count,
@@ -40,6 +47,7 @@ export function registerAdminBehavioralFraudRoutes(app: Express) {
         WHERE tenant_id = ${tenantId}
           AND (${minScore}::int IS NULL OR last_composite_score >= ${minScore}::int)
           AND (${labelFilter}::text IS NULL OR manual_label = ${labelFilter}::text)
+          AND (${visitorIdFilter}::text IS NULL OR visitor_id = ${visitorIdFilter}::text)
         ORDER BY COALESCE(last_composite_score, 0) DESC, last_seen_at DESC
         LIMIT ${limit}
     `);
@@ -201,5 +209,33 @@ export function registerAdminBehavioralFraudRoutes(app: Express) {
     await ensureBehavioralTables();
     const result = await promoteSignatures({ tenantId: String(req.body?.tenantId ?? "matrixcore") });
     res.json({ ok: true, ...result });
+  }));
+
+  // Task #309 — Status for det superviserte laget (versjon, treningsdato,
+  // presisjon) + label-tellere. UI bruker dette for å vise "modell aktiv"-
+  // banneret over profil-listen.
+  app.get("/api/admin/behavioral/model", requireAdmin, asyncHandler(async (req, res) => {
+    await ensureBehavioralTables();
+    const tenantId = String(req.query.tenantId ?? "matrixcore");
+    const status = await getModelStatus(tenantId);
+    res.json(status);
+  }));
+
+  // Manuell trening — nyttig for analytikere som nettopp har bekreftet en
+  // bunke etiketter og vil se effekten umiddelbart i stedet for å vente på
+  // den daglige jobben.
+  app.post("/api/admin/behavioral/model/train", requireAdmin, asyncHandler(async (req, res) => {
+    await ensureBehavioralTables();
+    const tenantId = String(req.body?.tenantId ?? "matrixcore");
+    const result = await trainSupervisedModel({ tenantId, force: true });
+    if (!result.trained) {
+      return res.status(400).json({ ok: false, reason: result.reason ?? "unknown" });
+    }
+    res.json({
+      ok: true,
+      version: result.model!.version,
+      rowCount: result.model!.rowCount,
+      metrics: result.model!.metrics,
+    });
   }));
 }

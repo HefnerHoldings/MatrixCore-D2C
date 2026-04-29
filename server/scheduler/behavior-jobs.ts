@@ -1,9 +1,10 @@
-// Task #301 — Scheduler-jobber for adferdsmotor.
+// Task #301 + Task #303 — Scheduler-jobber for adferdsmotor.
 //
 // processBehavioralSessionAggregation : kjøres hvert 5. minutt sammen
 //   med øvrige quick-tasks. Slurper rå events fra signal_event_buffer
 //   inn i behavioral_session_metrics + retter opp aggregat-felter på
-//   behavioral_profiles.
+//   behavioral_profiles. Sletter også rader > BUFFER_RETENTION_DAYS
+//   (7 d) — kravet "cron som sletter rader > 7 dager" i task-303.
 //
 // processSignaturePromotion : daglig promotering / retirement.
 import { db } from "../db";
@@ -51,7 +52,7 @@ async function processOneBatch(): Promise<{ upserted: number; touchedVisitors: S
       COUNT(*)::int AS event_count,
       SUM(CASE WHEN event_kind = 'field_paste' THEN 1 ELSE 0 END)::int AS paste_count,
       SUM(CASE WHEN event_kind = 'field_correction' THEN 1 ELSE 0 END)::int AS correction_count,
-      SUM(CASE WHEN event_kind = 'scroll' THEN 1 ELSE 0 END)::int AS scroll_count,
+      SUM(CASE WHEN event_kind IN ('scroll', 'scroll_burst') THEN 1 ELSE 0 END)::int AS scroll_count,
       SUM(CASE WHEN event_kind = 'mouse_sample' THEN 1 ELSE 0 END)::int AS mouse_points,
       SUM(CASE WHEN event_kind = 'submit_attempt' THEN 1 ELSE 0 END)::int AS submit_attempts,
       AVG(NULLIF((metrics->>'dwellMs')::int, 0))::int AS avg_dwell,
@@ -184,6 +185,32 @@ export async function processBehavioralSessionAggregation(): Promise<void> {
 }
 
 let lastSignaturePromotionDate: string | null = null;
+
+let lastSupervisedTrainingDate: string | null = null;
+
+// Task #309 — Daglig trene-jobb for det superviserte laget i composite-
+// scoringen. Hopper over hvis < 50 etiketter eller ingen nye etiketter
+// siden forrige trening (sjekken ligger inni `trainSupervisedModel`).
+export async function processSupervisedTraining(): Promise<void> {
+  const today = new Date().toISOString().split("T")[0];
+  if (lastSupervisedTrainingDate === today) return;
+  try {
+    await ensureBehavioralTables();
+    const { trainSupervisedModel } = await import("../services/behavior-engine/supervisedTrainer");
+    const result = await trainSupervisedModel({ tenantId: "matrixcore" });
+    lastSupervisedTrainingDate = today;
+    if (result.trained && result.model) {
+      logger.info(
+        "BehaviorScheduler",
+        `Supervisert trening: v${result.model.version}, ${result.model.rowCount} rader, precision=${result.model.metrics.precision.toFixed(2)}`,
+      );
+    } else {
+      logger.info("BehaviorScheduler", `Supervisert trening hoppet over: ${result.reason ?? "ukjent"}`);
+    }
+  } catch (err) {
+    logger.error("BehaviorScheduler", `supervised training failed: ${errMsg(err)}`);
+  }
+}
 
 export async function processSignaturePromotion(): Promise<void> {
   const today = new Date().toISOString().split("T")[0];

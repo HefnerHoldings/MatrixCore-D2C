@@ -64,6 +64,44 @@ function labelChip(label: string | null): { text: string; cls: string } | null {
   return null;
 }
 
+interface ModelStatus {
+  hasModel: boolean;
+  version: number | null;
+  trainedAt: string | null;
+  rowCount: number | null;
+  positiveCount: number | null;
+  metrics: { precision: number; recall: number; f1: number; accuracy: number; holdoutSize: number } | null;
+  labelCount: { fraud: number; safe: number; total: number };
+  minLabelsRequired: number;
+  pendingNewLabels: boolean;
+}
+
+function fmtAbs(d: string | null): string {
+  if (!d) return "—";
+  const dt = new Date(d);
+  return dt.toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+}
+
+function fmtPct(n: number | null | undefined): string {
+  if (n == null || Number.isNaN(n)) return "—";
+  return `${Math.round(n * 100)}%`;
+}
+
+// Task #310 — leser `?visitor=<visitorId>` fra URL slik at lenker fra
+// ordre-detalj og review-kø kan filtrere profilene ned til den ene
+// besøkende ordren stammer fra. Bruker window.location for å unngå å
+// trekke inn en ekstra wouter-import for søkeparam-håndtering.
+function readVisitorFilterFromUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const v = params.get("visitor");
+    return v && v.trim().length > 0 ? v.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function FraudProfiles() {
   const [profiles, setProfiles] = useState<BehaviorProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,6 +109,43 @@ export default function FraudProfiles() {
   const [filter, setFilter] = useState<"all" | "fraud" | "safe" | "unlabeled" | "high">("all");
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
   const [selected, setSelected] = useState<BehaviorProfile | null>(null);
+  const [model, setModel] = useState<ModelStatus | null>(null);
+  const [training, setTraining] = useState(false);
+  const [visitorFilter, setVisitorFilter] = useState<string | null>(() => readVisitorFilterFromUrl());
+
+  const loadModel = async () => {
+    try {
+      const res = await fetch("/api/admin/behavioral/model", { credentials: "include" });
+      if (res.ok) setModel(await res.json());
+    } catch {
+      // stille feil — modellbanneret skjules bare
+    }
+  };
+
+  const trainNow = async () => {
+    setTraining(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/admin/behavioral/model/train", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const reason = j?.reason ?? `HTTP ${res.status}`;
+        setFeedback({ kind: "err", msg: `Trening hoppet over: ${reason}` });
+      } else {
+        setFeedback({ kind: "ok", msg: `Modell v${j.version} trent på ${j.rowCount} rader (precision ${fmtPct(j.metrics?.precision)}).` });
+        await loadModel();
+      }
+    } catch (e) {
+      setFeedback({ kind: "err", msg: `Feil: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setTraining(false);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -80,6 +155,7 @@ export default function FraudProfiles() {
       if (filter === "high") params.set("minScore", "60");
       if (filter === "fraud") params.set("label", "confirmed_fraud");
       if (filter === "safe") params.set("label", "confirmed_safe");
+      if (visitorFilter) params.set("visitorId", visitorFilter);
       const res = await fetch(`/api/admin/behavioral/profiles?${params.toString()}`, { credentials: "include" });
       if (res.ok) {
         const j = await res.json();
@@ -95,7 +171,28 @@ export default function FraudProfiles() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter]);
+  }, [filter, visitorFilter]);
+
+  // Auto-åpne profilen når siden lastes via en visitor-lenke fra ordre/review-kø.
+  useEffect(() => {
+    if (!visitorFilter) return;
+    const match = profiles.find((p) => p.visitor_id === visitorFilter);
+    if (match && !selected) setSelected(match);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profiles, visitorFilter]);
+
+  const clearVisitorFilter = () => {
+    setVisitorFilter(null);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("visitor");
+      window.history.replaceState({}, "", url.toString());
+    }
+  };
+
+  useEffect(() => {
+    loadModel();
+  }, []);
 
   const stats = useMemo(() => {
     const total = profiles.length;
@@ -138,6 +235,62 @@ export default function FraudProfiles() {
       accent={accent}
     >
       <div className="space-y-4" data-testid="page-fraud-profiles">
+        {model && (
+          <Card title="Supervisert modell">
+            <div className="flex flex-wrap items-start gap-x-8 gap-y-3 text-[13px]" data-testid="card-model-status">
+              {model.hasModel ? (
+                <>
+                  <div>
+                    <div className="text-slate-500 text-[11px] uppercase tracking-wide">Versjon</div>
+                    <div className="text-slate-900 font-medium" data-testid="text-model-version">v{model.version}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 text-[11px] uppercase tracking-wide">Trent</div>
+                    <div className="text-slate-700" data-testid="text-model-trained-at">{fmtAbs(model.trainedAt)}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 text-[11px] uppercase tracking-wide">Treningsdata</div>
+                    <div className="text-slate-700" data-testid="text-model-row-count">
+                      {model.rowCount ?? "—"} rader ({model.positiveCount ?? 0} svindel)
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 text-[11px] uppercase tracking-wide">Presisjon</div>
+                    <div className="text-emerald-700 font-medium" data-testid="text-model-precision">
+                      {fmtPct(model.metrics?.precision)}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Recall {fmtPct(model.metrics?.recall)} · F1 {fmtPct(model.metrics?.f1)}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="text-slate-600" data-testid="text-model-empty">
+                  Ingen modell trent ennå. Trenger {Math.max(0, model.minLabelsRequired - model.labelCount.total)} flere etiketter
+                  ({model.labelCount.total}/{model.minLabelsRequired}).
+                </div>
+              )}
+              <div className="ml-auto flex items-center gap-2">
+                {model.pendingNewLabels && model.hasModel && (
+                  <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded" data-testid="badge-model-stale">
+                    Nye etiketter venter
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={trainNow}
+                  disabled={training || model.labelCount.total < model.minLabelsRequired}
+                  className="px-3 py-1.5 text-[13px] rounded border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                  data-testid="button-train-model"
+                  title={model.labelCount.total < model.minLabelsRequired ? `Krever ≥ ${model.minLabelsRequired} etiketter` : "Tren modellen på nytt nå"}
+                >
+                  {training ? "Trener…" : model.hasModel ? "Tren på nytt" : "Tren modell"}
+                </button>
+              </div>
+            </div>
+          </Card>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <KpiCard accent={accent} label="Profiler totalt" value={String(stats.total)} testId="kpi-profiles-total" />
           <KpiCard accent={accent} label="Høy risiko (≥ 60)" value={String(stats.high)} testId="kpi-profiles-high" />
@@ -164,6 +317,25 @@ export default function FraudProfiles() {
             ))}
             <div className="ml-auto text-[12px] text-slate-500">{loading ? "Laster…" : `${profiles.length} profiler`}</div>
           </div>
+
+          {visitorFilter && (
+            <div
+              className="mb-3 px-3 py-2 rounded text-[13px] bg-blue-50 text-blue-800 border border-blue-200 flex items-center justify-between gap-3"
+              data-testid="banner-visitor-filter"
+            >
+              <span>
+                Filtrert til visitor <span className="font-mono text-[12px]">{visitorFilter.slice(0, 24)}…</span> fra ordre-dyplenke.
+              </span>
+              <button
+                type="button"
+                onClick={clearVisitorFilter}
+                className="px-2 py-1 text-[12px] rounded border border-blue-300 hover:bg-blue-100"
+                data-testid="button-clear-visitor-filter"
+              >
+                Fjern filter
+              </button>
+            </div>
+          )}
 
           {feedback && (
             <div

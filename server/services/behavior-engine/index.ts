@@ -10,9 +10,11 @@ import { evaluateRules } from "./ruleEvaluator";
 import { matchSignatures, hashContact } from "./signatureMatcher";
 import { computeComposite, type CompositeBreakdown } from "./composite";
 import { ensureBehavioralProfile } from "./profileBuilder";
+import { loadActiveModel, predictWithModel } from "./supervisedTrainer";
 
 export { ensureBehavioralTables } from "./ensure-tables";
 export { promoteSignatures } from "./signaturePromoter";
+export { trainSupervisedModel, getModelStatus } from "./supervisedTrainer";
 
 const DEFAULT_TENANT = "matrixcore";
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -37,6 +39,7 @@ export interface EvaluateBehavioralResult {
     ruleHits: { rule: string; weight: number; detail?: string }[];
     signatureMatchIds: string[];
     manualLabel: string | null;
+    supervisedMeta?: { modelVersion: number | null; trainedAt: string | null };
   };
   signatureMatchIds: string[];
   manualLabelOverride?: "confirmed_fraud" | "confirmed_safe" | null;
@@ -48,7 +51,7 @@ export async function evaluateBehavioralRisk(
   const tenantId = input.tenantId ?? DEFAULT_TENANT;
 
   try {
-    const [rules, signatures, profile] = await Promise.all([
+    const [rules, signatures, profile, sessionMetrics] = await Promise.all([
       evaluateRules({ tenantId, visitorId: input.visitorId, sessionId: input.sessionId ?? null }),
       matchSignatures({
         tenantId,
@@ -59,14 +62,42 @@ export async function evaluateBehavioralRisk(
         phone: input.phone ?? null,
       }),
       ensureBehavioralProfile(tenantId, input.visitorId),
+      loadLatestSessionMetricForVisitor(tenantId, input.visitorId, input.sessionId ?? null),
     ]);
+
+    // Task #309 — bygg feature-vektor fra profil + ferskeste sesjons-metrikk og
+    // hent prediksjon fra den aktive supervised-modellen. Vi laster modellen
+    // én gang og gjenbruker den både for prediksjon og for å logge modell-versjon
+    // i breakdown — sparer en ekstra DB-/disk-runde per scoring.
+    const activeModel = await loadActiveModel(tenantId);
+    const supervisedScore = predictWithModel(activeModel, {
+      median_dwell_ms: profile.medianDwellMs,
+      median_flight_ms: profile.medianFlightMs,
+      paste_ratio: profile.pasteRatio,
+      correction_ratio: profile.correctionRatio,
+      mouse_linearity_median: profile.mouseLinearityMedian,
+      session_count: profile.sessionCount,
+      order_count: profile.orderCount,
+      honeypot_filled: sessionMetrics?.honeypot_filled ?? false,
+      webdriver_detected: sessionMetrics?.webdriver_detected ?? false,
+      submit_time_ms: sessionMetrics?.submit_time_ms ?? null,
+      paste_event_count: sessionMetrics?.paste_event_count ?? null,
+      field_correction_count: sessionMetrics?.field_correction_count ?? null,
+      session_mouse_linearity: sessionMetrics?.mouse_linearity_score ?? null,
+      avg_dwell_time_ms: sessionMetrics?.avg_dwell_time_ms ?? null,
+      avg_flight_time_ms: sessionMetrics?.avg_flight_time_ms ?? null,
+    });
 
     const composite = computeComposite({
       rulesScore: rules.score,
-      supervisedScore: 0,
+      supervisedScore,
       anomalyScore: 0,
       signaturesScore: signatures.score,
     });
+
+    const supervisedMeta = activeModel
+      ? { modelVersion: activeModel.version, trainedAt: activeModel.trainedAt }
+      : { modelVersion: null, trainedAt: null };
 
     const signatureMatchIds = signatures.matches.map((m) => m.signatureId);
 
@@ -91,6 +122,7 @@ export async function evaluateBehavioralRisk(
                   ruleHits: rules.hits,
                   signatureMatchIds,
                   manualOverride,
+                  supervisedMeta,
                 })}::jsonb,
                 last_score_at = NOW(),
                 updated_at = NOW()
@@ -118,6 +150,7 @@ export async function evaluateBehavioralRisk(
         ruleHits: rules.hits,
         signatureMatchIds,
         manualLabel: profile.manualLabel,
+        supervisedMeta,
       },
       signatureMatchIds,
       manualLabelOverride: manualOverride,
@@ -144,3 +177,37 @@ export async function evaluateBehavioralRisk(
 }
 
 export { hashContact };
+
+interface SessionMetricsLite extends Record<string, unknown> {
+  honeypot_filled: boolean | null;
+  webdriver_detected: boolean | null;
+  submit_time_ms: number | null;
+  paste_event_count: number | null;
+  field_correction_count: number | null;
+  mouse_linearity_score: number | null;
+  avg_dwell_time_ms: number | null;
+  avg_flight_time_ms: number | null;
+}
+
+async function loadLatestSessionMetricForVisitor(
+  tenantId: string,
+  visitorId: string,
+  sessionId: string | null,
+): Promise<SessionMetricsLite | null> {
+  try {
+    const rows = await db.execute<SessionMetricsLite>(sql`
+      SELECT honeypot_filled, webdriver_detected, submit_time_ms,
+             paste_event_count, field_correction_count, mouse_linearity_score,
+             avg_dwell_time_ms, avg_flight_time_ms
+        FROM behavioral_session_metrics
+        WHERE tenant_id = ${tenantId}
+          AND visitor_id = ${visitorId}
+          AND (${sessionId}::varchar IS NULL OR session_id = ${sessionId})
+        ORDER BY updated_at DESC
+        LIMIT 1
+    `);
+    return rows.rows[0] ?? null;
+  } catch {
+    return null;
+  }
+}

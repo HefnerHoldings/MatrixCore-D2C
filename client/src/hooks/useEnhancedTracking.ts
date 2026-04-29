@@ -38,7 +38,7 @@ export function useEnhancedTracking() {
     installBehaviorTracker();
     return () => {
       // Tøm buffer før unmount/navigasjon for ikke å miste signaler
-      flushBehaviorBuffer(true);
+      flushBehaviorBuffer(true, true);
     };
   }, [location]);
   const pageEntryTime = useRef<number>(Date.now());

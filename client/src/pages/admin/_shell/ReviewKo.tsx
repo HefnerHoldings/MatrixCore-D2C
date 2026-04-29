@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "wouter";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { formatNok } from "@/hooks/useAdminApi";
 
@@ -21,6 +22,14 @@ interface ReviewOrder {
   shippingPostcode: string | null;
   createdAt: string | null;
   paymentMethod: string | null;
+  // Task #301 — adferdsmotor (composite-score + signaturer som slo til).
+  // Hentes direkte fra `orders.composite_fraud_score` /
+  // `orders.signature_match_ids` (drizzle-felter, lagt til av
+  // checkout-pipeline). Kan være null hvis ordren ble laget før
+  // adferdsmotoren ble slått på.
+  compositeFraudScore: number | null;
+  signatureMatchIds: string[] | null;
+  visitorId: string | null;
 }
 
 function fmtRel(d: string | null): string {
@@ -50,6 +59,16 @@ function scoreColor(s: number | null): string {
   if (n >= 85) return "text-rose-700 bg-rose-50";
   if (n >= 70) return "text-amber-700 bg-amber-50";
   return "text-emerald-700 bg-emerald-50";
+}
+
+// Task #301 — samme farger som /admin/fraud/profiles for at saksbehandlere
+// raskt skal kjenne igjen score-skalaen mellom ordre-køen og adferds-siden.
+function compositeScoreColor(s: number | null): string {
+  if (s === null || s === undefined) return "text-slate-500 bg-slate-50 border-slate-200";
+  if (s >= 85) return "text-rose-700 bg-rose-50 border-rose-200";
+  if (s >= 60) return "text-amber-700 bg-amber-50 border-amber-200";
+  if (s >= 30) return "text-yellow-700 bg-yellow-50 border-yellow-200";
+  return "text-emerald-700 bg-emerald-50 border-emerald-200";
 }
 
 export default function ReviewKo() {
@@ -178,6 +197,41 @@ export default function ReviewKo() {
                       </div>
                       <div className="text-[13px] text-slate-700 mt-1">
                         {navn} · {o.shippingPostcode ? `${o.shippingPostcode} ${o.shippingCity ?? ""}` : "ingen adresse"} · {o.paymentMethod ?? "—"}
+                      </div>
+                      {/* Task #301 — Adferd-kolonne: composite-score + signatur-treff. */}
+                      <div className="flex flex-wrap items-center gap-2 mt-1.5" data-testId={`adferd-${o.id}`}>
+                        <span className="text-[10px] uppercase tracking-wider text-slate-500">Adferd</span>
+                        <span
+                          className={`text-[11px] px-1.5 py-0.5 rounded border font-medium tabular-nums ${compositeScoreColor(o.compositeFraudScore)}`}
+                          data-testId={`badge-composite-${o.id}`}
+                          title={
+                            o.compositeFraudScore !== null && o.compositeFraudScore !== undefined
+                              ? `Composite-score ${o.compositeFraudScore}/100 fra adferdsmotoren`
+                              : "Composite-score er ikke beregnet for denne ordren"
+                          }
+                        >
+                          {o.compositeFraudScore !== null && o.compositeFraudScore !== undefined ? o.compositeFraudScore : "—"}
+                        </span>
+                        {(o.signatureMatchIds?.length ?? 0) > 0 ? (
+                          <Link
+                            href={`/admin/fraud/signatures?highlight=${encodeURIComponent(o.signatureMatchIds![0])}`}
+                            className="text-[11px] px-1.5 py-0.5 rounded border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                            data-testId={`link-signatures-${o.id}`}
+                          >
+                            ※ {o.signatureMatchIds!.length} signatur{o.signatureMatchIds!.length === 1 ? "" : "er"}
+                          </Link>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">ingen signatur-treff</span>
+                        )}
+                        {o.visitorId && (
+                          <Link
+                            href={`/admin/fraud/profiles?visitor=${encodeURIComponent(o.visitorId)}`}
+                            className="text-[11px] text-slate-600 hover:text-slate-900 hover:underline"
+                            data-testId={`link-behavior-profile-${o.id}`}
+                          >
+                            Profil →
+                          </Link>
+                        )}
                       </div>
                       {flags.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-1.5">
