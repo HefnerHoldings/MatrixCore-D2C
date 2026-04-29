@@ -1,5 +1,10 @@
 import { ChangeEvent, ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
 import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
+import HjelpTour from "./_HjelpTour";
+
+// Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
+// Manuell åpning skjer alltid via "?"-knappen i topbaren.
+const TOUR_SEEN_KEY = "matrix_tour_seen";
 
 export type NavSection = {
   label: string;
@@ -654,6 +659,28 @@ export function NerveShell({
   const [customIcons, setCustomIcons] = useState<Partial<Record<WorkspaceKey, string>>>({});
   const [uploadTarget, setUploadTarget] = useState<WorkspaceKey | null>(null);
   const iconFileInputRef = useRef<HTMLInputElement>(null);
+  // Hjelp-rundtur: åpnes manuelt via "?"-knappen, eller automatisk på første
+  // besøk når brukeren ikke har sett tour-en før.
+  const [hjelpAapen, setHjelpAapen] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      if (!window.localStorage.getItem(TOUR_SEEN_KEY)) {
+        setHjelpAapen(true);
+      }
+    } catch {
+      // localStorage kan være blokkert (privat-modus, sandbox); behold default.
+    }
+  }, []);
+  const lukkHjelp = () => {
+    setHjelpAapen(false);
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(TOUR_SEEN_KEY, "1");
+    } catch {
+      // ignorer — neste sesjon vil bare vise tour på nytt.
+    }
+  };
 
   const getPropertyIcon = (w: Property): string => customIcons[w.key] ?? DEFAULT_META_ICONS[w.key];
   const hasCustomIcon = (w: Property): boolean => customIcons[w.key] !== undefined;
@@ -1700,6 +1727,8 @@ export function NerveShell({
             <button
               className="relative w-7 h-7 grid place-items-center rounded-md text-slate-500 hover:text-slate-800 hover:bg-white transition border border-transparent hover:border-slate-200 font-mono text-sm"
               data-testid="btn-help"
+              onClick={() => setHjelpAapen(true)}
+              aria-label="Åpne hjelp og rundtur"
             >?</button>
 
             <button
@@ -1895,6 +1924,8 @@ export function NerveShell({
           </div>
         </div>
       )}
+
+      {hjelpAapen && <HjelpTour onClose={lukkHjelp} />}
     </div>
   );
 }

@@ -1,24 +1,5 @@
 import { useEscClose } from "./_shell";
 
-function FadedParent() {
-  return (
-    <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
-      <div className="h-12 bg-zinc-900" />
-      <div className="flex">
-        <div className="w-56 h-screen bg-white border-r border-slate-200" />
-        <div className="flex-1 p-8 space-y-3">
-          <div className="h-6 w-56 bg-slate-200 rounded" />
-          <div className="grid grid-cols-6 gap-3">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <div key={i} className="aspect-video bg-white rounded border border-slate-200" />
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 type Row = { navn: string; storrelse: string; pct: number; ferdig?: boolean };
 const rader: Row[] = [
   { navn: "mockup-1.jpg",     storrelse: "2,4 MB", pct: 78 },
@@ -90,15 +71,6 @@ export function BulkOpplasterModalOverlay({ onClose }: { onClose: () => void }) 
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-export default function BulkOpplasterModal() {
-  return (
-    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
-      <FadedParent />
-      <BulkOpplasterModalOverlay onClose={() => {}} />
     </div>
   );
 }

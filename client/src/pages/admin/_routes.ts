@@ -96,6 +96,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       abtest: "AbTestOppsetter",
       rapport: "RapportBygger",
       ai: "AiAssistent",
+      // Fullskjerm-modus av artikkel-editoren. Brukes både som inline overlay
+      // fra Artikler-listen og som canonical mål for "Ny artikkel"-handlingen
+      // i kommando-paletten (PALETTE_ACTION_FALLBACK).
+      editor: "ArtikkelEditorFullskjerm",
     },
   },
   marked: {
