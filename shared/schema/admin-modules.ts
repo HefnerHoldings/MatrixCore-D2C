@@ -254,3 +254,39 @@ export const insertSourceHealthCheckSchema = createInsertSchema(sourceHealthChec
 });
 export type InsertSourceHealthCheck = z.infer<typeof insertSourceHealthCheckSchema>;
 export type SourceHealthCheck = typeof sourceHealthChecks.$inferSelect;
+
+// ---------------------------------------------------------------------
+// 8. Sporings-snippets — snippet_definitions (Task #394).
+// Tredjeparts-piksler / tag-koder som injiseres på frontend basert på
+// host. `front_id` null = global / alle fronter.
+// ---------------------------------------------------------------------
+export const snippetDefinitions = pgTable("snippet_definitions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  name: text("name").notNull(),
+  provider: text("provider").notNull().default("custom"),
+  location: text("location").notNull().default("head_end"),
+  payload: text("payload").notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("snippet_definitions_front_idx").on(table.frontId),
+  index("snippet_definitions_active_idx").on(table.isActive),
+]);
+
+export const SNIPPET_PROVIDERS = ["meta", "ga4", "gtm", "tiktok", "linkedin", "pinterest", "snapchat", "klaviyo", "custom"] as const;
+export const SNIPPET_LOCATIONS = ["head_start", "head_end", "body_start", "body_end"] as const;
+
+export const insertSnippetDefinitionSchema = createInsertSchema(snippetDefinitions, {
+  provider: z.enum(SNIPPET_PROVIDERS),
+  location: z.enum(SNIPPET_LOCATIONS),
+  name: z.string().min(1, "Navn må fylles ut"),
+  payload: z.string().min(1, "Payload må fylles ut"),
+}).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertSnippetDefinition = z.infer<typeof insertSnippetDefinitionSchema>;
+export type SnippetDefinition = typeof snippetDefinitions.$inferSelect;

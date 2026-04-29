@@ -1,6 +1,11 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import { fetchAndInjectSnippets } from "./lib/snippet-injector";
+
+// Task #394 — live-injeksjon av admin-konfigurerte sporings-snippets.
+// Vi venter ikke på resultatet, men starter henting umiddelbart.
+fetchAndInjectSnippets();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.getRegistrations().then((regs) => {

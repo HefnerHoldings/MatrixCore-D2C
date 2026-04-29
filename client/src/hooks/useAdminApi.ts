@@ -1996,6 +1996,18 @@ export const adminModulesApi = {
   sourceHealth: (sourceId: string) => fetchJson<{ rows: SourceHealthCheckRow[] }>(`/api/admin/sources/${sourceId}/health`),
   createSourceHealth: (sourceId: string, body: Record<string, unknown>) => postJson<SourceHealthCheckRow>(`/api/admin/sources/${sourceId}/health`, body),
   deleteSourceHealth: (id: string) => deleteRequest(`/api/admin/sources/health/${id}`),
+
+  // Snippets (Task #394)
+  snippets: (q: { page?: number; search?: string; frontId?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.page) sp.set("page", String(q.page));
+    if (q.search) sp.set("search", q.search);
+    if (q.frontId) sp.set("frontId", q.frontId);
+    return fetchJson<SnippetListResponse>(`/api/admin/snippets${sp.toString() ? `?${sp}` : ""}`);
+  },
+  createSnippet: (body: Record<string, unknown>) => postJson<SnippetRow>("/api/admin/snippets", body),
+  updateSnippet: (id: string, body: Record<string, unknown>) => patchJson<SnippetRow>(`/api/admin/snippets/${id}`, body),
+  deleteSnippet: (id: string) => deleteRequest(`/api/admin/snippets/${id}`),
 };
 
 export interface LoyaltyProgramRow {
@@ -2027,6 +2039,17 @@ export interface GiftCardDesignRow {
 export interface SourceHealthCheckRow {
   id: string; sourceId: string; label: string; status: string;
   note: string | null; lastRunAt: string; createdAt: string;
+}
+export type SnippetProvider = "meta" | "ga4" | "gtm" | "tiktok" | "linkedin" | "pinterest" | "snapchat" | "klaviyo" | "custom";
+export type SnippetLocation = "head_start" | "head_end" | "body_start" | "body_end";
+export interface SnippetRow {
+  id: string; frontId: string | null; name: string;
+  provider: SnippetProvider; location: SnippetLocation;
+  payload: string; isActive: boolean;
+  createdAt: string; updatedAt: string;
+}
+export interface SnippetListResponse extends PageList<SnippetRow> {
+  activeCount: number;
 }
 
 export function useLoyaltyPrograms(opts: { page?: number; search?: string } = {}) {
@@ -2069,6 +2092,12 @@ export function useGiftCardDesigns(opts: { page?: number; search?: string } = {}
   return useQuery<PageList<GiftCardDesignRow>>({
     queryKey: ["/api/admin/gift-cards/designs", opts],
     queryFn: () => adminModulesApi.giftCardDesigns(opts),
+  });
+}
+export function useSnippets(opts: { page?: number; search?: string; frontId?: string } = {}) {
+  return useQuery<SnippetListResponse>({
+    queryKey: ["/api/admin/snippets", opts],
+    queryFn: () => adminModulesApi.snippets(opts),
   });
 }
 export function useSourceHealth(sourceId: string) {

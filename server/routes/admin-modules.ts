@@ -25,7 +25,21 @@ import {
   insertDiscountDefinitionSchema,
   sourceHealthChecks,
   insertSourceHealthCheckSchema,
+  snippetDefinitions,
+  insertSnippetDefinitionSchema,
 } from "@shared/schema";
+
+// Cache for /api/snippets/active — 5 minutter pr. host (Task #394).
+type SnippetCacheEntry = {
+  expiresAt: number;
+  payload: Array<{ id: string; name: string; provider: string; location: string; payload: string }>;
+};
+const snippetActiveCache = new Map<string, SnippetCacheEntry>();
+const SNIPPET_CACHE_MS = 5 * 60 * 1000;
+
+function invalidateSnippetCache(): void {
+  snippetActiveCache.clear();
+}
 
 // Hjelper: hent gjeldende front-id fra request (kan være null = global).
 function getFrontId(req: Request): string | null {
@@ -431,5 +445,98 @@ export function registerAdminModulesRoutes(app: Express): void {
       await db.delete(sourceHealthChecks).where(eq(sourceHealthChecks.id, req.params.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE sources/health", err); }
+  });
+
+  // =================================================================
+  // 8. SPORINGS-SNIPPETS — admin CRUD + public live-injection (Task #394)
+  // =================================================================
+  app.get("/api/admin/snippets", requireAdmin, async (req, res) => {
+    try {
+      const frontIdParam = (req.query.frontId as string | undefined)?.trim();
+      const search = (req.query.search as string)?.trim();
+      const { page, pageSize, offset } = parsePagination(req);
+      const requestedFrontId = frontIdParam ?? getFrontId(req);
+      const cond = and(
+        requestedFrontId
+          ? or(eq(snippetDefinitions.frontId, requestedFrontId), isNull(snippetDefinitions.frontId))
+          : undefined,
+        search ? ilike(snippetDefinitions.name, `%${search}%`) : undefined,
+      );
+      const [rows, totalRow] = await Promise.all([
+        db.select().from(snippetDefinitions).where(cond).orderBy(desc(snippetDefinitions.createdAt)).limit(pageSize).offset(offset),
+        db.select({ c: sql<number>`count(*)::int` }).from(snippetDefinitions).where(cond),
+      ]);
+      const activeCount = rows.filter((r) => r.isActive).length;
+      res.json({ rows, page, pageSize, total: totalRow[0]?.c ?? 0, activeCount });
+    } catch (err) { fail(res, "GET snippets", err); }
+  });
+
+  app.post("/api/admin/snippets", requireAdmin, async (req, res) => {
+    try {
+      const body = { ...req.body, frontId: req.body.frontId ?? getFrontId(req) };
+      const parsed = insertSnippetDefinitionSchema.safeParse(body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(snippetDefinitions).values(parsed.data).returning();
+      invalidateSnippetCache();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST snippets", err); }
+  });
+
+  app.patch("/api/admin/snippets/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertSnippetDefinitionSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.update(snippetDefinitions)
+        .set({ ...parsed.data, updatedAt: new Date() })
+        .where(eq(snippetDefinitions.id, req.params.id))
+        .returning();
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      invalidateSnippetCache();
+      res.json(row);
+    } catch (err) { fail(res, "PATCH snippets", err); }
+  });
+
+  app.delete("/api/admin/snippets/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(snippetDefinitions).where(eq(snippetDefinitions.id, req.params.id));
+      invalidateSnippetCache();
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE snippets", err); }
+  });
+
+  // Public endpoint — frontend henter dette ved sidelast for live-injection.
+  // Cache 5 min per host. Returnerer kun aktive snippets.
+  app.get("/api/snippets/active", async (req, res) => {
+    try {
+      const hostParam = ((req.query.host as string | undefined) ?? req.headers.host ?? "")
+        .toString()
+        .toLowerCase()
+        .split(":")[0]
+        .trim();
+      const cacheKey = hostParam || "__no_host__";
+      const cached = snippetActiveCache.get(cacheKey);
+      const now = Date.now();
+      if (cached && cached.expiresAt > now) {
+        res.set("Cache-Control", "public, max-age=300");
+        return res.json({ snippets: cached.payload });
+      }
+      const frontId = req.front?.front?.id ?? null;
+      const cond = frontId
+        ? and(
+            eq(snippetDefinitions.isActive, true),
+            or(eq(snippetDefinitions.frontId, frontId), isNull(snippetDefinitions.frontId)),
+          )
+        : eq(snippetDefinitions.isActive, true);
+      const rows = await db.select({
+        id: snippetDefinitions.id,
+        name: snippetDefinitions.name,
+        provider: snippetDefinitions.provider,
+        location: snippetDefinitions.location,
+        payload: snippetDefinitions.payload,
+      }).from(snippetDefinitions).where(cond);
+      snippetActiveCache.set(cacheKey, { expiresAt: now + SNIPPET_CACHE_MS, payload: rows });
+      res.set("Cache-Control", "public, max-age=300");
+      res.json({ snippets: rows });
+    } catch (err) { fail(res, "GET snippets/active", err); }
   });
 }
