@@ -147,24 +147,45 @@ function pickAmount(e: VippsEvent): number | null {
   return null;
 }
 
+/**
+ * Task #260 — Replay-modus.
+ *
+ * Når satt, prefikses `providerEventId` med `replay:<tag>:` slik at
+ * payment_events-rader fra admin-replay-siden er trivielt skillbare fra
+ * ekte sandbox-events (og aldri kolliderer på UNIQUE-constraint med dem).
+ * Rå-payloaden får i tillegg et `_replay: true`-merke. Selve dispatch-
+ * logikken endres ikke — handleren skal oppføre seg eksakt som ved en
+ * ekte webhook, det er hele poenget med replay.
+ */
+export interface VippsReplayContext {
+  tag: string;
+}
+
 export async function handleVippsEvent(
   event: VippsEvent & { id?: string },
   frontId: string | null,
+  replay?: VippsReplayContext,
 ): Promise<HandleResult> {
   // Dedupe-id-prioriteringen er sentralisert i `pickVippsEventId` slik at
   // den kan regresjons-testes uten DB. Se kommentar der for begrunnelse.
-  const eventId = pickVippsEventId(event);
+  // Task #260: i replay-modus prefikses id-en med `replay:<tag>:` slik at
+  // admin-replay aldri kolliderer med ekte sandbox-events på UNIQUE.
+  const baseEventId = pickVippsEventId(event);
+  const eventId = replay ? `replay:${replay.tag}:${baseEventId}` : baseEventId;
   const eventType = pickVippsEventType(event);
 
   // 1) Idempotency-check + audit-log insert
+  const rawPayload = replay
+    ? { ...(event as unknown as Record<string, unknown>), _replay: true, _replayTag: replay.tag }
+    : (event as unknown as Record<string, unknown>);
   try {
     await db.insert(paymentEvents).values({
       frontId,
       paymentMethodCode: "vipps",
-      eventType,
+      eventType: replay ? `replay:${eventType}` : eventType,
       providerEventId: eventId,
       reference: pickReference(event),
-      rawPayload: event as unknown as Record<string, unknown>,
+      rawPayload,
     });
   } catch (err: unknown) {
     const msg = String(err);

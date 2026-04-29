@@ -643,4 +643,187 @@ export function registerPaymentRoutes(app: Express): void {
     clearProviderCache(existing.frontId ?? null, existing.provider);
     res.json({ ok: true });
   }));
+
+  // ===================================================================
+  // Task #260 — Webhook-replay-API.
+  //
+  // Lar admin lime inn (eller laste fra checked-in fixture) en rå JSON-
+  // body, velge PSP + frontId, og kjøre handleren mot lokal DB. Markeres
+  // tydelig som `replay:` i payment_events. Ikke en erstatning for ekte
+  // sandbox-kjøring (Vipps MT-app + Klarna playground), men nok til å
+  // fange regresjoner i payload-parsing, idempotens og DB-skriving uten
+  // den manuelle telefon-runden.
+  // ===================================================================
+  app.get("/api/admin/payments/replay/fixtures", requireAdmin, asyncHandler(async (_req, res) => {
+    const { loadFixtures } = await import("../services/payments/__fixtures__");
+    const fixtures = await loadFixtures();
+    res.json({ ok: true, fixtures });
+  }));
+
+  const replayBodySchema = z.object({
+    provider: z.enum(["vipps", "klarna"]),
+    frontId: z.string().min(1).nullable().optional(),
+    body: z.string().min(1, "rå JSON-body er påkrevd"),
+    signature: z.string().optional().nullable(),
+    // Klarna: simulert Order Management-respons (ellers prøver handleren
+    // å treffe Klarna playground-API-et — det vil typisk feile med 401
+    // eller 404 i replay-flyten).
+    mockKlarnaOrder: z.object({
+      status: z.string().optional(),
+      captured_amount: z.number().optional(),
+      refunded_amount: z.number().optional(),
+      fraud_status: z.string().optional(),
+    }).optional().nullable(),
+  });
+
+  app.post("/api/admin/payments/replay", requireAdmin, asyncHandler(async (req, res) => {
+    const parsed = replayBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? "invalid_body" });
+      return;
+    }
+    const { provider: providerName, frontId, body: rawBodyString, signature, mockKlarnaOrder } = parsed.data;
+    const normFrontId = frontId ?? null;
+
+    // Forsøk å parse JSON før vi sender til handleren — gir bedre feilmelding.
+    let parsedBody: Record<string, unknown>;
+    try {
+      parsedBody = JSON.parse(rawBodyString);
+    } catch (err: unknown) {
+      res.status(400).json({ ok: false, error: `body er ikke gyldig JSON: ${String(err)}` });
+      return;
+    }
+
+    // Snapshot av relevante DB-rader FØR replay slik at vi kan vise hva
+    // som faktisk endret seg.
+    const beforeEvents = await db.select().from((await import("@shared/schema/fronts")).paymentEvents)
+      .where(eq((await import("@shared/schema/fronts")).paymentEvents.paymentMethodCode, providerName))
+      .orderBy(desc((await import("@shared/schema/fronts")).paymentEvents.createdAt))
+      .limit(1);
+    const beforeMostRecentTs = beforeEvents[0]?.createdAt ?? new Date(0);
+
+    const replayTag = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    let handlerResult: { ok: true; deduped: boolean; eventType: string } | { ok: false; error: string };
+    let signatureChecked: "skipped" | "ok" | "failed" = "skipped";
+    let signatureError: string | null = null;
+    let derivedEventId: string | null = null;
+    let derivedEventType: string | null = null;
+
+    try {
+      if (providerName === "vipps") {
+        // Hvis signatur er oppgitt, kjør den gjennom adapterens verify-
+        // funksjon for å matche ekte runtime så tett som mulig.
+        if (signature && signature.trim().length > 0) {
+          try {
+            const provider = await resolveProvider(normFrontId, "vipps");
+            const verified = provider.verifyWebhook(rawBodyString, signature);
+            signatureChecked = "ok";
+            derivedEventId = verified.eventId;
+            derivedEventType = verified.eventType;
+          } catch (err: unknown) {
+            signatureChecked = "failed";
+            signatureError = err instanceof Error ? err.message : String(err);
+          }
+        }
+        // Selve dispatch — kjøres uavhengig av signaturresultatet slik
+        // at man kan teste handler-pipeline også når signatur er ukjent
+        // (den vanligste situasjonen ved replay av lagrede payloads).
+        handlerResult = await handleVippsEvent(parsedBody as never, normFrontId, { tag: replayTag });
+      } else {
+        // Klarna
+        let klarnaAdapter: KlarnaAdapter | null = null;
+        if (signature && signature.trim().length > 0) {
+          try {
+            const provider = await resolveProvider(normFrontId, "klarna");
+            if (!(provider instanceof KlarnaAdapter)) {
+              throw new Error("klarna_provider_invalid");
+            }
+            const verified = provider.verifyWebhook(rawBodyString, signature);
+            signatureChecked = "ok";
+            derivedEventId = verified.eventId;
+            derivedEventType = verified.eventType;
+            klarnaAdapter = provider;
+          } catch (err: unknown) {
+            signatureChecked = "failed";
+            signatureError = err instanceof Error ? err.message : String(err);
+          }
+        }
+        // Hent en Klarna-adapter for handler-signaturen — selv om vi ikke
+        // skal bruke den (mockKlarnaOrder bypasser fetchOrder). Hvis det
+        // ikke finnes en konfigurert Klarna-konto, lager vi en throw-only
+        // stub. Handleren vil kun kalle adapter.fetchOrder hvis mocken
+        // mangler — da er det forventet at det feiler.
+        if (!klarnaAdapter) {
+          try {
+            const provider = await resolveProvider(normFrontId, "klarna");
+            if (provider instanceof KlarnaAdapter) klarnaAdapter = provider;
+          } catch {
+            // ignore — vi kan kjøre uten ekte adapter når mock er tilgjengelig
+          }
+        }
+        const adapterForHandler = klarnaAdapter ?? ({
+          fetchOrder: async () => {
+            throw new Error(
+              "Ingen Klarna-konto konfigurert for denne fronten. Lever en mockKlarnaOrder for å kjøre replay uten å treffe Klarna API.",
+            );
+          },
+        } as unknown as KlarnaAdapter);
+
+        // Bygg eventId likt som verifyWebhook ville gjort, slik at
+        // replays uten signatur også får dedupe-bevarende id.
+        const klarnaBody = parsedBody as { order_id?: string; event_type?: string; eventId?: string; status?: string; fraud_status?: string };
+        const fallbackOrderId = klarnaBody.order_id ?? "";
+        const fallbackType = klarnaBody.event_type ?? "klarna.order.push";
+        const fallbackFraud = String(klarnaBody.fraud_status ?? "").toUpperCase();
+        const fallbackStatus = String(klarnaBody.status ?? "").toUpperCase();
+        const eventId = derivedEventId
+          ?? klarnaBody.eventId
+          ?? `klarna:${fallbackOrderId}:${fallbackType}:${fallbackFraud || fallbackStatus || "noop"}`;
+        const eventType = derivedEventType ?? fallbackType;
+
+        handlerResult = await handleKlarnaEvent(
+          { eventId, eventType, data: { ...klarnaBody, _orderId: fallbackOrderId } },
+          normFrontId,
+          adapterForHandler,
+          { tag: replayTag, mockKlarnaOrder: mockKlarnaOrder ?? undefined },
+        );
+      }
+    } catch (err: unknown) {
+      handlerResult = { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+
+    // Hent ut alle payment_events skrevet etter snapshot-tidspunktet med
+    // vår replayTag — det er disse vi vil vise i UI.
+    const { paymentEvents } = await import("@shared/schema/fronts");
+    const writtenRows = await db.select().from(paymentEvents)
+      .where(and(
+        eq(paymentEvents.paymentMethodCode, providerName),
+      ))
+      .orderBy(desc(paymentEvents.createdAt))
+      .limit(20);
+    const replayRows = writtenRows.filter((r) => {
+      const tsAfter = r.createdAt ? r.createdAt > beforeMostRecentTs : false;
+      const taggedId = (r.providerEventId ?? "").startsWith(`replay:${replayTag}:`);
+      return tsAfter && taggedId;
+    });
+
+    res.json({
+      ok: true,
+      replay: {
+        tag: replayTag,
+        provider: providerName,
+        frontId: normFrontId,
+        signature: { checked: signatureChecked, error: signatureError },
+        handler: handlerResult,
+        eventsWritten: replayRows.map((r) => ({
+          id: r.id,
+          eventType: r.eventType,
+          providerEventId: r.providerEventId,
+          reference: r.reference,
+          createdAt: r.createdAt,
+        })),
+      },
+    });
+  }));
 }

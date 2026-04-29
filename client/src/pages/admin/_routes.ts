@@ -131,6 +131,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       stripe: "StripeBetalinger",
       vipps: "VippsBetalinger",
       klarna: "KlarnaBetalinger",
+      // Task #260 — webhook-replay-side. Bruker en `:page/:step`-slug
+      // (`betalinger/replay`) slik at URL-en ligger under
+      // /admin/koblinger/betalinger/replay som spec'et i tasken.
+      "betalinger/replay": "WebhookReplay",
     },
   },
 };

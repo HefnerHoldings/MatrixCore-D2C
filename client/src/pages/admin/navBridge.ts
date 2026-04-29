@@ -150,6 +150,9 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     webhooks: { kind: "noop" },
     apinokler: { kind: "noop" },
     synclog: { kind: "noop" },
+    // Task #260 — Webhook-replay-side. 3-segments-rute
+    // /admin/koblinger/betalinger/replay rendrer WebhookReplay.
+    "betalinger/replay": { kind: "hubPage", hub: "koblinger", page: "betalinger/replay" },
   },
 };
 

@@ -1,0 +1,15 @@
+{
+  "provider": "klarna",
+  "name": "Klarna — CAPTURED",
+  "description": "Bestilling er fanget i Klarna Order Management. Forventer payment → 'succeeded', ordre → 'paid', faktura utstedes/markeres betalt og purchase-tracking fyrer.",
+  "body": {
+    "order_id": "K-REPLAY-CAP-001",
+    "event_type": "ORDER.CAPTURED"
+  },
+  "mockKlarnaOrder": {
+    "status": "CAPTURED",
+    "captured_amount": 19900,
+    "refunded_amount": 0,
+    "fraud_status": "ACCEPTED"
+  }
+}

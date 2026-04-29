@@ -1,0 +1,15 @@
+{
+  "provider": "klarna",
+  "name": "Klarna — fraud_status REJECTED",
+  "description": "Klarna avviste betaling pga. svindel. Forventer payment → 'failed' med failureCode='klarna_fraud_rejected', ordre → paymentStatus='psp_failed'.",
+  "body": {
+    "order_id": "K-REPLAY-FRAUD-REJ-001",
+    "event_type": "ORDER.FRAUD_STATUS_REJECTED"
+  },
+  "mockKlarnaOrder": {
+    "status": "AUTHORIZED",
+    "captured_amount": 0,
+    "refunded_amount": 0,
+    "fraud_status": "REJECTED"
+  }
+}

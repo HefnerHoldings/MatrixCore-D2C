@@ -1,0 +1,14 @@
+{
+  "provider": "vipps",
+  "name": "Vipps ePayment — CAPTURED",
+  "description": "Beløpet er kapret. Forventer at payment → 'succeeded', ordre → paymentStatus='paid', faktura utstedes/markeres betalt og purchase_pixel + purchase_capi fyrer.",
+  "body": {
+    "idempotencyKey": "replay-fixture-vipps-captured-001",
+    "name": "CAPTURED",
+    "reference": "REPLAY-ORDER-CAP-001",
+    "pspReference": "1234567891",
+    "amount": { "value": 19900, "currency": "NOK" },
+    "timestamp": "2026-04-29T10:16:00Z",
+    "success": true
+  }
+}

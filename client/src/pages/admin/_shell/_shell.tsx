@@ -246,6 +246,10 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
         { id: "stripe",    label: "Betalinger · Stripe", icon: <span>$</span>, active: isActive("betalinger") || isActive("stripe") },
         { id: "vipps",     label: "Betalinger · Vipps",  icon: <span>V</span>, active: isActive("vipps") },
         { id: "klarna",    label: "Betalinger · Klarna", icon: <span>K</span>, active: isActive("klarna") },
+        // Task #260 — Webhook-replay-side. Slug-en `betalinger/replay`
+        // mappes til `WebhookReplay` i HUB_ROUTES og resolverer via
+        // 3-segments-ruten /admin/koblinger/betalinger/replay.
+        { id: "betalinger/replay", label: "Webhook-replay", icon: <span>↺</span>, active: isActive("betalinger/replay") },
       ],
     },
     {

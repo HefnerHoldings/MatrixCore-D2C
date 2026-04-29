@@ -1,0 +1,14 @@
+{
+  "provider": "vipps",
+  "name": "Vipps ePayment — REFUNDED (full)",
+  "description": "Full refusjon. Forventer at payment.refundedAmount akkumuleres opp til full sum, status → 'refunded', og creditInvoice() trigges hvis fakturaen finnes.",
+  "body": {
+    "idempotencyKey": "replay-fixture-vipps-refunded-001",
+    "name": "REFUNDED",
+    "reference": "REPLAY-ORDER-CAP-001",
+    "pspReference": "1234567892",
+    "amount": { "value": 19900, "currency": "NOK" },
+    "timestamp": "2026-04-29T11:00:00Z",
+    "success": true
+  }
+}

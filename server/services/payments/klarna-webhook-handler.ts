@@ -67,14 +67,38 @@ export function buildKlarnaStateEventId(
   return `klarna:${orderId}:${status || "_"}:${captured}:${refunded}:${fraudStatus || "_"}`;
 }
 
+/**
+ * Task #260 — Replay-modus.
+ *
+ * Når satt:
+ *   - `providerEventId` prefikses med `replay:<tag>:` slik at radene fra
+ *     admin-replay aldri kolliderer med ekte sandbox-events på UNIQUE.
+ *   - `eventType` lagres med `replay:`-prefiks i payment_events.
+ *   - Rå-payloaden får `_replay: true` + `_replayTag`.
+ *   - Hvis `mockKlarnaOrder` er satt brukes denne i stedet for å kalle
+ *     `adapter.fetchOrder()`. Det er nødvendig fordi vi ikke har faktisk
+ *     Klarna playground-tilgang i replay-flyten — fixturen leverer den
+ *     simulerte Order Management-responsen direkte.
+ */
+export interface KlarnaReplayContext {
+  tag: string;
+  mockKlarnaOrder?: KlarnaFetchedOrderState;
+}
+
 export async function handleKlarnaEvent(
   event: { eventId: string; eventType: string; data: unknown },
   frontId: string | null,
   adapter: KlarnaAdapter,
+  replay?: KlarnaReplayContext,
 ): Promise<HandleResult> {
   const body = (event.data as KlarnaPushBody) ?? {};
   const orderId = body.order_id ?? body._orderId ?? null;
   const eventType = event.eventType || "klarna.order.push";
+
+  const tagId = (id: string) => (replay ? `replay:${replay.tag}:${id}` : id);
+  const tagType = (t: string) => (replay ? `replay:${t}` : t);
+  const tagPayload = (p: Record<string, unknown>): Record<string, unknown> =>
+    replay ? { ...p, _replay: true, _replayTag: replay.tag } : p;
 
   // 1) Push uten order_id — kan ikke fetche, kun audit-logg.
   if (!orderId) {
@@ -82,10 +106,10 @@ export async function handleKlarnaEvent(
       await db.insert(paymentEvents).values({
         frontId,
         paymentMethodCode: "klarna",
-        eventType,
-        providerEventId: event.eventId,
+        eventType: tagType(eventType),
+        providerEventId: tagId(event.eventId),
         reference: null,
-        rawPayload: body as unknown as Record<string, unknown>,
+        rawPayload: tagPayload(body as unknown as Record<string, unknown>),
       });
     } catch (err: unknown) {
       const msg = String(err);
@@ -100,13 +124,19 @@ export async function handleKlarnaEvent(
   }
 
   // 2) Hent ordren FØRST — påkrevd for korrekt dedupe (se topp-kommentar).
+  // I replay-modus brukes `replay.mockKlarnaOrder` direkte slik at vi
+  // slipper å treffe Klarna playground-API-et fra admin-replay-flyten.
   let klarnaOrder;
-  try {
-    klarnaOrder = await adapter.fetchOrder(orderId);
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logger.error(TAG, `fetchOrder feilet ${orderId}`, { error: msg });
-    return { ok: false, error: msg };
+  if (replay && replay.mockKlarnaOrder !== undefined) {
+    klarnaOrder = replay.mockKlarnaOrder;
+  } else {
+    try {
+      klarnaOrder = await adapter.fetchOrder(orderId);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error(TAG, `fetchOrder feilet ${orderId}`, { error: msg });
+      return { ok: false, error: msg };
+    }
   }
   if (!klarnaOrder) {
     // Ordre eksisterer ikke i Klarna (404). Audit med original eventId
@@ -115,10 +145,10 @@ export async function handleKlarnaEvent(
       await db.insert(paymentEvents).values({
         frontId,
         paymentMethodCode: "klarna",
-        eventType,
-        providerEventId: event.eventId,
+        eventType: tagType(eventType),
+        providerEventId: tagId(event.eventId),
         reference: orderId,
-        rawPayload: body as unknown as Record<string, unknown>,
+        rawPayload: tagPayload(body as unknown as Record<string, unknown>),
       });
     } catch (err: unknown) {
       const msg = String(err);
@@ -139,11 +169,11 @@ export async function handleKlarnaEvent(
     await db.insert(paymentEvents).values({
       frontId,
       paymentMethodCode: "klarna",
-      eventType,
-      providerEventId: stateEventId,
+      eventType: tagType(eventType),
+      providerEventId: tagId(stateEventId),
       reference: orderId,
       // Behold push-bodyen + snapshot av fetched state for sporing
-      rawPayload: { push: body, fetched: klarnaOrder } as unknown as Record<string, unknown>,
+      rawPayload: tagPayload({ push: body, fetched: klarnaOrder } as unknown as Record<string, unknown>),
     });
   } catch (err: unknown) {
     const msg = String(err);

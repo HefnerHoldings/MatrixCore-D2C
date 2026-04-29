@@ -1,0 +1,15 @@
+{
+  "provider": "klarna",
+  "name": "Klarna — fraud_status ACCEPTED",
+  "description": "Klarna har godkjent svindel-vurdering. Forventer at fraud-rejected-grenen IKKE trigges, og at videre reconcile fortsetter.",
+  "body": {
+    "order_id": "K-REPLAY-FRAUD-ACC-001",
+    "event_type": "ORDER.FRAUD_STATUS_ACCEPTED"
+  },
+  "mockKlarnaOrder": {
+    "status": "AUTHORIZED",
+    "captured_amount": 0,
+    "refunded_amount": 0,
+    "fraud_status": "ACCEPTED"
+  }
+}

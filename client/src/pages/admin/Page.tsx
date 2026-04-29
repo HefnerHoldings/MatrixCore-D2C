@@ -220,10 +220,18 @@ export function AdminHubSubPage() {
 }
 
 /** `/admin/:hub/:page/:step` → page med ekstra wizard-segment (Setup-flyten).
- *  Komponenten leser :step selv via useRoute. */
+ *  Komponenten leser :step selv via useRoute.
+ *
+ *  Vi prøver først å treffe en `page/step`-kompositt-slug (f.eks.
+ *  `betalinger/replay` → `WebhookReplay`, Task #260). Faller tilbake til
+ *  ren `page`-slug for vanlige wizard-flyter (Setup-flyten leser :step
+ *  selv inni komponenten). */
 export function AdminHubSubStepPage() {
   const [, params] = useRoute<{ hub: string; page: string; step: string }>("/admin/:hub/:page/:step");
-  const componentName = resolveAdminRoute(params?.hub, params?.page);
+  const composite = params?.page && params?.step ? `${params.page}/${params.step}` : null;
+  const componentName =
+    (composite ? resolveAdminRoute(params?.hub, composite) : null)
+    ?? resolveAdminRoute(params?.hub, params?.page);
   return (
     <AdminAuthGate>
       <AdminPageRenderer componentName={componentName} hideBackFloater />

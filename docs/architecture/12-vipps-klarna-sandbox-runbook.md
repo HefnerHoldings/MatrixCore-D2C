@@ -278,14 +278,74 @@ Fixed in commit: dette commit'et (Task #258).
 
 ---
 
-#### Plassholder for live-kjøring
+## 7. Replay-modus (Task #260)
 
-> Når den manuelle live-kjøringen blir gjennomført med ekte sandbox-
-> credentials, før inn nye observasjoner her. Format:
->
-> **Discrepancy #N — kort tittel**
->
-> - Observasjon (full JSON fra `payment_events.rawPayload`)
-> - Effekt før fix
-> - Fix (filer + linjer)
-> - Fixed in commit: `<sha>`
+For raskere regresjons-testing — uten å trekke fram telefonen og uten å vente
+på Klarna playground — finnes en intern admin-side som kjører lagrede payloads
+gjennom samme handler-kode-sti som live-webhook-trafikken:
+
+`/admin/koblinger/betalinger/replay`
+
+### Hva replay dekker
+- **Payload-parsing** — eksakt samme `handleVippsEvent` / `handleKlarnaEvent`
+  som live-trafikken treffer.
+- **Idempotens / dedupe** — `payment_events.providerEventId` får prefiks
+  `replay:<tag>:<orig-id>` slik at hver replay-kjøring får et unikt
+  dedupe-rom (kjør samme fixture to ganger → andre kjøring blir dedupe-treff).
+- **DB-skriving** — payment_events-rader og tilhørende oppdateringer
+  skrives faktisk til lokal database. UI-en viser radene som ble skrevet.
+
+### Hva replay IKKE dekker
+- **Ekte signaturverifisering mot live-secret.** Replay kjører handleren
+  uavhengig av signaturresultatet (signaturen kan limes inn for å sjekke
+  at adapterens `verifyWebhook` fortsatt godtar payload + secret-kombinasjonen,
+  men dispatch skjer uansett).
+- **Faktiske PSP-API-kall** (Vipps capture/refund-endepunkter, Klarna Order
+  Management `fetchOrder`). For Klarna kan en `mockKlarnaOrder` leveres i
+  UI-en — da bypasser handleren `adapter.fetchOrder()`.
+- **Telefon-/MT-app-flyten i Vipps sandbox** og hele Klarna checkout-UI-et.
+- **Webhook-leveringsmekanismen selv** (HTTPS, headers, signature-derivering
+  fra raw body, retry-policy hos PSP).
+
+> **Replay erstatter ikke live-kjøringen i seksjon 3–6.** Den fanger
+> regresjoner i handler-pipeline tidlig — for «fungerer dette mot ekte Vipps
+> og Klarna nå» skal seksjon 3–6 fortsatt fylles ut periodisk.
+
+### Sjekkede inn fixtures
+Filer ligger i `server/services/payments/__fixtures__/` og lastes via
+`GET /api/admin/payments/replay/fixtures`:
+
+| Fixture | Type | Tester |
+|---------|------|--------|
+| `vipps-epayment-authorized` | Vipps ePayment | AUTHORIZED → processing/succeeded |
+| `vipps-epayment-captured` | Vipps ePayment | CAPTURED → succeeded |
+| `vipps-epayment-refunded` | Vipps ePayment | REFUNDED → refunded |
+| `vipps-epayment-aborted` | Vipps ePayment | ABORTED → cancelled |
+| `vipps-epayment-expired` | Vipps ePayment | EXPIRED → failed |
+| `vipps-recurring-agreement-activated` | Vipps Recurring | agreement.activated → subscription aktiv |
+| `vipps-recurring-charge-captured` | Vipps Recurring | charge.captured → første betaling fullført |
+| `klarna-fraud-accepted` | Klarna OM | fraud_status ACCEPTED → reconcile fortsetter |
+| `klarna-fraud-rejected` | Klarna OM | fraud_status REJECTED → cancelled-gren |
+| `klarna-captured` | Klarna OM | status CAPTURED → succeeded |
+| `klarna-refunded` | Klarna OM | refunded_amount &gt; 0 → refunded/partially_refunded |
+
+### Hvordan kjøre en replay
+1. Åpne `/admin/koblinger/betalinger/replay`.
+2. Velg PSP (Vipps eller Klarna) og front (kan være `default`).
+3. Klikk en fixture i høyre kolonne for å laste den inn — eller lim inn rå
+   JSON manuelt i textarea-en.
+4. (Klarna) Sjekk/justér mock Order Management-respons hvis du ikke vil at
+   handleren skal treffe Klarna playground.
+5. (Valgfritt) Lim inn signatur — kjøres gjennom adapterens `verifyWebhook`,
+   men dispatch skjer uavhengig.
+6. Klikk **KJØR REPLAY**. Resultat-panelet viser:
+   - handler-status (ok / dedupe-treff / feil) + event-type
+   - signatur-sjekk-status
+   - alle `payment_events`-rader skrevet i denne kjøringen (filtrert på
+     `providerEventId LIKE 'replay:<tag>:%'`)
+
+Alle replay-rader er enkle å rydde opp lokalt med:
+
+```sql
+DELETE FROM payment_events WHERE provider_event_id LIKE 'replay:%';
+```

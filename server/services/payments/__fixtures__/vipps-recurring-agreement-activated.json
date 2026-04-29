@@ -1,0 +1,12 @@
+{
+  "provider": "vipps",
+  "name": "Vipps Recurring — AGREEMENT.ACTIVATED.V1",
+  "description": "Bruker aksepterte recurring-avtale. Forventer at intern subscription speiles til status='active' (hvis providerSubscriptionId matcher en payments-rad).",
+  "body": {
+    "idempotencyKey": "replay-fixture-vipps-agreement-act-001",
+    "name": "RECURRING.AGREEMENT.ACTIVATED.V1",
+    "agreementId": "agr_replay_001",
+    "status": "ACTIVE",
+    "timestamp": "2026-04-29T10:20:00Z"
+  }
+}
