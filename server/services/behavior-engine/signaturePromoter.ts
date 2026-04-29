@@ -37,8 +37,29 @@ function ipPrefix24(ip: string | null | undefined): string | null {
   return `${m[1]}.${m[2]}.${m[3]}.0/24`;
 }
 
-export async function promoteSignatures(opts?: { tenantId?: string }): Promise<{ promoted: number; retired: number; candidates: number }> {
+export interface PromotionPreviewItem {
+  signatureHash: string;
+  visitorIds: string[];
+  fraudHits: number;
+  fingerprintCount: number;
+  ipPrefixCount: number;
+  contactCount: number;
+  projectedStatus: "active" | "candidate";
+  alreadyExists: boolean;
+  currentStatus: string | null;
+}
+
+export interface PromoteSignaturesResult {
+  promoted: number;
+  retired: number;
+  candidates: number;
+  dryRun?: boolean;
+  preview?: PromotionPreviewItem[];
+}
+
+export async function promoteSignatures(opts?: { tenantId?: string; dryRun?: boolean }): Promise<PromoteSignaturesResult> {
   const tenantId = opts?.tenantId ?? "matrixcore";
+  const dryRun = opts?.dryRun === true;
   let promoted = 0;
   let retired = 0;
   let candidates = 0;
@@ -105,6 +126,54 @@ export async function promoteSignatures(opts?: { tenantId?: string }): Promise<{
     }
 
     candidates = grouped.size;
+
+    if (dryRun) {
+      const preview: PromotionPreviewItem[] = [];
+      const hashes = Array.from(grouped.keys());
+      const existing = hashes.length > 0
+        ? await db.execute<{ signature_hash: string; status: string }>(sql`
+            SELECT signature_hash, status FROM behavioral_signatures
+              WHERE tenant_id = ${tenantId}
+                AND signature_hash = ANY(${hashes}::text[])
+          `)
+        : { rows: [] as Array<{ signature_hash: string; status: string }> };
+      const existingMap = new Map<string, string>();
+      for (const r of existing.rows as Array<{ signature_hash: string; status: string }>) {
+        existingMap.set(r.signature_hash, r.status);
+      }
+      for (const [hash, { evidence, visitors }] of Array.from(grouped.entries())) {
+        const fraudHits = visitors.size;
+        const projected: "active" | "candidate" = fraudHits >= 2 ? "active" : "candidate";
+        const currentStatus = existingMap.get(hash) ?? null;
+        preview.push({
+          signatureHash: hash,
+          visitorIds: Array.from(visitors),
+          fraudHits,
+          fingerprintCount: evidence.fingerprint_hashes.length,
+          ipPrefixCount: evidence.ip_prefixes.length,
+          contactCount: evidence.contact_hashes.length,
+          projectedStatus: projected,
+          alreadyExists: currentStatus !== null,
+          currentStatus,
+        });
+      }
+      const wouldRetireRes = await db.execute<{ id: string }>(sql`
+        SELECT id FROM behavioral_signatures
+          WHERE tenant_id = ${tenantId}
+            AND status = 'active'
+            AND precision < 30
+            AND promoted_at < NOW() - INTERVAL '7 days'
+      `);
+      const wouldRetire = (wouldRetireRes.rows as { id: string }[]).length;
+      const wouldPromote = preview.filter((p) => p.projectedStatus === "active" && (!p.alreadyExists || p.currentStatus === "candidate")).length;
+      return {
+        promoted: wouldPromote,
+        retired: wouldRetire,
+        candidates,
+        dryRun: true,
+        preview,
+      };
+    }
 
     // Promoter / opprett signaturer
     for (const [hash, { evidence, visitors }] of Array.from(grouped.entries())) {

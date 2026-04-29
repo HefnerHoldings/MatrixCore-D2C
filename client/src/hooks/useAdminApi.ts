@@ -1798,6 +1798,120 @@ export function useFraudProfiles() {
   });
 }
 
+// Task #396 — Ventende-promoteringer-oversikt for adferds-signaturer.
+export interface PendingPromotionMatch {
+  visitor_id: string | null;
+  created_at: string;
+  match_kind: string | null;
+  match_score: number | null;
+  order_id: string | null;
+}
+
+export interface PendingPromotionSignature {
+  id: string;
+  signature_hash: string;
+  status: "candidate" | "active" | "retired";
+  observation_count: number | null;
+  fraud_hit_count: number | null;
+  precision: number | null;
+  computed_precision: number | null;
+  fingerprint_hashes: string[] | null;
+  ip_prefixes: string[] | null;
+  contact_hashes: string[] | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  promoted_at: string | null;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  recent_matches: PendingPromotionMatch[];
+}
+
+export interface PendingPromotionResponse {
+  signatures: PendingPromotionSignature[];
+  minObservations: number;
+}
+
+export function usePendingPromotionSignatures(opts?: { minObservations?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.minObservations != null) params.set("minObservations", String(opts.minObservations));
+  const qs = params.toString();
+  const url = `/api/admin/behavioral/signatures/pending-promotion${qs ? `?${qs}` : ""}`;
+  return useQuery<PendingPromotionResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<PendingPromotionResponse>(url),
+  });
+}
+
+export interface BulkLabelSignaturesInput {
+  ids: string[];
+  action: "confirm" | "retire";
+  reason: string;
+}
+
+export interface BulkLabelSignaturesResult {
+  ok: boolean;
+  action: "confirm" | "retire";
+  updated: number;
+  missing: string[];
+  requested: number;
+}
+
+export function useBulkLabelSignaturesMutation() {
+  const qc = useQueryClient();
+  return useMutation<BulkLabelSignaturesResult, Error, BulkLabelSignaturesInput>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", "/api/admin/behavioral/signatures/bulk-label", input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const key = q.queryKey[0];
+        return typeof key === "string" && key.startsWith("/api/admin/behavioral/signatures");
+      }});
+    },
+  });
+}
+
+export interface PromotionPreviewItem {
+  signatureHash: string;
+  visitorIds: string[];
+  fraudHits: number;
+  fingerprintCount: number;
+  ipPrefixCount: number;
+  contactCount: number;
+  projectedStatus: "active" | "candidate";
+  alreadyExists: boolean;
+  currentStatus: string | null;
+}
+
+export interface PromoteSignaturesResponse {
+  ok: boolean;
+  promoted: number;
+  retired: number;
+  candidates: number;
+  dryRun?: boolean;
+  preview?: PromotionPreviewItem[];
+}
+
+export function usePromoteSignaturesMutation() {
+  const qc = useQueryClient();
+  return useMutation<PromoteSignaturesResponse, Error, { dryRun?: boolean }>({
+    mutationFn: async ({ dryRun } = {}) => {
+      const res = await apiRequest("POST", "/api/admin/behavioral/signatures/promote", { dryRun: dryRun === true });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (!data.dryRun) {
+        qc.invalidateQueries({ predicate: (q) => {
+          const key = q.queryKey[0];
+          return typeof key === "string" && key.startsWith("/api/admin/behavioral/signatures");
+        }});
+      }
+    },
+  });
+}
+
 import type { KeyboardEvent } from "react";
 
 export function rowKeyboardProps(onActivate: () => void) {
