@@ -1,4 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
 
 export async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { credentials: "include" });
@@ -1173,12 +1174,28 @@ export interface SiteSettings {
   seoDefaultDescription: string | null;
   seoDefaultKeywords: string | null;
   seoOgImage: string | null;
+  orgNumber: string | null;
 }
 
 export function useSiteSettings() {
   return useQuery<SiteSettings>({
     queryKey: ["/api/admin/site-settings"],
     queryFn: () => fetchJson<SiteSettings>("/api/admin/site-settings"),
+  });
+}
+
+export function useUpdateSiteSettingsMutation() {
+  const qc = useQueryClient();
+  return useMutation<SiteSettings, Error, Partial<SiteSettings>>({
+    mutationFn: async (patch) => {
+      const res = await apiRequest("PUT", "/api/admin/site-settings", patch);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/site-settings"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/org-settings"] });
+      qc.invalidateQueries({ queryKey: ["/api/site-settings"] });
+    },
   });
 }
 
@@ -1268,6 +1285,20 @@ export function useOrgSettings() {
     queryKey: ["/api/admin/org-settings"],
     queryFn: () => fetchJson<OrgSettings>("/api/admin/org-settings"),
     staleTime: 60_000,
+  });
+}
+
+export function useUpdateInvoiceRecipientsMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean; invoiceRecipients: InvoiceRecipient[] }, Error, InvoiceRecipient[]>({
+    mutationFn: async (recipients) => {
+      const res = await apiRequest("PUT", "/api/admin/org-settings/invoice-recipients", { recipients });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/org-settings"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/site-settings"] });
+    },
   });
 }
 

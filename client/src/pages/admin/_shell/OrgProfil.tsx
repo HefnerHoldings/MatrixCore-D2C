@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
-import { useSiteSettings } from "@/hooks/useAdminApi";
+import { useSiteSettings, useUpdateSiteSettingsMutation, type SiteSettings } from "@/hooks/useAdminApi";
+import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.cyan;
 
@@ -26,26 +27,134 @@ const SOCIALS: SocialChannel[] = [
   { kanal: "YouTube", key: "socialYoutube", placeholder: "@brand" },
 ];
 
+type EditableKeys =
+  | "companyName"
+  | "contactEmail"
+  | "contactPhone"
+  | "contactAddress"
+  | "contactZipCode"
+  | "contactCity"
+  | "orgNumber"
+  | "siteName"
+  | "tagline"
+  | "seoDefaultTitle"
+  | "seoDefaultDescription"
+  | "socialFacebook"
+  | "socialInstagram"
+  | "socialTiktok"
+  | "socialYoutube";
+
+type FormState = Record<EditableKeys, string>;
+
+const EMPTY_FORM: FormState = {
+  companyName: "",
+  contactEmail: "",
+  contactPhone: "",
+  contactAddress: "",
+  contactZipCode: "",
+  contactCity: "",
+  orgNumber: "",
+  siteName: "",
+  tagline: "",
+  seoDefaultTitle: "",
+  seoDefaultDescription: "",
+  socialFacebook: "",
+  socialInstagram: "",
+  socialTiktok: "",
+  socialYoutube: "",
+};
+
+function settingsToForm(s: SiteSettings | undefined): FormState {
+  if (!s) return EMPTY_FORM;
+  return {
+    companyName: s.companyName ?? "",
+    contactEmail: s.contactEmail ?? "",
+    contactPhone: s.contactPhone ?? "",
+    contactAddress: s.contactAddress ?? "",
+    contactZipCode: s.contactZipCode ?? "",
+    contactCity: s.contactCity ?? "",
+    orgNumber: s.orgNumber ?? "",
+    siteName: s.siteName ?? "",
+    tagline: s.tagline ?? "",
+    seoDefaultTitle: s.seoDefaultTitle ?? "",
+    seoDefaultDescription: s.seoDefaultDescription ?? "",
+    socialFacebook: s.socialFacebook ?? "",
+    socialInstagram: s.socialInstagram ?? "",
+    socialTiktok: s.socialTiktok ?? "",
+    socialYoutube: s.socialYoutube ?? "",
+  };
+}
+
 export default function OrgProfil() {
   const settings = useSiteSettings();
   const data = settings.data;
+  const { toast } = useToast();
+  const updateMut = useUpdateSiteSettingsMutation();
 
-  const [showAi, setShowAi] = useState(true);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [baseline, setBaseline] = useState<FormState>(EMPTY_FORM);
 
-  const selskapsFelt = useMemo(() => data ? [
-    { label: "Org-navn", value: data.companyName ?? "" },
-    { label: "Kontakt-e-post", value: data.contactEmail ?? "" },
-    { label: "Telefon", value: data.contactPhone ?? "" },
-    { label: "Adresse", value: data.contactAddress ?? "" },
-    { label: "Postnr / by", value: [data.contactZipCode, data.contactCity].filter(Boolean).join(" ") || "" },
-  ] : [], [data]);
+  useEffect(() => {
+    if (data) {
+      const next = settingsToForm(data);
+      setForm(next);
+      setBaseline(next);
+    }
+  }, [data]);
 
-  const merkevareFelt = useMemo(() => data ? [
-    { label: "Merkevare-navn", value: data.siteName ?? "" },
-    { label: "Slogan / tagline", value: data.tagline ?? "" },
-    { label: "SEO-tittel (standard)", value: data.seoDefaultTitle ?? "" },
-    { label: "SEO-beskrivelse", value: data.seoDefaultDescription ?? "" },
-  ] : [], [data]);
+  const dirty = useMemo(() => {
+    return (Object.keys(form) as EditableKeys[]).some((k) => form[k] !== baseline[k]);
+  }, [form, baseline]);
+
+  const update = (key: EditableKeys, value: string) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleSave = () => {
+    if (!dirty) return;
+    const patch: Partial<SiteSettings> = {};
+    (Object.keys(form) as EditableKeys[]).forEach((k) => {
+      if (form[k] !== baseline[k]) {
+        (patch as Record<string, string>)[k] = form[k];
+      }
+    });
+    updateMut.mutate(patch, {
+      onSuccess: (next) => {
+        const nextForm = settingsToForm(next);
+        setForm(nextForm);
+        setBaseline(nextForm);
+        toast({ title: "Org-profil lagret" });
+      },
+      onError: (err) => {
+        toast({
+          title: "Lagring feilet",
+          description: err instanceof Error ? err.message : String(err),
+          variant: "destructive",
+        });
+      },
+    });
+  };
+
+  const handleCancel = () => {
+    setForm(baseline);
+  };
+
+  const selskapsFelt: { label: string; key: EditableKeys; type?: "email" | "text" }[] = [
+    { label: "Org-navn", key: "companyName" },
+    { label: "Kontakt-e-post", key: "contactEmail", type: "email" },
+    { label: "Telefon", key: "contactPhone" },
+    { label: "Adresse", key: "contactAddress" },
+    { label: "Postnr", key: "contactZipCode" },
+    { label: "By", key: "contactCity" },
+    { label: "Org.nr", key: "orgNumber" },
+  ];
+
+  const merkevareFelt: { label: string; key: EditableKeys }[] = [
+    { label: "Merkevare-navn", key: "siteName" },
+    { label: "Slogan / tagline", key: "tagline" },
+    { label: "SEO-tittel (standard)", key: "seoDefaultTitle" },
+    { label: "SEO-beskrivelse", key: "seoDefaultDescription" },
+  ];
 
   const aiInsights: { tone: "kritisk" | "advarsel" | "mulighet"; label: string; text: string; sub: string }[] = [];
   if (data) {
@@ -64,6 +173,9 @@ export default function OrgProfil() {
     if (!data.seoDefaultDescription) {
       aiInsights.push({ tone: "advarsel", label: "SEO", text: "Mangler standard SEO-beskrivelse", sub: "Brukes som fallback for sider uten egen meta-beskrivelse." });
     }
+    if (!data.orgNumber) {
+      aiInsights.push({ tone: "advarsel", label: "MANGLER ORG.NR", text: "Org.nr er ikke registrert", sub: "Kreves for fakturaer og offentlig kontakt-info." });
+    }
   }
 
   const initials = (data?.companyName ?? data?.siteName ?? "?").split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
@@ -80,8 +192,24 @@ export default function OrgProfil() {
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-cancel">Avbryt</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-save-org">Lagre endringer</button>
+          <button
+            type="button"
+            onClick={handleCancel}
+            disabled={!dirty || updateMut.isPending}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+            data-testid="btn-cancel"
+          >
+            Avbryt
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={!dirty || updateMut.isPending}
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed`}
+            data-testid="btn-save-org"
+          >
+            {updateMut.isPending ? "Lagrer …" : "Lagre endringer"}
+          </button>
         </>
       }
     >
@@ -147,20 +275,21 @@ export default function OrgProfil() {
             </div>
           </Card>
 
-          {showAi && aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
-          {showAi === false && null}
+          {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 
           <div className="grid grid-cols-12 gap-4">
             <Card title="Selskap & merkevare" subtitle="Grunnleggende identitet og visuell profil" className="col-span-7">
               <div className="space-y-1">
                 {selskapsFelt.map((f, i) => (
-                  <div key={i} className="grid grid-cols-12 gap-3 items-center py-2.5" data-testid={`field-selskap-${i}`}>
-                    <label className="col-span-4 text-[11px] tracking-wider text-slate-500 uppercase">{f.label}</label>
+                  <div key={f.key} className="grid grid-cols-12 gap-3 items-center py-2.5" data-testid={`field-selskap-${i}`}>
+                    <label className="col-span-4 text-[11px] tracking-wider text-slate-500 uppercase" htmlFor={`input-selskap-${f.key}`}>{f.label}</label>
                     <input
-                      type="text"
-                      defaultValue={f.value}
+                      id={`input-selskap-${f.key}`}
+                      type={f.type ?? "text"}
+                      value={form[f.key]}
+                      onChange={(e) => update(f.key, e.target.value)}
                       className="col-span-8 text-sm text-slate-800 border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
-                      data-testid={`input-selskap-${i}`}
+                      data-testid={`input-selskap-${f.key}`}
                     />
                   </div>
                 ))}
@@ -170,13 +299,15 @@ export default function OrgProfil() {
                 <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-3">Merkevare</div>
                 <div className="space-y-1">
                   {merkevareFelt.map((f, i) => (
-                    <div key={i} className="grid grid-cols-12 gap-3 items-center py-2.5" data-testid={`field-merkevare-${i}`}>
-                      <label className="col-span-4 text-[11px] tracking-wider text-slate-500 uppercase">{f.label}</label>
+                    <div key={f.key} className="grid grid-cols-12 gap-3 items-center py-2.5" data-testid={`field-merkevare-${i}`}>
+                      <label className="col-span-4 text-[11px] tracking-wider text-slate-500 uppercase" htmlFor={`input-merkevare-${f.key}`}>{f.label}</label>
                       <input
+                        id={`input-merkevare-${f.key}`}
                         type="text"
-                        defaultValue={f.value}
+                        value={form[f.key]}
+                        onChange={(e) => update(f.key, e.target.value)}
                         className="col-span-8 text-sm text-slate-800 border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
-                        data-testid={`input-merkevare-${i}`}
+                        data-testid={`input-merkevare-${f.key}`}
                       />
                     </div>
                   ))}
@@ -218,8 +349,8 @@ export default function OrgProfil() {
 
             <Card title="Sosiale kanaler" subtitle={`${SOCIALS.length} kanaler`} className="col-span-12">
               <ul className="divide-y divide-slate-100">
-                {SOCIALS.map((s, i) => {
-                  const handle = data[s.key];
+                {SOCIALS.map((s) => {
+                  const handle = form[s.key];
                   const koblet = !!handle;
                   return (
                     <li key={s.key} className="py-3 grid grid-cols-12 gap-3 items-center" data-testid={`social-row-${s.key}`}>
@@ -229,18 +360,16 @@ export default function OrgProfil() {
                       </div>
                       <input
                         type="text"
-                        defaultValue={handle ?? ""}
+                        value={handle}
+                        onChange={(e) => update(s.key, e.target.value)}
                         placeholder={s.placeholder}
-                        className="col-span-6 text-sm text-slate-700 border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                        className="col-span-7 text-sm text-slate-700 border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
                         data-testid={`input-social-handle-${s.key}`}
                       />
-                      <div className="col-span-2">
+                      <div className="col-span-2 text-right">
                         {koblet
                           ? <StatusPill tone="ok">✓ Koblet</StatusPill>
                           : <StatusPill tone="neutral">Ikke satt</StatusPill>}
-                      </div>
-                      <div className="col-span-1 text-right">
-                        <button className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-edit-social-${s.key}`}>Rediger →</button>
                       </div>
                     </li>
                   );
