@@ -445,6 +445,8 @@ export function registerCustomerPortalRoutes(app: Express) {
         nextTierName: next?.name ?? null,
         nextTierThreshold: next?.threshold ?? null,
         renewalsToNextTier: next ? Math.max(0, next.threshold - cycles) : null,
+        nextTierDiscountMode: next?.discountMode ?? null,
+        nextTierDiscountValue: next?.value ?? 0,
       };
     }
 

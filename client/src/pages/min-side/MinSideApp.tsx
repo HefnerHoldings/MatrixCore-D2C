@@ -64,6 +64,8 @@ interface PortalLoyalty {
   nextTierName: string | null;
   nextTierThreshold: number | null;
   renewalsToNextTier: number | null;
+  nextTierDiscountMode: string | null;
+  nextTierDiscountValue: number;
 }
 
 interface PortalSubscription {
@@ -522,6 +524,13 @@ function SubscriptionCard({ sub, customer }: { sub: PortalSubscription; customer
                 const pct = threshold != null && threshold > 0 && completed != null
                   ? Math.min(100, Math.max(0, Math.round((completed / threshold) * 100)))
                   : null;
+                const nextDiscountValue = sub.loyalty.nextTierDiscountValue;
+                const nextDiscountMode = sub.loyalty.nextTierDiscountMode;
+                const nextDiscountText = nextDiscountValue > 0
+                  ? nextDiscountMode === "percent"
+                    ? `${nextDiscountValue}% rabatt`
+                    : `${(nextDiscountValue / 100).toLocaleString("nb-NO")} kr rabatt`
+                  : null;
                 return (
                   <div className="space-y-1.5 pt-1" data-testid={`progress-loyalty-next-${sub.id}`}>
                     {pct != null && completed != null && threshold != null ? (
@@ -549,6 +558,11 @@ function SubscriptionCard({ sub, customer }: { sub: PortalSubscription; customer
                       <p className="text-stone-600" data-testid={`text-loyalty-next-${sub.id}`}>
                         Du når <span className="font-medium">{sub.loyalty.nextTierName}</span> om{" "}
                         {remaining} {remaining === 1 ? "leveranse" : "leveranser"}.
+                      </p>
+                    )}
+                    {nextDiscountText && (
+                      <p className="text-[#B8962E]" data-testid={`text-loyalty-next-discount-${sub.id}`}>
+                        <span className="font-medium">{sub.loyalty.nextTierName}</span> = {nextDiscountText}
                       </p>
                     )}
                   </div>
