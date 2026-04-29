@@ -65,10 +65,22 @@ export type VippsRoute =
  */
 export function routeVippsEvent(event: VippsEvent): VippsRoute {
   const eventType = pickVippsEventType(event);
+  // Precedence er bevisst (Task #258 + #259):
+  //   1) `failed` først, slik at `RECURRING.CHARGE.CAPTURED.V1` med
+  //      `success:false` ikke feilaktig bokføres som suksess (#258 D2).
+  //   2) `agreement` FØR `expired/aborted/cancelled/terminated`, slik at
+  //      `RECURRING.AGREEMENT.EXPIRED.V1` (og .STOPPED) speiles til
+  //      intern `subscriptions.status` istedenfor å bli et stille no-op
+  //      i `onPaymentCancelled` (#259).
+  //   3) `cancelled`-grenen.
+  //   4) `authorized` FØR `captured`, slik at ePayment v1 sin korte
+  //      state-name `"AUTHORIZED"` (lowercased "authorized") matcher
+  //      autorisert-grenen (#258 D3).
   if (
     eventType.includes("failed") ||
     (eventType.includes("recurring.charge") && event.success === false)
   ) return "failed";
+  if (eventType.includes("agreement")) return "agreement";
   if (
     eventType.includes("aborted") ||
     eventType.includes("cancelled") ||
@@ -78,7 +90,6 @@ export function routeVippsEvent(event: VippsEvent): VippsRoute {
   if (eventType === "authorized" || eventType.includes("authorized.v1")) return "authorized";
   if (eventType.includes("captured")) return "captured";
   if (eventType.includes("refunded")) return "refunded";
-  if (eventType.includes("agreement")) return "agreement";
   return "unknown";
 }
 
@@ -110,6 +121,23 @@ function pickReference(e: VippsEvent): string | null {
   // Uten fallback ble `payment_events.reference` null for alle agreement-
   // events, slik at vi mistet sporbarheten mellom event og payments-rad.
   return e.reference ?? e.chargeId ?? e.pspReference ?? e.agreementId ?? null;
+}
+
+/**
+ * Vipps Recurring v3 sender agreement-tilstanden i selve event-typen
+ * (`RECURRING.AGREEMENT.EXPIRED.V1`, `…STOPPED.V1`, `…ACTIVATED.V1`,
+ * `…REJECTED.V1`). For disse mangler payloaden vanligvis `status`/`state`,
+ * så vi må lese den ut av navnet. Returnerer "" hvis vi ikke gjenkjenner
+ * tilstanden — caller skal da behandle det som en no-op.
+ */
+export function deriveAgreementStateFromEventType(eventType: string): string {
+  const normalized = eventType.toLowerCase();
+  if (!normalized.includes("agreement")) return "";
+  if (normalized.includes("activated")) return "ACTIVATED";
+  if (normalized.includes("stopped")) return "STOPPED";
+  if (normalized.includes("expired")) return "EXPIRED";
+  if (normalized.includes("rejected")) return "REJECTED";
+  return "";
 }
 
 function pickAmount(e: VippsEvent): number | null {
@@ -317,11 +345,18 @@ async function onPaymentRefunded(event: VippsEvent): Promise<void> {
 
 async function onAgreementUpdated(event: VippsEvent): Promise<void> {
   if (!event.agreementId) return;
-  const newState = (event.status ?? event.state ?? "").toUpperCase();
+  // Recurring v3 koder agreement-tilstanden inn i event-navnet selv
+  // (`RECURRING.AGREEMENT.EXPIRED.V1`, `…STOPPED.V1`, `…ACTIVATED.V1`),
+  // og payloaden har ofte verken `status` eller `state`. Vi prøver derfor
+  // å lese tilstand fra payload først (legacy `…UPDATED.V1`), og faller
+  // tilbake til å derivere fra event-typen. Se Task #259.
+  const payloadState = (event.status ?? event.state ?? "").toUpperCase();
+  const derivedFromType = deriveAgreementStateFromEventType(pickVippsEventType(event));
+  const newState = payloadState || derivedFromType;
   // Vi reagerer på terminal- og aktiveringstilstander. PENDING og
   // EXPIRED-i-pending er bare informasjon — speilesikke til intern subs.
   let nextStatus: "active" | "cancelled" | null = null;
-  if (newState === "ACTIVE") {
+  if (newState === "ACTIVE" || newState === "ACTIVATED") {
     nextStatus = "active";
   } else if (["STOPPED", "EXPIRED"].includes(newState)) {
     nextStatus = "cancelled";

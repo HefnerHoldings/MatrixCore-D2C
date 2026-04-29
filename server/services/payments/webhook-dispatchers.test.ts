@@ -18,6 +18,7 @@ import {
   routeVippsEvent,
   pickVippsEventId,
   pickVippsEventType,
+  deriveAgreementStateFromEventType,
   type VippsEvent,
   type VippsRoute,
 } from "./vipps-webhook-handler";
@@ -87,7 +88,10 @@ function klarnaFetched(overrides: Partial<KlarnaFetchedOrderState> = {}): Klarna
 // ---------------------------------------------------------------------------
 
 const epaymentV1Routes: Array<[string, VippsRoute]> = [
-  ["AUTHORIZED",          "captured"],   // includes("authorized.v1")? nei → unknown? Sjekk neste.
+  ["AUTHORIZED",          "authorized"], // Task #258 D3: dispatcher matcher nå
+                                         // `eventType === "authorized"` (kort
+                                         // ePayment v1 state-name) i tillegg
+                                         // til `authorized.v1`.
   ["CAPTURED",            "captured"],
   ["REFUNDED",            "refunded"],
   ["PARTIALLY_REFUNDED",  "refunded"],
@@ -98,10 +102,11 @@ const epaymentV1Routes: Array<[string, VippsRoute]> = [
   ["FAILED",              "failed"],
 ];
 
-// AUTHORIZED er ikke en kjent rute i dispatcher (kun "authorized.v1" matcher).
-// Test forventer derfor `unknown` — det er riktig oppførsel mht. Task #248.
-test("vipps ePayment v1: AUTHORIZED ruter til 'unknown' (vi venter på CAPTURED)", () => {
-  assert.equal(routeVippsEvent(vippsEpaymentV1("AUTHORIZED")), "unknown");
+test("vipps ePayment v1: AUTHORIZED ruter til 'authorized' (Task #258 D3)", () => {
+  // Tidligere ble det korte state-navnet "AUTHORIZED" rutet til "unknown"
+  // fordi dispatcher kun sjekket `includes("authorized.v1")`. Etter
+  // Task #258 D3 matches `eventType === "authorized"` eksplisitt.
+  assert.equal(routeVippsEvent(vippsEpaymentV1("AUTHORIZED")), "authorized");
 });
 
 for (const [name, expected] of epaymentV1Routes.filter(([n]) => n !== "AUTHORIZED")) {
@@ -117,27 +122,42 @@ for (const [name, expected] of epaymentV1Routes.filter(([n]) => n !== "AUTHORIZE
 // Vipps Recurring v3 — rute-tabell pr. kategori
 // ---------------------------------------------------------------------------
 
-// MERK: dispatcher-precedence sjekker `expired/aborted/cancelled/terminated`
-// FØR `agreement`. `RECURRING.AGREEMENT.EXPIRED.V1` ruter derfor i dag til
-// `cancelled`, ikke `agreement`. Dette dokumenteres som faktisk oppførsel
-// — fix er sporet som egen oppgave (se follow-ups).
+// MERK: dispatcher-precedence sjekker nå `agreement` FØR
+// `expired/aborted/cancelled/terminated` (Task #259). Det betyr at alle
+// `RECURRING.AGREEMENT.*`-events — også EXPIRED og STOPPED — havner i
+// agreement-grenen og blir speilet til intern `subscriptions.status`.
 const recurringV3Routes: Array<[string, VippsRoute]> = [
-  ["RECURRING.CHARGE.CAPTURED.V1",   "captured"],
-  ["RECURRING.CHARGE.REFUNDED.V1",   "refunded"],
-  ["RECURRING.CHARGE.CANCELLED.V1",  "cancelled"],
-  ["RECURRING.CHARGE.FAILED.V1",     "failed"],
-  ["RECURRING.AGREEMENT.UPDATED.V1", "agreement"],
-  ["RECURRING.AGREEMENT.STOPPED.V1", "agreement"],
+  ["RECURRING.CHARGE.CAPTURED.V1",     "captured"],
+  ["RECURRING.CHARGE.REFUNDED.V1",     "refunded"],
+  ["RECURRING.CHARGE.CANCELLED.V1",    "cancelled"],
+  ["RECURRING.CHARGE.FAILED.V1",       "failed"],
+  ["RECURRING.AGREEMENT.UPDATED.V1",   "agreement"],
+  ["RECURRING.AGREEMENT.STOPPED.V1",   "agreement"],
+  ["RECURRING.AGREEMENT.EXPIRED.V1",   "agreement"],
+  ["RECURRING.AGREEMENT.ACTIVATED.V1", "agreement"],
+  ["RECURRING.AGREEMENT.REJECTED.V1",  "agreement"],
 ];
 
-test("vipps Recurring v3: AGREEMENT.EXPIRED.V1 ruter i dag til 'cancelled' (kjent precedence-issue)", () => {
-  // Dispatcher sjekker `.includes('expired')` før `.includes('agreement')`,
-  // så agreement-expired havner i cancelled-grenen og blir et no-op fordi
-  // `pickReference` returnerer null for agreement-events. Test fryser
-  // dagens oppførsel — fix sporet som follow-up.
+test("vipps Recurring v3: AGREEMENT.EXPIRED.V1 ruter til 'agreement' (Task #259 fix)", () => {
+  // Tidligere sjekket dispatcher `.includes('expired')` før `.includes(
+  // 'agreement')`, så agreement-expired havnet i cancelled-grenen og ble
+  // et stille no-op fordi `pickReference` returnerer null for agreement-
+  // events. Resultat: vår interne `subscriptions.status` ble stående som
+  // `active` selv etter at Vipps meldte avtalen utløpt. Task #259 snur
+  // precedensen.
   assert.equal(
     routeVippsEvent(vippsRecurringV3("RECURRING.AGREEMENT.EXPIRED.V1")),
-    "cancelled",
+    "agreement",
+  );
+});
+
+test("vipps Recurring v3: AGREEMENT.STOPPED.V1 ruter til 'agreement' (ikke cancelled)", () => {
+  // Samme presedens-fiks som EXPIRED — STOPPED inneholder ikke noen av
+  // 'aborted/cancelled/expired/terminated', men vi ankret den uansett
+  // her som vakt mot fremtidige regresjoner i precedence-rekkefølgen.
+  assert.equal(
+    routeVippsEvent(vippsRecurringV3("RECURRING.AGREEMENT.STOPPED.V1")),
+    "agreement",
   );
 });
 
@@ -165,6 +185,40 @@ test("vipps Recurring v3: success=false på charge ruter til 'failed' selv uten 
 test("vipps: ukjent event-type ruter til 'unknown' (no-op log, ingen crash)", () => {
   assert.equal(routeVippsEvent({}), "unknown");
   assert.equal(routeVippsEvent({ name: "VIPPS.SOMETHING.NEW" }), "unknown");
+});
+
+// ---------------------------------------------------------------------------
+// Vipps Recurring v3 — agreement-state derivert fra event-typen (Task #259)
+// ---------------------------------------------------------------------------
+//
+// Recurring v3 sender ofte agreement-events uten `status`/`state` i
+// payloaden — tilstanden ligger i selve event-navnet. `onAgreementUpdated`
+// er avhengig av at vi kan plukke ut tilstanden fra navnet for å speile
+// den til intern `subscriptions.status`.
+
+test("agreement-state: EXPIRED hentes ut av RECURRING.AGREEMENT.EXPIRED.V1", () => {
+  assert.equal(deriveAgreementStateFromEventType("recurring.agreement.expired.v1"), "EXPIRED");
+});
+
+test("agreement-state: STOPPED hentes ut av RECURRING.AGREEMENT.STOPPED.V1", () => {
+  assert.equal(deriveAgreementStateFromEventType("recurring.agreement.stopped.v1"), "STOPPED");
+});
+
+test("agreement-state: ACTIVATED hentes ut av RECURRING.AGREEMENT.ACTIVATED.V1", () => {
+  assert.equal(deriveAgreementStateFromEventType("recurring.agreement.activated.v1"), "ACTIVATED");
+});
+
+test("agreement-state: REJECTED hentes ut av RECURRING.AGREEMENT.REJECTED.V1", () => {
+  assert.equal(deriveAgreementStateFromEventType("recurring.agreement.rejected.v1"), "REJECTED");
+});
+
+test("agreement-state: charge-events gir tom streng (kun agreement-events)", () => {
+  assert.equal(deriveAgreementStateFromEventType("recurring.charge.captured.v1"), "");
+  assert.equal(deriveAgreementStateFromEventType("captured"), "");
+});
+
+test("agreement-state: ukjent agreement-event gir tom streng (no-op)", () => {
+  assert.equal(deriveAgreementStateFromEventType("recurring.agreement.something.new"), "");
 });
 
 // ---------------------------------------------------------------------------
