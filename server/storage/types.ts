@@ -142,6 +142,7 @@ export interface IStorage {
   getTopProductsBySales(startDate: Date, excludedStatuses: string[]): Promise<Array<{ productId: string | null; productName: string; productSlug: string | null; units: number; revenue: number }>>;
   getProductSalesTrend(startDate: Date, excludedStatuses: string[]): Promise<Array<{ productId: string | null; productSlug: string | null; day: string; units: number; revenue: number }>>;
   getOrders(options?: { limit?: number; startDate?: Date }): Promise<Order[]>;
+  listOrdersForAdmin(options?: import("./orders").ListOrdersForAdminOptions): Promise<import("./orders").AdminOrdersResult>;
   getOrderByWooOrderId(wooOrderId: string): Promise<Order | undefined>;
   getOrderById(id: string): Promise<Order | undefined>;
   updateOrderStatus(id: string, status: string): Promise<Order | undefined>;

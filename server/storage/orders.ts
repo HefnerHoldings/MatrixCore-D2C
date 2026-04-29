@@ -155,6 +155,359 @@ export async function getOrders(options?: { limit?: number; startDate?: Date }):
   return query.orderBy(desc(orders.createdAt)).limit(options?.limit || 100);
 }
 
+// =====================================================================
+// Admin-orderslisten — server-side paginering, søk, filter og sortering.
+// Returnerer slanke rader som inneholder akkurat det Ordre-siden trenger
+// for å vise "hva ble kjøpt" og "hvor kom kunden fra" uten ekstra runder.
+// Holder hele kontrakten på én enkelt funksjon for å gjøre det åpenbart
+// hva index-trefflisten består av.
+// =====================================================================
+
+export type AdminOrderSortBy =
+  | "createdAt"
+  | "orderValue"
+  | "status"
+  | "customer"
+  | "fraudScore";
+
+export interface AdminOrderItemSummary {
+  productId: string | null;
+  productName: string;
+  productSlug: string | null;
+  sku: string | null;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface AdminOrderRow {
+  id: string;
+  orderNumber: string | null;
+  createdAt: string;
+  status: string;
+  orderValue: number;
+  currency: string | null;
+  phone: string;
+  email: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  customerId: string | null;
+  customerType: "new" | "returning" | "subscriber" | "unknown";
+  customerTotalOrders: number;
+  isRenewal: boolean;
+  subscriptionId: string | null;
+  sourceKind: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  fraudScore: number;
+  compositeFraudScore: number | null;
+  itemCount: number;
+  primaryProductName: string | null;
+  primaryProductSlug: string | null;
+  primarySku: string | null;
+  items: AdminOrderItemSummary[];
+}
+
+export interface ListOrdersForAdminOptions {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  sortBy?: AdminOrderSortBy;
+  sortDir?: "asc" | "desc";
+  status?: string[];
+  source?: string[];
+  campaign?: string;
+  dateFrom?: Date;
+  dateTo?: Date;
+  sku?: string;
+  customerType?: "new" | "returning" | "subscriber";
+  isRenewal?: boolean;
+  hasSubscription?: boolean;
+  // Multi-tenant scoping. Standardverdi "matrixcore" matcher schema-default
+  // og eksisterende admin-rute-mønster (se admin-fraud-behavior.ts). Ruten
+  // setter dette eksplisitt fra session/query slik at en framtidig multi-
+  // tenant deploy ikke lekker ordrer på tvers.
+  tenantId?: string;
+}
+
+export interface AdminOrdersResult {
+  rows: AdminOrderRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+const ALLOWED_SORT_BY: Record<AdminOrderSortBy, true> = {
+  createdAt: true,
+  orderValue: true,
+  status: true,
+  customer: true,
+  fraudScore: true,
+};
+
+// Bygger ORDER BY ut fra et hvitliste-sett (aldri direkte fra brukeren).
+// Returnerer en SQL-fragment som kan limes inn i en raw-spørring.
+function adminOrdersSortFragment(sortBy: AdminOrderSortBy, sortDir: "asc" | "desc") {
+  const dir = sortDir === "asc" ? sql`ASC` : sql`DESC`;
+  switch (sortBy) {
+    case "orderValue":
+      return sql`o.order_value ${dir} NULLS LAST, o.created_at DESC`;
+    case "status":
+      return sql`o.status ${dir} NULLS LAST, o.created_at DESC`;
+    case "customer":
+      return sql`COALESCE(NULLIF(TRIM(CONCAT_WS(' ', o.first_name, o.last_name)), ''), o.email, o.phone) ${dir} NULLS LAST, o.created_at DESC`;
+    case "fraudScore":
+      return sql`COALESCE(o.composite_fraud_score, o.fraud_score, 0) ${dir}, o.created_at DESC`;
+    case "createdAt":
+    default:
+      return sql`o.created_at ${dir}`;
+  }
+}
+
+export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}): Promise<AdminOrdersResult> {
+  const limit = Math.max(1, Math.min(options.limit ?? 50, 500));
+  const offset = Math.max(0, options.offset ?? 0);
+  const sortBy: AdminOrderSortBy = ALLOWED_SORT_BY[options.sortBy as AdminOrderSortBy] ? (options.sortBy as AdminOrderSortBy) : "createdAt";
+  const sortDir = options.sortDir === "asc" ? "asc" : "desc";
+
+  const where: ReturnType<typeof sql>[] = [];
+
+  // Tenant-skoping. Standard "matrixcore" matcher schema-default; sendes
+  // eksplisitt fra ruten slik at en framtidig multi-tenant deploy ikke
+  // bytter datasett ut fra utelatt parameter.
+  const tenantId = options.tenantId ?? "matrixcore";
+  where.push(sql`o.tenant_id = ${tenantId}`);
+
+  if (options.dateFrom) where.push(sql`o.created_at >= ${options.dateFrom}`);
+  if (options.dateTo) where.push(sql`o.created_at <= ${options.dateTo}`);
+
+  if (options.status && options.status.length > 0) {
+    const list = sql.join(options.status.map(s => sql`${s}`), sql`, `);
+    where.push(sql`o.status IN (${list})`);
+  }
+
+  if (options.source && options.source.length > 0) {
+    // 'direct' matcher rader uten utm_source.
+    const includesDirect = options.source.includes("direct");
+    const named = options.source.filter(s => s !== "direct");
+    const parts: ReturnType<typeof sql>[] = [];
+    if (named.length > 0) {
+      const list = sql.join(named.map(s => sql`${s}`), sql`, `);
+      parts.push(sql`o.utm_source IN (${list})`);
+    }
+    if (includesDirect) {
+      parts.push(sql`o.utm_source IS NULL OR o.utm_source = ''`);
+    }
+    if (parts.length > 0) {
+      const joined = sql.join(parts, sql` OR `);
+      where.push(sql`(${joined})`);
+    }
+  }
+
+  if (options.campaign && options.campaign.trim().length > 0) {
+    where.push(sql`o.utm_campaign ILIKE ${`%${options.campaign.trim()}%`}`);
+  }
+
+  if (options.isRenewal !== undefined) {
+    where.push(sql`COALESCE(o.is_renewal, false) = ${options.isRenewal}`);
+  }
+
+  if (options.hasSubscription !== undefined) {
+    if (options.hasSubscription) {
+      where.push(sql`o.subscription_id IS NOT NULL`);
+    } else {
+      where.push(sql`o.subscription_id IS NULL`);
+    }
+  }
+
+  if (options.customerType) {
+    if (options.customerType === "new") {
+      where.push(sql`COALESCE(c.total_orders, 0) <= 1`);
+    } else if (options.customerType === "returning") {
+      where.push(sql`COALESCE(c.total_orders, 0) > 1 AND (c.subscription_status IS NULL OR c.subscription_status NOT IN ('active','trialing'))`);
+    } else if (options.customerType === "subscriber") {
+      where.push(sql`(c.subscription_status IN ('active','trialing') OR o.subscription_id IS NOT NULL)`);
+    }
+  }
+
+  if (options.sku && options.sku.trim().length > 0) {
+    const skuLike = `%${options.sku.trim()}%`;
+    where.push(sql`EXISTS (SELECT 1 FROM ${orderItems} oi WHERE oi.order_id = o.id AND (oi.sku ILIKE ${skuLike} OR oi.product_slug ILIKE ${skuLike}))`);
+  }
+
+  if (options.search && options.search.trim().length > 0) {
+    const q = `%${options.search.trim()}%`;
+    where.push(sql`(
+      o.phone ILIKE ${q}
+      OR o.email ILIKE ${q}
+      OR o.first_name ILIKE ${q}
+      OR o.last_name ILIKE ${q}
+      OR o.woo_order_id ILIKE ${q}
+      OR o.id::text ILIKE ${q}
+      OR EXISTS (SELECT 1 FROM ${orderItems} oi WHERE oi.order_id = o.id AND (oi.product_name ILIKE ${q} OR oi.product_slug ILIKE ${q} OR oi.sku ILIKE ${q}))
+    )`);
+  }
+
+  const whereClause = where.length > 0
+    ? sql`WHERE ${sql.join(where, sql` AND `)}`
+    : sql``;
+
+  const orderClause = adminOrdersSortFragment(sortBy, sortDir);
+
+  // Total uten LIMIT — ren COUNT mot orders + valgfri JOIN customers når
+  // customer-type-filtre brukes (ellers droppes JOIN-kostnaden).
+  const needsCustomerJoin = !!options.customerType;
+  const countJoin = needsCustomerJoin
+    ? sql`LEFT JOIN ${customers} c ON c.id = o.customer_id`
+    : sql``;
+
+  const countRows = await db.execute(sql`
+    SELECT COUNT(*)::int AS total
+    FROM ${orders} o
+    ${countJoin}
+    ${whereClause}
+  `);
+  const total = Number((countRows.rows?.[0] as { total?: number | string } | undefined)?.total ?? 0);
+
+  // Hovedspørring: alltid LEFT JOIN customers (vi trenger total_orders for
+  // customerType i utdataen) og samler order_items til ett JSONB-array per
+  // ordre via en LATERAL subquery for å unngå Cartesian-produkt.
+  const rowsResult = await db.execute(sql`
+    SELECT
+      o.id,
+      o.woo_order_id,
+      o.created_at,
+      o.status,
+      o.order_value,
+      o.currency,
+      o.phone,
+      o.email,
+      o.first_name,
+      o.last_name,
+      o.customer_id,
+      o.utm_source,
+      o.utm_medium,
+      o.utm_campaign,
+      o.source_kind,
+      o.is_renewal,
+      o.subscription_id,
+      o.fraud_score,
+      o.composite_fraud_score,
+      COALESCE(c.total_orders, 0) AS customer_total_orders,
+      c.subscription_status AS customer_subscription_status,
+      COALESCE(items.item_count, 0) AS item_count,
+      items.primary_product_name,
+      items.primary_product_slug,
+      items.primary_sku,
+      COALESCE(items.items_json, '[]'::jsonb) AS items_json
+    FROM ${orders} o
+    LEFT JOIN ${customers} c ON c.id = o.customer_id
+    LEFT JOIN LATERAL (
+      SELECT
+        SUM(oi.quantity)::int AS item_count,
+        (ARRAY_AGG(oi.product_name ORDER BY oi.created_at))[1] AS primary_product_name,
+        (ARRAY_AGG(oi.product_slug ORDER BY oi.created_at))[1] AS primary_product_slug,
+        (ARRAY_AGG(oi.sku ORDER BY oi.created_at))[1] AS primary_sku,
+        jsonb_agg(jsonb_build_object(
+          'productId', oi.product_id,
+          'productName', oi.product_name,
+          'productSlug', oi.product_slug,
+          'sku', oi.sku,
+          'quantity', oi.quantity,
+          'unitPrice', oi.unit_price
+        ) ORDER BY oi.created_at) AS items_json
+      FROM ${orderItems} oi
+      WHERE oi.order_id = o.id
+    ) items ON true
+    ${whereClause}
+    ORDER BY ${orderClause}
+    LIMIT ${limit} OFFSET ${offset}
+  `);
+
+  type Raw = {
+    id: string;
+    woo_order_id: string | null;
+    created_at: string | Date;
+    status: string | null;
+    order_value: number | string | null;
+    currency: string | null;
+    phone: string;
+    email: string | null;
+    first_name: string | null;
+    last_name: string | null;
+    customer_id: string | null;
+    utm_source: string | null;
+    utm_medium: string | null;
+    utm_campaign: string | null;
+    source_kind: string | null;
+    is_renewal: boolean | null;
+    subscription_id: string | null;
+    fraud_score: number | string | null;
+    composite_fraud_score: number | string | null;
+    customer_total_orders: number | string | null;
+    customer_subscription_status: string | null;
+    item_count: number | string | null;
+    primary_product_name: string | null;
+    primary_product_slug: string | null;
+    primary_sku: string | null;
+    items_json: unknown;
+  };
+
+  const rows: AdminOrderRow[] = (rowsResult.rows as Raw[]).map((r) => {
+    const items = Array.isArray(r.items_json)
+      ? (r.items_json as Array<{ productId: string | null; productName: string | null; productSlug: string | null; sku: string | null; quantity: number | string | null; unitPrice: number | string | null }>)
+        .map((it) => ({
+          productId: it.productId ?? null,
+          productName: it.productName ?? "—",
+          productSlug: it.productSlug ?? null,
+          sku: it.sku ?? null,
+          quantity: Number(it.quantity ?? 0),
+          unitPrice: Number(it.unitPrice ?? 0),
+        }))
+      : [];
+    const totalOrders = Number(r.customer_total_orders ?? 0);
+    const subStatus = r.customer_subscription_status;
+    const customerType: AdminOrderRow["customerType"] = !r.customer_id
+      ? "unknown"
+      : (subStatus === "active" || subStatus === "trialing" || r.subscription_id)
+        ? "subscriber"
+        : totalOrders <= 1
+          ? "new"
+          : "returning";
+
+    return {
+      id: r.id,
+      orderNumber: r.woo_order_id,
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      status: r.status ?? "pending",
+      orderValue: Number(r.order_value ?? 0),
+      currency: r.currency,
+      phone: r.phone,
+      email: r.email,
+      firstName: r.first_name,
+      lastName: r.last_name,
+      customerId: r.customer_id,
+      customerType,
+      customerTotalOrders: totalOrders,
+      isRenewal: !!r.is_renewal,
+      subscriptionId: r.subscription_id,
+      sourceKind: r.source_kind,
+      utmSource: r.utm_source,
+      utmMedium: r.utm_medium,
+      utmCampaign: r.utm_campaign,
+      fraudScore: Number(r.fraud_score ?? 0),
+      compositeFraudScore: r.composite_fraud_score === null || r.composite_fraud_score === undefined ? null : Number(r.composite_fraud_score),
+      itemCount: Number(r.item_count ?? 0),
+      primaryProductName: r.primary_product_name,
+      primaryProductSlug: r.primary_product_slug,
+      primarySku: r.primary_sku,
+      items,
+    };
+  });
+
+  return { rows, total, limit, offset };
+}
+
 export async function getOrderByWooOrderId(wooOrderId: string): Promise<Order | undefined> {
   const [order] = await db.select().from(orders).where(eq(orders.wooOrderId, wooOrderId));
   return order;

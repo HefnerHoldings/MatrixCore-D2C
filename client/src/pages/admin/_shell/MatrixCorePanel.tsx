@@ -394,6 +394,22 @@ export default function MatrixCorePanel() {
                   <div className="text-[10px] text-slate-400 font-mono truncate">{h.breadcrumb}</div>
                   {h.spark.length > 0 && <Sparkline data={h.spark} color={meta.color} height={20} />}
                 </div>
+                {/* Direkte-lenker til typiske underviser (Task #1: åpne hele ordre-listen i ett klikk).
+                    e.preventDefault/stopPropagation så vi ikke utløser tile-button. */}
+                {h.id === "nettbutikk" && (
+                  <div className="mt-2 flex items-center justify-end">
+                    <span
+                      role="link"
+                      tabIndex={0}
+                      data-testid="link-vis-alle-ordre"
+                      onClick={(e) => { e.stopPropagation(); e.preventDefault(); onNavSelect?.("ordre", "nettbutikk"); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.stopPropagation(); e.preventDefault(); onNavSelect?.("ordre", "nettbutikk"); } }}
+                      className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                    >
+                      Vis alle ordre →
+                    </span>
+                  </div>
+                )}
               </button>
             );
           })}

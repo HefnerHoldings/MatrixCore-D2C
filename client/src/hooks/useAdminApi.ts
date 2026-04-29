@@ -3416,3 +3416,238 @@ export function useRetryScheduleRun() {
     },
   });
 }
+
+// ===========================================================================
+// Admin-ordreliste (paginert) — speiler server/storage/orders.ts AdminOrderRow
+// ===========================================================================
+
+export interface AdminOrderItemSummary {
+  productName: string;
+  productSlug: string | null;
+  sku: string | null;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export interface AdminOrderRow {
+  id: string;
+  orderNumber: string | null;
+  createdAt: string;
+  status: string;
+  orderValue: number;
+  currency: string | null;
+  phone: string;
+  email: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  customerId: string | null;
+  customerType: "new" | "returning" | "subscriber" | "unknown";
+  customerTotalOrders: number;
+  isRenewal: boolean;
+  subscriptionId: string | null;
+  sourceKind: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  fraudScore: number;
+  compositeFraudScore: number | null;
+  itemCount: number;
+  primaryProductName: string | null;
+  primaryProductSlug: string | null;
+  primarySku: string | null;
+  items: AdminOrderItemSummary[];
+}
+
+export interface AdminOrdersResult {
+  rows: AdminOrderRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export type AdminOrderSortBy = "createdAt" | "orderValue" | "status" | "customer" | "fraudScore";
+
+export interface UseOrdersListParams {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  sortBy?: AdminOrderSortBy;
+  sortDir?: "asc" | "desc";
+  status?: string[];
+  source?: string[];
+  campaign?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  sku?: string;
+  customerType?: "new" | "returning" | "subscriber";
+  isRenewal?: boolean;
+  hasSubscription?: boolean;
+}
+
+// Bygger query-strengen for /api/admin/orders. Trekker konsekvent rene
+// strenger så queryKey blir stabil — TanStack vil derav cache identisk filter.
+export function buildOrdersListQuery(p: UseOrdersListParams): string {
+  const params = new URLSearchParams();
+  if (p.limit !== undefined) params.set("limit", String(p.limit));
+  if (p.offset !== undefined) params.set("offset", String(p.offset));
+  if (p.search) params.set("search", p.search);
+  if (p.sortBy) params.set("sortBy", p.sortBy);
+  if (p.sortDir) params.set("sortDir", p.sortDir);
+  if (p.status && p.status.length > 0) {
+    for (const s of p.status) params.append("status", s);
+  }
+  if (p.source && p.source.length > 0) {
+    for (const s of p.source) params.append("source", s);
+  }
+  if (p.campaign) params.set("campaign", p.campaign);
+  if (p.dateFrom) params.set("dateFrom", p.dateFrom);
+  if (p.dateTo) params.set("dateTo", p.dateTo);
+  if (p.sku) params.set("sku", p.sku);
+  if (p.customerType) params.set("customerType", p.customerType);
+  if (p.isRenewal !== undefined) params.set("isRenewal", String(p.isRenewal));
+  if (p.hasSubscription !== undefined) params.set("hasSubscription", String(p.hasSubscription));
+  return params.toString();
+}
+
+export function useOrdersList(params: UseOrdersListParams) {
+  const qs = buildOrdersListQuery(params);
+  const url = `/api/admin/orders${qs ? `?${qs}` : ""}`;
+  return useQuery<AdminOrdersResult>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AdminOrdersResult>(url),
+    placeholderData: (prev) => prev, // beholder forrige page mens neste lastes
+    staleTime: 5_000,
+  });
+}
+
+// ===========================================================================
+// Kunde-360 reise — speiler /api/admin/customers/:id/journey
+// ===========================================================================
+
+export interface JourneyPageView {
+  id: string;
+  url: string;
+  title: string | null;
+  referrer: string | null;
+  durationMs: number | null;
+  createdAt: string;
+}
+
+export interface JourneyBehavioral {
+  totalDurationMs: number;
+  pageViewCount: number;
+  timeToCheckoutMs: number | null;
+  scrollDepthMaxPct: number | null;
+  pasteEventCount: number;
+  fieldCorrectionCount: number;
+  mouseLinearityScore: number | null;
+  honeypotFilled: boolean;
+  webdriverDetected: boolean;
+  headlessSignals: string[];
+  resultedInOrderId: string | null;
+  firstEventAt: string | null;
+  lastEventAt: string | null;
+  eventCount: number;
+}
+
+export interface JourneySession {
+  id: string;
+  visitorId: string;
+  firstSeen: string;
+  lastSeen: string | null;
+  referrer: string | null;
+  landingPage: string | null;
+  device: string | null;
+  browser: string | null;
+  country: string | null;
+  trafficType: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  pageViews: JourneyPageView[];
+  behavioral: JourneyBehavioral | null;
+}
+
+export interface JourneyTouchpoint {
+  id: string;
+  visitorId: string;
+  sessionId: string | null;
+  page: string;
+  scrollDepthMax: number | null;
+  scrollDepthAvg: number | null;
+  timeOnPageMs: number | null;
+  ctaClickCount: number | null;
+  formInteractions: number | null;
+  exitIntent: boolean | null;
+  exitIntentCount: number | null;
+  bounced: boolean | null;
+  deviceType: string | null;
+  createdAt: string;
+}
+
+export interface JourneyIdentityNode {
+  id: string;
+  kind: string;
+  normalizedValue: string;
+  isFlagged: boolean | null;
+}
+
+export interface JourneyIdentityEdge {
+  id: string;
+  nodeAId: string;
+  nodeBId: string;
+  orderId: string | null;
+  observedAt: string;
+}
+
+export interface JourneyFraudProfile {
+  id: string;
+  visitorId: string;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  sessionCount: number;
+  orderCount: number;
+  lastCompositeScore: number | null;
+  lastScoreBreakdown: unknown;
+  lastScoreAt: string | null;
+  preferredFingerprintIds: string[];
+  preferredIps: string[];
+  manualLabel: string | null;
+  labelSource: string | null;
+  labelReason: string | null;
+}
+
+export interface JourneySignal {
+  id: string;
+  visitorId: string | null;
+  sessionId: string | null;
+  eventKind: string;
+  occurredAt: string;
+  context: unknown;
+  metrics: unknown;
+}
+
+export interface CustomerJourney {
+  summary: {
+    customerId: string;
+    totalOrders: number;
+    totalRevenue: number;
+    firstOrderAt: string | null;
+    lastOrderAt: string | null;
+    visitorIdCount: number;
+  };
+  visitorIds: string[];
+  sessions: JourneySession[];
+  touchpoints: JourneyTouchpoint[];
+  identity: { nodes: JourneyIdentityNode[]; edges: JourneyIdentityEdge[] };
+  fraud: { profiles: JourneyFraudProfile[]; recentSignals: JourneySignal[] };
+}
+
+export function useCustomerJourney(customerId: string | null | undefined) {
+  return useQuery<CustomerJourney>({
+    queryKey: [`/api/admin/customers/${customerId ?? ""}/journey`],
+    queryFn: () => fetchJson<CustomerJourney>(`/api/admin/customers/${encodeURIComponent(customerId!)}/journey`),
+    enabled: !!customerId,
+  });
+}

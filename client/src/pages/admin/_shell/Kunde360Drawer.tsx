@@ -3,10 +3,12 @@ import { useEscClose } from "./_shell";
 import { useMockApiMutation, useMockApiResource } from "@/lib/useMockApi";
 import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
 import IdentitetsGraf from "./_IdentitetsGraf";
-import { formatNok } from "@/hooks/useAdminApi";
+import { formatNok, useCustomerJourney, type JourneySession, type JourneySignal } from "@/hooks/useAdminApi";
 
 // Task #227 (T7) — utvidet Kunde-360: 5 nye faner + identitets-graf + saksmappe-eksport.
-type KundeFane = "detaljer" | "aktivitet" | "dokumenter" | "vilkar" | "fingerprint" | "sporing" | "reskontro";
+// Reise-fanen ble lagt til etterpå (Task #1 sammendrag) for å vise ekte
+// adferdsdata + fraud-signaler inline ved siden av samtaler/aktivitet.
+type KundeFane = "detaljer" | "reise" | "aktivitet" | "dokumenter" | "vilkar" | "fingerprint" | "sporing" | "reskontro";
 
 interface KundeDokument {
   id: string;
@@ -174,6 +176,238 @@ const typeLabel: Record<AktivitetType, string> = {
   kommentar: "Kommentar",
   endring:   "Endring",
 };
+
+// =================================================================
+// Reise-fane: ekte adferdsdata for én kunde
+// =================================================================
+
+function relTid(d: string | null | undefined): string {
+  if (!d) return "—";
+  const t = new Date(d).getTime();
+  if (!Number.isFinite(t)) return String(d);
+  const diff = Date.now() - t;
+  const min = Math.round(diff / 60_000);
+  if (min < 1) return "akkurat nå";
+  if (min < 60) return `${min} min siden`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} t siden`;
+  const dager = Math.round(h / 24);
+  if (dager < 30) return `${dager} d siden`;
+  return new Date(t).toLocaleDateString("nb-NO");
+}
+
+function durMs(ms: number | null | undefined): string {
+  if (!ms || ms < 0) return "—";
+  if (ms < 1000) return `${ms} ms`;
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  return `${m} min`;
+}
+
+function fraudTone(score: number | null | undefined): { bg: string; text: string; label: string } {
+  const s = score ?? 0;
+  if (s >= 70) return { bg: "bg-rose-50",   text: "text-rose-700",    label: "Høy risiko" };
+  if (s >= 40) return { bg: "bg-amber-50",  text: "text-amber-700",   label: "Mellom risiko" };
+  if (s > 0)   return { bg: "bg-emerald-50", text: "text-emerald-700", label: "Lav risiko" };
+  return        { bg: "bg-slate-50",   text: "text-slate-600",   label: "Ingen score" };
+}
+
+function ReisePanelKpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-md border border-slate-200 p-2.5 bg-white">
+      <div className="text-[10px] tracking-wider text-slate-500 uppercase">{label}</div>
+      <div className="text-sm font-semibold text-slate-900 mt-1 tabular-nums">{value}</div>
+      {sub && <div className="text-[10px] text-slate-500 mt-0.5">{sub}</div>}
+    </div>
+  );
+}
+
+function ReiseSesjon({ s }: { s: JourneySession }) {
+  const [open, setOpen] = useState(false);
+  const b = s.behavioral;
+  const flags: string[] = [];
+  if (b?.honeypotFilled) flags.push("honeypot");
+  if (b?.webdriverDetected) flags.push("webdriver");
+  for (const h of b?.headlessSignals ?? []) flags.push(h);
+  const utmLabel = s.utmSource ? `${s.utmSource}${s.utmMedium ? `/${s.utmMedium}` : ""}` : (s.trafficType ?? "direkte");
+  return (
+    <li className="border border-slate-200 rounded-md bg-white" data-testid={`row-sesjon-${s.id.slice(0, 8)}`}>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="w-full text-left px-3 py-2 flex items-start gap-3 hover:bg-slate-50"
+        data-testid={`btn-toggle-sesjon-${s.id.slice(0, 8)}`}
+      >
+        <div className="text-[10px] tabular-nums w-16 text-slate-500 mt-0.5">{relTid(s.firstSeen)}</div>
+        <div className="flex-1 min-w-0">
+          <div className="text-sm text-slate-800 truncate">
+            {s.landingPage ?? "—"}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
+            <span>{utmLabel}</span>
+            <span>·</span>
+            <span>{s.device ?? "?"} {s.browser ? `· ${s.browser}` : ""}</span>
+            {b && <><span>·</span><span>{b.pageViewCount} sider</span></>}
+            {b && <><span>·</span><span>{durMs(b.totalDurationMs)}</span></>}
+            {flags.length > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px]">{flags.join(", ")}</span>
+            )}
+          </div>
+        </div>
+        <div className="text-slate-400 text-xs">{open ? "▾" : "▸"}</div>
+      </button>
+      {open && (
+        <div className="px-3 pb-3 pt-0 border-t border-slate-100 bg-slate-50/40">
+          {b && (
+            <div className="grid grid-cols-4 gap-2 text-[11px] my-2">
+              <div><span className="text-slate-500">Scroll-dybde:</span> <span className="tabular-nums">{b.scrollDepthMaxPct ?? "—"}%</span></div>
+              <div><span className="text-slate-500">Til checkout:</span> <span className="tabular-nums">{durMs(b.timeToCheckoutMs)}</span></div>
+              <div><span className="text-slate-500">Paste:</span> <span className="tabular-nums">{b.pasteEventCount}</span></div>
+              <div><span className="text-slate-500">Korr.:</span> <span className="tabular-nums">{b.fieldCorrectionCount}</span></div>
+              <div><span className="text-slate-500">Lin. mus:</span> <span className="tabular-nums">{b.mouseLinearityScore ?? "—"}</span></div>
+              <div><span className="text-slate-500">Hendelser:</span> <span className="tabular-nums">{b.eventCount}</span></div>
+              <div className="col-span-2"><span className="text-slate-500">Resulterte i ordre:</span> <span className="font-mono">{b.resultedInOrderId ? b.resultedInOrderId.slice(0, 8) : "nei"}</span></div>
+            </div>
+          )}
+          {s.pageViews.length > 0 ? (
+            <ol className="space-y-1 mt-2">
+              {s.pageViews.map((pv) => (
+                <li key={pv.id} className="text-[11px] text-slate-700 flex items-baseline gap-2">
+                  <span className="text-slate-400 tabular-nums w-12 shrink-0">{relTid(pv.createdAt)}</span>
+                  <span className="truncate flex-1" title={pv.url}>{pv.title || pv.url}</span>
+                  <span className="text-slate-400 tabular-nums shrink-0">{durMs(pv.durationMs)}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div className="text-[11px] text-slate-500 italic">Ingen sider registrert.</div>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function ReiseSignal({ s }: { s: JourneySignal }) {
+  return (
+    <li className="border border-slate-100 rounded px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2" data-testid={`row-signal-${s.id.slice(0, 8)}`}>
+      <span className="font-mono text-slate-700">{s.eventKind}</span>
+      <span className="text-slate-500 tabular-nums">{relTid(s.occurredAt)}</span>
+    </li>
+  );
+}
+
+function ReisePanel({ customerId }: { customerId: string }) {
+  const q = useCustomerJourney(customerId);
+  const data = q.data;
+  return (
+    <div className="flex-1 overflow-auto px-6 py-5 space-y-5" data-testid="panel-reise">
+      {q.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-reise-laster">Henter kundereise…</div>}
+      {q.isError && (
+        <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-700" data-testid="state-reise-feil">
+          Kunne ikke hente reise: {(q.error as Error).message}
+        </div>
+      )}
+      {data && (
+        <>
+          {/* KPI-strip — gir et raskt overblikk over kundens digitale fotavtrykk */}
+          <section>
+            <div className="grid grid-cols-4 gap-2">
+              <ReisePanelKpi label="ORDRE" value={String(data.summary.totalOrders)} sub={`kr ${formatNok(data.summary.totalRevenue)}`} />
+              <ReisePanelKpi label="SESJONER" value={String(data.sessions.length)} sub={`${data.summary.visitorIdCount} besøker-id`} />
+              <ReisePanelKpi label="TOUCHPOINTS" value={String(data.touchpoints.length)} sub={`siste 100`} />
+              <ReisePanelKpi
+                label="FRAUD-SCORE"
+                value={data.fraud.profiles[0]?.lastCompositeScore !== undefined && data.fraud.profiles[0]?.lastCompositeScore !== null
+                  ? String(Math.round(data.fraud.profiles[0]!.lastCompositeScore!))
+                  : "—"}
+                sub={fraudTone(data.fraud.profiles[0]?.lastCompositeScore).label}
+              />
+            </div>
+          </section>
+
+          {/* Fraud-signaler inline — viktig at kundeansvarlig ser dette uten å bytte fane */}
+          {(data.fraud.profiles.length > 0 || data.fraud.recentSignals.length > 0) && (
+            <section data-testid="section-reise-fraud">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Fraud-signaler</div>
+              {data.fraud.profiles.map((p) => {
+                const tone = fraudTone(p.lastCompositeScore);
+                return (
+                  <div key={p.id} className={`rounded-md border border-slate-200 p-3 mb-2 ${tone.bg}`} data-testid={`card-fraud-${p.id.slice(0, 8)}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className={`text-sm font-semibold ${tone.text}`}>
+                          {tone.label}{p.lastCompositeScore !== null ? ` — score ${Math.round(p.lastCompositeScore)}` : ""}
+                        </div>
+                        <div className="text-[11px] text-slate-600 mt-0.5">
+                          {p.sessionCount} sesjoner · {p.orderCount} ordre · sist sett {relTid(p.lastSeenAt)}
+                        </div>
+                        {p.manualLabel && (
+                          <div className="text-[11px] text-slate-700 mt-1">
+                            Manuell: <span className="font-medium">{p.manualLabel}</span>
+                            {p.labelReason && <span className="text-slate-500"> — {p.labelReason}</span>}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono shrink-0">{p.visitorId.slice(0, 12)}…</div>
+                    </div>
+                    {p.preferredFingerprintIds.length > 0 && (
+                      <div className="text-[10px] text-slate-500 mt-2">
+                        Fingerprints: <span className="font-mono">{p.preferredFingerprintIds.slice(0, 3).map((f) => f.slice(0, 8)).join(", ")}{p.preferredFingerprintIds.length > 3 ? "…" : ""}</span>
+                      </div>
+                    )}
+                    {p.preferredIps.length > 0 && (
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        IP: <span className="font-mono">{p.preferredIps.slice(0, 3).join(", ")}{p.preferredIps.length > 3 ? "…" : ""}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {data.fraud.recentSignals.length > 0 && (
+                <details className="mt-2">
+                  <summary className="text-[11px] text-slate-600 cursor-pointer hover:underline">Vis siste {data.fraud.recentSignals.length} signaler</summary>
+                  <ul className="space-y-1 mt-2">
+                    {data.fraud.recentSignals.map((s) => <ReiseSignal key={s.id} s={s} />)}
+                  </ul>
+                </details>
+              )}
+            </section>
+          )}
+
+          {/* Sesjon-tidslinje */}
+          <section>
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Sesjoner ({data.sessions.length})</div>
+            {data.sessions.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-reise-sesjoner-tom">
+                Ingen sporede sesjoner for denne kunden.
+              </div>
+            ) : (
+              <ul className="space-y-2" data-testid="list-reise-sesjoner">
+                {data.sessions.map((s) => <ReiseSesjon key={s.id} s={s} />)}
+              </ul>
+            )}
+          </section>
+
+          {/* Identitets-graf — viser knytninger mellom telefon, e-post, fingerprint, IP */}
+          {data.identity.nodes.length > 0 && (
+            <section data-testid="section-reise-identitet">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Identitets-graf ({data.identity.nodes.length} noder, {data.identity.edges.length} kanter)</div>
+              <ul className="border border-slate-200 rounded-md divide-y divide-slate-100">
+                {data.identity.nodes.map((n) => (
+                  <li key={n.id} className={`px-3 py-1.5 flex items-center justify-between text-[12px] ${n.isFlagged ? "bg-rose-50" : ""}`} data-testid={`row-identity-${n.id.slice(0, 8)}`}>
+                    <span><span className="text-[10px] text-slate-500 uppercase mr-2">{n.kind}</span><span className="font-mono">{n.normalizedValue}</span></span>
+                    {n.isFlagged && <span className="text-[10px] text-rose-700">⚑ flagget</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void; record?: KundeRecord }) {
   useEscClose(onClose);
@@ -467,6 +701,7 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
           <div className="flex gap-1">
             {([
               { id: "detaljer",    label: "Detaljer" },
+              { id: "reise",       label: "Reise" },
               { id: "aktivitet",   label: `Aktivitet${aktivitet.length ? ` (${aktivitet.length})` : ""}` },
               { id: "dokumenter",  label: "Dokumenter" },
               { id: "vilkar",      label: "Vilkår" },
@@ -605,6 +840,10 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
             </>
           )}
         </div>
+        )}
+
+        {aktivFane === "reise" && (
+          <ReisePanel customerId={r.id} />
         )}
 
         {aktivFane === "aktivitet" && (
