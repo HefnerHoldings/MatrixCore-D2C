@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { DRAG_THRESHOLD, EDGE_PADDING, ORB_STORAGE_KEY, ORB_SIZE, getDefaultPosition } from "./OrbWidget-types";
+import { DRAG_THRESHOLD, EDGE_PADDING, ORB_STORAGE_KEY, ORB_SIZE, clampOrbPosition, getDefaultPosition, getViewport } from "./OrbWidget-types";
 
 export function useDraggableOrb(snapToEdge = true) {
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
@@ -8,10 +8,7 @@ export function useDraggableOrb(snapToEdge = true) {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (typeof parsed.x === "number" && typeof parsed.y === "number") {
-          return {
-            x: Math.max(ORB_SIZE / 2, Math.min(window.innerWidth - ORB_SIZE / 2, parsed.x)),
-            y: Math.max(ORB_SIZE / 2, Math.min(window.innerHeight - ORB_SIZE / 2, parsed.y)),
-          };
+          return clampOrbPosition(parsed.x, parsed.y);
         }
       }
     } catch {}
@@ -79,9 +76,8 @@ export function useDraggableOrb(snapToEdge = true) {
       setIsDragging(true);
     }
     if (isDraggingRef.current) {
-      const nx = Math.max(ORB_SIZE / 2, Math.min(window.innerWidth - ORB_SIZE / 2, dragStartRef.current.ox + dx));
-      const ny = Math.max(ORB_SIZE / 2, Math.min(window.innerHeight - ORB_SIZE / 2, dragStartRef.current.oy + dy));
-      setPosition({ x: nx, y: ny });
+      const clamped = clampOrbPosition(dragStartRef.current.ox + dx, dragStartRef.current.oy + dy);
+      setPosition(clamped);
       dragDeltaRef.current = { x: dx * 0.08, y: dy * 0.08 };
     }
   }, []);
@@ -94,12 +90,13 @@ export function useDraggableOrb(snapToEdge = true) {
       isDraggingRef.current = false;
       setIsDragging(false);
       if (snapToEdge) {
-        const snapX = posRef.current.x < window.innerWidth / 2
+        const { w } = getViewport();
+        const snapX = posRef.current.x < w / 2
           ? EDGE_PADDING + ORB_SIZE / 2
-          : window.innerWidth - EDGE_PADDING - ORB_SIZE / 2;
-        const snapY = Math.max(ORB_SIZE / 2 + EDGE_PADDING, Math.min(window.innerHeight - ORB_SIZE / 2 - EDGE_PADDING, posRef.current.y));
+          : w - EDGE_PADDING - ORB_SIZE / 2;
+        const snapped = clampOrbPosition(snapX, posRef.current.y);
         springVelRef.current = { x: 0, y: 0 };
-        targetRef.current = { x: snapX, y: snapY };
+        targetRef.current = snapped;
       }
     }
     return wasDragging;
@@ -107,18 +104,12 @@ export function useDraggableOrb(snapToEdge = true) {
 
   const moveOrbTo = useCallback((x: number, y: number) => {
     springVelRef.current = { x: 0, y: 0 };
-    targetRef.current = {
-      x: Math.max(ORB_SIZE / 2, Math.min(window.innerWidth - ORB_SIZE / 2, x)),
-      y: Math.max(ORB_SIZE / 2, Math.min(window.innerHeight - ORB_SIZE / 2, y)),
-    };
+    targetRef.current = clampOrbPosition(x, y);
   }, []);
 
   useEffect(() => {
     const handleResize = () => {
-      setPosition(prev => ({
-        x: Math.max(ORB_SIZE / 2, Math.min(window.innerWidth - ORB_SIZE / 2, prev.x)),
-        y: Math.max(ORB_SIZE / 2, Math.min(window.innerHeight - ORB_SIZE / 2, prev.y)),
-      }));
+      setPosition(prev => clampOrbPosition(prev.x, prev.y));
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff, Send, X, Minimize2, Maximize2, Volume2, VolumeX, Check, XCircle, Loader2, Bell, Radio, MessageSquare, Moon, BellOff } from "lucide-react";
 import { OrbCanvas } from "./OrbWidget-canvas";
 import type { OrbState, OrbMode, ChatMessage } from "./OrbWidget-types";
-import { ORB_SIZE, STATE_CFG } from "./OrbWidget-types";
+import { ORB_SIZE, STATE_CFG, getViewport } from "./OrbWidget-types";
 import {
   SLASH_COMMANDS,
   filterSlashCommands,
@@ -683,7 +683,7 @@ export function OrbButton({
   // til høyre eller venstre side. Pilen er absolutt-posisjonert relativt
   // til container-en og påvirker derfor IKKE container-bredden / orbens
   // logiske posisjon.
-  const isNearRight = typeof window !== "undefined" && position.x > window.innerWidth / 2;
+  const isNearRight = position.x > getViewport().w / 2;
   const hintHorizontalAlign: { left?: string | number; right?: string | number; transform: string } = isNearRight
     ? { right: 0, transform: "translateY(-100%)" }
     : { left: 0, transform: "translateY(-100%)" };

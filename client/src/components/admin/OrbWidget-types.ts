@@ -49,8 +49,42 @@ export const STATE_CFG: Record<OrbStateAnim, {
 
 export const DRAG_THRESHOLD = 10;
 export const EDGE_PADDING = 24;
-export const ORB_STORAGE_KEY = "orb_position";
+// Versjonert nøkkel: når vi endrer størrelse / margin-regler vil gamle
+// lagrede posisjoner kunne plassere orben delvis utenfor synlig område.
+// Bumpes ved hver endring som påvirker plassering.
+export const ORB_STORAGE_KEY = "orb_position_v2";
 export const ORB_SIZE = 76;
+
+/**
+ * Returnerer synlig viewport-bredde/-høyde som ekskluderer scroll-baren.
+ * `window.innerWidth` inkluderer scroll-baren og fører til at orben kan
+ * plasseres delvis under den vertikale scroll-baren.
+ */
+export function getViewport(): { w: number; h: number } {
+  if (typeof window === "undefined") return { w: 1200, h: 800 };
+  const docEl = document.documentElement;
+  return {
+    w: Math.max(0, docEl?.clientWidth ?? window.innerWidth),
+    h: Math.max(0, docEl?.clientHeight ?? window.innerHeight),
+  };
+}
+
+/**
+ * Klemme orb-posisjon så den alltid har EDGE_PADDING + ORB_SIZE/2 margin
+ * til alle kanter. Brukes både ved lasting fra localStorage, drag, snap
+ * og programmatisk flytting.
+ */
+export function clampOrbPosition(x: number, y: number): { x: number; y: number } {
+  const { w, h } = getViewport();
+  const minX = EDGE_PADDING + ORB_SIZE / 2;
+  const maxX = Math.max(minX, w - EDGE_PADDING - ORB_SIZE / 2);
+  const minY = EDGE_PADDING + ORB_SIZE / 2;
+  const maxY = Math.max(minY, h - EDGE_PADDING - ORB_SIZE / 2);
+  return {
+    x: Math.max(minX, Math.min(maxX, x)),
+    y: Math.max(minY, Math.min(maxY, y)),
+  };
+}
 
 export interface OrbApiConfirmAction {
   type: string;
@@ -178,8 +212,9 @@ export function base64ToInt16Array(base64: string): Int16Array {
 }
 
 export function getDefaultPosition() {
-  return {
-    x: (typeof window !== "undefined" ? window.innerWidth : 1200) - EDGE_PADDING - ORB_SIZE / 2,
-    y: (typeof window !== "undefined" ? window.innerHeight : 800) - EDGE_PADDING - ORB_SIZE / 2,
-  };
+  const { w, h } = getViewport();
+  return clampOrbPosition(
+    w - EDGE_PADDING - ORB_SIZE / 2,
+    h - EDGE_PADDING - ORB_SIZE / 2,
+  );
 }
