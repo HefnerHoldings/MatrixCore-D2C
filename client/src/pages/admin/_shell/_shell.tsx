@@ -102,7 +102,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
     {
       label: "OVERSIKT",
       items: [
-        { id: "puls",     label: "Butikk-puls",        icon: <span>⌂</span>, active: isActive("puls"), dot: true },
+        { id: "puls",     label: "Dashboard",          icon: <span>⌂</span>, active: isActive("puls"), dot: true },
         { id: "rapport",  label: "Rapporter",          icon: <span>≡</span>, active: isActive("rapport") },
       ],
     },
@@ -598,7 +598,7 @@ const SOURCES: { key: string; label: string; sub: string; status: SourceStatus; 
 export type PaletteItem = { id: string; label: string; sub?: string; shortcut?: string; hub?: HubKey; kind: "page" | "action" | "customer"; customerId?: string };
 const PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
   { group: "Nylig", items: [
-    { id: "p-butikk",  label: "Butikk-puls",     sub: "Nettbutikk · Hovedoversikt",         shortcut: "⌘1", hub: "nettbutikk", kind: "page" },
+    { id: "p-butikk",  label: "Dashboard",       sub: "Nettbutikk · Hovedoversikt",         shortcut: "⌘1", hub: "nettbutikk", kind: "page" },
     { id: "p-gen-ko",  label: "Generering-kø",   sub: "Innholds-studio · 14 i kø",          shortcut: "⌘2", hub: "innhold",    kind: "page" },
   ]},
   { group: "Hubs", items: [

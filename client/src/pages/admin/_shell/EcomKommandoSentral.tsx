@@ -202,8 +202,8 @@ export default function EcomKommandoSentral() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Dashboard", "Hovedoversikt"]}
-      pageTitle="Dashboard"
+      pageCrumbs={["Nettbutikk", "Dashboard"]}
+      pageTitle="Nettbutikk"
       pageSubtitle="Salgs-kommandobro — sanntid fra ordre-tabellen"
       nav={nav}
       accent={accent}
