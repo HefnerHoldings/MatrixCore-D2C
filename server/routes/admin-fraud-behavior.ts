@@ -51,7 +51,28 @@ export function registerAdminBehavioralFraudRoutes(app: Express) {
         ORDER BY COALESCE(last_composite_score, 0) DESC, last_seen_at DESC
         LIMIT ${limit}
     `);
-    res.json({ profiles: rows.rows });
+
+    // Task #344 — når oppslaget er på en spesifikk visitor (typisk fra
+    // OrderDetailDialog), vedlegger vi hele label-historikken slik at
+    // saksbehandleren kan se om profilen har vippet frem og tilbake.
+    // For listevisning (uten visitorId) hopper vi over dette for å unngå
+    // én ekstra query per rad.
+    let profiles = rows.rows as Array<Record<string, unknown> & { id: string; tenant_id: string }>;
+    if (visitorIdFilter && profiles.length > 0) {
+      const profile = profiles[0];
+      const history = await db.execute<Record<string, unknown>>(sql`
+        SELECT id, label, reason, labeled_by, labeled_at
+          FROM analyst_labels
+          WHERE tenant_id = ${profile.tenant_id}
+            AND reference_kind = 'profile'
+            AND reference_id = ${profile.id}
+          ORDER BY labeled_at DESC
+          LIMIT 50
+      `);
+      profiles = [{ ...profile, labelHistory: history.rows }, ...profiles.slice(1)];
+    }
+
+    res.json({ profiles });
   }));
 
   app.get("/api/admin/behavioral/profiles/:id", requireAdmin, asyncHandler(async (req, res) => {

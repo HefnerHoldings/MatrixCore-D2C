@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
@@ -16,6 +16,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   Fingerprint,
+  ChevronDown,
+  ChevronRight,
+  History,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
@@ -57,12 +60,35 @@ function compositeScoreLabel(score: number): string {
   return "Trygg";
 }
 
+interface LabelHistoryEntry {
+  id: string;
+  label: string;
+  reason: string | null;
+  labeled_by: string | null;
+  labeled_at: string | null;
+}
+
 interface BehavioralProfileSummary {
   id: string;
   visitor_id: string;
   manual_label: string | null;
   labeled_by: string | null;
   labeled_at: string | null;
+  labelHistory?: LabelHistoryEntry[];
+}
+
+// Task #344 — kortform for de tre etikettene som kan dukke opp i historikken.
+function labelChipClass(label: string): string {
+  if (label === "confirmed_fraud") return "bg-rose-50 text-rose-700 border-rose-200";
+  if (label === "confirmed_safe") return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  return "bg-stone-100 text-stone-700 border-stone-200";
+}
+
+function labelChipText(label: string): string {
+  if (label === "confirmed_fraud") return "Svindel";
+  if (label === "confirmed_safe") return "Trygg";
+  if (label === "retire") return "Etikett fjernet";
+  return label;
 }
 
 // Task #327 — gjenbrukbar form-blokk for popover-en som ber saksbehandleren
@@ -157,6 +183,14 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
   const [reasonText, setReasonText] = useState("");
   const reasonTrimmed = reasonText.trim();
   const reasonValid = reasonTrimmed.length > 0;
+  // Task #344 — historikk-disclosure er kollapset som standard slik at
+  // metadatalinjen forblir kompakt; saksbehandleren åpner kun ved behov.
+  // Nullstilles når dialogen åpnes/byttes til en annen ordre, slik at
+  // tilstanden ikke "blør" mellom forskjellige ordrer.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => {
+    if (!open) setHistoryOpen(false);
+  }, [open, order.id]);
 
   const { data: journey, isLoading: journeyLoading } = useQuery<CustomerJourney>({
     queryKey: ["order-journey", order.id],
@@ -575,6 +609,66 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   ) : null}
                 </div>
               )}
+
+              {/* Task #344 — disclosure som lister alle tidligere merkinger
+                  fra `analyst_labels` (sortert nyeste først). Hjelper
+                  saksbehandleren å se om profilen har vippet frem og tilbake
+                  mellom svindel/trygg. Skjules helt om historikken er tom. */}
+              {behavioralProfile?.labelHistory && behavioralProfile.labelHistory.length > 0 && (
+                <div className="mt-2" data-testid="panel-label-history">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] text-stone-600 hover:text-stone-900"
+                    aria-expanded={historyOpen}
+                    data-testid="button-toggle-label-history"
+                  >
+                    {historyOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    <History size={12} />
+                    {historyOpen ? "Skjul historikk" : "Vis historikk"}
+                    <span className="text-stone-400">({behavioralProfile.labelHistory.length})</span>
+                  </button>
+                  {historyOpen && (
+                    <ul className="mt-2 space-y-1.5 border-t border-stone-200 pt-2" data-testid="list-label-history">
+                      {behavioralProfile.labelHistory.map((entry) => (
+                        <li
+                          key={entry.id}
+                          className="flex flex-wrap items-start gap-2 text-[11px] text-stone-600"
+                          data-testid={`row-label-history-${entry.id}`}
+                        >
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 border text-[10px] font-medium ${labelChipClass(entry.label)}`}
+                            data-testid={`chip-label-history-${entry.id}`}
+                          >
+                            {entry.label === "confirmed_fraud" && <ShieldAlert size={10} />}
+                            {entry.label === "confirmed_safe" && <ShieldCheck size={10} />}
+                            {labelChipText(entry.label)}
+                          </span>
+                          {entry.labeled_at && (
+                            <span className="text-stone-500" data-testid={`text-label-history-at-${entry.id}`}>
+                              {formatDateTime(entry.labeled_at)}
+                            </span>
+                          )}
+                          {entry.labeled_by && (
+                            <span data-testid={`text-label-history-by-${entry.id}`}>
+                              av <span className="font-medium text-stone-700">{entry.labeled_by}</span>
+                            </span>
+                          )}
+                          {entry.reason && (
+                            <span
+                              className="basis-full text-stone-500 italic pl-0.5"
+                              data-testid={`text-label-history-reason-${entry.id}`}
+                            >
+                              «{entry.reason}»
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
               {order.signatureMatchIds && order.signatureMatchIds.length > 0 && (
                 <div className="mt-3">
                   <div className="text-[11px] uppercase tracking-wider text-stone-500 mb-1.5">
