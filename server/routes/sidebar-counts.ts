@@ -15,6 +15,7 @@ import {
   systemSettings,
   communicationLogs,
   videoRenderJobs,
+  scheduleRuns,
 } from "@shared/schema";
 import { sql, eq, and, gte, ne, inArray } from "drizzle-orm";
 
@@ -61,6 +62,8 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     sourceHealthCritical,
     outboxFailedLast24h,
     studioRenderActive,
+    scheduleActive,
+    syncActive,
   ] = await Promise.all([
     db.select({ c: sql<number>`count(*)::int` }).from(orders).where(gte(orders.createdAt, today)),
     db.select({ c: sql<number>`count(*)::int` }).from(subscriptions).where(eq(subscriptions.status, "active")),
@@ -96,6 +99,23 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     db.select({ c: sql<number>`count(*)::int` }).from(videoRenderJobs).where(
       inArray(videoRenderJobs.status, ["pending", "processing"]),
     ),
+    // Task #429 — Aktive plan-/innholdskjøringer for matrixcore Driftskø-badge.
+    db.select({ c: sql<number>`count(*)::int` }).from(scheduleRuns).where(
+      inArray(scheduleRuns.status, ["queued", "running", "scheduled", "dispatching"]),
+    ),
+    // Task #429 — Aktiv Woo-sync siste 24t. Vi teller distinkte sync_type-
+    // strømmer hvor minst én rad er i ikke-terminal status (running/pending/
+    // partial). Distinct hindrer overcount når samme sync-strøm har flere
+    // historiske rader, og holder badgen i tråd med UI-en (som viser én
+    // "siste status" per strøm).
+    db.select({
+      c: sql<number>`count(distinct ${wooSyncLog.syncType})::int`,
+    }).from(wooSyncLog).where(
+      and(
+        gte(wooSyncLog.startedAt, dayAgo),
+        sql`${wooSyncLog.status} in ('running','pending','partial')`,
+      ),
+    ),
   ]);
 
   const v = (rows: { c: number }[]) => Number(rows[0]?.c ?? 0);
@@ -126,7 +146,11 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
       feil: v(syncFailures),
       "koblinger-helse-feil": Number(sourceHealthCritical ?? 0),
     },
-    matrixcore: {},
+    matrixcore: {
+      // Task #429 — Driftskø-badge: sum av aktive jobber på tvers av faner
+      // (video-render + plan-/innholdskjøringer + Woo-sync).
+      driftsko: v(studioRenderActive) + v(scheduleActive) + v(syncActive),
+    },
   };
 
   return {

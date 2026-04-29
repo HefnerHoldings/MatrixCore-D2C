@@ -65,6 +65,7 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     auto: { kind: "hubPage", hub: "matrixcore", page: "auto" },
     // oversikt
     aktivitet: { kind: "hubPage", hub: "matrixcore", page: "aktivitet" },
+    driftsko: { kind: "hubPage", hub: "matrixcore", page: "driftsko" },
     // organisasjon & sikkerhet
     "org-profil": { kind: "hubPage", hub: "matrixcore", page: "org-profil" },
     "dom-lok": { kind: "hubPage", hub: "matrixcore", page: "dom-lok" },

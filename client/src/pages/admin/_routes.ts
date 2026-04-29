@@ -46,6 +46,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       fronts: "Fronts",
       // Regnskaps-rapporter (Task #228)
       "regnskap-rapport": "RegnskapsRapport",
+      // Driftskø — operativ kø av jobber (Task #429)
+      driftsko: "Driftsko",
     },
   },
   nettbutikk: {

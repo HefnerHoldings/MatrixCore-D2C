@@ -1,0 +1,948 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  AlertTriangle,
+  BarChart3,
+  Database,
+  ExternalLink,
+  FileText,
+  Film,
+  Filter,
+  Globe,
+  ListChecks,
+  Mail,
+  Megaphone,
+  Plug,
+  RefreshCw,
+  RotateCcw,
+  ShoppingBag,
+  Sparkles,
+  X,
+  Zap,
+  CheckCircle2,
+  Play,
+} from "lucide-react";
+import {
+  ACCENTS,
+  NerveShell,
+  matrixcoreNav,
+} from "./_shell";
+import { StudioRenderKoContent } from "./StudioRenderKo";
+import { useToast } from "@/hooks/use-toast";
+import {
+  formatRelative,
+  useRenderJobs,
+  useRenderQueue,
+  useRetryScheduleRun,
+  useScheduleRunsRecent,
+  useSourceHealthSummary,
+  useWooSyncStatus,
+  adminModulesApi,
+  type RenderJobRow,
+  type RenderJobStatus,
+  type ScheduleRunRow,
+  type ScheduleRunStatus,
+  type SourceHealthSummaryRow,
+} from "@/hooks/useAdminApi";
+import {
+  DriftQualityBar,
+  DriftStatusChip,
+  DriftsKoTabell,
+  type DriftColumn,
+  type DriftJobStatus,
+} from "@/components/admin/DriftsKoTabell";
+
+const GOLD = "#D4AF37";
+const accent = ACCENTS.amber;
+
+// ---------- status-mapping ----------
+function videoStatusToDrift(s: RenderJobStatus): DriftJobStatus {
+  switch (s) {
+    case "pending": return "queued";
+    case "processing": return "running";
+    case "completed": return "succeeded";
+    case "failed": return "failed";
+    case "cancelled": return "cancelled";
+  }
+}
+function scheduleStatusToDrift(s: ScheduleRunStatus): DriftJobStatus {
+  switch (s) {
+    case "queued":
+    case "scheduled":
+    case "dispatching":
+      return "queued";
+    case "running": return "running";
+    case "completed": return "succeeded";
+    case "failed": return "failed";
+    case "cancelled": return "cancelled";
+  }
+}
+function sourceStatusToDrift(s: SourceHealthSummaryRow["status"]): DriftJobStatus {
+  switch (s) {
+    case "ok": return "succeeded";
+    case "warn": return "succeeded";
+    case "crit": return "failed";
+    // "unknown" = aldri kjørt eller mangler data. Backend (server/routes/
+    // sidebar-counts.ts → matrixcore.driftsko) ekskluderer disse fra
+    // "aktive jobber"-aggregatet, så vi mapper til en terminal/nøytral
+    // status (`cancelled`) heller enn `queued`. Det forhindrer at "Aktive
+    // nå"-KPIen og fane-badgen i UI inflateres og divergerer fra side-
+    // panelets badge.
+    case "unknown": return "cancelled";
+  }
+}
+
+// ---------- formatters ----------
+function formatDuration(start: string | null | undefined, end: string | null | undefined): string {
+  if (!start || !end) return "—";
+  const ms = new Date(end).getTime() - new Date(start).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  const sec = Math.round(ms / 1000);
+  if (sec < 60) return `${sec} s`;
+  const min = Math.floor(sec / 60);
+  const rest = sec % 60;
+  return rest > 0 ? `${min} m ${String(rest).padStart(2, "0")} s` : `${min} m`;
+}
+
+function formatNok(value: number | null | undefined): string {
+  if (value == null) return "—";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return new Intl.NumberFormat("nb-NO", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n) + " kr";
+}
+
+function shortId(id: string): string {
+  return id.length > 10 ? id.slice(-10) : id;
+}
+
+// ---------- schedule run kind detection ----------
+type ScheduleKind = "blueprint" | "rapport" | "sms" | "annet";
+const SCHEDULE_KIND_META: Record<ScheduleKind, { label: string; icon: typeof FileText; color: string }> = {
+  blueprint: { label: "Artikkel", icon: FileText, color: "text-violet-700 bg-violet-100" },
+  rapport:   { label: "Rapport",  icon: BarChart3, color: "text-blue-700 bg-blue-100" },
+  sms:       { label: "SMS-flow", icon: Mail,      color: "text-pink-700 bg-pink-100" },
+  annet:     { label: "Kjøring",  icon: ListChecks, color: "text-stone-700 bg-stone-200" },
+};
+
+function detectScheduleKind(row: ScheduleRunRow): ScheduleKind {
+  if (row.articleId || row.articleTitle) return "blueprint";
+  const snap = row.settingsSnapshot ?? null;
+  const snapKind = typeof snap?.kind === "string" ? snap.kind.toLowerCase() : "";
+  if (snapKind.includes("sms")) return "sms";
+  if (snapKind.includes("rapport") || snapKind.includes("report")) return "rapport";
+  if ((row.mode ?? "").toLowerCase() === "weekly") return "rapport";
+  return "annet";
+}
+
+function scheduleTitle(row: ScheduleRunRow): string {
+  if (row.articleTitle) return row.articleTitle;
+  if (row.keyword) return row.keyword;
+  const snap = row.settingsSnapshot ?? null;
+  const snapTitle = typeof snap?.title === "string" ? snap.title : null;
+  if (snapTitle) return snapTitle;
+  const modeLbl = row.mode ? row.mode.charAt(0).toUpperCase() + row.mode.slice(1) : "Kjøring";
+  return `${modeLbl} · ${shortId(row.id)}`;
+}
+
+// ---------- source icon ----------
+function iconForSource(sourceId: string, label: string | null): typeof Globe {
+  const id = sourceId.toLowerCase();
+  const lab = (label ?? "").toLowerCase();
+  if (id.includes("woo") || lab.includes("woo")) return ShoppingBag;
+  if (id.includes("wp") || lab.includes("wordpress")) return FileText;
+  if (id.includes("klaviyo") || lab.includes("klaviyo") || lab.includes("mail")) return Mail;
+  if (id.includes("ga") || lab.includes("analytics")) return BarChart3;
+  if (id.includes("meta") || lab.includes("meta") || lab.includes("facebook")) return Megaphone;
+  if (id.includes("stripe") || lab.includes("stripe")) return Database;
+  if (id.includes("bring") || lab.includes("bring") || lab.includes("frakt")) return Globe;
+  return Plug;
+}
+
+function sourceLabel(row: SourceHealthSummaryRow): string {
+  return row.label?.trim() || row.sourceId;
+}
+
+function sourceKind(row: SourceHealthSummaryRow): string {
+  const id = row.sourceId.toLowerCase();
+  if (id.startsWith("site-")) return "Sider & innhold";
+  if (id.startsWith("conn-meta")) return "Annonser & innsikt";
+  if (id.startsWith("conn-google")) return "Annonser & innsikt";
+  if (id.startsWith("conn-tiktok")) return "Annonser & innsikt";
+  if (id.startsWith("conn-")) return "Plattform-kobling";
+  return "Integrasjon";
+}
+
+// ---------- columns ----------
+// VIDEO_COLUMNS er fjernet — Video-fanen rendres av <StudioRenderKoContent />
+// som har sin egen tabell-definisjon. Vi beholder kun schedule/sync-kolonner.
+const SCHEDULE_COLUMNS: DriftColumn[] = [
+  { key: "type",     label: "Kjøring" },
+  { key: "status",   label: "Status",     w: "w-[110px]" },
+  { key: "created",  label: "Opprettet",  w: "w-[140px]" },
+  { key: "duration", label: "Varighet",   w: "w-[100px]" },
+  { key: "cost",     label: "Kostnad",    w: "w-[100px]" },
+  { key: "quality",  label: "Kvalitet",   w: "w-[110px]" },
+  { key: "act",      label: "",           w: "w-[200px]", align: "right" },
+];
+
+const SYNC_COLUMNS: DriftColumn[] = [
+  { key: "src",      label: "Kilde" },
+  { key: "status",   label: "Status",      w: "w-[110px]" },
+  { key: "last",     label: "Siste sjekk", w: "w-[140px]" },
+  { key: "items",    label: "Resultat" },
+  { key: "act",      label: "",            w: "w-[230px]", align: "right" },
+];
+
+const STATUS_FILTERS: { id: DriftJobStatus | "all"; label: string }[] = [
+  { id: "all",       label: "Alle" },
+  { id: "running",   label: "Kjører" },
+  { id: "queued",    label: "I kø" },
+  { id: "failed",    label: "Feilet" },
+  { id: "succeeded", label: "OK" },
+  { id: "cancelled", label: "Avbrutt" },
+];
+
+// ---------- row types (drift-mapped) ----------
+interface VideoDriftRow { id: string; status: DriftJobStatus; raw: RenderJobRow }
+interface ScheduleDriftRow { id: string; status: DriftJobStatus; raw: ScheduleRunRow }
+interface SyncDriftRow {
+  id: string;
+  status: DriftJobStatus;
+  raw: SourceHealthSummaryRow;
+  name: string;
+  kind: string;
+  lastCheck: string;
+  items: string;
+  detail: string | null;
+  icon: typeof Globe;
+  isWoo?: boolean;
+}
+
+type TabId = "video" | "schedule" | "sync";
+
+function ActionBtn({
+  onClick,
+  icon,
+  label,
+  testId,
+  disabled,
+  intent = "neutral",
+}: {
+  onClick: () => void;
+  icon: ReactNode;
+  label: string;
+  testId: string;
+  disabled?: boolean;
+  intent?: "neutral" | "danger";
+}) {
+  const cls =
+    intent === "danger"
+      ? "text-red-700 hover:bg-red-50"
+      : "text-stone-700 hover:bg-stone-100";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={`text-[10px] px-1.5 py-1 inline-flex items-center gap-1 ${cls} disabled:opacity-50 disabled:pointer-events-none`}
+      data-testid={testId}
+    >
+      {icon} {label}
+    </button>
+  );
+}
+
+export default function Driftsko() {
+  const { toast } = useToast();
+
+  const [tab, setTab] = useState<TabId>("video");
+  const [statusFilter, setStatusFilter] = useState<DriftJobStatus | "all">("all");
+  const [tickSec, setTickSec] = useState(0);
+  const [openSchedule, setOpenSchedule] = useState<ScheduleRunRow | null>(null);
+  const [healthCheckRunning, setHealthCheckRunning] = useState<string | null>(null);
+
+  // ---------- data ----------
+  // Source-health polling gates på aktive video/schedule/woo-jobber slik at
+  // auto-refresh kun skjer når noe faktisk er i kø/kjører (Task #429-krav).
+  const videoQ = useRenderJobs({ limit: 100 });
+  const queueQ = useRenderQueue();
+  const scheduleQ = useScheduleRunsRecent(100);
+  const wooQ = useWooSyncStatus();
+
+  // Mellomliggende beregning: er noe aktivt i video/schedule/woo nå? Dette
+  // brukes som "enabled"-gate for source-health-pollingen rett under, slik at
+  // hooken ikke bombarderer serveren når køen er tom.
+  const nonSourceActive = useMemo(() => {
+    const v = (videoQ.data ?? []).some(
+      (r) => r.status === "pending" || r.status === "processing",
+    );
+    const s = (scheduleQ.data ?? []).some(
+      (r) =>
+        r.status === "queued" ||
+        r.status === "scheduled" ||
+        r.status === "dispatching" ||
+        r.status === "running",
+    );
+    // Woo-aktiv-sett må matche backend-aggregeringen i sidebar-counts.ts
+    // (running/pending/partial) så fane-badge og side-badge ikke divergerer.
+    const wooStatus = wooQ.data?.latest?.status;
+    const w =
+      wooStatus === "running" ||
+      wooStatus === "pending" ||
+      wooStatus === "partial";
+    return v || s || w;
+  }, [videoQ.data, scheduleQ.data, wooQ.data]);
+
+  const sourcesQ = useSourceHealthSummary({
+    refetchInterval: nonSourceActive ? 60_000 : false,
+  });
+
+  // Render-job retry/cancel mutations bor i StudioRenderKoContent (som
+  // Video-fanen reuser), så vi trenger dem ikke på dette nivået lenger.
+  const retrySchedule = useRetryScheduleRun();
+
+  const videoRows: VideoDriftRow[] = useMemo(
+    () => (videoQ.data ?? []).map((r) => ({
+      id: r.id,
+      status: videoStatusToDrift(r.status),
+      raw: r,
+    })),
+    [videoQ.data],
+  );
+
+  const scheduleRows: ScheduleDriftRow[] = useMemo(
+    () => (scheduleQ.data ?? []).map((r) => ({
+      id: r.id,
+      status: scheduleStatusToDrift(r.status),
+      raw: r,
+    })),
+    [scheduleQ.data],
+  );
+
+  const syncRows: SyncDriftRow[] = useMemo(() => {
+    const out: SyncDriftRow[] = [];
+    // Woo-sync (egen rad fra woo_sync_log)
+    const wooLatest = wooQ.data?.latest;
+    if (wooLatest) {
+      const wooDriftStatus: DriftJobStatus =
+        wooLatest.status === "running" || wooLatest.status === "pending"
+          ? "running"
+          : wooLatest.status === "success"
+            ? "succeeded"
+            : wooLatest.status === "failed"
+              ? "failed"
+              : "queued";
+      out.push({
+        id: `woo-${wooLatest.id}`,
+        status: wooDriftStatus,
+        raw: {
+          sourceId: "woo",
+          status: wooDriftStatus === "succeeded" ? "ok" : wooDriftStatus === "failed" ? "crit" : "warn",
+          consecutiveErrors: 0,
+          lastRunAt: wooLatest.startedAt,
+          note: wooLatest.errors,
+          label: "WooCommerce",
+        },
+        name: "WooCommerce",
+        kind: `Synk · ${wooLatest.syncType}`,
+        lastCheck: formatRelative(wooLatest.startedAt),
+        items: wooLatest.recordsProcessed != null
+          ? `${wooLatest.recordsProcessed} rader`
+          : "—",
+        detail: wooLatest.errors,
+        icon: ShoppingBag,
+        isWoo: true,
+      });
+    }
+    // Source-health-rader
+    for (const r of sourcesQ.data?.rows ?? []) {
+      out.push({
+        id: r.sourceId,
+        status: sourceStatusToDrift(r.status),
+        raw: r,
+        name: sourceLabel(r),
+        kind: sourceKind(r),
+        lastCheck: r.lastRunAt ? formatRelative(r.lastRunAt) : "ikke kjørt",
+        items: r.consecutiveErrors > 0
+          ? `${r.consecutiveErrors} feil på rad`
+          : "OK",
+        detail: r.note,
+        icon: iconForSource(r.sourceId, r.label),
+      });
+    }
+    return out;
+  }, [wooQ.data, sourcesQ.data]);
+
+  // ---------- counts ----------
+  const counts = useMemo(() => {
+    const count = (rows: { status: DriftJobStatus }[]) => ({
+      active: rows.filter((r) => r.status === "running" || r.status === "queued").length,
+      failed: rows.filter((r) => r.status === "failed").length,
+      total: rows.length,
+    });
+    return {
+      video: count(videoRows),
+      schedule: count(scheduleRows),
+      sync: count(syncRows),
+    };
+  }, [videoRows, scheduleRows, syncRows]);
+
+  const totalActive = counts.video.active + counts.schedule.active + counts.sync.active;
+  const totalFailed = counts.video.failed + counts.schedule.failed + counts.sync.failed;
+  const hasActive = totalActive > 0;
+
+  // ---------- auto-refresh ticker (kosmetisk "sist oppdatert"-display) ----------
+  // Kjører kun mens minst én jobb er aktiv — i tråd med Task #429-kravet om at
+  // auto-refresh skal gå "ONLY while active jobs exist".
+  useEffect(() => {
+    if (!hasActive) return;
+    const id = window.setInterval(() => setTickSec((t) => t + 4), 4000);
+    return () => window.clearInterval(id);
+  }, [hasActive]);
+
+  useEffect(() => { setTickSec(0); }, [hasActive]);
+
+  const lastRefreshLabel = tickSec === 0 ? "akkurat nå" : `for ${tickSec % 60} s siden`;
+
+  function switchTab(next: TabId) {
+    setTab(next);
+    setStatusFilter("all");
+  }
+
+  function refreshAll() {
+    videoQ.refetch();
+    queueQ.refetch();
+    scheduleQ.refetch();
+    sourcesQ.refetch();
+    wooQ.refetch();
+    setTickSec(0);
+  }
+
+  // ---------- handlers ----------
+  // (Video-handlers er fjernet — StudioRenderKoContent håndterer retry/cancel
+  // for render-jobber selv via egne hooks.)
+  function onRetrySchedule(row: ScheduleDriftRow) {
+    retrySchedule.mutate(
+      { id: row.raw.id },
+      {
+        onSuccess: () => toast({ title: "Kjøring lagt i kø på nytt", description: shortId(row.raw.id) }),
+        onError: (err) => toast({ title: "Retry feilet", description: err.message, variant: "destructive" }),
+      },
+    );
+  }
+  async function onCheckSourceNow(row: SyncDriftRow) {
+    if (row.isWoo) {
+      toast({ title: "Woo-sync startes ikke herfra", description: "Bruk Koblinger → WooCommerce." });
+      return;
+    }
+    setHealthCheckRunning(row.id);
+    try {
+      const res = await adminModulesApi.testSourceHealthNow(row.raw.sourceId);
+      toast({
+        title: `Helse-sjekk: ${res.status.toUpperCase()}`,
+        description: res.note || "Sjekk fullført",
+        variant: res.status === "crit" ? "destructive" : "default",
+      });
+      sourcesQ.refetch();
+    } catch (err) {
+      toast({
+        title: "Kunne ikke kjøre sjekk",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    } finally {
+      setHealthCheckRunning(null);
+    }
+  }
+
+  // ---------- rendering ----------
+  // renderVideoRow er fjernet — Video-fanen rendres av <StudioRenderKoContent />.
+  function renderScheduleRow(row: ScheduleDriftRow): ReactNode[] {
+    const r = row.raw;
+    const k = SCHEDULE_KIND_META[detectScheduleKind(r)];
+    const Icon = k.icon;
+    const cost = r.costActualNok ?? r.costEstimatedNok;
+    const quality = r.qualityAvg;
+    return [
+      <div className="flex items-start gap-2" key="t">
+        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 ${k.color} text-[9px] font-medium uppercase tracking-wider mt-0.5`}>
+          <Icon className="w-2.5 h-2.5" /> {k.label}
+        </span>
+        <div className="flex flex-col min-w-0">
+          <span className="text-[11px] text-stone-900 font-medium leading-tight truncate">
+            {scheduleTitle(r)}
+          </span>
+          {r.errorMessage && (
+            <span className="text-[10px] text-red-600 leading-tight mt-0.5">{r.errorMessage}</span>
+          )}
+          <span className="text-[10px] text-stone-400 font-mono leading-tight mt-0.5">
+            {shortId(r.id)}
+          </span>
+        </div>
+      </div>,
+      <DriftStatusChip status={row.status} />,
+      <span className="text-[11px] text-stone-700">{formatRelative(r.startedAt)}</span>,
+      <span className="text-[11px] text-stone-900 font-medium">
+        {formatDuration(r.startedAt, r.completedAt)}
+      </span>,
+      <span className="text-[11px] text-stone-700">{formatNok(cost)}</span>,
+      quality != null
+        ? <DriftQualityBar q={quality} />
+        : <span className="text-[10px] text-stone-400">—</span>,
+      <div className="flex items-center justify-end gap-0.5" key="act">
+        {row.status === "failed" && (
+          <ActionBtn
+            onClick={() => onRetrySchedule(row)}
+            icon={<RotateCcw className="w-3 h-3" />}
+            label="Retry"
+            testId={`btn-retry-schedule-${r.id}`}
+            disabled={retrySchedule.isPending}
+          />
+        )}
+        <ActionBtn
+          onClick={() => setOpenSchedule(r)}
+          icon={<ExternalLink className="w-3 h-3" />}
+          label="Detaljer"
+          testId={`btn-detail-schedule-${r.id}`}
+        />
+      </div>,
+    ];
+  }
+
+  function renderSyncRow(row: SyncDriftRow): ReactNode[] {
+    const Icon = row.icon;
+    const isFailed = row.status === "failed";
+    return [
+      <div className="flex items-start gap-2" key="t">
+        <div className="w-7 h-7 bg-stone-100 flex items-center justify-center flex-shrink-0">
+          <Icon className="w-3.5 h-3.5 text-stone-700" strokeWidth={1.5} />
+        </div>
+        <div className="flex flex-col min-w-0">
+          <span className="text-[11px] text-stone-900 font-medium leading-tight">{row.name}</span>
+          <span className="text-[10px] text-stone-500 leading-tight">{row.kind}</span>
+        </div>
+      </div>,
+      <DriftStatusChip status={row.status} />,
+      <span className="text-[11px] text-stone-700">{row.lastCheck}</span>,
+      <div className="flex flex-col" key="i">
+        <span className="text-[11px] text-stone-700">{row.items}</span>
+        {row.detail && (
+          <span className={`text-[10px] leading-tight mt-0.5 ${isFailed ? "text-red-700" : "text-stone-500"}`}>
+            {row.detail}
+          </span>
+        )}
+      </div>,
+      <div className="flex items-center justify-end gap-0.5" key="act">
+        {!row.isWoo && (
+          <ActionBtn
+            onClick={() => onCheckSourceNow(row)}
+            icon={
+              healthCheckRunning === row.id
+                ? <RefreshCw className="w-3 h-3 animate-spin" />
+                : <Play className="w-3 h-3" />
+            }
+            label={healthCheckRunning === row.id ? "Kjører…" : "Kjør sjekk nå"}
+            testId={`btn-check-source-${row.raw.sourceId}`}
+            disabled={healthCheckRunning === row.id}
+          />
+        )}
+        {row.isWoo && (
+          <ActionBtn
+            onClick={() => wooQ.refetch()}
+            icon={<RefreshCw className="w-3 h-3" />}
+            label="Oppdater status"
+            testId={`btn-refresh-woo`}
+            disabled={wooQ.isFetching}
+          />
+        )}
+      </div>,
+    ];
+  }
+
+  // ---------- header actions ----------
+  const headerActions = (
+    <div className="flex items-center gap-2">
+      {/* Live-status-pille (passiv indikator). Polling er selv-gating på den
+          enkelte hooken (render/schedule/woo refetches hvert 5. sek mens de
+          har aktive jobber, helsesjekker hvert 60. sek mens minst én er
+          aktiv). Når køen er tom stopper alt — i tråd med Task #429-kravet. */}
+      <div
+        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-stone-50 border border-stone-200"
+        title="Aktive video-, innholds- og synk-jobber refetches hvert 5. sek; helsesjekker hvert minutt. Når køen er tom stopper polling automatisk."
+        data-testid="status-live"
+      >
+        <span className={`w-1.5 h-1.5 rounded-full ${hasActive ? "bg-green-500 animate-pulse" : "bg-stone-400"}`} />
+        <span className="text-[10px] text-stone-700">
+          {hasActive ? "Live — aktive jobber" : "Ingen aktive jobber"}
+        </span>
+        {totalFailed > 0 && (
+          <span
+            className="text-[10px] text-red-700 font-medium"
+            data-testid="text-total-failed"
+            title={`Totalt ${totalFailed} feilet på tvers av video, innhold og synk`}
+          >
+            · {totalFailed} feilet
+          </span>
+        )}
+        <span className="text-[10px] text-stone-400">· sist {lastRefreshLabel}</span>
+      </div>
+      <button
+        type="button"
+        className="px-2.5 py-1.5 border border-stone-200 hover:bg-stone-50 inline-flex items-center gap-1.5 text-[11px] text-stone-700"
+        onClick={refreshAll}
+        data-testid="button-refresh-now"
+      >
+        <RefreshCw className="w-3 h-3" /> Oppdater nå
+      </button>
+    </div>
+  );
+
+  return (
+    <NerveShell
+      activeHub="matrixcore"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["MatrixCore", "Driftskø"]}
+      pageTitle="Driftskø"
+      pageSubtitle="Alle bakgrunns-jobber på ett sted — video-render, innholds-kjøringer og integrasjons-synk."
+      nav={matrixcoreNav("driftsko")}
+      accent={accent}
+      headerActions={headerActions}
+    >
+      <div className="space-y-3" data-testid="page-matrixcore-driftsko">
+        {/* SUMMARY STRIP */}
+        <div className="grid grid-cols-4 gap-3">
+          <div className="bg-stone-900 text-stone-100 px-3 py-2.5 flex items-center justify-between" data-testid="kpi-active">
+            <div>
+              <div className="text-[9px] uppercase tracking-wider" style={{ color: GOLD }}>Aktive nå</div>
+              <div className="text-lg font-semibold tabular-nums">{totalActive}</div>
+            </div>
+            <Sparkles className="w-4 h-4" style={{ color: GOLD }} />
+          </div>
+          <div className="bg-white border border-stone-200 px-3 py-2.5 flex items-center justify-between" data-testid="kpi-video">
+            <div>
+              <div className="text-[9px] uppercase tracking-wider text-stone-500">Video-render</div>
+              <div className="text-lg font-semibold tabular-nums text-stone-900">
+                {counts.video.active}
+                <span className="text-[10px] text-stone-400 ml-1 font-normal">/ {counts.video.total}</span>
+              </div>
+            </div>
+            <Film className="w-4 h-4 text-stone-500" strokeWidth={1.5} />
+          </div>
+          <div className="bg-white border border-stone-200 px-3 py-2.5 flex items-center justify-between" data-testid="kpi-schedule">
+            <div>
+              <div className="text-[9px] uppercase tracking-wider text-stone-500">Innhold & rapporter</div>
+              <div className="text-lg font-semibold tabular-nums text-stone-900">
+                {counts.schedule.active}
+                <span className="text-[10px] text-stone-400 ml-1 font-normal">/ {counts.schedule.total}</span>
+              </div>
+            </div>
+            <ListChecks className="w-4 h-4 text-stone-500" strokeWidth={1.5} />
+          </div>
+          <div className="bg-white border border-stone-200 px-3 py-2.5 flex items-center justify-between" data-testid="kpi-sync">
+            <div>
+              <div className="text-[9px] uppercase tracking-wider text-stone-500">Synk & integrasjoner</div>
+              <div className="text-lg font-semibold tabular-nums text-stone-900">
+                {counts.sync.active}
+                <span className="text-[10px] text-stone-400 ml-1 font-normal">/ {counts.sync.total}</span>
+              </div>
+            </div>
+            <Plug className="w-4 h-4 text-stone-500" strokeWidth={1.5} />
+          </div>
+        </div>
+
+        {/* TABS */}
+        <div className="flex items-end justify-between border-b border-stone-200">
+          <div className="flex">
+            {([
+              { id: "video"    as TabId, label: "Video",                 icon: Film,       count: counts.video },
+              { id: "schedule" as TabId, label: "Innhold & rapporter",   icon: ListChecks, count: counts.schedule },
+              { id: "sync"     as TabId, label: "Synk & integrasjoner", icon: Plug,       count: counts.sync },
+            ]).map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  type="button"
+                  key={t.id}
+                  onClick={() => switchTab(t.id)}
+                  className={`px-4 py-2.5 text-[12px] inline-flex items-center gap-2 border-b-2 -mb-px ${
+                    active ? "border-stone-900 text-stone-900 font-semibold" : "border-transparent text-stone-500 hover:text-stone-900"
+                  }`}
+                  data-testid={`tab-driftko-${t.id}`}
+                >
+                  <Icon className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  <span>{t.label}</span>
+                  {t.count.active > 0 && (
+                    <span
+                      className="ml-1 text-[9px] px-1.5 py-0.5 bg-blue-100 text-blue-800 font-bold tabular-nums"
+                      data-testid={`tab-active-${t.id}`}
+                    >
+                      {t.count.active}
+                    </span>
+                  )}
+                  {t.count.failed > 0 && (
+                    <span
+                      className="text-[9px] px-1.5 py-0.5 bg-red-100 text-red-800 font-bold tabular-nums"
+                      title={`${t.count.failed} feilet`}
+                      data-testid={`tab-failed-${t.id}`}
+                    >
+                      {t.count.failed}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* FILTERS — Video-fanen viser StudioRenderKo som har sine egne filter,
+            så vi skjuler Driftsko-filteret der for å unngå dobbelt UI. */}
+        {tab !== "video" && (
+          <div className="flex items-center gap-1" data-testid="filter-row">
+            <Filter className="w-3 h-3 text-stone-500 mr-1" />
+            {STATUS_FILTERS.map((f) => {
+              const active = statusFilter === f.id;
+              return (
+                <button
+                  type="button"
+                  key={f.id}
+                  onClick={() => setStatusFilter(f.id)}
+                  className={`text-[11px] px-2.5 py-1 border ${
+                    active ? "bg-stone-900 text-white border-stone-900" : "bg-white text-stone-700 border-stone-200 hover:bg-stone-50"
+                  }`}
+                  data-testid={`filter-status-${f.id}`}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* CONTEXTUAL ALERTS */}
+        {tab === "sync" && counts.sync.failed > 0 && (
+          <div
+            className="border border-red-200 bg-red-50 px-3 py-2 flex items-center gap-2 text-[11px] text-red-800"
+            data-testid="alert-sync-failed"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
+            <span>
+              <strong>{counts.sync.failed} integrasjon(er) er i kritisk status</strong> — sjekk koblinger og kjør sjekk på nytt.
+            </span>
+          </div>
+        )}
+        {tab === "schedule" && counts.schedule.failed > 0 && (
+          <div
+            className="border border-red-200 bg-red-50 px-3 py-2 flex items-center gap-2 text-[11px] text-red-800"
+            data-testid="alert-schedule-failed"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
+            <span>
+              <strong>{counts.schedule.failed} kjøring(er) feilet</strong> — bruk &laquo;Retry&raquo; for å legge dem i kø igjen.
+            </span>
+          </div>
+        )}
+        {/* TABLES */}
+        {tab === "video" && (
+          <div data-testid="video-tab-content">
+            {/* Gjenbruker StudioRenderKo (uten dens egen NerveShell) — samme
+                hooks (useRenderJobs / useRenderQueue / useRetryRenderJob /
+                useCancelRenderJob / useDeleteRenderJob) og samme UI som
+                /admin/marked/studio-ko, slik at "én sannhet" gjelder. */}
+            <StudioRenderKoContent showHeader={false} />
+          </div>
+        )}
+        {tab === "schedule" && (
+          <DriftsKoTabell
+            kind="schedule"
+            rows={scheduleRows}
+            columns={SCHEDULE_COLUMNS}
+            statusFilter={statusFilter}
+            render={renderScheduleRow}
+            emptyHint={
+              scheduleQ.isLoading
+                ? "Laster kjøringer…"
+                : scheduleQ.isError
+                  ? "Klarte ikke hente kjøringer."
+                  : "Ingen kjøringer matcher filteret."
+            }
+            apiPath="/api/admin/schedule-runs"
+          />
+        )}
+        {tab === "sync" && (
+          <DriftsKoTabell
+            kind="sync"
+            rows={syncRows}
+            columns={SYNC_COLUMNS}
+            statusFilter={statusFilter}
+            render={renderSyncRow}
+            emptyHint={
+              sourcesQ.isLoading
+                ? "Laster kilder…"
+                : sourcesQ.isError
+                  ? "Klarte ikke hente kilde-helse."
+                  : "Ingen kilder matcher filteret."
+            }
+            apiPath="/api/admin/sources/health-summary"
+          />
+        )}
+
+        {/* FOOTER NOTE */}
+        <div className="flex items-center justify-between text-[10px] text-stone-500 pt-1">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5">
+              <Zap className="w-3 h-3" /> Aktive jobber refetches hvert 5. sek; helse-sjekker hvert minutt — alt slutter når køen er tom
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2 className="w-3 h-3 text-green-600" /> Live data fra{" "}
+              <span className="font-mono">video_render_jobs</span>,{" "}
+              <span className="font-mono">schedule_runs</span> og{" "}
+              <span className="font-mono">source_health_checks</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* SCHEDULE-RUN DETAIL DRAWER */}
+      {openSchedule && (
+        <ScheduleDetailDrawer
+          run={openSchedule}
+          onClose={() => setOpenSchedule(null)}
+          onRetry={() => {
+            retrySchedule.mutate(
+              { id: openSchedule.id },
+              {
+                onSuccess: () => {
+                  toast({ title: "Kjøring lagt i kø på nytt", description: shortId(openSchedule.id) });
+                  setOpenSchedule(null);
+                },
+                onError: (err) => toast({ title: "Retry feilet", description: err.message, variant: "destructive" }),
+              },
+            );
+          }}
+          retrying={retrySchedule.isPending}
+        />
+      )}
+    </NerveShell>
+  );
+}
+
+// ---------- detail drawer ----------
+function ScheduleDetailDrawer({
+  run,
+  onClose,
+  onRetry,
+  retrying,
+}: {
+  run: ScheduleRunRow;
+  onClose: () => void;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
+  const k = SCHEDULE_KIND_META[detectScheduleKind(run)];
+  const Icon = k.icon;
+  const cost = run.costActualNok ?? run.costEstimatedNok;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end"
+      data-testid="drawer-schedule-detail"
+      onClick={onClose}
+    >
+      <div className="absolute inset-0 bg-black/30" />
+      <div
+        className="relative bg-white w-full max-w-md h-full shadow-2xl overflow-y-auto border-l border-stone-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-stone-200">
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 ${k.color} text-[9px] font-medium uppercase tracking-wider`}>
+              <Icon className="w-2.5 h-2.5" /> {k.label}
+            </span>
+            <h2 className="text-[14px] font-semibold text-stone-900">Kjøring</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-stone-500 hover:text-stone-900"
+            data-testid="btn-close-drawer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="px-5 py-4 space-y-4 text-[12px] text-stone-800">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Tittel</div>
+            <div className="font-medium">{scheduleTitle(run)}</div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Status</div>
+              <DriftStatusChip status={scheduleStatusToDrift(run.status)} />
+            </div>
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Mode</div>
+              <div className="font-mono text-[11px]">{run.mode ?? "—"}</div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Startet</div>
+              <div>{formatRelative(run.startedAt)}</div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Varighet</div>
+              <div>{formatDuration(run.startedAt, run.completedAt)}</div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Kostnad</div>
+              <div>{formatNok(cost)}</div>
+            </div>
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Kvalitet</div>
+              <div>
+                {run.qualityAvg != null ? <DriftQualityBar q={run.qualityAvg} /> : "—"}
+              </div>
+            </div>
+          </div>
+          {run.errorMessage && (
+            <div className="border border-red-200 bg-red-50 p-3" data-testid="drawer-error">
+              <div className="text-[10px] uppercase tracking-wider text-red-700 mb-1">Feilmelding</div>
+              <div className="text-[11px] text-red-800 whitespace-pre-wrap break-words">{run.errorMessage}</div>
+            </div>
+          )}
+          {run.articleSlug && (
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">Artikkel</div>
+              <div className="font-mono text-[11px]">/{run.articleSlug}</div>
+            </div>
+          )}
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500 mb-1">ID</div>
+            <div className="font-mono text-[11px] text-stone-600 break-all">{run.id}</div>
+          </div>
+        </div>
+        <div className="px-5 py-4 border-t border-stone-200 flex items-center gap-2">
+          {run.status === "failed" && (
+            <button
+              type="button"
+              onClick={onRetry}
+              disabled={retrying}
+              className="text-[11px] px-3 py-1.5 bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-50 inline-flex items-center gap-1.5"
+              data-testid="btn-drawer-retry"
+            >
+              <RotateCcw className="w-3 h-3" /> {retrying ? "Sender…" : "Prøv på nytt"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[11px] px-3 py-1.5 border border-stone-200 hover:bg-stone-50"
+          >
+            Lukk
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -2697,7 +2697,19 @@ export function useWooSyncStatus() {
   return useQuery<WooSyncStatus>({
     queryKey: ["/api/admin/woo-sync/status"],
     queryFn: () => fetchJson<WooSyncStatus>("/api/admin/woo-sync/status"),
-    staleTime: 60_000,
+    // Selv-gating polling (Task #429): så lenge siste Woo-sync er aktiv
+    // (running/pending/partial) refetcher vi hvert 5. sek, slik at klienten
+    // merker overgangen til ferdig/feilet uten manuell refresh. Sett av
+    // status-verdier matcher backend (server/routes/sidebar-counts.ts som
+    // bruker `('running','pending','partial')`) så badge i sidefelt og
+    // polling-gating ikke divergerer.
+    refetchInterval: (query) => {
+      const data = query.state.data as WooSyncStatus | undefined;
+      const s = data?.latest?.status;
+      return s === "running" || s === "pending" || s === "partial" ? 5_000 : false;
+    },
+    refetchIntervalInBackground: false,
+    staleTime: 2_000,
   });
 }
 
@@ -2936,13 +2948,19 @@ export function useSourceHealth(sourceId: string) {
 }
 
 // Task #393 — aggregert helse pr kilde, brukes av Koblinger-hub for å vise
-// HealthDot på hvert kilde-kort. Refetcher hvert minutt så bakgrunnsjobben blir
-// synlig uten manuell reload.
-export function useSourceHealthSummary() {
+// HealthDot på hvert kilde-kort. Refetcher hvert minutt som standard så
+// bakgrunnsjobben blir synlig uten manuell reload. Driftskø-fanen sender
+// inn `refetchInterval: false` når det ikke er aktive jobber, slik at
+// auto-refresh kun kjører når noe faktisk skjer (Task #429).
+export function useSourceHealthSummary(opts?: {
+  refetchInterval?: number | false;
+  enabled?: boolean;
+}) {
   return useQuery<{ rows: SourceHealthSummaryRow[] }>({
     queryKey: ["/api/admin/sources/health-summary"],
     queryFn: () => adminModulesApi.sourceHealthSummary(),
-    refetchInterval: 60_000,
+    refetchInterval: opts?.refetchInterval ?? 60_000,
+    enabled: opts?.enabled ?? true,
   });
 }
 
@@ -3316,5 +3334,85 @@ export function useDeleteRenderJob() {
       return res.json();
     },
     onSuccess: () => invalidateRenderQueries(qc),
+  });
+}
+
+
+// =====================================================================
+// Task #429 — Driftskø: schedule-runs (innhold/rapporter) + Woo-sync logg
+// =====================================================================
+
+export type ScheduleRunStatus =
+  | "queued"
+  | "scheduled"
+  | "dispatching"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface ScheduleRunRow {
+  id: string;
+  scheduleId: string | null;
+  articleId: string | null;
+  status: ScheduleRunStatus;
+  keyword: string | null;
+  categoryId: string | null;
+  imageGenerated: boolean | null;
+  errorMessage: string | null;
+  mode: string | null;
+  scheduledFor: string | null;
+  settingsSnapshot: Record<string, unknown> | null;
+  costEstimatedNok: number | null;
+  costActualNok: number | null;
+  qualityAvg: number | null;
+  imageQualityAvg: number | null;
+  manualEditsCount: number | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  articleTitle: string | null;
+  articleSlug: string | null;
+  articleStatus: string | null;
+}
+
+const SCHEDULE_RUNS_KEY = ["/api/admin/schedule-runs"] as const;
+
+function shouldPollScheduleRuns(rows: ScheduleRunRow[] | undefined): boolean {
+  if (!rows) return false;
+  return rows.some((r) =>
+    r.status === "queued" || r.status === "running" ||
+    r.status === "scheduled" || r.status === "dispatching"
+  );
+}
+
+export function useScheduleRunsRecent(limit = 100) {
+  return useQuery<ScheduleRunRow[]>({
+    queryKey: [...SCHEDULE_RUNS_KEY, "recent", limit],
+    queryFn: () => fetchJson<ScheduleRunRow[]>(`/api/admin/schedule-runs?limit=${limit}`),
+    refetchInterval: (query) => {
+      const data = query.state.data as ScheduleRunRow[] | undefined;
+      return shouldPollScheduleRuns(data) ? 5_000 : false;
+    },
+    refetchIntervalInBackground: false,
+    staleTime: 2_000,
+  });
+}
+
+export function useRetryScheduleRun() {
+  const qc = useQueryClient();
+  return useMutation<{ id: string; status: string }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await fetch(`/api/admin/schedule-runs/${encodeURIComponent(id)}/retry`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: SCHEDULE_RUNS_KEY });
+      qc.invalidateQueries({ queryKey: SIDEBAR_COUNTS_QUERY_KEY });
+    },
   });
 }

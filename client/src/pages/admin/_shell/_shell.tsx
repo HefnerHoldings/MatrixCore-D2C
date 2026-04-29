@@ -84,7 +84,7 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   innhold: ["art", "review"],
   marked: ["kamp", "ann", "utboks", "studio-ko"],
   koblinger: ["butikker", "webhooks", "synclog", "feil", "koblinger-helse-feil"],
-  matrixcore: [],
+  matrixcore: ["driftsko"],
 };
 
 /**
@@ -382,6 +382,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "sok",       label: "Global søk",          icon: <span>⌕</span>, active: isActive("sok") },
         { id: "varsler",   label: "Varsler",             icon: <span>◔</span>, active: isActive("varsler") },
         { id: "aktivitet", label: "Aktivitets-strøm",    icon: <span>≡</span>, active: isActive("aktivitet") },
+        { id: "driftsko",  label: "Driftskø",            icon: <span>◫</span>, active: isActive("driftsko") },
       ],
     },
     {

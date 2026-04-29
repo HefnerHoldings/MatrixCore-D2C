@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ACCENTS,
   Card,
@@ -7,6 +8,7 @@ import {
   StatusPill,
   markedNav,
   useEscClose,
+  type NerveAccent,
 } from "./_shell";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -22,7 +24,7 @@ import {
   type AdCampaign,
 } from "@/hooks/useAdminApi";
 
-const accent = ACCENTS.pink;
+const DEFAULT_ACCENT: NerveAccent = ACCENTS.pink;
 
 const STATUS_LABELS: Record<RenderJobStatus, { label: string; tone: "ok" | "warn" | "crit" | "info" | "neutral" }> = {
   pending: { label: "Venter", tone: "info" },
@@ -61,7 +63,16 @@ function formatTimestamp(iso: string | null | undefined): string {
   return d.toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
 }
 
-export default function StudioRenderKo() {
+/**
+ * Inner content for "Studio render-kø" — alle filter, KPI-strip, jobb-tabell,
+ * detalj-skuff og forhåndsvisning, uten NerveShell-wrapping. Eksporteres slik at
+ * MatrixCore Driftskø-fanen "Video" kan gjenbruke nøyaktig samme implementasjon
+ * (Task #429) og slik at den fortsatt brukes av selve `/admin/marked/studio-ko`.
+ */
+export function StudioRenderKoContent({
+  accent = DEFAULT_ACCENT,
+  showHeader = true,
+}: { accent?: NerveAccent; showHeader?: boolean } = {}) {
   const { toast } = useToast();
   const queue = useRenderQueue();
   const campaignsQ = useAdCampaigns();
@@ -161,28 +172,8 @@ export default function StudioRenderKo() {
 
   return (
     <>
-      <NerveShell
-        activeHub="marked"
-        brand="Royal Tan"
-        productName="MATRIX"
-        pageCrumbs={["Markedsføring", "Studio render-kø"]}
-        pageTitle="Studio render-kø"
-        pageSubtitle="Live oversikt over alle video-render-jobber"
-        nav={markedNav("studio-ko")}
-        accent={accent}
-        headerActions={
-          <button
-            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
-            onClick={() => {
-              queue.refetch();
-              jobsQ.refetch();
-            }}
-            data-testid="btn-refresh-render-queue"
-          >
-            ↻ Oppdater
-          </button>
-        }
-      >
+      <div className="space-y-5">
+        {showHeader && (
         <div>
           <div className="text-[22px] font-semibold text-slate-900">Render-kø</div>
           <div className="text-sm text-slate-500 mt-0.5" data-testid="text-render-queue-summary">
@@ -195,6 +186,7 @@ export default function StudioRenderKo() {
             )}
           </div>
         </div>
+        )}
 
         <div className="grid grid-cols-4 gap-4">
           <KpiCard
@@ -444,7 +436,7 @@ export default function StudioRenderKo() {
             </div>
           )}
         </Card>
-      </NerveShell>
+      </div>
 
       {openJob && (
         <JobDetailDrawer
@@ -458,6 +450,7 @@ export default function StudioRenderKo() {
           retrying={retryMutation.isPending}
           cancelling={cancelMutation.isPending}
           deleting={deleteMutation.isPending}
+          accent={accent}
         />
       )}
 
@@ -465,6 +458,40 @@ export default function StudioRenderKo() {
         <PreviewModal url={previewUrl} onClose={() => setPreviewUrl(null)} />
       )}
     </>
+  );
+}
+
+/**
+ * Default route-level page for `/admin/marked/studio-ko`.
+ * Wrapper rundt `StudioRenderKoContent` med NerveShell og oppdater-knapp.
+ */
+export default function StudioRenderKo() {
+  const queryClient = useQueryClient();
+  return (
+    <NerveShell
+      activeHub="marked"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Markedsføring", "Studio render-kø"]}
+      pageTitle="Studio render-kø"
+      pageSubtitle="Live oversikt over alle video-render-jobber"
+      nav={markedNav("studio-ko")}
+      accent={DEFAULT_ACCENT}
+      headerActions={
+        <button
+          className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+          onClick={() => {
+            queryClient.invalidateQueries({ queryKey: ["/api/admin/studio/render-jobs"] });
+            queryClient.invalidateQueries({ queryKey: ["/api/admin/studio/render-queue"] });
+          }}
+          data-testid="btn-refresh-render-queue"
+        >
+          ↻ Oppdater
+        </button>
+      }
+    >
+      <StudioRenderKoContent />
+    </NerveShell>
   );
 }
 
@@ -479,6 +506,7 @@ function JobDetailDrawer({
   retrying,
   cancelling,
   deleting,
+  accent,
 }: {
   job: RenderJobRow;
   campaign: AdCampaign | null;
@@ -490,6 +518,7 @@ function JobDetailDrawer({
   retrying: boolean;
   cancelling: boolean;
   deleting: boolean;
+  accent: NerveAccent;
 }) {
   useEscClose(onClose);
   const status = STATUS_LABELS[job.status as RenderJobStatus] ?? { label: job.status, tone: "neutral" as const };
