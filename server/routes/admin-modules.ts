@@ -1,0 +1,435 @@
+// Task #337 — CRUD-endepunkt for de syv admin-sidene som tidligere
+// rendret hardkodede arrays. Hver ressurs er scoped på `frontId` og
+// returnerer paginert listeresultat for storage-tunge sider.
+import type { Express, Request, Response } from "express";
+import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { db } from "../db";
+import { requireAdmin } from "../auth";
+import { logger } from "../logger";
+import {
+  loyaltyPrograms,
+  loyaltyRewards,
+  insertLoyaltyProgramSchema,
+  insertLoyaltyRewardSchema,
+  contentPipelines,
+  insertContentPipelineSchema,
+  smsFlows,
+  smsFlowSteps,
+  insertSmsFlowSchema,
+  insertSmsFlowStepSchema,
+  reportDefinitions,
+  insertReportDefinitionSchema,
+  giftCardDesigns,
+  insertGiftCardDesignSchema,
+  discountDefinitions,
+  insertDiscountDefinitionSchema,
+  sourceHealthChecks,
+  insertSourceHealthCheckSchema,
+} from "@shared/schema";
+
+// Hjelper: hent gjeldende front-id fra request (kan være null = global).
+function getFrontId(req: Request): string | null {
+  return req.front?.front?.id ?? null;
+}
+
+// Hjelper: parser pagineringsparametre. Standard 25/side iht. spec.
+function parsePagination(req: Request): { page: number; pageSize: number; offset: number } {
+  const page = Math.max(1, parseInt((req.query.page as string) ?? "1", 10) || 1);
+  const pageSize = Math.min(200, Math.max(1, parseInt((req.query.pageSize as string) ?? "25", 10) || 25));
+  return { page, pageSize, offset: (page - 1) * pageSize };
+}
+
+// Hjelper: standard logge- og feilrespons.
+function fail(res: Response, scope: string, err: unknown, status = 500): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  logger.error("AdminModules", `${scope}: ${msg}`);
+  res.status(status).json({ error: msg });
+}
+
+export function registerAdminModulesRoutes(app: Express): void {
+  // =================================================================
+  // 1. LOJALITETSPROGRAM — programs + rewards
+  // =================================================================
+  app.get("/api/admin/loyalty/programs", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const search = (req.query.search as string)?.trim();
+      const { page, pageSize, offset } = parsePagination(req);
+
+      const cond = and(
+        frontId ? or(eq(loyaltyPrograms.frontId, frontId), isNull(loyaltyPrograms.frontId)) : undefined,
+        search ? ilike(loyaltyPrograms.name, `%${search}%`) : undefined,
+      );
+
+      const [rows, totalRow] = await Promise.all([
+        db.select().from(loyaltyPrograms).where(cond).orderBy(desc(loyaltyPrograms.createdAt)).limit(pageSize).offset(offset),
+        db.select({ c: sql<number>`count(*)::int` }).from(loyaltyPrograms).where(cond),
+      ]);
+      res.json({ rows, page, pageSize, total: totalRow[0]?.c ?? 0 });
+    } catch (err) { fail(res, "GET loyalty/programs", err); }
+  });
+
+  app.post("/api/admin/loyalty/programs", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertLoyaltyProgramSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(loyaltyPrograms).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST loyalty/programs", err); }
+  });
+
+  app.patch("/api/admin/loyalty/programs/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertLoyaltyProgramSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.update(loyaltyPrograms).set({ ...parsed.data, updatedAt: new Date() }).where(eq(loyaltyPrograms.id, req.params.id)).returning();
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json(row);
+    } catch (err) { fail(res, "PATCH loyalty/programs", err); }
+  });
+
+  app.delete("/api/admin/loyalty/programs/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(loyaltyRewards).where(eq(loyaltyRewards.programId, req.params.id));
+      await db.delete(loyaltyPrograms).where(eq(loyaltyPrograms.id, req.params.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE loyalty/programs", err); }
+  });
+
+  app.get("/api/admin/loyalty/rewards", requireAdmin, async (req, res) => {
+    try {
+      const programId = req.query.programId as string | undefined;
+      const cond = programId ? eq(loyaltyRewards.programId, programId) : undefined;
+      const rows = await db.select().from(loyaltyRewards).where(cond).orderBy(desc(loyaltyRewards.createdAt));
+      res.json({ rows });
+    } catch (err) { fail(res, "GET loyalty/rewards", err); }
+  });
+
+  app.post("/api/admin/loyalty/rewards", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertLoyaltyRewardSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(loyaltyRewards).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST loyalty/rewards", err); }
+  });
+
+  app.patch("/api/admin/loyalty/rewards/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertLoyaltyRewardSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.update(loyaltyRewards).set(parsed.data).where(eq(loyaltyRewards.id, req.params.id)).returning();
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json(row);
+    } catch (err) { fail(res, "PATCH loyalty/rewards", err); }
+  });
+
+  app.delete("/api/admin/loyalty/rewards/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(loyaltyRewards).where(eq(loyaltyRewards.id, req.params.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE loyalty/rewards", err); }
+  });
+
+  // =================================================================
+  // 2. CONTENT PIPELINES
+  // =================================================================
+  app.get("/api/admin/content/pipelines", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const search = (req.query.search as string)?.trim();
+      const { page, pageSize, offset } = parsePagination(req);
+      const cond = and(
+        frontId ? or(eq(contentPipelines.frontId, frontId), isNull(contentPipelines.frontId)) : undefined,
+        search ? ilike(contentPipelines.name, `%${search}%`) : undefined,
+      );
+      const [rows, totalRow] = await Promise.all([
+        db.select().from(contentPipelines).where(cond).orderBy(desc(contentPipelines.createdAt)).limit(pageSize).offset(offset),
+        db.select({ c: sql<number>`count(*)::int` }).from(contentPipelines).where(cond),
+      ]);
+      res.json({ rows, page, pageSize, total: totalRow[0]?.c ?? 0 });
+    } catch (err) { fail(res, "GET content/pipelines", err); }
+  });
+
+  app.post("/api/admin/content/pipelines", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertContentPipelineSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(contentPipelines).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST content/pipelines", err); }
+  });
+
+  app.patch("/api/admin/content/pipelines/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertContentPipelineSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.update(contentPipelines).set({ ...parsed.data, updatedAt: new Date() }).where(eq(contentPipelines.id, req.params.id)).returning();
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json(row);
+    } catch (err) { fail(res, "PATCH content/pipelines", err); }
+  });
+
+  app.delete("/api/admin/content/pipelines/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(contentPipelines).where(eq(contentPipelines.id, req.params.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE content/pipelines", err); }
+  });
+
+  // =================================================================
+  // 3. SMS FLOWS — flows + steps + Twilio status
+  // =================================================================
+  app.get("/api/admin/sms/twilio-status", requireAdmin, async (_req, res) => {
+    try {
+      const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
+      const xReplitToken = process.env.REPL_IDENTITY
+        ? "repl " + process.env.REPL_IDENTITY
+        : process.env.WEB_REPL_RENEWAL
+          ? "depl " + process.env.WEB_REPL_RENEWAL
+          : null;
+      if (!hostname || !xReplitToken) return res.json({ connected: false, reason: "Replit Connectors er ikke tilgjengelig." });
+      const r = await fetch(
+        `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=twilio`,
+        { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } },
+      );
+      const data = (await r.json()) as { items?: Array<{ settings?: Record<string, unknown> }> };
+      const settings = data.items?.[0]?.settings as { account_sid?: string; api_key?: string } | undefined;
+      const connected = !!(settings?.account_sid && settings.api_key);
+      res.json({ connected, accountSid: connected ? settings?.account_sid : undefined });
+    } catch (err) {
+      res.json({ connected: false, reason: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get("/api/admin/sms/flows", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const search = (req.query.search as string)?.trim();
+      const { page, pageSize, offset } = parsePagination(req);
+      const cond = and(
+        frontId ? or(eq(smsFlows.frontId, frontId), isNull(smsFlows.frontId)) : undefined,
+        search ? ilike(smsFlows.name, `%${search}%`) : undefined,
+      );
+      const [rows, totalRow] = await Promise.all([
+        db.select().from(smsFlows).where(cond).orderBy(desc(smsFlows.createdAt)).limit(pageSize).offset(offset),
+        db.select({ c: sql<number>`count(*)::int` }).from(smsFlows).where(cond),
+      ]);
+      res.json({ rows, page, pageSize, total: totalRow[0]?.c ?? 0 });
+    } catch (err) { fail(res, "GET sms/flows", err); }
+  });
+
+  app.post("/api/admin/sms/flows", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertSmsFlowSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(smsFlows).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST sms/flows", err); }
+  });
+
+  app.patch("/api/admin/sms/flows/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertSmsFlowSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.update(smsFlows).set({ ...parsed.data, updatedAt: new Date() }).where(eq(smsFlows.id, req.params.id)).returning();
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json(row);
+    } catch (err) { fail(res, "PATCH sms/flows", err); }
+  });
+
+  app.delete("/api/admin/sms/flows/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(smsFlowSteps).where(eq(smsFlowSteps.flowId, req.params.id));
+      await db.delete(smsFlows).where(eq(smsFlows.id, req.params.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE sms/flows", err); }
+  });
+
+  app.get("/api/admin/sms/flows/:id/steps", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db.select().from(smsFlowSteps).where(eq(smsFlowSteps.flowId, req.params.id)).orderBy(smsFlowSteps.stepOrder);
+      res.json({ rows });
+    } catch (err) { fail(res, "GET sms/flows/steps", err); }
+  });
+
+  app.post("/api/admin/sms/flows/:id/steps", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertSmsFlowStepSchema.safeParse({ ...req.body, flowId: req.params.id });
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(smsFlowSteps).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST sms/flows/steps", err); }
+  });
+
+  app.delete("/api/admin/sms/steps/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(smsFlowSteps).where(eq(smsFlowSteps.id, req.params.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE sms/steps", err); }
+  });
+
+  // =================================================================
+  // 4. REPORT DEFINITIONS (planlagte rapporter — egen fra AI-rapporter)
+  // =================================================================
+  app.get("/api/admin/report-definitions", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const search = (req.query.search as string)?.trim();
+      const { page, pageSize, offset } = parsePagination(req);
+      const cond = and(
+        frontId ? or(eq(reportDefinitions.frontId, frontId), isNull(reportDefinitions.frontId)) : undefined,
+        search ? ilike(reportDefinitions.name, `%${search}%`) : undefined,
+      );
+      const [rows, totalRow] = await Promise.all([
+        db.select().from(reportDefinitions).where(cond).orderBy(desc(reportDefinitions.createdAt)).limit(pageSize).offset(offset),
+        db.select({ c: sql<number>`count(*)::int` }).from(reportDefinitions).where(cond),
+      ]);
+      res.json({ rows, page, pageSize, total: totalRow[0]?.c ?? 0 });
+    } catch (err) { fail(res, "GET report-definitions", err); }
+  });
+
+  app.post("/api/admin/report-definitions", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertReportDefinitionSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(reportDefinitions).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST report-definitions", err); }
+  });
+
+  app.patch("/api/admin/report-definitions/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertReportDefinitionSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.update(reportDefinitions).set({ ...parsed.data, updatedAt: new Date() }).where(eq(reportDefinitions.id, req.params.id)).returning();
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json(row);
+    } catch (err) { fail(res, "PATCH report-definitions", err); }
+  });
+
+  app.delete("/api/admin/report-definitions/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(reportDefinitions).where(eq(reportDefinitions.id, req.params.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE report-definitions", err); }
+  });
+
+  // =================================================================
+  // 5. GIFT CARD DESIGNS
+  // =================================================================
+  app.get("/api/admin/gift-cards/designs", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const search = (req.query.search as string)?.trim();
+      const { page, pageSize, offset } = parsePagination(req);
+      const cond = and(
+        frontId ? or(eq(giftCardDesigns.frontId, frontId), isNull(giftCardDesigns.frontId)) : undefined,
+        search ? ilike(giftCardDesigns.name, `%${search}%`) : undefined,
+      );
+      const [rows, totalRow] = await Promise.all([
+        db.select().from(giftCardDesigns).where(cond).orderBy(desc(giftCardDesigns.createdAt)).limit(pageSize).offset(offset),
+        db.select({ c: sql<number>`count(*)::int` }).from(giftCardDesigns).where(cond),
+      ]);
+      res.json({ rows, page, pageSize, total: totalRow[0]?.c ?? 0 });
+    } catch (err) { fail(res, "GET gift-cards/designs", err); }
+  });
+
+  app.post("/api/admin/gift-cards/designs", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertGiftCardDesignSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(giftCardDesigns).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST gift-cards/designs", err); }
+  });
+
+  app.patch("/api/admin/gift-cards/designs/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertGiftCardDesignSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.update(giftCardDesigns).set(parsed.data).where(eq(giftCardDesigns.id, req.params.id)).returning();
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json(row);
+    } catch (err) { fail(res, "PATCH gift-cards/designs", err); }
+  });
+
+  app.delete("/api/admin/gift-cards/designs/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(giftCardDesigns).where(eq(giftCardDesigns.id, req.params.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE gift-cards/designs", err); }
+  });
+
+  // =================================================================
+  // 6. DISCOUNT DEFINITIONS
+  // =================================================================
+  app.get("/api/admin/discounts", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const search = (req.query.search as string)?.trim();
+      const { page, pageSize, offset } = parsePagination(req);
+      const cond = and(
+        frontId ? or(eq(discountDefinitions.frontId, frontId), isNull(discountDefinitions.frontId)) : undefined,
+        search ? or(ilike(discountDefinitions.code, `%${search}%`)) : undefined,
+      );
+      const [rows, totalRow] = await Promise.all([
+        db.select().from(discountDefinitions).where(cond).orderBy(desc(discountDefinitions.createdAt)).limit(pageSize).offset(offset),
+        db.select({ c: sql<number>`count(*)::int` }).from(discountDefinitions).where(cond),
+      ]);
+      res.json({ rows, page, pageSize, total: totalRow[0]?.c ?? 0 });
+    } catch (err) { fail(res, "GET discounts", err); }
+  });
+
+  app.post("/api/admin/discounts", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertDiscountDefinitionSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(discountDefinitions).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST discounts", err); }
+  });
+
+  app.patch("/api/admin/discounts/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertDiscountDefinitionSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.update(discountDefinitions).set({ ...parsed.data, updatedAt: new Date() }).where(eq(discountDefinitions.id, req.params.id)).returning();
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json(row);
+    } catch (err) { fail(res, "PATCH discounts", err); }
+  });
+
+  app.delete("/api/admin/discounts/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(discountDefinitions).where(eq(discountDefinitions.id, req.params.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE discounts", err); }
+  });
+
+  // =================================================================
+  // 7. SOURCE HEALTH CHECKS — /api/admin/sources/:id/health
+  // =================================================================
+  app.get("/api/admin/sources/:sourceId/health", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db.select().from(sourceHealthChecks).where(eq(sourceHealthChecks.sourceId, req.params.sourceId)).orderBy(desc(sourceHealthChecks.lastRunAt));
+      res.json({ rows });
+    } catch (err) { fail(res, "GET sources/health", err); }
+  });
+
+  app.post("/api/admin/sources/:sourceId/health", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertSourceHealthCheckSchema.safeParse({ ...req.body, sourceId: req.params.sourceId });
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(sourceHealthChecks).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST sources/health", err); }
+  });
+
+  app.delete("/api/admin/sources/health/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(sourceHealthChecks).where(eq(sourceHealthChecks.id, req.params.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE sources/health", err); }
+  });
+}

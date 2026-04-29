@@ -132,6 +132,7 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       synclog: "KoblingerHub",
       tracking: "SporingsSnippets",
       feil: "Feilrapport",
+      kilde: "KildeDetalj",
       // Regnskaps-system-konnektorer (Task #228)
       regnskap: "RegnskapsKonnektor",
       // Betalingsleverandører (Task #226 / #229)

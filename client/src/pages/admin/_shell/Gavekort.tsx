@@ -1,180 +1,189 @@
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, ACCENTS, useNerveNavSelect } from "./_shell";
-import { useOrderStats } from "@/hooks/useAdminApi";
+import { useOrderStats, useGiftCardDesigns, adminModulesApi, type GiftCardDesignRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("gavekort");
 
-const valorer = [
-  { v: "kr 250",   paa: true },
-  { v: "kr 500",   paa: true },
-  { v: "kr 1 000", paa: true },
-  { v: "kr 2 000", paa: true },
-];
-
-const designVarianter = [
-  { id: "klassisk",   navn: "Klassisk gull",   bg: "linear-gradient(135deg, #d4af37 0%, #8a6d1f 100%)", aktiv: true  },
-  { id: "minimal",    navn: "Minimalistisk",   bg: "linear-gradient(135deg, #1f2937 0%, #0f172a 100%)", aktiv: false },
-  { id: "sommer",     navn: "Sommer-edition",  bg: "linear-gradient(135deg, #f59e0b 0%, #ec4899 100%)", aktiv: false },
-];
-
-const innstillingToggles = [
-  { label: "Send som e-post",       paa: true,  desc: "Mottaker får digitalt gavekort i innboksen umiddelbart." },
-  { label: "Skriv ut PDF",          paa: false, desc: "Kjøper får PDF-versjon for utskrift som fysisk gavekort." },
-  { label: "Påminnelse før utløp",  paa: true,  desc: "Mottaker får påminnelse 30 dager før gavekortet utløper." },
-];
-
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
-  const cls = tone === "warn"
-    ? "bg-amber-50 border-amber-200 text-amber-800"
-    : "bg-slate-50 border-slate-100 text-slate-500";
+  const cls = tone === "warn" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-slate-50 border-slate-100 text-slate-500";
   return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
 }
 
+function DesignDrawer({ open, onClose, onSaved, editing }: { open: boolean; onClose: () => void; onSaved: () => void; editing: GiftCardDesignRow | null }) {
+  const [name, setName] = useState(editing?.name ?? "");
+  const [gradient, setGradient] = useState(editing?.gradient ?? "linear-gradient(135deg, #d4af37 0%, #8a6d1f 100%)");
+  const [isDefault, setIsDefault] = useState(editing?.isDefault ?? false);
+  const [isActive, setIsActive] = useState(editing?.isActive ?? true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex" data-testid="overlay-design-drawer">
+      <div className="flex-1 bg-black/40" onClick={onClose} />
+      <div className="w-[440px] bg-white shadow-2xl p-6 overflow-y-auto">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold">{editing ? "Rediger design" : "Nytt gavekort-design"}</h2>
+          <button onClick={onClose} className="text-slate-500" data-testid="btn-close-design-drawer">✕</button>
+        </div>
+        <div className="space-y-4">
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Navn</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-design-name" />
+          </div>
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Gradient (CSS)</label>
+            <input value={gradient} onChange={(e) => setGradient(e.target.value)} className="mt-1 w-full text-[12px] font-mono border border-slate-200 rounded-md px-3 py-2" data-testid="input-design-gradient" />
+            <div className="mt-2 h-20 rounded-md" style={{ background: gradient }} aria-hidden="true" />
+          </div>
+          <label className="flex items-center gap-3 text-sm text-slate-700">
+            <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} data-testid="checkbox-design-default" />
+            Standard-design
+          </label>
+          <label className="flex items-center gap-3 text-sm text-slate-700">
+            <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} data-testid="checkbox-design-active" />
+            Aktivt
+          </label>
+          {error && <div className="text-[12px] text-rose-600">{error}</div>}
+          <div className="flex justify-end gap-2 pt-4 border-t">
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            <button
+              disabled={!name.trim() || saving}
+              onClick={async () => {
+                setSaving(true); setError(null);
+                try {
+                  const body = { name: name.trim(), gradient, isDefault, isActive };
+                  if (editing) await adminModulesApi.updateGiftCardDesign(editing.id, body);
+                  else await adminModulesApi.createGiftCardDesign(body);
+                  onSaved(); onClose();
+                } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setSaving(false); }
+              }}
+              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+              data-testid="btn-save-design"
+            >{saving ? "Lagrer…" : editing ? "Lagre" : "Opprett design"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Gavekort() {
+  const qc = useQueryClient();
   const statsQ = useOrderStats(30);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
+
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const designsQ = useGiftCardDesigns({ page, search });
+  const designs = designsQ.data?.rows ?? [];
+  const total = designsQ.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / 25));
   const stats = statsQ.data;
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editing, setEditing] = useState<GiftCardDesignRow | null>(null);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/gift-cards/designs"] });
+
+  const onDelete = async (d: GiftCardDesignRow) => {
+    if (!confirm(`Slette gavekort-design «${d.name}»?`)) return;
+    await adminModulesApi.deleteGiftCardDesign(d.id);
+    refresh();
+  };
+
+  const activeCount = designs.filter((d) => d.isActive).length;
 
   return (
     <NerveShell
-      activeHub="nettbutikk"
-      brand="Royal Tan"
-      productName="MATRIX"
+      activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX"
       pageCrumbs={["Nettbutikk", "Gavekort"]}
-      pageTitle="Gavekort"
-      pageSubtitle="Salg, innløsing og saldo-administrasjon for digitale gavekort"
-      nav={nav}
-      accent={accent}
+      pageTitle="Gavekort" pageSubtitle="Design-katalog og innstillinger for digitale gavekort"
+      nav={nav} accent={accent}
       headerActions={
-        <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-gavekort">↗ Eksporter</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-utsted-gavekort">+ Utsted gavekort</button>
-        </>
+        <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-utsted-gavekort">+ Nytt design</button>
       }
     >
-      <StateNote tone="warn" testId="state-disclaimer-gavekort">
-        Backend har ingen gavekort-tabell ennå — siden viser planlagt struktur. Reelle utstedelser, saldoer og innløsninger krever egen modul.
-      </StateNote>
-
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Gavekort-oversikt (planlagt)</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Gavekort-oversikt</div>
         <div className="text-sm text-slate-500 mt-0.5">
-          {stats ? `Plattform har ${stats.totalOrders} ordre siste 30d som basis for fremtidig gavekort-måling.` : "Henter ordre-statistikk…"}
+          {stats ? `Plattform har ${stats.totalOrders} ordre siste 30d.` : "Henter ordre-statistikk…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="SOLGT 30d"    value="—"     sub="modul ikke aktiv"   delta="bygg modul"   deltaTone="neutral" icon="$" />
-        <KpiCard accent={accent} label="INNLØST 30d"  value="—"     sub="modul ikke aktiv"   delta="bygg modul"   deltaTone="neutral" icon="✓" />
-        <KpiCard accent={accent} label="AKTIVE KORT"  value="—"     sub="modul ikke aktiv"   delta="bygg modul"   deltaTone="neutral" icon="◈" />
-        <KpiCard accent={accent} label="ORDRE 30d"    value={stats ? String(stats.totalOrders) : "—"} sub={stats ? `${stats.completedOrders} fullført` : "—"} delta="ref-tall" deltaTone="up" icon="↗" />
+        <KpiCard accent={accent} label="DESIGNS"        value={designsQ.isSuccess ? String(total) : "—"} sub={`${activeCount} aktive`} icon="◈" />
+        <KpiCard accent={accent} label="STANDARD"       value={designs.find((d) => d.isDefault)?.name?.slice(0, 12) ?? "—"} sub="standard ved utstedelse" icon="★" />
+        <KpiCard accent={accent} label="AKTIVE DESIGNS" value={String(activeCount)} sub="i bruk" icon="✓" />
+        <KpiCard accent={accent} label="ORDRE 30d"      value={stats ? String(stats.totalOrders) : "—"} sub={stats ? `${stats.completedOrders} fullført` : "—"} icon="↗" />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "MODUL · MANGLER",
-            text: "Gift_cards-tabell må implementeres før reell drift",
-            sub: "Forslag: gift_cards + gift_card_transactions + delivery-jobs.",
-            onClick: goto("rapport"), testId: "ai-gavekort-0" },
           { tone: "mulighet", label: "POTENSIAL",
             text: stats ? `${stats.totalOrders} ordre / 30d gir basis for kampanje` : "Henter…",
             sub: "Julen øker typisk gavekort-salg 4x — planlegg kampanje fra 15. november.",
-            onClick: goto("rapport"), testId: "ai-gavekort-1" },
+            onClick: goto("rapport"), testId: "ai-gavekort-0" },
+          { tone: "mulighet", label: "DESIGN",
+            text: designsQ.isSuccess ? `${total} designs registrert` : "Henter…",
+            sub: "Bruk «Nytt design»-knappen for å legge til sesongbaserte varianter.",
+            onClick: () => { setEditing(null); setDrawerOpen(true); }, testId: "ai-gavekort-1" },
         ]}
       />
 
-      <Card title="Aktive gavekort" subtitle="Tabellen krever backend-implementering" className="col-span-12">
-        <StateNote testId="state-gavekort-empty">
-          Ingen gavekort kan vises før gift_cards-tabellen er bygget. Skissen til høyre viser planlagt design og innstillinger.
-        </StateNote>
+      <Card title="Gavekort-design" subtitle={designsQ.isSuccess ? `${total} ${total === 1 ? "design" : "designs"}` : "—"} className="col-span-12"
+        action={
+          <input type="text" placeholder="Søk design…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-blue-500" data-testid="input-search-design" />
+        }
+      >
+        {designsQ.isLoading && <StateNote testId="state-design-loading">Henter designs…</StateNote>}
+        {designsQ.isError && <StateNote testId="state-design-error" tone="warn">Feil: {(designsQ.error as Error).message}</StateNote>}
+        {designsQ.isSuccess && designs.length === 0 && (
+          <div className="py-10 text-center" data-testid="empty-designs">
+            <div className="text-sm text-slate-700 font-medium">Ingen gavekort-design ennå.</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett ditt første design for å aktivere gavekort-salg.</div>
+            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-design">Opprett ditt første gavekort-design</button>
+          </div>
+        )}
+        {designs.length > 0 && (
+          <>
+            <div className="grid grid-cols-3 gap-4">
+              {designs.map((d) => (
+                <div key={d.id} className={`relative rounded-md border ${d.isActive ? "border-slate-200" : "border-dashed border-slate-300 opacity-70"} overflow-hidden`} data-testid={`card-design-${d.id}`}>
+                  <div className="aspect-[7/4] p-3 text-white text-[11px] flex flex-col justify-between" style={{ background: d.gradient }}>
+                    <span className="font-semibold tracking-wider text-[10px] uppercase">Royal Tan</span>
+                    <span className="text-[9px] opacity-80">{d.name}</span>
+                    {d.isDefault && <span className="absolute top-1.5 right-1.5 text-[9px] bg-white/95 text-slate-800 px-1.5 py-0.5 rounded font-semibold">Standard</span>}
+                  </div>
+                  <div className="px-3 py-2.5 bg-white">
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm font-medium text-slate-800">{d.name}</div>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full ${d.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{d.isActive ? "Aktivt" : "Pauset"}</span>
+                    </div>
+                    <div className="flex items-center justify-end gap-3 mt-2">
+                      <button onClick={() => { setEditing(d); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} hover:underline`} data-testid={`btn-edit-design-${d.id}`}>Rediger</button>
+                      <button onClick={() => onDelete(d)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-design-${d.id}`}>Slett</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100">
+              <div className="text-[11px] text-slate-500" data-testid="text-pagination">Side {page} av {totalPages} · {total} totalt</div>
+              <div className="flex gap-2">
+                <button disabled={page <= 1} onClick={() => setPage(page - 1)} className="text-[11px] border border-slate-200 rounded px-2 py-1 disabled:opacity-50" data-testid="btn-prev-page">← Forrige</button>
+                <button disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="text-[11px] border border-slate-200 rounded px-2 py-1 disabled:opacity-50" data-testid="btn-next-page">Neste →</button>
+              </div>
+            </div>
+          </>
+        )}
       </Card>
 
-      <div className="grid grid-cols-12 gap-4">
-        <Card title="Backend-status" subtitle="Modul-tilgjengelighet" className="col-span-7">
-          <ul className="space-y-2 text-[12px] text-slate-600">
-            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>gift_cards-tabell</span><span className="text-rose-600 font-semibold">Mangler</span></li>
-            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>gift_card_transactions</span><span className="text-rose-600 font-semibold">Mangler</span></li>
-            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>e-post-levering</span><span className="text-emerald-600 font-semibold">Resend OK</span></li>
-            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>SMS-levering</span><span className="text-emerald-600 font-semibold">Twilio OK</span></li>
-            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>orders-tabell</span><span className="text-emerald-600 font-semibold">OK</span></li>
-            <li className="flex items-center justify-between border border-slate-100 rounded p-3"><span>order-stats endpoint</span><span className="text-emerald-600 font-semibold">OK</span></li>
-          </ul>
-          <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">Backend-modul må bygges før reelle gavekort kan utstedes.</div>
-        </Card>
-
-        <Card title="Gavekort-design & innstillinger" subtitle="Visuell — backend mangler" className="col-span-5">
-          <div className="space-y-5">
-            <div>
-              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Design-preview</div>
-              <div className="grid grid-cols-3 gap-2">
-                {designVarianter.map((d) => (
-                  <button
-                    key={d.id}
-                    className={`relative rounded-md p-3 text-white text-[11px] aspect-[7/4] flex flex-col justify-between transition ${d.aktiv ? `ring-2 ${accent.ring}` : "ring-1 ring-slate-200"}`}
-                    style={{ background: d.bg }}
-                    data-testid={`design-${d.id}`}
-                  >
-                    <span className="font-semibold tracking-wider text-[10px] uppercase">Royal Tan</span>
-                    <span className="text-[9px] opacity-80">{d.navn}</span>
-                    {d.aktiv && <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-white shadow" />}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Faste valører</div>
-              <div className="flex flex-wrap gap-2">
-                {valorer.map((v, i) => (
-                  <button
-                    key={i}
-                    className={`text-[12px] px-3 py-1.5 rounded-md border ${v.paa ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500"}`}
-                    data-testid={`valor-${i}`}
-                  >
-                    {v.v}
-                  </button>
-                ))}
-                <button className="text-[12px] px-3 py-1.5 rounded-md border border-dashed border-slate-300 text-slate-500 hover:bg-slate-50" data-testid="valor-custom">+ Tillat egen verdi</button>
-              </div>
-            </div>
-
-            <div>
-              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Gyldighets-periode</div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  defaultValue={24}
-                  className="w-20 text-[13px] bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5 focus:outline-none focus:bg-white tabular-nums"
-                  data-testid="input-gyldighet"
-                />
-                <span className="text-[12px] text-slate-600">måneder fra utstedelse</span>
-              </div>
-            </div>
-
-            <div>
-              <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase mb-2">Levering & varsler</div>
-              <ul className="divide-y divide-slate-100">
-                {innstillingToggles.map((t, i) => (
-                  <li key={i} className="py-2.5 flex items-start gap-3 first:pt-0 last:pb-0">
-                    <button
-                      className={`relative w-9 h-5 rounded-full shrink-0 transition ${t.paa ? accent.bg : "bg-slate-200"}`}
-                      data-testid={`toggle-innstilling-${i}`}
-                      aria-pressed={t.paa}
-                    >
-                      <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition ${t.paa ? "left-[18px]" : "left-0.5"}`} />
-                    </button>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[12px] font-medium text-slate-800">{t.label}</div>
-                      <div className="text-[10px] text-slate-500 mt-0.5">{t.desc}</div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </Card>
-      </div>
+      <DesignDrawer key={editing?.id ?? "new"} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} editing={editing} />
     </NerveShell>
   );
 }

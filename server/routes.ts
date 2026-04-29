@@ -79,6 +79,7 @@ import { registerPortalRoutes } from "./routes/portal";
 import { registerPartnerRoutes } from "./routes/partner";
 import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerAdminServicesRoutes } from "./routes/admin-services";
+import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerCheckoutRoutes } from "./routes/checkout";
 import { registerEngineApiRoutes } from "./routes/engine-api";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
@@ -581,6 +582,7 @@ export async function registerRoutes(
   setupCustomerPortalSession(app);
   registerCustomerPortalRoutes(app);
   registerAdminServicesRoutes(app);
+  registerAdminModulesRoutes(app);
   registerCheckoutRoutes(app);
   await registerEngineApiRoutes(app);
   registerCreativeStudioRoutes(app);

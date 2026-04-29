@@ -1,203 +1,189 @@
-import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, markedNav } from "./_shell";
+import { useSmsFlows, useTwilioStatus, adminModulesApi, type SmsFlowRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.pink;
 
-type FlowStatus = "ok" | "warn" | "crit" | "info" | "neutral";
+function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
+  const cls = tone === "warn" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-slate-50 border-slate-100 text-slate-500";
+  return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+}
 
-const flows: { n: string; trigger: string; antall: number; ctr: string; konv: string; status: FlowStatus; statusLabel: string }[] = [
-  {
-    n: "Forlatt-handlevogn SMS",
-    trigger: "30 min etter forlatt vogn",
-    antall: 624,
-    ctr: "18.4%",
-    konv: "9.2%",
-    status: "ok",
-    statusLabel: "Aktiv",
-  },
-  {
-    n: "Ordre-bekreftelse",
-    trigger: "Umiddelbart etter ordre",
-    antall: 412,
-    ctr: "—",
-    konv: "—",
-    status: "ok",
-    statusLabel: "Aktiv",
-  },
-  {
-    n: "Levering-varsel",
-    trigger: "Når PostNord har pakken",
-    antall: 287,
-    ctr: "12.6%",
-    konv: "—",
-    status: "ok",
-    statusLabel: "Aktiv",
-  },
-  {
-    n: "Vinn-tilbake 60 dg",
-    trigger: "60 dg uten kjøp + samtykke",
-    antall: 142,
-    ctr: "8.2%",
-    konv: "3.4%",
-    status: "ok",
-    statusLabel: "Aktiv",
-  },
-  {
-    n: "Lager-tilbake-varsel",
-    trigger: "Produkt på ønskeliste tilbake",
-    antall: 64,
-    ctr: "24.6%",
-    konv: "16.2%",
-    status: "warn",
-    statusLabel: "Trenger grep",
-  },
-  {
-    n: "Bursdags-rabatt SMS",
-    trigger: "På bursdag kl 09:00",
-    antall: 38,
-    ctr: "32.4%",
-    konv: "18.6%",
-    status: "ok",
-    statusLabel: "Aktiv",
-  },
-];
+function FlowDrawer({ open, onClose, onSaved, editing }: { open: boolean; onClose: () => void; onSaved: () => void; editing: SmsFlowRow | null }) {
+  const [name, setName] = useState(editing?.name ?? "");
+  const [trigger, setTrigger] = useState(editing?.trigger ?? "");
+  const [description, setDescription] = useState(editing?.description ?? "");
+  const [isActive, setIsActive] = useState(editing?.isActive ?? true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-const toppCtr = [32, 24, 18, 12, 8, 6, 4];
-const toppCtrLabels = ["Burs", "Lager", "Forl", "Lev", "Vinn", "Best", "Fakt"];
-
-const ytelseRader = [
-  { n: "Forlatt-handlevogn", sendt: "1 248", ctr: "18.4%", konv: "9.2%", inntekt: "kr 38 200" },
-  { n: "Ordre-bekreftelse", sendt: "824", ctr: "—", konv: "—", inntekt: "—" },
-  { n: "Levering-varsel", sendt: "574", ctr: "12.6%", konv: "—", inntekt: "—" },
-  { n: "Vinn-tilbake 60 dg", sendt: "284", ctr: "8.2%", konv: "3.4%", inntekt: "kr 8 400" },
-  { n: "Lager-tilbake-varsel", sendt: "128", ctr: "24.6%", konv: "16.2%", inntekt: "kr 12 600" },
-  { n: "Bursdags-rabatt", sendt: "76", ctr: "32.4%", konv: "18.6%", inntekt: "kr 14 800" },
-];
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex" data-testid="overlay-sms-drawer">
+      <div className="flex-1 bg-black/40" onClick={onClose} />
+      <div className="w-[460px] bg-white shadow-2xl p-6 overflow-y-auto">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold">{editing ? "Rediger SMS-flow" : "Ny SMS-flow"}</h2>
+          <button onClick={onClose} className="text-slate-500" data-testid="btn-close-sms-drawer">✕</button>
+        </div>
+        <div className="space-y-4">
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Navn</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-sms-name" />
+          </div>
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Trigger</label>
+            <input value={trigger} onChange={(e) => setTrigger(e.target.value)} placeholder="forlatt-handlevogn, ordre-bekreftelse …" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-sms-trigger" />
+          </div>
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Beskrivelse</label>
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 min-h-[80px]" data-testid="input-sms-desc" />
+          </div>
+          <label className="flex items-center gap-3 text-sm text-slate-700">
+            <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} data-testid="checkbox-sms-active" />
+            Aktivér flow
+          </label>
+          {error && <div className="text-[12px] text-rose-600">{error}</div>}
+          <div className="flex justify-end gap-2 pt-4 border-t">
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            <button
+              disabled={!name.trim() || !trigger.trim() || saving}
+              onClick={async () => {
+                setSaving(true); setError(null);
+                try {
+                  const body = { name: name.trim(), trigger: trigger.trim(), description: description || null, isActive };
+                  if (editing) await adminModulesApi.updateSmsFlow(editing.id, body);
+                  else await adminModulesApi.createSmsFlow(body);
+                  onSaved(); onClose();
+                } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setSaving(false); }
+              }}
+              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+              data-testid="btn-save-sms"
+            >{saving ? "Lagrer…" : editing ? "Lagre" : "Opprett SMS-flow"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function SmsFlows() {
+  const qc = useQueryClient();
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const flowsQ = useSmsFlows({ page, search });
+  const twilioQ = useTwilioStatus();
+  const flows = flowsQ.data?.rows ?? [];
+  const total = flowsQ.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / 25));
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editing, setEditing] = useState<SmsFlowRow | null>(null);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/sms/flows"] });
+
+  const onDelete = async (f: SmsFlowRow) => {
+    if (!confirm(`Slette SMS-flow «${f.name}»?`)) return;
+    await adminModulesApi.deleteSmsFlow(f.id);
+    refresh();
+  };
+
+  const twilioConnected = twilioQ.data?.connected ?? false;
+  const activeCount = flows.filter((f) => f.isActive).length;
+
   return (
     <NerveShell
-      activeHub="marked"
-      brand="Royal Tan"
-      productName="MATRIX"
+      activeHub="marked" brand="Royal Tan" productName="MATRIX"
       pageCrumbs={["Markedsføring", "SMS-flows"]}
-      pageTitle="SMS-flows"
-      pageSubtitle="6 aktive SMS-flows · 3 134 sendt siste 30 dager"
-      nav={markedNav("sms")}
-      accent={accent}
+      pageTitle="SMS-flows" pageSubtitle={twilioConnected ? "Twilio er tilkoblet — flowene kan sende ekte SMS" : "Twilio er ikke tilkoblet ennå"}
+      nav={markedNav("sms")} accent={accent}
       headerActions={
-        <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-templates">▤ Maler</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-sms-flow">+ Ny SMS-flow</button>
-        </>
+        <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-sms-flow">+ Ny SMS-flow</button>
       }
     >
       <div>
         <div className="text-[22px] font-semibold text-slate-900">SMS-automatisering</div>
-        <div className="text-sm text-slate-500 mt-0.5">Klaviyo-SMS · 6 aktive flows · samtykke-grad 64% av e-post-listen.</div>
+        <div className="text-sm text-slate-500 mt-0.5">{total} {total === 1 ? "flow" : "flows"} totalt · {activeCount} aktive</div>
       </div>
 
-      <div
-        className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-[12px] text-amber-800"
-        role="status"
-        data-testid="banner-sms-disclaimer"
-      >
-        <span className="font-semibold">Ikke koblet ennå:</span> SMS-flow-API-et er ikke aktivert i denne instansen. Tallene under er en illustrasjon
-        av strukturen — koble Klaviyo-SMS for ekte tall.
-      </div>
+      {twilioQ.isSuccess && !twilioConnected && (
+        <div
+          className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-[12px] text-amber-800"
+          role="status"
+          data-testid="banner-sms-twilio"
+        >
+          <span className="font-semibold">Twilio er ikke koblet til:</span> Koble Twilio-konnektoren via Innstillinger → Tjenester for å sende ekte SMS.
+          {twilioQ.data?.reason && <span className="ml-1 text-amber-700">({twilioQ.data.reason})</span>}
+        </div>
+      )}
+      {twilioQ.isSuccess && twilioConnected && (
+        <div className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800" data-testid="banner-sms-twilio-ok">
+          <span className="font-semibold">Twilio tilkoblet</span> — konto {twilioQ.data?.accountSid}. Flowene kan sende SMS.
+        </div>
+      )}
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIVE FLOWS" value="6" sub="1 utkast" delta="+1 denne måneden" deltaTone="up" icon="↻" />
-        <KpiCard accent={accent} label="SENDT 30 DG" value="3 134" sub="SMS" delta="+12% MoM" deltaTone="up" icon="◇" />
-        <KpiCard accent={accent} label="SNITT CTR" value="14%" sub="link-klikk" delta="+1.4pp" deltaTone="up" icon="◎" />
-        <KpiCard accent={accent} label="INNTEKT 30 DG" value="74k" sub="NOK fra SMS" delta="+18% MoM" deltaTone="up" icon="$" />
+        <KpiCard accent={accent} label="AKTIVE FLOWS" value={flowsQ.isSuccess ? String(activeCount) : "—"} sub={`av ${total} totalt`} icon="↻" />
+        <KpiCard accent={accent} label="TWILIO-STATUS" value={twilioConnected ? "Koblet" : "Mangler"} sub={twilioConnected ? "kan sende SMS" : "trenger oppsett"} icon="◇" />
+        <KpiCard accent={accent} label="SØK / FILTER" value={search ? "På" : "Av"} sub="filtrer i listen" icon="◎" />
+        <KpiCard accent={accent} label="SIDE" value={`${page}/${totalPages}`} sub="paginering" icon="$" />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "LAGER-VARSEL TRØBLER", text: "Lager-tilbake-flow har 14% bounce-rate siste 7 d", sub: "Sjekk telefonnummer-validering — 8 ugyldige numre i logg." },
-          { tone: "mulighet", label: "BURSDAGS-FLOW SKINNER", text: "Bursdag-SMS gir 32% CTR — best av alle flows", sub: "Vurder å forskyve sendetidspunkt fra 09:00 til 11:00 (test pågår)." },
+          { tone: twilioConnected ? "mulighet" : "advarsel", label: "TWILIO",
+            text: twilioConnected ? "Twilio er klart for sending" : "Twilio må kobles før flows kan trigge",
+            sub: twilioConnected ? "Test en flow med en testbruker først." : "Innstillinger → Tjenester → Twilio." },
+          { tone: "mulighet", label: "OPPSETT", text: total === 0 ? "Ingen flows ennå" : `${total} flows opprettet`,
+            sub: total === 0 ? "Forlatt-handlevogn er ofte den mest verdifulle starten." : "Vurder å pause flows som ikke gir CTR." },
         ]}
       />
 
-      <Card
-        title="SMS-flows"
-        subtitle="Sortert etter volum siste 30 dager"
-        action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-all-sms-flows">Se alle 6 →</button>}
+      <Card title="SMS-flows" subtitle={`${total} ${total === 1 ? "flow" : "flows"}`}
+        action={
+          <input type="text" placeholder="Søk flow…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 w-44 focus:outline-none focus:ring-1 focus:ring-pink-500" data-testid="input-search-sms" />
+        }
       >
-        <ul className="divide-y divide-slate-100">
-          {flows.map((f, i) => (
-            <li
-              key={i}
-              className="py-3.5 flex items-center gap-4 hover:bg-slate-50 -mx-3 px-3 rounded transition"
-              data-testid={`row-sms-flow-${i}`}
-            >
-              <div className="w-9 h-9 rounded-md bg-pink-50 text-pink-600 grid place-items-center text-sm shrink-0">◇</div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-slate-800" data-testid={`text-sms-name-${i}`}>{f.n}</span>
-                  <StatusPill tone={f.status}>{f.statusLabel}</StatusPill>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1" data-testid={`text-sms-trigger-${i}`}>Utløser: {f.trigger}</div>
+        {flowsQ.isLoading && <StateNote testId="state-flows-loading">Henter flows…</StateNote>}
+        {flowsQ.isError && <StateNote testId="state-flows-error" tone="warn">Feil: {(flowsQ.error as Error).message}</StateNote>}
+        {flowsQ.isSuccess && flows.length === 0 && (
+          <div className="py-10 text-center" data-testid="empty-sms-flows">
+            <div className="text-sm text-slate-700 font-medium">Ingen SMS-flows ennå.</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett din første flow for å begynne å automatisere SMS-utsendelser.</div>
+            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-sms">Opprett din første SMS-flow</button>
+          </div>
+        )}
+        {flows.length > 0 && (
+          <>
+            <ul className="divide-y divide-slate-100">
+              {flows.map((f, i) => (
+                <li key={f.id} className="py-3.5 flex items-center gap-4 hover:bg-slate-50 -mx-3 px-3 rounded transition" data-testid={`row-sms-flow-${i}`}>
+                  <div className="w-9 h-9 rounded-md bg-pink-50 text-pink-600 grid place-items-center text-sm shrink-0">◇</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-slate-800" data-testid={`text-sms-name-${i}`}>{f.name}</span>
+                      <StatusPill tone={f.isActive ? "ok" : "neutral"}>{f.isActive ? "Aktiv" : "Pauset"}</StatusPill>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1" data-testid={`text-sms-trigger-${i}`}>Utløser: {f.trigger}{f.description ? ` · ${f.description}` : ""}</div>
+                  </div>
+                  <button onClick={() => { setEditing(f); setDrawerOpen(true); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-sms-${i}`}>Rediger</button>
+                  <button onClick={() => onDelete(f)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-sms-${i}`}>Slett</button>
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100">
+              <div className="text-[11px] text-slate-500" data-testid="text-pagination">Side {page} av {totalPages} · {total} totalt</div>
+              <div className="flex gap-2">
+                <button disabled={page <= 1} onClick={() => setPage(page - 1)} className="text-[11px] border border-slate-200 rounded px-2 py-1 disabled:opacity-50" data-testid="btn-prev-page">← Forrige</button>
+                <button disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="text-[11px] border border-slate-200 rounded px-2 py-1 disabled:opacity-50" data-testid="btn-next-page">Neste →</button>
               </div>
-              <div className="text-right shrink-0 w-20">
-                <div className="text-[11px] text-slate-500">Sendt 30d</div>
-                <div className="text-sm font-semibold text-slate-800 tabular-nums" data-testid={`text-sms-sent-${i}`}>{f.antall.toLocaleString("no-NO")}</div>
-              </div>
-              <div className="text-right shrink-0 w-16">
-                <div className="text-[11px] text-slate-500">CTR</div>
-                <div className="text-sm font-semibold text-slate-800 tabular-nums">{f.ctr}</div>
-              </div>
-              <div className="text-right shrink-0 w-16">
-                <div className="text-[11px] text-slate-500">Konv.</div>
-                <div className={`text-sm font-semibold ${accent.text} tabular-nums`}>{f.konv}</div>
-              </div>
-              <button className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-sms-${i}`}>Rediger →</button>
-            </li>
-          ))}
-        </ul>
+            </div>
+          </>
+        )}
       </Card>
 
-      <div className="grid grid-cols-12 gap-4">
-        <Card
-          title="Topp 7 SMS — CTR"
-          subtitle="Siste 30 dager (%)"
-          className="col-span-6"
-        >
-          <Bars data={toppCtr} color={accent.hex} labels={toppCtrLabels} height={160} highlight={0} />
-          <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-            Topper: <span className="font-semibold text-slate-800">Bursdags-rabatt</span> 32% CTR · 4× snittet for transaksjons-SMS.
-          </div>
-        </Card>
-
-        <Card
-          title="Ytelse per flow"
-          subtitle="Siste 30 dager"
-          className="col-span-6"
-        >
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Flow</th>
-                <th className="text-right">Sendt</th>
-                <th className="text-right">CTR</th>
-                <th className="text-right">Konv.</th>
-                <th className="text-right">Inntekt</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ytelseRader.map((r, i) => (
-                <tr key={i} className="border-b border-slate-50 last:border-0" data-testid={`row-sms-perf-${i}`}>
-                  <td className="py-2 text-slate-800 font-medium">{r.n}</td>
-                  <td className="text-right tabular-nums text-slate-500">{r.sendt}</td>
-                  <td className="text-right tabular-nums">{r.ctr}</td>
-                  <td className="text-right tabular-nums font-semibold text-slate-800">{r.konv}</td>
-                  <td className={`text-right tabular-nums font-semibold ${accent.text}`}>{r.inntekt}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-      </div>
+      <FlowDrawer key={editing?.id ?? "new"} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} editing={editing} />
     </NerveShell>
   );
 }
