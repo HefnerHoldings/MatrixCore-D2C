@@ -678,17 +678,25 @@ export function OrbButton({
   onPointerEnter,
   isDnd,
 }: OrbButtonProps) {
+  // Plasser hjelpetekst-pillen over orben, men forskyv den horisontalt
+  // mot midten av skjermen så den ikke kuttes av kanten når orben snappes
+  // til høyre eller venstre side. Pilen er absolutt-posisjonert relativt
+  // til container-en og påvirker derfor IKKE container-bredden / orbens
+  // logiske posisjon.
+  const isNearRight = typeof window !== "undefined" && position.x > window.innerWidth / 2;
+  const hintHorizontalAlign: { left?: string | number; right?: string | number; transform: string } = isNearRight
+    ? { right: 0, transform: "translateY(-100%)" }
+    : { left: 0, transform: "translateY(-100%)" };
+
   return (
     <div
       style={{
         position: "fixed",
-        left: position.x - ORB_SIZE / 2 - 16,
-        top: position.y - ORB_SIZE / 2 - 30,
+        left: position.x - ORB_SIZE / 2,
+        top: position.y - ORB_SIZE / 2,
+        width: ORB_SIZE,
+        height: ORB_SIZE,
         zIndex: 9999,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 6,
         cursor: isDragging ? "grabbing" : "grab",
         touchAction: "none",
         userSelect: "none",
@@ -704,6 +712,9 @@ export function OrbButton({
     >
       {orbState !== "idle" && orbState !== "dreaming" && (
         <div style={{
+          position: "absolute",
+          top: -8,
+          ...hintHorizontalAlign,
           background: "rgba(10,10,15,0.85)",
           border: "1px solid rgba(255,255,255,0.1)",
           borderRadius: 6,
@@ -712,6 +723,7 @@ export function OrbButton({
           color: orbState === "listening" ? "#60a5fa" : orbState === "thinking" ? "#c084fc" : "#34d399",
           letterSpacing: 0.5,
           whiteSpace: "nowrap",
+          pointerEvents: "none",
         }}>
           {orbMode === "live" && realtimeConnected
             ? (orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : "Live — snakker...")
@@ -721,6 +733,9 @@ export function OrbButton({
       )}
       {orbState === "idle" && !isOpen && (
         <div style={{
+          position: "absolute",
+          top: -8,
+          ...hintHorizontalAlign,
           background: "rgba(10,10,15,0.92)",
           border: "1px solid rgba(212,175,55,0.35)",
           borderRadius: 8,
@@ -731,11 +746,12 @@ export function OrbButton({
           whiteSpace: "nowrap",
           boxShadow: "0 4px 14px rgba(0,0,0,0.45), 0 0 18px rgba(212,175,55,0.18)",
           fontWeight: 500,
+          pointerEvents: "none",
         }}>
           AI-assistent — trykk for å snakke
         </div>
       )}
-      <div style={{ position: "relative" }} className="orb-container">
+      <div style={{ position: "relative", width: ORB_SIZE, height: ORB_SIZE }} className="orb-container">
         {showNotificationDot && !isOpen && (
           <div className="notification-dot" />
         )}
