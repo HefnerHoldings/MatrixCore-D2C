@@ -21,7 +21,7 @@ export type HandleResult =
   | { ok: true; deduped: boolean; eventType: string }
   | { ok: false; error: string };
 
-interface VippsEvent {
+export interface VippsEvent {
   id?: string;
   eventId?: string;
   idempotencyKey?: string;     // Vipps' kanoniske retry-id (ePayment v1 + Recurring v3)
@@ -40,7 +40,56 @@ interface VippsEvent {
   success?: boolean;
 }
 
-function pickEventType(e: VippsEvent): string {
+export type VippsRoute =
+  | "captured"
+  | "refunded"
+  | "cancelled"
+  | "failed"
+  | "agreement"
+  | "unknown";
+
+/**
+ * Returnerer dispatcher-kategorien som `handleVippsEvent` ville rutet
+ * `event` til. Holdes som ren funksjon for å gjøre rute-tabellen
+ * regresjons-testbar uten DB.
+ */
+export function routeVippsEvent(event: VippsEvent): VippsRoute {
+  const eventType = pickVippsEventType(event);
+  if (
+    eventType.includes("captured") ||
+    eventType.includes("authorized.v1") ||
+    eventType === "recurring.charge.captured.v1"
+  ) return "captured";
+  if (eventType.includes("refunded")) return "refunded";
+  if (
+    eventType.includes("aborted") ||
+    eventType.includes("cancelled") ||
+    eventType.includes("expired") ||
+    eventType.includes("terminated")
+  ) return "cancelled";
+  if (
+    eventType.includes("failed") ||
+    (eventType.includes("recurring.charge") && event.success === false)
+  ) return "failed";
+  if (eventType.includes("agreement")) return "agreement";
+  return "unknown";
+}
+
+/**
+ * Vipps-dedupe id. `idempotencyKey` (ePayment v1 + Recurring v3) er den
+ * kanoniske retry-id-en og foretrekkes alltid. Faller tilbake til `id` /
+ * `eventId`. Aller sist syntetiseres en stabil id fra reference + type +
+ * timestamp — aldri `Date.now()`, da ville retries fått ulik id og brutt
+ * idempotensen i `payment_events`.
+ */
+export function pickVippsEventId(event: VippsEvent): string {
+  return event.idempotencyKey
+    ?? event.id
+    ?? event.eventId
+    ?? `${pickReference(event) ?? "unknown"}:${pickVippsEventType(event)}:${event.timestamp ?? "no-ts"}`;
+}
+
+export function pickVippsEventType(e: VippsEvent): string {
   // Vipps ePayment v1 sender state-navn i `name` (f.eks. "CAPTURED"). Lower-
   // case slik at vår eksisterende `includes("captured")`-dispatcher matcher.
   // Vipps Recurring v3 bruker `name` for full event-type ("RECURRING.CHARGE.
@@ -62,17 +111,10 @@ export async function handleVippsEvent(
   event: VippsEvent & { id?: string },
   frontId: string | null,
 ): Promise<HandleResult> {
-  // `idempotencyKey` er Vipps' kanoniske retry-id og skal foretrekkes som
-  // dedupe-key. Først deretter faller vi tilbake på `id`/`eventId`. Aller
-  // sist syntetiserer vi en stabil id (uten Date.now() — det skal aldri
-  // være med, siden retries da ville fått ulik id og brutt idempotensen;
-  // bruker `event.timestamp` hvis den finnes, ellers en konstant slik at
-  // bare ÉN slik "ukjent" event kan logges per (reference, type)).
-  const eventId = event.idempotencyKey
-    ?? event.id
-    ?? event.eventId
-    ?? `${pickReference(event) ?? "unknown"}:${pickEventType(event)}:${event.timestamp ?? "no-ts"}`;
-  const eventType = pickEventType(event);
+  // Dedupe-id-prioriteringen er sentralisert i `pickVippsEventId` slik at
+  // den kan regresjons-testes uten DB. Se kommentar der for begrunnelse.
+  const eventId = pickVippsEventId(event);
+  const eventType = pickVippsEventType(event);
 
   // 1) Idempotency-check + audit-log insert
   try {
@@ -93,20 +135,16 @@ export async function handleVippsEvent(
     throw err;
   }
 
-  // 2) Dispatch
+  // 2) Dispatch — rute-tabellen kommer fra `routeVippsEvent` slik at den
+  //    kan regresjons-testes som ren funksjon uten DB.
   try {
-    if (eventType.includes("captured") || eventType.includes("authorized.v1") || eventType === "recurring.charge.captured.v1") {
-      await onPaymentCaptured(event);
-    } else if (eventType.includes("refunded")) {
-      await onPaymentRefunded(event);
-    } else if (eventType.includes("aborted") || eventType.includes("cancelled") || eventType.includes("expired") || eventType.includes("terminated")) {
-      await onPaymentCancelled(event);
-    } else if (eventType.includes("failed") || (eventType.includes("recurring.charge") && event.success === false)) {
-      await onPaymentFailed(event);
-    } else if (eventType.includes("agreement")) {
-      await onAgreementUpdated(event);
-    } else {
-      logger.info(TAG, `unhandled ${eventType} (id=${eventId})`);
+    switch (routeVippsEvent(event)) {
+      case "captured":  await onPaymentCaptured(event); break;
+      case "refunded":  await onPaymentRefunded(event); break;
+      case "cancelled": await onPaymentCancelled(event); break;
+      case "failed":    await onPaymentFailed(event); break;
+      case "agreement": await onAgreementUpdated(event); break;
+      case "unknown":   logger.info(TAG, `unhandled ${eventType} (id=${eventId})`); break;
     }
     return { ok: true, deduped: false, eventType };
   } catch (err: unknown) {
@@ -193,7 +231,7 @@ async function onPaymentFailed(event: VippsEvent): Promise<void> {
   await db.update(payments).set({
     status: "failed",
     failureCode: event.state ?? event.status ?? "vipps_failed",
-    failureMessage: pickEventType(event),
+    failureMessage: pickVippsEventType(event),
     updatedAt: new Date(),
   }).where(eq(payments.id, payment.id));
   if (payment.orderId) {

@@ -37,6 +37,35 @@ interface KlarnaPushBody {
   _orderId?: string;
 }
 
+export interface KlarnaFetchedOrderState {
+  status?: string;
+  captured_amount?: number;
+  refunded_amount?: number;
+  fraud_status?: string;
+}
+
+/**
+ * State-derivert dedupe-id for Klarna. Push-bodyen er typisk kun
+ * `{ "order_id": "..." }` — den kan derfor IKKE alene gi en stabil id som
+ * skiller mellom retries (samme tilstand) og ekte state-overganger
+ * (fraud accepted → captured → refunded). Vi henter ordren fra Klarna,
+ * og bygger en deterministisk nøkkel av (order_id, status, captured,
+ * refunded, fraud_status). Dette gjør at retry av samme tilstand dedupes
+ * via UNIQUE-constraint på `payment_events.providerEventId`, mens neste
+ * tilstand får en ny id og blir prosessert. Holdes som ren funksjon for
+ * regresjons-testing.
+ */
+export function buildKlarnaStateEventId(
+  orderId: string,
+  fetched: KlarnaFetchedOrderState,
+): string {
+  const status = String(fetched.status ?? "").toUpperCase();
+  const captured = Number(fetched.captured_amount ?? 0);
+  const refunded = Number(fetched.refunded_amount ?? 0);
+  const fraudStatus = String(fetched.fraud_status ?? "").toUpperCase();
+  return `klarna:${orderId}:${status || "_"}:${captured}:${refunded}:${fraudStatus || "_"}`;
+}
+
 export async function handleKlarnaEvent(
   event: { eventId: string; eventType: string; data: unknown },
   frontId: string | null,
@@ -101,12 +130,9 @@ export async function handleKlarnaEvent(
     return { ok: true, deduped: false, eventType };
   }
 
-  // 3) Bygg state-derivert dedupe-key fra faktisk Klarna-tilstand.
-  const status = String(klarnaOrder.status ?? "").toUpperCase();
-  const captured = Number(klarnaOrder.captured_amount ?? 0);
-  const refunded = Number(klarnaOrder.refunded_amount ?? 0);
-  const fraudStatus = String(klarnaOrder.fraud_status ?? "").toUpperCase();
-  const stateEventId = `klarna:${orderId}:${status || "_"}:${captured}:${refunded}:${fraudStatus || "_"}`;
+  // 3) Bygg state-derivert dedupe-key fra faktisk Klarna-tilstand. Se
+  //    `buildKlarnaStateEventId` for begrunnelse.
+  const stateEventId = buildKlarnaStateEventId(orderId, klarnaOrder);
 
   try {
     await db.insert(paymentEvents).values({
