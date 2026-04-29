@@ -7,8 +7,11 @@ import { db } from "../db";
 import { eq, and, desc } from "drizzle-orm";
 import { payments, paymentProviders } from "@shared/schema/payments";
 import { orders } from "@shared/schema/orders";
-import { resolveProvider, getPublishableKey } from "../services/payments/registry";
+import { resolveProvider, getPublishableKey, getProviderPublicConfig } from "../services/payments/registry";
 import { handleStripeEvent } from "../services/payments/stripe-webhook-handler";
+import { handleVippsEvent } from "../services/payments/vipps-webhook-handler";
+import { handleKlarnaEvent } from "../services/payments/klarna-webhook-handler";
+import { KlarnaAdapter } from "../services/payments/klarna-adapter";
 import { PaymentProviderError } from "../services/payments/payment-provider";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
@@ -71,6 +74,112 @@ export function registerPaymentRoutes(app: Express): void {
   );
 
   // ===================================================================
+  // Webhook — Vipps. URL: /api/webhooks/vipps/:frontId
+  // Signatur i `Authorization: HMAC <base64>` (vi støtter også
+  // `vipps-signature`-header for kompatibilitet).
+  // ===================================================================
+  app.post(
+    "/api/webhooks/vipps/:frontId",
+    asyncHandler(async (req: Request, res: Response) => {
+      const frontIdParam = req.params.frontId;
+      const frontId = frontIdParam === "default" ? null : frontIdParam;
+      const signature = (req.headers["authorization"] as string | undefined)
+        ?? (req.headers["vipps-signature"] as string | undefined);
+      if (!signature) {
+        res.status(400).json({ ok: false, error: "missing signature header" });
+        return;
+      }
+      let provider;
+      try {
+        provider = await resolveProvider(frontId, "vipps");
+      } catch (err: unknown) {
+        const code = err instanceof PaymentProviderError ? err.code : "unknown";
+        logger.error(TAG, `vipps webhook resolve failed`, { frontId, code, error: String(err) });
+        res.status(503).json({ ok: false, error: code });
+        return;
+      }
+      const rawBody = req.rawBody as Buffer | string | undefined;
+      if (!rawBody) {
+        res.status(400).json({ ok: false, error: "raw body unavailable" });
+        return;
+      }
+      let verified;
+      try {
+        verified = provider.verifyWebhook(rawBody, signature);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error(TAG, `vipps webhook signature failed`, { frontId, error: msg });
+        res.status(400).json({ ok: false, error: "signature_invalid" });
+        return;
+      }
+      const event = verified.data as Record<string, unknown>;
+      const result = await handleVippsEvent({ ...event, id: verified.eventId } as never, frontId);
+      if (!result.ok) {
+        res.status(500).json({ ok: false, error: result.error });
+        return;
+      }
+      res.json({ ok: true, deduped: result.deduped, eventType: result.eventType });
+    }),
+  );
+
+  // ===================================================================
+  // Webhook — Klarna. URL: /api/webhooks/klarna/:frontId
+  // Signatur: shared bearer-token i `Authorization`-header.
+  // ===================================================================
+  app.post(
+    "/api/webhooks/klarna/:frontId",
+    asyncHandler(async (req: Request, res: Response) => {
+      const frontIdParam = req.params.frontId;
+      const frontId = frontIdParam === "default" ? null : frontIdParam;
+      const signature = (req.headers["authorization"] as string | undefined)
+        ?? (req.query.token ? `Bearer ${req.query.token as string}` : undefined);
+      if (!signature) {
+        res.status(401).json({ ok: false, error: "missing authorization" });
+        return;
+      }
+      let provider;
+      try {
+        provider = await resolveProvider(frontId, "klarna");
+      } catch (err: unknown) {
+        const code = err instanceof PaymentProviderError ? err.code : "unknown";
+        logger.error(TAG, `klarna webhook resolve failed`, { frontId, code, error: String(err) });
+        res.status(503).json({ ok: false, error: code });
+        return;
+      }
+      if (!(provider instanceof KlarnaAdapter)) {
+        res.status(503).json({ ok: false, error: "klarna_provider_invalid" });
+        return;
+      }
+      const rawBody = (req.rawBody as Buffer | string | undefined) ?? "";
+      let verified;
+      try {
+        verified = provider.verifyWebhook(rawBody, signature);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error(TAG, `klarna webhook signature failed`, { frontId, error: msg });
+        res.status(401).json({ ok: false, error: "signature_invalid" });
+        return;
+      }
+      // Klarna sender ofte order_id som path-/query-parameter når URL-en er
+      // konfigurert med `{checkout.order.id}` placeholder. Slå sammen begge.
+      const queryOrder = (req.query.order_id as string | undefined)
+        ?? (req.query.orderId as string | undefined);
+      const data = (verified.data as Record<string, unknown>) ?? {};
+      if (queryOrder && !data.order_id) data.order_id = queryOrder;
+      const result = await handleKlarnaEvent(
+        { eventId: verified.eventId, eventType: verified.eventType, data },
+        frontId,
+        provider,
+      );
+      if (!result.ok) {
+        res.status(500).json({ ok: false, error: result.error });
+        return;
+      }
+      res.json({ ok: true, deduped: result.deduped, eventType: result.eventType });
+    }),
+  );
+
+  // ===================================================================
   // POST /api/checkout/psp-session — opprett PaymentIntent eller
   // Checkout-redirect for en eksisterende ordre. Brukes når
   // CheckoutPipeline returnerte requirePsp:true, eller når kunden
@@ -78,6 +187,10 @@ export function registerPaymentRoutes(app: Express): void {
   // ===================================================================
   const pspSessionSchema = z.object({
     orderId: z.string(),
+    // Hvilken PSP kunden valgte i checkout. Stripe støtter både intent
+    // (Elements/PaymentIntent) og redirect (Checkout Session). Vipps og
+    // Klarna er redirect-only — vi tvinger mode=redirect for dem under.
+    provider: z.enum(["stripe", "vipps", "klarna"]).default("stripe"),
     mode: z.enum(["intent", "redirect"]).default("intent"),
     successUrl: z.string().url().optional(),
     cancelUrl: z.string().url().optional(),
@@ -97,7 +210,11 @@ export function registerPaymentRoutes(app: Express): void {
       }
 
       try {
-        const provider = await resolveProvider(order.frontId ?? null, "stripe");
+        const providerKey = parsed.data.provider;
+        const provider = await resolveProvider(order.frontId ?? null, providerKey);
+        // Vipps og Klarna har ingen "intent"-flyt — initiate-payment /
+        // checkout-create returnerer alltid en redirect-URL.
+        const effectiveMode = providerKey === "stripe" ? parsed.data.mode : "redirect";
         const amount = Number(order.orderValue ?? 0);
         if (amount <= 0) {
           res.status(400).json({ ok: false, error: "invalid_amount" });
@@ -110,7 +227,7 @@ export function registerPaymentRoutes(app: Express): void {
           phone: order.phone,
         };
 
-        if (parsed.data.mode === "redirect") {
+        if (effectiveMode === "redirect") {
           const session = await provider.createCheckoutSession({
             orderId: order.id,
             amount,
@@ -122,6 +239,7 @@ export function registerPaymentRoutes(app: Express): void {
           });
           res.json({
             ok: true,
+            provider: providerKey,
             mode: "redirect",
             paymentId: session.paymentId,
             redirectUrl: session.redirectUrl,
@@ -137,9 +255,10 @@ export function registerPaymentRoutes(app: Express): void {
           customer,
           description: `Ordre ${order.id}`,
         });
-        const publishableKey = await getPublishableKey(order.frontId ?? null, "stripe");
+        const publishableKey = await getPublishableKey(order.frontId ?? null, providerKey);
         res.json({
           ok: true,
+          provider: providerKey,
           mode: "intent",
           paymentId: intent.paymentId,
           paymentIntentId: intent.providerPaymentIntentId,
@@ -166,11 +285,30 @@ export function registerPaymentRoutes(app: Express): void {
     "/api/checkout/psp-config",
     asyncHandler(async (req: Request, res: Response) => {
       const frontId = (req.query.frontId as string) || req.front?.front?.id || null;
-      const publishableKey = await getPublishableKey(frontId, "stripe").catch(() => null);
+      // Sjekk om hver PSP er konfigurert ved å se etter en aktiv provider-rad
+      // (front-spesifikk med fallback til null-frontId).
+      async function isConfigured(provider: "stripe" | "vipps" | "klarna"): Promise<boolean> {
+        try {
+          await resolveProvider(frontId, provider);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+      const [stripeOk, vippsOk, klarnaOk] = await Promise.all([
+        isConfigured("stripe"),
+        isConfigured("vipps"),
+        isConfigured("klarna"),
+      ]);
+      const publishableKey = stripeOk
+        ? await getPublishableKey(frontId, "stripe").catch(() => null)
+        : null;
       res.json({
         ok: true,
         frontId,
-        stripe: { configured: Boolean(publishableKey), publishableKey },
+        stripe: { configured: stripeOk, publishableKey },
+        vipps: { configured: vippsOk },
+        klarna: { configured: klarnaOk },
       });
     }),
   );
@@ -268,7 +406,7 @@ export function registerPaymentRoutes(app: Express): void {
   const upsertProviderSchema = z.object({
     id: z.string().optional(),
     frontId: z.string().nullable().optional(),
-    provider: z.string().default("stripe"),
+    provider: z.enum(["stripe", "vipps", "klarna"]).default("stripe"),
     mode: z.enum(["test", "live"]).default("test"),
     accountLabel: z.string().optional().nullable(),
     publishableKey: z.string().optional().nullable(),
@@ -276,9 +414,28 @@ export function registerPaymentRoutes(app: Express): void {
     webhookSecret: z.string().optional().nullable(),
     markets: z.array(z.string()).default([]),
     isActive: z.boolean().default(true),
+    // vendor-spesifikk konfig — fri jsonb. Vi maskerer ut alt som heter
+    // *secret*/*password*/*token*/*private*/*key* i `maskedView`. Vi
+    // maskerer eksplisitt alle felt som inneholder "key" (subscriptionKey,
+    // apiKey, accessKey o.l.) for å aldri returnere rå hemmeligheter.
+    config: z.record(z.string(), z.unknown()).default({}),
   });
 
+  // Felt-navn vi anser som hemmelige i `payment_providers.config`.
+  // OBS: `key` matcher subscriptionKey/apiKey/accessKey etc. — `clientId`,
+  // `username`, `merchantSerialNumber` matcher ikke.
+  const SENSITIVE_CONFIG_KEY = /secret|password|token|private|key/i;
+
   function maskedView(row: typeof paymentProviders.$inferSelect) {
+    const rawConfig = (row.config as Record<string, unknown> | null) ?? {};
+    const safeConfig: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rawConfig)) {
+      if (SENSITIVE_CONFIG_KEY.test(k) && typeof v === "string" && v.length > 0) {
+        safeConfig[k] = `••••${v.slice(-4)}`;
+      } else {
+        safeConfig[k] = v;
+      }
+    }
     return {
       id: row.id,
       frontId: row.frontId,
@@ -288,11 +445,26 @@ export function registerPaymentRoutes(app: Express): void {
       publishableKey: row.publishableKey,
       secretKeyLast4: row.secretKey ? `••••${row.secretKey.slice(-4)}` : null,
       webhookSecretLast4: row.webhookSecret ? `••••${row.webhookSecret.slice(-4)}` : null,
+      config: safeConfig,
       markets: row.markets ?? [],
       isActive: row.isActive,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
+  }
+
+  function mergeConfig(
+    existing: Record<string, unknown> | null,
+    incoming: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const base = { ...(existing ?? {}) };
+    for (const [k, v] of Object.entries(incoming)) {
+      // Hvis verdien er en maskert "••••xxxx"-streng, bevarer vi gammel
+      // verdi. Tom streng = behold også.
+      if (typeof v === "string" && (v.startsWith("••••") || v.length === 0)) continue;
+      base[k] = v;
+    }
+    return base;
   }
 
   app.get("/api/admin/payment-providers", requireAdmin, asyncHandler(async (req, res) => {
@@ -316,6 +488,7 @@ export function registerPaymentRoutes(app: Express): void {
       // Update — bevar eksisterende secrets hvis ikke oppgitt
       const [existing] = await db.select().from(paymentProviders).where(eq(paymentProviders.id, id)).limit(1);
       if (!existing) { res.status(404).json({ ok: false, error: "not_found" }); return; }
+      const mergedConfig = mergeConfig(existing.config as Record<string, unknown> | null, values.config);
       const updated = await db.update(paymentProviders).set({
         frontId: normFrontId,
         provider: values.provider,
@@ -324,6 +497,7 @@ export function registerPaymentRoutes(app: Express): void {
         publishableKey: values.publishableKey ?? existing.publishableKey,
         secretKey: values.secretKey || existing.secretKey,
         webhookSecret: values.webhookSecret || existing.webhookSecret,
+        config: mergedConfig,
         markets: values.markets,
         isActive: values.isActive,
         updatedAt: new Date(),
@@ -338,6 +512,18 @@ export function registerPaymentRoutes(app: Express): void {
       res.status(400).json({ ok: false, error: "secretKey og webhookSecret er pålagt for nye konfig" });
       return;
     }
+    // Per-vendor påkrevde felter
+    if (values.provider === "vipps") {
+      const c = values.config ?? {};
+      if (!c.clientId || !c.subscriptionKey || !c.merchantSerialNumber) {
+        res.status(400).json({ ok: false, error: "vipps krever clientId, subscriptionKey og merchantSerialNumber i config" });
+        return;
+      }
+    }
+    if (values.provider === "klarna" && !values.publishableKey) {
+      res.status(400).json({ ok: false, error: "klarna krever username (publishableKey)" });
+      return;
+    }
 
     try {
       const inserted = await db.insert(paymentProviders).values({
@@ -348,6 +534,7 @@ export function registerPaymentRoutes(app: Express): void {
         publishableKey: values.publishableKey ?? null,
         secretKey: values.secretKey,
         webhookSecret: values.webhookSecret,
+        config: values.config,
         markets: values.markets,
         isActive: values.isActive,
       }).returning();

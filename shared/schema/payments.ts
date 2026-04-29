@@ -27,6 +27,10 @@ export const paymentProviders = pgTable("payment_providers", {
   publishableKey: text("publishable_key"),       // klient-side
   secretKey: text("secret_key"),                 // server-side, maskeres i API
   webhookSecret: text("webhook_secret"),         // signaturverifisering
+  // config = vendor-spesifikke felter som ikke passer i de generiske kolonnene.
+  // Vipps:  { subscriptionKey, merchantSerialNumber, clientId }
+  // Klarna: { region: 'eu'|'na'|'oc', enabledProducts: string[] }
+  config: jsonb("config").default(sql`'{}'::jsonb`),
   markets: text("markets").array().default(sql`'{}'::text[]`), // tom = alle
   isActive: boolean("is_active").default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),

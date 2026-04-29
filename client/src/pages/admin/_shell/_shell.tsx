@@ -241,7 +241,9 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
         { id: "apinokler", label: "API-nøkler",         icon: <span>⌕</span>,  active: isActive("apinokler") },
         { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },
         { id: "regnskap",  label: "Regnskaps-system",   icon: <span>∑</span>,  active: isActive("regnskap") },
-        { id: "betalinger", label: "Betalinger (Stripe)", icon: <span>$</span>, active: isActive("betalinger") },
+        { id: "stripe",    label: "Betalinger · Stripe", icon: <span>$</span>, active: isActive("betalinger") || isActive("stripe") },
+        { id: "vipps",     label: "Betalinger · Vipps",  icon: <span>V</span>, active: isActive("vipps") },
+        { id: "klarna",    label: "Betalinger · Klarna", icon: <span>K</span>, active: isActive("klarna") },
       ],
     },
     {

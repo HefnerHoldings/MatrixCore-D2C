@@ -14,6 +14,8 @@ import { eq, and, isNull, sql } from "drizzle-orm";
 import { paymentProviders } from "@shared/schema/payments";
 import { sites } from "@shared/schema/system";
 import { StripeAdapter } from "./stripe-adapter";
+import { VippsAdapter } from "./vipps-adapter";
+import { KlarnaAdapter, type KlarnaRegion, type KlarnaProductCode } from "./klarna-adapter";
 import {
   type PaymentProvider,
   type PaymentProviderMode,
@@ -29,6 +31,7 @@ interface ResolvedConfig {
   publishableKey: string | null;
   secretKey: string;
   webhookSecret: string;
+  config: Record<string, unknown>;
   frontId: string | null;
 }
 
@@ -66,6 +69,7 @@ async function loadConfig(frontId: string | null, provider: string): Promise<Res
           publishableKey: r.publishableKey ?? null,
           secretKey: r.secretKey,
           webhookSecret: r.webhookSecret,
+          config: (r.config as Record<string, unknown> | null) ?? {},
           frontId,
         };
       }
@@ -89,6 +93,7 @@ async function loadConfig(frontId: string | null, provider: string): Promise<Res
         publishableKey: r.publishableKey ?? null,
         secretKey: r.secretKey,
         webhookSecret: r.webhookSecret,
+        config: (r.config as Record<string, unknown> | null) ?? {},
         frontId: null,
       };
     }
@@ -105,6 +110,7 @@ async function loadConfig(frontId: string | null, provider: string): Promise<Res
         publishableKey: siteRows[0].stripePublishableKey ?? null,
         secretKey: siteRows[0].stripeSecretKey,
         webhookSecret: siteRows[0].stripeWebhookSecret,
+        config: {},
         frontId: null,
       };
     }
@@ -117,6 +123,7 @@ async function loadConfig(frontId: string | null, provider: string): Promise<Res
         publishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? null,
         secretKey: process.env.STRIPE_SECRET_KEY,
         webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+        config: {},
         frontId: null,
       };
     }
@@ -148,6 +155,34 @@ export async function resolveProvider(frontId: string | null, provider: string):
       secretKey: cfg.secretKey,
       webhookSecret: cfg.webhookSecret,
     });
+  } else if (provider === "vipps") {
+    const c = cfg.config ?? {};
+    adapter = new VippsAdapter({
+      frontId: cfg.frontId,
+      providerAccountId: cfg.providerAccountId,
+      mode: cfg.mode,
+      clientId: String(c.clientId ?? ""),
+      clientSecret: cfg.secretKey,
+      subscriptionKey: String(c.subscriptionKey ?? ""),
+      merchantSerialNumber: String(c.merchantSerialNumber ?? ""),
+      webhookSecret: cfg.webhookSecret,
+    });
+  } else if (provider === "klarna") {
+    const c = cfg.config ?? {};
+    const region = (c.region as KlarnaRegion | undefined) ?? "eu";
+    const enabledProducts = Array.isArray(c.enabledProducts)
+      ? (c.enabledProducts as KlarnaProductCode[])
+      : (["pay_now", "pay_later", "pay_over_time"] as KlarnaProductCode[]);
+    adapter = new KlarnaAdapter({
+      frontId: cfg.frontId,
+      providerAccountId: cfg.providerAccountId,
+      mode: cfg.mode,
+      username: cfg.publishableKey ?? "",
+      password: cfg.secretKey,
+      webhookSecret: cfg.webhookSecret,
+      region,
+      enabledProducts,
+    });
   } else {
     throw new PaymentProviderError(`provider ${provider} not implemented`, "provider_not_implemented", 501);
   }
@@ -161,4 +196,22 @@ export async function resolveProvider(frontId: string | null, provider: string):
 export async function getPublishableKey(frontId: string | null, provider: string): Promise<string | null> {
   const cfg = await loadConfig(frontId, provider);
   return cfg?.publishableKey ?? null;
+}
+
+/** Hent vendor-spesifikk public-config (uten secrets) — brukes av klient-init for Vipps/Klarna. */
+export async function getProviderPublicConfig(
+  frontId: string | null,
+  provider: string,
+): Promise<{ configured: boolean; mode: PaymentProviderMode | null; config: Record<string, unknown> }> {
+  const cfg = await loadConfig(frontId, provider);
+  if (!cfg) return { configured: false, mode: null, config: {} };
+  // Filtrer bort alt som ligner på secrets ut fra `config`. Vi vet at vår
+  // egne nøkler er trygge, men vi er forsiktige hvis fremtidige felter
+  // legges til.
+  const safe: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(cfg.config ?? {})) {
+    if (/secret|password|token|private/i.test(k)) continue;
+    safe[k] = v;
+  }
+  return { configured: true, mode: cfg.mode, config: safe };
 }

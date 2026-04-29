@@ -126,7 +126,11 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       feil: "Feilrapport",
       // Regnskaps-system-konnektorer (Task #228)
       regnskap: "RegnskapsKonnektor",
+      // Betalingsleverandører (Task #226 / #229)
       betalinger: "StripeBetalinger",
+      stripe: "StripeBetalinger",
+      vipps: "VippsBetalinger",
+      klarna: "KlarnaBetalinger",
     },
   },
 };

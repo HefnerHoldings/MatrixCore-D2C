@@ -435,3 +435,33 @@ Bygd PSP-lag etter adapter-mønster med Stripe som første implementasjon. Per-f
 - `KpiCard`-prop heter `value` (ikke `verdi`), `accent` (ikke `tone`), `testId` (ikke `testid`). Tilgjengelige `ACCENTS`-nøkler: `blue/cyan/emerald/pink/violet` (ikke `rose/amber`).
 - `orders`-tabellen har ikke `updatedAt` — fjern fra `.set({})` ved oppdatering.
 - `npm run db:push` (uten `--force`) gikk gjennom denne gangen — kun `payment_matches` + `invoice_reminders` lagt til, ingen rename-konflikter.
+
+### Ordre-arkitektur T8 — Vipps + Klarna PSP-konnektorer (Apr 29, 2026 — task #229)
+Lagt til Vipps og Klarna som ekstra PaymentProvider-implementasjoner ved siden av T5 Stripe. Begge bygd direkte mot vendorenes REST-APIer (ingen offisielle server-SDKer brukt). Per-front-credentials i `payment_providers` med ny `config` jsonb for vendor-spesifikke felter. Webhooks med signaturverifisering og samme idempotens-mønster som Stripe (`payment_events.providerEventId` UNIQUE). Vipps har full Recurring-støtte; Klarna har ikke recurring og kaster `klarna_recurring_unsupported`. Komposit billing-adapter i `server/index.ts` velger Vipps eller Stripe per subscription. Norske admin-UIer under `koblinger/vipps` og `koblinger/klarna`.
+
+**Backend-filer:**
+- `server/services/payments/vipps-adapter.ts` — Vipps ePayment v1 + Recurring v3 + access-token v1. Cachet bearer-token (TTL 1h med 60s margin). HMAC-SHA256 webhook-verify. `chargeAgreement(agreementId, amount)` brukes av billing-adapter for off-session renewal-charges. Test-host `apitest.vipps.no`, live-host `api.vipps.no` velges av `mode`.
+- `server/services/payments/vipps-webhook-handler.ts` — idempotent dispatcher for `payment.captured/failed/cancelled/refunded.v1` + `recurring.agreement.activated/stopped.v1` + `recurring.charge.captured/failed.v1`. Kaller T2 `markInvoicePaid`/`creditInvoice` og fyrer `purchase_pixel`/`purchase_capi` via T4 `TrackingDispatcher.fire`.
+- `server/services/payments/vipps-billing-adapter.ts` — implementerer T4 `BillingAdapter`-interfacet for abo-fornyelser. Returnerer `noop-skip` hvis subscription ikke har `agreementId` i metadata (composite-adapter faller da tilbake til Stripe).
+- `server/services/payments/klarna-adapter.ts` — Klarna Checkout v3 + Order Management. Region-aware base-URL (`api.klarna.com` / `api-na.klarna.com` / `api-oc.klarna.com`, eller `*.playground.klarna.com` for test). Basic-Auth (`username:password` → `publishableKey:secretKey`). `enabledProducts` i config styrer hvilke metoder som tillates (`pay_now`/`pay_later`/`pay_over_time`). `createSubscription` kaster `klarna_recurring_unsupported`.
+- `server/services/payments/klarna-webhook-handler.ts` — push → fetchOrder → reconcile. Klarna signerer ikke payloaden; vi bruker shared bearer-token i `Authorization`. `providerEventId` konstrueres som `klarna:<order_id>:<event_type>:<fraud_status?>` siden Klarna ikke gir event.id.
+- `server/services/payments/registry.ts` — `ResolvedConfig` utvidet med `config` jsonb. Vipps/Klarna instansieres med credential-mapping (Vipps: `clientSecret=secretKey`, `clientId/subscriptionKey/MSN` i config; Klarna: `username=publishableKey`, `password=secretKey`, `region/enabledProducts` i config). Eksponert `getProviderPublicConfig`.
+- `server/routes/payments.ts` — `POST /api/webhooks/vipps/:frontId` og `POST /api/webhooks/klarna/:frontId` (med `?order_id={checkout.order.id}` placeholder-støtte). Admin upsert-schema utvidet med `config` jsonb og per-vendor påkrevde-felter-validering. `mergeConfig`-helper bevarer maskerte/tomme verdier ved oppdatering. `maskedView` masker secret-ish keys i config-felt.
+- `server/index.ts` — composite billing-adapter aktiveres når både Stripe og Vipps er konfigurert; ellers brukes den ene som er aktiv direkte. Vipps prøves først (returnerer raskt `noop-skip` hvis subscriptionen ikke er Vipps); deretter Stripe.
+
+**Schema-tilegg (`shared/schema/payments.ts`):**
+- `payment_providers.config` jsonb (default `{}`) — vendor-spesifikk konfig (Vipps: `clientId`/`subscriptionKey`/`merchantSerialNumber`; Klarna: `region`/`enabledProducts`). Migrert via `npm run db:push -- --force`.
+
+**Frontend-filer:**
+- `client/src/pages/admin/_shell/VippsBetalinger.tsx` — admin-side under `/admin/koblinger/vipps`. Per-front Vipps-konti, KPI-kort (aktive/live/fullførte/omsetning), AI-innsikt, inline-form med MSN/clientId/subscriptionKey/clientSecret/webhookSecret + markeder, transaksjonstabell.
+- `client/src/pages/admin/_shell/KlarnaBetalinger.tsx` — admin-side under `/admin/koblinger/klarna`. Per-front Klarna-konti med region-velger (eu/na/oc), product-toggles (pay_now/pay_later/pay_over_time), Basic-Auth username+password, webhook bearer-token. Transaksjonstabell.
+- `client/src/pages/admin/_routes.ts` — registrert `vipps`/`klarna`/`stripe` slugs (sistnevnte alias for `betalinger`-slug for bakoverkompatibilitet).
+- `client/src/pages/admin/_shell/_shell.tsx` — `koblingerNav` har nå tre PSP-entries (Stripe/Vipps/Klarna) under INFRASTRUKTUR.
+
+**Drift-merknader:**
+- Vipps planRef-format: `"<MONTH|WEEK|YEAR>:<count>:<priceOere>:<navn>"` — parses i adapteren ved `createSubscription`. Avrundes til Vipps-tillatte intervals.
+- Vipps webhook-signatur godtar både `Authorization: HMAC <base64>` og `vipps-signature: <base64>`-header. HMAC-SHA256 over rå-body med `webhookSecret`.
+- Klarna webhook har **ikke** signering — kun shared bearer-token. URL i Klarna Merchant Portal må settes til `https://<host>/api/webhooks/klarna/<frontId>?token=<webhookSecret>` ELLER med `Authorization: Bearer <webhookSecret>`-header. Adapteren sjekker begge.
+- Vipps: nye konfigurasjoner krever `clientId`, `subscriptionKey` og `merchantSerialNumber` i config — admin-form valideres serverside.
+- Klarna: `publishableKey` (username) er påkrevd ved opprettelse — Basic-Auth mot Klarna API.
+- Composite billing-adapter velger Vipps først bare når subscription har `agreementId` i metadata; Stripe er fallback. Når kun én av PSPene er konfigurert, brukes den direkte.

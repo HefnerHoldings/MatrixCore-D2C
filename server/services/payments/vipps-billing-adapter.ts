@@ -1,0 +1,120 @@
+// VippsBillingAdapter — bro mellom subscription-renewal-scheduler og
+// PSP-laget. Når en abo-fornyelse genererer en ny ordre, blir denne
+// adapteren kalt for å belaste kunden via Vipps Recurring Agreement.
+//
+// Strategi:
+//   1. Vi finner forrige Vipps-belastning på samme `subscriptionId` for å
+//      hente `providerSubscriptionId` (= Vipps `agreementId`).
+//   2. Vi kaller `chargeAgreement` på adapteren for å lage en ny charge
+//      mot agreementen.
+//   3. Vi skriver en ny rad i `payments` med status `pending` — webhook
+//      (`recurring.charge.captured.v1` / `.failed.v1`) avgjør finalen.
+//
+// Hvis ingen Vipps-konfig finnes, eller subscription ikke har en
+// `providerSubscriptionId`, returnerer vi `{ ok: true, reference: "noop-…" }`
+// så den eksisterende faktura-/Stripe-flyten tar over.
+
+import { logger } from "../../logger";
+import { db } from "../../db";
+import { eq, and, desc } from "drizzle-orm";
+import type { Order } from "@shared/schema";
+import { payments } from "@shared/schema/payments";
+import type { BillingAdapter, BillingAdapterResult } from "../billing-adapter";
+import { resolveProvider } from "./registry";
+import { PaymentProviderError } from "./payment-provider";
+import { VippsAdapter } from "./vipps-adapter";
+
+const TAG = "VippsBilling";
+
+export class VippsBillingAdapter implements BillingAdapter {
+  readonly name = "vipps";
+
+  async chargeRenewal(order: Order): Promise<BillingAdapterResult> {
+    const subscriptionId = order.subscriptionId;
+    if (!subscriptionId) {
+      return { ok: true, reference: "noop-no-subscription" };
+    }
+
+    const [prev] = await db
+      .select()
+      .from(payments)
+      .where(and(
+        eq(payments.subscriptionId, subscriptionId),
+        eq(payments.provider, "vipps"),
+      ))
+      .orderBy(desc(payments.createdAt))
+      .limit(1);
+
+    if (!prev?.providerSubscriptionId) {
+      logger.info(TAG, `Ingen Vipps-agreement for sub ${subscriptionId} — ikke vår å belaste`);
+      return { ok: true, reference: "noop-no-vipps-agreement" };
+    }
+
+    let provider;
+    try {
+      provider = await resolveProvider(order.frontId ?? null, "vipps");
+    } catch (err: unknown) {
+      const code = err instanceof PaymentProviderError ? err.code : "unknown";
+      logger.info(TAG, `Vipps ikke konfigurert for front ${order.frontId ?? "(default)"} (${code}) — fallback`);
+      return { ok: true, reference: "noop-no-vipps-config" };
+    }
+
+    if (!(provider instanceof VippsAdapter)) {
+      return { ok: false, error: "resolved provider is not VippsAdapter" };
+    }
+
+    try {
+      const amountOere = Math.round(Number(order.orderValue) * 100);
+      const charge = await provider.chargeAgreement({
+        agreementId: prev.providerSubscriptionId,
+        amount: amountOere,
+        orderId: order.id,
+        description: `Fornyelse ${order.id}`,
+        subscriptionId,
+      });
+
+      await db.insert(payments).values({
+        orderId: order.id,
+        subscriptionId,
+        frontId: order.frontId ?? null,
+        provider: "vipps",
+        status: "pending",
+        amount: amountOere,
+        currency: prev.currency ?? "NOK",
+        providerPaymentIntentId: charge.chargeId,
+        providerSubscriptionId: prev.providerSubscriptionId,
+        metadata: { source: "renewal" },
+      }).onConflictDoNothing();
+
+      return { ok: true, reference: charge.chargeId };
+    } catch (err: unknown) {
+      const code = err instanceof PaymentProviderError ? err.code : "unknown";
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error(TAG, `Vipps recurring charge feilet for sub ${subscriptionId}`, { code, msg });
+      return { ok: false, error: `${code}: ${msg}` };
+    }
+  }
+}
+
+/**
+ * Aktiverer Vipps billing-adapter hvis minst én Vipps-konfig er aktiv.
+ * Returnerer true hvis aktivert.
+ */
+export async function maybeActivateVippsBilling(): Promise<boolean> {
+  try {
+    const { paymentProviders } = await import("@shared/schema/payments");
+    const [row] = await db
+      .select()
+      .from(paymentProviders)
+      .where(and(eq(paymentProviders.provider, "vipps"), eq(paymentProviders.isActive, true)))
+      .limit(1);
+    if (!row) {
+      logger.info(TAG, "Ingen aktiv Vipps-konfig funnet — Vipps billing ikke aktivert.");
+      return false;
+    }
+    return true; // selve registreringen håndteres i composite-billing-adapter
+  } catch (err: unknown) {
+    logger.warn(TAG, "Klarte ikke sjekke Vipps billing-konfig", { error: String(err) });
+    return false;
+  }
+}
