@@ -2,7 +2,7 @@
 // periode-låsing, bank-import. Se `docs/architecture/06-accounting.md`.
 
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, bigint, index, uniqueIndex, jsonb, date } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, bigint, boolean, index, uniqueIndex, jsonb, date } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -153,3 +153,82 @@ export const insertUnmatchedPaymentSchema = createInsertSchema(unmatchedPayments
 });
 export type InsertUnmatchedPayment = z.infer<typeof insertUnmatchedPaymentSchema>;
 export type UnmatchedPayment = typeof unmatchedPayments.$inferSelect;
+
+// =====================================================================
+// accounting_connectors — admins valg av eksternt regnskapssystem.
+// `config` inneholder konnektor-spesifikke felter (bruker-ID, API-token,
+// org-ID, etc). Hemmeligheter krypteres via plattformens secret-API
+// før de skrives. Task #228.
+// =====================================================================
+export const accountingConnectors = pgTable("accounting_connectors", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  connectorId: text("connector_id").notNull(),       // 'csv' | 'sie4' | 'tripletex' | ...
+  displayName: text("display_name").notNull(),
+  config: jsonb("config").notNull().default(sql`'{}'::jsonb`),
+  isActive: boolean("is_active").notNull().default(true),
+  isDefault: boolean("is_default").notNull().default(false),
+  autoExportOnClose: boolean("auto_export_on_close").notNull().default(false),
+  lastTestAt: timestamp("last_test_at"),
+  lastTestOk: boolean("last_test_ok"),
+  lastTestMessage: text("last_test_message"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("accounting_connectors_active_idx").on(table.isActive),
+  index("accounting_connectors_connector_id_idx").on(table.connectorId),
+]);
+
+export const insertAccountingConnectorSchema = createInsertSchema(accountingConnectors).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  lastTestAt: true,
+  lastTestOk: true,
+  lastTestMessage: true,
+});
+export type InsertAccountingConnector = z.infer<typeof insertAccountingConnectorSchema>;
+export type AccountingConnector = typeof accountingConnectors.$inferSelect;
+
+// =====================================================================
+// accounting_exports — audit-trail. Hver eksport (CSV/PDF/SAF-T eller
+// push til eksternt regnskapssystem) logges her med hash av payload,
+// antall bilag, ekstern referanse-ID og status. Brukes for sporbarhet
+// og duplikatsjekk. Task #228.
+// =====================================================================
+export const accountingExports = pgTable("accounting_exports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // 'restkontroll' | 'aldersfordeling' | 'mva-grunnlag' | 'salgsjournal'
+  // | 'kundespesifikasjon' | 'periodeavslutning' | 'saf-t' | 'connector-push'
+  kind: text("kind").notNull(),
+  // 'pdf' | 'csv' | 'xml' | 'json' | 'api'
+  format: text("format").notNull(),
+  // periode-spec: 'YYYY-MM' for måned, 'YYYY-Q1' for kvartal, 'asof:YYYY-MM-DD' for snapshot
+  periodSpec: text("period_spec"),
+  // null hvis det er en lokal nedlasting (PDF/CSV); satt hvis pushet til konnektor
+  connectorId: text("connector_id"),
+  connectorRowId: varchar("connector_row_id"),
+  voucherCount: integer("voucher_count").default(0),
+  payloadHash: text("payload_hash"),                 // sha256 hex
+  payloadSize: integer("payload_size"),              // bytes
+  storagePath: text("storage_path"),                 // /.private/accounting/exports/<id>.<ext>
+  externalRef: text("external_ref"),                 // ID returnert fra ekstern API
+  status: text("status").notNull().default("success"), // 'success' | 'failed' | 'partial' | 'pending'
+  errorMessage: text("error_message"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("accounting_exports_kind_idx").on(table.kind),
+  index("accounting_exports_period_idx").on(table.periodSpec),
+  index("accounting_exports_connector_idx").on(table.connectorId),
+  index("accounting_exports_status_idx").on(table.status),
+  index("accounting_exports_hash_idx").on(table.payloadHash),
+  index("accounting_exports_created_idx").on(table.createdAt),
+]);
+
+export const insertAccountingExportSchema = createInsertSchema(accountingExports).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAccountingExport = z.infer<typeof insertAccountingExportSchema>;
+export type AccountingExport = typeof accountingExports.$inferSelect;

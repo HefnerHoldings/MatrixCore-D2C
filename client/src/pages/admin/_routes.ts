@@ -43,6 +43,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Multi-front fundament (Task #222)
       setup: "Setup",
       fronts: "Fronts",
+      // Regnskaps-rapporter (Task #228)
+      "regnskap-rapport": "RegnskapsRapport",
     },
   },
   nettbutikk: {
@@ -118,6 +120,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       synclog: "KoblingerHub",
       tracking: "SporingsSnippets",
       feil: "Feilrapport",
+      // Regnskaps-system-konnektorer (Task #228)
+      regnskap: "RegnskapsKonnektor",
     },
   },
 };
