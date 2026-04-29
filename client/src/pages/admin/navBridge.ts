@@ -147,6 +147,8 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     // Standalone-sider — ikke embedded som tabs i KoblingerHub.
     tracking: { kind: "hubPage", hub: "koblinger", page: "tracking" },
     feil: { kind: "hubPage", hub: "koblinger", page: "feil" },
+    // Tjenester-oversikt (standalone-side, ikke embedded tab i KoblingerHub).
+    tjenester: { kind: "hubPage", hub: "koblinger", page: "tjenester" },
     webhooks: { kind: "noop" },
     apinokler: { kind: "noop" },
     synclog: { kind: "noop" },

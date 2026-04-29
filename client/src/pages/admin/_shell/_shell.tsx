@@ -242,6 +242,7 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
     {
       label: "INFRASTRUKTUR",
       items: [
+        { id: "tjenester", label: "Tjenester",          icon: <span>◉</span>,  active: isActive("tjenester") },
         { id: "webhooks",  label: "Webhooks",           icon: <span>↻</span>,  badge: 14, active: isActive("webhooks") },
         { id: "apinokler", label: "API-nøkler",         icon: <span>⌕</span>,  active: isActive("apinokler") },
         { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },

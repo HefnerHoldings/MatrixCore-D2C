@@ -46,6 +46,16 @@ async function ensureBehavioralTables(): Promise<void> {
       updated_at timestamp NOT NULL DEFAULT NOW()
     );
   `);
+  // Back-fill kolonner som ble lagt til etter at tabellen ble seedet.
+  await db.execute(sql`ALTER TABLE tenant_registry ADD COLUMN IF NOT EXISTS api_key_hint text;`);
+  await db.execute(sql`ALTER TABLE tenant_registry ADD COLUMN IF NOT EXISTS scoring_weights jsonb DEFAULT '{}'::jsonb;`);
+  await db.execute(sql`ALTER TABLE tenant_registry ADD COLUMN IF NOT EXISTS share_signatures_in boolean DEFAULT true;`);
+  await db.execute(sql`ALTER TABLE tenant_registry ADD COLUMN IF NOT EXISTS share_signatures_out boolean DEFAULT true;`);
+  await db.execute(sql`ALTER TABLE tenant_registry ADD COLUMN IF NOT EXISTS rate_limit_per_min integer DEFAULT 120;`);
+  await db.execute(sql`ALTER TABLE tenant_registry ADD COLUMN IF NOT EXISTS retention_days integer DEFAULT 180;`);
+  await db.execute(sql`ALTER TABLE tenant_registry ADD COLUMN IF NOT EXISTS webhook_url text;`);
+  await db.execute(sql`ALTER TABLE tenant_registry ADD COLUMN IF NOT EXISTS consent_notice text;`);
+  await db.execute(sql`ALTER TABLE tenant_registry ADD COLUMN IF NOT EXISTS rotated_at timestamp;`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS tenant_registry_active_idx ON tenant_registry(is_active);`);
 
   await db.execute(sql`
@@ -95,6 +105,16 @@ async function ensureBehavioralTables(): Promise<void> {
       created_at timestamp NOT NULL DEFAULT NOW()
     );
   `);
+  // Back-fill kolonner som ble lagt til i nyere versjoner. CREATE TABLE
+  // IF NOT EXISTS treffer ikke eksisterende tabeller, så vi ALTER inn
+  // det som mangler. Hver kolonne er nullable / har default så
+  // back-fill er trygt på eksisterende rader.
+  await db.execute(sql`ALTER TABLE signature_lookups ADD COLUMN IF NOT EXISTS request_id varchar;`);
+  await db.execute(sql`ALTER TABLE signature_lookups ADD COLUMN IF NOT EXISTS session_id varchar;`);
+  await db.execute(sql`ALTER TABLE signature_lookups ADD COLUMN IF NOT EXISTS ip text;`);
+  await db.execute(sql`ALTER TABLE signature_lookups ADD COLUMN IF NOT EXISTS composite_score integer;`);
+  await db.execute(sql`ALTER TABLE signature_lookups ADD COLUMN IF NOT EXISTS endpoint text NOT NULL DEFAULT 'check';`);
+  await db.execute(sql`ALTER TABLE signature_lookups ADD COLUMN IF NOT EXISTS details jsonb DEFAULT '{}'::jsonb;`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS signature_lookups_tenant_idx ON signature_lookups(tenant_id);`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS signature_lookups_signature_idx ON signature_lookups(signature_id);`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS signature_lookups_request_idx ON signature_lookups(request_id);`);
