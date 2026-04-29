@@ -22,11 +22,11 @@ type DetailRow = { label: string; value: React.ReactNode; mono?: boolean };
 
 const detaljer: DetailRow[] = [
   { label: "Plattform", value: "Shopify" },
-  { label: "Domene", value: "royal-tan.no", mono: true },
+  { label: "Domene", value: "eksempel.no", mono: true },
   { label: "Butikk-ID", value: "rt-prod-2025", mono: true },
   { label: "API-versjon", value: "2026-01", mono: true },
   { label: "Etablert", value: "12. mar 2025" },
-  { label: "Eier", value: "Silje Larsen — Daglig leder" },
+  { label: "Eier", value: "Lise Berg — Daglig leder" },
 ];
 
 const helsesjekker = [
@@ -79,7 +79,7 @@ export default function KildeDetalj() {
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Kilder", "Shopify"]}
-      pageTitle="Shopify — royal-tan.no"
+      pageTitle="Shopify — eksempel.no"
       pageSubtitle="Tilkobling, helsestatus og felt-mapping for hovedbutikken"
       nav={koblingerNav("butikker")}
       accent={accent}
@@ -101,7 +101,7 @@ export default function KildeDetalj() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900">Shopify — royal-tan.no</div>
+        <div className="text-[22px] font-semibold text-slate-900">Shopify — eksempel.no</div>
         <div className="text-sm text-slate-500 mt-0.5">
           Hovedbutikk · 87 produkter · 1 432 aktive kunder · alle hubs leser fra denne kilden.
         </div>

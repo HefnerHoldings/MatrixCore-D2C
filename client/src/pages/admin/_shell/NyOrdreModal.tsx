@@ -64,7 +64,7 @@ export function NyOrdreModalOverlay({ onClose }: { onClose: () => void }) {
               <div className="flex items-center gap-3 p-3 rounded-md bg-slate-50 border border-slate-200" data-testid="card-valgt-kunde">
                 <div className="w-9 h-9 rounded-full bg-amber-100 grid place-items-center text-amber-700 text-xs font-semibold">AB</div>
                 <div className="flex-1">
-                  <div className="text-sm font-medium text-slate-900">Anna Bergersen</div>
+                  <div className="text-sm font-medium text-slate-900">Kari Nordmann</div>
                   <div className="text-[11px] text-slate-500">anna.b@example.no — Oslo</div>
                 </div>
                 <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-3">RFM</div>

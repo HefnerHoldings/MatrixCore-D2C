@@ -1,4 +1,5 @@
 import { useEscClose } from "./_shell";
+import { useOrgSettings, useSegmentPreview } from "@/hooks/useAdminApi";
 
 function FadedParent() {
   return (
@@ -21,8 +22,42 @@ const produkter = [
   { navn: "Bronze Glow Drops",     sub: "30 ml — Custom mix",   pris: "kr 349", grad: "from-yellow-200 to-amber-500" },
 ];
 
-export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => void }) {
+export type EpostForhaandsvisningModalProps = {
+  onClose: () => void;
+  segmentId?: string | null;
+};
+
+function formatNumber(n: number): string {
+  return n.toLocaleString("nb-NO");
+}
+
+export function EpostForhaandsvisningModalOverlay({ onClose, segmentId }: EpostForhaandsvisningModalProps) {
   useEscClose(onClose);
+  const { data: org } = useOrgSettings();
+  const { data: segmentPreview } = useSegmentPreview(segmentId ?? null);
+
+  const companyName = org?.companyName?.trim() || "Din butikk";
+  const senderDomain = (org?.contactEmail?.split("@")[1] || "din-butikk.no").trim();
+  const senderEmail = `hei@${senderDomain}`;
+  const senderSignerEmail = org?.contactEmail?.trim() || senderEmail;
+  const orgAddress = org?.contactAddress?.trim() || "";
+  const orgZip = org?.contactZipCode?.trim() || "";
+  const orgCity = org?.contactCity?.trim() || "";
+  const adressLinje = [orgAddress, [orgZip, orgCity].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  const orgNumber = org?.orgNumber?.trim() || "—";
+
+  const sample = segmentPreview?.sampleRecipient;
+  const sampleFirst = sample?.firstName?.trim() || "";
+  const sampleEmail = sample?.email?.trim() || "";
+  const segmentNavn = segmentPreview?.segmentName || "valgt segment";
+  const totalt = segmentPreview?.totalMatched ?? null;
+  const tellerLabel = totalt !== null ? `${formatNumber(totalt)} mottakere` : "Mottakere ikke beregnet";
+
+  const greeting = sampleFirst ? `Hei ${sampleFirst},` : "Hei,";
+  const hilsen = "Med vennlig hilsen,";
+  const senderNavn = `Daglig leder, ${companyName}`;
+  const testEpost = sampleEmail || senderEmail;
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-epost-forhandsvisning">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-epost-forhandsvisning" />
@@ -31,7 +66,9 @@ export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => 
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
             <div>
               <div className="text-base font-semibold text-slate-900">Forhåndsvisning: Velkomstmail-flow / Steg 2</div>
-              <div className="text-[12px] text-slate-500 mt-0.5">Royal Tan — 1 248 mottakere matcher segmentet «Nye kunder, 0 ordre»</div>
+              <div className="text-[12px] text-slate-500 mt-0.5" data-testid="text-segment-info">
+                {companyName} — <span data-testid="text-mottaker-antall">{tellerLabel}</span> matcher segmentet «{segmentNavn}»
+              </div>
             </div>
             <div className="flex items-center gap-3">
               <div className="flex border border-slate-200 rounded-md overflow-hidden">
@@ -46,23 +83,27 @@ export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => 
           <div className="px-6 py-5 bg-slate-100">
             <div className="rounded-lg bg-white border border-slate-200 shadow-sm overflow-hidden max-w-2xl mx-auto" data-testid="card-epost">
               <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/60 text-[12px] space-y-1">
-                <div className="flex gap-2"><span className="text-slate-500 w-16">Emne:</span><span className="font-semibold text-slate-900" data-testid="text-emne">Velkommen til Royal Tan, Anna ★</span></div>
-                <div className="flex gap-2"><span className="text-slate-500 w-16">Fra:</span><span className="text-slate-700">Royal Tan &lt;hei@royal-tan.no&gt;</span></div>
-                <div className="flex gap-2"><span className="text-slate-500 w-16">Til:</span><span className="text-slate-700">anna.b@example.no</span></div>
+                <div className="flex gap-2">
+                  <span className="text-slate-500 w-16">Emne:</span>
+                  <span className="font-semibold text-slate-900" data-testid="text-emne">
+                    Velkommen til {companyName}{sampleFirst ? `, ${sampleFirst}` : ""} ★
+                  </span>
+                </div>
+                <div className="flex gap-2"><span className="text-slate-500 w-16">Fra:</span><span className="text-slate-700" data-testid="text-fra-epost">{companyName} &lt;{senderEmail}&gt;</span></div>
+                <div className="flex gap-2"><span className="text-slate-500 w-16">Til:</span><span className="text-slate-700" data-testid="text-til-epost">{sampleEmail || "(velg segment for ekte mottaker)"}</span></div>
               </div>
 
               <div className="bg-zinc-900 px-6 py-5 text-center">
-                <div className="text-[10px] tracking-[0.3em] text-amber-300 font-semibold">ROYAL TAN</div>
+                <div className="text-[10px] tracking-[0.3em] text-amber-300 font-semibold">{companyName.toUpperCase()}</div>
                 <div className="text-[18px] font-serif text-white mt-1 italic">Den naturlige bronsen, hjemme.</div>
                 <div className="mx-auto mt-2 h-px w-12 bg-amber-400" />
               </div>
 
               <div className="px-6 py-6">
-                <div className="text-[15px] font-semibold text-slate-900">Hei Anna,</div>
+                <div className="text-[15px] font-semibold text-slate-900" data-testid="text-greeting">{greeting}</div>
                 <p className="text-[13px] text-slate-700 leading-relaxed mt-3">
-                  Tusen takk for at du har meldt deg på! Jeg heter Silje Larsen og jeg er daglig leder
-                  i Royal Tan. Vi laget denne serien for at du skal kunne få en jevn, varm bronse
-                  uten sol — formulert i Norge, testet på nordisk hud.
+                  Tusen takk for at du har meldt deg på! Vi laget denne serien for at du skal kunne få en
+                  jevn, varm bronse uten sol — formulert i Norge, testet på nordisk hud.
                 </p>
                 <p className="text-[13px] text-slate-700 leading-relaxed mt-3">
                   Som velkomst får du <span className="font-semibold text-slate-900">15 % rabatt</span> på din
@@ -88,14 +129,14 @@ export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => 
                   </button>
                 </div>
 
-                <div className="text-[11px] text-slate-500 mt-6">
-                  Med vennlig hilsen,<br />
-                  Silje Larsen — Daglig leder, Royal Tan AS
+                <div className="text-[11px] text-slate-500 mt-6" data-testid="text-signatur">
+                  {hilsen}<br />
+                  {senderNavn}
                 </div>
               </div>
 
               <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/60 text-[10px] text-slate-500 leading-relaxed text-center">
-                <div>Royal Tan AS — Storgata 12, 0184 Oslo — org.nr 928 142 502</div>
+                <div data-testid="text-org-footer">{companyName}{adressLinje ? ` — ${adressLinje}` : ""} — org.nr {orgNumber}</div>
                 <div className="mt-1.5">
                   Du får denne e-posten fordi du meldte deg på vårt nyhetsbrev. <a className="underline" data-testid="link-avmelding">Meld av</a>.
                 </div>
@@ -108,7 +149,7 @@ export function EpostForhaandsvisningModalOverlay({ onClose }: { onClose: () => 
               <label className="text-[12px] text-slate-600 whitespace-nowrap">Send test til:</label>
               <input
                 type="text"
-                defaultValue="marius@royal-tan.no"
+                defaultValue={senderSignerEmail || testEpost}
                 className="flex-1 text-sm border border-slate-200 rounded-md px-3 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                 data-testid="input-test-mottaker"
               />

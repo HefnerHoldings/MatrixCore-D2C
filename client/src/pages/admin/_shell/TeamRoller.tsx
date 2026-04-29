@@ -27,18 +27,18 @@ type Member = {
 };
 
 const members: Member[] = [
-  { name: "Silje Larsen",     email: "silje@royal-tan.no",     role: "Admin",      last: "for 4 min",    mfa: true  },
-  { name: "Marius Olsen",     email: "marius@royal-tan.no",    role: "Admin",      last: "for 28 min",   mfa: true  },
-  { name: "Anna Bergersen",   email: "anna@royal-tan.no",      role: "Redaktør",   last: "for 1 t",      mfa: true  },
-  { name: "Henrik Vatn",      email: "henrik@royal-tan.no",    role: "Analytiker", last: "for 3 t",      mfa: true  },
-  { name: "Solveig Eide",     email: "solveig@royal-tan.no",   role: "Redaktør",   last: "i går 16:42",  mfa: false },
-  { name: "Ingrid Halvorsen", email: "ingrid@royal-tan.no",    role: "Lese",       last: "i går 09:18",  mfa: true  },
-  { name: "Kari Nordmann",    email: "kari@royal-tan.no",      role: "Redaktør",   last: "for 2 d",      mfa: true  },
-  { name: "Lars Pedersen",    email: "lars@royal-tan.no",      role: "Analytiker", last: "for 4 d",      mfa: true  },
-  { name: "Marte Lie",        email: "marte@royal-tan.no",     role: "Redaktør",   last: "for 8 d",      mfa: true  },
-  { name: "Jonas Strand",     email: "jonas@royal-tan.no",     role: "Lese",       last: "for 14 d",     mfa: true  },
-  { name: "Camilla Berg",     email: "camilla@royal-tan.no",   role: "Redaktør",   last: "for 22 d",     mfa: true  },
-  { name: "Vegard Holm",      email: "vegard@royal-tan.no",    role: "Analytiker", last: "for 32 d",     mfa: true  },
+  { name: "Lise Berg",     email: "silje@eksempel.no",     role: "Admin",      last: "for 4 min",    mfa: true  },
+  { name: "Ola Nordmann",     email: "marius@eksempel.no",    role: "Admin",      last: "for 28 min",   mfa: true  },
+  { name: "Kari Nordmann",   email: "anna@eksempel.no",      role: "Redaktør",   last: "for 1 t",      mfa: true  },
+  { name: "Per Hansen",      email: "henrik@eksempel.no",    role: "Analytiker", last: "for 3 t",      mfa: true  },
+  { name: "Ingrid Olsen",     email: "solveig@eksempel.no",   role: "Redaktør",   last: "i går 16:42",  mfa: false },
+  { name: "Ingrid Halvorsen", email: "ingrid@eksempel.no",    role: "Lese",       last: "i går 09:18",  mfa: true  },
+  { name: "Kari Nordmann",    email: "kari@eksempel.no",      role: "Redaktør",   last: "for 2 d",      mfa: true  },
+  { name: "Lars Pedersen",    email: "lars@eksempel.no",      role: "Analytiker", last: "for 4 d",      mfa: true  },
+  { name: "Marte Lie",        email: "marte@eksempel.no",     role: "Redaktør",   last: "for 8 d",      mfa: true  },
+  { name: "Jonas Strand",     email: "jonas@eksempel.no",     role: "Lese",       last: "for 14 d",     mfa: true  },
+  { name: "Camilla Berg",     email: "camilla@eksempel.no",   role: "Redaktør",   last: "for 22 d",     mfa: true  },
+  { name: "Vegard Holm",      email: "vegard@eksempel.no",    role: "Analytiker", last: "for 32 d",     mfa: true  },
 ];
 
 const roleTone: Record<Role, "info" | "warn" | "ok" | "neutral"> = {
@@ -156,7 +156,7 @@ export default function TeamRoller() {
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "MFA-GAP",  text: "Solveig Eide mangler MFA — minn på aktivering",                       sub: "Send påminnelse direkte fra medlem-raden — eller blokker innlogging fra ukjente nettverk." },
+          { tone: "advarsel", label: "MFA-GAP",  text: "Ingrid Olsen mangler MFA — minn på aktivering",                       sub: "Send påminnelse direkte fra medlem-raden — eller blokker innlogging fra ukjente nettverk." },
           { tone: "mulighet", label: "STILLE",   text: "3 medlemmer har ikke logget inn på 30 dager — vurder rolle-rydding", sub: "Marte Lie, Jonas Strand og Camilla Berg har vært inaktive — frigjør lisens eller send velkomst-tilbake." },
         ]}
       />

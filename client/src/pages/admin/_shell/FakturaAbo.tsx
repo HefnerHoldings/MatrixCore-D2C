@@ -3,7 +3,7 @@ import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, matrixcor
 import { FakturaDetaljDrawerOverlay, FakturaRecord, fakturaer, fakturaerByNr } from "./FakturaDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { formatHendelseTidKort, useAlleFakturaHendelser } from "./fakturaHendelser";
-import { fakturaMottakere } from "./fakturaMottakere";
+import { useOrgSettings } from "@/hooks/useAdminApi";
 import { MockDataDisclaimer } from "./_states";
 
 const accent = ACCENTS.cyan;
@@ -23,7 +23,7 @@ const forbruk: Forbruk[] = [
 
 const betalingsmetoder = [
   { type: "Visa **** 4242",   sub: "Utløper 12/27 · primær",       primary: true  },
-  { type: "Apple Pay",        sub: "Backup · @silje@royal-tan.no", primary: false },
+  { type: "Apple Pay",        sub: "Backup · primær admin-konto",  primary: false },
   { type: "Faktura-EHF",      sub: "Bedrifts-faktura · 14 dgr",    primary: false },
 ];
 
@@ -56,6 +56,9 @@ export default function FakturaAbo() {
   }, []);
   const [valgtFaktura, setValgtFaktura] = useOverlayParam<FakturaRecord>("faktura", resolveFaktura);
   const alleHendelser = useAlleFakturaHendelser();
+  const { data: org } = useOrgSettings();
+  const fakturaMottakere = org?.invoiceRecipients ?? [];
+  const aktiveAntall = fakturaMottakere.filter((m) => m.enabled).length;
   return (
     <>
     <NerveShell
@@ -231,21 +234,27 @@ export default function FakturaAbo() {
           </ul>
         </Card>
 
-        <Card title="Faktura-mottakere" subtitle="4 mottakere · 3 aktive" className="col-span-5"
+        <Card title="Faktura-mottakere" subtitle={`${fakturaMottakere.length} mottakere · ${aktiveAntall} aktive`} className="col-span-5"
           action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-add-recipient">+ Legg til</button>}
         >
-          <ul className="divide-y divide-slate-100">
-            {fakturaMottakere.map((m, i) => (
-              <li key={i} className="py-3 flex items-center gap-3" data-testid={`mottaker-row-${i}`}>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-slate-800 truncate">{m.navn}</div>
-                  <div className="text-[11px] text-slate-500 truncate">{m.epost}</div>
-                </div>
-                <StatusPill tone={m.type === "Faktura" ? "info" : "neutral"}>{m.type}</StatusPill>
-                <Switch on={m.paa} idx={i} />
-              </li>
-            ))}
-          </ul>
+          {fakturaMottakere.length === 0 ? (
+            <div className="text-[12px] text-slate-500 py-4" data-testid="empty-faktura-mottakere">
+              Ingen faktura-mottakere registrert ennå. Trykk «+ Legg til» for å opprette.
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {fakturaMottakere.map((m, i) => (
+                <li key={i} className="py-3 flex items-center gap-3" data-testid={`mottaker-row-${i}`}>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-slate-800 truncate">{m.name || m.email}</div>
+                    <div className="text-[11px] text-slate-500 truncate">{m.email}</div>
+                  </div>
+                  <StatusPill tone={m.type === "Faktura" ? "info" : "neutral"}>{m.type}</StatusPill>
+                  <Switch on={m.enabled} idx={i} />
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       </div>
     </NerveShell>

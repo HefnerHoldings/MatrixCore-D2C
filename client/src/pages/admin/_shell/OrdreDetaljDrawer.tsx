@@ -51,7 +51,7 @@ export type OrdreDetalj = {
 
 export const standardOrdreRecord: OrdreRecord = {
   id: "#RT-10847",
-  kunde: "Anna Bergersen",
+  kunde: "Kari Nordmann",
   tid: "24 apr 2026 — 14:23",
   belop: "kr 1 890",
   status: "Betalt",
@@ -66,13 +66,13 @@ const standardRecord = standardOrdreRecord;
 // URL-paramet `?ordre=`.
 export const ordreOversiktByOrdre: Record<string, OrdreRecord> = {
   "#RT-10847": standardOrdreRecord,
-  "#4892": { id: "#4892", kunde: "Anna Bergersen",   tid: "24 apr 2026 — 14:23", belop: "kr 1 240", status: "Ny",        initialer: "AB" },
-  "#4891": { id: "#4891", kunde: "Marius Olsen",     tid: "24 apr 2026 — 14:17", belop: "kr 689",   status: "Ny",        initialer: "MO" },
+  "#4892": { id: "#4892", kunde: "Kari Nordmann",   tid: "24 apr 2026 — 14:23", belop: "kr 1 240", status: "Ny",        initialer: "AB" },
+  "#4891": { id: "#4891", kunde: "Ola Nordmann",     tid: "24 apr 2026 — 14:17", belop: "kr 689",   status: "Ny",        initialer: "MO" },
   "#4890": { id: "#4890", kunde: "Ingrid Halvorsen", tid: "24 apr 2026 — 14:11", belop: "kr 2 480", status: "Behandles", initialer: "IH" },
   "#4889": { id: "#4889", kunde: "Lars Pedersen",    tid: "24 apr 2026 — 14:03", belop: "kr 489",   status: "Behandles", initialer: "LP" },
   "#4888": { id: "#4888", kunde: "Kari Nordmann",    tid: "24 apr 2026 — 13:54", belop: "kr 1 890", status: "Behandles", initialer: "KN" },
-  "#4887": { id: "#4887", kunde: "Solveig Eide",     tid: "24 apr 2026 — 13:37", belop: "kr 990",   status: "Sendt",     initialer: "SE" },
-  "#4886": { id: "#4886", kunde: "Henrik Vatn",      tid: "24 apr 2026 — 13:14", belop: "kr 1 470", status: "Sendt",     initialer: "HV" },
+  "#4887": { id: "#4887", kunde: "Ingrid Olsen",     tid: "24 apr 2026 — 13:37", belop: "kr 990",   status: "Sendt",     initialer: "SE" },
+  "#4886": { id: "#4886", kunde: "Per Hansen",      tid: "24 apr 2026 — 13:14", belop: "kr 1 470", status: "Sendt",     initialer: "HV" },
   "#4885": { id: "#4885", kunde: "Marte Lie",        tid: "24 apr 2026 — 12:18", belop: "kr 690",   status: "Sendt",     initialer: "ML" },
   "#4884": { id: "#4884", kunde: "Jonas Strand",     tid: "23 apr 2026 — 14:11", belop: "kr 1 180", status: "Levert",    initialer: "JS" },
   "#4883": { id: "#4883", kunde: "Camilla Berg",     tid: "21 apr 2026 — 11:02", belop: "kr 2 010", status: "Returnert", initialer: "CB" },
@@ -92,10 +92,10 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { tid: "—",     tekst: "Sendt",   ferdig: false },
     ],
     notater: [
-      { tekst: "«Kunden ba om ekstra innpakning — sett gavekort i pakken.»", av: "Henrik Vatn", tid: "24 apr 14:48" },
+      { tekst: "«Kunden ba om ekstra innpakning — sett gavekort i pakken.»", av: "Per Hansen", tid: "24 apr 14:48" },
     ],
     betaling: { metode: "Vipps", ref: "VPS-9F12" },
-    adresse:  { gate: "Storgata 12", postnr: "0184", by: "Oslo", frakt: "Posten — bedrift" },
+    adresse:  { gate: "Eksempelgata 1", postnr: "0184", by: "Oslo", frakt: "Posten — bedrift" },
     kontakt:  { epost: "anna.b@example.no", tlf: "+47 928 14 502" },
   },
   "#4892": {
@@ -111,7 +111,7 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { tid: "—", tekst: "Sendt",   ferdig: false },
     ],
     notater: [
-      { tekst: "Ny kunde — flagget for velkomstpakke i pakken.", av: "Solveig Eide", tid: "i dag 10:50" },
+      { tekst: "Ny kunde — flagget for velkomstpakke i pakken.", av: "Ingrid Olsen", tid: "i dag 10:50" },
     ],
     betaling: { metode: "Vipps", ref: "VPS-A12F" },
     adresse:  { gate: "Tordenskiolds gate 4", postnr: "0160", by: "Oslo", frakt: "Posten — hjemlevering" },
@@ -148,7 +148,7 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { tid: "—", tekst: "Sendt", ferdig: false },
     ],
     notater: [
-      { tekst: "Stor ordre — pakk i to esker for å unngå skade på pumpe.", av: "Henrik Vatn", tid: "i dag 11:05" },
+      { tekst: "Stor ordre — pakk i to esker for å unngå skade på pumpe.", av: "Per Hansen", tid: "i dag 11:05" },
     ],
     betaling: { metode: "Vipps", ref: "VPS-B991" },
     adresse:  { gate: "Sjøgata 18", postnr: "9008", by: "Tromsø", frakt: "PostNord — næringspakke" },
@@ -183,7 +183,7 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { tid: "—", tekst: "Sendt", ferdig: false },
     ],
     notater: [
-      { tekst: "Bedriftsordre — vedlegg PDF-faktura ved utsending.", av: "Marius Olsen", tid: "i dag 10:33" },
+      { tekst: "Bedriftsordre — vedlegg PDF-faktura ved utsending.", av: "Ola Nordmann", tid: "i dag 10:33" },
     ],
     betaling: { metode: "Faktura (14 dager)", ref: "FAK-22188" },
     adresse:  { gate: "Karl Johans gate 9", postnr: "0154", by: "Oslo", frakt: "Bring — bedrift" },
@@ -201,7 +201,7 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { tid: "i dag 11:48", tekst: "Sendt",   ferdig: true },
     ],
     notater: [
-      { tekst: "Send sporings-SMS når PostNord scanner pakken.", av: "Henrik Vatn", tid: "i dag 11:50" },
+      { tekst: "Send sporings-SMS når PostNord scanner pakken.", av: "Per Hansen", tid: "i dag 11:50" },
     ],
     betaling: { metode: "Vipps", ref: "VPS-CC04" },
     adresse:  { gate: "Vågsgaten 14", postnr: "5003", by: "Bergen", frakt: "PostNord — pakke til døra" },
@@ -273,7 +273,7 @@ export const detaljerByOrdre: Record<string, OrdreDetalj> = {
       { tid: "i går 09:20",   tekst: "Retur registrert", ferdig: true },
     ],
     notater: [
-      { tekst: "SPF50 Mineral kom skadet — refusjon RET-1042 åpnet.", av: "Henrik Vatn", tid: "i går 10:05" },
+      { tekst: "SPF50 Mineral kom skadet — refusjon RET-1042 åpnet.", av: "Per Hansen", tid: "i går 10:05" },
     ],
     betaling: { metode: "Vipps (delvis refundert)", ref: "VPS-F701" },
     adresse:  { gate: "Nordnesgaten 11", postnr: "5005", by: "Bergen", frakt: "Bring — returnert" },
@@ -331,7 +331,7 @@ export function fallbackDetalj(r: OrdreRecord): OrdreDetalj {
     tidslinje,
     notater: [],
     betaling: { metode: "Vipps", ref: `VPS-${(hash(r.id) % 9999).toString().padStart(4, "0")}` },
-    adresse:  { gate: "Storgata 12", postnr: "0184", by: "Oslo", frakt: "Posten — pakke til døra" },
+    adresse:  { gate: "Eksempelgata 1", postnr: "0184", by: "Oslo", frakt: "Posten — pakke til døra" },
     kontakt:  { epost: `${slugNavn}@example.no`, tlf: `+47 ${tlfRest.slice(0, 3)} ${tlfRest.slice(3, 5)} ${tlfRest.slice(5, 7)}` },
   };
 }
@@ -355,7 +355,7 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
 
   // Brukerlagrede notater per ordre-id (synkes mot serveren slik at andre
   // brukere ser samme notater når de åpner ordren).
-  const NAVAERENDE_BRUKER = "Silje Larsen";
+  const NAVAERENDE_BRUKER = "Lise Berg";
   const [demoRolle] = useDemoRolle();
   const ER_ADMIN = demoRolle === "admin";
   const [notater, setNotater] = useState<Notat[]>([]);

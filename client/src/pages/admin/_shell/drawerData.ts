@@ -286,7 +286,6 @@ const ANNONSE_MALER: { n: string; t: string; grad: string }[] = [
   { n: "After-sun bundle",           t: "Karusell", grad: "from-lime-200 to-emerald-400" },
 ];
 
-const EIERE = ["Solveig Eide", "Anna Bergersen", "Marius Olsen", "Henrik Vatn"];
 const MAL = ["Konvertering", "Trafikk", "Rekkevidde", "Engasjement", "Leadgen"];
 const MALGRUPPE_NAVN = ["VIP-kunder", "Lookalike 1%", "Sommer-intent", "Kald trafikk", "Retargeting 30d", "Klubbmedlemmer"];
 
@@ -296,7 +295,7 @@ function roasTone(roasNum: number): "ok" | "warn" | "crit" {
   return "ok";
 }
 
-export function getKampanjeDrawerData(record: KampanjeRecord): KampanjeDrawerData {
+export function getKampanjeDrawerData(record: KampanjeRecord, eiere: string[] = []): KampanjeDrawerData {
   const rng = seededRng(`kampanje:${record.kode}`);
   const baseRoas = parseFloat((record.roas ?? "").replace(",", ".")) || 3.5 + rng() * 3;
   const baseSpend = record.spend
@@ -355,7 +354,7 @@ export function getKampanjeDrawerData(record: KampanjeRecord): KampanjeDrawerDat
       slutt: "30. sep 2026",
       dagsbudsjett: nokFmt(rangeInt(rng, 8, 24) * 100),
       totalbudsjett: nokFmt(rangeInt(rng, 180, 480) * 1000),
-      eier: pick(rng, EIERE),
+      eier: eiere.length > 0 ? pick(rng, eiere) : "—",
       annonser: `${rangeInt(rng, 3, 8)} aktive`,
       malgrupper: String(malgrupper.length),
       pacing: rng() > 0.2 ? "På spor" : "Etter skjema",

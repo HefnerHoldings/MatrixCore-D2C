@@ -44,7 +44,7 @@ type ArtikkelDetalj = {
 const standardRecord: ArtikkelRecord = {
   id: "Ny",
   tittel: "Slik velger du riktig sjattering for din hudtype",
-  forfatter: "Solveig Eide",
+  forfatter: "Ingrid Olsen",
   status: "Utkast",
 };
 
@@ -342,7 +342,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
 
   const historikkNokkel = `artikkel-historikk:${r.id}`;
   const seedUtkast: ArtikkelUtkast = { tittel: r.tittel, avsnitt: detalj.avsnitt };
-  const forfatterNavn = r.forfatter ?? "Solveig Eide";
+  const forfatterNavn = r.forfatter ?? "Ingrid Olsen";
 
   const [tittel, setTittel] = useState<string>(r.tittel);
   const [avsnitt, setAvsnitt] = useState<string[]>(detalj.avsnitt);
@@ -592,7 +592,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       </div>
 
       <footer className="h-14 bg-white border-t border-slate-200 flex items-center justify-between px-4">
-        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? "Solveig Eide"}</div>
+        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? "Ingrid Olsen"}</div>
         <div className="flex items-center gap-2">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">Forhåndsvis</button>
           <button onClick={() => lagreNa(tittel, avsnitt)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">Lagre utkast</button>

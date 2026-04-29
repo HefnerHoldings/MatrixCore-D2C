@@ -34,7 +34,7 @@ export type WebhookRecord = {
 const standardRecord: WebhookRecord = {
   id: "0",
   navn: "Shopify → orders.created",
-  url: "https://api.royal-tan.no/hooks/shopify/orders",
+  url: "https://api.eksempel.no/hooks/shopify/orders",
   events: ["orders.created", "orders.updated"],
   leveringer24: "412",
   suksess: "99,8 %",

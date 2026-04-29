@@ -144,7 +144,7 @@ export function RabattSkaperOverlay({ onClose }: { onClose: () => void }) {
             <div className="border border-amber-200 bg-amber-50/60 rounded-md p-3" data-testid="card-forhandsvisning">
               <div className="text-[10px] tracking-wider text-amber-700 uppercase font-semibold mb-1">Forhåndsvisning</div>
               <div className="text-[13px] text-slate-800">
-                <span className="font-semibold">Anna Bergersen</span> får <span className="font-semibold tabular-nums text-emerald-700">-kr 138</span> på en ordre på <span className="font-semibold tabular-nums">kr 690</span>.
+                <span className="font-semibold">Kari Nordmann</span> får <span className="font-semibold tabular-nums text-emerald-700">-kr 138</span> på en ordre på <span className="font-semibold tabular-nums">kr 690</span>.
               </div>
             </div>
           </div>

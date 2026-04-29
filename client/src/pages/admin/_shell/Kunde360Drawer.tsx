@@ -111,7 +111,7 @@ export type KundeRecord = {
 
 const standardRecord: KundeRecord = {
   id: "AB",
-  navn: "Anna Bergersen",
+  navn: "Kari Nordmann",
   initialer: "AB",
   segment: "VIP",
 };

@@ -1,5 +1,7 @@
+import { useMemo } from "react";
 import { useEscClose, StatusPill, Sparkline } from "./_shell";
 import { getKampanjeDrawerData } from "./drawerData";
+import { useAdminTeam } from "@/hooks/useAdminApi";
 
 function FadedParent() {
   return (
@@ -43,7 +45,9 @@ function fullSideUrl(r: KampanjeRecord) {
 export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: KampanjeRecord }) {
   useEscClose(onClose);
   const r: KampanjeRecord = record ?? standardRecord;
-  const data = getKampanjeDrawerData(r);
+  const { data: team } = useAdminTeam();
+  const eiere = useMemo(() => (team || []).map((m) => m.name).filter(Boolean), [team]);
+  const data = getKampanjeDrawerData(r, eiere);
   const status = r.status ?? "ok";
   const statusLabel = r.statusLabel ?? (status === "ok" ? "Aktiv" : status === "warn" ? "Slitt" : "Pauset");
   return (

@@ -557,6 +557,7 @@ export function registerAdminSettingsRoutes(app: Express) {
         "seoDefaultTitle", "seoDefaultDescription", "seoDefaultKeywords", "seoOgImage",
         "campaignAutoSuggest", "campaignDefaultPlatforms",
         "driftStaleSyncHours", "driftFailureRateThreshold",
+        "orgNumber", "invoiceRecipients",
       ];
       const settings: Record<string, string | null> = {};
       for (const key of allowedKeys) {
@@ -582,6 +583,81 @@ export function registerAdminSettingsRoutes(app: Express) {
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke hente nettstedsinnstillinger", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente nettstedsinnstillinger" });
+    }
+  });
+
+  app.get("/api/admin/org-settings", requireAdmin, async (_req, res) => {
+    try {
+      const settings = await storage.getSiteSettings();
+      const recipientsRaw = settings.invoiceRecipients || "[]";
+      let invoiceRecipients: { name: string; email: string; type: "Faktura" | "Kvittering"; enabled: boolean }[] = [];
+      try {
+        const parsed = JSON.parse(recipientsRaw);
+        if (Array.isArray(parsed)) {
+          invoiceRecipients = parsed
+            .filter((r) => r && typeof r === "object" && typeof r.email === "string")
+            .map((r) => ({
+              name: typeof r.name === "string" ? r.name : "",
+              email: r.email,
+              type: r.type === "Kvittering" ? "Kvittering" : "Faktura",
+              enabled: r.enabled !== false,
+            }));
+        }
+      } catch {}
+      res.json({
+        companyName: settings.companyName || null,
+        contactEmail: settings.contactEmail || null,
+        contactAddress: settings.contactAddress || null,
+        contactZipCode: settings.contactZipCode || null,
+        contactCity: settings.contactCity || null,
+        orgNumber: settings.orgNumber || null,
+        invoiceRecipients,
+      });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente org-innstillinger", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente org-innstillinger" });
+    }
+  });
+
+  app.put("/api/admin/org-settings/invoice-recipients", requireAdmin, requireEditPermission, async (req, res) => {
+    try {
+      const recipientsSchema = z.array(z.object({
+        name: z.string().max(120).default(""),
+        email: z.string().email("Ugyldig e-postadresse"),
+        type: z.enum(["Faktura", "Kvittering"]).default("Faktura"),
+        enabled: z.boolean().default(true),
+      })).max(20);
+      const parsed = recipientsSchema.safeParse(req.body?.recipients ?? req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      await storage.upsertSiteSetting("invoiceRecipients", JSON.stringify(parsed.data));
+      logAudit(req, "update", "site_settings", null, { keys: ["invoiceRecipients"] });
+      res.json({ ok: true, invoiceRecipients: parsed.data });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke lagre faktura-mottakere", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre faktura-mottakere" });
+    }
+  });
+
+  app.get("/api/admin/team", requireAdmin, async (_req, res) => {
+    try {
+      const team = await db.select({
+        id: users.id,
+        email: users.email,
+        displayName: users.displayName,
+        role: users.role,
+        active: users.active,
+      }).from(users).where(eq(users.active, true)).orderBy(users.displayName);
+      res.json(team.map((u) => ({
+        id: u.id,
+        name: u.displayName || u.email.split("@")[0],
+        email: u.email,
+        role: u.role,
+      })));
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente team", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente team" });
     }
   });
 

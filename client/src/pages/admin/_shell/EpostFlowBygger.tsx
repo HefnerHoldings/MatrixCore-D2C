@@ -112,7 +112,7 @@ export default function EpostFlowBygger() {
             <label className="text-[10px] tracking-wider text-slate-500 uppercase">Avsender</label>
             <input
               type="text"
-              defaultValue="Silje Larsen — silje@royal-tan.no"
+              defaultValue="Lise Berg — silje@eksempel.no"
               className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
               data-testid="input-avsender"
             />

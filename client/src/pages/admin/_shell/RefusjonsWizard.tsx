@@ -97,7 +97,7 @@ export type RefusjonRecord = {
 const standardRecord: RefusjonRecord = {
   id: "RET-1042",
   ordre: "#RT-10847",
-  kunde: "Anna Bergersen",
+  kunde: "Kari Nordmann",
   belop: "kr 1 890",
 };
 
@@ -250,7 +250,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
 
   // Persistert per refusjon-id på serveren: aktivt utkast + lagret historikk.
   // Andre brukere som åpner samme refusjon ser samme utkast og kommentarer.
-  const NAVAERENDE_BRUKER = "Silje Larsen";
+  const NAVAERENDE_BRUKER = "Lise Berg";
   const [demoRolle] = useDemoRolle();
   const ER_ADMIN = demoRolle === "admin";
   const [kommentar, setKommentar] = useState<string>(detalj.kommentar);
@@ -298,7 +298,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
       {
         id: "k-seed-0",
         tekst: "Lager-team har bekreftet at produktet er kassert.",
-        av: "Henrik Vatn",
+        av: "Per Hansen",
         tid: "23 apr 09:14",
       },
     ];

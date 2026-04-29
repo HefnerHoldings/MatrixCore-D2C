@@ -9,17 +9,17 @@ type Event = {
 };
 
 const events: Event[] = [
-  { tid: "14:32", icon: "✓", tone: "ok",       text: "Ordre #RT-10847 betalt",                 sub: "Anna Bergersen, kr 1 890 via Vipps" },
-  { tid: "14:28", icon: "⊕", tone: "info",     text: "Ny kunde: Marius Olsen",                 sub: "Registrerte seg fra royal-tan.no" },
-  { tid: "14:21", icon: "✎", tone: "edit",     text: "Artikkel «Sjattering for nordisk hud» publisert", sub: "Henrik Vatn" },
+  { tid: "14:32", icon: "✓", tone: "ok",       text: "Ordre #RT-10847 betalt",                 sub: "Kari Nordmann, kr 1 890 via Vipps" },
+  { tid: "14:28", icon: "⊕", tone: "info",     text: "Ny kunde: Ola Nordmann",                 sub: "Registrerte seg fra eksempel.no" },
+  { tid: "14:21", icon: "✎", tone: "edit",     text: "Artikkel «Sjattering for nordisk hud» publisert", sub: "Per Hansen" },
   { tid: "14:15", icon: "↻", tone: "sync",     text: "Sync fullført: Shopify",                 sub: "1 600 produkter, 0 feil" },
   { tid: "14:08", icon: "!", tone: "warn",     text: "Lager lavt: Self-Tan Mousse Light",      sub: "12 stk igjen" },
-  { tid: "13:55", icon: "↶", tone: "refund",   text: "Refusjon kr 698",                        sub: "#RT-10821 Solveig Eide" },
+  { tid: "13:55", icon: "↶", tone: "refund",   text: "Refusjon kr 698",                        sub: "#RT-10821 Ingrid Olsen" },
   { tid: "13:42", icon: "✓", tone: "ok",       text: "Kampanje «VAR2026» startet",             sub: "Måler: Konverteringsrate" },
   { tid: "13:30", icon: "✉", tone: "mail",     text: "Velkomstmail sendt til Ingrid Halvorsen", sub: "Mal: Velkommen-flyt" },
   { tid: "13:22", icon: "⚙", tone: "settings", text: "Innstillinger oppdatert",                sub: "Frakt-pris EU" },
-  { tid: "13:15", icon: "◉", tone: "login",    text: "Ny innlogging",                          sub: "Silje Larsen, Oslo, IP 88.x.x.x" },
-  { tid: "13:02", icon: "★", tone: "tag",      text: "Tagg «VIP» lagt til Anna Bergersen",     sub: "Av Solveig Eide" },
+  { tid: "13:15", icon: "◉", tone: "login",    text: "Ny innlogging",                          sub: "Lise Berg, Oslo, IP 88.x.x.x" },
+  { tid: "13:02", icon: "★", tone: "tag",      text: "Tagg «VIP» lagt til Kari Nordmann",     sub: "Av Ingrid Olsen" },
   { tid: "12:48", icon: "◔", tone: "test",     text: "A/B-test «VELKOMST20» nådde signifikans", sub: "Vinner: Variant B" },
 ];
 

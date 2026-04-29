@@ -92,7 +92,7 @@ export default function OnboardingVeiviser() {
               <input
                 type="text"
                 readOnly
-                value="https://api.royal-tan.no/webhooks/shopify-orders-create"
+                value="https://api.eksempel.no/webhooks/shopify-orders-create"
                 className="mt-1.5 w-full text-[12px] border border-slate-200 rounded-md px-3 py-2 font-mono bg-slate-50 text-slate-600"
                 data-testid="input-webhook-url"
               />

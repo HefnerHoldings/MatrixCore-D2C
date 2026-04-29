@@ -28,7 +28,7 @@ const fieldGroups: FieldGroup[] = [
 ];
 
 const filterChips = ["Periode: Siste 30 d", "Plattform: Alle", "Valuta: NOK", "Eksklusive returnerte"];
-const recipientChips = ["silje@royal-tan.no", "marius@royal-tan.no", "⊕ legg til"];
+const recipientChips = ["silje@eksempel.no", "marius@eksempel.no", "⊕ legg til"];
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
   const cls = tone === "warn"

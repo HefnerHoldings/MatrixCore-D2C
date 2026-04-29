@@ -349,7 +349,18 @@ export async function previewSegment(segmentId: string) {
     revenue: c.totalRevenue,
     clv: c.clv ?? undefined,
   }));
-  return { totalMatched: segCustomers.length, preview: hashedPreview };
+  const first = segCustomers[0];
+  const sampleRecipient = first ? {
+    firstName: first.firstName ?? null,
+    lastName: first.lastName ?? null,
+    email: first.email ?? null,
+  } : null;
+  return {
+    segmentName: segment.name,
+    totalMatched: segCustomers.length,
+    preview: hashedPreview,
+    sampleRecipient,
+  };
 }
 
 export async function syncSegment(segmentId: string, platform: string) {

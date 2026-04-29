@@ -34,7 +34,7 @@ export type AnmeldelseRecord = {
 const standardRecord: AnmeldelseRecord = {
   id: "0",
   rating: 5,
-  navn: "Anna Bergersen",
+  navn: "Kari Nordmann",
   verifisert: true,
   produkt: "Self-Tan Mousse Light",
   dato: "for 2 t",

@@ -35,7 +35,7 @@ const standardRecord: GavekortRecord = {
   id: "RT-4821-9938",
   kode: "RT-4821-9938",
   kjopt: "12.04.2026",
-  kjoper: "Anna Bergersen",
+  kjoper: "Kari Nordmann",
   mottaker: "Marit Bergersen",
   verdi: "kr 1 000",
   gjenstaar: "kr 1 000",

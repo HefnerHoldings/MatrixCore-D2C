@@ -1231,6 +1231,76 @@ export function useGlobalSearch(q: string) {
   });
 }
 
+export interface AdminTeamMember {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}
+
+export function useAdminTeam() {
+  return useQuery<AdminTeamMember[]>({
+    queryKey: ["/api/admin/team"],
+    queryFn: () => fetchJson<AdminTeamMember[]>("/api/admin/team"),
+    staleTime: 60_000,
+  });
+}
+
+export interface InvoiceRecipient {
+  name: string;
+  email: string;
+  type: "Faktura" | "Kvittering";
+  enabled: boolean;
+}
+
+export interface OrgSettings {
+  companyName: string | null;
+  contactEmail: string | null;
+  contactAddress: string | null;
+  contactZipCode: string | null;
+  contactCity: string | null;
+  orgNumber: string | null;
+  invoiceRecipients: InvoiceRecipient[];
+}
+
+export function useOrgSettings() {
+  return useQuery<OrgSettings>({
+    queryKey: ["/api/admin/org-settings"],
+    queryFn: () => fetchJson<OrgSettings>("/api/admin/org-settings"),
+    staleTime: 60_000,
+  });
+}
+
+export interface SegmentPreviewSampleRecipient {
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+}
+
+export interface SegmentPreviewResponse {
+  segmentName: string;
+  totalMatched: number;
+  preview: Array<{
+    phoneMasked: string | null;
+    emailMasked: string | null;
+    phoneHash: string | null;
+    emailHash: string | null;
+    orders: number;
+    revenue: number;
+    clv?: number;
+  }>;
+  sampleRecipient: SegmentPreviewSampleRecipient | null;
+}
+
+export function useSegmentPreview(segmentId: string | null | undefined) {
+  const url = segmentId ? `/api/admin/segments/${segmentId}/preview` : "";
+  return useQuery<SegmentPreviewResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<SegmentPreviewResponse>(url),
+    enabled: Boolean(segmentId),
+  });
+}
+
 export interface AiProviderStatus {
   activeProvider: string;
   anthropicAvailable: boolean;

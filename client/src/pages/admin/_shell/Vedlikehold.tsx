@@ -88,7 +88,7 @@ export default function Vedlikehold() {
         </div>
 
         <div className="mt-5 flex items-center justify-between text-[11px] text-slate-500">
-          <div>Spørsmål? <span className="font-mono text-slate-700">hei@royal-tan.no</span></div>
+          <div>Spørsmål? <span className="font-mono text-slate-700">hei@eksempel.no</span></div>
           <div>Følg <span className="font-mono text-slate-700">@royaltan_status</span></div>
         </div>
       </div>

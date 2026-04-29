@@ -1,15 +1,23 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useGlobalSearch,
+  type GlobalSearchOrder,
+  type GlobalSearchArticle,
+  type GlobalSearchCustomer,
+} from "@/hooks/useAdminApi";
+
 type PaletteItem = { label: string; sub?: string; shortcut?: string };
 type PaletteGroup = { label: string; items: PaletteItem[] };
 
-const groups: PaletteGroup[] = [
+const STATIC_GROUPS: PaletteGroup[] = [
   {
     label: "SIDER",
     items: [
       { label: "Sentralpanel", sub: "MatrixCore — hovedoversikt" },
-      { label: "Ordre", sub: "Nettbutikk — 24 åpne" },
-      { label: "Kunder", sub: "Nettbutikk — 4 218 totalt" },
-      { label: "Kampanje-detalj", sub: "Markedsføring — Sommer 2026" },
-      { label: "Mediebibliotek", sub: "Innhold — 1 335 ressurser" },
+      { label: "Ordre", sub: "Nettbutikk" },
+      { label: "Kunder", sub: "Nettbutikk" },
+      { label: "Kampanje-detalj", sub: "Markedsføring" },
+      { label: "Mediebibliotek", sub: "Innhold" },
     ],
   },
   {
@@ -18,20 +26,10 @@ const groups: PaletteGroup[] = [
       { label: "Ny ordre", sub: "Manuell registrering", shortcut: "Ctrl N" },
       { label: "Ny kampanje", sub: "Velg kanal og budsjett" },
       { label: "Last opp filer", sub: "Mediebibliotek — drag & drop" },
-      { label: "Send test-e-post", sub: "Bekreftelse til Silje Larsen" },
-    ],
-  },
-  {
-    label: "KUNDER",
-    items: [
-      { label: "Anna Bergersen", sub: "VIP — 12 ordre — kr 24 580" },
-      { label: "Marius Olsen", sub: "Siste ordre #4892 — for 2 min" },
-      { label: "Solveig Eide", sub: "5 ordre — siste for 3 dager" },
+      { label: "Send test-e-post", sub: "Bekreftelse til valgt mottaker" },
     ],
   },
 ];
-
-const selected = { group: 1, idx: 0 };
 
 function FadedAdminBg() {
   return (
@@ -68,7 +66,79 @@ function FadedAdminBg() {
   );
 }
 
+function fullName(first: string | null | undefined, last: string | null | undefined, fallback = "Ukjent") {
+  const name = `${first || ""} ${last || ""}`.trim();
+  return name || fallback;
+}
+
+function nokFmt(n: number): string {
+  return `kr ${n.toLocaleString("nb-NO")}`;
+}
+
+function customerToItem(c: GlobalSearchCustomer): PaletteItem {
+  const name = fullName(c.firstName, c.lastName, c.email || c.phone);
+  const sub = `${c.totalOrders} ordre — ${nokFmt(c.totalRevenue || 0)}`;
+  return { label: name, sub };
+}
+
+function orderToItem(o: GlobalSearchOrder): PaletteItem {
+  const name = fullName(o.firstName, o.lastName, o.email || o.phone);
+  const ordreNr = o.wooOrderId ? `#${o.wooOrderId}` : `#${o.id.slice(0, 6)}`;
+  return {
+    label: `Ordre ${ordreNr}`,
+    sub: `${name} — ${nokFmt(o.orderValue || 0)} — ${o.status}`,
+  };
+}
+
+function articleToItem(a: GlobalSearchArticle): PaletteItem {
+  return {
+    label: a.title || a.slug,
+    sub: `Artikkel — ${a.status}${a.publishedAt ? " — publisert" : ""}`,
+  };
+}
+
 export default function KommandoPalett() {
+  const [query, setQuery] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => setDebounced(query.trim()), 200);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [query]);
+
+  const { data, isFetching } = useGlobalSearch(debounced);
+
+  const groups = useMemo<PaletteGroup[]>(() => {
+    if (!debounced) return STATIC_GROUPS;
+    const dynamic: PaletteGroup[] = [];
+    if (data?.customers?.length) {
+      dynamic.push({
+        label: "KUNDER",
+        items: data.customers.slice(0, 8).map(customerToItem),
+      });
+    }
+    if (data?.orders?.length) {
+      dynamic.push({
+        label: "ORDRER",
+        items: data.orders.slice(0, 8).map(orderToItem),
+      });
+    }
+    if (data?.articles?.length) {
+      dynamic.push({
+        label: "ARTIKLER",
+        items: data.articles.slice(0, 8).map(articleToItem),
+      });
+    }
+    return dynamic.length ? dynamic : [];
+  }, [debounced, data]);
+
+  const totalHits = (data?.customers?.length ?? 0) + (data?.orders?.length ?? 0) + (data?.articles?.length ?? 0);
+  const showEmptyState = debounced.length >= 2 && !isFetching && totalHits === 0;
+
   return (
     <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <FadedAdminBg />
@@ -83,11 +153,16 @@ export default function KommandoPalett() {
             <span className="text-white/60 text-sm">⌕</span>
             <input
               type="text"
-              defaultValue="ord"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              autoFocus
               placeholder="Søk eller hopp til"
               className="flex-1 bg-transparent text-[14px] text-white placeholder-white/30 outline-none"
               data-testid="input-palette-query"
             />
+            {isFetching && debounced.length >= 2 && (
+              <span className="text-[10px] text-white/40" data-testid="status-palette-loading">søker…</span>
+            )}
             <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/15 text-white/60">esc</kbd>
           </div>
 
@@ -97,9 +172,9 @@ export default function KommandoPalett() {
                 <div className="text-[10px] tracking-wider text-white/40 uppercase px-2 pb-1">{g.label}</div>
                 <ul>
                   {g.items.map((it, ii) => {
-                    const isSel = gi === selected.group && ii === selected.idx;
+                    const isSel = gi === 0 && ii === 0;
                     return (
-                      <li key={it.label}>
+                      <li key={`${g.label}-${ii}`}>
                         <button
                           className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-md text-left ${isSel ? "bg-white/10" : "hover:bg-white/5"}`}
                           data-testid={`btn-palette-${g.label.toLowerCase()}-${ii}`}
@@ -122,6 +197,16 @@ export default function KommandoPalett() {
                 </ul>
               </div>
             ))}
+            {showEmptyState && (
+              <div className="px-4 py-8 text-center text-[12px] text-white/40" data-testid="empty-palette-no-results">
+                Ingen treff for «{debounced}»
+              </div>
+            )}
+            {debounced.length === 0 && (
+              <div className="px-4 py-3 text-[10px] text-white/30" data-testid="hint-palette-empty">
+                Skriv minst 2 tegn for å søke i kunder, ordrer og artikler.
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-between px-4 py-2.5 border-t border-white/10 text-[10px] text-white/40">
