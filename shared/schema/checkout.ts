@@ -88,6 +88,10 @@ export type IdentityNodeKind = typeof IDENTITY_NODE_KINDS[number];
 
 export const identityNodes = pgTable("identity_nodes", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant: defaultes til 'matrixcore' for alle eksisterende
+  // rader; settes per tenant ved nye innskudd. Composite-index inkluderer
+  // tenantId først for raskt per-tenant oppslag.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   kind: text("kind").notNull(),
   normalizedValue: text("normalized_value").notNull(),
   rawValue: text("raw_value"),
@@ -101,6 +105,7 @@ export const identityNodes = pgTable("identity_nodes", {
   uniqueIndex("identity_nodes_kind_value_uq").on(table.kind, table.normalizedValue),
   index("identity_nodes_kind_idx").on(table.kind),
   index("identity_nodes_flagged_idx").on(table.isFlagged),
+  index("identity_nodes_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertIdentityNodeSchema = createInsertSchema(identityNodes).omit({
@@ -117,6 +122,8 @@ export type IdentityNode = typeof identityNodes.$inferSelect;
 // =====================================================================
 export const identityEdges = pgTable("identity_edges", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   nodeAId: varchar("node_a_id").notNull(),
   nodeBId: varchar("node_b_id").notNull(),
   orderId: varchar("order_id"),
@@ -129,6 +136,7 @@ export const identityEdges = pgTable("identity_edges", {
   index("identity_edges_order_idx").on(table.orderId),
   index("identity_edges_customer_idx").on(table.customerId),
   index("identity_edges_pair_idx").on(table.nodeAId, table.nodeBId),
+  index("identity_edges_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertIdentityEdgeSchema = createInsertSchema(identityEdges).omit({
@@ -144,6 +152,8 @@ export type IdentityEdge = typeof identityEdges.$inferSelect;
 // =====================================================================
 export const identityMutationLog = pgTable("identity_mutation_log", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   orderId: varchar("order_id"),
   customerId: varchar("customer_id"),
   // F.eks. 'phone_new_address', 'email_reused_diff_phone', 'address_reused_diff_name'.
@@ -157,6 +167,7 @@ export const identityMutationLog = pgTable("identity_mutation_log", {
   index("identity_mutation_log_order_idx").on(table.orderId),
   index("identity_mutation_log_customer_idx").on(table.customerId),
   index("identity_mutation_log_kind_idx").on(table.mutationKind),
+  index("identity_mutation_log_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertIdentityMutationLogSchema = createInsertSchema(identityMutationLog).omit({
@@ -312,6 +323,8 @@ export type CheckoutAttempt = typeof checkoutAttempts.$inferSelect;
 // =====================================================================
 export const orderFingerprints = pgTable("order_fingerprints", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   orderId: varchar("order_id").notNull().unique(),
   ipAddress: text("ip_address"),
   ipCountry: text("ip_country"),
@@ -337,6 +350,7 @@ export const orderFingerprints = pgTable("order_fingerprints", {
   index("order_fingerprints_ip_idx").on(table.ipAddress),
   index("order_fingerprints_country_idx").on(table.ipCountry),
   index("order_fingerprints_canvas_idx").on(table.canvasHash),
+  index("order_fingerprints_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertOrderFingerprintSchema = createInsertSchema(orderFingerprints).omit({
@@ -421,6 +435,8 @@ export type DiscardedTrackingLog = typeof discardedTrackingLog.$inferSelect;
 // =====================================================================
 export const phoneBlacklist = pgTable("phone_blacklist", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant. 'shared' tillates senere for cross-tenant lister.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   phone: text("phone").notNull().unique(), // normalisert (E.164)
   reason: text("reason").notNull(),
   // 'admin' | 'auto_fraud' | 'auto_chargeback' | 'auto_inkasso'
@@ -434,6 +450,7 @@ export const phoneBlacklist = pgTable("phone_blacklist", {
   index("phone_blacklist_phone_idx").on(table.phone),
   index("phone_blacklist_active_idx").on(table.isActive),
   index("phone_blacklist_source_idx").on(table.source),
+  index("phone_blacklist_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertPhoneBlacklistSchema = createInsertSchema(phoneBlacklist).omit({

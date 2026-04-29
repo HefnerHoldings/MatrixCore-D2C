@@ -309,6 +309,10 @@ export type CustomerAddress = typeof customerAddresses.$inferSelect;
 
 export const orders = pgTable("orders", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant. Defaultes til 'matrixcore' for alle eksisterende
+  // ordrer; settes per tenant for ordrer som kommer fra eksterne eiendommer
+  // (Invoyo, demo-partnere) via fraud-motorens sjekk-API.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   wooOrderId: text("woo_order_id"),
   firstName: text("first_name").notNull(),
   lastName: text("last_name").notNull(),
@@ -409,6 +413,7 @@ export const orders = pgTable("orders", {
   index("orders_subscription_idx").on(table.subscriptionId),
   index("orders_source_kind_idx").on(table.sourceKind),
   index("orders_sub_campaign_idx").on(table.subscriptionCampaignId),
+  index("orders_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertOrderSchema = createInsertSchema(orders).omit({
@@ -500,6 +505,9 @@ export type PendingConversion = typeof pendingConversions.$inferSelect;
 
 export const fraudProfiles = pgTable("fraud_profiles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant. Tabellen er planlagt utfaset til fordel for
+  // behavioral_profiles, men beholdes i overgangsperioden.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   phone: text("phone"),
   email: text("email"),
   ipAddress: text("ip_address"),
@@ -518,6 +526,7 @@ export const fraudProfiles = pgTable("fraud_profiles", {
   index("fraud_profiles_ip_idx").on(table.ipAddress),
   index("fraud_profiles_hash_idx").on(table.addressHash),
   index("fraud_profiles_active_idx").on(table.isActive),
+  index("fraud_profiles_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertFraudProfileSchema = createInsertSchema(fraudProfiles).omit({
@@ -552,6 +561,8 @@ export type WooSyncLog = typeof wooSyncLog.$inferSelect;
 
 export const visitorProfiles = pgTable("visitor_profiles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   visitorId: text("visitor_id").notNull(),
   language: text("language"),
   languages: text("languages"),
@@ -598,6 +609,7 @@ export const visitorProfiles = pgTable("visitor_profiles", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("visitor_profiles_visitor_idx").on(table.visitorId),
+  index("visitor_profiles_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertVisitorProfileSchema = createInsertSchema(visitorProfiles).omit({

@@ -163,6 +163,9 @@ export type KeywordSuggestion = typeof keywordSuggestions.$inferSelect;
 
 export const sessions = pgTable("sessions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant. Defaultes til 'matrixcore' for alle eksisterende
+  // sesjoner; settes per tenant ved nye innskudd fra Invoyo / andre eiendommer.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   visitorId: text("visitor_id").notNull(),
   utmSource: text("utm_source"),
   utmMedium: text("utm_medium"),
@@ -181,6 +184,7 @@ export const sessions = pgTable("sessions", {
 }, (table) => [
   index("sessions_visitor_idx").on(table.visitorId),
   index("sessions_traffic_type_idx").on(table.trafficType),
+  index("sessions_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertSessionSchema = createInsertSchema(sessions).omit({

@@ -9,3 +9,4 @@ export * from "./schema/payments";
 export * from "./schema/billing";
 export * from "./schema/accounting";
 export * from "./schema/checkout";
+export * from "./schema/behavioral";
