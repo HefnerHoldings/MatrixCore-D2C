@@ -1354,6 +1354,18 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
     }
   });
 
+  // Task #333 — ærlig status. Det finnes ingen leverandør- eller worker-
+  // implementasjon for kreativ-feedback (RLHF/judge-pipeline mangler).
+  // Returner 501 så frontend ikke later som om feedbacken ble lagret.
+  app.post("/api/ai/creative/feedback", requireAdmin, async (_req, res) => {
+    res.status(501).json({
+      error: "Ikke implementert",
+      code: "not_implemented",
+      message:
+        "Kreativ-feedback-pipeline er ikke implementert (ingen judge/RLHF-leverandør konfigurert). Bruk eksperiment-kvalifisering i marketing-center for kvantitativ vurdering inntil videre.",
+    });
+  });
+
   seedDefaultEngines().catch(err => {
     console.error("[GenerationRouter] Failed to seed engines on startup:", err);
   });

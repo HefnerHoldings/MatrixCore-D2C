@@ -339,8 +339,26 @@ export function registerMarketingCenterRoutes(app: Express) {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const expId = experimentFilter(req.query);
 
+      // Task #333 — ikke returner tom matrise og lyv om "alt er greit".
+      // Krev gyldig experimentId og verifiser at eksperimentet finnes,
+      // ellers svar 400 så frontend kan vise tydelig feilmelding.
       if (!expId) {
-        return res.json({ matrix: [], message: "Velg et eksperiment for å se kryssmatrise", days });
+        return res.status(400).json({
+          error: "experimentId er påkrevd for kryssmatrise",
+          code: "missing_experiment_id",
+        });
+      }
+
+      const [experiment] = await db.select({ id: marketingExperiments.id })
+        .from(marketingExperiments)
+        .where(eq(marketingExperiments.id, expId))
+        .limit(1);
+      if (!experiment) {
+        return res.status(400).json({
+          error: "Ukjent experimentId",
+          code: "invalid_experiment_id",
+          experimentId: expId,
+        });
       }
 
       const results = await db.select()

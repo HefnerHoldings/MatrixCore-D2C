@@ -505,8 +505,13 @@ export function registerIntelligenceRoutes(app: Express) {
       const result = await getBadgeCounts();
       res.json(result);
     } catch (error) {
+      // Task #333 — ikke svelg DB-feil. Frontend må kunne vise rødt
+      // varsel-indikator i sidebaren istedenfor falske nuller.
       console.error("Badge counts error:", error);
-      res.json({ orders: 0, fraud: 0, customers: 0, pendingReviews: 0 });
+      res.status(500).json({
+        error: "Kunne ikke hente badge-tellinger",
+        details: error instanceof Error ? error.message : String(error),
+      });
     }
   });
 
@@ -515,8 +520,13 @@ export function registerIntelligenceRoutes(app: Express) {
       const result = await getActionItems();
       res.json(result);
     } catch (error) {
+      // Task #333 — ikke returner tomme lister ved DB-feil. Det skjuler
+      // reelle problemer og gir falsk trygghet om at "alt er greit".
       console.error("Action items error:", error);
-      res.json({ pendingReviewArticles: [], fraudHeldOrders: [] });
+      res.status(500).json({
+        error: "Kunne ikke hente handlingspunkter",
+        details: error instanceof Error ? error.message : String(error),
+      });
     }
   });
 

@@ -1102,4 +1102,18 @@ export function registerMarketingAdminRoutes(app: Express) {
       res.status(500).send(`OAuth-feil: ${String(error)}`);
     }
   });
+
+  // Task #333 — ærlig status. Generisk POST /api/marketing/sync har aldri
+  // hatt en faktisk worker-implementasjon; den eneste virkelige sync-pathen
+  // går via /api/marketing/sync-now (per-plattform). Returner 501 og pek
+  // klienter dit, istedenfor å late som om noe ble synket.
+  app.post("/api/marketing/sync", requireAdmin, async (_req: Request, res: Response) => {
+    res.status(501).json({
+      error: "Ikke implementert",
+      code: "not_implemented",
+      message:
+        "Generisk marketing-sync er ikke implementert. Bruk POST /api/marketing/sync-now med en konkret plattform (facebook/google/tiktok).",
+      alternative: "/api/marketing/sync-now",
+    });
+  });
 }

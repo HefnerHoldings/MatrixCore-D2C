@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin, requireSuperAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
 import { publicLimiter, unsubscribeSchema } from "./shared";
 import { db } from "../db";
-import { users } from "@shared/schema";
+import { users, pageSeo } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -462,6 +462,70 @@ export function registerAdminUserRoutes(app: Express) {
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke eksportere abonnenter", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke eksportere abonnenter" });
+    }
+  });
+
+  // Task #333 — slå opp ekte content-template fra `users` (forfatter) og
+  // `page_seo` (SEO-mal for sti). Tidligere returnerte stubben `null` og
+  // lot frontend tro at det fantes en mal. Nå svarer vi 404 hvis den
+  // faktisk ikke finnes, og 200 med ekte data hvis den gjør.
+  app.get("/api/admin/users/content-template", requireAdmin, async (req, res) => {
+    try {
+      const path = typeof req.query.path === "string" ? req.query.path.trim() : "";
+      const authorId = typeof req.query.authorId === "string" ? req.query.authorId.trim() : "";
+
+      if (!path) {
+        return res.status(400).json({
+          error: "path er påkrevd",
+          code: "missing_path",
+        });
+      }
+
+      const [seo] = await db.select().from(pageSeo).where(eq(pageSeo.path, path)).limit(1);
+
+      let author = null;
+      if (authorId) {
+        const [u] = await db
+          .select({ id: users.id, displayName: users.displayName, email: users.email, role: users.role })
+          .from(users)
+          .where(eq(users.id, authorId))
+          .limit(1);
+        if (u) author = u;
+      }
+
+      if (!seo && !author) {
+        return res.status(404).json({
+          error: "Ingen mal funnet",
+          code: "template_not_found",
+          path,
+          authorId: authorId || null,
+        });
+      }
+
+      res.json({
+        path,
+        template: seo
+          ? {
+              title: seo.title,
+              metaTitle: seo.metaTitle,
+              metaDescription: seo.metaDescription,
+              keywords: seo.keywords,
+              ogTitle: seo.ogTitle,
+              ogDescription: seo.ogDescription,
+              ogImage: seo.ogImage,
+              canonicalUrl: seo.canonicalUrl,
+              seoScore: seo.seoScore,
+              lastAnalyzed: seo.lastAnalyzed,
+            }
+          : null,
+        author,
+      });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente content-template", { error: String(error) });
+      res.status(500).json({
+        error: "Kunne ikke hente content-template",
+        details: String(error),
+      });
     }
   });
 }

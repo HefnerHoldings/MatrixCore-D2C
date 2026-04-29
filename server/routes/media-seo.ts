@@ -2,7 +2,9 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
-import { insertMediaAssetSchema } from "@shared/schema";
+import { insertMediaAssetSchema, redirects } from "@shared/schema";
+import { db } from "../db";
+import { eq } from "drizzle-orm";
 import { runScheduleNow } from "../scheduler/index";
 import { invalidateSitemapCache } from "../sitemap";
 
@@ -335,7 +337,47 @@ export function registerMediaSeoRoutes(app: Express) {
   });
 
   // ========== MEDIA ASSETS ==========
-  
+
+  // Task #333 — sjekk faktisk i `redirects`-tabellen istedenfor å lyve
+  // om at "ingen redirect finnes". Returnerer eksisterende redirect-rad
+  // (inkl. statuskode + treff-tall) eller exists:false hvis stien ikke
+  // har noen aktiv redirect. Må registreres FØR /api/media/:id ellers
+  // matcher Express ":id" på "redirect-check".
+  app.get("/api/media/redirect-check", requireAdmin, async (req, res) => {
+    try {
+      const path = typeof req.query.path === "string" ? req.query.path.trim() : "";
+      if (!path) {
+        return res.status(400).json({
+          error: "path er påkrevd",
+          code: "missing_path",
+        });
+      }
+      const [row] = await db.select().from(redirects).where(eq(redirects.fromPath, path)).limit(1);
+      if (!row) {
+        return res.json({ exists: false, path });
+      }
+      res.json({
+        exists: true,
+        path,
+        redirect: {
+          id: row.id,
+          fromPath: row.fromPath,
+          toPath: row.toPath,
+          statusCode: row.statusCode ?? 301,
+          isActive: row.isActive ?? true,
+          hitCount: row.hitCount ?? 0,
+          lastHitAt: row.lastHitAt,
+        },
+      });
+    } catch (error) {
+      console.error("[redirect-check] error:", error);
+      res.status(500).json({
+        error: "Kunne ikke sjekke redirect",
+        details: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
   app.get("/api/media", async (req, res) => {
     try {
       const type = req.query.type as string | undefined;

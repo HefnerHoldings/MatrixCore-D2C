@@ -88,10 +88,20 @@ export function registerReviewRoutes(app: Express) {
   app.get("/api/product-info", async (req, res) => {
     try {
       res.set('Cache-Control', 'public, max-age=600, stale-while-revalidate=120');
+      // Task #333 — bruk faktisk pris fra product_economics. Hvis raden
+      // mangler, svar 503 så frontend ikke viser hardkodet "399"-pris
+      // som kanskje er feil. Ingen stille fallback.
       const [pe] = await db.select().from(productEconomics).limit(1);
+      if (!pe) {
+        logger.error("ProductInfo", "product_economics-tabell er tom — kan ikke vise pris");
+        return res.status(503).json({
+          error: "Pris ikke konfigurert",
+          code: "missing_product_economics",
+        });
+      }
       const stats = await storage.getReviewStats();
 
-      const price = pe ? String(pe.introPrice) : "399";
+      const price = String(pe.introPrice);
       const aggregateRating = stats.approvedReviews > 0
         ? { ratingValue: String(stats.averageRating), reviewCount: String(stats.approvedReviews) }
         : null;
@@ -99,7 +109,10 @@ export function registerReviewRoutes(app: Express) {
       res.json({ price, currency: "NOK", aggregateRating });
     } catch (error: unknown) {
       logger.error("ProductInfo", "Kunne ikke hente produktinfo", { error: String(error) });
-      res.json({ price: "399", currency: "NOK", aggregateRating: null });
+      res.status(500).json({
+        error: "Kunne ikke hente produktinfo",
+        details: String(error),
+      });
     }
   });
 
