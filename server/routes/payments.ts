@@ -378,6 +378,74 @@ export function registerPaymentRoutes(app: Express): void {
   );
 
   // ===================================================================
+  // Task #262 — GET /api/admin/payments/needs-action
+  // Aggregat: hvor mange Vipps/Stripe/Klarna-betalinger venter på manuell
+  // capture (status `requires_action`)? Brukes av admin-dashboard og
+  // PSP-fanene for å vise et "Trenger handling"-tall.
+  // ===================================================================
+  app.get(
+    "/api/admin/payments/needs-action",
+    requireAdmin,
+    asyncHandler(async (_req: Request, res: Response) => {
+      const rows = await db.select().from(payments).where(eq(payments.status, "requires_action"));
+      const byProvider: Record<string, number> = {};
+      let oldestAt: string | null = null;
+      for (const r of rows) {
+        byProvider[r.provider] = (byProvider[r.provider] ?? 0) + 1;
+        const ts = (r.updatedAt ?? r.createdAt).toISOString();
+        if (!oldestAt || ts < oldestAt) oldestAt = ts;
+      }
+      res.json({
+        ok: true,
+        total: rows.length,
+        byProvider,
+        oldestAt,
+      });
+    }),
+  );
+
+  // ===================================================================
+  // Task #262 — POST /api/admin/payments/:id/capture
+  // Manuell capture av en autorisert betaling. Bruker adapter for valgt
+  // provider; støttet av Vipps i dag (Stripe/Klarna kommer ved behov).
+  // ===================================================================
+  const captureSchema = z.object({
+    amount: z.number().int().positive().optional(),
+  });
+  app.post(
+    "/api/admin/payments/:id/capture",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const parsed = captureSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message ?? "invalid" });
+        return;
+      }
+      const [payment] = await db.select().from(payments).where(eq(payments.id, req.params.id)).limit(1);
+      if (!payment) { res.status(404).json({ ok: false, error: "not_found" }); return; }
+      try {
+        const provider = await resolveProvider(payment.frontId ?? null, payment.provider);
+        if (typeof provider.capturePayment !== "function") {
+          res.status(400).json({ ok: false, error: "capture_not_supported", message: `${payment.provider} støtter ikke manuell capture` });
+          return;
+        }
+        const result = await provider.capturePayment({
+          paymentId: payment.id,
+          amount: parsed.data.amount,
+        });
+        res.json({ ok: true, capture: result });
+      } catch (err: unknown) {
+        if (err instanceof PaymentProviderError) {
+          res.status(err.httpStatus).json({ ok: false, error: err.code, message: err.message });
+          return;
+        }
+        logger.error(TAG, `capture failed`, { paymentId: payment.id, error: String(err) });
+        res.status(500).json({ ok: false, error: "internal" });
+      }
+    }),
+  );
+
+  // ===================================================================
   // GET /api/admin/payments/:id — detaljvisning
   // ===================================================================
   app.get(

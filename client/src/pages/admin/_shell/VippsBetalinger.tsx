@@ -87,7 +87,7 @@ function statusLabel(status: string): string {
     case "failed": return "! feilet";
     case "psp_failed": return "! avslag";
     case "pending": return "○ venter";
-    case "requires_action": return "↻ venter capture";
+    case "requires_action": return "↻ autorisert — venter capture";
     case "cancelled": return "✕ kansellert";
     default: return status;
   }
@@ -143,6 +143,9 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
 
   const [form, setForm] = useState<ProviderForm>(EMPTY_FORM);
   const [showForm, setShowForm] = useState(false);
+  // Task #262 — "Trenger handling"-filter for å isolere autoriserte
+  // betalinger som venter på manuell capture.
+  const [filter, setFilter] = useState<"alle" | "trenger_handling">("alle");
 
   const upsertM = useMutation({
     mutationFn: (data: ProviderForm) => postJson(`/api/admin/payment-providers`, {
@@ -174,6 +177,15 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
     onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/payment-providers", "vipps"] }),
   });
 
+  // Task #262 — manuell capture av en autorisert Vipps-betaling.
+  const captureM = useMutation({
+    mutationFn: (paymentId: string) => postJson(`/api/admin/payments/${paymentId}/capture`, {}),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/payments", "vipps"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/payments/needs-action"] });
+    },
+  });
+
   const totals = useMemo(() => {
     const aktive = providers.filter((p) => p.isActive).length;
     const live = providers.filter((p) => p.mode === "live").length;
@@ -183,8 +195,16 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
       .filter((p) => p.status === "succeeded" && p.currency.toUpperCase() === "NOK")
       .reduce((acc, p) => acc + Number(p.amount) - Number(p.refundedAmount ?? 0), 0);
     const recurring = payments.filter((p) => p.subscriptionId).length;
-    return { aktive, live, ok, refundert, totalNok, total: providers.length, recurring };
+    const trengerHandling = payments.filter((p) => p.status === "requires_action").length;
+    return { aktive, live, ok, refundert, totalNok, total: providers.length, recurring, trengerHandling };
   }, [providers, payments]);
+
+  const filteredPayments = useMemo(
+    () => filter === "trenger_handling"
+      ? payments.filter((p) => p.status === "requires_action")
+      : payments,
+    [filter, payments],
+  );
 
   const aiItems: Parameters<typeof AiInsightRow>[0]["items"] = [];
   if (providersQ.error) {
@@ -199,6 +219,16 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
   if (payments.some((p) => p.status === "failed" || p.status === "psp_failed")) {
     const n = payments.filter((p) => p.status === "failed" || p.status === "psp_failed").length;
     aiItems.push({ tone: "kritisk", label: "MISLYKKEDE", text: `${n} mislykkede Vipps-belastning${n === 1 ? "" : "er"} de siste 50.`, sub: "Mest sannsynlig avbrutt av kunde i Vipps-app." });
+  }
+  if (totals.trengerHandling > 0) {
+    aiItems.push({
+      tone: "advarsel",
+      label: "VENTER CAPTURE",
+      text: `${totals.trengerHandling} autoriserte Vipps-betaling${totals.trengerHandling === 1 ? "" : "er"} venter på manuell capture.`,
+      sub: "Vipps trekker ikke pengene før admin trykker Capture; autorisasjonen utløper etter 7 dager.",
+      onClick: () => setFilter("trenger_handling"),
+      testId: "ai-vipps-needs-action",
+    });
   }
 
   return (
@@ -215,11 +245,21 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
         >+ Ny Vipps-konto</button>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-5 gap-4">
         <KpiCard accent={accent} label="AKTIVE KONTOER" value={String(totals.aktive)} sub={`av ${totals.total} konfigurerte`} icon="◈" />
         <KpiCard accent={accent} label="LIVE-MODUS" value={String(totals.live)} sub={totals.live === 0 ? "kun test" : "tar imot ekte betaling"} icon="$" deltaTone={totals.live > 0 ? "up" : "down"} />
         <KpiCard accent={accent} label="FULLFØRTE BETAL." value={String(totals.ok)} sub="siste 50 transaksjoner" icon="●" />
         <KpiCard accent={accent} label="OMSETNING (NOK)" value={formatNok(totals.totalNok)} sub="netto etter refusjon" icon="↗" />
+        <KpiCard
+          accent={ACCENTS.amber}
+          label="VENTER CAPTURE"
+          value={String(totals.trengerHandling)}
+          sub={totals.trengerHandling === 0 ? "ingen autoriseringer venter" : "autorisert — trenger handling"}
+          icon="↻"
+          deltaTone={totals.trengerHandling > 0 ? "down" : "neutral"}
+          onClick={totals.trengerHandling > 0 ? () => setFilter("trenger_handling") : undefined}
+          testId="kpi-vipps-needs-action"
+        />
       </div>
 
       {aiItems.length > 0 && <AiInsightRow items={aiItems} />}
@@ -445,8 +485,39 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
 
         <Card
           title="Siste transaksjoner"
-          subtitle={paymentsQ.isLoading ? "Laster …" : `${payments.length} betaling${payments.length === 1 ? "" : "er"} — sortert nyest først`}
+          subtitle={paymentsQ.isLoading ? "Laster …" : `${filteredPayments.length} av ${payments.length} betaling${payments.length === 1 ? "" : "er"} — sortert nyest først`}
           className="col-span-12"
+          action={
+            <div className="flex gap-1" role="tablist" aria-label="Transaksjons-filter">
+              {([
+                { id: "alle", label: "Alle", count: payments.length },
+                { id: "trenger_handling", label: "Trenger handling", count: totals.trengerHandling },
+              ] as const).map((tab) => {
+                const active = filter === tab.id;
+                const isAction = tab.id === "trenger_handling";
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setFilter(tab.id)}
+                    className={`px-2.5 py-1 text-[11px] font-mono tracking-wider rounded-md border transition ${
+                      active
+                        ? (isAction ? "bg-amber-600 text-white border-transparent" : `${accent.bg} text-white border-transparent`)
+                        : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                    }`}
+                    data-testid={`tab-vipps-filter-${tab.id}`}
+                  >
+                    {tab.label}
+                    <span className={`ml-1.5 inline-block min-w-[1.25rem] text-[10px] tabular-nums px-1 rounded ${
+                      active ? "bg-white/25" : (isAction && tab.count > 0 ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600")
+                    }`}>{tab.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          }
         >
           {paymentsQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster transaksjoner …</div>}
           {!paymentsQ.isLoading && payments.length === 0 && (
@@ -455,7 +526,13 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
               <div className="text-[12px] text-slate-500 mt-1">Transaksjoner dukker opp her etter første vellykkede Vipps-belastning.</div>
             </div>
           )}
-          {payments.length > 0 && (
+          {!paymentsQ.isLoading && payments.length > 0 && filteredPayments.length === 0 && (
+            <div className="py-8 px-4 border border-dashed border-emerald-200 rounded-md bg-emerald-50 text-center" data-testid="empty-filtered-payments">
+              <div className="text-[13px] font-semibold text-emerald-800">Ingen autoriseringer venter</div>
+              <div className="text-[12px] text-emerald-700 mt-1">Alle Vipps-betalinger er enten capturet, refundert eller feilet — ingen krever manuell handling.</div>
+            </div>
+          )}
+          {filteredPayments.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="text-[10px] text-slate-400 uppercase tracking-wider font-mono border-b border-slate-100">
@@ -467,22 +544,49 @@ export function VippsBetalingerPanel({ embedded = false }: { embedded?: boolean 
                     <th className="text-right py-2 font-medium">Refundert</th>
                     <th className="text-left py-2 font-medium">Status</th>
                     <th className="text-left py-2 font-medium">Feil</th>
+                    <th className="text-right py-2 font-medium">Handling</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {payments.map((p) => (
-                    <tr key={p.id} data-testid={`row-payment-${p.id}`}>
-                      <td className="py-2.5 text-[11px] text-slate-500 whitespace-nowrap">{formatDateTime(p.createdAt)}</td>
-                      <td className="py-2.5 font-mono text-[11px] text-slate-500" data-testid={`text-intent-${p.id}`}>{p.providerPaymentIntentId ?? "—"}</td>
-                      <td className="py-2.5 font-mono text-[11px] text-slate-500">{p.orderId ? p.orderId.slice(0, 8) : (p.subscriptionId ? `sub:${p.subscriptionId.slice(0, 6)}` : "—")}</td>
-                      <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700">{formatNok(Number(p.amount), p.currency)}</td>
-                      <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-500">{Number(p.refundedAmount ?? 0) > 0 ? formatNok(Number(p.refundedAmount), p.currency) : "—"}</td>
-                      <td className="py-2.5"><StatusPill tone={statusTone(p.status)}>{statusLabel(p.status)}</StatusPill></td>
-                      <td className="py-2.5 text-[11px] text-rose-700 font-mono">{p.failureCode ?? ""}</td>
-                    </tr>
-                  ))}
+                  {filteredPayments.map((p) => {
+                    const needsAction = p.status === "requires_action";
+                    const captureBusy = captureM.isPending && captureM.variables === p.id;
+                    return (
+                      <tr key={p.id} data-testid={`row-payment-${p.id}`} className={needsAction ? "bg-amber-50/60" : undefined}>
+                        <td className="py-2.5 text-[11px] text-slate-500 whitespace-nowrap">{formatDateTime(p.createdAt)}</td>
+                        <td className="py-2.5 font-mono text-[11px] text-slate-500" data-testid={`text-intent-${p.id}`}>{p.providerPaymentIntentId ?? "—"}</td>
+                        <td className="py-2.5 font-mono text-[11px] text-slate-500">{p.orderId ? p.orderId.slice(0, 8) : (p.subscriptionId ? `sub:${p.subscriptionId.slice(0, 6)}` : "—")}</td>
+                        <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-700">{formatNok(Number(p.amount), p.currency)}</td>
+                        <td className="py-2.5 text-right tabular-nums text-[12px] text-slate-500">{Number(p.refundedAmount ?? 0) > 0 ? formatNok(Number(p.refundedAmount), p.currency) : "—"}</td>
+                        <td className="py-2.5"><StatusPill tone={statusTone(p.status)}>{statusLabel(p.status)}</StatusPill></td>
+                        <td className="py-2.5 text-[11px] text-rose-700 font-mono">{p.failureCode ?? ""}</td>
+                        <td className="py-2.5 text-right">
+                          {needsAction ? (
+                            <button
+                              type="button"
+                              className="px-2.5 py-1 text-[11px] font-mono tracking-wider rounded-md bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50"
+                              onClick={() => {
+                                if (confirm(`Capture ${formatNok(Number(p.amount), p.currency)} fra Vipps nå?`)) {
+                                  captureM.mutate(p.id);
+                                }
+                              }}
+                              disabled={captureBusy}
+                              data-testid={`btn-capture-${p.id}`}
+                            >{captureBusy ? "CAPTURER…" : "↻ CAPTURE NÅ"}</button>
+                          ) : (
+                            <span className="text-[11px] text-slate-300">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
+              {captureM.isError && (
+                <div className="mt-3 text-[11px] text-rose-700 font-mono px-2" data-testid="text-capture-error">
+                  Capture feilet: {String((captureM.error as Error)?.message ?? captureM.error)}
+                </div>
+              )}
             </div>
           )}
         </Card>

@@ -103,6 +103,17 @@ export type PaymentStatus =
   | "refunded"
   | "partially_refunded";
 
+export interface CapturePaymentArgs {
+  paymentId: string;
+  amount?: number; // i øre. Tom = capture hele autoriserte beløpet.
+}
+
+export interface CapturePaymentResult {
+  paymentId: string;
+  amountCaptured: number;
+  status: "succeeded";
+}
+
 export interface PaymentProvider {
   readonly name: string;        // 'stripe' | 'vipps' | 'klarna'
   readonly mode: PaymentProviderMode;
@@ -113,6 +124,10 @@ export interface PaymentProvider {
   cancelSubscription(providerSubscriptionId: string): Promise<void>;
   refund(args: RefundArgs): Promise<RefundResult>;
   verifyWebhook(rawBody: Buffer | string, signature: string): VerifyWebhookResult;
+  // Task #262: manuell capture av en autorisert betaling. Vipps krever
+  // dette eksplisitt etter AUTHORIZED-eventet; Stripe/Klarna har egne
+  // adapter-implementasjoner ved behov.
+  capturePayment?(args: CapturePaymentArgs): Promise<CapturePaymentResult>;
 }
 
 export class PaymentProviderError extends Error {

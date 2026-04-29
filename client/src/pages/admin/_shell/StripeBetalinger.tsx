@@ -73,7 +73,7 @@ function formatDateTime(iso: string | null): string {
 
 function statusTone(status: string): "ok" | "warn" | "crit" {
   if (status === "succeeded" || status === "paid") return "ok";
-  if (status === "pending" || status === "processing") return "warn";
+  if (status === "pending" || status === "processing" || status === "requires_action") return "warn";
   return "crit";
 }
 
@@ -87,6 +87,9 @@ function statusLabel(status: string): string {
     case "psp_failed": return "! avslag";
     case "pending": return "○ venter";
     case "processing": return "↻ behandles";
+    // Task #262: Stripe 3DS / requires_capture deler samme intern-status
+    // som Vipps AUTHORIZED — vis tydelig at admin må ta et valg.
+    case "requires_action": return "↻ autorisert — venter capture";
     default: return status;
   }
 }

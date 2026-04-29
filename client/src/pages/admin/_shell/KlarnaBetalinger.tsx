@@ -87,7 +87,7 @@ function statusLabel(status: string): string {
     case "failed": return "! feilet";
     case "psp_failed": return "! avslag";
     case "pending": return "○ venter";
-    case "requires_action": return "↻ venter capture";
+    case "requires_action": return "↻ autorisert — venter capture";
     case "cancelled": return "✕ kansellert";
     default: return status;
   }

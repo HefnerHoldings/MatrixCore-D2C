@@ -102,10 +102,13 @@ const epaymentV1Routes: Array<[string, VippsRoute]> = [
   ["FAILED",              "failed"],
 ];
 
-test("vipps ePayment v1: AUTHORIZED ruter til 'authorized' (Task #258 D3)", () => {
-  // Tidligere ble det korte state-navnet "AUTHORIZED" rutet til "unknown"
-  // fordi dispatcher kun sjekket `includes("authorized.v1")`. Etter
-  // Task #258 D3 matches `eventType === "authorized"` eksplisitt.
+// Task #258 D3 endret routeVippsEvent slik at ePayment v1-bodien
+// `name: "AUTHORIZED"` (lowercased "authorized") matcher autorisert-grenen
+// eksplisitt — tidligere gjorde dispatcher kun `includes("authorized.v1")`
+// og kortformen havnet i "unknown". Vi setter da payment til
+// `requires_action` (ikke `succeeded`) inntil admin trykker "Capture nå"
+// i admin-UI (se Task #262 for synliggjøring av køen).
+test("vipps ePayment v1: AUTHORIZED ruter til 'authorized' (venter capture, Task #258 D3)", () => {
   assert.equal(routeVippsEvent(vippsEpaymentV1("AUTHORIZED")), "authorized");
 });
 

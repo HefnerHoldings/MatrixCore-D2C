@@ -23,6 +23,8 @@ import {
   type RefundResult,
   type VerifyWebhookResult,
   type PaymentStatus,
+  type CapturePaymentArgs,
+  type CapturePaymentResult,
   PaymentProviderError,
 } from "./payment-provider";
 
@@ -374,6 +376,56 @@ export class VippsAdapter implements PaymentProvider {
       if (err instanceof PaymentProviderError && err.code === "vipps_http_404") return;
       throw err;
     }
+  }
+
+  /**
+   * Task #262 — manuell capture av en Vipps ePayment som er AUTHORIZED.
+   * Vipps krever et eksplisitt POST `/epayment/v1/payments/{ref}/capture`
+   * med `modificationAmount` for å trekke pengene. Recurring-charges
+   * (DIRECT_CAPTURE) fanges automatisk og trenger ingen manuell capture.
+   */
+  async capturePayment(args: CapturePaymentArgs): Promise<CapturePaymentResult> {
+    const [row] = await db.select().from(payments).where(eq(payments.id, args.paymentId)).limit(1);
+    if (!row) throw new PaymentProviderError("payment not found", "payment_not_found", 404);
+    if (row.provider !== "vipps") {
+      throw new PaymentProviderError("payment not vipps", "payment_wrong_provider", 400);
+    }
+    if (row.status !== "requires_action" && row.status !== "pending") {
+      throw new PaymentProviderError(
+        `payment status ${row.status} kan ikke captures`,
+        "payment_not_capturable",
+        400,
+      );
+    }
+    if (!row.providerPaymentIntentId) {
+      throw new PaymentProviderError("missing payment reference", "missing_reference", 400);
+    }
+    if (row.providerSubscriptionId) {
+      // Recurring charges går via DIRECT_CAPTURE — admin skal ikke trenge
+      // å capture manuelt. Vi feiler eksplisitt for å unngå dobbel-trekk.
+      throw new PaymentProviderError(
+        "recurring agreement charges captures automatisk",
+        "vipps_recurring_no_capture",
+        400,
+      );
+    }
+    const requested = args.amount ?? Number(row.amount);
+    if (requested <= 0 || requested > Number(row.amount)) {
+      throw new PaymentProviderError("invalid capture amount", "capture_amount_invalid", 400);
+    }
+    await this.vippsFetch(
+      `/epayment/v1/payments/${encodeURIComponent(row.providerPaymentIntentId)}/capture`,
+      {
+        method: "POST",
+        idempotencyKey: `capture:${args.paymentId}:${requested}`,
+        body: { modificationAmount: { value: requested, currency: row.currency.toUpperCase() } },
+      },
+    );
+    await db.update(payments).set({
+      status: "succeeded",
+      updatedAt: new Date(),
+    }).where(eq(payments.id, args.paymentId));
+    return { paymentId: args.paymentId, amountCaptured: requested, status: "succeeded" };
   }
 
   /**

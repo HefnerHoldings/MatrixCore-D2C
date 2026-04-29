@@ -41,6 +41,8 @@ export const ACCENTS: Record<string, NerveAccent> = {
   emerald:{ hex: "#059669", bg: "bg-emerald-600",text: "text-emerald-600",ring: "ring-emerald-500",soft: "bg-emerald-50" },
   pink:   { hex: "#DB2777", bg: "bg-pink-600",   text: "text-pink-600",   ring: "ring-pink-500",   soft: "bg-pink-50" },
   violet: { hex: "#7C3AED", bg: "bg-violet-600", text: "text-violet-600", ring: "ring-violet-500", soft: "bg-violet-50" },
+  // Task #262 — amber for "trenger handling"-tilstand (autorisert venter capture).
+  amber:  { hex: "#D97706", bg: "bg-amber-600",  text: "text-amber-700",  ring: "ring-amber-500",  soft: "bg-amber-50" },
 };
 
 export type HubKey = "matrixcore" | "nettbutikk" | "innhold" | "marked" | "koblinger";
