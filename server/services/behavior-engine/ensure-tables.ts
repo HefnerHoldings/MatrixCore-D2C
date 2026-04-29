@@ -180,6 +180,27 @@ export async function ensureBehavioralTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS composite_fraud_score INTEGER`);
       await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS signature_match_ids TEXT[] DEFAULT '{}'::text[]`);
 
+      // Task #309 — model_runs versjonerer trente supervised-modeller
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS model_runs (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          tenant_id VARCHAR NOT NULL,
+          model_kind TEXT NOT NULL,
+          version INTEGER NOT NULL,
+          trained_on_from TIMESTAMP,
+          trained_on_to TIMESTAMP,
+          row_count INTEGER,
+          positive_count INTEGER,
+          metrics JSONB DEFAULT '{}'::jsonb,
+          artifact_path TEXT,
+          status TEXT NOT NULL DEFAULT 'training',
+          promoted_at TIMESTAMP,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS model_runs_tenant_kind_version_uq ON model_runs(tenant_id, model_kind, version)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS model_runs_status_idx ON model_runs(status)`);
+
       logger.info("BehavioralTables", "ensure complete");
     } catch (err: unknown) {
       logger.error("BehavioralTables", `ensureBehavioralTables error: ${errMsg(err)}`);

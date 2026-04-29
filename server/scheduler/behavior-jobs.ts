@@ -185,6 +185,32 @@ export async function processBehavioralSessionAggregation(): Promise<void> {
 
 let lastSignaturePromotionDate: string | null = null;
 
+let lastSupervisedTrainingDate: string | null = null;
+
+// Task #309 — Daglig trene-jobb for det superviserte laget i composite-
+// scoringen. Hopper over hvis < 50 etiketter eller ingen nye etiketter
+// siden forrige trening (sjekken ligger inni `trainSupervisedModel`).
+export async function processSupervisedTraining(): Promise<void> {
+  const today = new Date().toISOString().split("T")[0];
+  if (lastSupervisedTrainingDate === today) return;
+  try {
+    await ensureBehavioralTables();
+    const { trainSupervisedModel } = await import("../services/behavior-engine/supervisedTrainer");
+    const result = await trainSupervisedModel({ tenantId: "matrixcore" });
+    lastSupervisedTrainingDate = today;
+    if (result.trained && result.model) {
+      logger.info(
+        "BehaviorScheduler",
+        `Supervisert trening: v${result.model.version}, ${result.model.rowCount} rader, precision=${result.model.metrics.precision.toFixed(2)}`,
+      );
+    } else {
+      logger.info("BehaviorScheduler", `Supervisert trening hoppet over: ${result.reason ?? "ukjent"}`);
+    }
+  } catch (err) {
+    logger.error("BehaviorScheduler", `supervised training failed: ${errMsg(err)}`);
+  }
+}
+
 export async function processSignaturePromotion(): Promise<void> {
   const today = new Date().toISOString().split("T")[0];
   if (lastSignaturePromotionDate === today) return;
