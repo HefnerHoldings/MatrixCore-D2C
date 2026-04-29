@@ -1,12 +1,33 @@
 # Vipps & Klarna Sandbox — Live Run Runbook
 
-Task #248 ferdigstilte kode-audit + dedupe/payload-fixes for begge PSPer.
-Task #255 (denne) er **manuell live-kjøring** mot ekte sandbox-credentials —
-den kan ikke utføres fra agent-miljøet fordi den krever:
+> ## ⛔ Status: BLOKKERT — venter på manuell kjøring
+>
+> Per **2026-04-29** er resultat-tabellen i seksjon 6 fortsatt tom.
+> Task #257 (live-kjøring av alle 7 scenarioer) kan ikke fullføres fra
+> agent-miljøet og er markert blokkert til en person med følgende tilganger
+> kjører den manuelt og fyller inn tabellen:
+>
+> **Mangler / forutsetninger som må skaffes først:**
+> - [ ] Vipps test-merchant registrert på <https://portal.vipps.no/register/test>
+>       (`client_id`, `client_secret`, `subscription_key`, `merchant_serial_number`)
+> - [ ] Vipps MT-app installert på fysisk telefon med norsk testnummer,
+>       innlogget med en Vipps-testbruker
+> - [ ] Klarna playground-konto på <https://playground.eu.portal.klarna.com>
+>       (`username`/UID + `password`, region `eu`)
+> - [ ] Publikt-tilgjengelig `BASE_URL` (Replit deployment eller `cloudflared`-tunnel)
+>       som Vipps og Klarna sine push-servere kan nå utenfra
+> - [ ] Webhook-URLer registrert hos begge PSPer (se seksjon 2) med tilhørende
+>       secret/bearer token speilet i `/admin/koblinger/betalinger/{vipps,klarna}`
+> - [ ] SQL-tilgang til `payments` + `payment_events` for å verifisere idempotens
+>
+> **Når alt over er på plass**, kjør seksjon 3–5, fyll inn dato/reference/OK-Avvik
+> i seksjon 6 for hvert av de 7 scenarioene, og logg eventuelle payload-avvik
+> i seksjon 6 nederst. Da kan oppgaven lukkes.
 
-- ekte Vipps test-merchant + Vipps MT-app på telefon med norsk nummer
-- ekte Klarna playground-konto + manuell click-through i Klarna sin hostede checkout
-- en publikt-tilgjengelig URL som Vipps og Klarna kan POST-e webhooks til
+Task #248 ferdigstilte kode-audit + dedupe/payload-fixes for begge PSPer.
+Task #255 produserte denne runbooken. Task #257 er **manuell live-kjøring**
+mot ekte sandbox-credentials — den kan ikke utføres fra agent-miljøet fordi
+den krever ressursene listet i blokken over.
 
 Bruk denne runbooken som sjekkliste når dere faktisk kjører testen.
 Resultatene + eventuelle nye payload-shape-discrepancies skal logges
@@ -128,6 +149,10 @@ Skal vise én rad for selve agreement-aktiveringen + én rad per fornyelses-char
 ---
 
 ## 6. Resultater — fyll inn etter live-kjøring
+
+> **Status per 2026-04-29:** Ingen rader fylt ut. Se BLOKKERT-blokken
+> øverst i dokumentet for hvilke tilganger som mangler før denne tabellen
+> kan komplettteres.
 
 | Scenario | Dato/tid (CET) | Reference / orderId | Resultat | Notater |
 |----------|----------------|---------------------|----------|---------|
