@@ -18,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Menu, X, ShoppingBag, User, LogOut, ChevronRight, Star } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -25,6 +26,7 @@ import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { getLoyaltyTierStyle } from "@/lib/loyalty-tier";
 
 export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
@@ -43,10 +45,13 @@ export function Header() {
       phone?: string | null;
     };
     subscriptions?: Array<{
+      currentCycleNumber?: number | null;
       loyalty: {
         tierName: string | null;
         tierSequence: number;
         nextTierName: string | null;
+        nextTierThreshold?: number | null;
+        renewalsToNextTier?: number | null;
       } | null;
     }>;
   } | null;
@@ -85,14 +90,30 @@ export function Header() {
     : "Innlogget";
 
   // Pick the highest loyalty tier across the customer's subscriptions.
-  // Falls back to null silently when no loyalty info is available.
-  const topLoyalty = (portalMe?.subscriptions ?? [])
-    .map((s) => s.loyalty)
-    .filter((l): l is { tierName: string | null; tierSequence: number; nextTierName: string | null } =>
-      Boolean(l && l.tierName)
-    )
-    .sort((a, b) => b.tierSequence - a.tierSequence)[0] ?? null;
+  // We carry `currentCycleNumber` from the same subscription so we can render a
+  // progress bar relative to `nextTierThreshold`. Falls back to null silently
+  // when no loyalty info is available.
+  const topLoyaltyEntry = (portalMe?.subscriptions ?? [])
+    .filter((s) => Boolean(s.loyalty && s.loyalty.tierName))
+    .sort((a, b) => (b.loyalty?.tierSequence ?? 0) - (a.loyalty?.tierSequence ?? 0))[0] ?? null;
+  const topLoyalty = topLoyaltyEntry?.loyalty ?? null;
   const isTopTier = Boolean(topLoyalty && !topLoyalty.nextTierName);
+  const tierStyle = getLoyaltyTierStyle(topLoyalty?.tierName);
+  // Progress to next tier (0..1). Only meaningful when there is a next tier and
+  // the API provided both the threshold and the customer's current cycle count.
+  const nextThreshold = topLoyalty?.nextTierThreshold ?? null;
+  const currentCycle = topLoyaltyEntry?.currentCycleNumber ?? null;
+  const renewalsLeft = topLoyalty?.renewalsToNextTier ?? null;
+  const hasNextTierProgress = Boolean(
+    topLoyalty?.nextTierName && renewalsLeft != null && renewalsLeft > 0
+  );
+  const tierProgressRatio =
+    hasNextTierProgress && nextThreshold && nextThreshold > 0 && currentCycle != null
+      ? Math.max(0, Math.min(1, currentCycle / nextThreshold))
+      : null;
+  const nextTierTooltipText = hasNextTierProgress
+    ? `Du når ${topLoyalty!.nextTierName} om ${renewalsLeft} ${renewalsLeft === 1 ? "leveranse" : "leveranser"}`
+    : null;
   const isHome = location === '/';
   const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/virkestoffer', '/bestill', '/takk', '/historier', '/', '/blogg', '/lp/solklar', '/lp/naturlig-glod', '/lp/tilbud', '/lp/vitenskap', '/erfaringer', '/videoomtale', '/vilkar-produktomtaler'];
   const isBlogArticle = location.startsWith('/') && !darkHeroPages.includes(location) && location !== '/blogg' && location !== '/support' && location !== '/personvern' && location !== '/vilkar' && location !== '/admin' && location.length > 1;
@@ -259,20 +280,52 @@ export function Header() {
                       {customerInitials || customerFirstName || "Min side"}
                     </span>
                     {topLoyalty?.tierName && (
-                      <span
-                        className={cn(
-                          "hidden md:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider normal-case",
-                          isTopTier
-                            ? "bg-[#D4AF37] text-[#1C1C1C]"
-                            : "bg-[#D4AF37]/15 text-[#7A5C00] ring-1 ring-[#D4AF37]/40"
-                        )}
-                        title={`Lojalitetsnivå: ${topLoyalty.tierName}`}
-                        aria-label={`Lojalitetsnivå: ${topLoyalty.tierName}`}
-                        data-testid="badge-loyalty-tier-header"
-                      >
-                        {isTopTier && <Star size={10} className="fill-current" />}
-                        <span className="tracking-normal">{topLoyalty.tierName}</span>
-                      </span>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span
+                            className="hidden md:inline-flex flex-col items-stretch gap-0.5"
+                            aria-label={
+                              nextTierTooltipText
+                                ? `Lojalitetsnivå: ${topLoyalty.tierName}. ${nextTierTooltipText}`
+                                : `Lojalitetsnivå: ${topLoyalty.tierName}`
+                            }
+                            data-testid="badge-loyalty-tier-header"
+                          >
+                            <span
+                              className={cn(
+                                "inline-flex items-center justify-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider normal-case",
+                                isTopTier ? tierStyle.solidBadgeClass : tierStyle.badgeClass
+                              )}
+                            >
+                              {isTopTier && <Star size={10} className="fill-current" />}
+                              <span className="tracking-normal">{topLoyalty.tierName}</span>
+                            </span>
+                            {tierProgressRatio != null && (
+                              <span
+                                className="block h-0.5 w-full overflow-hidden rounded-full bg-[#D4AF37]/15"
+                                role="progressbar"
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={Math.round(tierProgressRatio * 100)}
+                                aria-label={nextTierTooltipText ?? undefined}
+                                data-testid="progress-loyalty-tier-header"
+                              >
+                                <span
+                                  className="block h-full bg-[#D4AF37] transition-all duration-500"
+                                  style={{ width: `${Math.round(tierProgressRatio * 100)}%` }}
+                                />
+                              </span>
+                            )}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent
+                          side="bottom"
+                          className="bg-[#1C1C1C] text-white"
+                          data-testid="tooltip-loyalty-tier-header"
+                        >
+                          {nextTierTooltipText ?? `Lojalitetsnivå: ${topLoyalty.tierName}`}
+                        </TooltipContent>
+                      </Tooltip>
                     )}
                   </button>
                 </DropdownMenuTrigger>
@@ -393,19 +446,35 @@ export function Header() {
                     "Min side"
                   )}
                   {isLoggedIn && topLoyalty?.tierName && (
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
-                        isTopTier
-                          ? "bg-[#D4AF37] text-[#1C1C1C]"
-                          : "bg-[#D4AF37]/15 text-[#7A5C00] ring-1 ring-[#D4AF37]/40"
+                    <span className="inline-flex flex-col items-start gap-1">
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
+                          isTopTier ? tierStyle.solidBadgeClass : tierStyle.badgeClass
+                        )}
+                        title={
+                          nextTierTooltipText
+                            ? `Lojalitetsnivå: ${topLoyalty.tierName}. ${nextTierTooltipText}`
+                            : `Lojalitetsnivå: ${topLoyalty.tierName}`
+                        }
+                        aria-label={
+                          nextTierTooltipText
+                            ? `Lojalitetsnivå: ${topLoyalty.tierName}. ${nextTierTooltipText}`
+                            : `Lojalitetsnivå: ${topLoyalty.tierName}`
+                        }
+                        data-testid="badge-loyalty-tier-mobile"
+                      >
+                        {isTopTier && <Star size={10} className="fill-current" />}
+                        <span className="tracking-normal">{topLoyalty.tierName}</span>
+                      </span>
+                      {nextTierTooltipText && (
+                        <span
+                          className="text-[11px] font-sans normal-case tracking-normal text-stone-600"
+                          data-testid="text-loyalty-next-mobile"
+                        >
+                          {nextTierTooltipText}
+                        </span>
                       )}
-                      title={`Lojalitetsnivå: ${topLoyalty.tierName}`}
-                      aria-label={`Lojalitetsnivå: ${topLoyalty.tierName}`}
-                      data-testid="badge-loyalty-tier-mobile"
-                    >
-                      {isTopTier && <Star size={10} className="fill-current" />}
-                      <span className="tracking-normal">{topLoyalty.tierName}</span>
                     </span>
                   )}
                 </span>

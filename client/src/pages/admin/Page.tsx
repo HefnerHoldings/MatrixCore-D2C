@@ -1,5 +1,5 @@
-import { Suspense, lazy, useMemo, type ComponentType } from "react";
-import { useRoute, Link } from "wouter";
+import { Suspense, lazy, useCallback, useEffect, useMemo, type ComponentType } from "react";
+import { useLocation, useRoute, Link } from "wouter";
 import {
   NerveHubSelectProvider,
   NerveNavSelectProvider,
@@ -13,6 +13,75 @@ import {
   useAdminPaletteSelect,
 } from "./navBridge";
 import { resolveAdminRoute } from "./_routes";
+
+const OrbWidget = lazy(() =>
+  import("@/components/admin/OrbWidget").then((m) => ({ default: m.OrbWidget })),
+);
+
+const KNOWN_HUBS = new Set(["matrixcore", "nettbutikk", "innhold", "marked", "koblinger"]);
+
+function AdminOrbAssistant() {
+  const [location, setLocation] = useLocation();
+
+  const orbActiveTab = useMemo(() => {
+    const m = location.match(/^\/admin\/([^/]+)/);
+    if (!m) return "dashboard";
+    const seg = m[1];
+    if (seg === "p" || seg === "artikkel" || seg === "blueprint") return "dashboard";
+    return seg;
+  }, [location]);
+
+  const handleOrbNavigate = useCallback((tab: string, _filter?: unknown, _briefData?: unknown) => {
+    if (!tab) return;
+    if (tab === "dashboard" || tab === "start" || tab === "matrixcore") {
+      setLocation("/admin");
+    } else if (KNOWN_HUBS.has(tab)) {
+      setLocation(`/admin/${tab}`);
+    } else if (tab.startsWith("/")) {
+      setLocation(tab);
+    } else {
+      setLocation(`/admin/p/${tab}`);
+    }
+  }, [setLocation]);
+
+  // Bro mellom shell-knappen «AI ⌥A» og selve floating-orben: når brukeren
+  // klikker knappen i top-stripen flytter vi orben opp til høyre slik at
+  // den blir synlig nær der knappen sitter. Lytter også på Alt+A globalt.
+  useEffect(() => {
+    let mounted = true;
+    const summon = async () => {
+      try {
+        const { orbControls } = await import("@/components/admin/OrbWidget-types");
+        if (!mounted) return;
+        orbControls.moveOrbTo(window.innerWidth - 40, 92);
+      } catch { /* no-op */ }
+    };
+    const onEvent = () => { void summon(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === "a" || e.key === "A")) {
+        e.preventDefault();
+        void summon();
+      }
+    };
+    window.addEventListener("admin-orb:summon", onEvent);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      mounted = false;
+      window.removeEventListener("admin-orb:summon", onEvent);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  return (
+    <Suspense fallback={null}>
+      <OrbWidget
+        activeTab={orbActiveTab}
+        onNavigate={handleOrbNavigate}
+        snapToEdge
+      />
+    </Suspense>
+  );
+}
 
 type ModuleLoader = () => Promise<{ default: ComponentType<unknown> }>;
 
@@ -109,6 +178,7 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
             <NervePaletteSelectProvider value={handlePaletteSelect}>
               <Component />
               <AdminSegmentOverlayHost />
+              <AdminOrbAssistant />
             </NervePaletteSelectProvider>
           </NerveHubSelectProvider>
         </NerveNavSelectProvider>
