@@ -1620,3 +1620,30 @@ export function useWithdrawals(opts?: { status?: string; limit?: number }) {
     queryFn: () => fetchJson<{ withdrawals: WithdrawalRow[] }>(url),
   });
 }
+
+export interface FrontSummary {
+  id: string;
+  slug: string;
+  name: string;
+  domain: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export function useFronts() {
+  return useQuery<FrontSummary[]>({
+    queryKey: ["/api/admin/fronts"],
+    queryFn: () => fetchJson<FrontSummary[]>("/api/admin/fronts"),
+  });
+}
+
+export function useDefaultFront() {
+  const q = useFronts();
+  const front =
+    q.data?.find((f) => f.isDefault && f.isActive) ??
+    q.data?.find((f) => f.isDefault) ??
+    q.data?.find((f) => f.isActive) ??
+    q.data?.[0] ??
+    null;
+  return { ...q, front };
+}
