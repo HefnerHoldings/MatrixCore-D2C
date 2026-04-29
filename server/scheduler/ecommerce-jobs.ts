@@ -14,6 +14,24 @@ export async function processAbandonedCartsJob(): Promise<void> {
   await processAbandonedCarts();
 }
 
+// Task #266 — Rydd opp i forlatte PSP-pending ordre.
+// Selve logikken ligger i `server/services/expired-checkouts.ts`. Her
+// holder vi bare scheduler-skall + en kort log-linje per kjøring slik at
+// admin kan se aktiviteten i scheduler-loggen.
+export async function processExpiredCheckouts(): Promise<void> {
+  try {
+    const { processExpiredCheckouts: cleanup } = await import("../services/expired-checkouts");
+    const result = await cleanup();
+    if (result.scanned > 0 || result.cancelled > 0 || result.skippedRace > 0) {
+      console.log(
+        `[Scheduler] Expired checkouts: scanned ${result.scanned}, cancelled ${result.cancelled}, skipped (race) ${result.skippedRace}`,
+      );
+    }
+  } catch (error) {
+    console.error("[Scheduler] Expired checkouts error:", error);
+  }
+}
+
 export async function processDropoutAnalysis(): Promise<void> {
   const now = new Date();
   const hour = now.getUTCHours() + 1;
