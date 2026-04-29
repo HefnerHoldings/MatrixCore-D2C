@@ -53,3 +53,9 @@ id = "9O8hs7xx9hsjEmFBxn-bC"
 uri = "file://SYSTEM_ARCHITECTURE.md"
 type = "text"
 title = "Royal Tan — Komplett Systemarkitektur"
+
+[[outputs]]
+id = "ReSt4JURh0NlUodLifhsA"
+uri = "file://docs/architecture/fraud-detection-behavior-research.md"
+type = "text"
+title = "Svindeloppdaging — adferd + checkout-tiltak (forskningsnotat)"
