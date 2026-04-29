@@ -1,6 +1,7 @@
-import { ChangeEvent, ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
+import { ChangeEvent, ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 import HjelpTour from "./_HjelpTour";
+import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
 
 // Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
@@ -73,6 +74,18 @@ export const ACCENTS: Record<string, NerveAccent> = {
 
 export type HubKey = "matrixcore" | "nettbutikk" | "innhold" | "marked" | "koblinger";
 
+// Task #336 — registry over hvilke nav-items som skal vise live tellere fra
+// `/api/admin/sidebar-counts`. Items som ikke er listet her får ingen badge
+// (ingen hardkodede tall). Hvis backend returnerer en teller for et id som
+// ikke står her, blir det ignorert.
+const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
+  nettbutikk: ["ordre", "abo", "svindel", "lager", "anm"],
+  innhold: ["art", "review"],
+  marked: ["kamp", "ann"],
+  koblinger: ["butikker", "webhooks", "synclog", "feil"],
+  matrixcore: [],
+};
+
 /**
  * Unified navigation for the Nettbutikk hub.
  *
@@ -95,21 +108,21 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
     {
       label: "SALG",
       items: [
-        { id: "ordre",    label: "Ordre",              icon: <span>$</span>, badge: 24,  active: isActive("ordre") },
-        { id: "abo",      label: "Abonnementer",       icon: <span>↻</span>, badge: 312, active: isActive("abo") },
+        { id: "ordre",    label: "Ordre",              icon: <span>$</span>, active: isActive("ordre") },
+        { id: "abo",      label: "Abonnementer",       icon: <span>↻</span>, active: isActive("abo") },
         { id: "abo-kampanjer", label: "Abo-kampanjer", icon: <span>◎</span>, active: isActive("abo-kampanjer") },
-        { id: "ref",      label: "Refusjoner",         icon: <span>↶</span>, badge: 3,   active: isActive("ref") },
-        { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, badge: 6,   active: isActive("svindel") },
+        { id: "ref",      label: "Refusjoner",         icon: <span>↶</span>, active: isActive("ref") },
+        { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, active: isActive("svindel") },
         { id: "rabatt",   label: "Rabatter & koder",   icon: <span>%</span>, active: isActive("rabatt") },
-        { id: "gavekort", label: "Gavekort",           icon: <span>◈</span>, badge: 124, active: isActive("gavekort") },
+        { id: "gavekort", label: "Gavekort",           icon: <span>◈</span>, active: isActive("gavekort") },
       ],
     },
     {
       label: "KATALOG",
       items: [
         { id: "prod",     label: "Produkter",          icon: <span>▣</span>, active: isActive("prod") },
-        { id: "lager",    label: "Lager",              icon: <span>▦</span>, badge: 2,  active: isActive("lager") },
-        { id: "anm",      label: "Anmeldelser",        icon: <span>★</span>, badge: 7,  active: isActive("anm") },
+        { id: "lager",    label: "Lager",              icon: <span>▦</span>, active: isActive("lager") },
+        { id: "anm",      label: "Anmeldelser",        icon: <span>★</span>, active: isActive("anm") },
       ],
     },
     {
@@ -123,8 +136,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
     {
       label: "SERVICE",
       items: [
-        { id: "innboks",  label: "Kundeservice-innboks", icon: <span>✉</span>, badge: 18, active: isActive("innboks") },
-        { id: "rma",      label: "Returer",              icon: <span>↶</span>, badge: 7,  active: isActive("rma") },
+        { id: "innboks",  label: "Kundeservice-innboks", icon: <span>✉</span>, active: isActive("innboks") },
+        { id: "rma",      label: "Returer",              icon: <span>↶</span>, active: isActive("rma") },
       ],
     },
     {
@@ -174,8 +187,8 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
     {
       label: "INNHOLD",
       items: [
-        { id: "art",      label: "Artikler",            icon: <span>≡</span>, badge: 142, active: isActive("art") },
-        { id: "sider",    label: "Sider",               icon: <span>▤</span>, badge: 28,  active: isActive("sider") },
+        { id: "art",      label: "Artikler",            icon: <span>≡</span>, active: isActive("art") },
+        { id: "sider",    label: "Sider",               icon: <span>▤</span>, active: isActive("sider") },
         { id: "lp",       label: "Landingsside-bygger", icon: <span>▦</span>, active: isActive("lp") },
         { id: "prod",     label: "Produkt-tekster",     icon: <span>▣</span>, active: isActive("prod") },
         { id: "media",    label: "Mediebibliotek",      icon: <span>◧</span>, active: isActive("media") },
@@ -184,9 +197,9 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
     {
       label: "AI-PRODUKSJON",
       items: [
-        { id: "ko",       label: "Generering-kø",       icon: <span>↻</span>, badge: 14, active: isActive("ko") },
-        { id: "review",   label: "Til review",          icon: <span>!</span>, badge: 12, active: isActive("review") },
-        { id: "auto",     label: "Innholds-automatikk", icon: <span>↻</span>, badge: 8,  active: isActive("auto") },
+        { id: "ko",       label: "Generering-kø",       icon: <span>↻</span>, active: isActive("ko") },
+        { id: "review",   label: "Til review",          icon: <span>!</span>, active: isActive("review") },
+        { id: "auto",     label: "Innholds-automatikk", icon: <span>↻</span>, active: isActive("auto") },
       ],
     },
     {
@@ -224,17 +237,17 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
     {
       label: "KAMPANJER",
       items: [
-        { id: "kamp",     label: "Kampanjer",              icon: <span>◎</span>, badge: 14, active: isActive("kamp") },
-        { id: "ann",      label: "Annonser",               icon: <span>★</span>, badge: 87, active: isActive("ann") },
+        { id: "kamp",     label: "Kampanjer",              icon: <span>◎</span>, active: isActive("kamp") },
+        { id: "ann",      label: "Annonser",               icon: <span>★</span>, active: isActive("ann") },
         { id: "malg",     label: "Målgrupper",             icon: <span>◐</span>, active: isActive("malg") },
-        { id: "studio",   label: "Ad-creative-studio",     icon: <span>✎</span>, badge: 12, active: isActive("studio") },
+        { id: "studio",   label: "Ad-creative-studio",     icon: <span>✎</span>, active: isActive("studio") },
         { id: "kalender", label: "Markedsføringskalender", icon: <span>▣</span>, active: isActive("kalender") },
       ],
     },
     {
       label: "E-POST & SMS",
       items: [
-        { id: "epost",    label: "E-post-flows",           icon: <span>✉</span>, badge: 8, active: isActive("epost") },
+        { id: "epost",    label: "E-post-flows",           icon: <span>✉</span>, active: isActive("epost") },
         { id: "sms",      label: "SMS-flows",              icon: <span>◇</span>, active: isActive("sms") },
         { id: "mal",      label: "Mal-bibliotek",          icon: <span>▤</span>, active: isActive("mal") },
       ],
@@ -259,9 +272,9 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
     {
       label: "KILDER",
       items: [
-        { id: "butikker",  label: "Butikker",           icon: <span>$</span>,  badge: 4, active: isActive("butikker") },
-        { id: "landings",  label: "Landingssider",      icon: <span>▦</span>,  badge: 4, active: isActive("landings") },
-        { id: "kanaler",   label: "Kanaler",            icon: <span>⊕</span>,  badge: 5, active: isActive("kanaler") },
+        { id: "butikker",  label: "Butikker",           icon: <span>$</span>,  active: isActive("butikker") },
+        { id: "landings",  label: "Landingssider",      icon: <span>▦</span>,  active: isActive("landings") },
+        { id: "kanaler",   label: "Kanaler",            icon: <span>⊕</span>,  active: isActive("kanaler") },
         { id: "import",    label: "CSV-import",         icon: <span>→</span>,  active: isActive("import") },
       ],
     },
@@ -269,7 +282,7 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
       label: "INFRASTRUKTUR",
       items: [
         { id: "tjenester", label: "Tjenester",          icon: <span>◉</span>,  active: isActive("tjenester") },
-        { id: "webhooks",  label: "Webhooks",           icon: <span>↻</span>,  badge: 14, active: isActive("webhooks") },
+        { id: "webhooks",  label: "Webhooks",           icon: <span>↻</span>,  active: isActive("webhooks") },
         { id: "apinokler", label: "API-nøkler",         icon: <span>⌕</span>,  active: isActive("apinokler") },
         { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },
         { id: "regnskap",  label: "Regnskaps-system",   icon: <span>∑</span>,  active: isActive("regnskap") },
@@ -285,8 +298,8 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
     {
       label: "SYNK & FEIL",
       items: [
-        { id: "synclog",   label: "Sync-logg",          icon: <span>↻</span>,  badge: 1248, active: isActive("synclog") },
-        { id: "feil",      label: "Feilrapport",        icon: <span>!</span>,  badge: 1, active: isActive("feil") },
+        { id: "synclog",   label: "Sync-logg",          icon: <span>↻</span>,  active: isActive("synclog") },
+        { id: "feil",      label: "Feilrapport",        icon: <span>!</span>,  active: isActive("feil") },
       ],
     },
   ];
@@ -353,7 +366,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "start",     label: "Start",               icon: <span>⌂</span>, active: isActive("start"), dot: isActive("start") },
         { id: "sok",       label: "Global søk",          icon: <span>⌕</span>, active: isActive("sok") },
-        { id: "varsler",   label: "Varsler",             icon: <span>◔</span>, badge: 7, active: isActive("varsler") },
+        { id: "varsler",   label: "Varsler",             icon: <span>◔</span>, active: isActive("varsler") },
         { id: "aktivitet", label: "Aktivitets-strøm",    icon: <span>≡</span>, active: isActive("aktivitet") },
       ],
     },
@@ -363,7 +376,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "ai",                label: "AI-assistent",        icon: <span>◇</span>, active: isActive("ai") },
         { id: "rapport",           label: "Rapport-bygger",      icon: <span>≡</span>, active: isActive("rapport") },
         { id: "regnskap-rapport",  label: "Regnskaps-rapporter", icon: <span>∑</span>, active: isActive("regnskap-rapport") },
-        { id: "auto",              label: "Automatiseringer",    icon: <span>↻</span>, badge: 12, active: isActive("auto") },
+        { id: "auto",              label: "Automatiseringer",    icon: <span>↻</span>, active: isActive("auto") },
       ],
     },
     {
@@ -641,6 +654,25 @@ export function NerveShell({
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
   const onPaletteSelect = useNervePaletteSelect();
+
+  // Task #336 — Live sidebar-tellere fra `/api/admin/sidebar-counts`. Polls
+  // hvert 60. sek. når tab-en er synlig, pauses i bakgrunnen. Items uten
+  // registrert live-id i SIDEBAR_LIVE_BADGE_IDS får ingen badge.
+  const sidebarHubKey: SidebarHubKey = (activeHub ?? "matrixcore") as SidebarHubKey;
+  const sidebarCounts = useSidebarCounts(sidebarHubKey);
+  const liveBadgeIds = useMemo(
+    () => new Set(SIDEBAR_LIVE_BADGE_IDS[sidebarHubKey] ?? []),
+    [sidebarHubKey],
+  );
+  const computeBadge = (
+    id: string,
+  ): { value: string | number | null; isError: boolean } | null => {
+    if (!liveBadgeIds.has(id)) return null;
+    if (sidebarCounts.isError) return { value: null, isError: true };
+    if (sidebarCounts.isLoading) return { value: "—", isError: false };
+    const n = sidebarCounts.counts[id];
+    return { value: typeof n === "number" ? n : 0, isError: false };
+  };
   // Interactive state for hub-strip pop-overs
   const [envOpen, setEnvOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -1561,18 +1593,34 @@ export function NerveShell({
                         {it.icon}
                       </span>
                       <span className="flex-1 text-left tracking-tight">{it.label}</span>
-                      {it.badge != null && (
-                        <span
-                          className="text-[9px] px-1.5 py-0.5 rounded-sm font-mono tabular-nums"
-                          style={
-                            it.active
-                              ? { background: `${accent.hex}30`, color: "#fff", boxShadow: `inset 0 0 0 1px ${accent.hex}55` }
-                              : { background: "rgba(255,255,255,0.06)", color: "rgb(161 161 170)" }
-                          }
-                        >
-                          {it.badge}
-                        </span>
-                      )}
+                      {(() => {
+                        const live = computeBadge(it.id);
+                        if (live?.isError) {
+                          return (
+                            <span
+                              data-testid={`badge-error-${it.id}`}
+                              title="Klarte ikke hente live-teller"
+                              className="w-1.5 h-1.5 rounded-full bg-red-500"
+                              style={{ boxShadow: "0 0 6px rgba(239,68,68,0.9)" }}
+                            />
+                          );
+                        }
+                        const value = live ? live.value : it.badge;
+                        if (value == null) return null;
+                        return (
+                          <span
+                            data-testid={`badge-${it.id}`}
+                            className="text-[9px] px-1.5 py-0.5 rounded-sm font-mono tabular-nums"
+                            style={
+                              it.active
+                                ? { background: `${accent.hex}30`, color: "#fff", boxShadow: `inset 0 0 0 1px ${accent.hex}55` }
+                                : { background: "rgba(255,255,255,0.06)", color: "rgb(161 161 170)" }
+                            }
+                          >
+                            {value}
+                          </span>
+                        );
+                      })()}
                       {it.dot && (
                         <span
                           className="w-1.5 h-1.5 rounded-full"

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, Card, NerveShell, StatusPill, koblingerNav } from "./_shell";
 
 const accent = ACCENTS.violet;
@@ -146,6 +146,7 @@ function WebhookReplayPanel() {
   );
   const fronts = frontsQ.data ?? [];
 
+  const qc = useQueryClient();
   const replayM = useMutation<ReplayResponse, Error, void>({
     mutationFn: async () => {
       setSubmitError(null);
@@ -160,6 +161,7 @@ function WebhookReplayPanel() {
     },
     onSuccess: (data) => {
       setResult(data);
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
     },
     onError: (err) => {
       setSubmitError(err.message);

@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { LagerDetaljDrawerOverlay, LagerRecord } from "./LagerDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { useProducts, useProductStats, formatRelative, rowKeyboardProps, type ProductRow } from "@/hooks/useAdminApi";
+import { useProducts, useProductStats, useWooSyncStatus, formatRelative, rowKeyboardProps, type ProductRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 
@@ -28,12 +28,49 @@ function StateNote({ children, testId }: { children: React.ReactNode; testId: st
   );
 }
 
+function formatRelativeFromNow(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "—";
+  const diffMin = Math.floor((Date.now() - t) / 60000);
+  if (diffMin < 1) return "akkurat nå";
+  if (diffMin < 60) return `${diffMin} min siden`;
+  const h = Math.floor(diffMin / 60);
+  if (h < 24) return `${h} t siden`;
+  const d = Math.floor(h / 24);
+  return `${d} d siden`;
+}
+
 export default function Lager() {
   const productsQ = useProducts({ limit: 100 });
   const statsQ = useProductStats();
+  const syncQ = useWooSyncStatus();
 
   const all: ProductRow[] = productsQ.data || [];
   const stats = statsQ.data;
+  const sync = syncQ.data;
+  const inv = sync?.latestInventory;
+  const lagerKoblingValue = syncQ.isLoading
+    ? "—"
+    : inv
+    ? `${sync.successLast24h}/${sync.totalLast24h}`
+    : sync?.connected
+    ? "0/0"
+    : "0/1";
+  const lagerKoblingSub = syncQ.isLoading
+    ? "henter…"
+    : inv
+    ? `siste inventory-sync ${formatRelativeFromNow(inv.startedAt)} (${inv.status})`
+    : "ingen inventory-sync registrert";
+  const lagerKoblingDelta = syncQ.isLoading
+    ? "henter…"
+    : sync && sync.failuresLast24h > 0
+    ? `${sync.failuresLast24h} feil siste 24t`
+    : sync?.connected
+    ? "OK"
+    : "kobling pågår";
+  const lagerKoblingTone: "up" | "down" | "neutral" =
+    sync && sync.failuresLast24h > 0 ? "down" : sync?.connected ? "up" : "neutral";
 
   const sliceArchived = useMemo(() => all.filter((p) => p.status === "archived"), [all]);
   const sliceDrafts = useMemo(() => all.filter((p) => p.status === "draft"), [all]);
@@ -77,7 +114,7 @@ export default function Lager() {
         <KpiCard accent={accent} label="TOTALT SKUer" value={stats ? String(stats.total) : "—"} sub="aktive varenummer" delta={stats ? `${stats.active} publisert` : "henter…"} deltaTone="neutral" icon="▦" />
         <KpiCard accent={accent} label="UTGÅTT" value={stats ? String(stats.archived) : "—"} sub="ute av sortiment" delta={stats && stats.archived > 0 ? "se nedenfor" : "ingen"} deltaTone="neutral" icon="◯" />
         <KpiCard accent={accent} label="UTKAST" value={stats ? String(stats.draft) : "—"} sub="venter publisering" delta={stats && stats.draft > 0 ? "krever oppfølging" : "ingen"} deltaTone="neutral" icon="✎" />
-        <KpiCard accent={accent} label="LAGER-KOBLING" value="0/1" sub="WooCommerce ikke synket" delta="kobling pågår" deltaTone="down" icon="!" />
+        <KpiCard accent={accent} label="LAGER-KOBLING" value={lagerKoblingValue} sub={lagerKoblingSub} delta={lagerKoblingDelta} deltaTone={lagerKoblingTone} icon="!" />
       </div>
 
       <AiInsightRow

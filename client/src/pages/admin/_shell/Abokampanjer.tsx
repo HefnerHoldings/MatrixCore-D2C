@@ -297,6 +297,7 @@ export default function Abokampanjer() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
     },
   });
 
@@ -343,6 +344,7 @@ export default function Abokampanjer() {
     onSuccess: (r) => {
       toast({ title: "Test-bestilling opprettet", description: `Ordre ${r.orderId.slice(0, 8)} • abonnement ${r.subscriptionId ? r.subscriptionId.slice(0, 8) : "—"}` });
       queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
     },
     onError: (err) => toast({ title: "Test-bestilling feilet", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
   });

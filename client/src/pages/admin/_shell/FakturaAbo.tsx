@@ -5,6 +5,7 @@ import { useOverlayParam } from "./useOverlayParam";
 import { formatHendelseTidKort, useAlleFakturaHendelser } from "./fakturaHendelser";
 import { useOrgSettings } from "@/hooks/useAdminApi";
 import { MockDataDisclaimer } from "./_states";
+import { usePlatformBilling } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.cyan;
 
@@ -50,6 +51,30 @@ function Switch({ on, idx }: { on: boolean; idx: number }) {
   );
 }
 
+function formatPrisOre(amountOre: number | null, currency: string): string {
+  if (amountOre == null) return "—";
+  const v = (amountOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 });
+  return currency === "NOK" ? `kr ${v}` : `${currency} ${v}`;
+}
+
+function formatNorskDato(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" });
+}
+
+function daysUntil(iso: string | null): string {
+  if (!iso) return "—";
+  const target = new Date(iso).getTime();
+  if (Number.isNaN(target)) return "—";
+  const days = Math.ceil((target - Date.now()) / (24 * 60 * 60 * 1000));
+  if (days < 0) return `${Math.abs(days)} dager siden`;
+  if (days === 0) return "i dag";
+  if (days === 1) return "om 1 dag";
+  return `om ${days} dager`;
+}
+
 export default function FakturaAbo() {
   const resolveFaktura = useCallback((id: string): FakturaRecord | null => {
     return fakturaerByNr[id] ?? null;
@@ -59,6 +84,30 @@ export default function FakturaAbo() {
   const { data: org } = useOrgSettings();
   const fakturaMottakere = org?.invoiceRecipients ?? [];
   const aktiveAntall = fakturaMottakere.filter((m) => m.enabled).length;
+  const billingQuery = usePlatformBilling();
+  const billing = billingQuery.data;
+  const billingLoading = billingQuery.isLoading;
+  const planValue = billingLoading ? "—" : billing?.plan ?? "Ikke konfigurert";
+  const priceValue = billingLoading
+    ? "—"
+    : formatPrisOre(billing?.monthlyAmountOre ?? null, billing?.currency ?? "NOK");
+  const nextInvoiceValue = billingLoading
+    ? "—"
+    : billing?.nextInvoiceAt
+    ? formatNorskDato(billing.nextInvoiceAt)
+    : "Ikke konfigurert";
+  const nextInvoiceSub = billingLoading
+    ? ""
+    : billing?.nextInvoiceAt
+    ? daysUntil(billing.nextInvoiceAt)
+    : "ingen plan registrert";
+  const cardValue = billingLoading
+    ? "—"
+    : billing?.cardExpiry ?? (billing?.cardLast4 ? `**** ${billing.cardLast4}` : "—");
+  const cardSub =
+    billing?.cardBrand && billing?.cardLast4
+      ? `${billing.cardBrand} **** ${billing.cardLast4}`
+      : "ingen kort registrert";
   return (
     <>
     <NerveShell
@@ -83,7 +132,10 @@ export default function FakturaAbo() {
 
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Faktura & abo</div>
-        <div className="text-sm text-slate-500 mt-0.5">Enterprise-plan · neste faktura 1. mai 2026 · Visa **** 4242</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-billing-summary">
+          {planValue} · neste faktura {nextInvoiceValue.toLowerCase()}
+          {billing?.cardBrand && billing?.cardLast4 ? ` · ${billing.cardBrand} **** ${billing.cardLast4}` : ""}
+        </div>
       </div>
 
       <div className="border-b border-slate-200">
@@ -104,10 +156,10 @@ export default function FakturaAbo() {
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="AKTIV PLAN"    value="Enterprise" sub="ubegrenset hubs · 25 brukere" delta="aktiv siden jan 2025" deltaTone="neutral" icon="◈" />
-        <KpiCard accent={accent} label="MND.PRIS"      value="kr 18 400"  sub="ekskl. AI-bruk og MVA"        delta="+0% siste 12 mnd"     deltaTone="neutral" icon="$" />
-        <KpiCard accent={accent} label="NESTE FAKTURA" value="1. mai 2026" sub="estimert kr 19 480"          delta="om 7 dager"           deltaTone="neutral" icon="≡" />
-        <KpiCard accent={accent} label="KORT-UTLØP"    value="12/27"      sub="Visa **** 4242"               delta="20 mnd igjen"         deltaTone="up"      icon="◎" />
+        <KpiCard accent={accent} label="AKTIV PLAN"    value={planValue}        sub={billing?.configured ? "fra system_settings" : "system_settings.platform_billing mangler"} delta=""               deltaTone="neutral" icon="◈" />
+        <KpiCard accent={accent} label="MND.PRIS"      value={priceValue}       sub="ekskl. AI-bruk og MVA"                                                                  delta=""               deltaTone="neutral" icon="$" />
+        <KpiCard accent={accent} label="NESTE FAKTURA" value={nextInvoiceValue} sub={nextInvoiceSub}                                                                          delta=""               deltaTone="neutral" icon="≡" />
+        <KpiCard accent={accent} label="KORT-UTLØP"    value={cardValue}        sub={cardSub}                                                                                 delta=""               deltaTone="neutral" icon="◎" />
       </div>
 
       <AiInsightRow

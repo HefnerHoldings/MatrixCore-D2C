@@ -282,6 +282,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
           );
         },
       });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
     },
   });
   const refundError = refundMutation.error as

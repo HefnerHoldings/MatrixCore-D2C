@@ -35,6 +35,7 @@ import { registerSubscriptionCampaignRoutes } from "./routes/subscription-campai
 import { registerTrackingRoutes } from "./routes/tracking";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerIntelligenceRoutes } from "./routes/intelligence";
+import { registerSidebarCountsRoutes } from "./routes/sidebar-counts";
 import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
@@ -541,6 +542,7 @@ export async function registerRoutes(
   registerSubscriptionAdminRoutes(app);
   registerSubscriptionCampaignRoutes(app);
   registerIntelligenceRoutes(app);
+  registerSidebarCountsRoutes(app);
   registerMediaSeoRoutes(app);
   registerReviewRoutes(app);
   registerPipelineProposalRoutes(app);

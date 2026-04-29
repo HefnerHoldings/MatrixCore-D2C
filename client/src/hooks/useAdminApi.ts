@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 export async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { credentials: "include" });
@@ -1773,4 +1773,98 @@ export function useDiscountCodes() {
     queryKey: ["/api/admin/discount-codes"],
     queryFn: () => fetchJson<DiscountCodeRow[]>("/api/admin/discount-codes"),
   });
+}
+
+// =====================================================================
+// Sidebar counts (Task #336)
+// =====================================================================
+export type SidebarHubKey = "nettbutikk" | "innhold" | "marked" | "koblinger" | "matrixcore";
+
+export interface SidebarCountsResponse {
+  hubs: Record<string, Record<string, number>>;
+  generatedAt: string;
+  durationMs: number;
+}
+
+export const SIDEBAR_COUNTS_QUERY_KEY = ["/api/admin/sidebar-counts"] as const;
+
+export function useSidebarCounts(hub: SidebarHubKey) {
+  const query = useQuery<SidebarCountsResponse>({
+    queryKey: SIDEBAR_COUNTS_QUERY_KEY,
+    queryFn: () => fetchJson<SidebarCountsResponse>("/api/admin/sidebar-counts"),
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
+    staleTime: 30_000,
+    retry: 1,
+  });
+  const counts = (query.data?.hubs?.[hub] ?? {}) as Record<string, number>;
+  return {
+    counts,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
+  };
+}
+
+export interface PlatformBilling {
+  plan: string | null;
+  monthlyAmountOre: number | null;
+  currency: string;
+  nextInvoiceAt: string | null;
+  cardBrand: string | null;
+  cardLast4: string | null;
+  cardExpiry: string | null;
+  configured: boolean;
+}
+
+export function usePlatformBilling() {
+  return useQuery<PlatformBilling>({
+    queryKey: ["/api/admin/platform-billing"],
+    queryFn: () => fetchJson<PlatformBilling>("/api/admin/platform-billing"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export interface OrderMargin {
+  orderId: string | null;
+  orderNumber: string | null;
+  revenueOre: number;
+  cogsOre: number;
+  marginOre: number;
+  marginPercent: number | null;
+  items: number;
+  available: boolean;
+}
+
+export function useOrderMargin(id?: string | null) {
+  const target = id && id.length > 0 ? id : "latest";
+  return useQuery<OrderMargin>({
+    queryKey: ["/api/admin/orders", target, "margin"],
+    queryFn: () => fetchJson<OrderMargin>(`/api/admin/orders/${encodeURIComponent(target)}/margin`),
+    staleTime: 60_000,
+  });
+}
+
+export interface WooSyncStatus {
+  latest: { id: string; syncType: string; status: string; startedAt: string; completedAt: string | null; recordsProcessed: number | null; errors: string | null } | null;
+  latestInventory: { id: string; syncType: string; status: string; startedAt: string; completedAt: string | null; recordsProcessed: number | null; errors: string | null } | null;
+  connected: boolean;
+  totalLast24h: number;
+  failuresLast24h: number;
+  successLast24h: number;
+}
+
+export function useWooSyncStatus() {
+  return useQuery<WooSyncStatus>({
+    queryKey: ["/api/admin/woo-sync/status"],
+    queryFn: () => fetchJson<WooSyncStatus>("/api/admin/woo-sync/status"),
+    staleTime: 60_000,
+  });
+}
+
+export function useInvalidateSidebarCounts() {
+  const queryClient = useQueryClient();
+  return () => {
+    queryClient.invalidateQueries({ queryKey: SIDEBAR_COUNTS_QUERY_KEY });
+  };
 }
