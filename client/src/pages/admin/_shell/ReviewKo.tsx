@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { formatNok } from "@/hooks/useAdminApi";
+import { BehaviorScoreWhyPopover } from "@/components/admin/BehaviorScoreWhyPopover";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("review");
@@ -342,17 +343,35 @@ export default function ReviewKo() {
                       {/* Task #301 — Adferd-kolonne: composite-score + signatur-treff. */}
                       <div className="flex flex-wrap items-center gap-2 mt-1.5" data-testId={`adferd-${o.id}`}>
                         <span className="text-[10px] uppercase tracking-wider text-slate-500">Adferd</span>
-                        <span
-                          className={`text-[11px] px-1.5 py-0.5 rounded border font-medium tabular-nums ${compositeScoreColor(o.compositeFraudScore)}`}
-                          data-testId={`badge-composite-${o.id}`}
-                          title={
-                            o.compositeFraudScore !== null && o.compositeFraudScore !== undefined
-                              ? `Composite-score ${o.compositeFraudScore}/100 fra adferdsmotoren`
-                              : "Composite-score er ikke beregnet for denne ordren"
-                          }
-                        >
-                          {o.compositeFraudScore !== null && o.compositeFraudScore !== undefined ? o.compositeFraudScore : "—"}
-                        </span>
+                        {o.visitorId && o.compositeFraudScore !== null && o.compositeFraudScore !== undefined ? (
+                          // Task #324 — samme "Hvorfor?"-popover som ordre-detaljen.
+                          <BehaviorScoreWhyPopover
+                            visitorId={o.visitorId}
+                            score={o.compositeFraudScore}
+                            testIdSuffix={o.id}
+                          >
+                            <button
+                              type="button"
+                              className={`text-[11px] px-1.5 py-0.5 rounded border font-medium tabular-nums cursor-help hover:brightness-95 focus:outline-none focus:ring-2 focus:ring-blue-300 ${compositeScoreColor(o.compositeFraudScore)}`}
+                              data-testId={`badge-composite-${o.id}`}
+                              title={`Composite-score ${o.compositeFraudScore}/100 — klikk for forklaring`}
+                            >
+                              {o.compositeFraudScore} <span className="text-[9px] opacity-70 ml-0.5">?</span>
+                            </button>
+                          </BehaviorScoreWhyPopover>
+                        ) : (
+                          <span
+                            className={`text-[11px] px-1.5 py-0.5 rounded border font-medium tabular-nums ${compositeScoreColor(o.compositeFraudScore)}`}
+                            data-testId={`badge-composite-${o.id}`}
+                            title={
+                              o.compositeFraudScore !== null && o.compositeFraudScore !== undefined
+                                ? `Composite-score ${o.compositeFraudScore}/100 fra adferdsmotoren`
+                                : "Composite-score er ikke beregnet for denne ordren"
+                            }
+                          >
+                            {o.compositeFraudScore !== null && o.compositeFraudScore !== undefined ? o.compositeFraudScore : "—"}
+                          </span>
+                        )}
                         {(o.signatureMatchIds?.length ?? 0) > 0 ? (
                           <Link
                             href={`/admin/fraud/signatures?highlight=${encodeURIComponent(o.signatureMatchIds![0])}`}

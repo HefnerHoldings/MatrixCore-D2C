@@ -37,6 +37,7 @@ import {
   formatDate,
 } from "./OrdersTab-types";
 import { formatKr } from "@/lib/admin-utils";
+import { BehaviorScoreWhyPopover } from "./BehaviorScoreWhyPopover";
 
 // Task #301 — adferds-score farger samkjørt med /admin/fraud/profiles.
 function compositeScoreClass(score: number): string {
@@ -270,15 +271,38 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
               </h4>
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 {order.compositeFraudScore !== null && order.compositeFraudScore !== undefined && (
-                  <div
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 border text-[12px] font-medium ${compositeScoreClass(order.compositeFraudScore)}`}
-                    data-testid="text-composite-fraud-score"
-                  >
-                    <span className="tabular-nums">{order.compositeFraudScore}</span>
-                    <span className="text-[11px] uppercase tracking-wider opacity-80">
-                      {compositeScoreLabel(order.compositeFraudScore)}
-                    </span>
-                  </div>
+                  // Task #324 — chippen åpner en popover med topp-signalene fra
+                  // `last_score_breakdown` når vi har en visitor-id å slå opp på.
+                  order.visitorId ? (
+                    <BehaviorScoreWhyPopover
+                      visitorId={order.visitorId}
+                      score={order.compositeFraudScore}
+                      testIdSuffix={order.id}
+                    >
+                      <button
+                        type="button"
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 border text-[12px] font-medium cursor-help hover:brightness-95 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/40 ${compositeScoreClass(order.compositeFraudScore)}`}
+                        title="Klikk for å se hvilke signaler som dro scoren opp"
+                        data-testid="text-composite-fraud-score"
+                      >
+                        <span className="tabular-nums">{order.compositeFraudScore}</span>
+                        <span className="text-[11px] uppercase tracking-wider opacity-80">
+                          {compositeScoreLabel(order.compositeFraudScore)}
+                        </span>
+                        <span className="text-[10px] opacity-70">Hvorfor?</span>
+                      </button>
+                    </BehaviorScoreWhyPopover>
+                  ) : (
+                    <div
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 border text-[12px] font-medium ${compositeScoreClass(order.compositeFraudScore)}`}
+                      data-testid="text-composite-fraud-score"
+                    >
+                      <span className="tabular-nums">{order.compositeFraudScore}</span>
+                      <span className="text-[11px] uppercase tracking-wider opacity-80">
+                        {compositeScoreLabel(order.compositeFraudScore)}
+                      </span>
+                    </div>
+                  )
                 )}
                 {behavioralProfile?.manual_label === "confirmed_fraud" && (
                   <span
