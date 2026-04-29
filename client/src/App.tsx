@@ -49,6 +49,7 @@ import {
   AdminRootPage,
   AdminHubPage,
   AdminHubSubPage,
+  AdminHubSubStepPage,
 } from "@/pages/admin/Page";
 const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
@@ -255,6 +256,17 @@ function Router() {
           )}
         </Route>
         {/* Hub-aware routing — canonical user-facing URLs. */}
+        {/* Tre-segments-rute (e.g. /admin/matrixcore/setup/company) MÅ stå
+            før den to-segments — wouter Switch tar første treff. */}
+        <Route path="/admin/:hub/:page/:step">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminHubSubStepPage />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
         <Route path="/admin/:hub/:page">
           {() => (
             <AdminErrorBoundary>

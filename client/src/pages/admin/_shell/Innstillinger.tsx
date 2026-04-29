@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import { apiRequest } from "@/lib/queryClient";
 import {
   formatDateNb,
   formatRelative,
@@ -44,6 +45,80 @@ const colorFor = (s: string) => {
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return PALETTE[h % PALETTE.length];
 };
+
+const PLATFORM_MODE_OPTIONS: Array<{ value: "woo_only" | "hybrid" | "standalone"; label: string; desc: string }> = [
+  { value: "woo_only",   label: "WooCommerce-only", desc: "Legacy. Woo er sannhets-kilden." },
+  { value: "hybrid",     label: "Hybrid",           desc: "Woo + Matrixcore side om side." },
+  { value: "standalone", label: "Standalone",       desc: "Full Matrixcore. Woo er av." },
+];
+
+function PlatformModeBryter() {
+  const [mode, setMode] = useState<"woo_only" | "hybrid" | "standalone" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/setup/health", { credentials: "include" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data?.platformMode) setMode(data.platformMode);
+        else if (!cancelled) setMode("hybrid");
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const save = async (next: "woo_only" | "hybrid" | "standalone") => {
+    setSaving(true); setError(null);
+    try {
+      await apiRequest("PATCH", "/api/admin/system-settings", { platform_mode: { mode: next } });
+      setMode(next);
+      setSavedAt(Date.now());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card title="Plattform-modus" subtitle="Styrer hvordan baksiden snakker med WooCommerce" className="col-span-12"
+      action={savedAt && <span className="text-[11px] text-emerald-600">Lagret</span>}
+    >
+      <div className="grid grid-cols-3 gap-3">
+        {PLATFORM_MODE_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            disabled={saving}
+            onClick={() => save(opt.value)}
+            className={`text-left rounded-lg border p-4 transition disabled:opacity-50 ${
+              mode === opt.value
+                ? "border-cyan-400 bg-cyan-50"
+                : "border-slate-200 hover:border-cyan-300 bg-white"
+            }`}
+            data-testid={`btn-platform-mode-${opt.value}`}
+          >
+            <div className="flex items-center gap-2">
+              <div className="text-sm font-semibold text-slate-800">{opt.label}</div>
+              {mode === opt.value && <StatusPill tone="ok">Aktiv</StatusPill>}
+            </div>
+            <div className="text-[12px] text-slate-500 mt-1">{opt.desc}</div>
+            <div className="text-[11px] text-slate-400 mt-2 font-mono">{opt.value}</div>
+          </button>
+        ))}
+      </div>
+      {error && <div className="text-[12px] text-red-600 mt-2" data-testid="text-platform-error">{error}</div>}
+      {mode === null && <div className="text-[12px] text-slate-500 mt-2">Laster …</div>}
+    </Card>
+  );
+}
 
 export default function Innstillinger() {
   const settings = useSiteSettings();
@@ -215,6 +290,10 @@ export default function Innstillinger() {
       </div>
 
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
+
+      <div className="grid grid-cols-12 gap-4">
+        <PlatformModeBryter />
+      </div>
 
       <div className="grid grid-cols-12 gap-4">
         <Card title="Organisasjon" subtitle="Grunnleggende informasjon" className="col-span-6"

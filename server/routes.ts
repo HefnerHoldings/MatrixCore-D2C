@@ -80,6 +80,10 @@ import { registerAiVisibilityRoutes } from "./routes/ai-visibility";
 import { registerBrandbookRoutes } from "./routes/brandbook";
 import { registerCommunicationLogRoutes } from "./routes/communication-log";
 import emailTemplateRoutes from "./routes/email-templates";
+import { registerSetupRoutes } from "./routes/setup";
+import { registerFrontsRoutes } from "./routes/fronts";
+import { frontMiddleware } from "./middleware/front";
+import { ensureDefaultFront } from "./storage/fronts";
 
 function csrfProtection(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -164,6 +168,21 @@ export async function registerRoutes(
   await seedAdminKaisa();
   await ensureRetryCountColumn();
   await ensurePerformanceIndexes();
+
+  // Sett opp default-front + backfill av frontId. Idempotent.
+  try {
+    const result = await ensureDefaultFront();
+    logger.info("Fronts", `Default front ready: ${result.frontId}${result.created ? " (created)" : ""}`);
+  } catch (err: unknown) {
+    logger.error("Fronts", "ensureDefaultFront failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Per-request front-resolver. Setter `req.front`. Må komme før routes.
+  app.use(frontMiddleware);
+
+  // Setup-wizard + multi-front CRUD.
+  registerSetupRoutes(app);
+  registerFrontsRoutes(app);
 
   app.get("/api/config/tracking", (_req, res) => {
     res.json({

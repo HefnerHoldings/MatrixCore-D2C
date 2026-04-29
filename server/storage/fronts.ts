@@ -1,0 +1,312 @@
+// Storage-laget for multi-front fundament. Tynne CRUD-funksjoner over
+// Drizzle. Front-resolver-tjenesten lenger oppe slår sammen disse til
+// effektiv per-request konfigurasjon. Se docs/architecture/02-data-model.md.
+import { db } from "../db";
+import { eq, desc, sql, and, isNull } from "drizzle-orm";
+import {
+  systemSettings, type SystemSetting, type InsertSystemSetting,
+  fronts, type Front, type InsertFront,
+  companyProfiles, type CompanyProfile, type InsertCompanyProfile,
+  trackingProfiles, type TrackingProfile, type InsertTrackingProfile,
+  emailSenderProfiles, type EmailSenderProfile, type InsertEmailSenderProfile,
+  termsVersions, type TermsVersion, type InsertTermsVersion,
+  customerConsents, type CustomerConsent, type InsertCustomerConsent,
+  paymentMethods, type PaymentMethod, type InsertPaymentMethod,
+  invoices, type Invoice, type InsertInvoice,
+  emailOutbox, type EmailOutbox, type InsertEmailOutbox,
+  SYSTEM_SETTING_KEYS,
+} from "@shared/schema";
+
+// ----- system_settings -----
+export async function getSystemSetting<T = unknown>(key: string): Promise<T | null> {
+  const [row] = await db.select().from(systemSettings).where(eq(systemSettings.key, key));
+  return (row?.value as T) ?? null;
+}
+
+export async function getSystemSettingsBulk(keys: string[]): Promise<Record<string, unknown>> {
+  if (keys.length === 0) return {};
+  const rows = await db.select().from(systemSettings).where(sql`${systemSettings.key} = ANY(${keys})`);
+  const out: Record<string, unknown> = {};
+  for (const r of rows) out[r.key] = r.value;
+  return out;
+}
+
+export async function setSystemSetting(key: string, value: unknown): Promise<SystemSetting> {
+  const [row] = await db.insert(systemSettings)
+    .values({ key, value: value as InsertSystemSetting["value"] })
+    .onConflictDoUpdate({
+      target: systemSettings.key,
+      set: { value: value as InsertSystemSetting["value"], updatedAt: new Date() },
+    })
+    .returning();
+  return row;
+}
+
+export async function listSystemSettings(): Promise<SystemSetting[]> {
+  return db.select().from(systemSettings).orderBy(systemSettings.key);
+}
+
+// ----- fronts -----
+export async function getFronts(): Promise<Front[]> {
+  return db.select().from(fronts).orderBy(desc(fronts.isDefault), fronts.name);
+}
+
+export async function getFrontById(id: string): Promise<Front | undefined> {
+  const [row] = await db.select().from(fronts).where(eq(fronts.id, id));
+  return row;
+}
+
+export async function getFrontBySlug(slug: string): Promise<Front | undefined> {
+  const [row] = await db.select().from(fronts).where(eq(fronts.slug, slug));
+  return row;
+}
+
+export async function getFrontByDomain(domain: string): Promise<Front | undefined> {
+  const lower = domain.toLowerCase();
+  // Match either primary domain or any host alias.
+  const [row] = await db.select().from(fronts)
+    .where(sql`(lower(${fronts.domain}) = ${lower}) OR (${lower} = ANY(${fronts.hostAliases}))`)
+    .limit(1);
+  return row;
+}
+
+export async function getDefaultFront(): Promise<Front | undefined> {
+  const [row] = await db.select().from(fronts).where(eq(fronts.isDefault, true)).limit(1);
+  if (row) return row;
+  // Fallback: hvis ingen er markert som default, ta første aktive.
+  const [first] = await db.select().from(fronts).where(eq(fronts.isActive, true)).orderBy(fronts.createdAt).limit(1);
+  return first;
+}
+
+export async function createFront(data: InsertFront): Promise<Front> {
+  const [row] = await db.insert(fronts).values(data).returning();
+  return row;
+}
+
+export async function updateFront(id: string, data: Partial<InsertFront>): Promise<Front | undefined> {
+  const [row] = await db.update(fronts)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(fronts.id, id))
+    .returning();
+  return row;
+}
+
+export async function deleteFront(id: string): Promise<boolean> {
+  // Default-fronten kan ikke slettes.
+  const [target] = await db.select().from(fronts).where(eq(fronts.id, id));
+  if (!target || target.isDefault) return false;
+  await db.delete(fronts).where(eq(fronts.id, id));
+  return true;
+}
+
+// Atomisk default-bytte: nullstill alle default-flags og sett valgt rad.
+export async function setDefaultFront(id: string): Promise<Front | undefined> {
+  await db.transaction(async (tx) => {
+    await tx.update(fronts).set({ isDefault: false, updatedAt: new Date() });
+    await tx.update(fronts).set({ isDefault: true, updatedAt: new Date() }).where(eq(fronts.id, id));
+  });
+  return getFrontById(id);
+}
+
+// ----- company_profiles -----
+export async function getCompanyProfiles(): Promise<CompanyProfile[]> {
+  return db.select().from(companyProfiles).orderBy(desc(companyProfiles.isDefault), companyProfiles.name);
+}
+export async function getCompanyProfileById(id: string): Promise<CompanyProfile | undefined> {
+  const [row] = await db.select().from(companyProfiles).where(eq(companyProfiles.id, id));
+  return row;
+}
+export async function getDefaultCompanyProfile(): Promise<CompanyProfile | undefined> {
+  const [row] = await db.select().from(companyProfiles).where(eq(companyProfiles.isDefault, true)).limit(1);
+  return row;
+}
+export async function createCompanyProfile(data: InsertCompanyProfile): Promise<CompanyProfile> {
+  const [row] = await db.insert(companyProfiles).values(data).returning();
+  return row;
+}
+export async function updateCompanyProfile(id: string, data: Partial<InsertCompanyProfile>): Promise<CompanyProfile | undefined> {
+  const [row] = await db.update(companyProfiles).set({ ...data, updatedAt: new Date() }).where(eq(companyProfiles.id, id)).returning();
+  return row;
+}
+export async function deleteCompanyProfile(id: string): Promise<boolean> {
+  await db.delete(companyProfiles).where(eq(companyProfiles.id, id));
+  return true;
+}
+
+// ----- tracking_profiles -----
+export async function getTrackingProfiles(): Promise<TrackingProfile[]> {
+  return db.select().from(trackingProfiles).orderBy(desc(trackingProfiles.isDefault), trackingProfiles.name);
+}
+export async function getTrackingProfileById(id: string): Promise<TrackingProfile | undefined> {
+  const [row] = await db.select().from(trackingProfiles).where(eq(trackingProfiles.id, id));
+  return row;
+}
+export async function getDefaultTrackingProfile(): Promise<TrackingProfile | undefined> {
+  const [row] = await db.select().from(trackingProfiles).where(eq(trackingProfiles.isDefault, true)).limit(1);
+  return row;
+}
+export async function createTrackingProfile(data: InsertTrackingProfile): Promise<TrackingProfile> {
+  const [row] = await db.insert(trackingProfiles).values(data).returning();
+  return row;
+}
+export async function updateTrackingProfile(id: string, data: Partial<InsertTrackingProfile>): Promise<TrackingProfile | undefined> {
+  const [row] = await db.update(trackingProfiles).set({ ...data, updatedAt: new Date() }).where(eq(trackingProfiles.id, id)).returning();
+  return row;
+}
+export async function deleteTrackingProfile(id: string): Promise<boolean> {
+  await db.delete(trackingProfiles).where(eq(trackingProfiles.id, id));
+  return true;
+}
+
+// ----- email_sender_profiles -----
+export async function getEmailSenderProfiles(): Promise<EmailSenderProfile[]> {
+  return db.select().from(emailSenderProfiles).orderBy(desc(emailSenderProfiles.isDefault), emailSenderProfiles.name);
+}
+export async function getEmailSenderProfileById(id: string): Promise<EmailSenderProfile | undefined> {
+  const [row] = await db.select().from(emailSenderProfiles).where(eq(emailSenderProfiles.id, id));
+  return row;
+}
+export async function getDefaultEmailSenderProfile(): Promise<EmailSenderProfile | undefined> {
+  const [row] = await db.select().from(emailSenderProfiles).where(eq(emailSenderProfiles.isDefault, true)).limit(1);
+  return row;
+}
+export async function createEmailSenderProfile(data: InsertEmailSenderProfile): Promise<EmailSenderProfile> {
+  const [row] = await db.insert(emailSenderProfiles).values(data).returning();
+  return row;
+}
+export async function updateEmailSenderProfile(id: string, data: Partial<InsertEmailSenderProfile>): Promise<EmailSenderProfile | undefined> {
+  const [row] = await db.update(emailSenderProfiles).set({ ...data, updatedAt: new Date() }).where(eq(emailSenderProfiles.id, id)).returning();
+  return row;
+}
+export async function deleteEmailSenderProfile(id: string): Promise<boolean> {
+  await db.delete(emailSenderProfiles).where(eq(emailSenderProfiles.id, id));
+  return true;
+}
+
+// ----- terms_versions -----
+export async function getTermsVersions(opts?: { kind?: string; frontId?: string | null }): Promise<TermsVersion[]> {
+  const filters = [];
+  if (opts?.kind) filters.push(eq(termsVersions.kind, opts.kind));
+  if (opts?.frontId === null) filters.push(isNull(termsVersions.frontId));
+  else if (typeof opts?.frontId === "string") filters.push(eq(termsVersions.frontId, opts.frontId));
+  const q = filters.length ? db.select().from(termsVersions).where(and(...filters)) : db.select().from(termsVersions);
+  return q.orderBy(desc(termsVersions.effectiveAt));
+}
+export async function createTermsVersion(data: InsertTermsVersion): Promise<TermsVersion> {
+  const [row] = await db.insert(termsVersions).values(data).returning();
+  return row;
+}
+
+// ----- customer_consents -----
+export async function recordCustomerConsent(data: InsertCustomerConsent): Promise<CustomerConsent> {
+  const [row] = await db.insert(customerConsents).values(data).returning();
+  return row;
+}
+export async function getCustomerConsents(customerId: string): Promise<CustomerConsent[]> {
+  return db.select().from(customerConsents).where(eq(customerConsents.customerId, customerId)).orderBy(desc(customerConsents.createdAt));
+}
+
+// ----- payment_methods -----
+export async function getPaymentMethods(): Promise<PaymentMethod[]> {
+  return db.select().from(paymentMethods).orderBy(paymentMethods.label);
+}
+export async function getActivePaymentMethods(): Promise<PaymentMethod[]> {
+  return db.select().from(paymentMethods).where(eq(paymentMethods.isActive, true)).orderBy(paymentMethods.label);
+}
+export async function upsertPaymentMethod(data: InsertPaymentMethod): Promise<PaymentMethod> {
+  const [row] = await db.insert(paymentMethods)
+    .values(data)
+    .onConflictDoUpdate({
+      target: paymentMethods.code,
+      set: { label: data.label, provider: data.provider ?? null, config: data.config, isActive: data.isActive, updatedAt: new Date() },
+    })
+    .returning();
+  return row;
+}
+
+// ----- invoices (skjelett — T2 utvider) -----
+export async function getInvoices(opts?: { frontId?: string; limit?: number }): Promise<Invoice[]> {
+  const limit = opts?.limit ?? 50;
+  const q = opts?.frontId
+    ? db.select().from(invoices).where(eq(invoices.frontId, opts.frontId))
+    : db.select().from(invoices);
+  return q.orderBy(desc(invoices.createdAt)).limit(limit);
+}
+export async function createInvoice(data: InsertInvoice): Promise<Invoice> {
+  const [row] = await db.insert(invoices).values(data).returning();
+  return row;
+}
+
+// ----- email_outbox (skjelett — T3 utvider) -----
+export async function enqueueEmail(data: InsertEmailOutbox): Promise<EmailOutbox> {
+  const [row] = await db.insert(emailOutbox).values(data).returning();
+  return row;
+}
+export async function getEmailOutbox(opts?: { status?: string; limit?: number }): Promise<EmailOutbox[]> {
+  const limit = opts?.limit ?? 50;
+  const q = opts?.status
+    ? db.select().from(emailOutbox).where(eq(emailOutbox.status, opts.status))
+    : db.select().from(emailOutbox);
+  return q.orderBy(desc(emailOutbox.createdAt)).limit(limit);
+}
+
+// =====================================================================
+// Idempotent default-front backfill. Kalles ved oppstart. Sikrer at det
+// alltid finnes en default-front + default-firma + default-avsender, og at
+// alle eldre ordre/abonnement uten frontId peker på default-fronten.
+// Trygg å kjøre flere ganger.
+// =====================================================================
+export async function ensureDefaultFront(): Promise<{ frontId: string; created: boolean }> {
+  let front = await getDefaultFront();
+  let created = false;
+  if (!front) {
+    // Finn (eller opprett) default-firma først så front kan referere det.
+    let company = await getDefaultCompanyProfile();
+    if (!company) {
+      company = await createCompanyProfile({
+        name: "Default firma",
+        legalName: "Default firma AS",
+        country: "NO",
+        isDefault: true,
+      });
+    }
+    let sender = await getDefaultEmailSenderProfile();
+    if (!sender) {
+      sender = await createEmailSenderProfile({
+        name: "Default avsender",
+        fromName: company.name,
+        fromEmail: "noreply@example.com",
+        provider: "resend",
+        isDefault: true,
+      });
+    }
+    let tracking = await getDefaultTrackingProfile();
+    if (!tracking) {
+      tracking = await createTrackingProfile({
+        name: "Default tracking",
+        isDefault: true,
+      });
+    }
+    front = await createFront({
+      slug: "default",
+      name: "Default front",
+      companyProfileId: company.id,
+      emailSenderProfileId: sender.id,
+      trackingProfileId: tracking.id,
+      isDefault: true,
+      isActive: true,
+    });
+    created = true;
+  }
+  // Backfill orders/subscriptions/invoices/email_outbox uten frontId.
+  await db.execute(sql`UPDATE orders SET front_id = ${front.id} WHERE front_id IS NULL`);
+  await db.execute(sql`UPDATE subscriptions SET front_id = ${front.id} WHERE front_id IS NULL`);
+  await db.execute(sql`UPDATE invoices SET front_id = ${front.id} WHERE front_id IS NULL`);
+  await db.execute(sql`UPDATE email_outbox SET front_id = ${front.id} WHERE front_id IS NULL`);
+
+  // Lagre default-front-id i system_settings så front-resolver kan slå opp
+  // uten å treffe fronts-tabellen først.
+  await setSystemSetting(SYSTEM_SETTING_KEYS.DEFAULT_FRONT_ID, { id: front.id, slug: front.slug });
+
+  return { frontId: front.id, created };
+}

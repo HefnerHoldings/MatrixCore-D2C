@@ -1,0 +1,389 @@
+// Multi-front fundament — Task #222.
+//
+// "Front" = en kunde-vendt forretningsenhet (nettbutikk, landingside,
+// partner-merke). Én bakside (Matrixcore) kan tjene mange fronter samtidig
+// med ulik branding, firma, tracking-IDer, e-postavsendere og betalings-
+// metoder. All per-front-konfigurasjon ligger i databasen — ingen branching
+// i UI-koden. Se `docs/architecture/01-multi-front.md`.
+import { sql } from "drizzle-orm";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod";
+
+// =====================================================================
+// system_settings — global (per-bakside) konfigurasjon. JSONB key/value
+// så nye felt kan legges til uten migrasjon. setupProgress, platformMode,
+// defaultFrontId, default-firma-data osv. ligger her.
+// =====================================================================
+export const systemSettings = pgTable("system_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  key: text("key").notNull().unique(),
+  value: jsonb("value").notNull().default(sql`'{}'::jsonb`),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("system_settings_key_idx").on(table.key),
+]);
+
+export const insertSystemSettingSchema = createInsertSchema(systemSettings).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertSystemSetting = z.infer<typeof insertSystemSettingSchema>;
+export type SystemSetting = typeof systemSettings.$inferSelect;
+
+// Stable nøkler for system_settings — alle lesere/skrivere skal bruke disse
+// konstantene istedenfor strenger så feilstaving fanges av TS.
+export const SYSTEM_SETTING_KEYS = {
+  PLATFORM_MODE: "platform_mode",          // "woo_only" | "hybrid" | "standalone"
+  DEFAULT_FRONT_ID: "default_front_id",    // uuid
+  SETUP_PROGRESS: "setup_progress",        // { stepId: { done: bool, skipped: bool, completedAt: iso } }
+  COMPANY_DEFAULT: "company_default",      // default firma-info som fronter arver
+  EMAIL_SENDER_DEFAULT: "email_sender_default",
+  TRACKING_DEFAULT: "tracking_default",
+  CREDIT_RULES: "credit_rules",
+  FRAUD_POLICY: "fraud_policy",
+  ACCOUNTING_DEFAULT: "accounting_default",
+  THREEPL_DEFAULT: "threepl_default",
+} as const;
+
+export const PLATFORM_MODES = ["woo_only", "hybrid", "standalone"] as const;
+export type PlatformMode = typeof PLATFORM_MODES[number];
+
+// 10-stegs setup-wizard. ID-er er stabile kontrakter — `setupProgress`-jsonb
+// indekseres på dem.
+export const SETUP_STEPS = [
+  { id: "company",   label: "Firma-default",        required: true },
+  { id: "invoice",   label: "Faktura-default",      required: true },
+  { id: "accounting",label: "Regnskaps-default",    required: false },
+  { id: "email",     label: "E-post-avsender",      required: true },
+  { id: "sms",       label: "SMS-avsender",         required: false },
+  { id: "credit",    label: "Kreditt-regler",       required: false },
+  { id: "fraud",     label: "Svindel-policy",       required: false },
+  { id: "tracking",  label: "Tracking-IDer",        required: false },
+  { id: "platform",  label: "Plattform-modus",      required: true },
+  { id: "front",     label: "Første front",         required: true },
+] as const;
+export type SetupStepId = typeof SETUP_STEPS[number]["id"];
+
+// =====================================================================
+// fronts — kunde-vendte enheter (nettbutikk, landings-merker, partnere).
+// =====================================================================
+export const fronts = pgTable("fronts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  domain: text("domain"),
+  // Subdomener / aliaser middleware kan matche mot host-headeren.
+  hostAliases: text("host_aliases").array().default(sql`'{}'::text[]`),
+  // Branding (overstyringer over default). Flate felt for de mest brukte;
+  // fritt tilleggs-data i `brandingExtra`.
+  primaryColor: text("primary_color"),
+  logoUrl: text("logo_url"),
+  brandingExtra: jsonb("branding_extra").default(sql`'{}'::jsonb`),
+  // Kobling til firma-, tracking-, og e-postprofiler. Når null: arver default
+  // fra system_settings. front-resolver merger.
+  companyProfileId: varchar("company_profile_id"),
+  trackingProfileId: varchar("tracking_profile_id"),
+  emailSenderProfileId: varchar("email_sender_profile_id"),
+  smsSenderProfileId: varchar("sms_sender_profile_id"),
+  // Tilatte betalingsmetoder for denne fronten. Tom array = arver default.
+  allowedPaymentMethods: text("allowed_payment_methods").array().default(sql`'{}'::text[]`),
+  defaultCheckoutType: text("default_checkout_type").default("standard"),
+  isDefault: boolean("is_default").default(false),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("fronts_slug_idx").on(table.slug),
+  index("fronts_domain_idx").on(table.domain),
+  index("fronts_active_idx").on(table.isActive),
+]);
+
+export const insertFrontSchema = createInsertSchema(fronts).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertFront = z.infer<typeof insertFrontSchema>;
+export type Front = typeof fronts.$inferSelect;
+
+// =====================================================================
+// company_profiles — firma-info (org.nr, navn, adresse, MVA-status).
+// Brukes som default i faktura, vilkår, kvittering. Per-front overstyring.
+// =====================================================================
+export const companyProfiles = pgTable("company_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  legalName: text("legal_name"),
+  orgNumber: text("org_number"),
+  vatNumber: text("vat_number"),
+  vatRegistered: boolean("vat_registered").default(true),
+  address: text("address"),
+  postalCode: text("postal_code"),
+  city: text("city"),
+  country: text("country").default("NO"),
+  phone: text("phone"),
+  email: text("email"),
+  bankAccount: text("bank_account"),
+  iban: text("iban"),
+  bic: text("bic"),
+  isDefault: boolean("is_default").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertCompanyProfileSchema = createInsertSchema(companyProfiles).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertCompanyProfile = z.infer<typeof insertCompanyProfileSchema>;
+export type CompanyProfile = typeof companyProfiles.$inferSelect;
+
+// =====================================================================
+// tracking_profiles — Meta/Google/TikTok pixel-IDs per front.
+// =====================================================================
+export const trackingProfiles = pgTable("tracking_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  metaPixelId: text("meta_pixel_id"),
+  metaAccessToken: text("meta_access_token"),
+  metaTestEventCode: text("meta_test_event_code"),
+  googleAdsId: text("google_ads_id"),
+  googleAdsConversionLabel: text("google_ads_conversion_label"),
+  ga4MeasurementId: text("ga4_measurement_id"),
+  ga4ApiSecret: text("ga4_api_secret"),
+  tiktokPixelId: text("tiktok_pixel_id"),
+  tiktokAccessToken: text("tiktok_access_token"),
+  gtmContainerId: text("gtm_container_id"),
+  isDefault: boolean("is_default").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertTrackingProfileSchema = createInsertSchema(trackingProfiles).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertTrackingProfile = z.infer<typeof insertTrackingProfileSchema>;
+export type TrackingProfile = typeof trackingProfiles.$inferSelect;
+
+// =====================================================================
+// email_sender_profiles — From-name/from-email/Resend-domene per front.
+// =====================================================================
+export const emailSenderProfiles = pgTable("email_sender_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  fromName: text("from_name").notNull(),
+  fromEmail: text("from_email").notNull(),
+  replyToEmail: text("reply_to_email"),
+  // Provider/connection-handle. T3 vil koble dette mot `Resend`/`Postmark`-
+  // konnektorer. For nå bare en strengindikator.
+  provider: text("provider").default("resend"),
+  domainVerified: boolean("domain_verified").default(false),
+  // Foot-tekst med firma-info som legges på hver e-post.
+  footerText: text("footer_text"),
+  isDefault: boolean("is_default").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertEmailSenderProfileSchema = createInsertSchema(emailSenderProfiles).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertEmailSenderProfile = z.infer<typeof insertEmailSenderProfileSchema>;
+export type EmailSenderProfile = typeof emailSenderProfiles.$inferSelect;
+
+// =====================================================================
+// terms_versions — versjonerte vilkår/personvern. consents peker på en
+// versjon så vi alltid vet hvilke ord kunden faktisk godtok.
+// =====================================================================
+export const termsVersions = pgTable("terms_versions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // 'terms' | 'privacy' | 'marketing' | 'subscription_terms' | …
+  kind: text("kind").notNull(),
+  // Front-spesifikke vilkår. Null = global.
+  frontId: varchar("front_id"),
+  version: text("version").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  effectiveAt: timestamp("effective_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("terms_versions_kind_idx").on(table.kind),
+  index("terms_versions_front_idx").on(table.frontId),
+]);
+
+export const insertTermsVersionSchema = createInsertSchema(termsVersions).omit({
+  id: true,
+  createdAt: true,
+  effectiveAt: true,
+});
+export type InsertTermsVersion = z.infer<typeof insertTermsVersionSchema>;
+export type TermsVersion = typeof termsVersions.$inferSelect;
+
+// =====================================================================
+// customer_consents — koble customerId/orderId til en termsVersion.
+// frontId så samtykke-historikken er sporbar per front (kunde-tabellen
+// får IKKE frontId — fraud-grafen krysser fronter, men samtykke er
+// per-front kontrakt).
+// =====================================================================
+export const customerConsents = pgTable("customer_consents", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id"),
+  orderId: varchar("order_id"),
+  frontId: varchar("front_id"),
+  termsVersionId: varchar("terms_version_id"),
+  kind: text("kind").notNull(),
+  granted: boolean("granted").default(true),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_consents_customer_idx").on(table.customerId),
+  index("customer_consents_order_idx").on(table.orderId),
+  index("customer_consents_front_idx").on(table.frontId),
+  index("customer_consents_kind_idx").on(table.kind),
+]);
+
+export const insertCustomerConsentSchema = createInsertSchema(customerConsents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCustomerConsent = z.infer<typeof insertCustomerConsentSchema>;
+export type CustomerConsent = typeof customerConsents.$inferSelect;
+
+// =====================================================================
+// payments — betalingsmetode-katalog (per front i tilatte-listen).
+// Konkrete PSP-konnektorer kommer i T5/T8.
+// =====================================================================
+export const paymentMethods = pgTable("payment_methods", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  code: text("code").notNull().unique(),       // 'vipps', 'card', 'invoice', 'klarna', …
+  label: text("label").notNull(),
+  provider: text("provider"),                  // PSP/leverandør-navn
+  config: jsonb("config").default(sql`'{}'::jsonb`),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertPaymentMethodSchema = createInsertSchema(paymentMethods).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertPaymentMethod = z.infer<typeof insertPaymentMethodSchema>;
+export type PaymentMethod = typeof paymentMethods.$inferSelect;
+
+// payment_events — betalings-livssyklus per ordre. Skriv-en-gang-logg.
+export const paymentEvents = pgTable("payment_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id"),
+  invoiceId: varchar("invoice_id"),
+  frontId: varchar("front_id"),
+  paymentMethodCode: text("payment_method_code"),
+  // 'authorized' | 'captured' | 'refunded' | 'failed' | 'cancelled' | …
+  eventType: text("event_type").notNull(),
+  amount: integer("amount"),
+  currency: text("currency").default("NOK"),
+  reference: text("reference"),                 // PSP-referanse
+  rawPayload: jsonb("raw_payload"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("payment_events_order_idx").on(table.orderId),
+  index("payment_events_invoice_idx").on(table.invoiceId),
+  index("payment_events_front_idx").on(table.frontId),
+  index("payment_events_type_idx").on(table.eventType),
+]);
+
+export const insertPaymentEventSchema = createInsertSchema(paymentEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertPaymentEvent = z.infer<typeof insertPaymentEventSchema>;
+export type PaymentEvent = typeof paymentEvents.$inferSelect;
+
+// =====================================================================
+// invoices — fakturaer. T2 fyller ut utstedelses-flyten; her bare
+// tabellstrukturen så frontId og koblingene finnes.
+// =====================================================================
+export const invoices = pgTable("invoices", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  invoiceNumber: text("invoice_number").unique(),
+  orderId: varchar("order_id"),
+  customerId: varchar("customer_id"),
+  frontId: varchar("front_id"),
+  companyProfileId: varchar("company_profile_id"),
+  status: text("status").default("draft"),     // draft|issued|paid|overdue|cancelled
+  amount: integer("amount").notNull().default(0),
+  vatAmount: integer("vat_amount").default(0),
+  currency: text("currency").default("NOK"),
+  dueAt: timestamp("due_at"),
+  issuedAt: timestamp("issued_at"),
+  paidAt: timestamp("paid_at"),
+  pdfUrl: text("pdf_url"),
+  ehfReference: text("ehf_reference"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("invoices_order_idx").on(table.orderId),
+  index("invoices_customer_idx").on(table.customerId),
+  index("invoices_front_idx").on(table.frontId),
+  index("invoices_status_idx").on(table.status),
+  index("invoices_due_idx").on(table.dueAt),
+]);
+
+export const insertInvoiceSchema = createInsertSchema(invoices).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertInvoice = z.infer<typeof insertInvoiceSchema>;
+export type Invoice = typeof invoices.$inferSelect;
+
+// =====================================================================
+// email_outbox — utgående e-post-kø. T3 fyller send-flyten; her bare
+// tabellstrukturen så frontId og avsender-profil-ref finnes fra start.
+// =====================================================================
+export const emailOutbox = pgTable("email_outbox", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  emailSenderProfileId: varchar("email_sender_profile_id"),
+  toEmail: text("to_email").notNull(),
+  toName: text("to_name"),
+  fromEmail: text("from_email"),
+  fromName: text("from_name"),
+  subject: text("subject").notNull(),
+  bodyHtml: text("body_html"),
+  bodyText: text("body_text"),
+  // 'queued' | 'sending' | 'sent' | 'failed' | 'bounced'
+  status: text("status").default("queued"),
+  templateKey: text("template_key"),
+  metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
+  attemptCount: integer("attempt_count").default(0),
+  lastError: text("last_error"),
+  scheduledFor: timestamp("scheduled_for").defaultNow(),
+  sentAt: timestamp("sent_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("email_outbox_status_idx").on(table.status),
+  index("email_outbox_front_idx").on(table.frontId),
+  index("email_outbox_scheduled_idx").on(table.scheduledFor),
+  index("email_outbox_to_idx").on(table.toEmail),
+]);
+
+export const insertEmailOutboxSchema = createInsertSchema(emailOutbox).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  attemptCount: true,
+  sentAt: true,
+});
+export type InsertEmailOutbox = z.infer<typeof insertEmailOutboxSchema>;
+export type EmailOutbox = typeof emailOutbox.$inferSelect;

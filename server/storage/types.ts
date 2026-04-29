@@ -527,4 +527,20 @@ export interface IStorage {
   upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate>;
   deleteEmailTemplate(type: string): Promise<void>;
   setEmailTemplateActive(type: string, isActive: boolean, defaults: { name: string; subject: string; htmlContent: string; variables: string[] }): Promise<EmailTemplate>;
+
+  // Multi-front fundament (Task #222) — se server/storage/fronts.ts og
+  // docs/architecture/01-multi-front.md.
+  getSystemSetting<T = unknown>(key: string): Promise<T | null>;
+  setSystemSetting(key: string, value: unknown): Promise<unknown>;
+  listSystemSettings(): Promise<unknown[]>;
+  getFronts(): Promise<unknown[]>;
+  getFrontById(id: string): Promise<unknown | undefined>;
+  getFrontBySlug(slug: string): Promise<unknown | undefined>;
+  getFrontByDomain(domain: string): Promise<unknown | undefined>;
+  getDefaultFront(): Promise<unknown | undefined>;
+  createFront(data: Record<string, unknown>): Promise<unknown>;
+  updateFront(id: string, data: Record<string, unknown>): Promise<unknown | undefined>;
+  setDefaultFront(id: string): Promise<unknown | undefined>;
+  deleteFront(id: string): Promise<boolean>;
+  ensureDefaultFront(): Promise<{ frontId: string; created: boolean }>;
 }

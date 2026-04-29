@@ -92,6 +92,9 @@ export const subscriptions = pgTable("subscriptions", {
   // (skipping any phases with a lower sequence) so a campaign that points
   // at "steady state" really skips the welcome phase.
   startPhaseId: varchar("start_phase_id"),
+  // Task #222: hvilken front abonnementet ble opprettet på. Backfilles til
+  // default-front på startup. Holdes nullable for backward-compat.
+  frontId: varchar("front_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -103,6 +106,7 @@ export const subscriptions = pgTable("subscriptions", {
   index("subscriptions_next_billing_idx").on(table.nextBillingAt),
   index("subscriptions_plan_idx").on(table.planId),
   index("subscriptions_sub_campaign_idx").on(table.subscriptionCampaignId),
+  index("subscriptions_front_idx").on(table.frontId),
 ]);
 
 export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
@@ -353,9 +357,17 @@ export const orders = pgTable("orders", {
   // attributed to. Inherited by renewal orders so Kampanje-Hub can split
   // first-order vs renewal contributions per campaign.
   subscriptionCampaignId: varchar("subscription_campaign_id"),
+  // Task #222: multi-front fundament. `frontId` peker på `fronts.id`. Eldre
+  // ordre uten verdi backfilles til default-front på startup. Holdes nullable
+  // for å bevare backward-compat.
+  frontId: varchar("front_id"),
+  paymentMethod: text("payment_method"),
+  paymentStatus: text("payment_status"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
+  index("orders_front_idx").on(table.frontId),
+  index("orders_payment_status_idx").on(table.paymentStatus),
   index("orders_status_idx").on(table.status),
   index("orders_utm_source_idx").on(table.utmSource),
   index("orders_customer_idx").on(table.customerId),

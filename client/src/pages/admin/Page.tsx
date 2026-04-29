@@ -218,3 +218,15 @@ export function AdminHubSubPage() {
     </AdminAuthGate>
   );
 }
+
+/** `/admin/:hub/:page/:step` → page med ekstra wizard-segment (Setup-flyten).
+ *  Komponenten leser :step selv via useRoute. */
+export function AdminHubSubStepPage() {
+  const [, params] = useRoute<{ hub: string; page: string; step: string }>("/admin/:hub/:page/:step");
+  const componentName = resolveAdminRoute(params?.hub, params?.page);
+  return (
+    <AdminAuthGate>
+      <AdminPageRenderer componentName={componentName} hideBackFloater />
+    </AdminAuthGate>
+  );
+}

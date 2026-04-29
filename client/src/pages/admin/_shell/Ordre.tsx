@@ -1,9 +1,33 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { NyOrdreModalOverlay } from "./NyOrdreModal";
 import { OrdreDetaljDrawerOverlay, OrdreRecord } from "./OrdreDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useOrders, useOrderStats, formatNok, formatRelative, customerName, rowKeyboardProps, type OrderRow } from "@/hooks/useAdminApi";
+
+// Plattform-modus styrer hvilke ordre-funksjoner som vises:
+//  - woo_only:   skjul "+ Ny manuell ordre" (alle ordre kommer fra Woo)
+//  - hybrid:     vis alt + plattform-kolonnen for å skille S/W
+//  - standalone: skjul plattform-kolonnen (alle ordre er Matrixcore-native)
+type PlatformMode = "woo_only" | "hybrid" | "standalone";
+
+function usePlatformMode(): PlatformMode | null {
+  const [mode, setMode] = useState<PlatformMode | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/setup/health", { credentials: "include" })
+      .then((r) => r.ok ? r.json() : null)
+      .then((d) => {
+        if (cancelled || !d) return;
+        const m = d.platformMode;
+        if (m === "woo_only" || m === "hybrid" || m === "standalone") setMode(m);
+        else setMode("hybrid");
+      })
+      .catch(() => { if (!cancelled) setMode("hybrid"); });
+    return () => { cancelled = true; };
+  }, []);
+  return mode;
+}
 
 const accent = ACCENTS.blue;
 
@@ -64,6 +88,9 @@ function buildHourlyBuckets(orders: OrderRow[]): { series: number[]; labels: str
 
 export default function Ordre() {
   const [showNyOrdre, setShowNyOrdre] = useState(false);
+  const platformMode = usePlatformMode();
+  const showPlatformColumn = platformMode === null || platformMode === "hybrid";
+  const showManualOrderButton = platformMode === null || platformMode !== "woo_only";
   const ordersQ = useOrders({ limit: 50 });
   const statsQ = useOrderStats(30);
 
@@ -124,7 +151,12 @@ export default function Ordre() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eksporter-csv">↧ Eksporter CSV</button>
-          <button onClick={() => setShowNyOrdre(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-ordre">+ Ny manuell ordre</button>
+          {showManualOrderButton && (
+            <button onClick={() => setShowNyOrdre(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-ordre">+ Ny manuell ordre</button>
+          )}
+          {platformMode && platformMode !== "hybrid" && (
+            <span className="text-[11px] text-slate-500 self-center font-mono" data-testid="text-platform-mode-badge">{platformMode}</span>
+          )}
         </>
       }
     >
@@ -183,7 +215,7 @@ export default function Ordre() {
                 <th className="text-left">Linjer</th>
                 <th className="text-right">Beløp</th>
                 <th className="text-left pl-4">Status</th>
-                <th className="text-center">Plattform</th>
+                {showPlatformColumn && <th className="text-center">Plattform</th>}
                 <th className="text-right">Handling</th>
               </tr>
             </thead>
@@ -203,9 +235,11 @@ export default function Ordre() {
                     <td className="text-slate-500 text-xs">{linjer}</td>
                     <td className="text-right font-semibold tabular-nums">kr {formatNok(o.orderValue)}</td>
                     <td className="pl-4"><StatusPill tone={statusTone(o.status)}>{lab}</StatusPill></td>
-                    <td className="text-center">
-                      <span className={`inline-grid place-items-center w-5 h-5 rounded text-[10px] font-bold text-white ${plat === "S" ? "bg-[#95BF47]" : "bg-[#7F54B3]"}`}>{plat}</span>
-                    </td>
+                    {showPlatformColumn && (
+                      <td className="text-center">
+                        <span className={`inline-grid place-items-center w-5 h-5 rounded text-[10px] font-bold text-white ${plat === "S" ? "bg-[#95BF47]" : "bg-[#7F54B3]"}`}>{plat}</span>
+                      </td>
+                    )}
                     <td className="text-right">
                       <button onClick={(e) => { e.stopPropagation(); activate(); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id.slice(0, 8)}`}>Vis →</button>
                     </td>

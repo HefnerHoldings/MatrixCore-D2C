@@ -447,6 +447,18 @@ export function registerCustomerPortalRoutes(app: Express) {
         renewalsToNextTier: next ? Math.max(0, next.threshold - cycles) : null,
         nextTierDiscountMode: next?.discountMode ?? null,
         nextTierDiscountValue: next?.value ?? 0,
+        // Full ladder so the UI can render every tier with name, threshold and
+        // discount, highlighting current and next without a second round-trip.
+        tiers: tiers.map((t) => ({
+          sequence: t.sequence,
+          name: t.name,
+          threshold: t.threshold,
+          thresholdKind: t.thresholdKind,
+          discountMode: t.discountMode,
+          discountValue: t.value,
+          isCurrent: active != null && t.sequence === active.sequence,
+          isNext: next != null && t.sequence === next.sequence,
+        })),
       };
     }
 
