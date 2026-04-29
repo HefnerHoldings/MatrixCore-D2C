@@ -1938,9 +1938,15 @@ export function Card({ title, subtitle, action, children, className = "" }: { ti
 }
 
 export function Sparkline({ data, color = "#2563EB", height = 32 }: { data: number[]; color?: string; height?: number }) {
-  const w = 80, max = Math.max(...data), min = Math.min(...data);
+  const w = 80;
+  const safe = (data || []).filter((v) => Number.isFinite(v));
+  if (safe.length === 0) {
+    return <svg width={w} height={height} className="overflow-visible"><line x1="0" y1={height / 2} x2={w} y2={height / 2} stroke={color} strokeOpacity="0.25" strokeWidth="1" strokeDasharray="2 2" /></svg>;
+  }
+  const max = Math.max(...safe), min = Math.min(...safe);
   const range = max - min || 1;
-  const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${height - ((v - min) / range) * height}`).join(" ");
+  const denom = Math.max(safe.length - 1, 1);
+  const pts = safe.map((v, i) => `${(i / denom) * w},${height - ((v - min) / range) * height}`).join(" ");
   return (
     <svg width={w} height={height} className="overflow-visible">
       <polyline fill="none" stroke={color} strokeWidth="1.5" points={pts} />
@@ -1950,12 +1956,25 @@ export function Sparkline({ data, color = "#2563EB", height = 32 }: { data: numb
 
 export function LineChart({ series, previousSeries, height = 200, color = "#2563EB", previousColor = "#CBD5E1", labels }: { series: number[]; previousSeries?: number[]; height?: number; color?: string; previousColor?: string; labels?: string[] }) {
   const w = 600;
-  const all = previousSeries ? [...series, ...previousSeries] : series;
+  const safeSeries = (series || []).filter((v) => Number.isFinite(v));
+  const safePrev = (previousSeries || []).filter((v) => Number.isFinite(v));
+  if (safeSeries.length === 0) {
+    return (
+      <svg viewBox={`0 0 ${w} ${height + 20}`} className="w-full">
+        <line x1="0" y1={height / 2} x2={w} y2={height / 2} stroke={color} strokeOpacity="0.25" strokeWidth="1" strokeDasharray="4 3" />
+        <text x={w / 2} y={height / 2 - 6} textAnchor="middle" className="text-[10px] fill-slate-400">Ingen data</text>
+      </svg>
+    );
+  }
+  const all = safePrev.length ? [...safeSeries, ...safePrev] : safeSeries;
   const max = Math.max(...all), min = Math.min(...all);
   const range = max - min || 1;
-  const toPts = (s: number[]) => s.map((v, i) => `${(i / (s.length - 1)) * w},${height - ((v - min) / range) * (height - 30) - 10}`).join(" ");
-  const pts = toPts(series);
-  const prevPts = previousSeries && previousSeries.length === series.length ? toPts(previousSeries) : null;
+  const toPts = (s: number[]) => {
+    const denom = Math.max(s.length - 1, 1);
+    return s.map((v, i) => `${(i / denom) * w},${height - ((v - min) / range) * (height - 30) - 10}`).join(" ");
+  };
+  const pts = toPts(safeSeries);
+  const prevPts = safePrev.length === safeSeries.length && safePrev.length > 0 ? toPts(safePrev) : null;
   const area = `${pts} ${w},${height} 0,${height}`;
   return (
     <svg viewBox={`0 0 ${w} ${height + 20}`} className="w-full">
@@ -1970,10 +1989,10 @@ export function LineChart({ series, previousSeries, height = 200, color = "#2563
         <polyline points={prevPts} fill="none" stroke={previousColor} strokeWidth="1.5" strokeDasharray="4 3" />
       )}
       <polyline points={pts} fill="none" stroke={color} strokeWidth="2" />
-      {labels && (
+      {labels && labels.length > 0 && (
         <g className="text-[9px] fill-slate-400">
           {labels.map((l, i) => (
-            <text key={i} x={(i / (labels.length - 1)) * w} y={height + 14} textAnchor="middle">{l}</text>
+            <text key={i} x={(i / Math.max(labels.length - 1, 1)) * w} y={height + 14} textAnchor="middle">{l}</text>
           ))}
         </g>
       )}
