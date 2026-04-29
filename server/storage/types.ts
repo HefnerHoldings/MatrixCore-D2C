@@ -510,7 +510,15 @@ export interface IStorage {
   createVideoRenderJob(data: InsertVideoRenderJob): Promise<VideoRenderJob>;
   getVideoRenderJob(id: string): Promise<VideoRenderJob | undefined>;
   updateVideoRenderJob(id: string, data: Partial<InsertVideoRenderJob>): Promise<VideoRenderJob | undefined>;
-  getVideoRenderJobs(limit?: number): Promise<VideoRenderJob[]>;
+  getVideoRenderJobs(filtersOrLimit?: number | {
+    status?: string;
+    template?: string;
+    campaignId?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<VideoRenderJob[]>;
+  deleteVideoRenderJob(id: string): Promise<boolean>;
+  bulkDeleteVideoRenderJobs(opts: { olderThan: Date; status?: string }): Promise<VideoRenderJob[]>;
 
   createCampaignPack(data: InsertCampaignPack): Promise<CampaignPack>;
   getCampaignPack(id: string): Promise<CampaignPack | undefined>;

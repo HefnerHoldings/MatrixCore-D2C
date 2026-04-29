@@ -409,8 +409,50 @@ export async function updateVideoRenderJob(id: string, data: Partial<InsertVideo
   return updated;
 }
 
-export async function getVideoRenderJobs(limit: number = 50): Promise<VideoRenderJob[]> {
-  return db.select().from(videoRenderJobs).orderBy(desc(videoRenderJobs.createdAt)).limit(limit);
+export type VideoRenderJobFilters = {
+  status?: string;
+  template?: string;
+  campaignId?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export async function getVideoRenderJobs(
+  filtersOrLimit: VideoRenderJobFilters | number = 50,
+): Promise<VideoRenderJob[]> {
+  const filters: VideoRenderJobFilters =
+    typeof filtersOrLimit === "number" ? { limit: filtersOrLimit } : filtersOrLimit;
+  const conditions: any[] = [];
+  if (filters.status) conditions.push(eq(videoRenderJobs.status, filters.status));
+  if (filters.template) conditions.push(eq(videoRenderJobs.templateId, filters.template));
+  if (filters.campaignId) conditions.push(eq(videoRenderJobs.campaignId, filters.campaignId));
+
+  const limit = Math.min(Math.max(filters.limit ?? 50, 1), 500);
+  const offset = Math.max(filters.offset ?? 0, 0);
+
+  let query = db.select().from(videoRenderJobs).$dynamic();
+  if (conditions.length > 0) {
+    query = query.where(and(...conditions));
+  }
+  return query.orderBy(desc(videoRenderJobs.createdAt)).limit(limit).offset(offset);
+}
+
+export async function deleteVideoRenderJob(id: string): Promise<boolean> {
+  const result = await db.delete(videoRenderJobs).where(eq(videoRenderJobs.id, id));
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function bulkDeleteVideoRenderJobs(opts: {
+  olderThan: Date;
+  status?: string;
+}): Promise<VideoRenderJob[]> {
+  const conditions: any[] = [lt(videoRenderJobs.createdAt, opts.olderThan)];
+  if (opts.status) conditions.push(eq(videoRenderJobs.status, opts.status));
+  const deleted = await db
+    .delete(videoRenderJobs)
+    .where(and(...conditions))
+    .returning();
+  return deleted;
 }
 
 export async function getImpressionByImpressionId(impressionId: string, withinHours: number = 1, variantId?: string): Promise<ImpressionEvent | undefined> {
