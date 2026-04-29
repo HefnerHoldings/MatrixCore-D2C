@@ -30,9 +30,17 @@ export async function ensureBehavioralTables(): Promise<void> {
         )
       `);
 
+      // matrixCORE er intern default-tenant uten ekstern API-tilgang. F5
+      // (Task #302) gjør `api_key_hash` NOT NULL fordi engine-auth gjør
+      // timing-safe compare mot kolonnen, så vi seeder en umulig sentinel
+      // (samme mønster som SHARED_TENANT i `server/routes/engine-api.ts`).
       await db.execute(sql`
-        INSERT INTO tenant_registry (id, display_name)
-        VALUES ('matrixcore', 'matrixCORE (Royal Tan / betakaroten.plus)')
+        INSERT INTO tenant_registry (id, display_name, api_key_hash)
+        VALUES (
+          'matrixcore',
+          'matrixCORE (Royal Tan / betakaroten.plus)',
+          '0000000000000000000000000000000000000000000000000000000000000000'
+        )
         ON CONFLICT (id) DO NOTHING
       `);
 

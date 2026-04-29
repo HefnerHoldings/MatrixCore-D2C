@@ -76,6 +76,7 @@ import { registerPortalRoutes } from "./routes/portal";
 import { registerPartnerRoutes } from "./routes/partner";
 import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerCheckoutRoutes } from "./routes/checkout";
+import { registerEngineApiRoutes } from "./routes/engine-api";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
 import { registerStudioRoutes } from "./routes/studio";
 import { registerAdTrackingRoutes } from "./routes/ad-tracking";
@@ -99,7 +100,7 @@ function csrfProtection(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
     return next();
   }
-  if (req.path.startsWith('/api/woo/webhook') || req.path.startsWith('/api/webhooks/') || req.path.startsWith('/api/v1/') || req.path.startsWith('/api/auth/magic/')) {
+  if (req.path.startsWith('/api/woo/webhook') || req.path.startsWith('/api/webhooks/') || req.path.startsWith('/api/v1/') || req.path.startsWith('/api/auth/magic/') || req.path.startsWith('/v1/')) {
     return next();
   }
   const origin = req.headers.origin;
@@ -193,6 +194,24 @@ export async function registerRoutes(
   // Setup-wizard + multi-front CRUD.
   registerSetupRoutes(app);
   registerFrontsRoutes(app);
+
+  // Engine SDK — drop-in JS for eksterne tenants (Invoyo m.fl.). Serveres
+  // fra `public/sdk/v1/*`. Egen mount så CDN-cache + CORS kan settes
+  // separat fra resten av appen.
+  {
+    const path = await import("path");
+    const expressMod = await import("express");
+    const sdkDir = path.resolve(process.cwd(), "public", "sdk");
+    app.use("/sdk", expressMod.default.static(sdkDir, {
+      maxAge: "1h",
+      etag: true,
+      setHeaders: (res) => {
+        res.setHeader("Cache-Control", "public, max-age=3600");
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      },
+    }));
+  }
 
   app.get("/api/config/tracking", (_req, res) => {
     res.json({
@@ -540,6 +559,7 @@ export async function registerRoutes(
   setupCustomerPortalSession(app);
   registerCustomerPortalRoutes(app);
   registerCheckoutRoutes(app);
+  await registerEngineApiRoutes(app);
   registerCreativeStudioRoutes(app);
   registerNotificationRoutes(app);
   registerStudioRoutes(app);

@@ -1,22 +1,29 @@
-// Task #300 — Datamodell-fundamentet for portabel fraud-/atferds-motor (F1)
-// + Task #301 — Runtime-utvidelser for å aktivere motor-kjernen (F2 + F3).
+// Datamodell-fundamentet for portabel fraud-/atferds-motor.
 //
-// F1-spesifikasjonen ligger i `docs/architecture/13-behavioral-fraud-and-pattern-engine.md`
-// (§5). F1 oppretter tabellene/typene for ni-tabells-fundamentet (tenant_registry,
-// signal_event_buffer, behavioral_session_metrics, behavioral_profiles,
-// behavioral_signatures, pattern_definitions, analyst_labels, model_runs,
-// signature_lookups). Alle tabeller er tenant-merket fra dag én slik at samme
-// motor kan kjøre matrixCORE, Invoyo og senere eksterne tenants uten omskriving.
+// Spesifikasjonen ligger i `docs/architecture/13-behavioral-fraud-and-pattern-engine.md`.
+// F1 (Task #300) eier hovedstrukturen og oppretter ni-tabells-fundamentet
+// (tenant_registry, signal_event_buffer, behavioral_session_metrics,
+// behavioral_profiles, behavioral_signatures, pattern_definitions,
+// analyst_labels, model_runs, signature_lookups). Alle tabeller er
+// tenant-merket fra dag én slik at samme motor kan kjøre matrixCORE,
+// Invoyo og senere eksterne tenants uten omskriving.
 //
-// F2/F3 (Task #301) la til feltene som motor-kjernen i `server/services/behavior-engine/*`
-// og `server/scheduler/behavior-jobs.ts` faktisk leser/skriver i runtime —
-// bl.a. `processedAt` på buffer-rader, `submitAttemptCount`/`eventCount`/
-// `firstEventAt`/`lastEventAt` på sesjonsmetrikker, `lastScoreBreakdown`/
-// `labelReason`/`labeledBy` på profiler, `notes` på signaturer og en
-// `analyst_labels_labeled_at_idx` for raskest mulig admin-lookup.
+// F2/F3 (Task #301) la til feltene som motor-kjernen i
+// `server/services/behavior-engine/*` og `server/scheduler/behavior-jobs.ts`
+// leser/skriver i runtime — bl.a. `processedAt` på buffer-rader,
+// `submitAttemptCount`/`eventCount`/`firstEventAt`/`lastEventAt` på
+// sesjonsmetrikker, `lastScoreBreakdown`/`labelReason`/`labeledBy` på
+// profiler, `notes` på signaturer og en `analyst_labels_labeled_at_idx`
+// for raskest mulig admin-lookup.
+//
+// F5 (Task #302) utvider `tenant_registry`, `behavioral_signatures` og
+// `signature_lookups` med feltene som det eksterne sjekk-API-et trenger,
+// og legger til `engine_feedback` + felles motor-konstanter (RISK_BANDS,
+// ENGINE_VERSION, m.fl.).
 //
 // Stilen følger `shared/schema/checkout.ts`: pgTable + index/uniqueIndex i
 // (table)-callback, drizzle-zod insert-schema og inferred select-type.
+
 import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
@@ -31,20 +38,37 @@ export const DEFAULT_TENANT_ID = "matrixcore" as const;
 
 // =====================================================================
 // tenant_registry — én rad per eiendom som motoren betjener.
-// `id` er stabil tekstnøkkel (f.eks. "matrixcore", "invoyo"). API-nøkkel
-// lagres som sha256-hash; rå-nøkkel forlater aldri tenanten. `scoring_weights`
-// holder per-tenant vekter for composite-scoring (se §4.3 i rapporten).
+// `id` er stabil tekstnøkkel (f.eks. "matrixcore", "invoyo"). API-nøkkelen
+// lagres KUN som sha256-hash; rå-nøkkelen forlater aldri tenanten og
+// returneres bare ved opprettelse/rotering. `scoring_weights` holder
+// per-tenant vekter for composite-scoring (se §4.3 i rapporten).
+// `allowed_origins` låser publishable-nøkkelen til konkrete browser-
+// origins (publishable-key-modellen i §11.1).
 // =====================================================================
 export const tenantRegistry = pgTable("tenant_registry", {
-  id: varchar("id").primaryKey(),
+  id: varchar("id").primaryKey(), // f.eks. "matrixcore", "invoyo"
   displayName: text("display_name").notNull(),
-  apiKeyHash: text("api_key_hash"),
+  apiKeyHash: text("api_key_hash").notNull(), // sha256(hex) av råverdi
+  apiKeyHint: text("api_key_hint"),            // siste 4 tegn (for admin-UI)
+  // Vekter for composite_score per tenant. Default 0.40/0.35/0.10/0.15.
   scoringWeights: jsonb("scoring_weights").default(sql`'{}'::jsonb`),
+  // Cross-tenant signatur-deling.
   shareSignaturesIn: boolean("share_signatures_in").default(true),
   shareSignaturesOut: boolean("share_signatures_out").default(true),
+  // Per-tenant rate-limit på engine-API. Default 120 req/min.
   rateLimitPerMin: integer("rate_limit_per_min").default(120),
+  // TTL for delte signaturer (dager).
   retentionDays: integer("retention_days").default(180),
+  // Valgfri webhook tilbake til tenant ved signature_promoted-events.
+  webhookUrl: text("webhook_url"),
+  // Samtykke-tekst som tenant viser i checkout (kun for audit + onboarding).
+  consentNotice: text("consent_notice"),
+  // Origin allow-list for publishable API-nøkkel (browser-bruk). Tom/null
+  // = aksepter alle origins; satt = lås nøkkelen til konkrete domener
+  // (publishable-key-modellen i §11.1).
+  allowedOrigins: text("allowed_origins").array(),
   isActive: boolean("is_active").default(true),
+  rotatedAt: timestamp("rotated_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -54,9 +78,12 @@ export const tenantRegistry = pgTable("tenant_registry", {
 export const insertTenantRegistrySchema = createInsertSchema(tenantRegistry).omit({
   createdAt: true,
   updatedAt: true,
+  rotatedAt: true,
 });
 export type InsertTenantRegistry = z.infer<typeof insertTenantRegistrySchema>;
 export type TenantRegistry = typeof tenantRegistry.$inferSelect;
+// Alias brukt av engine-API/middleware (F5).
+export type TenantRegistryRow = TenantRegistry;
 
 // =====================================================================
 // signal_event_buffer — ring-buffer for rå adferds-events før de
@@ -205,31 +232,35 @@ export type InsertBehavioralProfile = z.infer<typeof insertBehavioralProfileSche
 export type BehavioralProfile = typeof behavioralProfiles.$inferSelect;
 
 // =====================================================================
-// behavioral_signatures — gjenkjennelsestegn (bundle av hash-er + adferd-
-// bøtter). `tenantId='shared'` indikerer cross-tenant signatur. Status
-// går 'candidate' → 'active' → 'retired' (se §10 i rapporten).
+// behavioral_signatures — gjenkjennelsestegn (canonical hash-bundle)
+// per tenant. `tenantId='shared'` indikerer cross-tenant signatur.
+// Status går 'candidate' → 'active' → 'retired' (se §10 i rapporten).
+// F5 trenger tabellen for at signature-matching og `GET /v1/signature/:id`
+// skal returnere ekte data; F3/F4 utvider promotion-flyt og treningskobling.
 // =====================================================================
 export const SIGNATURE_STATUSES = ["candidate", "active", "retired"] as const;
 export type SignatureStatus = typeof SIGNATURE_STATUSES[number];
 
 export const behavioralSignatures = pgTable("behavioral_signatures", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  tenantId: varchar("tenant_id").notNull().default(DEFAULT_TENANT_ID),
-  signatureHash: text("signature_hash").notNull(),
+  tenantId: varchar("tenant_id").notNull().default(DEFAULT_TENANT_ID), // 'shared' for cross-tenant
+  signatureHash: text("signature_hash").notNull(),                     // sha256(canonical_json(shareable))
   schemaVersion: text("schema_version").default("1.0").notNull(),
-  // Bundle-felter
+  // Bundle-felter — alle hashet/bøtte-diskretisert (se §10.1/§10.2).
   fingerprintHashes: text("fingerprint_hashes").array().default(sql`'{}'::text[]`),
-  ipPrefixes: text("ip_prefixes").array().default(sql`'{}'::text[]`),
+  ipPrefixes: text("ip_prefixes").array().default(sql`'{}'::text[]`), // sha256 av /24
   contactHashes: text("contact_hashes").array().default(sql`'{}'::text[]`),
   behaviorBucket: jsonb("behavior_bucket").default(sql`'{}'::jsonb`),
-  // Status / kvalitet
+  // Lifecycle.
   status: text("status").default("candidate").notNull(),
   observationCount: integer("observation_count").default(0),
   fraudHitCount: integer("fraud_hit_count").default(0),
-  precision: integer("precision"),
+  precision: integer("precision"),                  // 0–100
+  firstObservedAt: timestamp("first_observed_at").defaultNow().notNull(),
+  lastObservedAt: timestamp("last_observed_at").defaultNow().notNull(),
   promotedAt: timestamp("promoted_at"),
   retiredAt: timestamp("retired_at"),
-  // Sharing
+  // Cross-tenant deling.
   isShareable: boolean("is_shareable").default(false),
   sharedAt: timestamp("shared_at"),
   // Task #301 — admin-notater (markert "[safe] …" når en signatur retires)
@@ -240,15 +271,23 @@ export const behavioralSignatures = pgTable("behavioral_signatures", {
   uniqueIndex("behav_signatures_tenant_hash_uq").on(table.tenantId, table.signatureHash),
   index("behav_signatures_status_idx").on(table.status),
   index("behav_signatures_shareable_idx").on(table.isShareable),
+  index("behav_signatures_tenant_status_idx").on(table.tenantId, table.status),
 ]);
 
 export const insertBehavioralSignatureSchema = createInsertSchema(behavioralSignatures).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+  firstObservedAt: true,
+  lastObservedAt: true,
+  promotedAt: true,
+  retiredAt: true,
+  sharedAt: true,
 });
 export type InsertBehavioralSignature = z.infer<typeof insertBehavioralSignatureSchema>;
 export type BehavioralSignature = typeof behavioralSignatures.$inferSelect;
+// Alias brukt av engine-API/middleware (F5).
+export type BehavioralSignatureRow = BehavioralSignature;
 
 // =====================================================================
 // pattern_definitions — DSL-baserte regel-mønstre som regel-evaluatoren
@@ -353,29 +392,48 @@ export type InsertModelRun = z.infer<typeof insertModelRunSchema>;
 export type ModelRun = typeof modelRuns.$inferSelect;
 
 // =====================================================================
-// signature_lookups — audit-spor av hver gang en signatur ble matchet
-// av sjekk-API. Brukes for å beregne presisjon når feedback kommer inn.
+// signature_lookups — audit-spor av hver `/v1/check`-respons og av
+// hver match som returneres til en tenant. Brukes til
+//   * recall/precision-måling per signatur,
+//   * billing/throttling-rapport per tenant,
+//   * GDPR-saksmappe (hvilke signaturer en visitor traff).
+// Én rad per (request, signature_match). Ved 0 treff lagres én rad
+// med `signature_id = '__no_match__'` slik at vi har full request-
+// historikk per tenant.
 // =====================================================================
 export const SIGNATURE_MATCH_KINDS = [
   "exact_hash",
   "fuzzy_fingerprint",
   "contact_hash",
   "ip_overlap",
+  "behavioral_bucket",
+  "no_match",
 ] as const;
 export type SignatureMatchKind = typeof SIGNATURE_MATCH_KINDS[number];
 
+export const RISK_BANDS = ["approved", "pending_review", "rejected"] as const;
+export type RiskBand = typeof RISK_BANDS[number];
+
 export const signatureLookups = pgTable("signature_lookups", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  tenantId: varchar("tenant_id").notNull(),
-  signatureId: varchar("signature_id").notNull(),
+  tenantId: varchar("tenant_id").notNull(),         // tenanten som spurte
+  requestId: varchar("request_id").notNull(),       // korrelasjon mellom flere matches
+  signatureId: varchar("signature_id").notNull(),   // '__no_match__' hvis ingen treff
   matchKind: text("match_kind").notNull(),
-  matchScore: integer("match_score"),
+  matchScore: integer("match_score"),               // 0–100 styrke
   visitorId: text("visitor_id"),
+  sessionId: varchar("session_id"),
+  ip: text("ip"),
   resultedInRiskBand: text("resulted_in_risk_band"),
+  compositeScore: integer("composite_score"),
+  endpoint: text("endpoint").notNull().default("check"), // 'check' | 'feedback' | 'signature_get'
+  details: jsonb("details").default(sql`'{}'::jsonb`),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("signature_lookups_tenant_idx").on(table.tenantId),
   index("signature_lookups_signature_idx").on(table.signatureId),
+  index("signature_lookups_request_idx").on(table.requestId),
+  index("signature_lookups_visitor_idx").on(table.visitorId),
   index("signature_lookups_created_idx").on(table.createdAt),
 ]);
 
@@ -385,3 +443,63 @@ export const insertSignatureLookupSchema = createInsertSchema(signatureLookups).
 });
 export type InsertSignatureLookup = z.infer<typeof insertSignatureLookupSchema>;
 export type SignatureLookup = typeof signatureLookups.$inferSelect;
+// Alias brukt av engine-API/middleware (F5).
+export type SignatureLookupRow = SignatureLookup;
+
+// =====================================================================
+// engine_feedback — eksterne tenants sin tilbakemelding på en
+// tidligere `/v1/check` (refusjon, chargeback, bekreftet svindel/
+// trygg). F4 vil bruke disse radene som ground truth for retrening.
+// =====================================================================
+export const FEEDBACK_LABELS = [
+  "confirmed_fraud",
+  "confirmed_safe",
+  "refunded",
+  "chargeback",
+  "cancelled",
+] as const;
+export type FeedbackLabel = typeof FEEDBACK_LABELS[number];
+
+export const engineFeedback = pgTable("engine_feedback", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull(),
+  referenceId: varchar("reference_id").notNull(), // tenant-egen ordre-id
+  label: text("label").notNull(),
+  reason: text("reason"),
+  labeledAt: timestamp("labeled_at").notNull(),
+  labeledBy: text("labeled_by").notNull(),
+  requestIdHint: varchar("request_id_hint"),       // valgfritt — link til check
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("engine_feedback_tenant_ref_uq").on(table.tenantId, table.referenceId),
+  index("engine_feedback_label_idx").on(table.label),
+  index("engine_feedback_request_hint_idx").on(table.requestIdHint),
+]);
+
+export const insertEngineFeedbackSchema = createInsertSchema(engineFeedback).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertEngineFeedback = z.infer<typeof insertEngineFeedbackSchema>;
+export type EngineFeedbackRow = typeof engineFeedback.$inferSelect;
+
+// =====================================================================
+// Konstanter brukt av engine-API + middleware (F5).
+// =====================================================================
+export const SHARED_TENANT_ID = "shared" as const;
+export const ENGINE_SCHEMA_VERSION = "1.0" as const;
+export const ENGINE_VERSION = "2026.04.0" as const;
+export const DEFAULT_RATE_LIMIT_PER_MIN = 120 as const;
+
+// Score-bånd (matchet med tracking-firewall §3.3 i 13-doc'en).
+export const RISK_BAND_THRESHOLDS = {
+  approvedMax: 60,         // 0–60 = approved
+  pendingReviewMax: 90,    // 61–90 = pending_review
+                           // 91+   = rejected
+} as const;
+
+export function bandFromScore(score: number): RiskBand {
+  if (score <= RISK_BAND_THRESHOLDS.approvedMax) return "approved";
+  if (score <= RISK_BAND_THRESHOLDS.pendingReviewMax) return "pending_review";
+  return "rejected";
+}
