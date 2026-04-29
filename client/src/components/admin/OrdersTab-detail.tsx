@@ -72,6 +72,7 @@ interface BehavioralProfileSummary {
   id: string;
   visitor_id: string;
   manual_label: string | null;
+  label_reason: string | null;
   labeled_by: string | null;
   labeled_at: string | null;
   labelHistory?: LabelHistoryEntry[];
@@ -254,6 +255,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
           ? {
               ...prev,
               manual_label: label === "retire" ? null : label,
+              label_reason: label === "retire" ? null : prev.label_reason,
               labeled_by: label === "retire" ? null : prev.labeled_by,
               labeled_at: label === "retire" ? null : prev.labeled_at,
             }
@@ -607,6 +609,18 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       <span data-testid="text-label-meta-at">{formatDateTime(behavioralProfile.labeled_at)}</span>
                     </>
                   ) : null}
+                </div>
+              )}
+              {/* Task #343 — vis begrunnelsen analytikeren skrev da ordren ble
+                  markert (label_reason). Gir saksbehandleren rask kontekst på
+                  *hvorfor* profilen ble vurdert som svindel/trygg. Skjules
+                  pent når feltet er tomt. */}
+              {behavioralProfile?.manual_label && behavioralProfile.label_reason && (
+                <div
+                  className="mt-1 text-[11px] italic text-stone-500 whitespace-pre-wrap"
+                  data-testid="text-label-reason"
+                >
+                  «{behavioralProfile.label_reason}»
                 </div>
               )}
 
