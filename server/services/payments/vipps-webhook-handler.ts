@@ -11,6 +11,7 @@ import { payments, type Payment } from "@shared/schema/payments";
 import { paymentEvents } from "@shared/schema/fronts";
 import { orders } from "@shared/schema/orders";
 import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
+import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { logger } from "../../logger";
 
@@ -284,6 +285,14 @@ async function onPaymentCaptured(event: VippsEvent): Promise<void> {
       logger.error(TAG, `tracking-dispatcher feilet`, { orderId: payment.orderId, eventKind, error: String(err) });
     }
   }
+
+  // Lager-decrement (Task #265). No-op i woo_only/hybrid og idempotent
+  // per ordre via payment_events-slot, så safe ved retry/dobbel-event.
+  try {
+    await decrementStockForOrder(payment.orderId);
+  } catch (err: unknown) {
+    logger.error(TAG, `decrementStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
+  }
 }
 
 async function onPaymentFailed(event: VippsEvent): Promise<void> {
@@ -339,6 +348,15 @@ async function onPaymentRefunded(event: VippsEvent): Promise<void> {
       await creditInvoice(payment.invoiceId, `Vipps full refund ${reference}`);
     } catch (err: unknown) {
       logger.error(TAG, `creditInvoice feilet`, { invoiceId: payment.invoiceId, error: String(err) });
+    }
+  }
+
+  // Lager-restore (Task #265): kun ved full refusjon. Idempotent per ordre.
+  if (isFull && payment.orderId) {
+    try {
+      await restoreStockForOrder(payment.orderId);
+    } catch (err: unknown) {
+      logger.error(TAG, `restoreStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
     }
   }
 }

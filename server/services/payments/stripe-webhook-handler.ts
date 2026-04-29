@@ -12,6 +12,7 @@ import { payments, type Payment } from "@shared/schema/payments";
 import { paymentEvents, invoices } from "@shared/schema/fronts";
 import { orders } from "@shared/schema/orders";
 import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
+import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { mapPaymentIntentStatus } from "./stripe-adapter";
 import { logger } from "../../logger";
@@ -180,6 +181,14 @@ async function onPaymentIntentSucceeded(intent: Stripe.PaymentIntent): Promise<v
       logger.error(TAG, `tracking-dispatcher feilet`, { orderId: payment.orderId, eventKind, error: String(err) });
     }
   }
+
+  // Lager-decrement (Task #265). No-op i woo_only/hybrid og idempotent
+  // per ordre via payment_events-slot, så safe ved retry/dobbel-event.
+  try {
+    await decrementStockForOrder(payment.orderId);
+  } catch (err: unknown) {
+    logger.error(TAG, `decrementStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
+  }
 }
 
 async function onPaymentIntentFailed(intent: Stripe.PaymentIntent): Promise<void> {
@@ -232,6 +241,16 @@ async function onChargeRefunded(charge: Stripe.Charge): Promise<void> {
       await creditInvoice(payment.invoiceId, `Stripe full refund ${charge.id}`);
     } catch (err: unknown) {
       logger.error(TAG, `creditInvoice feilet`, { invoiceId: payment.invoiceId, error: String(err) });
+    }
+  }
+
+  // Lager-restore (Task #265): kun ved full refusjon (vi har ikke linje-
+  // info for delvis refusjon — håndteres separat via admin-flow).
+  if (isFullRefund && payment.orderId) {
+    try {
+      await restoreStockForOrder(payment.orderId);
+    } catch (err: unknown) {
+      logger.error(TAG, `restoreStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
     }
   }
 }

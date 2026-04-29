@@ -19,6 +19,7 @@ import { payments, type Payment } from "@shared/schema/payments";
 import { paymentEvents } from "@shared/schema/fronts";
 import { orders } from "@shared/schema/orders";
 import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
+import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { mapKlarnaStatus, KlarnaAdapter } from "./klarna-adapter";
 import { logger } from "../../logger";
@@ -260,6 +261,14 @@ async function reconcilePayment(
         logger.error(TAG, `tracking-dispatcher feilet`, { orderId: payment.orderId, eventKind, error: String(err) });
       }
     }
+
+    // Lager-decrement (Task #265). No-op i woo_only/hybrid og idempotent
+    // per ordre via payment_events-slot, så safe ved retry/dobbel-event.
+    try {
+      await decrementStockForOrder(payment.orderId);
+    } catch (err: unknown) {
+      logger.error(TAG, `decrementStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
+    }
   }
 
   if ((newStatus === "refunded" || newStatus === "partially_refunded") && payment.orderId) {
@@ -269,6 +278,14 @@ async function reconcilePayment(
     if (newStatus === "refunded" && payment.invoiceId) {
       try { await creditInvoice(payment.invoiceId, `Klarna full refund ${klarnaOrderId}`); }
       catch (err: unknown) { logger.error(TAG, `creditInvoice feilet`, { invoiceId: payment.invoiceId, error: String(err) }); }
+    }
+    // Lager-restore (Task #265): kun ved full refusjon. Idempotent per ordre.
+    if (newStatus === "refunded") {
+      try {
+        await restoreStockForOrder(payment.orderId);
+      } catch (err: unknown) {
+        logger.error(TAG, `restoreStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
+      }
     }
   }
 }
