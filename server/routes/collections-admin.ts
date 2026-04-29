@@ -283,15 +283,71 @@ export function registerCollectionsAdminRoutes(app: Express) {
   });
 
   // ----- Review-kø (tracking-gate pending) -----
-  app.get("/api/admin/review/queue", requireAdmin, async (_req, res) => {
-    const rows = await db
-      .select()
-      .from(orders)
-      .where(eq(orders.trackingGateStatus, "pending_review"))
-      .orderBy(asc(orders.createdAt))
-      .limit(200);
-    res.json({ orders: rows });
-  });
+  // Task #326 — server-side filtre på adferds-score og signatur-treff slik at
+  // saksbehandlerne kan jobbe seg gjennom høy-risiko-ordrene først uten å
+  // måtte scrolle gjennom hele køen. `minBehaviorScore` matcher
+  // `composite_fraud_score >= n` (nullverdier ekskluderes), `hasSignature=1`
+  // krever minst én oppføring i `signature_match_ids`. Når et filter er aktivt
+  // sorterer vi synkende på composite-score så de mest suspekte havner øverst;
+  // ellers beholder vi "eldst først"-rekkefølgen som review-køen alltid har
+  // hatt. Vi returnerer også `total` (antall i hele køen) i tillegg til antall
+  // som matcher slik at chip-labels kan vise begge tall.
+    app.get("/api/admin/review/queue", requireAdmin, async (req, res) => {
+      const minScoreRaw = typeof req.query.minBehaviorScore === "string" ? req.query.minBehaviorScore : "";
+      const minScore = minScoreRaw ? Number.parseInt(minScoreRaw, 10) : NaN;
+      const hasMinScore = Number.isFinite(minScore) && minScore > 0;
+      const hasSignatureRaw = typeof req.query.hasSignature === "string" ? req.query.hasSignature : "";
+      const hasSignatureFilter = hasSignatureRaw === "1" || hasSignatureRaw === "true";
+
+      const conditions = [eq(orders.trackingGateStatus, "pending_review")];
+      if (hasMinScore) {
+        conditions.push(sql`${orders.compositeFraudScore} >= ${minScore}`);
+      }
+      if (hasSignatureFilter) {
+        conditions.push(sql`array_length(${orders.signatureMatchIds}, 1) >= 1`);
+      }
+
+      const filtersActive = hasMinScore || hasSignatureFilter;
+      // NULLS LAST ved synkende score-sortering — uten dette ville Postgres
+      // putte ordre med null composite-score øverst, hvilket er rart når
+      // saksbehandleren prøver å se "høyest score først".
+      const orderClause = filtersActive
+        ? [sql`${orders.compositeFraudScore} DESC NULLS LAST`, asc(orders.createdAt)]
+        : [asc(orders.createdAt)];
+
+      const [rows, matchedRow, totalRow] = await Promise.all([
+        db
+          .select()
+          .from(orders)
+          .where(and(...conditions))
+          .orderBy(...orderClause)
+          .limit(200),
+        // `matched` må telle hele filter-treffet, ikke bare de 200 vi viser i
+        // UI-en — ellers blir chip-labels og "Viser X av Y" feil ved høyt
+        // volum (jf. Task #326 sin "antall i chip-label").
+        db
+          .select({ count: sql<number>`COUNT(*)::int` })
+          .from(orders)
+          .where(and(...conditions)),
+        db
+          .select({ count: sql<number>`COUNT(*)::int` })
+          .from(orders)
+          .where(eq(orders.trackingGateStatus, "pending_review")),
+      ]);
+
+      const matched = Number(matchedRow[0]?.count ?? 0);
+      const total = Number(totalRow[0]?.count ?? 0);
+
+      res.json({
+        orders: rows,
+        total,
+        matched,
+        filters: {
+          minBehaviorScore: hasMinScore ? minScore : null,
+          hasSignature: hasSignatureFilter,
+        },
+      });
+    });
 
   app.post("/api/admin/review/orders/:id/approve", requireAdmin, async (req, res) => {
     const id = req.params.id;
