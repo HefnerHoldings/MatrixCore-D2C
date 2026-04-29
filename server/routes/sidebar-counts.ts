@@ -14,8 +14,9 @@ import {
   wooSyncLog,
   systemSettings,
   communicationLogs,
+  videoRenderJobs,
 } from "@shared/schema";
-import { sql, eq, and, gte, ne } from "drizzle-orm";
+import { sql, eq, and, gte, ne, inArray } from "drizzle-orm";
 
 const CACHE_TTL_MS = 30_000;
 let cache: { at: number; data: SidebarCountsResponse } | null = null;
@@ -59,6 +60,7 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     syncFailures,
     sourceHealthCritical,
     outboxFailedLast24h,
+    studioRenderActive,
   ] = await Promise.all([
     db.select({ c: sql<number>`count(*)::int` }).from(orders).where(gte(orders.createdAt, today)),
     db.select({ c: sql<number>`count(*)::int` }).from(subscriptions).where(eq(subscriptions.status, "active")),
@@ -91,6 +93,9 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
         gte(communicationLogs.createdAt, dayAgo),
       ),
     ),
+    db.select({ c: sql<number>`count(*)::int` }).from(videoRenderJobs).where(
+      inArray(videoRenderJobs.status, ["pending", "processing"]),
+    ),
   ]);
 
   const v = (rows: { c: number }[]) => Number(rows[0]?.c ?? 0);
@@ -111,6 +116,8 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
       kamp: v(activeCampaigns),
       ann: v(totalCreatives),
       utboks: v(outboxFailedLast24h),
+      "studio-ko": v(studioRenderActive),
+      studioRenderActive: v(studioRenderActive),
     },
     koblinger: {
       butikker: v(activeFronts),

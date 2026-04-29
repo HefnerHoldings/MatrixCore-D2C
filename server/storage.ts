@@ -306,6 +306,7 @@ export class DatabaseStorage implements IStorage {
   getVideoRenderJobs = marketing.getVideoRenderJobs;
   deleteVideoRenderJob = marketing.deleteVideoRenderJob;
   bulkDeleteVideoRenderJobs = marketing.bulkDeleteVideoRenderJobs;
+  getVideoRenderJobCounts = marketing.getVideoRenderJobCounts;
   createCampaignPack = marketing.createCampaignPack;
   getCampaignPack = marketing.getCampaignPack;
   updateCampaignPack = marketing.updateCampaignPack;

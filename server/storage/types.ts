@@ -519,6 +519,14 @@ export interface IStorage {
   }): Promise<VideoRenderJob[]>;
   deleteVideoRenderJob(id: string): Promise<boolean>;
   bulkDeleteVideoRenderJobs(opts: { olderThan: Date; status?: string }): Promise<VideoRenderJob[]>;
+  getVideoRenderJobCounts(opts?: { since24h?: boolean }): Promise<{
+    pending: number;
+    processing: number;
+    active: number;
+    completed24h: number;
+    failed24h: number;
+    cancelled24h: number;
+  }>;
 
   createCampaignPack(data: InsertCampaignPack): Promise<CampaignPack>;
   getCampaignPack(id: string): Promise<CampaignPack | undefined>;

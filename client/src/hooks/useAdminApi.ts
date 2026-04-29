@@ -2914,3 +2914,154 @@ export function useGa4SyncHistory(days = 30) {
     queryFn: () => fetchJson<{ history: Ga4SyncHistoryEntry[]; days: number }>(`/api/ga4/sync-history?days=${days}`),
   });
 }
+
+
+// =====================================================================
+// Task #389 — Studio render-kø (video render jobs)
+// =====================================================================
+
+export type RenderJobStatus =
+  | "pending"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface RenderQueueStats {
+  pending: number;
+  active: number;
+  processing: number;
+  completed24h: number;
+  failed24h: number;
+  cancelled24h: number;
+  queueDepth: number;
+}
+
+export interface RenderJobRow {
+  id: string;
+  status: RenderJobStatus;
+  templateId: string;
+  format: string;
+  durationSec: number;
+  props: Record<string, unknown> | null;
+  outputPath: string | null;
+  outputUrl: string | null;
+  mediaAssetId: string | null;
+  campaignId: string | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RenderJobsFilters {
+  status?: RenderJobStatus | "all";
+  template?: string;
+  campaignId?: string;
+  limit?: number;
+}
+
+export const RENDER_QUEUE_KEY = ["/api/admin/studio/render-queue"] as const;
+export const RENDER_JOBS_KEY = ["/api/admin/studio/render-jobs"] as const;
+
+function shouldPollRender(jobs: RenderJobRow[] | undefined, queue: RenderQueueStats | undefined): boolean {
+  if (queue && (queue.pending > 0 || queue.processing > 0 || queue.active > 0)) return true;
+  if (!jobs) return false;
+  return jobs.some((j) => j.status === "pending" || j.status === "processing");
+}
+
+export function useRenderQueue() {
+  return useQuery<RenderQueueStats>({
+    queryKey: RENDER_QUEUE_KEY,
+    queryFn: () => fetchJson<RenderQueueStats>("/api/admin/studio/render-queue"),
+    refetchInterval: (query) => {
+      const data = query.state.data as RenderQueueStats | undefined;
+      if (!data) return 5_000;
+      return data.pending > 0 || data.processing > 0 || data.active > 0 ? 5_000 : false;
+    },
+    refetchIntervalInBackground: false,
+    staleTime: 2_000,
+  });
+}
+
+function buildRenderJobsKey(filters: RenderJobsFilters = {}) {
+  return [
+    ...RENDER_JOBS_KEY,
+    filters.status ?? "all",
+    filters.template ?? "all",
+    filters.campaignId ?? "all",
+    filters.limit ?? 100,
+  ] as const;
+}
+
+export function useRenderJobs(filters: RenderJobsFilters = {}) {
+  return useQuery<RenderJobRow[]>({
+    queryKey: buildRenderJobsKey(filters),
+    queryFn: () => {
+      const sp = new URLSearchParams();
+      if (filters.status && filters.status !== "all") sp.set("status", filters.status);
+      if (filters.template) sp.set("template", filters.template);
+      if (filters.campaignId) sp.set("campaignId", filters.campaignId);
+      sp.set("limit", String(filters.limit ?? 100));
+      return fetchJson<RenderJobRow[]>(`/api/admin/studio/render-jobs?${sp.toString()}`);
+    },
+    refetchInterval: (query) => {
+      const data = query.state.data as RenderJobRow[] | undefined;
+      return shouldPollRender(data, undefined) ? 5_000 : false;
+    },
+    refetchIntervalInBackground: false,
+    staleTime: 2_000,
+  });
+}
+
+function invalidateRenderQueries(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: RENDER_QUEUE_KEY });
+  qc.invalidateQueries({ queryKey: RENDER_JOBS_KEY });
+  qc.invalidateQueries({ queryKey: SIDEBAR_COUNTS_QUERY_KEY });
+}
+
+export function useRetryRenderJob() {
+  const qc = useQueryClient();
+  return useMutation<{ jobId: string; status: string; message?: string }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await fetch(`/api/admin/studio/render-jobs/${encodeURIComponent(id)}/retry`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+      return res.json();
+    },
+    onSuccess: () => invalidateRenderQueries(qc),
+  });
+}
+
+export function useCancelRenderJob() {
+  const qc = useQueryClient();
+  return useMutation<{ jobId: string; status: string }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await fetch(`/api/admin/studio/render-jobs/${encodeURIComponent(id)}/cancel`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+      return res.json();
+    },
+    onSuccess: () => invalidateRenderQueries(qc),
+  });
+}
+
+export function useDeleteRenderJob() {
+  const qc = useQueryClient();
+  return useMutation<{ jobId: string; deleted: boolean }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await fetch(`/api/admin/studio/render-jobs/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+      return res.json();
+    },
+    onSuccess: () => invalidateRenderQueries(qc),
+  });
+}

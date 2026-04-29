@@ -357,7 +357,17 @@ export function registerStudioRoutes(app: Express) {
 
   app.get("/api/admin/studio/render-queue", requireAdmin, async (_req, res) => {
     try {
-      res.json(getQueueStats());
+      const counts = await storage.getVideoRenderJobCounts({ since24h: true });
+      const queue = getQueueStats();
+      res.json({
+        pending: counts.pending,
+        active: queue.active,
+        processing: counts.processing,
+        completed24h: counts.completed24h,
+        failed24h: counts.failed24h,
+        cancelled24h: counts.cancelled24h,
+        queueDepth: queue.pending,
+      });
     } catch (error) {
       console.error("Failed to get render queue stats:", error);
       res.status(500).json({ error: "Kunne ikke hente kø-status" });

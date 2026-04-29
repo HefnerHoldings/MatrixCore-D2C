@@ -114,6 +114,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       ann: "Annonser",
       malg: "Malgrupper",
       studio: "AdCreativeStudio",
+      // Task #389 — render-kø-side for ad creative team. Viser alle
+      // jobber fra `video_render_jobs` med live polling, retry og cancel.
+      "studio-ko": "StudioRenderKo",
       kalender: "Publiseringsplan",
       epost: "EpostFlows",
       sms: "SmsFlows",
