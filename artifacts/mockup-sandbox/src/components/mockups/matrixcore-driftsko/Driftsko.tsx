@@ -23,11 +23,14 @@ type BaseJob = {
   quality?: number;      // 0-100
   detail?: string;
   source?: string;
+  progress?: number;     // 0-100, only meaningful for running rows
+  etaLabel?: string;     // e.g. "~30 s igjen", from backend ETA estimate
+  phaseLabel?: string;   // e.g. "Fase 3 av 5"
 };
 
 const VIDEO_JOBS: BaseJob[] = [
-  { id: "vrj_82914", type: "Hero · Adriana 32 Premium", status: "running",   created: "for 2 min siden",  createdMs: 2*60_000,   duration: "1 m 42 s", cost: "12,40 kr",  detail: "1080p · 18 s · template Lux-Cinema" },
-  { id: "vrj_82912", type: "Story · Sahara Pro 48",      status: "running",   created: "for 4 min siden",  createdMs: 4*60_000,   duration: "3 m 11 s", cost: "21,80 kr",  detail: "9:16 · 22 s · template Premium-Editorial" },
+  { id: "vrj_82914", type: "Hero · Adriana 32 Premium", status: "running",   created: "for 2 min siden",  createdMs: 2*60_000,   duration: "1 m 42 s", cost: "12,40 kr",  detail: "1080p · 18 s · template Lux-Cinema",        progress: 62, etaLabel: "~1 m igjen",     phaseLabel: "Render-fase 3 av 5 · Komposisjon" },
+  { id: "vrj_82912", type: "Story · Sahara Pro 48",      status: "running",   created: "for 4 min siden",  createdMs: 4*60_000,   duration: "3 m 11 s", cost: "21,80 kr",  detail: "9:16 · 22 s · template Premium-Editorial", progress: 78, etaLabel: "~30 s igjen",    phaseLabel: "Render-fase 4 av 5 · Lyd-mix" },
   { id: "vrj_82910", type: "Reel · Påske-retargeting",   status: "queued",    created: "for 6 min siden",  createdMs: 6*60_000,   duration: "—",        cost: "—",         detail: "Venter på render-node 4" },
   { id: "vrj_82908", type: "Reel · Black Week-teaser",   status: "queued",    created: "for 7 min siden",  createdMs: 7*60_000,   duration: "—",        cost: "—",         detail: "Køposisjon 2 av 3" },
   { id: "vrj_82905", type: "Hero · Cleopatra Vertical",  status: "succeeded", created: "for 12 min siden", createdMs: 12*60_000,  duration: "2 m 04 s", cost: "14,90 kr",  detail: "Push til WP og Meta-bibliotek" },
@@ -37,8 +40,8 @@ const VIDEO_JOBS: BaseJob[] = [
 ];
 
 const SCHEDULE_RUNS: BaseJob[] = [
-  { id: "srn_47102", type: "Artikkel-blueprint · Solskinns-pleie 2026", status: "running",   created: "for 3 min siden",  createdMs: 3*60_000,  duration: "0 m 48 s", cost: "1,80 kr",   quality: 91, detail: "Fase 3 av 5 · Bilder genereres", source: "blueprint" },
-  { id: "srn_47099", type: "Ukerapport · Salg + Marked",                 status: "running",   created: "for 5 min siden",  createdMs: 5*60_000,  duration: "1 m 12 s", cost: "2,40 kr",                detail: "Henter data fra WooCommerce", source: "rapport" },
+  { id: "srn_47102", type: "Artikkel-blueprint · Solskinns-pleie 2026", status: "running",   created: "for 3 min siden",  createdMs: 3*60_000,  duration: "0 m 48 s", cost: "1,80 kr",   quality: 91, detail: "Bilder genereres", source: "blueprint", progress: 60, etaLabel: "~35 s igjen", phaseLabel: "Fase 3 av 5 · Bilder" },
+  { id: "srn_47099", type: "Ukerapport · Salg + Marked",                 status: "running",   created: "for 5 min siden",  createdMs: 5*60_000,  duration: "1 m 12 s", cost: "2,40 kr",                detail: "Henter data fra WooCommerce", source: "rapport", progress: 45, etaLabel: "~1 m 30 s igjen", phaseLabel: "Steg 2 av 4 · WooCommerce-uttrekk" },
   { id: "srn_47094", type: "SMS-flow · Vinn-tilbake churn",              status: "queued",    created: "for 8 min siden",  createdMs: 8*60_000,  duration: "—",        cost: "—",                       detail: "Venter på godkjenning fra Hanna", source: "sms" },
   { id: "srn_47089", type: "Artikkel-blueprint · Adriana 32 langtest",   status: "succeeded", created: "for 14 min siden", createdMs: 14*60_000, duration: "3 m 22 s", cost: "4,90 kr",   quality: 88, detail: "Publisert som utkast i WP", source: "blueprint" },
   { id: "srn_47084", type: "Rapport · Beholdningsverdi (kvartal)",       status: "succeeded", created: "for 28 min siden", createdMs: 28*60_000, duration: "0 m 52 s", cost: "1,10 kr",                source: "rapport" },
@@ -57,10 +60,15 @@ type SyncSource = {
   items?: string;
   detail?: string;
   icon: React.ElementType;
+  progress?: number;     // 0-100, only meaningful for running rows
+  etaLabel?: string;     // e.g. "~50 s igjen"
+  itemsDone?: number;    // when API gives x of y
+  itemsTotal?: number;
+  itemsUnit?: string;    // e.g. "produkter"
 };
 
 const SYNC_SOURCES: SyncSource[] = [
-  { id: "src_woo",     name: "WooCommerce · royaltan.no",      kind: "Produkter & ordrer", status: "running",   lastCheck: "kjører nå",      lastCheckMs: 0,            items: "412 produkter / 87 ordrer", detail: "Inkrementell synk · 64 % ferdig",          icon: ShoppingBag },
+  { id: "src_woo",     name: "WooCommerce · royaltan.no",      kind: "Produkter & ordrer", status: "running",   lastCheck: "kjører nå",      lastCheckMs: 0,            items: "264 av 412 produkter · 87 ordrer", detail: "Inkrementell synk · ~50 s igjen", progress: 64, etaLabel: "~50 s igjen", itemsDone: 264, itemsTotal: 412, itemsUnit: "produkter", icon: ShoppingBag },
   { id: "src_bring",   name: "Bring API",                       kind: "Frakt & sporing",    status: "succeeded", lastCheck: "for 4 min siden", lastCheckMs: 4*60_000,   items: "23 sendinger oppdatert",                                                          icon: Globe },
   { id: "src_klaviyo", name: "Klaviyo",                         kind: "E-post & SMS",       status: "succeeded", lastCheck: "for 11 min siden", lastCheckMs: 11*60_000, items: "1 247 kontakter synkronisert",                                                  icon: Mail },
   { id: "src_meta",    name: "Meta Business",                   kind: "Annonser & innsikt", status: "queued",    lastCheck: "venter",          lastCheckMs: 1,            items: "—",                              detail: "Neste kjøring 14:45",                       icon: Megaphone },
@@ -129,6 +137,38 @@ function QualityBar({ q }: { q: number }) {
         <div className={`h-full ${color}`} style={{ width: `${q}%` }} />
       </div>
       <span className="text-[10px] tabular-nums text-stone-700 font-medium">{q}</span>
+    </div>
+  );
+}
+
+function ProgressStrip({ value, label, testId }: { value: number; label?: string; testId?: string }) {
+  const clamped = Math.max(0, Math.min(100, value));
+  return (
+    <div className="mt-1.5" data-testid={testId}>
+      <div className="h-0.5 bg-stone-200 overflow-hidden">
+        <div
+          className="h-full bg-blue-500 transition-all duration-500"
+          style={{ width: `${clamped}%` }}
+        />
+      </div>
+      {label && (
+        <div className="flex items-center justify-between mt-0.5 text-[9px] text-stone-500 leading-tight">
+          <span className="truncate">{label}</span>
+          <span className="tabular-nums font-medium text-stone-600 ml-2">{clamped} %</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DurationWithEta({ duration, etaLabel }: { duration: string; etaLabel?: string }) {
+  if (!etaLabel) {
+    return <span className="text-[11px] text-stone-900 font-medium">{duration}</span>;
+  }
+  return (
+    <div className="flex flex-col leading-tight">
+      <span className="text-[11px] text-stone-900 font-medium">{duration}</span>
+      <span className="text-[10px] text-blue-700 tabular-nums">· {etaLabel}</span>
     </div>
   );
 }
@@ -226,15 +266,23 @@ function DriftsKoTabell({
 }
 
 function VideoJobRow(row: BaseJob): React.ReactNode[] {
+  const isRunning = row.status === "running";
   return [
     <div className="flex flex-col">
       <span className="text-[11px] text-stone-900 font-medium leading-tight">{row.type}</span>
       {row.detail && <span className="text-[10px] text-stone-500 leading-tight mt-0.5">{row.detail}</span>}
       <span className="text-[10px] text-stone-400 font-mono leading-tight mt-0.5">{row.id}</span>
+      {isRunning && row.progress !== undefined && (
+        <ProgressStrip
+          value={row.progress}
+          label={row.phaseLabel}
+          testId={`progress-driftko-video-${row.id}`}
+        />
+      )}
     </div>,
     <StatusChip status={row.status} />,
     <span className="text-[11px] text-stone-700">{row.created}</span>,
-    <span className="text-[11px] text-stone-900 font-medium">{row.duration}</span>,
+    <DurationWithEta duration={row.duration} etaLabel={isRunning ? row.etaLabel : undefined} />,
     <span className="text-[11px] text-stone-700">{row.cost ?? "—"}</span>,
     <RowActions status={row.status} kind="video" />,
   ];
@@ -249,20 +297,28 @@ const SCHEDULE_KIND_LABEL: Record<string, { label: string; icon: React.ElementTy
 function ScheduleRunRow(row: BaseJob): React.ReactNode[] {
   const k = SCHEDULE_KIND_LABEL[row.source ?? "blueprint"];
   const Icon = k.icon;
+  const isRunning = row.status === "running";
   return [
     <div className="flex items-start gap-2">
       <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 ${k.color} text-[9px] font-medium uppercase tracking-wider mt-0.5`}>
         <Icon className="w-2.5 h-2.5" /> {k.label}
       </span>
-      <div className="flex flex-col min-w-0">
+      <div className="flex flex-col min-w-0 flex-1">
         <span className="text-[11px] text-stone-900 font-medium leading-tight truncate">{row.type}</span>
         {row.detail && <span className="text-[10px] text-stone-500 leading-tight mt-0.5">{row.detail}</span>}
         <span className="text-[10px] text-stone-400 font-mono leading-tight mt-0.5">{row.id}</span>
+        {isRunning && row.progress !== undefined && (
+          <ProgressStrip
+            value={row.progress}
+            label={row.phaseLabel}
+            testId={`progress-driftko-schedule-${row.id}`}
+          />
+        )}
       </div>
     </div>,
     <StatusChip status={row.status} />,
     <span className="text-[11px] text-stone-700">{row.created}</span>,
-    <span className="text-[11px] text-stone-900 font-medium">{row.duration}</span>,
+    <DurationWithEta duration={row.duration} etaLabel={isRunning ? row.etaLabel : undefined} />,
     <span className="text-[11px] text-stone-700">{row.cost ?? "—"}</span>,
     row.quality !== undefined ? <QualityBar q={row.quality} /> : <span className="text-[10px] text-stone-400">—</span>,
     <RowActions status={row.status} kind="schedule" />,
@@ -271,6 +327,11 @@ function ScheduleRunRow(row: BaseJob): React.ReactNode[] {
 
 function SyncRow(row: SyncSource): React.ReactNode[] {
   const Icon = row.icon;
+  const isRunning = row.status === "running";
+  const itemsLabel =
+    isRunning && row.itemsDone !== undefined && row.itemsTotal !== undefined
+      ? `${row.itemsDone.toLocaleString("nb-NO")} av ${row.itemsTotal.toLocaleString("nb-NO")}${row.itemsUnit ? ` ${row.itemsUnit}` : ""}`
+      : row.items ?? "—";
   return [
     <div className="flex items-start gap-2">
       <div className="w-7 h-7 bg-stone-100 flex items-center justify-center flex-shrink-0">
@@ -282,10 +343,21 @@ function SyncRow(row: SyncSource): React.ReactNode[] {
       </div>
     </div>,
     <StatusChip status={row.status} />,
-    <span className="text-[11px] text-stone-700">{row.lastCheck}</span>,
+    <div className="flex flex-col leading-tight">
+      <span className="text-[11px] text-stone-700">{row.lastCheck}</span>
+      {isRunning && row.etaLabel && (
+        <span className="text-[10px] text-blue-700 tabular-nums">· {row.etaLabel}</span>
+      )}
+    </div>,
     <div className="flex flex-col">
-      <span className="text-[11px] text-stone-700">{row.items ?? "—"}</span>
+      <span className="text-[11px] text-stone-700">{itemsLabel}</span>
       {row.detail && <span className={`text-[10px] leading-tight mt-0.5 ${row.status === "failed" ? "text-red-700" : "text-stone-500"}`}>{row.detail}</span>}
+      {isRunning && row.progress !== undefined && (
+        <ProgressStrip
+          value={row.progress}
+          testId={`progress-driftko-sync-${row.id}`}
+        />
+      )}
     </div>,
     <RowActions status={row.status} kind="sync" />,
   ];
@@ -1048,7 +1120,7 @@ export function Driftsko() {
           <div className="flex items-center justify-between text-[10px] text-stone-500 pt-1">
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1.5"><Zap className="w-3 h-3" /> Auto-refresh kjører kun mens det finnes aktive jobber</span>
-              <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-3 h-3 text-green-600" /> Henter ekte data fra <span className="font-mono">video_render_jobs</span>, <span className="font-mono">schedule_runs</span> og <span className="font-mono">source_health_checks</span></span>
+              <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-3 h-3 text-green-600" /> Henter ekte data fra <span className="font-mono">video_render_jobs</span>, <span className="font-mono">schedule_runs</span> og <span className="font-mono">source_health_checks</span> — inkl. <span className="font-mono">progress</span> og <span className="font-mono">eta</span></span>
             </div>
             <span className="font-mono">v 1.0 · MatrixCore Drift</span>
           </div>

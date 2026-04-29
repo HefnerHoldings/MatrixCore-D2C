@@ -18,9 +18,25 @@ export interface Job {
   startedAt: Date | null;
   completedAt: Date | null;
   data: Record<string, unknown>;
+  // Phase/ETA visibility (Task #430). Only meaningful while status === "processing".
+  phaseLabel: string | null;
+  etaMs: number | null;
+  itemsDone: number | null;
+  itemsTotal: number | null;
+  itemsUnit: string | null;
 }
 
-type JobHandler = (job: Job, updateProgress: (pct: number, msg: string) => void) => Promise<unknown>;
+export interface JobProgressMeta {
+  phaseLabel?: string;
+  itemsDone?: number;
+  itemsTotal?: number;
+  itemsUnit?: string;
+}
+
+type JobHandler = (
+  job: Job,
+  updateProgress: (pct: number, msg: string, meta?: JobProgressMeta) => void,
+) => Promise<unknown>;
 
 const MAX_CONCURRENT = 2;
 const MAX_RETRIES = 3;
@@ -54,6 +70,11 @@ class JobQueue {
       startedAt: null,
       completedAt: null,
       data,
+      phaseLabel: null,
+      etaMs: null,
+      itemsDone: null,
+      itemsTotal: null,
+      itemsUnit: null,
     };
     this.jobs.set(id, job);
     this.pendingQueue.push(id);
@@ -123,11 +144,29 @@ class JobQueue {
     job.status = "processing";
     job.startedAt = new Date();
     job.progressMessage = "Starter...";
+    job.phaseLabel = null;
+    job.etaMs = null;
+    job.itemsDone = null;
+    job.itemsTotal = null;
+    job.itemsUnit = null;
 
-    const updateProgress = (pct: number, msg: string) => {
+    const updateProgress = (pct: number, msg: string, meta?: JobProgressMeta) => {
       if (job.status !== "processing") return;
       job.progress = Math.min(100, Math.max(0, pct));
       job.progressMessage = msg;
+      if (meta?.phaseLabel !== undefined) {
+        job.phaseLabel = meta.phaseLabel || null;
+      }
+      if (meta?.itemsDone !== undefined) {
+        job.itemsDone = meta.itemsDone;
+      }
+      if (meta?.itemsTotal !== undefined) {
+        job.itemsTotal = meta.itemsTotal;
+      }
+      if (meta?.itemsUnit !== undefined) {
+        job.itemsUnit = meta.itemsUnit || null;
+      }
+      job.etaMs = computeEta(job);
     };
 
     const JOB_TIMEOUT_MS = 5 * 60 * 1000;
@@ -144,6 +183,7 @@ class JobQueue {
       job.progressMessage = "Fullført";
       job.result = result;
       job.completedAt = new Date();
+      job.etaMs = 0;
     } catch (err: any) {
       if ((job.status as string) === "cancelled") return;
       const errorMsg = err?.message || String(err);
@@ -191,3 +231,35 @@ class JobQueue {
 }
 
 export const jobQueue = new JobQueue();
+
+/**
+ * Estimate remaining milliseconds for a running job. Uses item-count
+ * progress when available (more accurate for sync-style jobs), and
+ * falls back to elapsed-time × percent extrapolation. Returns null
+ * when no useful estimate can be produced (job not yet started or
+ * progress is still 0 %).
+ */
+function computeEta(job: Job): number | null {
+  if (!job.startedAt) return null;
+  const elapsedMs = Date.now() - job.startedAt.getTime();
+  if (elapsedMs <= 0) return null;
+
+  if (
+    job.itemsTotal !== null &&
+    job.itemsDone !== null &&
+    job.itemsTotal > 0 &&
+    job.itemsDone > 0 &&
+    job.itemsDone < job.itemsTotal
+  ) {
+    const perItem = elapsedMs / job.itemsDone;
+    const remaining = job.itemsTotal - job.itemsDone;
+    return Math.max(0, Math.round(perItem * remaining));
+  }
+
+  if (job.progress > 0 && job.progress < 100) {
+    const remainingFraction = (100 - job.progress) / job.progress;
+    return Math.max(0, Math.round(elapsedMs * remainingFraction));
+  }
+
+  return null;
+}

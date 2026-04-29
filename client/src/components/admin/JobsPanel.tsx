@@ -29,6 +29,12 @@ interface Job {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  // Phase / ETA visibility (Task #430)
+  phaseLabel?: string | null;
+  etaMs?: number | null;
+  itemsDone?: number | null;
+  itemsTotal?: number | null;
+  itemsUnit?: string | null;
 }
 
 const TYPE_ICONS: Record<string, React.ReactNode> = {
@@ -62,6 +68,48 @@ function formatDuration(start: string | null, end: string | null): string {
 function formatTime(dateStr: string): string {
   const d = new Date(dateStr);
   return d.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
+}
+
+/**
+ * Formatter for ETA — short, human, Norwegian. Mirrors the spec
+ * "1 m 42 s · ~30 s igjen" by returning just the "~30 s igjen" suffix.
+ * Returns null when no ETA can be shown (unknown or already done).
+ */
+function formatEta(etaMs: number | null | undefined): string | null {
+  if (etaMs === null || etaMs === undefined) return null;
+  if (etaMs <= 0) return null;
+  const seconds = Math.round(etaMs / 1000);
+  if (seconds < 60) return `~${seconds} s igjen`;
+  const minutes = Math.floor(seconds / 60);
+  const remSeconds = seconds % 60;
+  if (minutes < 60) {
+    return remSeconds === 0
+      ? `~${minutes} m igjen`
+      : `~${minutes} m ${remSeconds} s igjen`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const remMinutes = minutes % 60;
+  return remMinutes === 0
+    ? `~${hours} t igjen`
+    : `~${hours} t ${remMinutes} m igjen`;
+}
+
+/**
+ * "264 av 412 produkter" when both counts are present, otherwise null.
+ */
+function formatItemCount(job: Pick<Job, "itemsDone" | "itemsTotal" | "itemsUnit">): string | null {
+  const { itemsDone, itemsTotal, itemsUnit } = job;
+  if (
+    itemsDone === null || itemsDone === undefined ||
+    itemsTotal === null || itemsTotal === undefined ||
+    itemsTotal <= 0
+  ) {
+    return null;
+  }
+  const done = itemsDone.toLocaleString("nb-NO");
+  const total = itemsTotal.toLocaleString("nb-NO");
+  const unit = itemsUnit ? ` ${itemsUnit}` : "";
+  return `${done} av ${total}${unit}`;
 }
 
 export function JobsPanel() {
@@ -117,6 +165,9 @@ export function JobsPanel() {
           <div className="space-y-2">
             {activeJobs.map((job) => {
               const statusCfg = STATUS_CONFIG[job.status];
+              const etaLabel = job.status === "processing" ? formatEta(job.etaMs) : null;
+              const itemCount = formatItemCount(job);
+              const phaseLine = job.phaseLabel || job.progressMessage;
               return (
                 <div
                   key={job.id}
@@ -143,17 +194,44 @@ export function JobsPanel() {
                       </button>
                     </div>
                   </div>
-                  <div className="relative h-2 bg-stone-100 overflow-hidden">
+                  <div
+                    className="relative h-2 bg-stone-100 overflow-hidden"
+                    role="progressbar"
+                    aria-valuenow={job.progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    data-testid={`job-progress-${job.id}`}
+                  >
                     <div
                       className="absolute inset-y-0 left-0 bg-[#D4AF37] transition-all duration-300"
                       style={{ width: `${job.progress}%` }}
                     />
                   </div>
-                  <div className="flex items-center justify-between mt-1">
-                    <span className="text-xs text-stone-500">{job.progressMessage}</span>
-                    <span className="text-xs text-stone-400">
-                      {job.retryCount > 0 && `Forsøk ${job.retryCount}/${job.maxRetries} · `}
-                      {formatDuration(job.startedAt, null)}
+                  <div className="flex items-center justify-between mt-1 gap-2">
+                    <span className="text-xs text-stone-500 truncate flex items-center gap-2">
+                      <span className="truncate">{phaseLine}</span>
+                      {itemCount && (
+                        <span
+                          className="text-stone-400 tabular-nums shrink-0"
+                          data-testid={`job-items-${job.id}`}
+                        >
+                          · {itemCount}
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-xs text-stone-400 tabular-nums shrink-0 flex items-center gap-1">
+                      {job.retryCount > 0 && (
+                        <span>Forsøk {job.retryCount}/{job.maxRetries} ·</span>
+                      )}
+                      <span>{formatDuration(job.startedAt, null)}</span>
+                      {etaLabel && (
+                        <span
+                          className="text-[#8B7330]"
+                          data-testid={`job-eta-${job.id}`}
+                        >
+                          · {etaLabel}
+                        </span>
+                      )}
                     </span>
                   </div>
                 </div>
