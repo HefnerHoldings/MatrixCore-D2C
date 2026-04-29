@@ -118,12 +118,12 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
       "[Utkast] Solskin Oil og Tinted Moisturizer er begge populære, men løser ulike behov.",
       "[Utkast] Solskin Oil: tynn, glir lett, gir glød — ideelt for kveldsbruk eller etter dusj.",
       "[Utkast] Tinted Moisturizer: dekkende, fuktig, jevner ut hudtonen — bedre som dagskrem under makeup.",
-      "TODO: legg inn sammenligningstabell og prisinfo.",
     ],
     kvalitetScore: 58, kvalitetTone: "warn", kvalitetTekst: "Trenger fullføring",
     svakheter: [
       { tittel: "Avsnittene er for korte",         sub: "Skriv ut hver fordel — minst 80 ord pr. avsnitt", alvor: "advarsel" },
       { tittel: "Mangler sammenligningstabell",    sub: "Gir +18 % gjennomlesningstid på den slags artikler", alvor: "info" },
+      { tittel: "Mangler prisinfo",                sub: "Notert i utkast — legg inn pris før publisering",  alvor: "info" },
       { tittel: "Tittel kan A/B-testes",           sub: "Foreslå variant: «Solskin Oil eller Tinted Moisturizer — hva passer din hud»", alvor: "info" },
     ],
     sistLagret: "for 6 t",
@@ -189,13 +189,13 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
       "[Utkast] Mineralfilter (sink, titanium) virker fysisk — de reflekterer UV-stråling.",
       "[Utkast] Kjemiske filtre absorberer UV og omdanner til varme.",
       "[Utkast] Mineralfilter er trygt for korallrev, gravide og barn fra 6 mnd.",
-      "TODO: forskningskilder, bilde av micronized zinc.",
     ],
     kvalitetScore: 60, kvalitetTone: "warn", kvalitetTekst: "Trenger fullføring",
     svakheter: [
-      { tittel: "For kort innhold",      sub: "Mindre enn 250 ord — minimum 600 for SEO-konkurransedyktighet", alvor: "advarsel" },
-      { tittel: "Mangler kilder",        sub: "Lenk til EWG og koralrev-studier",                              alvor: "advarsel" },
-      { tittel: "TODO-er må fjernes",    sub: "Sjekkliste i bunn av artikkelen er ikke for publisering",       alvor: "info"     },
+      { tittel: "For kort innhold",        sub: "Mindre enn 250 ord — minimum 600 for SEO-konkurransedyktighet", alvor: "advarsel" },
+      { tittel: "Mangler kilder",          sub: "Lenk til EWG og koralrev-studier",                              alvor: "advarsel" },
+      { tittel: "Mangler bilde",           sub: "Legg inn bilde av micronized zinc",                             alvor: "advarsel" },
+      { tittel: "Mangler forskningskilder", sub: "Notert i utkast — fyll inn referanser før publisering",        alvor: "info"     },
     ],
     sistLagret: "i dag 09:18",
   },
@@ -218,12 +218,12 @@ const detaljerByArtikkel: Record<string, ArtikkelDetalj> = {
       "[Til review] Tinted Moisturizer er hverdagskremen som dekker, fukter og gir farge.",
       "[Til review] Bygg fargen lett ved å applisere før solkrem — eller alene som «no-makeup makeup».",
       "[Til review] Tre nyanser: Light, Medium, Bronze. Velg ett trinn lysere enn naturlig hudtone for jevn dekning.",
-      "TODO: legg til skjønnhetsråd-CTA mot Bronze Glow Drops.",
     ],
     kvalitetScore: 72, kvalitetTone: "warn", kvalitetTekst: "Trenger gjennomgang",
     svakheter: [
-      { tittel: "Avklar målgruppe",           sub: "Er artikkelen for nybegynnere eller eksisterende kunder?", alvor: "info"     },
-      { tittel: "Foto-eksempler mangler",     sub: "Vis nyanseskala i ekte lys",                                alvor: "advarsel" },
+      { tittel: "Avklar målgruppe",           sub: "Er artikkelen for nybegynnere eller eksisterende kunder?",   alvor: "info"     },
+      { tittel: "Foto-eksempler mangler",     sub: "Vis nyanseskala i ekte lys",                                  alvor: "advarsel" },
+      { tittel: "Mangler CTA",                 sub: "Legg til skjønnhetsråd-CTA mot Bronze Glow Drops",          alvor: "info"     },
     ],
     sistLagret: "for 12 t",
   },
@@ -289,16 +289,14 @@ function ordTeller(avsnitt: string[]): number {
   return avsnitt.reduce((acc, p) => acc + p.trim().split(/\s+/).filter(Boolean).length, 0);
 }
 
-// Fjerner dev-only "TODO:"-strenger fra fixture-data så de ikke lekker ut
-// til ekte admin-brukere. I dev (mockup-sandbox) beholder vi dem så designere
-// fortsatt ser hvor det mangler innhold.
-const IS_DEV_FIXTURE = import.meta.env.DEV;
+// Fjerner "TODO:"-strenger fra fixture-data så de ikke lekker ut til UI.
+// TODO-notater hører hjemme i Kvalitets-AI-svakheter, ikke i selve teksten.
+// Regex-en fanger TODO både i begynnelsen av en linje og midt i en setning.
+const TODO_RE = /\bTODO[:\s]/i;
 function sanitizeFixtureAvsnitt(avsnitt: string[]): string[] {
-  if (IS_DEV_FIXTURE) return avsnitt;
-  return avsnitt.filter((line) => !/^\s*TODO\b/i.test(line));
+  return avsnitt.filter((line) => !TODO_RE.test(line));
 }
 function sanitizeFixtureDetalj(d: ArtikkelDetalj): ArtikkelDetalj {
-  if (IS_DEV_FIXTURE) return d;
   const cleaned = sanitizeFixtureAvsnitt(d.avsnitt);
   if (cleaned.length === d.avsnitt.length) return d;
   return { ...d, avsnitt: cleaned };
@@ -500,6 +498,17 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
           </span>
         </div>
       </header>
+
+      {!isUuid && (
+        <div
+          className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-[12px] text-amber-900 flex items-center gap-2"
+          role="note"
+          data-testid="banner-demo-innhold"
+        >
+          <span aria-hidden className="text-base leading-none">⚠</span>
+          <span><span className="font-semibold">Demo-innhold</span> — ikke for publisering. Åpne en ekte artikkel for å redigere produksjonsdata.</span>
+        </div>
+      )}
 
       {(apiTittelFeil || apiAvsnittFeil || apiGenerellFeil) && (
         <div className="px-4 py-2 bg-rose-50 border-b border-rose-200" data-testid="banner-api-feil">

@@ -2,6 +2,7 @@ import { ChangeEvent, ReactNode, createContext, useContext, useEffect, useMemo, 
 import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 import HjelpTour from "./_HjelpTour";
 import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
+import { useToast } from "@/hooks/use-toast";
 
 // Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
@@ -650,6 +651,7 @@ export function NerveShell({
   // dersom forelder eksplisitt har sendt inn en bruker (snapshots/preview).
   const ctxUser = useNerveAdminUser();
   const user = userOverride !== undefined ? userOverride : ctxUser;
+  const { toast } = useToast();
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
   const onPaletteSelect = useNervePaletteSelect();
@@ -734,7 +736,11 @@ export function NerveShell({
     const MAX_BYTES = 2 * 1024 * 1024;
     if (file.size > MAX_BYTES) {
       setUploadTarget(null);
-      window.alert("Bildet er for stort (maks 2 MB). Velg et mindre bilde.");
+      toast({
+        variant: "destructive",
+        title: "For stort bilde",
+        description: "Bildet overstiger grensen på 2 MB. Velg et mindre bilde og prøv igjen.",
+      });
       return;
     }
     const reader = new FileReader();
