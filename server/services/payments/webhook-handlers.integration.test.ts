@@ -28,13 +28,17 @@ import { payments } from "@shared/schema/payments";
 import { paymentEvents } from "@shared/schema/fronts";
 import { orders, subscriptions } from "@shared/schema/orders";
 
+import crypto from "node:crypto";
+
 import { handleVippsEvent, type VippsEvent } from "./vipps-webhook-handler";
 import {
   handleKlarnaEvent,
   buildKlarnaStateEventId,
   type KlarnaFetchedOrderState,
 } from "./klarna-webhook-handler";
-import type { KlarnaAdapter } from "./klarna-adapter";
+import { KlarnaAdapter } from "./klarna-adapter";
+import { VippsAdapter } from "./vipps-adapter";
+import { PaymentProviderError } from "./payment-provider";
 
 // ---------------------------------------------------------------------------
 // DB-availability guard (Task #273)
@@ -668,4 +672,264 @@ test("klarna: 1 push + retry + ny tilstand → 2 prosessert + 1 dedupet (state-d
   assert.equal(updated.status, "succeeded");
   // 2 unike rader: initial + captured (retry ble dedupet bort).
   assert.equal(await countEventsFor(seed.reference), 2);
+});
+
+// ---------------------------------------------------------------------------
+// Task #274 — verifyWebhook (signaturverifisering) for Vipps + Klarna.
+//
+// Speiler nøyaktig den filtreringen rute-handleren i `server/routes/payments.ts`
+// gjør: hvis `verifyWebhook` kaster, returnerer ruten 400/401 og kaller ALDRI
+// `handleVippsEvent` / `handleKlarnaEvent`. Konsekvensen vi tester for er at
+// `payment_events` aldri får en rad for forfalskede / manglende signaturer
+// — dvs. at en angriper ikke kan trigge state-overganger på vår side.
+// ---------------------------------------------------------------------------
+
+const VIPPS_WEBHOOK_SECRET = "vipps-test-webhook-secret-123";
+const KLARNA_WEBHOOK_SECRET = "klarna-test-shared-bearer-456";
+
+function buildVippsAdapter(): VippsAdapter {
+  // Constructor krever full credential-overflate selv om verifyWebhook
+  // bare bruker webhookSecret. Resten er dummy — ingen utgående HTTP i
+  // disse testene.
+  return new VippsAdapter({
+    frontId: null,
+    providerAccountId: "vipps_test_acct",
+    mode: "test",
+    clientId: "test-client-id",
+    clientSecret: "test-client-secret",
+    subscriptionKey: "test-subkey",
+    merchantSerialNumber: "123456",
+    webhookSecret: VIPPS_WEBHOOK_SECRET,
+  });
+}
+
+function buildKlarnaAdapter(): KlarnaAdapter {
+  return new KlarnaAdapter({
+    frontId: null,
+    providerAccountId: "klarna_test_acct",
+    mode: "test",
+    username: "test-user",
+    password: "test-pass",
+    webhookSecret: KLARNA_WEBHOOK_SECRET,
+    region: "eu",
+    enabledProducts: ["pay_now", "pay_later"],
+  });
+}
+
+function vippsHmacHeader(rawBody: string, secret = VIPPS_WEBHOOK_SECRET): string {
+  const sig = crypto.createHmac("sha256", secret).update(Buffer.from(rawBody, "utf8")).digest("base64");
+  return `HMAC ${sig}`;
+}
+
+/**
+ * Mini-versjon av `app.post("/api/webhooks/vipps/:frontId", …)`-handleren i
+ * `server/routes/payments.ts` (Task #261 impl). Bruker samme rekkefølge:
+ *   missing-header → 400 missing
+ *   verifyWebhook throw → 400 signature_invalid (og IKKE handleVippsEvent)
+ *   ellers → handleVippsEvent
+ * Returnerer en flat resultat-shape vi kan asserte på.
+ */
+async function simulateVippsRoute(
+  adapter: VippsAdapter,
+  rawBody: string,
+  signature: string | undefined,
+): Promise<{ status: number; error?: string; result?: Awaited<ReturnType<typeof handleVippsEvent>> }> {
+  if (!signature) return { status: 400, error: "missing signature header" };
+  let verified;
+  try {
+    verified = adapter.verifyWebhook(rawBody, signature);
+  } catch {
+    return { status: 400, error: "signature_invalid" };
+  }
+  const ev = verified.data as Record<string, unknown>;
+  const result = await handleVippsEvent({ ...ev, id: verified.eventId } as never, null);
+  return { status: result.ok ? 200 : 500, result };
+}
+
+async function simulateKlarnaRoute(
+  adapter: KlarnaAdapter,
+  rawBody: string,
+  signature: string | undefined,
+  fetchedState: KlarnaFetchedOrderState | null,
+): Promise<{ status: number; error?: string; result?: Awaited<ReturnType<typeof handleKlarnaEvent>> }> {
+  if (!signature) return { status: 401, error: "missing authorization" };
+  let verified;
+  try {
+    verified = adapter.verifyWebhook(rawBody, signature);
+  } catch {
+    return { status: 401, error: "signature_invalid" };
+  }
+  const stub = klarnaAdapterStub(fetchedState);
+  const result = await handleKlarnaEvent(
+    { eventId: verified.eventId, eventType: verified.eventType, data: (verified.data as Record<string, unknown>) ?? {} },
+    null,
+    stub,
+  );
+  return { status: result.ok ? 200 : 500, result };
+}
+
+// ---- Vipps HMAC -----------------------------------------------------------
+
+test("vipps verifyWebhook: gyldig HMAC parser body og returnerer eventId", async () => {
+  const adapter = buildVippsAdapter();
+  const rawBody = JSON.stringify({
+    name: "AUTHORIZED",
+    reference: `vipps_verify_ok_${nextMarker()}`,
+    pspReference: "psp-1",
+    idempotencyKey: "idem-1",
+    timestamp: "2026-04-29T08:15:00Z",
+  });
+  const verified = adapter.verifyWebhook(rawBody, vippsHmacHeader(rawBody));
+  assert.equal(verified.eventId, "idem-1");
+  assert.equal(verified.eventType, "AUTHORIZED");
+});
+
+test("vipps verifyWebhook: forfalsket HMAC kaster webhook_signature_invalid", async () => {
+  const adapter = buildVippsAdapter();
+  const rawBody = JSON.stringify({ name: "AUTHORIZED", reference: "x" });
+  // Signer med feil secret → samme lengde, forskjellig innhold.
+  const forged = `HMAC ${crypto.createHmac("sha256", "wrong-secret").update(rawBody).digest("base64")}`;
+  assert.throws(
+    () => adapter.verifyWebhook(rawBody, forged),
+    (err: unknown) => err instanceof PaymentProviderError && err.code === "webhook_signature_invalid",
+  );
+});
+
+test("vipps verifyWebhook: manglende/tom signatur kaster webhook_signature_invalid", async () => {
+  const adapter = buildVippsAdapter();
+  const rawBody = JSON.stringify({ name: "AUTHORIZED", reference: "x" });
+  // Tom string speiler tilfellet hvor noen sender header-en, men uten verdi.
+  assert.throws(
+    () => adapter.verifyWebhook(rawBody, ""),
+    (err: unknown) => err instanceof PaymentProviderError && err.code === "webhook_signature_invalid",
+  );
+  // Også HMAC-prefiks uten faktisk base64 (skjer ved feilkonfigurert klient).
+  assert.throws(
+    () => adapter.verifyWebhook(rawBody, "HMAC "),
+    (err: unknown) => err instanceof PaymentProviderError && err.code === "webhook_signature_invalid",
+  );
+});
+
+test("vipps webhook-rute: forfalsket signatur → ingen payment_events insert, gyldig signatur → 1 rad", async () => {
+  const adapter = buildVippsAdapter();
+  const seed = await seedVippsPayment();
+
+  // Identisk body i begge kall — kun signaturen endres. Det er nettopp dette
+  // som er angreps-modellen vi beskytter mot: angriper sender en "ekte"
+  // body men uten gyldig HMAC.
+  const rawBody = JSON.stringify({
+    name: "AUTHORIZED",
+    reference: seed.reference,
+    pspReference: `psp_${seed.reference}`,
+    idempotencyKey: `idem_${seed.reference}`,
+    amount: { value: 12500, currency: "NOK" },
+    timestamp: "2026-04-29T08:15:00Z",
+    success: true,
+  });
+
+  // 1) Manglende header → 400, ingen handler-kall, 0 events.
+  const missing = await simulateVippsRoute(adapter, rawBody, undefined);
+  assert.equal(missing.status, 400);
+  assert.equal(missing.error, "missing signature header");
+  assert.equal(await countEventsFor(seed.reference), 0);
+  assert.equal((await getPayment(seed.paymentId)).status, "pending");
+
+  // 2) Forfalsket header → 400, ingen handler-kall, fortsatt 0 events.
+  const forged = await simulateVippsRoute(
+    adapter,
+    rawBody,
+    `HMAC ${crypto.createHmac("sha256", "wrong-secret").update(rawBody).digest("base64")}`,
+  );
+  assert.equal(forged.status, 400);
+  assert.equal(forged.error, "signature_invalid");
+  assert.equal(await countEventsFor(seed.reference), 0);
+  assert.equal((await getPayment(seed.paymentId)).status, "pending");
+
+  // 3) Gyldig header → 200, handler kjører, 1 event-rad og state-overgang.
+  const ok = await simulateVippsRoute(adapter, rawBody, vippsHmacHeader(rawBody));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.result?.ok, true);
+  assert.equal(await countEventsFor(seed.reference), 1);
+  assert.equal((await getPayment(seed.paymentId)).status, "requires_action");
+});
+
+// ---- Klarna shared bearer token ------------------------------------------
+
+test("klarna verifyWebhook: gyldig bearer-token returnerer parsed event", async () => {
+  const adapter = buildKlarnaAdapter();
+  const rawBody = JSON.stringify({
+    order_id: "KLO_verify_ok",
+    event_type: "klarna.order.push",
+    timestamp: "2026-04-29T08:15:00Z",
+  });
+  const verified = adapter.verifyWebhook(rawBody, `Bearer ${KLARNA_WEBHOOK_SECRET}`);
+  assert.equal(verified.eventType, "klarna.order.push");
+  assert.equal((verified.data as { order_id: string }).order_id, "KLO_verify_ok");
+});
+
+test("klarna verifyWebhook: feil bearer-token kaster webhook_signature_invalid", async () => {
+  const adapter = buildKlarnaAdapter();
+  // Samme lengde som riktig secret for å tvinge `timingSafeEqual`-grenen
+  // istedenfor lengde-bail-out (begge baner skal forkaste).
+  const wrongSameLen = "x".repeat(KLARNA_WEBHOOK_SECRET.length);
+  assert.throws(
+    () => adapter.verifyWebhook("{}", `Bearer ${wrongSameLen}`),
+    (err: unknown) => err instanceof PaymentProviderError && err.code === "webhook_signature_invalid",
+  );
+  // Helt feil token (annen lengde) — lengde-bail-out grenen.
+  assert.throws(
+    () => adapter.verifyWebhook("{}", "Bearer not-the-right-token"),
+    (err: unknown) => err instanceof PaymentProviderError && err.code === "webhook_signature_invalid",
+  );
+});
+
+test("klarna verifyWebhook: manglende/tom Authorization kaster webhook_signature_invalid", async () => {
+  const adapter = buildKlarnaAdapter();
+  assert.throws(
+    () => adapter.verifyWebhook("{}", ""),
+    (err: unknown) => err instanceof PaymentProviderError && err.code === "webhook_signature_invalid",
+  );
+  // "Bearer " uten verdi — provided.length === 0 → forkast.
+  assert.throws(
+    () => adapter.verifyWebhook("{}", "Bearer "),
+    (err: unknown) => err instanceof PaymentProviderError && err.code === "webhook_signature_invalid",
+  );
+});
+
+test("klarna webhook-rute: forfalsket/manglende token → ingen payment_events insert, gyldig token → 1 rad", async () => {
+  const adapter = buildKlarnaAdapter();
+  const seed = await seedKlarnaPayment({ amount: 12500 });
+  const rawBody = JSON.stringify({
+    order_id: seed.reference,
+    event_type: "klarna.order.push",
+    timestamp: "2026-04-29T08:15:00Z",
+  });
+  const fetchedState: KlarnaFetchedOrderState = {
+    status: "AUTHORIZED",
+    captured_amount: 0,
+    refunded_amount: 0,
+    fraud_status: "ACCEPTED",
+  };
+
+  // 1) Manglende Authorization → 401, ingen handler-kall, 0 events.
+  const missing = await simulateKlarnaRoute(adapter, rawBody, undefined, fetchedState);
+  assert.equal(missing.status, 401);
+  assert.equal(missing.error, "missing authorization");
+  assert.equal(await countEventsFor(seed.reference), 0);
+  assert.equal((await getPayment(seed.paymentId)).status, "pending");
+
+  // 2) Feil token → 401, ingen handler-kall, fortsatt 0 events.
+  const wrong = await simulateKlarnaRoute(adapter, rawBody, "Bearer this-is-not-the-secret", fetchedState);
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.error, "signature_invalid");
+  assert.equal(await countEventsFor(seed.reference), 0);
+  assert.equal((await getPayment(seed.paymentId)).status, "pending");
+
+  // 3) Gyldig token → 200, handler kjører, 1 event-rad og state-overgang.
+  const ok = await simulateKlarnaRoute(adapter, rawBody, `Bearer ${KLARNA_WEBHOOK_SECRET}`, fetchedState);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.result?.ok, true);
+  assert.equal(await countEventsFor(seed.reference), 1);
+  // mapKlarnaStatus("AUTHORIZED") = "requires_action".
+  assert.equal((await getPayment(seed.paymentId)).status, "requires_action");
 });
