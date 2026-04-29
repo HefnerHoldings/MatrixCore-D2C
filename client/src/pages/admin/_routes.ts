@@ -68,6 +68,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       rapport: "RapportBygger",
       fakturaer: "Fakturaer",
       regnskap: "Regnskap",
+      // Task #227 (T6) — review-kø, manuell bank-matching, inkasso-oversikt
+      review: "ReviewKo",
+      "regnskap-import": "BankImportMatching",
+      inkasso: "InkassoOversikt",
       // Task #225 — checkout-/svindel-/SMS-policy-innstillinger
       "innst": "NettbutikkInnstillinger",
     },

@@ -260,3 +260,80 @@ export const insertEmailTemplateOverrideSchema = createInsertSchema(emailTemplat
 });
 export type InsertEmailTemplateOverride = z.infer<typeof insertEmailTemplateOverrideSchema>;
 export type EmailTemplateOverride = typeof emailTemplateOverrides.$inferSelect;
+
+// =====================================================================
+// invoice_reminders — Task #227 (T6). En rad per påminnelse / inkasso-
+// utsending. Idempotens-nøkkel = (invoiceId, kind), så vi aldri sender
+// samme reminder to ganger. Felt `dueByLawAt` er hva loven tvinger oss
+// til å vente på før neste steg (Inkassoloven §9 = +14 dager).
+// =====================================================================
+export const invoiceReminders = pgTable("invoice_reminders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  invoiceId: varchar("invoice_id").notNull(),
+  // 'reminder_1' = vennlig påminnelse, 'inkasso_notice' = §9-varsel,
+  // 'handoff' = sendt til inkassopartner.
+  kind: text("kind").notNull(),
+  sentAt: timestamp("sent_at").defaultNow().notNull(),
+  // Når neste steg lovlig kan utføres. F.eks. for 'inkasso_notice':
+  // sentAt + 14 dager = tidligste 'handoff'-dato.
+  dueByLawAt: timestamp("due_by_law_at"),
+  // Eventuelt påminnelses-/inkassogebyr i øre (lagres her selv om det
+  // også havner som ledger-rad, så vi kan rapportere uten join).
+  feeAmount: bigint("fee_amount", { mode: "number" }).default(0),
+  channel: text("channel").default("email"), // 'email' | 'sms' | 'portal'
+  templateType: text("template_type"),       // ref T3-malsystem
+  emailMessageId: text("email_message_id"),  // Resend message id
+  // Hva utsendingen viste — snapshot for revisjon.
+  snapshot: jsonb("snapshot").default(sql`'{}'::jsonb`),
+  createdBy: text("created_by").default("system"), // 'system' | admin-username
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("invoice_reminders_uq").on(table.invoiceId, table.kind),
+  index("invoice_reminders_invoice_idx").on(table.invoiceId),
+  index("invoice_reminders_kind_idx").on(table.kind),
+  index("invoice_reminders_sent_idx").on(table.sentAt),
+]);
+
+export const insertInvoiceReminderSchema = createInsertSchema(invoiceReminders).omit({
+  id: true,
+  sentAt: true,
+  createdAt: true,
+});
+export type InsertInvoiceReminder = z.infer<typeof insertInvoiceReminderSchema>;
+export type InvoiceReminder = typeof invoiceReminders.$inferSelect;
+
+// =====================================================================
+// payment_matches — Task #227 (T6). Audit-tabell for hver match mellom
+// en `unmatched_payments`-rad og en `invoices`-rad. Auto-match (KID +
+// ±1 NOK toleranse) og manuell match logges begge her. INSERT-only,
+// reverseringer skrives som ny rad med `matchKind='reversal'`.
+// =====================================================================
+export const paymentMatches = pgTable("payment_matches", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  paymentId: varchar("payment_id").notNull(), // -> unmatched_payments.id
+  invoiceId: varchar("invoice_id").notNull(),
+  matchKind: text("match_kind").notNull(),    // 'auto' | 'manual' | 'reversal'
+  // Beløp matchet i øre. Kan være < payment.amount ved delvis match.
+  amountMatched: bigint("amount_matched", { mode: "number" }).notNull(),
+  // For auto-match: differanse mellom payment.amount og outstanding.
+  // 0 = eksakt, 1–100 = innenfor toleranse, > 100 = manuell.
+  amountDiff: bigint("amount_diff", { mode: "number" }).default(0),
+  matchedBy: text("matched_by").default("system"), // 'system' | admin-username
+  // Fri-tekst notat fra admin ved manuell match.
+  note: text("note"),
+  // Snapshot av relevant data ved match-tidspunkt.
+  snapshot: jsonb("snapshot").default(sql`'{}'::jsonb`),
+  matchedAt: timestamp("matched_at").defaultNow().notNull(),
+}, (table) => [
+  index("payment_matches_payment_idx").on(table.paymentId),
+  index("payment_matches_invoice_idx").on(table.invoiceId),
+  index("payment_matches_kind_idx").on(table.matchKind),
+  index("payment_matches_matched_idx").on(table.matchedAt),
+]);
+
+export const insertPaymentMatchSchema = createInsertSchema(paymentMatches).omit({
+  id: true,
+  matchedAt: true,
+});
+export type InsertPaymentMatch = z.infer<typeof insertPaymentMatchSchema>;
+export type PaymentMatch = typeof paymentMatches.$inferSelect;

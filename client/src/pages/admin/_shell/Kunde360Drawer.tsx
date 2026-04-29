@@ -2,6 +2,61 @@ import { useEffect, useMemo, useState } from "react";
 import { useEscClose } from "./_shell";
 import { useMockApiMutation, useMockApiResource } from "@/lib/useMockApi";
 import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
+import IdentitetsGraf from "./IdentitetsGraf";
+import { formatNok } from "@/hooks/useAdminApi";
+
+// Task #227 (T7) — utvidet Kunde-360: 5 nye faner + identitets-graf + saksmappe-eksport.
+type KundeFane = "detaljer" | "aktivitet" | "dokumenter" | "vilkar" | "fingerprint" | "sporing" | "reskontro";
+
+interface KundeDokument {
+  id: string;
+  kind: string;
+  fileUrl: string;
+  uploadedAt: string;
+  fileName: string | null;
+  notes: string | null;
+}
+
+interface KundeSamtykke {
+  id: string;
+  termsVersionId: string;
+  acceptedAt: string;
+  ip: string | null;
+  text: string | null;
+  version: string | null;
+}
+
+interface KundeFingerprint {
+  hash: string;
+  count: number;
+  lastSeen: string | null;
+}
+
+interface KundeShipment {
+  id: string;
+  carrier: string | null;
+  trackingNumber: string | null;
+  status: string | null;
+  createdAt: string;
+  deliveredAt: string | null;
+  orderId: string | null;
+}
+
+interface KundeReskontroRad {
+  invoiceId: string;
+  invoiceNumber: string | null;
+  amount: number;
+  outstanding: number;
+  status: string;
+  dueAt: string | null;
+  paidAt: string | null;
+}
+
+function fmtTid(d: string | null): string {
+  if (!d) return "—";
+  const dt = new Date(d);
+  return `${String(dt.getDate()).padStart(2, "0")}.${String(dt.getMonth() + 1).padStart(2, "0")}.${dt.getFullYear()}`;
+}
 
 function FadedParent() {
   return (
@@ -166,10 +221,85 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
     : null;
   const visteOrdrer = detalj?.ordrer.slice(0, 4) ?? [];
 
-  const [aktivFane, setAktivFane] = useState<"detaljer" | "aktivitet">("detaljer");
+  const [aktivFane, setAktivFane] = useState<KundeFane>("detaljer");
   const [typeFilter, setTypeFilter] = useState<"alle" | AktivitetType>("alle");
   const [avsenderFilter, setAvsenderFilter] = useState<string>("alle");
   const [reloadKey, setReloadKey] = useState(0);
+
+  // Real-data lasting for de nye fanene (T7).
+  const [dokumenter, setDokumenter] = useState<KundeDokument[] | null>(null);
+  const [samtykker, setSamtykker] = useState<KundeSamtykke[] | null>(null);
+  const [fingerprints, setFingerprints] = useState<KundeFingerprint[] | null>(null);
+  const [shipments, setShipments] = useState<KundeShipment[] | null>(null);
+  const [reskontro, setReskontro] = useState<KundeReskontroRad[] | null>(null);
+  const [eksportLaster, setEksportLaster] = useState(false);
+  const [eksportFeil, setEksportFeil] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDokumenter(null);
+    setSamtykker(null);
+    setFingerprints(null);
+    setShipments(null);
+    setReskontro(null);
+    setEksportFeil(null);
+  }, [r.id]);
+
+  useEffect(() => {
+    let alive = true;
+    if (aktivFane === "dokumenter" && dokumenter === null) {
+      fetch(`/api/admin/customers/${r.id}/documents`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { documents: [] }))
+        .then((j) => alive && setDokumenter(j.documents ?? []))
+        .catch(() => alive && setDokumenter([]));
+    }
+    if (aktivFane === "vilkar" && samtykker === null) {
+      fetch(`/api/admin/customers/${r.id}/consents`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { consents: [] }))
+        .then((j) => alive && setSamtykker(j.consents ?? []))
+        .catch(() => alive && setSamtykker([]));
+    }
+    if (aktivFane === "fingerprint" && fingerprints === null) {
+      fetch(`/api/admin/customers/${r.id}/fingerprints`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { fingerprints: [] }))
+        .then((j) => alive && setFingerprints(j.fingerprints ?? []))
+        .catch(() => alive && setFingerprints([]));
+    }
+    if (aktivFane === "sporing" && shipments === null) {
+      fetch(`/api/admin/customers/${r.id}/shipments`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { shipments: [] }))
+        .then((j) => alive && setShipments(j.shipments ?? []))
+        .catch(() => alive && setShipments([]));
+    }
+    if (aktivFane === "reskontro" && reskontro === null) {
+      fetch(`/api/admin/customers/${r.id}/reskontro`, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : { rows: [] }))
+        .then((j) => alive && setReskontro(j.rows ?? []))
+        .catch(() => alive && setReskontro([]));
+    }
+    return () => { alive = false; };
+  }, [aktivFane, r.id, dokumenter, samtykker, fingerprints, shipments, reskontro]);
+
+  const eksporterSaksmappe = async () => {
+    setEksportLaster(true);
+    setEksportFeil(null);
+    try {
+      const res = await fetch(`/api/admin/customers/${r.id}/case-file`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text().catch(() => "Eksport feilet"));
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `saksmappe-${r.id}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setEksportFeil(e instanceof Error ? e.message : "Kunne ikke eksportere");
+    } finally {
+      setEksportLaster(false);
+    }
+  };
 
   // Last persisterte data på nytt når fanen åpnes (henter notater/kommentarer
   // som ble lagret i andre overlay i mellomtiden).
@@ -337,12 +467,17 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         <div className="px-6 pt-3 border-b border-slate-200 bg-white">
           <div className="flex gap-1">
             {([
-              { id: "detaljer",  label: "Detaljer" },
-              { id: "aktivitet", label: `Aktivitet${aktivitet.length ? ` (${aktivitet.length})` : ""}` },
+              { id: "detaljer",    label: "Detaljer" },
+              { id: "aktivitet",   label: `Aktivitet${aktivitet.length ? ` (${aktivitet.length})` : ""}` },
+              { id: "dokumenter",  label: "Dokumenter" },
+              { id: "vilkar",      label: "Vilkår" },
+              { id: "fingerprint", label: "Fingerprint" },
+              { id: "sporing",     label: "Sporing" },
+              { id: "reskontro",   label: "Reskontro" },
             ] as const).map((f) => (
               <button
                 key={f.id}
-                onClick={() => setAktivFane(f.id)}
+                onClick={() => setAktivFane(f.id as KundeFane)}
                 className={`text-[12px] px-3 py-2 border-b-2 transition ${aktivFane === f.id ? "border-amber-600 text-amber-700 font-semibold" : "border-transparent text-slate-500 hover:text-slate-800"}`}
                 data-testid={`tab-kunde-${f.id}`}
               >
@@ -534,7 +669,181 @@ export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void
         </div>
         )}
 
-        <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
+        {aktivFane === "dokumenter" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-dokumenter">
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">
+              Lagrede ID-bilder, kvitteringer og avtaler (oppbevares 10 år, jf. Bokføringsloven §13).
+            </div>
+            {dokumenter === null ? (
+              <div className="text-[12px] text-slate-500" data-testid="state-dokumenter-laster">Laster dokumenter…</div>
+            ) : dokumenter.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-dokumenter-tom">
+                Ingen lagrede dokumenter for denne kunden.
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                {dokumenter.map((d) => (
+                  <li key={d.id} className="px-3 py-2 flex items-start justify-between gap-2" data-testid={`row-dokument-${d.id}`}>
+                    <div className="min-w-0">
+                      <div className="text-sm text-slate-800 font-medium">{d.fileName ?? d.kind}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {d.kind} · lastet opp {fmtTid(d.uploadedAt)}
+                      </div>
+                      {d.notes && <div className="text-[11px] text-slate-500 mt-0.5 italic">{d.notes}</div>}
+                    </div>
+                    <a href={d.fileUrl} target="_blank" rel="noopener noreferrer" className="text-[12px] text-blue-600 hover:underline shrink-0" data-testid={`link-dokument-${d.id}`}>
+                      Åpne
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {aktivFane === "vilkar" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-vilkar">
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">
+              Aksepterte vilkår-versjoner (snapshot lagret ved aksept).
+            </div>
+            {samtykker === null ? (
+              <div className="text-[12px] text-slate-500" data-testid="state-vilkar-laster">Laster samtykker…</div>
+            ) : samtykker.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-vilkar-tom">
+                Ingen samtykker registrert for denne kunden.
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                {samtykker.map((s) => (
+                  <li key={s.id} className="px-3 py-2.5" data-testid={`row-vilkar-${s.id}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-sm text-slate-800 font-medium">Versjon {s.version ?? s.termsVersionId.slice(0, 8)}</div>
+                        <div className="text-[11px] text-slate-500">Akseptert {fmtTid(s.acceptedAt)} · IP {s.ip ?? "—"}</div>
+                      </div>
+                    </div>
+                    {s.text && (
+                      <details className="mt-1.5">
+                        <summary className="text-[11px] text-slate-600 cursor-pointer hover:underline">Vis tekst</summary>
+                        <pre className="text-[11px] text-slate-700 whitespace-pre-wrap bg-slate-50 p-2 rounded mt-1 max-h-40 overflow-auto">{s.text}</pre>
+                      </details>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {aktivFane === "fingerprint" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-fingerprint">
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">
+              Ordre-fingerprints (hash av leveringsadresse + e-post + telefon).
+            </div>
+            {fingerprints === null ? (
+              <div className="text-[12px] text-slate-500" data-testid="state-fingerprint-laster">Laster fingerprints…</div>
+            ) : fingerprints.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-fingerprint-tom">
+                Ingen fingerprints registrert.
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                {fingerprints.map((fp) => (
+                  <li key={fp.hash} className="px-3 py-2 flex items-center justify-between" data-testid={`row-fingerprint-${fp.hash.slice(0, 8)}`}>
+                    <div className="min-w-0">
+                      <div className="text-[12px] font-mono text-slate-800 truncate">{fp.hash.slice(0, 24)}…</div>
+                      <div className="text-[11px] text-slate-500">Sett sist {fmtTid(fp.lastSeen)}</div>
+                    </div>
+                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0 ${fp.count > 1 ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"}`}>
+                      ×{fp.count}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {aktivFane === "sporing" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-sporing">
+            <section>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Identitets-graf</div>
+              <IdentitetsGraf kundeId={r.id} />
+            </section>
+            <section>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Forsendelser</div>
+              {shipments === null ? (
+                <div className="text-[12px] text-slate-500" data-testid="state-sporing-laster">Laster forsendelser…</div>
+              ) : shipments.length === 0 ? (
+                <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-sporing-tom">
+                  Ingen forsendelser registrert.
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                  {shipments.map((sh) => (
+                    <li key={sh.id} className="px-3 py-2" data-testid={`row-shipment-${sh.id}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm text-slate-800">{sh.carrier ?? "—"} · <span className="font-mono">{sh.trackingNumber ?? "ingen tracking"}</span></div>
+                          <div className="text-[11px] text-slate-500">
+                            Sendt {fmtTid(sh.createdAt)}{sh.deliveredAt ? ` · levert ${fmtTid(sh.deliveredAt)}` : ""}
+                          </div>
+                        </div>
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">{sh.status ?? "—"}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        )}
+
+        {aktivFane === "reskontro" && (
+          <div className="flex-1 overflow-auto px-6 py-5 space-y-3" data-testid="panel-reskontro">
+            <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-1">
+              Åpne og lukkede fakturaer for denne kunden.
+            </div>
+            {reskontro === null ? (
+              <div className="text-[12px] text-slate-500" data-testid="state-reskontro-laster">Laster reskontro…</div>
+            ) : reskontro.length === 0 ? (
+              <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-reskontro-tom">
+                Ingen fakturaer registrert.
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                {reskontro.map((row) => (
+                  <li key={row.invoiceId} className="px-3 py-2 flex items-start justify-between gap-2" data-testid={`row-reskontro-${row.invoiceId}`}>
+                    <div className="min-w-0">
+                      <div className="text-sm text-slate-800 font-medium">Faktura #{row.invoiceNumber ?? "?"}</div>
+                      <div className="text-[11px] text-slate-500">
+                        Forfall {fmtTid(row.dueAt)} · status {row.status}
+                        {row.paidAt ? ` · betalt ${fmtTid(row.paidAt)}` : ""}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-semibold tabular-nums">{formatNok((row.outstanding ?? 0) / 100)}</div>
+                      <div className="text-[10px] text-slate-500">av {formatNok((row.amount ?? 0) / 100)}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60 flex-wrap">
+          {eksportFeil && (
+            <div className="text-[11px] text-rose-700 mr-auto self-center" data-testid="text-eksport-feil">{eksportFeil}</div>
+          )}
+          <button
+            onClick={eksporterSaksmappe}
+            disabled={eksportLaster}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+            data-testid="btn-eksport-saksmappe"
+          >
+            {eksportLaster ? "Eksporterer…" : "Eksporter saksmappe ⇩"}
+          </button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-epost">Send e-post ✉</button>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-merge-duplikater">Slå sammen duplikater</button>
           <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>

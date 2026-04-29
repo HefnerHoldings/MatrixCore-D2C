@@ -29,6 +29,7 @@ import { registerWithdrawalsAdminRoutes } from "./routes/withdrawals-admin";
 import { registerResendWebhookRoutes } from "./routes/webhooks-resend";
 import { registerPaymentRoutes } from "./routes/payments";
 import { registerAccountingAdminRoutes } from "./routes/accounting-admin";
+import { registerCollectionsAdminRoutes } from "./routes/collections-admin";
 import { registerAccountingReportsRoutes } from "./routes/accounting-reports";
 import { registerSubscriptionCampaignRoutes } from "./routes/subscription-campaigns";
 import { registerTrackingRoutes } from "./routes/tracking";
@@ -558,6 +559,7 @@ export async function registerRoutes(
   registerResendWebhookRoutes(app);
   registerPaymentRoutes(app);
   registerAccountingAdminRoutes(app);
+  registerCollectionsAdminRoutes(app);
   registerAccountingReportsRoutes(app);
   app.use(emailTemplateRoutes);
 

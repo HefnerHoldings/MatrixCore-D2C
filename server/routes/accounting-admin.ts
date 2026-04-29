@@ -100,7 +100,13 @@ export function registerAccountingAdminRoutes(app: Express): void {
         buffer: file.buffer,
         uploadedBy: username,
       });
-      res.json(result);
+      // T6: Kjør auto-matching umiddelbart etter parsing.
+      const { runMatchingForImport } = await import("../services/billing/payment-matching");
+      const matched = await runMatchingForImport(result.importId).catch((err: unknown) => {
+        logger.warn(TAG, "auto-match etter import feilet", { error: String(err) });
+        return { total: 0, matched: 0, flagged: 0, noKid: 0 };
+      });
+      res.json({ ...result, autoMatch: matched });
     } catch (err: unknown) {
       logger.error(TAG, "bank-import failed", { error: String(err) });
       res.status(400).json({ error: String(err) });

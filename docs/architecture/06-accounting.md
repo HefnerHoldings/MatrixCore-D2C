@@ -179,9 +179,122 @@ Definert i `server/routes/accounting-admin.ts`, alle krever `requireAdmin`:
 | GET    | `/api/admin/accounting/bank-imports`               | — | `{ imports: [...] }` |
 | GET    | `/api/admin/accounting/unmatched`                  | `?bankImportId=` | `{ rows: [...] }` |
 
+## Bank-import-matching (T6)
+
+Etter at en bank-fil er parset til `unmatched_payments` (T2-flyt), kjøres
+auto-matchings-algoritmen `server/services/billing/payment-matching.ts`:
+
+```
+for each unmatched_payment WHERE matched_invoice_id IS NULL:
+  if !payment.kid: continue (krever manuell tilordning)
+  if !validateKid(payment.kid): continue
+  invoice = SELECT FROM invoices i
+            JOIN invoice_extra ix ON ix.invoice_id = i.id
+            WHERE ix.kid = payment.kid
+              AND i.status IN ('issued', 'overdue', 'reminder_sent')
+  if !invoice: continue
+  outstanding = SUM(invoice_ledger.amount) WHERE invoice_id = invoice.id
+  if abs(payment.amount - outstanding) <= 100:  # ±1 NOK toleranse
+     - INSERT payment_matches (paymentId, invoiceId, matchKind='auto')
+     - INSERT invoice_ledger (eventType='payment', amount=-payment.amount)
+     - UPDATE invoices SET status='paid', paid_at=payment.value_date
+     - postInvoicePaid()  → Dr 1920 / Cr 1500 (T2-hooks)
+     - UPDATE unmatched_payments SET matched_invoice_id, matched_at
+  else:
+     - flagge for manuell vurdering (delvis betaling)
+```
+
+Toleransen ±1 NOK dekker øre-runding fra forskjellige PSPer. Større avvik
+havner i manuell-tilordnings-flyten — admin avgjør om det er delvis
+betaling, gebyr-trukket, eller feil.
+
+Hver match logges i `payment_matches` (audit-tabell) i tillegg til
+`invoice_ledger`, så vi har bevisbyrden ved revisjon.
+
+### Manuell tilordning
+
+UI: `/admin/nettbutikk/regnskap-import` viser ikke-matchede innbetalinger
+sortert nyest først, med søk på beløp/dato/payerName. Admin velger en
+innbetaling og endepunktet `POST /api/admin/collections/match` tar
+`{ paymentId, invoiceId }` og kjører samme bokførings-flyt som auto-match,
+men med `matchKind='manual'` og `matchedBy=<admin-username>`.
+
+## Inkasso-pipeline (T6)
+
+Daglig kl 09:00 (norsk tid) kjører `invoice-collections-tick`. For hver
+faktura som er `issued`, `overdue` eller `reminder_sent` med åpen
+restanse:
+
+| Dager etter forfall | Handling | Lov-grunnlag |
+| ------------------- | -------- | ------------ |
+| ≥ 1 | Vennlig påminnelse (uten gebyr) | God forretningsskikk |
+| ≥ 14 | Inkassovarsel m/14-dagers betalings­frist | Inkassoloven §9 |
+| ≥ 28 | Handoff til inkasso-partner (Riverty) | Inkassoforskriften |
+
+Hver utsending opprettes som `invoice_reminders`-rad så vi aldri sender
+samme reminder to ganger. Ledger-rad i `invoice_ledger` med
+`eventType='reminder'` eller `eventType='inkasso'` skrives parallellt.
+
+Påminnelses-malene ligger i T3-template-systemet:
+
+- `invoice_reminder_1` — vennlig påminnelse
+- `invoice_reminder_inkasso_notice` — lov-konformt inkassovarsel
+- `invoice_reminder_handoff` — handoff-bekreftelse
+
+Vedlegg: oppdatert faktura-PDF (med ev. påminnelses-gebyr på rad
+i fakturaen). PDF-en arkiveres i `invoice_archive` med samme nummer +
+suffix `-r1`/`-r2`/`-r3`.
+
+### Riverty-handoff
+
+`POST /api/admin/collections/handoff` markerer alle modne fakturaer
+(28+ dager forfalt, ikke allerede handed off) og produserer CSV med
+disse kolonnene Riverty krever (versjon 2025-09):
+
+| Kolonne | Eksempel |
+| ------- | -------- |
+| `kunde_navn` | Anna Bergersen |
+| `kunde_epost` | anna@... |
+| `kunde_telefon` | +4798765432 |
+| `kunde_adresse` | Storgata 1, 0155 Oslo |
+| `faktura_nummer` | 2026-01-00042 |
+| `kid` | 202601000423 |
+| `belop_ore` | 49900 |
+| `forfall_dato` | 2026-04-15 |
+| `valuta` | NOK |
+| `referanse` | order-uuid |
+
+Filen skrives til `/.private/collections/riverty/{YYYY-MM-DD}-{batchId}.csv`.
+`invoice_reminders.kind = 'handoff'` og
+`invoice_extra.inkassoNoticeAt = NOW()` settes.
+
+Senere kan API-modus aktiveres ved å implementere
+`CollectionsPartner`-interface i `server/services/billing/riverty-export.ts`
+— returnerer da `{ batchId, externalRef }` istedenfor å skrive lokal CSV.
+
+### Inkasso-partner-abstraksjon
+
+```ts
+export interface CollectionsPartner {
+  id: string;            // 'riverty' | 'lindorff' | ...
+  exportBatch(invoices: InvoiceForHandoff[]): Promise<{
+    batchId: string;
+    externalRef?: string;
+    csvPath?: string;
+  }>;
+}
+```
+
+Ny partner = ny modul som eksporterer en `CollectionsPartner`-instans.
+Cron'en velger partner basert på `system_settings.collections_default`.
+
 ## Verifisert flyt (smoke-test 2026-04-29)
 
 1. `POST /api/admin/accounting/seed` → kontoplan seedet med 9 NS4102-rader (1500, 1920, 2700, 2710, 2720, 3000, 3100, 3200, 7830).
 2. `POST /api/admin/accounting/periods/ensure { year:2026, month:4 }` → ny åpen periode.
 3. `GET /api/admin/accounting/periods` → returnerer perioden.
 4. `GET /api/admin/accounting/bank-imports` → tom liste (klar for opplasting).
+5. T6: `POST /api/admin/accounting/bank-import` (multipart) → upload + parse, deretter auto-matching cron (`runMatchingForImport`) → `payment_matches` opprettet, `invoices.paidAt` satt, ledger + accounting_entries skrevet.
+6. T6: `POST /api/admin/collections/match { paymentId, invoiceId }` → manuell match med `matchKind='manual'`, `matchedBy=<admin>`.
+7. T6: `POST /api/admin/collections/handoff` → CSV i `/.private/collections/riverty/`, `invoice_reminders.kind='handoff'` for alle modne.
+8. T6: `invoice-collections-tick` (daglig 09:00) → reminder-rad + e-post-utsending for hver overdue.

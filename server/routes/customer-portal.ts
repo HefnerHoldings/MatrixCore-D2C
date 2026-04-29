@@ -778,6 +778,65 @@ export function registerCustomerPortalRoutes(app: Express) {
     }
   });
 
+  // ---------- Faktura-oversikt (Task #227 T6) ----------
+
+  // Reskontro for innlogget kunde — alle fakturaer + restanse-sum.
+  app.get("/api/customer-portal/fakturaer", requireCustomerSession, async (req, res) => {
+    const customerId = req.session.customerId!;
+    try {
+      const rows = await db.execute(sql`
+        SELECT i.id AS "invoiceId",
+               i.invoice_number AS "invoiceNumber",
+               i.order_id AS "orderId",
+               i.status,
+               i.amount,
+               i.currency,
+               i.issued_at AS "issuedAt",
+               i.due_at AS "dueAt",
+               i.paid_at AS "paidAt",
+               ix.kid,
+               COALESCE(SUM(l.amount), 0)::bigint AS outstanding
+        FROM invoices i
+        LEFT JOIN invoice_extra ix ON ix.invoice_id = i.id
+        LEFT JOIN invoice_ledger l ON l.invoice_id = i.id
+        WHERE i.customer_id = ${customerId}
+        GROUP BY i.id, ix.kid
+        ORDER BY i.issued_at DESC NULLS LAST
+        LIMIT 200
+      `);
+
+      // Finn nyeste PDF per faktura fra customer_documents (kind='invoice').
+      const docMap = new Map<string, { docId: string; pdfPath: string } | null>();
+      const docs = await db.execute(sql`
+        SELECT DISTINCT ON (related_order_id)
+               id, related_order_id, pdf_path, created_at
+        FROM customer_documents
+        WHERE customer_id = ${customerId}
+          AND kind = 'invoice'
+        ORDER BY related_order_id, created_at DESC
+      `);
+      for (const d of docs.rows as Array<{ id: string; related_order_id: string | null; pdf_path: string }>) {
+        if (d.related_order_id) docMap.set(d.related_order_id, { docId: d.id, pdfPath: d.pdf_path });
+      }
+
+      const items = rows.rows.map((r) => {
+        const orderId = (r as Record<string, unknown>).orderId as string | null;
+        const doc = orderId ? docMap.get(orderId) ?? null : null;
+        return { ...(r as Record<string, unknown>), pdfDocId: doc?.docId ?? null };
+      });
+      const openItems = items.filter((i) => Number((i as Record<string, unknown>).outstanding ?? 0) > 0);
+      const totalOpen = openItems.reduce((s, i) => s + Number((i as Record<string, unknown>).outstanding ?? 0), 0);
+
+      res.json({
+        invoices: items,
+        totals: { openCount: openItems.length, openAmount: totalOpen },
+      });
+    } catch (err: unknown) {
+      logger.error("CustomerPortal", "fakturaer feilet", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente fakturaer" });
+    }
+  });
+
   // ---------- Subscription actions ----------
 
   app.post(

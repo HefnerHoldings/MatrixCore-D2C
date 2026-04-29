@@ -104,6 +104,14 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       items: [
         { id: "fakturaer", label: "Fakturaer",  icon: <span>¶</span>, active: isActive("fakturaer") },
         { id: "regnskap",  label: "Regnskap",   icon: <span>∑</span>, active: isActive("regnskap") },
+        { id: "regnskap-import", label: "Bank-matching", icon: <span>≈</span>, active: isActive("regnskap-import") },
+        { id: "inkasso",   label: "Inkasso",    icon: <span>!</span>, active: isActive("inkasso") },
+      ],
+    },
+    {
+      label: "RISIKO",
+      items: [
+        { id: "review", label: "Review-kø", icon: <span>◔</span>, active: isActive("review") },
       ],
     },
   ];

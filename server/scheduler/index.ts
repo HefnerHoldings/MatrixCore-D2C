@@ -247,15 +247,27 @@ async function runDailyTasks(): Promise<void> {
     logger.info("Scheduler", `Running daily tasks for ${today}`);
 
     const { flagOverdueInvoices } = await import("../services/billing/invoice-service");
+    const { runInkassoTick } = await import("../services/billing/inkasso");
+    const { runMatchingForAllUnmatched } = await import("../services/billing/payment-matching");
     const results = await Promise.allSettled([
       processDropoutAnalysis(),
       processAutomatedAudienceSync(),
       processAdDataReminders(),
       processExperimentCheck(),
       flagOverdueInvoices(),
+      runMatchingForAllUnmatched(),
+      runInkassoTick(),
     ]);
 
-    const tasks = ["DropoutAnalysis", "AudienceSync", "AdDataReminders", "ExperimentCheck", "OverdueInvoiceFlag"];
+    const tasks = [
+      "DropoutAnalysis",
+      "AudienceSync",
+      "AdDataReminders",
+      "ExperimentCheck",
+      "OverdueInvoiceFlag",
+      "PaymentAutoMatch",
+      "InkassoTick",
+    ];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

@@ -402,3 +402,36 @@ Bygd PSP-lag etter adapter-mønster med Stripe som første implementasjon. Per-f
 - Webhook-URL pattern: `/api/webhooks/stripe/<frontId|"default">`. Bruk samme strenger som `frontId` i `payment_providers` (eller `"default"` for fallback-rad).
 - `req.rawBody` settes opp av JSON-middleware-verify-hook i `server/index.ts` (allerede på plass før T5). Webhook-routen bruker det direkte for `stripe.webhooks.constructEvent(rawBody, sig, secret)`.
 - Smoke-verifisert: app starter uten feil med `[StripeBilling] Ingen aktiv Stripe-konfig funnet — beholder noop billing-adapter.` (forventet — ingen `payment_providers`-rader ennå). Når en Stripe-konto opprettes via admin-UI, vil neste oppstart aktivere `StripeBillingAdapter` for abo-fornyelser.
+
+## Task #227 (T6) — Customer-360, review-kø, inkasso & bank-matching (apr 2026)
+
+**Hva ble lagt til:**
+- 5 nye Kunde-360-faner (Dokumenter, Vilkår, Fingerprint, Sporing, Reskontro) med real-data fra `/api/admin/customers/:id/{documents,consents,fingerprints,shipments,reskontro}`.
+- Identitets-graf (SVG) under "Sporing"-fanen — viser identity_nodes + identity_edges sentrert på kunden, klikk-bare noder viser hvem andre som deler noden.
+- Saksmappe-eksport-knapp i Kunde-360 footer — laster ned ZIP fra `/api/admin/customers/:id/case-file` (docs/fingerprint/vilkår/sporing/graf/manifest.json).
+- 3 nye admin-sider under nettbutikk-hub: ReviewKo (`/admin/nettbutikk/review`), BankImportMatching (`/admin/nettbutikk/regnskap-import`), InkassoOversikt (`/admin/nettbutikk/inkasso`). Registrert i `_routes.ts` + `nettbutikkNav` (ØKONOMI + RISIKO seksjoner).
+- Customer-portal Fakturaer-tab (`/api/customer-portal/fakturaer`).
+
+**Backend-filer:**
+- `server/services/billing/payment-matching.ts` — auto-match KID + ±100 øre tolerance, `runMatchingForImport(batchId)` + `runMatchingForAllUnmatched()`. Kalles fra bank-import POST og daglig scheduler.
+- `server/services/billing/inkasso.ts` — 1d/14d/28d-tick (`runInkassoTick`), gebyr 24500 øre (245 NOK = 0.7 × gebyrsats 2026 350 kr), idempotent `recordReminder` via UNIQUE(invoiceId, kind).
+- `server/services/billing/riverty-export.ts` — CSV med `;` separator, `CollectionsPartner`-interface for fremtidige tredjepartsleverandører.
+- `server/services/billing/case-file.ts` — `archiver`-basert ZIP med `manifest.json` + alle dokumenter/vilkår/fingerprints/sporing/graf.
+- `server/services/billing/identity-graph.ts` — 1-hop traversal via `identityNodes`/`identityEdges` for Kunde-360.
+- `server/routes/collections-admin.ts` — 17 endepunkter (auto-match, manual-match, unmatched, match-candidates, overdue, ready-for-handoff, inkasso-tick, handoff, customers/{id}/{identity-graph,documents,consents,fingerprints,shipments,reskontro,case-file}, orders/{id}/case-file, review/queue + approve/reject). Alle bak `requireAdmin`.
+- `server/scheduler/index.ts` — daglige tasks `PaymentAutoMatch` + `InkassoTick`.
+
+**Schema-tilegg (`shared/schema/billing.ts`):**
+- `invoice_reminders` — UNIQUE(invoice_id, kind), `kind` ∈ påminnelse/inkasso-varsel/handoff, `due_by_law_at`, `fee_amount` (øre), `snapshot` (JSON).
+- `payment_matches` — `mode` ∈ auto/manual/reversal, `amount_matched`, `amount_diff` (for delvis-betaling-sporing).
+
+**Frontend-filer:**
+- `client/src/pages/admin/_shell/{ReviewKo,BankImportMatching,InkassoOversikt}.tsx` — bruker `NerveShell` med riktige props (`brand`, `productName`, `pageCrumbs`, `pageTitle`, `pageSubtitle`).
+- `client/src/pages/admin/_shell/IdentitetsGraf.tsx` — SVG sirkel-layout (cx=200, cy=160, r=110), node-typer (phone/email/address/device/ip) får distinkte farger; klikk-bare for "delt med X andre kunder".
+- `client/src/pages/admin/_shell/Kunde360Drawer.tsx` — utvidet `aktivFane`-type til `KundeFane` (7 verdier), lazy-fetch per fane, `eksporterSaksmappe()` bruker blob-download.
+
+**Drift-merknader:**
+- Default-import for logger funker ikke; bruk `import { logger } from "../../logger"` (named export). Path er `../../logger` for services, `../logger` for routes.
+- `KpiCard`-prop heter `value` (ikke `verdi`), `accent` (ikke `tone`), `testId` (ikke `testid`). Tilgjengelige `ACCENTS`-nøkler: `blue/cyan/emerald/pink/violet` (ikke `rose/amber`).
+- `orders`-tabellen har ikke `updatedAt` — fjern fra `.set({})` ved oppdatering.
+- `npm run db:push` (uten `--force`) gikk gjennom denne gangen — kun `payment_matches` + `invoice_reminders` lagt til, ingen rename-konflikter.
