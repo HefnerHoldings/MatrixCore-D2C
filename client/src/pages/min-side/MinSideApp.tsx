@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle,
+  ChevronDown,
   ClipboardList,
   Home,
   LogOut,
@@ -56,6 +57,17 @@ function fullName(c: { firstName: string | null; lastName: string | null }): str
   return [c.firstName, c.lastName].filter(Boolean).join(" ").trim();
 }
 
+interface PortalLoyaltyTier {
+  sequence: number;
+  name: string | null;
+  threshold: number;
+  thresholdKind: string;
+  discountMode: string | null;
+  discountValue: number;
+  isCurrent: boolean;
+  isNext: boolean;
+}
+
 interface PortalLoyalty {
   tierName: string | null;
   tierSequence: number;
@@ -66,6 +78,7 @@ interface PortalLoyalty {
   renewalsToNextTier: number | null;
   nextTierDiscountMode: string | null;
   nextTierDiscountValue: number;
+  tiers?: PortalLoyaltyTier[];
 }
 
 interface PortalSubscription {
@@ -406,6 +419,7 @@ function SubscriptionCard({ sub, customer }: { sub: PortalSubscription; customer
   const [newDate, setNewDate] = useState("");
   const [showPauseInput, setShowPauseInput] = useState(false);
   const [pauseUntil, setPauseUntil] = useState("");
+  const [showLoyaltyLadder, setShowLoyaltyLadder] = useState(false);
 
   async function runAction(name: string, fn: () => Promise<Response>, successMsg: string) {
     setBusy(name);
@@ -568,6 +582,105 @@ function SubscriptionCard({ sub, customer }: { sub: PortalSubscription; customer
                   </div>
                 );
               })()}
+              {sub.loyalty.tiers && sub.loyalty.tiers.length > 0 && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowLoyaltyLadder((v) => !v)}
+                    className="flex items-center gap-1 text-[11px] font-medium text-[#7A5C00] hover:text-[#5A4400] transition-colors"
+                    aria-expanded={showLoyaltyLadder}
+                    aria-controls={`loyalty-ladder-${sub.id}`}
+                    data-testid={`button-toggle-loyalty-ladder-${sub.id}`}
+                  >
+                    <ChevronDown
+                      className={cn(
+                        "h-3 w-3 transition-transform",
+                        showLoyaltyLadder && "rotate-180",
+                      )}
+                    />
+                    {showLoyaltyLadder ? "Skjul alle nivåer" : "Se alle nivåer og rabatter"}
+                  </button>
+                  {showLoyaltyLadder && (
+                    <ul
+                      id={`loyalty-ladder-${sub.id}`}
+                      className="mt-2 space-y-1.5"
+                      data-testid={`list-loyalty-ladder-${sub.id}`}
+                    >
+                      {sub.loyalty.tiers.map((tier) => {
+                        const tierStyle = getLoyaltyTierStyle(tier.name);
+                        const discountText = tier.discountValue > 0
+                          ? tier.discountMode === "percent"
+                            ? `${tier.discountValue}% rabatt`
+                            : `${(tier.discountValue / 100).toLocaleString("nb-NO")} kr rabatt`
+                          : null;
+                        const thresholdLabel = tier.threshold === 0
+                          ? "Fra start"
+                          : `Fra ${tier.threshold} ${tier.threshold === 1 ? "leveranse" : "leveranser"}`;
+                        return (
+                          <li
+                            key={tier.sequence}
+                            className={cn(
+                              "flex items-center gap-2 rounded px-2 py-1.5 text-[11px]",
+                              tier.isCurrent
+                                ? "bg-white border border-[#B8962E] ring-1 ring-[#B8962E]/30"
+                                : tier.isNext
+                                ? "bg-white/70 border border-[#E8DDB8]"
+                                : "bg-transparent border border-transparent",
+                            )}
+                            data-testid={`row-loyalty-tier-${sub.id}-${tier.sequence}`}
+                          >
+                            <span
+                              className={cn(
+                                "inline-block h-2 w-2 rounded-full flex-shrink-0",
+                                tierStyle.dotClass,
+                              )}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className={cn(
+                                "font-medium text-[#1C1C1C] truncate",
+                                tier.isCurrent && "text-[#7A5C00]",
+                              )}
+                              data-testid={`text-loyalty-tier-name-${sub.id}-${tier.sequence}`}
+                            >
+                              {tier.name || `Nivå ${tier.sequence + 1}`}
+                            </span>
+                            {tier.isCurrent && (
+                              <span
+                                className="rounded-full bg-[#B8962E] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-white"
+                                data-testid={`badge-loyalty-current-${sub.id}-${tier.sequence}`}
+                              >
+                                Nå
+                              </span>
+                            )}
+                            {tier.isNext && (
+                              <span
+                                className="rounded-full bg-[#E8DDB8] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#7A5C00]"
+                                data-testid={`badge-loyalty-next-${sub.id}-${tier.sequence}`}
+                              >
+                                Neste
+                              </span>
+                            )}
+                            <span className="ml-auto flex items-center gap-2 text-stone-600 flex-shrink-0">
+                              <span data-testid={`text-loyalty-tier-threshold-${sub.id}-${tier.sequence}`}>
+                                {thresholdLabel}
+                              </span>
+                              {discountText && (
+                                <span
+                                  className="text-[#B8962E] font-medium"
+                                  data-testid={`text-loyalty-tier-discount-${sub.id}-${tier.sequence}`}
+                                >
+                                  {discountText}
+                                </span>
+                              )}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
             </div>
           );
         })()}
