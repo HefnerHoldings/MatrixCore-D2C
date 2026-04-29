@@ -1,7 +1,83 @@
+// Task #395 — E-post-utboks: arkivlesing + retry/stats/bulk-retry-API.
+// Brukes av `EpostOutbox`-siden under Markedsføring → Utboks. Eldre
+// `KommunikasjonsloggTab` fortsetter å bruke list/stats-endepunktene.
+
 import type { Express } from "express";
+import { Resend } from "resend";
+import { z } from "zod";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
+import { logger } from "../logger";
+import type { CommunicationLog } from "@shared/schema";
+
+const TAG = "CommunicationLog";
+
+interface ResendCreds { apiKey: string; fromEmail: string }
+let cachedCreds: ResendCreds | null = null;
+
+async function getResendCreds(): Promise<ResendCreds> {
+  if (cachedCreds) return cachedCreds;
+  const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
+  const xReplitToken = process.env.REPL_IDENTITY
+    ? "repl " + process.env.REPL_IDENTITY
+    : process.env.WEB_REPL_RENEWAL
+      ? "depl " + process.env.WEB_REPL_RENEWAL
+      : null;
+  if (!hostname || !xReplitToken) throw new Error("Replit connector not configured");
+  const data = await fetch(
+    "https://" + hostname + "/api/v2/connection?include_secrets=true&connector_names=resend",
+    { headers: { Accept: "application/json", "X-Replit-Token": xReplitToken } },
+  ).then((r) => r.json()).then((d: { items?: Array<{ settings?: Record<string, string> }> }) => d.items?.[0]);
+  const apiKey = data?.settings?.api_key;
+  if (!apiKey) throw new Error("Resend not connected");
+  cachedCreds = {
+    apiKey,
+    fromEmail: data?.settings?.from_email ?? "Royal Tan <noreply@betakaroten.plus>",
+  };
+  return cachedCreds;
+}
+
+// Bygger en e-post fra en logg-rad og sender via Resend. Returnerer
+// {messageId} ved suksess. Brukes både fra single-retry og bulk-retry.
+async function resendFromLog(log: CommunicationLog): Promise<{ messageId: string | null }> {
+  if (log.channel !== "email") {
+    throw new Error(`Kan ikke sende på nytt: kanal '${log.channel}' støttes ikke (kun e-post i denne iterasjonen)`);
+  }
+  if (!log.htmlContent && !log.textContent) {
+    throw new Error("Logg-rad mangler html_content/text_content — kan ikke gjenoppbygges");
+  }
+  const creds = await getResendCreds();
+  const fromAddress = log.senderAddress ?? creds.fromEmail;
+  const client = new Resend(creds.apiKey);
+  // Resend krever enten html, text eller react. Vi har validert over at
+  // raden har minst én. `as never` brukes for å hoppe forbi en
+  // discriminated-union-typing i Resend-SDK-et som ikke spiller pent med
+  // betinget assembly av payloaden.
+  const payload: Record<string, unknown> = {
+    from: fromAddress,
+    to: log.recipientAddress,
+    subject: log.subject ?? "(uten emne)",
+  };
+  if (log.htmlContent) payload.html = log.htmlContent;
+  if (log.textContent) payload.text = log.textContent;
+  const result = await client.emails.send(payload as never);
+  return { messageId: result?.data?.id ?? null };
+}
+
+const WINDOW_MAP: Record<string, number> = {
+  "1h":   60 * 60 * 1000,
+  "24h":  24 * 60 * 60 * 1000,
+  "7d":   7 * 24 * 60 * 60 * 1000,
+  "30d":  30 * 24 * 60 * 60 * 1000,
+};
+
+const bulkRetryQuerySchema = z.object({
+  status: z.enum(["failed", "bouncing"]).default("failed"),
+  olderThan: z.string().optional(),
+  channel: z.string().optional(),
+  limit: z.coerce.number().int().positive().max(500).default(100),
+});
 
 export function registerCommunicationLogRoutes(app: Express) {
   app.get("/api/admin/communication-log", requireAdmin, asyncHandler(async (req, res) => {
@@ -28,6 +104,107 @@ export function registerCommunicationLogRoutes(app: Express) {
   app.get("/api/admin/communication-log/stats", requireAdmin, asyncHandler(async (_req, res) => {
     const stats = await storage.getCommunicationLogStats();
     res.json(stats);
+  }));
+
+  // Task #395 — Utboks-stats med konfigurerbart vindu (default 24t).
+  app.get("/api/admin/email-outbox/stats", requireAdmin, asyncHandler(async (req, res) => {
+    const window = String(req.query.window ?? "24h");
+    const windowMs = WINDOW_MAP[window] ?? WINDOW_MAP["24h"];
+    const stats = await storage.getEmailOutboxStats(windowMs);
+    res.json({ ...stats, window });
+  }));
+
+  // Task #395 — Manuell retry. Henter rad, gjenoppbygger e-post fra lagret
+  // payload, sender via Resend, og logger ny status. Idempotens-vernet:
+  // raden settes først til 'queued' (med retry_count++), og deretter
+  // 'sent' eller 'failed' avhengig av Resend-svaret.
+  app.post("/api/admin/communication-log/:id/retry", requireAdmin, asyncHandler(async (req, res) => {
+    const log = await storage.getCommunicationLogById(req.params.id);
+    if (!log) {
+      res.status(404).json({ error: "Logg-rad ikke funnet" });
+      return;
+    }
+    if (log.status !== "failed" && log.status !== "bouncing") {
+      res.status(400).json({
+        error: `Kan kun re-sende rader med status 'failed' eller 'bouncing' (status='${log.status}')`,
+      });
+      return;
+    }
+    const queued = await storage.markCommunicationLogRetrying(log.id);
+    if (!queued) {
+      res.status(500).json({ error: "Klarte ikke flagge raden for retry" });
+      return;
+    }
+    try {
+      const { messageId } = await resendFromLog(queued);
+      await storage.markCommunicationLogResult(queued.id, {
+        status: "sent",
+        messageId,
+        errorMessage: null,
+      });
+      res.json({ ok: true, status: "sent", messageId, retryCount: queued.retryCount });
+    } catch (err: unknown) {
+      const reason = err instanceof Error ? err.message : String(err);
+      await storage.markCommunicationLogResult(queued.id, {
+        status: "failed",
+        errorMessage: reason,
+      });
+      logger.warn(TAG, "retry failed", { id: queued.id, error: reason });
+      res.status(502).json({ ok: false, status: "failed", error: reason, retryCount: queued.retryCount });
+    }
+  }));
+
+  // Task #395 — Bulk-retry. Henter opptil `limit` rader som matcher status
+  // (+ valgfri olderThan-vindu) og sender hver via samme retry-flyt.
+  // Returnerer en oppsummering så UI kan vise hvor mange som lyktes.
+  app.post("/api/admin/email-outbox/bulk-retry", requireAdmin, asyncHandler(async (req, res) => {
+    const parsed = bulkRetryQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Ugyldige parametre", issues: parsed.error.issues });
+      return;
+    }
+    const { status, olderThan, channel, limit } = parsed.data;
+    const olderThanMs = olderThan ? WINDOW_MAP[olderThan] : undefined;
+    const candidates = await storage.findRetryableLogs({
+      status,
+      olderThanMs,
+      channel: channel ?? "email",
+      limit,
+    });
+    let succeeded = 0;
+    let failed = 0;
+    const errors: Array<{ id: string; error: string }> = [];
+    for (const log of candidates) {
+      const queued = await storage.markCommunicationLogRetrying(log.id);
+      if (!queued) {
+        failed++;
+        continue;
+      }
+      try {
+        const { messageId } = await resendFromLog(queued);
+        await storage.markCommunicationLogResult(queued.id, {
+          status: "sent",
+          messageId,
+          errorMessage: null,
+        });
+        succeeded++;
+      } catch (err: unknown) {
+        const reason = err instanceof Error ? err.message : String(err);
+        await storage.markCommunicationLogResult(queued.id, {
+          status: "failed",
+          errorMessage: reason,
+        });
+        errors.push({ id: queued.id, error: reason });
+        failed++;
+      }
+    }
+    res.json({
+      ok: true,
+      attempted: candidates.length,
+      succeeded,
+      failed,
+      errors: errors.slice(0, 20),
+    });
   }));
 
   app.get("/api/admin/communication-log/:id", requireAdmin, asyncHandler(async (req, res) => {

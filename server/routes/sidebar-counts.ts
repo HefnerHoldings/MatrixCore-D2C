@@ -13,6 +13,7 @@ import {
   fronts,
   wooSyncLog,
   systemSettings,
+  communicationLogs,
 } from "@shared/schema";
 import { sql, eq, and, gte, ne } from "drizzle-orm";
 
@@ -57,6 +58,7 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     totalSyncLogs,
     syncFailures,
     sourceHealthCritical,
+    outboxFailedLast24h,
   ] = await Promise.all([
     db.select({ c: sql<number>`count(*)::int` }).from(orders).where(gte(orders.createdAt, today)),
     db.select({ c: sql<number>`count(*)::int` }).from(subscriptions).where(eq(subscriptions.status, "active")),
@@ -81,6 +83,14 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
       and(gte(wooSyncLog.startedAt, dayAgo), ne(wooSyncLog.status, "success")),
     ),
     countSourceHealthCritical(),
+    // Task #395 — Utboks-badge: failed/bouncing siste 24t.
+    db.select({ c: sql<number>`count(*)::int` }).from(communicationLogs).where(
+      and(
+        eq(communicationLogs.channel, "email"),
+        sql`${communicationLogs.status} in ('failed','bouncing')`,
+        gte(communicationLogs.createdAt, dayAgo),
+      ),
+    ),
   ]);
 
   const v = (rows: { c: number }[]) => Number(rows[0]?.c ?? 0);
@@ -100,6 +110,7 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     marked: {
       kamp: v(activeCampaigns),
       ann: v(totalCreatives),
+      utboks: v(outboxFailedLast24h),
     },
     koblinger: {
       butikker: v(activeFronts),

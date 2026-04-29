@@ -1918,6 +1918,10 @@ export interface CommunicationLogRow {
   relatedEntityType: string | null;
   relatedEntityId: string | null;
   createdAt: string;
+  // Task #395 — utboks-felter
+  retryCount?: number | null;
+  nextRetryAt?: string | null;
+  sentAt?: string | null;
 }
 
 export interface CommunicationLogResponse {
@@ -1927,11 +1931,25 @@ export interface CommunicationLogResponse {
   offset: number;
 }
 
-export function useCommunicationLog(opts?: { channel?: string; status?: string; limit?: number }) {
+export function useCommunicationLog(opts?: {
+  channel?: string;
+  status?: string;
+  type?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  limit?: number;
+  offset?: number;
+}) {
   const params = new URLSearchParams();
   if (opts?.channel) params.set("channel", opts.channel);
   if (opts?.status) params.set("status", opts.status);
+  if (opts?.type) params.set("type", opts.type);
+  if (opts?.search) params.set("search", opts.search);
+  if (opts?.dateFrom) params.set("dateFrom", opts.dateFrom);
+  if (opts?.dateTo) params.set("dateTo", opts.dateTo);
   if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.offset) params.set("offset", String(opts.offset));
   const qs = params.toString();
   const url = `/api/admin/communication-log${qs ? `?${qs}` : ""}`;
   return useQuery<CommunicationLogResponse>({
@@ -1952,6 +1970,98 @@ export function useCommunicationLogStats() {
   return useQuery<CommunicationLogStats>({
     queryKey: ["/api/admin/communication-log/stats"],
     queryFn: () => fetchJson<CommunicationLogStats>("/api/admin/communication-log/stats"),
+  });
+}
+
+// Task #395 — E-post-utboks
+export interface EmailOutboxStats {
+  windowMs: number;
+  window: string;
+  queued: number;
+  sent: number;
+  bouncing: number;
+  failed: number;
+  totalInWindow: number;
+  bounceRate: number;
+  avgDeliveryMs: number | null;
+}
+
+export function useEmailOutboxStats(window: "1h" | "24h" | "7d" | "30d" = "24h") {
+  const url = `/api/admin/email-outbox/stats?window=${window}`;
+  return useQuery<EmailOutboxStats>({
+    queryKey: [url],
+    queryFn: () => fetchJson<EmailOutboxStats>(url),
+    refetchInterval: 15_000,
+  });
+}
+
+export interface RetryResponse {
+  ok: boolean;
+  status: "sent" | "failed";
+  messageId?: string | null;
+  retryCount?: number;
+  error?: string;
+}
+
+export function useRetryCommunicationLog() {
+  const qc = useQueryClient();
+  return useMutation<RetryResponse, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await apiRequest("POST", `/api/admin/communication-log/${id}/retry`);
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/communication-log"] });
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && k.startsWith("/api/admin/communication-log");
+      }});
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && k.startsWith("/api/admin/email-outbox/stats");
+      }});
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
+  });
+}
+
+export interface BulkRetryResponse {
+  ok: boolean;
+  attempted: number;
+  succeeded: number;
+  failed: number;
+  errors: Array<{ id: string; error: string }>;
+}
+
+export function useBulkRetryEmailOutbox() {
+  const qc = useQueryClient();
+  return useMutation<BulkRetryResponse, Error, {
+    status?: "failed" | "bouncing";
+    olderThan?: "1h" | "24h" | "7d" | "30d";
+    channel?: string;
+    limit?: number;
+  }>({
+    mutationFn: async (opts) => {
+      const params = new URLSearchParams();
+      if (opts.status) params.set("status", opts.status);
+      if (opts.olderThan) params.set("olderThan", opts.olderThan);
+      if (opts.channel) params.set("channel", opts.channel);
+      if (opts.limit) params.set("limit", String(opts.limit));
+      const qs = params.toString();
+      const url = `/api/admin/email-outbox/bulk-retry${qs ? `?${qs}` : ""}`;
+      const res = await apiRequest("POST", url);
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && (
+          k.startsWith("/api/admin/communication-log") ||
+          k.startsWith("/api/admin/email-outbox/stats")
+        );
+      }});
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
   });
 }
 

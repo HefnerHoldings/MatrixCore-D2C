@@ -119,6 +119,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       sms: "SmsFlows",
       mal: "MalBibliotek",
       rapport: "RapportBygger",
+      // Task #395 — E-post-utboks (queue/bounce/retry).
+      utboks: "EpostOutbox",
     },
   },
   koblinger: {

@@ -82,7 +82,7 @@ export type HubKey = "matrixcore" | "nettbutikk" | "innhold" | "marked" | "kobli
 const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   nettbutikk: ["ordre", "abo", "svindel", "lager", "anm"],
   innhold: ["art", "review"],
-  marked: ["kamp", "ann"],
+  marked: ["kamp", "ann", "utboks"],
   koblinger: ["butikker", "webhooks", "synclog", "feil", "koblinger-helse-feil"],
   matrixcore: [],
 };
@@ -251,6 +251,7 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "epost",    label: "E-post-flows",           icon: <span>✉</span>, active: isActive("epost") },
         { id: "sms",      label: "SMS-flows",              icon: <span>◇</span>, active: isActive("sms") },
+        { id: "utboks",   label: "Utboks",                 icon: <span>⇆</span>, active: isActive("utboks") },
         { id: "mal",      label: "Mal-bibliotek",          icon: <span>▤</span>, active: isActive("mal") },
       ],
     },

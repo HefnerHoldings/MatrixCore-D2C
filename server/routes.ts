@@ -616,6 +616,9 @@ export async function registerRoutes(
     // Task #301 — opprett adferdsmotor-tabellene ved oppstart
     const { ensureBehavioralTables } = await import("./services/behavior-engine");
     await ensureBehavioralTables();
+    // Task #395 — utvid communication_logs med retry-felter + komposit-indeks
+    const { ensureCommunicationLogColumns } = await import("./storage/system");
+    await ensureCommunicationLogColumns();
   } catch (err) {
     logger.warn("Routes", "Failed to ensure Orb tables", { error: err instanceof Error ? err.message : String(err) });
   }

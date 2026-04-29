@@ -906,6 +906,10 @@ export const insertReportSchema = createInsertSchema(reports).omit({
 export type InsertReport = z.infer<typeof insertReportSchema>;
 export type Report = typeof reports.$inferSelect;
 
+// Task #395 — utvidet status-enum med 'queued' og 'bouncing' (i tillegg til
+// 'sent' og 'failed') så driftsansvarlige kan se utboks-køen, ikke bare
+// arkivet. `nextRetryAt` styrer bakoff for retry-scheduler. `retryCount`
+// teller manuelle/automatiske gjensendinger.
 export const communicationLogs = pgTable("communication_logs", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   channel: text("channel").notNull(),
@@ -916,11 +920,16 @@ export const communicationLogs = pgTable("communication_logs", {
   subject: text("subject"),
   htmlContent: text("html_content"),
   textContent: text("text_content"),
+  // 'queued' | 'sent' | 'failed' | 'bouncing'
   status: text("status").notNull().default("sent"),
   errorMessage: text("error_message"),
   relatedEntityType: text("related_entity_type"),
   relatedEntityId: text("related_entity_id"),
   metadata: jsonb("metadata"),
+  // Task #395 — retry-state for utboks
+  retryCount: integer("retry_count").notNull().default(0),
+  nextRetryAt: timestamp("next_retry_at"),
+  sentAt: timestamp("sent_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("communication_logs_channel_idx").on(table.channel),
@@ -928,6 +937,9 @@ export const communicationLogs = pgTable("communication_logs", {
   index("communication_logs_status_idx").on(table.status),
   index("communication_logs_created_at_idx").on(table.createdAt),
   index("communication_logs_recipient_idx").on(table.recipientAddress),
+  // Task #395 — komposit-indeks som driver utboks-tabellen i Markedsføring →
+  // Utboks. Filtrerer effektivt på (channel, status) og sorterer på createdAt.
+  index("communication_logs_outbox_idx").on(table.channel, table.status, table.createdAt),
 ]);
 
 export const insertCommunicationLogSchema = createInsertSchema(communicationLogs).omit({
