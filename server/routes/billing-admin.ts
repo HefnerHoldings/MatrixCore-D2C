@@ -1,0 +1,139 @@
+// Admin-API for fakturaer. Listing, detalj, manuell utstedelse, kreditering,
+// avskrivning, restkontroll. Bruker requireAdmin.
+
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { db } from "../db";
+import { eq, desc, sql, and, inArray } from "drizzle-orm";
+import {
+  invoices, invoiceExtra, invoiceLedger, invoiceArchive, customers, fronts, orders,
+} from "@shared/schema";
+import { requireAdmin } from "../auth";
+import {
+  issueInvoice, markInvoicePaid, creditInvoice, writeoffInvoice,
+  flagOverdueInvoices, getRestkontroll,
+} from "../services/billing/invoice-service";
+import { signedArchiveUrl } from "../services/billing/archive";
+import { logger } from "../logger";
+
+const TAG = "BillingAdmin";
+
+export function registerBillingAdminRoutes(app: Express): void {
+  // GET /api/admin/billing/invoices — list med filtre
+  app.get("/api/admin/billing/invoices", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const status = (req.query.status as string | undefined)?.split(",").filter(Boolean);
+      const frontId = req.query.frontId as string | undefined;
+      const search = req.query.q as string | undefined;
+      const limit = Math.min(parseInt((req.query.limit as string) ?? "100", 10), 500);
+
+      const conds = [];
+      if (status && status.length > 0) conds.push(inArray(invoices.status, status));
+      if (frontId) conds.push(eq(invoices.frontId, frontId));
+      if (search) conds.push(sql`${invoices.invoiceNumber} ILIKE ${`%${search}%`}`);
+      const rows = await db.select({
+        invoice: invoices,
+        extra: invoiceExtra,
+      })
+        .from(invoices)
+        .leftJoin(invoiceExtra, eq(invoiceExtra.invoiceId, invoices.id))
+        .where(conds.length > 0 ? and(...conds) : undefined)
+        .orderBy(desc(invoices.issuedAt))
+        .limit(limit);
+
+      res.json({ invoices: rows });
+    } catch (err: unknown) {
+      logger.error(TAG, "list failed", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  // GET /api/admin/billing/invoices/:id — detalj
+  app.get("/api/admin/billing/invoices/:id", requireAdmin, async (req, res) => {
+    try {
+      const [inv] = await db.select().from(invoices).where(eq(invoices.id, req.params.id));
+      if (!inv) { res.status(404).json({ error: "not found" }); return; }
+      const [extra] = await db.select().from(invoiceExtra).where(eq(invoiceExtra.invoiceId, inv.id));
+      const ledger = await db.select().from(invoiceLedger)
+        .where(eq(invoiceLedger.invoiceId, inv.id))
+        .orderBy(desc(invoiceLedger.occurredAt));
+      const [archive] = await db.select().from(invoiceArchive).where(eq(invoiceArchive.invoiceId, inv.id));
+      let pdfDownloadUrl: string | null = null;
+      if (archive?.pdfPath && archive.pdfHash) {
+        try { pdfDownloadUrl = await signedArchiveUrl(archive.pdfPath, 900); } catch { /* ignore */ }
+      }
+      res.json({ invoice: inv, extra, ledger, archive, pdfDownloadUrl });
+    } catch (err: unknown) {
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/billing/invoices/issue — utsted manuelt for ordre
+  const issueSchema = z.object({ orderId: z.string() });
+  app.post("/api/admin/billing/invoices/issue", requireAdmin, async (req, res) => {
+    try {
+      const body = issueSchema.parse(req.body);
+      const result = await issueInvoice(body.orderId);
+      res.json(result);
+    } catch (err: unknown) {
+      logger.error(TAG, "issue failed", { error: String(err) });
+      res.status(400).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/billing/invoices/:id/pay — manuell registrering
+  const paySchema = z.object({ amount: z.number().int().positive().optional(), reference: z.string().optional() });
+  app.post("/api/admin/billing/invoices/:id/pay", requireAdmin, async (req, res) => {
+    try {
+      const body = paySchema.parse(req.body ?? {});
+      const inv = await markInvoicePaid(req.params.id, body.amount, body.reference);
+      res.json({ invoice: inv });
+    } catch (err: unknown) {
+      res.status(400).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/billing/invoices/:id/credit — kreditnota
+  const creditSchema = z.object({ reason: z.string().optional() });
+  app.post("/api/admin/billing/invoices/:id/credit", requireAdmin, async (req, res) => {
+    try {
+      const body = creditSchema.parse(req.body ?? {});
+      const credit = await creditInvoice(req.params.id, body.reason);
+      res.json({ creditNote: credit });
+    } catch (err: unknown) {
+      res.status(400).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/billing/invoices/:id/writeoff — tap på fordring
+  const writeoffSchema = z.object({ amount: z.number().int().positive().optional() });
+  app.post("/api/admin/billing/invoices/:id/writeoff", requireAdmin, async (req, res) => {
+    try {
+      const body = writeoffSchema.parse(req.body ?? {});
+      await writeoffInvoice(req.params.id, body.amount);
+      res.json({ ok: true });
+    } catch (err: unknown) {
+      res.status(400).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/billing/overdue/flag — kjør overdue-cron manuelt
+  app.post("/api/admin/billing/overdue/flag", requireAdmin, async (_req, res) => {
+    try {
+      const count = await flagOverdueInvoices();
+      res.json({ flagged: count });
+    } catch (err: unknown) {
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  // GET /api/admin/billing/restkontroll
+  app.get("/api/admin/billing/restkontroll", requireAdmin, async (_req, res) => {
+    try {
+      const rows = await getRestkontroll();
+      res.json({ rows });
+    } catch (err: unknown) {
+      res.status(500).json({ error: String(err) });
+    }
+  });
+}

@@ -1,0 +1,187 @@
+// Faktura-PDF-generator. Tre-seksjons-mal:
+//   1. Avsender (firma fra company_profile)
+//   2. Mottaker + faktura-detaljer (linjer, MVA-spes, totalsum)
+//   3. Betaling (KID, konto, forfall) + fritekst
+//
+// Bruker pdfkit. Genererer en Buffer som arkiverings-laget hash-er og laster
+// opp til /.private/invoices/{year}/{nummer}.pdf.
+
+import PDFDocument from "pdfkit";
+import type { Invoice, CompanyProfile, Order, OrderItem } from "@shared/schema";
+
+export interface InvoicePdfInput {
+  invoice: Invoice;
+  invoiceNumber: string;
+  kid: string;
+  vatBreakdown: Array<{ rate: number; base: number; vat: number }>;
+  totalIncVat: number; // i øre
+  freeTextNote: string;
+  dueAt: Date;
+  issuedAt: Date;
+  company: CompanyProfile;
+  customer: {
+    name: string;
+    address?: string | null;
+    zipCode?: string | null;
+    city?: string | null;
+    country?: string | null;
+    email?: string | null;
+  };
+  lines: Array<{
+    description: string;
+    qty: number;
+    unitPrice: number; // øre
+    vatRate: number; // %
+    sum: number; // øre
+  }>;
+  order?: Pick<Order, "id" | "wooOrderId">;
+}
+
+function fmtNok(ore: number): string {
+  const kr = ore / 100;
+  return kr.toLocaleString("nb-NO", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function fmtDate(d: Date): string {
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  return `${dd}.${mm}.${d.getFullYear()}`;
+}
+
+/**
+ * Genererer en faktura-PDF som en Buffer. Layout: A4-portrait, tre seksjoner
+ * separert med tynne horisontale linjer.
+ */
+export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Buffer> {
+  return await new Promise<Buffer>((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({ size: "A4", margin: 50 });
+      const chunks: Buffer[] = [];
+      doc.on("data", (chunk) => chunks.push(chunk as Buffer));
+      doc.on("end", () => resolve(Buffer.concat(chunks)));
+      doc.on("error", reject);
+
+      // ===== SEKSJON 1: AVSENDER (firma) =====
+      doc.fontSize(18).font("Helvetica-Bold").text(input.company.name, { align: "left" });
+      doc.fontSize(9).font("Helvetica");
+      const companyLines: string[] = [];
+      if (input.company.legalName && input.company.legalName !== input.company.name) {
+        companyLines.push(input.company.legalName);
+      }
+      if (input.company.address) companyLines.push(input.company.address);
+      const cityLine = [input.company.postalCode, input.company.city].filter(Boolean).join(" ");
+      if (cityLine) companyLines.push(cityLine);
+      if (input.company.country && input.company.country !== "NO") {
+        companyLines.push(input.company.country);
+      }
+      if (input.company.orgNumber) {
+        const vatTag = input.company.vatRegistered ? " MVA" : "";
+        companyLines.push(`Org.nr: ${input.company.orgNumber}${vatTag}`);
+      }
+      if (input.company.email) companyLines.push(`E-post: ${input.company.email}`);
+      if (input.company.phone) companyLines.push(`Telefon: ${input.company.phone}`);
+      doc.text(companyLines.join("\n"));
+
+      // FAKTURA-tittel + nummer (høyre side)
+      doc.font("Helvetica-Bold").fontSize(22)
+        .text("FAKTURA", 400, 50, { align: "right", width: 145 });
+      doc.font("Helvetica").fontSize(10)
+        .text(`Nr: ${input.invoiceNumber}`, 400, 80, { align: "right", width: 145 })
+        .text(`Dato: ${fmtDate(input.issuedAt)}`, 400, 95, { align: "right", width: 145 })
+        .text(`Forfall: ${fmtDate(input.dueAt)}`, 400, 110, { align: "right", width: 145 });
+
+      doc.moveTo(50, 180).lineTo(545, 180).strokeColor("#cccccc").stroke();
+
+      // ===== SEKSJON 2: MOTTAKER + FAKTURA-DETALJER =====
+      doc.fontSize(10).font("Helvetica-Bold").text("Faktureres til:", 50, 195);
+      doc.font("Helvetica").fontSize(10);
+      const customerLines = [
+        input.customer.name,
+        input.customer.address,
+        [input.customer.zipCode, input.customer.city].filter(Boolean).join(" "),
+        input.customer.country && input.customer.country !== "NO" ? input.customer.country : null,
+        input.customer.email,
+      ].filter(Boolean) as string[];
+      doc.text(customerLines.join("\n"), 50, 210);
+
+      // Linjer-tabell
+      const tableTop = 300;
+      doc.font("Helvetica-Bold").fontSize(9);
+      doc.text("Beskrivelse", 50, tableTop);
+      doc.text("Antall", 280, tableTop, { width: 50, align: "right" });
+      doc.text("Enhetspris", 340, tableTop, { width: 70, align: "right" });
+      doc.text("MVA%", 415, tableTop, { width: 40, align: "right" });
+      doc.text("Sum", 460, tableTop, { width: 85, align: "right" });
+      doc.moveTo(50, tableTop + 14).lineTo(545, tableTop + 14).stroke();
+
+      doc.font("Helvetica").fontSize(9);
+      let y = tableTop + 22;
+      for (const line of input.lines) {
+        doc.text(line.description, 50, y, { width: 220 });
+        doc.text(String(line.qty), 280, y, { width: 50, align: "right" });
+        doc.text(fmtNok(line.unitPrice), 340, y, { width: 70, align: "right" });
+        doc.text(`${line.vatRate}%`, 415, y, { width: 40, align: "right" });
+        doc.text(fmtNok(line.sum), 460, y, { width: 85, align: "right" });
+        y += 18;
+      }
+
+      // MVA-spesifikasjon
+      y += 10;
+      doc.moveTo(50, y).lineTo(545, y).strokeColor("#cccccc").stroke();
+      y += 10;
+      doc.font("Helvetica-Bold").fontSize(9).text("MVA-spesifikasjon", 50, y);
+      y += 14;
+      doc.font("Helvetica").fontSize(9);
+      doc.text("Sats", 50, y, { width: 60 });
+      doc.text("Grunnlag", 110, y, { width: 100, align: "right" });
+      doc.text("MVA", 215, y, { width: 100, align: "right" });
+      y += 12;
+      let totalBase = 0;
+      let totalVat = 0;
+      for (const v of input.vatBreakdown) {
+        doc.text(`${v.rate}%`, 50, y, { width: 60 });
+        doc.text(fmtNok(v.base), 110, y, { width: 100, align: "right" });
+        doc.text(fmtNok(v.vat), 215, y, { width: 100, align: "right" });
+        totalBase += v.base;
+        totalVat += v.vat;
+        y += 12;
+      }
+      doc.font("Helvetica-Bold").fontSize(11);
+      doc.text("Sum eks. MVA:", 340, y, { width: 120, align: "right" });
+      doc.text(`kr ${fmtNok(totalBase)}`, 460, y, { width: 85, align: "right" });
+      y += 16;
+      doc.text("MVA totalt:", 340, y, { width: 120, align: "right" });
+      doc.text(`kr ${fmtNok(totalVat)}`, 460, y, { width: 85, align: "right" });
+      y += 16;
+      doc.fontSize(13);
+      doc.text("Å BETALE:", 340, y, { width: 120, align: "right" });
+      doc.text(`kr ${fmtNok(input.totalIncVat)}`, 460, y, { width: 85, align: "right" });
+
+      // ===== SEKSJON 3: BETALING + FRITEKST =====
+      const payTop = Math.max(y + 50, 660);
+      doc.moveTo(50, payTop - 10).lineTo(545, payTop - 10).strokeColor("#cccccc").stroke();
+      doc.font("Helvetica-Bold").fontSize(11).text("Betalingsinformasjon", 50, payTop);
+      doc.font("Helvetica").fontSize(10);
+      const payLines: string[] = [];
+      if (input.company.bankAccount) payLines.push(`Konto: ${input.company.bankAccount}`);
+      if (input.company.iban) payLines.push(`IBAN: ${input.company.iban}`);
+      if (input.company.bic) payLines.push(`BIC: ${input.company.bic}`);
+      payLines.push(`KID: ${input.kid}`);
+      payLines.push(`Beløp: kr ${fmtNok(input.totalIncVat)}`);
+      payLines.push(`Forfall: ${fmtDate(input.dueAt)}`);
+      doc.text(payLines.join("\n"), 50, payTop + 16);
+
+      if (input.freeTextNote && input.freeTextNote.trim().length > 0) {
+        doc.font("Helvetica-Oblique").fontSize(9).fillColor("#444444")
+          .text(input.freeTextNote, 50, payTop + 110, { width: 495 });
+      }
+
+      doc.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}

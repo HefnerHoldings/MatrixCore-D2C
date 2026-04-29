@@ -363,6 +363,13 @@ export const orders = pgTable("orders", {
   frontId: varchar("front_id"),
   paymentMethod: text("payment_method"),
   paymentStatus: text("payment_status"),
+  // Task #223: ordre-motor. 'woo' = speilet fra Woo, fakturerer via Woo.
+  // 'internal' = full eierskap her, fakturerer via InvoiceService.
+  engine: text("engine").default("woo"),
+  // Task #223: hvordan faktura når kunden — 'in_package' (3PL legger PDF i
+  // pakken), 'email' (sendes ved shipped), 'portal_only' (henter på min-side).
+  deliveryMethod: text("delivery_method").default("portal_only"),
+  withdrawalDeadline: timestamp("withdrawal_deadline"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),

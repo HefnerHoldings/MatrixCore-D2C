@@ -1,0 +1,157 @@
+// Faktura + 3PL — Task #223 (T2). Bygger på `invoices`-fundamentet fra
+// T1 (`shared/schema/fronts.ts`) og legger til sekvens, ledger, arkiv og
+// shipments. Se `docs/architecture/04-invoice-lifecycle.md` og
+// `docs/architecture/05-3pl-integration.md`.
+
+import { sql } from "drizzle-orm";
+import { pgTable, text, varchar, timestamp, integer, bigint, index, uniqueIndex, jsonb, date } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod";
+
+// =====================================================================
+// invoice_sequence — atomisk per kalender-år. Postgres advisory lock
+// pr. år beskytter inkrement. Format på endelig nummer: YYYY-NN-NNNNN.
+// =====================================================================
+export const invoiceSequence = pgTable("invoice_sequence", {
+  year: integer("year").primaryKey(),
+  nextNumber: integer("next_number").notNull().default(1),
+  prefix: text("prefix").notNull().default("01"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type InvoiceSequence = typeof invoiceSequence.$inferSelect;
+
+// =====================================================================
+// invoice_ledger — uendret hendelses-logg. INSERT-only (aldri UPDATE/
+// DELETE). Restkontroll = SUM(amount) per invoiceId. Positive beløp =
+// fordring, negative = innbetaling/kredit.
+// =====================================================================
+export const invoiceLedger = pgTable("invoice_ledger", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  invoiceId: varchar("invoice_id").notNull(),
+  eventType: text("event_type").notNull(), // 'issued' | 'payment' | 'credit' | 'writeoff' | 'void' | 'reminder' | 'inkasso'
+  amount: bigint("amount", { mode: "number" }).notNull(), // i øre
+  currency: text("currency").default("NOK"),
+  reference: text("reference"),
+  description: text("description"),
+  occurredAt: timestamp("occurred_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("invoice_ledger_invoice_idx").on(table.invoiceId),
+  index("invoice_ledger_event_idx").on(table.eventType),
+  index("invoice_ledger_occurred_idx").on(table.occurredAt),
+]);
+
+export const insertInvoiceLedgerSchema = createInsertSchema(invoiceLedger).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertInvoiceLedger = z.infer<typeof insertInvoiceLedgerSchema>;
+export type InvoiceLedger = typeof invoiceLedger.$inferSelect;
+
+// =====================================================================
+// invoice_archive — sha256 + retention pr. fakturanummer. 10 års
+// oppbevaringsplikt iht. Bokføringsloven §13.
+// =====================================================================
+export const invoiceArchive = pgTable("invoice_archive", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  invoiceId: varchar("invoice_id").notNull(),
+  invoiceNumber: text("invoice_number").notNull(),
+  pdfPath: text("pdf_path").notNull(),
+  pdfHash: text("pdf_hash").notNull(),
+  byteLength: integer("byte_length"),
+  archivedAt: timestamp("archived_at").defaultNow().notNull(),
+  retentionUntil: timestamp("retention_until").notNull(),
+}, (table) => [
+  uniqueIndex("invoice_archive_number_uq").on(table.invoiceNumber),
+  index("invoice_archive_invoice_idx").on(table.invoiceId),
+  index("invoice_archive_retention_idx").on(table.retentionUntil),
+]);
+
+export const insertInvoiceArchiveSchema = createInsertSchema(invoiceArchive).omit({
+  id: true,
+  archivedAt: true,
+});
+export type InsertInvoiceArchive = z.infer<typeof insertInvoiceArchiveSchema>;
+export type InvoiceArchive = typeof invoiceArchive.$inferSelect;
+
+// =====================================================================
+// invoice_extra — utvider eksisterende `invoices` (T1) med T2-felt som
+// IKKE rommes i T1-skjemaet. Lagres som separat sidekick-tabell for å
+// ikke endre kontrakten på `invoices` mens andre features bygges. 1:1 på
+// invoiceId.
+// =====================================================================
+export const invoiceExtra = pgTable("invoice_extra", {
+  invoiceId: varchar("invoice_id").primaryKey(),
+  deliveryMethod: text("delivery_method").notNull().default("portal_only"), // 'in_package' | 'email' | 'portal_only'
+  kid: text("kid"),
+  vatBreakdown: jsonb("vat_breakdown").default(sql`'[]'::jsonb`), // [{rate, base, vat}]
+  freeTextNote: text("free_text_note"),
+  pdfHash: text("pdf_hash"),
+  archivedAt: timestamp("archived_at"),
+  voidedAt: timestamp("voided_at"),
+  voidReason: text("void_reason"),
+  creditNoteOf: varchar("credit_note_of"), // -> invoices.id (originalen)
+  reminderCount: integer("reminder_count").default(0),
+  lastReminderAt: timestamp("last_reminder_at"),
+  inkassoNoticeAt: timestamp("inkasso_notice_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("invoice_extra_kid_idx").on(table.kid),
+  index("invoice_extra_delivery_idx").on(table.deliveryMethod),
+  index("invoice_extra_credit_of_idx").on(table.creditNoteOf),
+]);
+
+export const insertInvoiceExtraSchema = createInsertSchema(invoiceExtra).omit({
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertInvoiceExtra = z.infer<typeof insertInvoiceExtraSchema>;
+export type InvoiceExtra = typeof invoiceExtra.$inferSelect;
+
+// =====================================================================
+// shipments — 3PL-sendinger pr. ordre. providerRef er idempotency-key
+// inn. events-arrayen aggregerer carrier-tracking-events.
+// =====================================================================
+export const shipments = pgTable("shipments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").notNull(),
+  frontId: varchar("front_id"),
+  partnerId: text("partner_id"),         // matcher system_settings.threepl_partners.{id}
+  providerRef: text("provider_ref"),      // 3PL-side idempotency-key
+  trackingNumber: text("tracking_number"),
+  carrier: text("carrier"),               // 'postnord' | 'bring' | 'helthjem'
+  status: text("status").notNull().default("pending"), // pending|picking|shipped|delivered|returned|cancelled
+  events: jsonb("events").default(sql`'[]'::jsonb`),
+  shippedAt: timestamp("shipped_at"),
+  deliveredAt: timestamp("delivered_at"),
+  cancelledAt: timestamp("cancelled_at"),
+  cancelReason: text("cancel_reason"),
+  withdrawalDeadline: timestamp("withdrawal_deadline"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("shipments_order_idx").on(table.orderId),
+  index("shipments_tracking_idx").on(table.trackingNumber),
+  index("shipments_status_idx").on(table.status),
+  index("shipments_partner_idx").on(table.partnerId),
+  uniqueIndex("shipments_partner_ref_uq").on(table.partnerId, table.providerRef),
+]);
+
+export const insertShipmentSchema = createInsertSchema(shipments).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertShipment = z.infer<typeof insertShipmentSchema>;
+export type Shipment = typeof shipments.$inferSelect;
+
+// Tracking-event-form (lagres i shipments.events som array av disse)
+export interface TrackingEvent {
+  type: string; // pickup | in_transit | out_for_delivery | delivered | returned | failed
+  occurredAt: string; // iso
+  location?: string;
+  rawId?: string; // dedup-id fra carrier
+  raw?: unknown;
+}

@@ -180,6 +180,7 @@ async function runQuickTasks(): Promise<void> {
     }
 
     const { processSubscriptionRenewals } = await import("./subscription-renewals");
+    const { pollAllShipmentTracking } = await import("../services/threepl/tracking-poller");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -188,9 +189,10 @@ async function runQuickTasks(): Promise<void> {
       processReviewRequests(),
       processScheduledRuns(),
       processSubscriptionRenewals(),
+      pollAllShipmentTracking(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "TrackingPoller"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -244,14 +246,16 @@ async function runDailyTasks(): Promise<void> {
   try {
     logger.info("Scheduler", `Running daily tasks for ${today}`);
 
+    const { flagOverdueInvoices } = await import("../services/billing/invoice-service");
     const results = await Promise.allSettled([
       processDropoutAnalysis(),
       processAutomatedAudienceSync(),
       processAdDataReminders(),
       processExperimentCheck(),
+      flagOverdueInvoices(),
     ]);
 
-    const tasks = ["DropoutAnalysis", "AudienceSync", "AdDataReminders", "ExperimentCheck"];
+    const tasks = ["DropoutAnalysis", "AudienceSync", "AdDataReminders", "ExperimentCheck", "OverdueInvoiceFlag"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

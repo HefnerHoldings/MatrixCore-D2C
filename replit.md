@@ -283,3 +283,27 @@ T1 av ordre-arkitekturen: bygget grunnlaget for at matrixcore-hub kan drive fler
 - `npm run db:push --force` ble igjen blokkert på samme parent_order_id-rename-prompt (pre-eksisterende drift fra task #201, ikke fra task #222). Bypassed med direkte SQL `ALTER TABLE … ADD COLUMN IF NOT EXISTS …` for samtlige nye tilegg — funksjonelt ekvivalent med additive db:push, ingen ID-endringer, ingen drops. `scripts/db-push-noninteractive.sh` (fra #201) burde fungere som permanent fiks; ikke endret i denne tasken.
 - Backward-compat garantert: alle nye `front_id`-kolonner er nullable; eldre kode som ikke vet om fronter fortsetter å fungere; `ensureDefaultFront` kjører ved hver oppstart og backfiller idempotent.
 - Plattform-modus default = `hybrid` for nye installasjoner (Woo + Matrixcore side om side). Bytte via `PATCH /api/admin/system-settings` body `{ platform_mode: { mode: "..." } }` eller via UI-bryteren i Innstillinger.
+
+### Faktura + 3PL + Regnskap (Apr 29, 2026 — task #223)
+T2 av ordre-arkitekturen: faktura-kjernen, 3PL-kontrakten og NS 4102-regnskap. Se `docs/architecture/04-invoice-lifecycle.md` (sekvens-bevarende fakturanummer YYYY-NN-NNNNN, KID mod-10, 3-seksjons PDF, void-på-PDF-feil), `05-3pl-integration.md` (X-3PL-Key/Sign/TS HMAC-auth, 4 endepunkter under `/api/3pl/v1/*`, idempotens på `(partnerId, providerRef)`), `06-accounting.md` (NS 4102-kontoplan, doble bokførings-rader, periode-låsing med CSV/SIE/SAF-T-eksport).
+
+**Nye tabeller (`shared/schema/billing.ts` + `accounting.ts`):** `invoice_sequence`, `invoice_ledger`, `invoice_archive`, `shipments`, `accounting_accounts`, `accounting_periods`, `accounting_entries`, `accounting_voucher_seq`, `bank_imports`, `unmatched_payments`. `invoices`-tabellen utvidet med `delivery_method`, `kid`, `vat_breakdown` (jsonb), `free_text_note`, `pdf_hash`, `archived_at`, `voided_at`, `void_reason`, `credit_note_of`. `orders`-tabellen utvidet med `engine` (woo/internal), `delivery_method` (in_package/email/portal_only), `withdrawal_deadline`.
+
+**Backend-tjenester:**
+- `server/services/billing/sequence.ts` — atomisk `assignNextInvoiceNumber(year)` med Postgres advisory-lock per år. Format `YYYY-01-NNNNN`.
+- `server/services/billing/kid.ts` — mod-10 (Luhn-variant) på fakturanummer, stabil reproduksjon.
+- `server/services/billing/pdf.ts` — 3-seksjons PDF (selger/kjøper, varelinjer + MVA-spek, KID/betalingsinfo) via PDFKit.
+- `server/services/billing/archive.ts` — SHA-256 + opplasting til `/.private/invoices/{year}/{nummer}.pdf` med 10-års retention.
+- `server/services/billing/invoice-service.ts` — `issueInvoice/markPaid/creditInvoice/voidInvoice/writeoff`. Sekvens-bevarende void-path: hvis PDF/arkiv feiler etter nummer-tildeling, skrives en `voided`-faktura med samme nummer + `voidReason='pdf_generation_failed'` (Bokføringsloven §10).
+- `server/services/billing/status-cron.ts` — daglig overdue-flagging.
+- `server/services/accounting/{chart-of-accounts,entries,periods,bank-import,exports,voucher-seq}.ts` — NS 4102-seed, doble bokføringer (Dr 1500 / Cr 3000+2700 ved issued, m.fl.), periode-låsing med CSV/SIE 4/SAF-T XML-eksport, OCR-flatfil + CAMT.054 XML-parser.
+- `server/services/threepl/{api-key-auth,shipment-service,tracking-poller,woo-hook}.ts` — HMAC-SHA-256-validering med 5-min skew + per-partner rate-limit, idempotens på `(partnerId, providerRef)`, carrier-stubs (postnord/bring/helthjem) som returnerer tom liste hvis creds mangler, Woo `order.completed` → samme `markShipped`-flyt.
+
+**Routes:** `server/routes/billing-admin.ts` (8 endepunkter under `/api/admin/billing/*`), `server/routes/accounting-admin.ts` (10 endepunkter under `/api/admin/accounting/*`), `server/routes/threepl.ts` (4 endepunkter under `/api/3pl/v1/*`). Alle wired i `server/routes.ts`.
+
+**Frontend-filer:** `client/src/pages/admin/_shell/Fakturaer.tsx` (KPIer + liste + drawer + restkontroll-tab), `Regnskap.tsx` (perioder med close-knapp + bank-import-opplasting + NS4102-seed). Begge under ny `ØKONOMI`-gruppe i `nettbutikkNav` og registrert i `_routes.ts`.
+
+**Drift-merknader:**
+- `npm run db:push --force` blokkert (samme parent_order_id-rename-prompt fra task #201). Brukte direkte `psql`-DDL hentet fra schema-filene for alle nye T2-tabeller + nullable kolonner. `scripts/db-push-noninteractive.sh` (fra #201) er den langsiktige fiksen.
+- Smoke-verifisert: alle nye admin-routes returnerer 200; `POST /api/admin/billing/invoices/issue` mot seedet `ord-test-1` produserte fakturanummer `2026-01-00001` med KID `202601000013`. Object-storage-sidecar avviste skriving i dev-containeren ("no allowed resources"), så sekvens-bevarende void-path utløstes — fakturanummeret er forbrukt iht. Bokføringsloven §10. Happy path forventes i produksjon der sidecar har tillatelser.
+- 3PL-poller, overdue-cron og Woo-hook registreres ved oppstart i `server/scheduler/index.ts`.

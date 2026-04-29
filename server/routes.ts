@@ -23,6 +23,9 @@ import { registerContentCategoryRoutes } from "./routes/content-categories";
 import { registerContentArticleRoutes } from "./routes/content-articles";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerSubscriptionAdminRoutes } from "./routes/subscriptions-admin";
+import { register3PLRoutes } from "./routes/threepl";
+import { registerBillingAdminRoutes } from "./routes/billing-admin";
+import { registerAccountingAdminRoutes } from "./routes/accounting-admin";
 import { registerSubscriptionCampaignRoutes } from "./routes/subscription-campaigns";
 import { registerTrackingRoutes } from "./routes/tracking";
 import { registerAnalyticsRoutes } from "./routes/analytics";
@@ -543,6 +546,9 @@ export async function registerRoutes(
   registerAiVisibilityRoutes(app);
   registerBrandbookRoutes(app);
   registerCommunicationLogRoutes(app);
+  register3PLRoutes(app);
+  registerBillingAdminRoutes(app);
+  registerAccountingAdminRoutes(app);
   app.use(emailTemplateRoutes);
 
   try {

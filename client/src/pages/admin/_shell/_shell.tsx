@@ -99,6 +99,13 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "rma",      label: "Returer",              icon: <span>↶</span>, badge: 7,  active: isActive("rma") },
       ],
     },
+    {
+      label: "ØKONOMI",
+      items: [
+        { id: "fakturaer", label: "Fakturaer",  icon: <span>¶</span>, active: isActive("fakturaer") },
+        { id: "regnskap",  label: "Regnskap",   icon: <span>∑</span>, active: isActive("regnskap") },
+      ],
+    },
   ];
 }
 

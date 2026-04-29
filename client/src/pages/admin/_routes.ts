@@ -64,6 +64,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       rma: "Returbehandling",
       loyal: "Lojalitetsprogram",
       rapport: "RapportBygger",
+      fakturaer: "Fakturaer",
+      regnskap: "Regnskap",
     },
   },
   innhold: {
