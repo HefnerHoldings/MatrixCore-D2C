@@ -9,6 +9,7 @@ import {
   useChannelSplit,
   useActivityStream,
   useInventoryAlerts,
+  useDefaultFront,
   formatNok,
   formatRelative,
   rowKeyboardProps,
@@ -58,6 +59,8 @@ export default function EcomKommandoSentral() {
   const chQ = useChannelSplit(1);
   const actQ = useActivityStream(8);
   const invQ = useInventoryAlerts();
+  const frontQ = useDefaultFront();
+  const frontTitle = frontQ.front?.name ?? (frontQ.isLoading ? "" : "Nettbutikk");
 
   const today = todayQ.data;
   const snap = snapQ.data;
@@ -194,7 +197,9 @@ export default function EcomKommandoSentral() {
       }
     >
       <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Butikk-puls</div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">
+          {frontTitle}
+        </div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
           {todayB ? `${todayB.orders} ordre i dag — ${formatNok(todayB.revenue)} kr i omsetning. Snitt ${formatNok(aov)} kr/ordre.` : "Henter dagens tall…"}
         </div>
