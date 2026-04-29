@@ -1363,6 +1363,64 @@ export function useMonthlyRevenue(months = 12) {
   });
 }
 
+export interface SubscriptionStats {
+  active: number;
+  cancelled: number;
+  onHold: number;
+  paused: number;
+  expired: number;
+  pendingCancel: number;
+  cancelAtPeriodEnd: number;
+  total: number;
+  avgDurationDays: number;
+  avgRenewals: number;
+  churnRate30d: number;
+  churned30d: number;
+  avgClv: number;
+  avgRecurringAmount: number;
+  mrrOre: number;
+  arrOre: number;
+  expectedNext30DaysOre: number;
+  renewalsLast30Days: number;
+  renewalSuccessRate: number;
+}
+
+export function useSubscriptionStats() {
+  return useQuery<SubscriptionStats>({
+    queryKey: ["/api/admin/subscriptions/stats"],
+    queryFn: () => fetchJson<SubscriptionStats>("/api/admin/subscriptions/stats"),
+  });
+}
+
+export interface AtRiskSubscriptionRow {
+  id: string;
+  status: string;
+  cancelAtPeriodEnd: boolean | null;
+  cancelledDate: string | null;
+  nextBillingAt: string | null;
+  recurringAmount: number | null;
+  billingPeriod: string | null;
+  totalRenewals: number | null;
+  engine: string;
+  planId: string | null;
+  startDate: string | null;
+  customerId: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  rfmSegment: string | null;
+  clv: number | null;
+}
+
+export function useAtRiskSubscriptions(limit = 10) {
+  const url = `/api/admin/subscriptions/at-risk?limit=${limit}`;
+  return useQuery<AtRiskSubscriptionRow[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<AtRiskSubscriptionRow[]>(url),
+  });
+}
+
 export interface ReviewRow {
   id: string;
   productId: string | null;
