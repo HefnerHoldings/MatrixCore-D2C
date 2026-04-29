@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   ShoppingCart,
@@ -13,9 +13,11 @@ import {
   Loader2,
   ExternalLink,
   ShieldAlert,
+  ShieldCheck,
   Fingerprint,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
+import { useToast } from "@/hooks/use-toast";
 import {
   Dialog,
   DialogContent,
@@ -51,7 +53,16 @@ function compositeScoreLabel(score: number): string {
   return "Trygg";
 }
 
+interface BehavioralProfileSummary {
+  id: string;
+  visitor_id: string;
+  manual_label: string | null;
+}
+
 export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
   const { data: journey, isLoading: journeyLoading } = useQuery<CustomerJourney>({
     queryKey: ["order-journey", order.id],
     queryFn: async () => {
@@ -64,6 +75,62 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
     queryKey: ["order-customer-link", order.id],
     queryFn: () => apiRequest<{ customerId: string | null }>(`/api/admin/orders/${order.id}/customer-link`),
     enabled: open,
+  });
+
+  // Task #325 — slå opp adferds-profilen for denne ordren slik at vi kan
+  // sette `manual_label` (confirmed_fraud / confirmed_safe) direkte fra
+  // ordrevisningen uten å hoppe til /admin/fraud/profiles. Bruker server-
+  // side `visitorId`-filter (lagt til i Task #310) for å hente nøyaktig
+  // én profil.
+  const profileQueryKey = ["order-behavioral-profile", order.visitorId] as const;
+  const { data: behavioralProfile } = useQuery<BehavioralProfileSummary | null>({
+    queryKey: profileQueryKey,
+    queryFn: async () => {
+      if (!order.visitorId) return null;
+      const res = await apiRequest<{ profiles: BehavioralProfileSummary[] }>(
+        `/api/admin/behavioral/profiles?visitorId=${encodeURIComponent(order.visitorId)}&limit=1`,
+      );
+      return res.profiles?.[0] ?? null;
+    },
+    enabled: open && !!order.visitorId,
+  });
+
+  const labelMutation = useMutation({
+    mutationFn: async (label: "confirmed_fraud" | "confirmed_safe" | "retire") => {
+      if (!behavioralProfile?.id) throw new Error("Mangler adferds-profil for denne ordren");
+      await apiRequest(`/api/admin/behavioral/profiles/${behavioralProfile.id}/label`, {
+        method: "POST",
+        body: JSON.stringify({ label, reason: "Markert fra ordrevisning" }),
+      });
+      return label;
+    },
+    onSuccess: (label) => {
+      // Oppdater chip-fargen lokalt uten reload — react-query cache holder
+      // OrderDetailDialog konsistent når brukeren lukker/åpner ordren igjen.
+      queryClient.setQueryData<BehavioralProfileSummary | null>(profileQueryKey, (prev) =>
+        prev
+          ? { ...prev, manual_label: label === "retire" ? null : label }
+          : prev,
+      );
+      // Profil-listen kan vise samme visitor — invalider for å unngå stale data.
+      queryClient.invalidateQueries({ queryKey: ["admin", "behavioral", "profiles"] });
+      toast({
+        title:
+          label === "confirmed_fraud"
+            ? "Markert som svindel"
+            : label === "confirmed_safe"
+              ? "Markert som trygg"
+              : "Etikett fjernet",
+        description: "Etiketten er sendt til adferds-motoren.",
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke oppdatere etikett",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
   });
 
   const timelineItems = journey
@@ -213,6 +280,22 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                     </span>
                   </div>
                 )}
+                {behavioralProfile?.manual_label === "confirmed_fraud" && (
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-medium bg-rose-50 text-rose-700 border-rose-200"
+                    data-testid="chip-manual-label"
+                  >
+                    <ShieldAlert size={12} /> Bekreftet svindel
+                  </span>
+                )}
+                {behavioralProfile?.manual_label === "confirmed_safe" && (
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-medium bg-emerald-50 text-emerald-700 border-emerald-200"
+                    data-testid="chip-manual-label"
+                  >
+                    <ShieldCheck size={12} /> Bekreftet trygg
+                  </span>
+                )}
                 {order.visitorId && (
                   <Link
                     href={`/admin/fraud/profiles?visitor=${encodeURIComponent(order.visitorId)}`}
@@ -223,6 +306,49 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                   </Link>
                 )}
               </div>
+
+              {/* Task #325 — la saksbehandlere merke ordren direkte uten å
+                  navigere til adferds-profilene. Skjules om ordren mangler
+                  visitor_id (da finnes det ingen profil å oppdatere) eller
+                  hvis profilen ennå ikke er materialisert (queue ikke kjørt). */}
+              {order.visitorId && behavioralProfile?.id && (
+                <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="actions-mark-fraud">
+                  <button
+                    type="button"
+                    disabled={labelMutation.isPending}
+                    onClick={() => labelMutation.mutate("confirmed_fraud")}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-rose-600 text-white border-rose-600 hover:bg-rose-700 disabled:opacity-50"
+                    data-testid="button-mark-fraud"
+                  >
+                    <ShieldAlert size={12} /> Marker som svindel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={labelMutation.isPending}
+                    onClick={() => labelMutation.mutate("confirmed_safe")}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 disabled:opacity-50"
+                    data-testid="button-mark-safe"
+                  >
+                    <ShieldCheck size={12} /> Marker som trygg
+                  </button>
+                  {behavioralProfile.manual_label && (
+                    <button
+                      type="button"
+                      disabled={labelMutation.isPending}
+                      onClick={() => labelMutation.mutate("retire")}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-white text-stone-700 border-stone-200 hover:bg-stone-50 disabled:opacity-50"
+                      data-testid="button-clear-label"
+                    >
+                      Fjern etikett
+                    </button>
+                  )}
+                  {labelMutation.isPending && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-stone-500" data-testid="text-label-saving">
+                      <Loader2 size={12} className="animate-spin" /> Lagrer…
+                    </span>
+                  )}
+                </div>
+              )}
               {order.signatureMatchIds && order.signatureMatchIds.length > 0 && (
                 <div className="mt-3">
                   <div className="text-[11px] uppercase tracking-wider text-stone-500 mb-1.5">
