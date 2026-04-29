@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { useFraudHighRisk, useFraudProfiles, useOrders, useOrderStats, formatNok, formatRelative, type FraudOrder, type OrderRow } from "@/hooks/useAdminApi";
 
@@ -374,6 +375,78 @@ export default function SvindelSenter() {
           </div>
         </Card>
       </div>
+
+      <TrackingFirewallSection />
     </NerveShell>
+  );
+}
+
+function TrackingFirewallSection() {
+  const queueQ = useQuery<{ ok: boolean; queue: Array<{ id: string; orderId: string; eventKind: string; status: string; attempts: number; lastError: string | null; createdAt: string }> }>({
+    queryKey: ["/api/admin/pending-tracking"],
+    refetchInterval: 30_000,
+  });
+  const blacklistQ = useQuery<{ ok: boolean; entries: Array<{ id: string; phone: string; reason: string | null; addedBy: string | null; createdAt: string }> }>({
+    queryKey: ["/api/admin/phone-blacklist"],
+  });
+  const queue = queueQ.data?.queue ?? [];
+  const entries = blacklistQ.data?.entries ?? [];
+  const grouped = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const q of queue) m.set(q.status, (m.get(q.status) ?? 0) + 1);
+    return Array.from(m.entries());
+  }, [queue]);
+
+  return (
+    <div className="grid grid-cols-12 gap-4 mt-4" data-testid="section-tracking-firewall">
+      <Card title="Tracking-firewall · pending kø" subtitle="Ordre med trackingGateStatus = pending — ingen pixels før admin godkjenner" className="col-span-7">
+        <div className="flex gap-2 mb-3">
+          {grouped.map(([k, n]) => (
+            <span key={k} className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700" data-testid={`pill-tracking-${k}`}>
+              {k}: <strong>{n}</strong>
+            </span>
+          ))}
+          {grouped.length === 0 && <span className="text-[11px] text-slate-400">Ingen ordrer i kø.</span>}
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12px]">
+            <thead className="text-[10px] uppercase text-slate-500">
+              <tr><th className="text-left py-1">Ordre</th><th className="text-left py-1">Event</th><th className="text-left py-1">Status</th><th className="text-right py-1">Forsøk</th></tr>
+            </thead>
+            <tbody>
+              {queue.slice(0, 12).map((q) => (
+                <tr key={q.id} className="border-t border-slate-100" data-testid={`row-tracking-${q.id}`}>
+                  <td className="py-1.5 font-mono text-[11px] text-slate-600">{q.orderId.slice(0, 8)}</td>
+                  <td className="py-1.5">{q.eventKind}</td>
+                  <td className="py-1.5">
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${q.status === "sent" ? "bg-emerald-50 text-emerald-700" : q.status === "discarded" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>{q.status}</span>
+                  </td>
+                  <td className="py-1.5 text-right text-slate-600">{q.attempts}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Card title="Telefon-svarteliste" subtitle="Numre som blokkeres globalt under checkout" className="col-span-5">
+        <div className="text-[11px] text-slate-500 mb-2" data-testid="text-blacklist-count">{entries.length} aktive oppføringer</div>
+        <div className="overflow-x-auto max-h-[260px]">
+          <table className="w-full text-[12px]">
+            <thead className="text-[10px] uppercase text-slate-500">
+              <tr><th className="text-left py-1">Telefon</th><th className="text-left py-1">Årsak</th></tr>
+            </thead>
+            <tbody>
+              {entries.slice(0, 12).map((e) => (
+                <tr key={e.id} className="border-t border-slate-100" data-testid={`row-blacklist-${e.id}`}>
+                  <td className="py-1.5 font-mono">{e.phone}</td>
+                  <td className="py-1.5 text-slate-600">{e.reason ?? "—"}</td>
+                </tr>
+              ))}
+              {entries.length === 0 && <tr><td colSpan={2} className="py-3 text-slate-400 text-center">Ingen oppføringer.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
   );
 }

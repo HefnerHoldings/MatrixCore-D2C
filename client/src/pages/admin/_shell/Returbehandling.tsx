@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, Sparkline, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
-import { useOrders, useOrderStats, formatNok, formatRelative, type OrderRow } from "@/hooks/useAdminApi";
+import { useOrders, useOrderStats, useWithdrawals, formatNok, formatRelative, type OrderRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rma");
@@ -34,15 +34,34 @@ function ordreLabel(o: OrderRow): string {
   return `${fn} ${ln}`.trim() || o.phone;
 }
 
+const withdrawalStatusTone: Record<string, "info" | "warn" | "ok" | "neutral" | "crit"> = {
+  pending:  "warn",
+  approved: "info",
+  rejected: "neutral",
+  refunded: "ok",
+};
+
+const withdrawalStatusLabel: Record<string, string> = {
+  pending:  "Mottatt",
+  approved: "Godkjent",
+  rejected: "Avvist",
+  refunded: "Refundert",
+};
+
 export default function Returbehandling() {
   const ordersQ = useOrders({ limit: 100 });
   const statsQ = useOrderStats(30);
+  const withdrawalsQ = useWithdrawals({ limit: 50 });
 
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
   const all = ordersQ.data || [];
   const stats = statsQ.data;
+  const withdrawals = withdrawalsQ.data?.withdrawals || [];
+  const pendingWithdrawals = withdrawals.filter((w) => w.withdrawal.status === "pending");
+  const refundedWithdrawals = withdrawals.filter((w) => w.withdrawal.status === "refunded");
+  const totalRefundedBelop = refundedWithdrawals.reduce((s, w) => s + Number(w.withdrawal.refundAmount || 0), 0);
 
   const cancelled = useMemo(
     () => all.filter((o) => ["cancelled", "refunded", "failed", "fraud_held"].includes(o.status)),
@@ -84,8 +103,66 @@ export default function Returbehandling() {
       }
     >
       <StateNote tone="warn" testId="state-disclaimer-rma">
-        Backend har ingen returer/RMA-tabell — siden viser kansellerte/feilede ordre fra orders-tabellen som proxy for retur-volum.
+        Angrerett-saker (under) kommer fra withdrawal_requests-tabellen og er koblet til kunde-portalen. Avbrutte ordre (lenger ned) er proxy for retur-volum inntil RMA-tabellen finnes.
       </StateNote>
+
+      <div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-section-title-angrerett">Angrerett-saker</div>
+        <div className="text-sm text-slate-500 mt-0.5">
+          {withdrawalsQ.isSuccess
+            ? `${pendingWithdrawals.length} ubehandlede · ${refundedWithdrawals.length} refundert · totalt ${formatNok(totalRefundedBelop)} kr utbetalt.`
+            : "Henter angrerett-saker…"}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-4 gap-4">
+        <KpiCard accent={accent} label="UBEHANDLEDE" value={String(pendingWithdrawals.length)} sub="status: pending" delta={`${withdrawals.length} totalt`} deltaTone="neutral" icon="⏳" />
+        <KpiCard accent={accent} label="GODKJENT" value={String(withdrawals.filter((w) => w.withdrawal.status === "approved").length)} sub="venter på refusjon" delta="—" deltaTone="neutral" icon="✓" />
+        <KpiCard accent={accent} label="REFUNDERT" value={String(refundedWithdrawals.length)} sub="ferdig utbetalt" delta={`${formatNok(totalRefundedBelop)} kr`} deltaTone="up" icon="$" />
+        <KpiCard accent={accent} label="AVVIST" value={String(withdrawals.filter((w) => w.withdrawal.status === "rejected").length)} sub="status: rejected" delta="—" deltaTone="neutral" icon="×" />
+      </div>
+
+      <Card title="Angrerett-saker — kunde-initiert" subtitle={`Forbrukertilsynet 14-dagers skjema · ${withdrawals.length} saker hentet`}>
+        {withdrawalsQ.isLoading && <StateNote testId="state-withdrawal-loading">Henter angrerett-saker…</StateNote>}
+        {withdrawalsQ.isError && <StateNote testId="state-withdrawal-error" tone="warn">Feil: {(withdrawalsQ.error as Error).message}</StateNote>}
+        {withdrawalsQ.isSuccess && withdrawals.length === 0 && <StateNote testId="state-withdrawal-empty">Ingen angrerett-saker registrert ennå.</StateNote>}
+        {withdrawals.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2">Mottatt</th>
+                <th className="text-left">Kunde</th>
+                <th className="text-left">Front</th>
+                <th className="text-left">Ordre</th>
+                <th className="text-right">Beløp</th>
+                <th className="text-left pl-4">Status</th>
+                <th className="text-left">Begrunnelse</th>
+                <th className="text-right">Handling</th>
+              </tr>
+            </thead>
+            <tbody>
+              {withdrawals.slice(0, 30).map(({ withdrawal: w, order, customer, front }) => {
+                const navn = customer ? `${customer.firstName || ""} ${customer.lastName || ""}`.trim() || (customer.email || "—") : (order ? `${order.firstName || ""} ${order.lastName || ""}`.trim() : "—");
+                const belop = w.refundAmount != null ? Number(w.refundAmount) : Number(order?.orderValue || 0);
+                return (
+                  <tr key={w.id} className="border-b border-slate-50 last:border-0" data-testid={`row-withdrawal-${w.id}`}>
+                    <td className="py-2.5 text-[11px] text-slate-500">{formatRelative(w.requestedAt)}</td>
+                    <td className="text-slate-800 text-[13px]">{navn || "—"}</td>
+                    <td className="text-slate-600 text-[12px]">{front?.name || "—"}</td>
+                    <td className="font-mono text-[12px] text-slate-700">{order?.wooOrderId || w.orderId.slice(0, 8)}</td>
+                    <td className="text-right font-semibold tabular-nums">{formatNok(belop)}</td>
+                    <td className="pl-4"><StatusPill tone={withdrawalStatusTone[w.status] || "neutral"}>{withdrawalStatusLabel[w.status] || w.status}</StatusPill></td>
+                    <td className="text-slate-600 text-[12px] max-w-[260px] truncate" title={w.reason || ""}>{w.reason || "—"}</td>
+                    <td className="text-right">
+                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-behandle-withdrawal-${w.id}`}>Åpne →</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </Card>
 
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Avbrutte ordre-saker</div>

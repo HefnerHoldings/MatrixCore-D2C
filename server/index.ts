@@ -150,6 +150,52 @@ function gracefulShutdown(signal: string) {
 (async () => {
   await registerRoutes(httpServer, app);
 
+  // Aktivér PSP billing-adaptere for abo-fornyelser hvis konfigurert.
+  // Vi bruker en composite-adapter som per ordre/subscription velger
+  // Vipps eller Stripe basert på siste betaling. Stripe er fallback.
+  try {
+    const { db } = await import("./db");
+    const { paymentProviders } = await import("@shared/schema/payments");
+    const { eq, and } = await import("drizzle-orm");
+    const { setBillingAdapter } = await import("./services/billing-adapter");
+    const { StripeBillingAdapter } = await import("./services/payments/stripe-billing-adapter");
+    const { VippsBillingAdapter } = await import("./services/payments/vipps-billing-adapter");
+
+    const [stripeRow] = await db.select().from(paymentProviders)
+      .where(and(eq(paymentProviders.provider, "stripe"), eq(paymentProviders.isActive, true)))
+      .limit(1);
+    const [vippsRow] = await db.select().from(paymentProviders)
+      .where(and(eq(paymentProviders.provider, "vipps"), eq(paymentProviders.isActive, true)))
+      .limit(1);
+
+    if (stripeRow && vippsRow) {
+      const stripe = new StripeBillingAdapter();
+      const vipps = new VippsBillingAdapter();
+      // Composite: prøv Vipps først hvis subscription tidligere brukte
+      // Vipps; ellers Stripe. Begge returnerer noop hvis de ikke matcher.
+      setBillingAdapter({
+        name: "composite-stripe-vipps",
+        async chargeRenewal(order) {
+          const v = await vipps.chargeRenewal(order);
+          if (v.ok && v.reference && !v.reference.startsWith("noop-")) return v;
+          if (!v.ok) return v;
+          return stripe.chargeRenewal(order);
+        },
+      });
+      logger.info("Bootstrap", "Composite billing-adapter (Vipps + Stripe) aktivert.");
+    } else if (stripeRow) {
+      const { maybeActivateStripeBilling } = await import("./services/payments/stripe-billing-adapter");
+      await maybeActivateStripeBilling();
+    } else if (vippsRow) {
+      setBillingAdapter(new VippsBillingAdapter());
+      logger.info("Bootstrap", "Vipps billing-adapter aktivert (ingen Stripe-konfig).");
+    } else {
+      logger.info("Bootstrap", "Ingen aktiv PSP-konfig — beholder noop billing-adapter.");
+    }
+  } catch (err) {
+    logger.warn("Bootstrap", "PSP billing-adapter kunne ikke aktiveres", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent) return;
     const status = err.status || err.statusCode || 500;

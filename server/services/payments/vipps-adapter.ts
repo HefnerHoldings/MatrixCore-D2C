@@ -1,0 +1,493 @@
+// Task #229 (T8) — `VippsAdapter`.
+//
+// Implementerer `PaymentProvider`-interface mot Vipps ePayment v1 + Recurring
+// v3. Det finnes ingen offisiell Node-SDK; vi bygger en tynn klient over
+// `fetch`. Alle credentials hentes via `payment-provider-registry.ts` per
+// front. Kasser `PaymentProviderError` på all feil så ruter-/UI-laget kan
+// returnere riktig HTTP-status.
+
+import crypto from "crypto";
+import { db } from "../../db";
+import { eq, and, sql } from "drizzle-orm";
+import { payments } from "@shared/schema/payments";
+import {
+  type PaymentProvider,
+  type PaymentProviderMode,
+  type CreatePaymentIntentArgs,
+  type CreatePaymentIntentResult,
+  type CreateCheckoutSessionArgs,
+  type CreateCheckoutSessionResult,
+  type CreateSubscriptionArgs,
+  type CreateSubscriptionResult,
+  type RefundArgs,
+  type RefundResult,
+  type VerifyWebhookResult,
+  type PaymentStatus,
+  PaymentProviderError,
+} from "./payment-provider";
+
+export interface VippsAdapterDeps {
+  frontId: string | null;
+  providerAccountId: string;
+  mode: PaymentProviderMode;
+  clientId: string;
+  clientSecret: string;            // = paymentProviders.secretKey
+  subscriptionKey: string;
+  merchantSerialNumber: string;
+  webhookSecret: string;
+}
+
+const API_BASE: Record<PaymentProviderMode, string> = {
+  test: "https://apitest.vipps.no",
+  live: "https://api.vipps.no",
+};
+
+interface AccessTokenCacheEntry {
+  token: string;
+  expiresAt: number;
+}
+
+/**
+ * Mapper Vipps ePayment-status til vår interne `PaymentStatus`. Listen er
+ * komplett mht. v1-states; ukjent status faller tilbake til `pending`.
+ */
+export function mapVippsState(state: string | undefined | null): PaymentStatus {
+  switch ((state ?? "").toUpperCase()) {
+    case "AUTHORIZED":
+      return "requires_action"; // venter på capture i fanger-flyt
+    case "CAPTURED":
+      return "succeeded";
+    case "REFUNDED":
+      return "refunded";
+    case "PARTIALLY_REFUNDED":
+      return "partially_refunded";
+    case "ABORTED":
+    case "EXPIRED":
+    case "TERMINATED":
+      return "cancelled";
+    case "FAILED":
+      return "failed";
+    case "CREATED":
+    default:
+      return "pending";
+  }
+}
+
+export class VippsAdapter implements PaymentProvider {
+  readonly name = "vipps";
+  readonly mode: PaymentProviderMode;
+  private readonly frontId: string | null;
+  private readonly providerAccountId: string;
+  private readonly clientId: string;
+  private readonly clientSecret: string;
+  private readonly subscriptionKey: string;
+  private readonly merchantSerialNumber: string;
+  private readonly webhookSecret: string;
+  private tokenCache: AccessTokenCacheEntry | null = null;
+
+  constructor(deps: VippsAdapterDeps) {
+    if (!deps.clientSecret || !deps.clientId || !deps.subscriptionKey || !deps.merchantSerialNumber) {
+      throw new PaymentProviderError(
+        "vipps credentials incomplete (clientId/clientSecret/subscriptionKey/msn required)",
+        "vipps_credentials_missing",
+        500,
+      );
+    }
+    this.frontId = deps.frontId;
+    this.providerAccountId = deps.providerAccountId;
+    this.mode = deps.mode;
+    this.clientId = deps.clientId;
+    this.clientSecret = deps.clientSecret;
+    this.subscriptionKey = deps.subscriptionKey;
+    this.merchantSerialNumber = deps.merchantSerialNumber;
+    this.webhookSecret = deps.webhookSecret;
+  }
+
+  private get baseUrl(): string {
+    return API_BASE[this.mode];
+  }
+
+  private async getAccessToken(): Promise<string> {
+    const now = Date.now();
+    if (this.tokenCache && this.tokenCache.expiresAt > now + 30_000) {
+      return this.tokenCache.token;
+    }
+    const res = await fetch(`${this.baseUrl}/accesstoken/get`, {
+      method: "POST",
+      headers: {
+        "client_id": this.clientId,
+        "client_secret": this.clientSecret,
+        "Ocp-Apim-Subscription-Key": this.subscriptionKey,
+        "Merchant-Serial-Number": this.merchantSerialNumber,
+      },
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new PaymentProviderError(
+        `vipps token-exchange failed (${res.status}): ${body}`,
+        "vipps_auth_failed",
+        res.status >= 500 ? 502 : 400,
+      );
+    }
+    const json = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!json.access_token) {
+      throw new PaymentProviderError("vipps token response missing access_token", "vipps_auth_failed", 502);
+    }
+    const ttlMs = (Number(json.expires_in ?? 3600) - 60) * 1000;
+    this.tokenCache = { token: json.access_token, expiresAt: now + Math.max(ttlMs, 60_000) };
+    return json.access_token;
+  }
+
+  private async vippsFetch(path: string, init: { method?: string; body?: unknown; idempotencyKey?: string }): Promise<unknown> {
+    const token = await this.getAccessToken();
+    const headers: Record<string, string> = {
+      "Authorization": `Bearer ${token}`,
+      "Ocp-Apim-Subscription-Key": this.subscriptionKey,
+      "Merchant-Serial-Number": this.merchantSerialNumber,
+      "Vipps-System-Name": "RoyalTan-Matrixcore",
+      "Vipps-System-Version": "1.0.0",
+      "Content-Type": "application/json",
+    };
+    if (init.idempotencyKey) headers["Idempotency-Key"] = init.idempotencyKey;
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method: init.method ?? "POST",
+      headers,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    });
+    const text = await res.text();
+    let json: unknown = null;
+    if (text) {
+      try { json = JSON.parse(text); } catch { /* leave as text */ }
+    }
+    if (!res.ok) {
+      const errCode = (json as { type?: string; detail?: string } | null)?.type ?? `vipps_http_${res.status}`;
+      const errMsg = (json as { detail?: string; title?: string } | null)?.detail
+        ?? (json as { title?: string } | null)?.title
+        ?? text
+        ?? `Vipps ${res.status}`;
+      throw new PaymentProviderError(errMsg, errCode, res.status >= 500 ? 502 : 400);
+    }
+    return json;
+  }
+
+  // ------------------------------------------------------------------
+  // PaymentProvider implementation
+  // ------------------------------------------------------------------
+
+  async createPaymentIntent(args: CreatePaymentIntentArgs): Promise<CreatePaymentIntentResult> {
+    if (args.amount <= 0) {
+      throw new PaymentProviderError("amount must be > 0", "invalid_amount", 400);
+    }
+    if (args.offSession) {
+      // Vipps ePayment har ingen off-session — det krever Recurring.
+      throw new PaymentProviderError(
+        "vipps off-session belasting krever Recurring Agreement (bruk createSubscription + chargeAgreement)",
+        "vipps_offsession_unsupported",
+        400,
+      );
+    }
+    // Generér en kort, unik `reference` (Vipps krever 8-50 alphanumeric tegn).
+    const reference = (args.idempotencyKey ?? `${args.orderId}-${Date.now().toString(36)}`).replace(/[^A-Za-z0-9-]/g, "").slice(0, 50);
+    const created = await this.vippsFetch("/epayment/v1/payments", {
+      method: "POST",
+      idempotencyKey: reference,
+      body: {
+        reference,
+        amount: { value: args.amount, currency: args.currency.toUpperCase() },
+        paymentMethod: { type: "WALLET" },
+        customer: args.customer?.phone ? { phoneNumber: args.customer.phone.replace(/^\+/, "") } : undefined,
+        userFlow: "WEB_REDIRECT",
+        returnUrl: (args.metadata?.returnUrl as string | undefined) ?? "https://example.com/return",
+        paymentDescription: args.description ?? `Ordre ${args.orderId}`,
+        metadata: {
+          orderId: args.orderId,
+          frontId: this.frontId ?? "",
+        },
+      },
+    }) as { redirectUrl?: string; reference?: string };
+
+    const inserted = await db
+      .insert(payments)
+      .values({
+        orderId: args.orderId,
+        frontId: this.frontId ?? null,
+        provider: "vipps",
+        providerAccountId: this.providerAccountId,
+        status: "pending",
+        amount: args.amount,
+        currency: args.currency.toUpperCase(),
+        providerPaymentIntentId: reference,
+        metadata: {
+          mode: this.mode,
+          redirectUrl: created.redirectUrl,
+          ...(args.metadata ?? {}),
+        },
+      })
+      .onConflictDoUpdate({
+        target: [payments.provider, payments.providerPaymentIntentId],
+        set: { updatedAt: new Date() },
+      })
+      .returning({ id: payments.id });
+
+    return {
+      paymentId: inserted[0].id,
+      providerPaymentIntentId: reference,
+      // Vipps har ikke client-secret-konsept som Stripe; redirect er kanalen.
+      clientSecret: created.redirectUrl ?? null,
+      status: "pending",
+      amount: args.amount,
+      currency: args.currency.toUpperCase(),
+    };
+  }
+
+  async createCheckoutSession(args: CreateCheckoutSessionArgs): Promise<CreateCheckoutSessionResult> {
+    // Vipps ePayment er én og samme "session" som intent — vi bruker
+    // `WEB_REDIRECT` userFlow med returnUrl satt til kundens success-URL.
+    const reference = `${args.orderId}-${Date.now().toString(36)}`.replace(/[^A-Za-z0-9-]/g, "").slice(0, 50);
+    const created = await this.vippsFetch("/epayment/v1/payments", {
+      method: "POST",
+      idempotencyKey: reference,
+      body: {
+        reference,
+        amount: { value: args.amount, currency: args.currency.toUpperCase() },
+        paymentMethod: { type: "WALLET" },
+        customer: args.customer?.phone ? { phoneNumber: args.customer.phone.replace(/^\+/, "") } : undefined,
+        userFlow: "WEB_REDIRECT",
+        returnUrl: args.successUrl,
+        paymentDescription: args.description ?? `Ordre ${args.orderId}`,
+        metadata: {
+          orderId: args.orderId,
+          frontId: this.frontId ?? "",
+          cancelUrl: args.cancelUrl,
+        },
+      },
+    }) as { redirectUrl?: string };
+
+    const inserted = await db
+      .insert(payments)
+      .values({
+        orderId: args.orderId,
+        frontId: this.frontId ?? null,
+        provider: "vipps",
+        providerAccountId: this.providerAccountId,
+        status: "pending",
+        amount: args.amount,
+        currency: args.currency.toUpperCase(),
+        providerCheckoutSessionId: reference,
+        providerPaymentIntentId: reference,
+        metadata: { mode: this.mode, redirectUrl: created.redirectUrl, ...(args.metadata ?? {}) },
+      })
+      .returning({ id: payments.id });
+
+    return {
+      paymentId: inserted[0].id,
+      providerCheckoutSessionId: reference,
+      redirectUrl: created.redirectUrl ?? "",
+    };
+  }
+
+  async createSubscription(args: CreateSubscriptionArgs): Promise<CreateSubscriptionResult> {
+    // planRef-format: "<intervalUnit>:<intervalCount>:<priceOere>:<productName>"
+    // f.eks. "MONTH:1:39900:Royal Tan Premium"
+    const [unit, countStr, priceStr, ...nameParts] = args.planRef.split(":");
+    const intervalCount = Number.parseInt(countStr ?? "1", 10);
+    const price = Number.parseInt(priceStr ?? "0", 10);
+    const productName = nameParts.join(":") || `Abonnement ${args.subscriptionId}`;
+    if (!unit || !["MONTH", "WEEK", "YEAR"].includes(unit) || price <= 0) {
+      throw new PaymentProviderError(
+        `vipps planRef må være "<MONTH|WEEK|YEAR>:<count>:<priceOere>:<navn>" (fikk "${args.planRef}")`,
+        "vipps_planref_invalid",
+        400,
+      );
+    }
+
+    const initialChargeAmount = price; // krev første betaling sammen med agreement
+    const merchantAgreementUrl = (args.metadata?.merchantAgreementUrl as string | undefined)
+      ?? `https://example.com/agreement/${args.subscriptionId}`;
+    const merchantRedirectUrl = (args.metadata?.merchantRedirectUrl as string | undefined)
+      ?? `https://example.com/agreement/${args.subscriptionId}/done`;
+
+    const created = await this.vippsFetch("/recurring/v3/agreements", {
+      method: "POST",
+      idempotencyKey: `agr:${args.subscriptionId}`,
+      body: {
+        pricing: { type: "LEGACY", amount: price, currency: "NOK" },
+        interval: { unit, count: intervalCount },
+        merchantAgreementUrl,
+        merchantRedirectUrl,
+        productName,
+        productDescription: productName,
+        phoneNumber: args.customer.phone?.replace(/^\+/, "") ?? undefined,
+        scope: "name address email phoneNumber",
+        initialCharge: {
+          amount: initialChargeAmount,
+          description: `Første belasting ${productName}`,
+          transactionType: "DIRECT_CAPTURE",
+        },
+        externalId: args.subscriptionId,
+      },
+    }) as { agreementId?: string; vippsConfirmationUrl?: string; chargeId?: string };
+
+    if (!created.agreementId) {
+      throw new PaymentProviderError("vipps did not return agreementId", "vipps_agreement_failed", 502);
+    }
+
+    let paymentId: string | null = null;
+    if (created.chargeId) {
+      const inserted = await db
+        .insert(payments)
+        .values({
+          subscriptionId: args.subscriptionId,
+          frontId: this.frontId ?? null,
+          provider: "vipps",
+          providerAccountId: this.providerAccountId,
+          status: "pending",
+          amount: initialChargeAmount,
+          currency: "NOK",
+          providerPaymentIntentId: created.chargeId,
+          providerSubscriptionId: created.agreementId,
+          metadata: { mode: this.mode, cycle: "initial", confirmationUrl: created.vippsConfirmationUrl ?? null },
+        })
+        .onConflictDoUpdate({
+          target: [payments.provider, payments.providerPaymentIntentId],
+          set: { updatedAt: new Date() },
+        })
+        .returning({ id: payments.id });
+      paymentId = inserted[0].id;
+    }
+
+    return {
+      paymentId,
+      providerSubscriptionId: created.agreementId,
+      providerCustomerId: args.customer.phone ?? args.customer.email ?? "",
+      status: "PENDING_CONFIRMATION",
+    };
+  }
+
+  async cancelSubscription(providerSubscriptionId: string): Promise<void> {
+    try {
+      await this.vippsFetch(`/recurring/v3/agreements/${encodeURIComponent(providerSubscriptionId)}`, {
+        method: "PATCH",
+        body: { status: "STOPPED" },
+      });
+    } catch (err: unknown) {
+      if (err instanceof PaymentProviderError && err.code === "vipps_http_404") return;
+      throw err;
+    }
+  }
+
+  /**
+   * Off-session belasting av en eksisterende Recurring Agreement. Brukes
+   * av `VippsBillingAdapter` ved abo-fornyelse.
+   */
+  async chargeAgreement(args: {
+    agreementId: string;
+    amount: number;
+    orderId: string;
+    description: string;
+    subscriptionId?: string;
+  }): Promise<{ chargeId: string }> {
+    const due = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10); // dueAt minst 2 dager fram per Vipps-krav
+    const created = await this.vippsFetch(
+      `/recurring/v3/agreements/${encodeURIComponent(args.agreementId)}/charges`,
+      {
+        method: "POST",
+        idempotencyKey: `charge:${args.orderId}`,
+        body: {
+          amount: args.amount,
+          description: args.description.slice(0, 45),
+          due,
+          retryDays: 5,
+          orderId: args.orderId,
+          transactionType: "DIRECT_CAPTURE",
+        },
+      },
+    ) as { chargeId?: string };
+    if (!created.chargeId) {
+      throw new PaymentProviderError("vipps did not return chargeId", "vipps_charge_failed", 502);
+    }
+    return { chargeId: created.chargeId };
+  }
+
+  async refund(args: RefundArgs): Promise<RefundResult> {
+    const [row] = await db.select().from(payments).where(eq(payments.id, args.paymentId)).limit(1);
+    if (!row) throw new PaymentProviderError("payment not found", "payment_not_found", 404);
+    if (row.provider !== "vipps") {
+      throw new PaymentProviderError("payment not vipps", "payment_wrong_provider", 400);
+    }
+    const remaining = Number(row.amount) - Number(row.refundedAmount);
+    const requested = args.amount ?? remaining;
+    if (requested <= 0 || requested > remaining) {
+      throw new PaymentProviderError("invalid refund amount", "refund_amount_invalid", 400);
+    }
+    if (!row.providerPaymentIntentId) {
+      throw new PaymentProviderError("missing payment reference", "missing_reference", 400);
+    }
+
+    const isAgreement = Boolean(row.providerSubscriptionId);
+    let refund: { reference?: string; chargeId?: string };
+    if (isAgreement && row.providerSubscriptionId) {
+      // Recurring charge refund
+      refund = await this.vippsFetch(
+        `/recurring/v3/agreements/${encodeURIComponent(row.providerSubscriptionId)}/charges/${encodeURIComponent(row.providerPaymentIntentId)}/refund`,
+        {
+          method: "POST",
+          idempotencyKey: `refund:${args.paymentId}:${requested}`,
+          body: { amount: requested, description: args.reason ?? "refund" },
+        },
+      ) as { chargeId?: string };
+    } else {
+      // ePayment refund
+      refund = await this.vippsFetch(
+        `/epayment/v1/payments/${encodeURIComponent(row.providerPaymentIntentId)}/refund`,
+        {
+          method: "POST",
+          idempotencyKey: `refund:${args.paymentId}:${requested}`,
+          body: { modificationAmount: { value: requested, currency: row.currency.toUpperCase() } },
+        },
+      ) as { reference?: string };
+    }
+
+    const newRefunded = Number(row.refundedAmount) + requested;
+    const newStatus = newRefunded >= Number(row.amount) ? "refunded" : "partially_refunded";
+    await db.update(payments).set({
+      refundedAmount: newRefunded,
+      status: newStatus,
+      updatedAt: new Date(),
+    }).where(eq(payments.id, args.paymentId));
+
+    return {
+      refundId: refund.reference ?? refund.chargeId ?? `vipps:refund:${args.paymentId}`,
+      amountRefunded: requested,
+      status: "succeeded",
+    };
+  }
+
+  /**
+   * Verifiserer en innkommende Vipps webhook. Vipps signerer body med
+   * HMAC-SHA256(secret, rawBody) og legger base64 i `Authorization`-headeren
+   * som "HMAC <base64>". Vi støtter også `vipps-signature`-header for å
+   * være kompatibel med eldre testverktøy.
+   */
+  verifyWebhook(rawBody: Buffer | string, signature: string): VerifyWebhookResult {
+    if (!this.webhookSecret) {
+      throw new PaymentProviderError("vipps webhook secret missing", "webhook_secret_missing", 500);
+    }
+    const provided = signature.replace(/^HMAC\s+/i, "").trim();
+    const buf = typeof rawBody === "string" ? Buffer.from(rawBody, "utf8") : rawBody;
+    const expected = crypto.createHmac("sha256", this.webhookSecret).update(buf).digest("base64");
+    if (provided.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected))) {
+      throw new PaymentProviderError("vipps webhook signature mismatch", "webhook_signature_invalid", 400);
+    }
+    let event: { id?: string; eventId?: string; eventType?: string; type?: string; timestamp?: string; reference?: string };
+    try {
+      event = JSON.parse(buf.toString("utf8"));
+    } catch (err: unknown) {
+      throw new PaymentProviderError("vipps webhook body is not JSON", "webhook_body_invalid", 400, err);
+    }
+    const eventId = event.id ?? event.eventId ?? `${event.reference ?? ""}:${event.type ?? event.eventType ?? ""}:${event.timestamp ?? Date.now()}`;
+    const eventType = event.eventType ?? event.type ?? "unknown";
+    const occurredAt = event.timestamp ? new Date(event.timestamp) : new Date();
+    return { eventId, eventType, occurredAt, data: event };
+  }
+}

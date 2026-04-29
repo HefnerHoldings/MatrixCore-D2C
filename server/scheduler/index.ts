@@ -180,6 +180,7 @@ async function runQuickTasks(): Promise<void> {
     }
 
     const { processSubscriptionRenewals } = await import("./subscription-renewals");
+    const { pollAllShipmentTracking } = await import("../services/threepl/tracking-poller");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -188,9 +189,10 @@ async function runQuickTasks(): Promise<void> {
       processReviewRequests(),
       processScheduledRuns(),
       processSubscriptionRenewals(),
+      pollAllShipmentTracking(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "TrackingPoller"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -244,14 +246,28 @@ async function runDailyTasks(): Promise<void> {
   try {
     logger.info("Scheduler", `Running daily tasks for ${today}`);
 
+    const { flagOverdueInvoices } = await import("../services/billing/invoice-service");
+    const { runInkassoTick } = await import("../services/billing/inkasso");
+    const { runMatchingForAllUnmatched } = await import("../services/billing/payment-matching");
     const results = await Promise.allSettled([
       processDropoutAnalysis(),
       processAutomatedAudienceSync(),
       processAdDataReminders(),
       processExperimentCheck(),
+      flagOverdueInvoices(),
+      runMatchingForAllUnmatched(),
+      runInkassoTick(),
     ]);
 
-    const tasks = ["DropoutAnalysis", "AudienceSync", "AdDataReminders", "ExperimentCheck"];
+    const tasks = [
+      "DropoutAnalysis",
+      "AudienceSync",
+      "AdDataReminders",
+      "ExperimentCheck",
+      "OverdueInvoiceFlag",
+      "PaymentAutoMatch",
+      "InkassoTick",
+    ];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -389,6 +405,8 @@ export async function runScheduler(): Promise<void> {
 let fullSchedulerInterval: NodeJS.Timeout | null = null;
 let quickTasksInterval: NodeJS.Timeout | null = null;
 let hourlyTasksInterval: NodeJS.Timeout | null = null;
+let trackingFlushInterval: NodeJS.Timeout | null = null;
+let isTrackingFlushRunning = false;
 let isSchedulerRunning = false;
 let isQuickTasksRunning = false;
 let isHourlyTasksRunning = false;
@@ -451,6 +469,25 @@ export function startScheduler(intervalMinutes: number = 180): void {
       isSchedulerRunning = false;
     }
   }, intervalMinutes * 60 * 1000);
+
+  // Task #225 — tracking-firewall flush-tick. Hver 60s ser vi gjennom
+  // pending_tracking_queue og fyrer av kø-rader hvis ordren er flagget
+  // som approved (auto via fraud-engine eller manuelt av admin).
+  trackingFlushInterval = setInterval(async () => {
+    if (isTrackingFlushRunning) return;
+    isTrackingFlushRunning = true;
+    try {
+      const { flushApprovedTracking } = await import("../services/tracking-dispatcher");
+      const result = await flushApprovedTracking(50);
+      if (result.fired > 0 || result.failed > 0) {
+        logger.info("Scheduler", `Tracking flush: fired ${result.fired}, failed ${result.failed}`);
+      }
+    } catch (e: unknown) {
+      logger.warn("Scheduler", "Tracking flush failed", { error: String(e) });
+    } finally {
+      isTrackingFlushRunning = false;
+    }
+  }, 60 * 1000);
 }
 
 export function stopScheduler(): void {
@@ -465,6 +502,10 @@ export function stopScheduler(): void {
   if (hourlyTasksInterval) {
     clearInterval(hourlyTasksInterval);
     hourlyTasksInterval = null;
+  }
+  if (trackingFlushInterval) {
+    clearInterval(trackingFlushInterval);
+    trackingFlushInterval = null;
   }
   logger.info("Scheduler", "Stopped");
 }

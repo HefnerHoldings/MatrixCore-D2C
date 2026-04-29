@@ -1,0 +1,445 @@
+// InvoiceService — hovedinngangen for å utstede, kreditere og avskrive
+// fakturaer for `engine='internal'`-ordre. Sentralt designet rundt
+// Bokføringsloven §10 (ingen hull i sekvens) og §13 (oppbevaring 10 år).
+
+import { db } from "../../db";
+import { eq, and, sql } from "drizzle-orm";
+import {
+  invoices, invoiceExtra, invoiceLedger, orders, orderItems, customers,
+  fronts, companyProfiles, systemSettings, SYSTEM_SETTING_KEYS,
+  type Invoice,
+} from "@shared/schema";
+import { assignNextInvoiceNumber } from "./sequence";
+import { kidFromInvoiceNumber } from "./kid";
+import { generateInvoicePdf, type InvoicePdfInput } from "./pdf";
+import { archiveInvoicePdf, signedArchiveUrl } from "./archive";
+import { logger } from "../../logger";
+import {
+  postInvoiceIssued, postInvoiceCredited, postInvoiceWriteoff,
+  type VatLine,
+} from "../accounting/entries";
+
+const TAG = "InvoiceService";
+const DEFAULT_DUE_DAYS = 14;
+const DEFAULT_VAT_RATE = 25;
+
+export class InvoiceServiceError extends Error {}
+
+interface ResolvedInvoiceContext {
+  order: typeof orders.$inferSelect;
+  customer: typeof customers.$inferSelect | null;
+  company: typeof companyProfiles.$inferSelect;
+  freeTextNote: string;
+  items: Array<typeof orderItems.$inferSelect>;
+}
+
+async function resolveCompany(frontId: string | null): Promise<typeof companyProfiles.$inferSelect> {
+  if (frontId) {
+    const [front] = await db.select().from(fronts).where(eq(fronts.id, frontId));
+    if (front?.companyProfileId) {
+      const [c] = await db.select().from(companyProfiles).where(eq(companyProfiles.id, front.companyProfileId));
+      if (c) return c;
+    }
+  }
+  // fallback: default company
+  const [defaultCompany] = await db.select().from(companyProfiles).where(eq(companyProfiles.isDefault, true));
+  if (defaultCompany) return defaultCompany;
+  // ultimate fallback: any
+  const [any] = await db.select().from(companyProfiles).limit(1);
+  if (any) return any;
+  throw new InvoiceServiceError("No company profile configured (run setup wizard)");
+}
+
+async function resolveFreeText(): Promise<string> {
+  const [row] = await db.select().from(systemSettings)
+    .where(eq(systemSettings.key, "default_invoice_note"));
+  if (row && typeof (row.value as { text?: string })?.text === "string") {
+    return (row.value as { text: string }).text;
+  }
+  return "Takk for handelen.";
+}
+
+function computeVatBreakdown(items: Array<typeof orderItems.$inferSelect>): {
+  lines: VatLine[];
+  totalIncVat: number;
+  totalExVat: number;
+  totalVat: number;
+} {
+  const byRate = new Map<number, { base: number; vat: number }>();
+  for (const it of items) {
+    const lineExVat = (it.unitPrice ?? 0) * (it.quantity ?? 1);
+    const rate = DEFAULT_VAT_RATE;
+    const base = lineExVat;
+    const vat = Math.round((base * rate) / 100);
+    const cur = byRate.get(rate) ?? { base: 0, vat: 0 };
+    cur.base += base;
+    cur.vat += vat;
+    byRate.set(rate, cur);
+  }
+  if (byRate.size === 0) {
+    return { lines: [], totalIncVat: 0, totalExVat: 0, totalVat: 0 };
+  }
+  const lines: VatLine[] = [];
+  let totalExVat = 0;
+  let totalVat = 0;
+  for (const [rate, agg] of byRate.entries()) {
+    lines.push({ rate, base: agg.base, vat: agg.vat });
+    totalExVat += agg.base;
+    totalVat += agg.vat;
+  }
+  return { lines, totalIncVat: totalExVat + totalVat, totalExVat, totalVat };
+}
+
+async function resolveContext(orderId: string): Promise<ResolvedInvoiceContext> {
+  const [order] = await db.select().from(orders).where(eq(orders.id, orderId));
+  if (!order) throw new InvoiceServiceError(`Order ${orderId} not found`);
+  const [customer] = order.customerId
+    ? await db.select().from(customers).where(eq(customers.id, order.customerId))
+    : [null];
+  const company = await resolveCompany(order.frontId);
+  const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+  const freeTextNote = await resolveFreeText();
+  return { order, customer, company, freeTextNote, items };
+}
+
+export interface IssueInvoiceResult {
+  invoice: Invoice;
+  invoiceNumber: string;
+  kid: string;
+  pdfPath: string;
+  voided: boolean;
+  signedUrl?: string;
+}
+
+/**
+ * Hovedinngang. Idempotent — hvis ordren allerede har en utstedt faktura,
+ * returnerer eksisterende. Hull-bevarende — hvis PDF-generering feiler etter
+ * nummer-tildeling, oppretter vi void-faktura med samme nummer.
+ */
+export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult> {
+  // Idempotency: finnes utstedt faktura allerede?
+  const existing = await db.select().from(invoices).where(eq(invoices.orderId, orderId));
+  const issued = existing.find((i) => i.status === "issued" || i.status === "paid" || i.status === "overdue");
+  if (issued) {
+    const [extra] = await db.select().from(invoiceExtra).where(eq(invoiceExtra.invoiceId, issued.id));
+    return {
+      invoice: issued,
+      invoiceNumber: issued.invoiceNumber ?? "",
+      kid: extra?.kid ?? "",
+      pdfPath: issued.pdfUrl ?? "",
+      voided: false,
+    };
+  }
+
+  const ctx = await resolveContext(orderId);
+  const { lines, totalIncVat, totalExVat, totalVat } = computeVatBreakdown(ctx.items);
+
+  // Tildel nummer (atomisk).
+  const seq = await assignNextInvoiceNumber();
+  const kid = kidFromInvoiceNumber(`${seq.year}${seq.prefix}${String(seq.rawNumber).padStart(5, "0")}`);
+  const issuedAt = new Date();
+  const dueAt = new Date(issuedAt.getTime() + DEFAULT_DUE_DAYS * 86400000);
+
+  // Opprett invoice-rad.
+  let invoiceRow: Invoice;
+  const reuse = existing.find((i) => i.status === "draft");
+  if (reuse) {
+    const [updated] = await db.update(invoices).set({
+      invoiceNumber: seq.number,
+      status: "issued",
+      amount: totalIncVat,
+      vatAmount: totalVat,
+      currency: "NOK",
+      issuedAt,
+      dueAt,
+      companyProfileId: ctx.company.id,
+      customerId: ctx.customer?.id ?? null,
+      frontId: ctx.order.frontId ?? null,
+      updatedAt: new Date(),
+    }).where(eq(invoices.id, reuse.id)).returning();
+    invoiceRow = updated;
+  } else {
+    const [created] = await db.insert(invoices).values({
+      invoiceNumber: seq.number,
+      orderId,
+      customerId: ctx.customer?.id ?? null,
+      frontId: ctx.order.frontId ?? null,
+      companyProfileId: ctx.company.id,
+      status: "issued",
+      amount: totalIncVat,
+      vatAmount: totalVat,
+      currency: "NOK",
+      issuedAt,
+      dueAt,
+    }).returning();
+    invoiceRow = created;
+  }
+
+  // Sidekick-rad (T2-felt)
+  await db.insert(invoiceExtra).values({
+    invoiceId: invoiceRow.id,
+    deliveryMethod: ctx.order.deliveryMethod ?? "portal_only",
+    kid,
+    vatBreakdown: lines,
+    freeTextNote: ctx.freeTextNote,
+  }).onConflictDoUpdate({
+    target: invoiceExtra.invoiceId,
+    set: {
+      deliveryMethod: ctx.order.deliveryMethod ?? "portal_only",
+      kid,
+      vatBreakdown: lines,
+      freeTextNote: ctx.freeTextNote,
+      updatedAt: new Date(),
+    },
+  });
+
+  // PDF + arkiv. Hvis dette feiler — void-faktura med samme nummer.
+  let pdfPath = "";
+  let voided = false;
+  try {
+    const pdf = await generateInvoicePdf({
+      invoice: invoiceRow,
+      invoiceNumber: seq.number,
+      kid,
+      vatBreakdown: lines,
+      totalIncVat,
+      freeTextNote: ctx.freeTextNote,
+      dueAt,
+      issuedAt,
+      company: ctx.company,
+      customer: {
+        name: `${ctx.order.firstName} ${ctx.order.lastName}`.trim(),
+        address: ctx.order.address,
+        zipCode: ctx.order.zipCode,
+        city: ctx.order.city,
+        country: ctx.order.currency === "NOK" ? "NO" : null,
+        email: ctx.order.email,
+      },
+      lines: ctx.items.map((it) => ({
+        description: it.productName,
+        qty: it.quantity ?? 1,
+        unitPrice: it.unitPrice,
+        vatRate: DEFAULT_VAT_RATE,
+        sum: (it.unitPrice ?? 0) * (it.quantity ?? 1) + Math.round(((it.unitPrice ?? 0) * (it.quantity ?? 1) * DEFAULT_VAT_RATE) / 100),
+      })),
+      order: { id: ctx.order.id, wooOrderId: ctx.order.wooOrderId },
+    });
+    const archived = await archiveInvoicePdf({
+      invoiceId: invoiceRow.id,
+      invoiceNumber: seq.number,
+      year: seq.year,
+      pdf,
+    });
+    pdfPath = archived.pdfPath;
+    await db.update(invoices).set({ pdfUrl: pdfPath, updatedAt: new Date() })
+      .where(eq(invoices.id, invoiceRow.id));
+    await db.update(invoiceExtra).set({
+      pdfHash: archived.pdfHash,
+      archivedAt: new Date(),
+      updatedAt: new Date(),
+    }).where(eq(invoiceExtra.invoiceId, invoiceRow.id));
+  } catch (err: unknown) {
+    logger.error(TAG, "PDF/archive failed — voiding invoice (sequence preserved)", {
+      orderId, invoiceNumber: seq.number, error: String(err),
+    });
+    voided = true;
+    await db.update(invoices).set({ status: "cancelled", notes: "void: pdf_generation_failed", updatedAt: new Date() })
+      .where(eq(invoices.id, invoiceRow.id));
+    await db.update(invoiceExtra).set({
+      voidedAt: new Date(),
+      voidReason: "pdf_generation_failed",
+      updatedAt: new Date(),
+    }).where(eq(invoiceExtra.invoiceId, invoiceRow.id));
+    await db.insert(invoiceLedger).values({
+      invoiceId: invoiceRow.id,
+      eventType: "void",
+      amount: 0,
+      reference: seq.number,
+      description: "void: pdf_generation_failed",
+    });
+    return { invoice: invoiceRow, invoiceNumber: seq.number, kid, pdfPath: "", voided: true };
+  }
+
+  // Ledger-event for utstedelse
+  await db.insert(invoiceLedger).values({
+    invoiceId: invoiceRow.id,
+    eventType: "issued",
+    amount: totalIncVat,
+    reference: seq.number,
+    description: `Utstedt faktura ${seq.number}`,
+  });
+
+  // Regnskaps-bokføring
+  try {
+    await postInvoiceIssued({
+      invoice: invoiceRow,
+      vatBreakdown: lines,
+      totalIncVat,
+      occurredAt: issuedAt,
+    });
+  } catch (err: unknown) {
+    logger.error(TAG, "Accounting posting failed (faktura beholdes som utstedt)", {
+      invoiceNumber: seq.number, error: String(err),
+    });
+  }
+
+  let signedUrl: string | undefined;
+  try { signedUrl = await signedArchiveUrl(pdfPath, 900); } catch { /* ignore */ }
+
+  return { invoice: invoiceRow, invoiceNumber: seq.number, kid, pdfPath, voided, signedUrl };
+}
+
+/** Marker faktura som betalt (manuell/admin). T6 vil koble dette til bank-import. */
+export async function markInvoicePaid(invoiceId: string, amount?: number, reference?: string): Promise<Invoice> {
+  const [inv] = await db.select().from(invoices).where(eq(invoices.id, invoiceId));
+  if (!inv) throw new InvoiceServiceError(`Invoice ${invoiceId} not found`);
+  if (inv.status === "paid") return inv;
+  const amt = amount ?? inv.amount;
+  const [updated] = await db.update(invoices).set({
+    status: "paid",
+    paidAt: new Date(),
+    updatedAt: new Date(),
+  }).where(eq(invoices.id, invoiceId)).returning();
+  await db.insert(invoiceLedger).values({
+    invoiceId, eventType: "payment", amount: -amt,
+    reference: reference ?? "manual",
+    description: "Betaling registrert",
+  });
+  return updated;
+}
+
+/** Kreditnota — markerer original som credited, oppretter peke-tilbake-rad. */
+export async function creditInvoice(invoiceId: string, reason?: string): Promise<Invoice> {
+  const [orig] = await db.select().from(invoices).where(eq(invoices.id, invoiceId));
+  if (!orig) throw new InvoiceServiceError(`Invoice ${invoiceId} not found`);
+  if (orig.status === "credited") return orig;
+
+  const seq = await assignNextInvoiceNumber();
+  const kid = kidFromInvoiceNumber(`${seq.year}${seq.prefix}${String(seq.rawNumber).padStart(5, "0")}`);
+  const [credit] = await db.insert(invoices).values({
+    invoiceNumber: seq.number,
+    orderId: orig.orderId,
+    customerId: orig.customerId,
+    frontId: orig.frontId,
+    companyProfileId: orig.companyProfileId,
+    status: "issued",
+    amount: -(orig.amount ?? 0),
+    vatAmount: -(orig.vatAmount ?? 0),
+    currency: orig.currency ?? "NOK",
+    issuedAt: new Date(),
+    dueAt: new Date(),
+    notes: reason ?? "Kreditnota",
+  }).returning();
+
+  await db.insert(invoiceExtra).values({
+    invoiceId: credit.id,
+    deliveryMethod: "portal_only",
+    kid,
+    creditNoteOf: orig.id,
+    freeTextNote: reason ?? "Kreditnota",
+  });
+
+  // Marker original
+  await db.update(invoices).set({ status: "credited", updatedAt: new Date() })
+    .where(eq(invoices.id, invoiceId));
+
+  await db.insert(invoiceLedger).values([
+    { invoiceId: orig.id, eventType: "credit", amount: -(orig.amount ?? 0), reference: seq.number, description: reason ?? "Kreditnota utstedt" },
+    { invoiceId: credit.id, eventType: "issued", amount: -(orig.amount ?? 0), reference: seq.number, description: "Kreditnota" },
+  ]);
+
+  // Regnskap revers
+  try {
+    const [extra] = await db.select().from(invoiceExtra).where(eq(invoiceExtra.invoiceId, orig.id));
+    const vatBreakdown = (extra?.vatBreakdown as VatLine[] | null) ?? [];
+    await postInvoiceCredited({ invoice: orig, vatBreakdown, totalIncVat: orig.amount ?? 0 });
+  } catch (err: unknown) {
+    logger.error(TAG, "Accounting credit failed", { invoiceId, error: String(err) });
+  }
+
+  return credit;
+}
+
+/** Avskrivning av tap (Dr 7830). */
+export async function writeoffInvoice(invoiceId: string, amount?: number): Promise<void> {
+  const [inv] = await db.select().from(invoices).where(eq(invoices.id, invoiceId));
+  if (!inv) throw new InvoiceServiceError(`Invoice ${invoiceId} not found`);
+  const amt = amount ?? inv.amount ?? 0;
+  await db.insert(invoiceLedger).values({
+    invoiceId, eventType: "writeoff", amount: -amt, reference: "writeoff",
+    description: "Avskrivning",
+  });
+  try { await postInvoiceWriteoff({ invoice: inv, amount: amt }); }
+  catch (err: unknown) { logger.error(TAG, "Writeoff posting failed", { invoiceId, error: String(err) }); }
+}
+
+/** Dagslig overdue-cron — flagger forfalte fakturaer. */
+export async function flagOverdueInvoices(): Promise<number> {
+  const result = await db.execute(sql`
+    UPDATE invoices
+    SET status = 'overdue', updated_at = NOW()
+    WHERE status = 'issued'
+      AND paid_at IS NULL
+      AND due_at IS NOT NULL
+      AND due_at < NOW()
+    RETURNING id
+  `);
+  const count = (result.rows ?? []).length;
+  if (count > 0) logger.info(TAG, `Flagged ${count} invoice(s) as overdue`);
+  return count;
+}
+
+/** Restkontroll — åpne fordringer per faktura via ledger-sum. */
+export interface RestkontrollRow {
+  invoiceId: string;
+  invoiceNumber: string | null;
+  customerId: string | null;
+  frontId: string | null;
+  issuedAt: Date | null;
+  dueAt: Date | null;
+  outstanding: number;
+  ageDays: number;
+  bucket: string; // <30 | 30-60 | 60-90 | >90
+}
+
+export async function getRestkontroll(): Promise<RestkontrollRow[]> {
+  const rows = await db.execute(sql`
+    SELECT i.id AS "invoiceId",
+           i.invoice_number AS "invoiceNumber",
+           i.customer_id AS "customerId",
+           i.front_id AS "frontId",
+           i.issued_at AS "issuedAt",
+           i.due_at AS "dueAt",
+           COALESCE(SUM(l.amount), 0)::bigint AS "outstanding",
+           GREATEST(0, EXTRACT(DAY FROM NOW() - COALESCE(i.due_at, i.issued_at, NOW())))::int AS "ageDays"
+    FROM invoices i
+    LEFT JOIN invoice_ledger l ON l.invoice_id = i.id
+    WHERE i.status IN ('issued', 'overdue', 'reminder_sent')
+    GROUP BY i.id
+    HAVING COALESCE(SUM(l.amount), 0) > 0
+    ORDER BY i.due_at ASC NULLS LAST
+  `);
+  const arr = (rows.rows as unknown as Array<{
+    invoiceId: string; invoiceNumber: string | null; customerId: string | null;
+    frontId: string | null; issuedAt: Date | null; dueAt: Date | null;
+    outstanding: string | number; ageDays: number;
+  }>);
+  return arr.map((r) => {
+    const age = Number(r.ageDays);
+    let bucket = "<30";
+    if (age >= 90) bucket = ">90";
+    else if (age >= 60) bucket = "60-90";
+    else if (age >= 30) bucket = "30-60";
+    return {
+      invoiceId: r.invoiceId,
+      invoiceNumber: r.invoiceNumber,
+      customerId: r.customerId,
+      frontId: r.frontId,
+      issuedAt: r.issuedAt,
+      dueAt: r.dueAt,
+      outstanding: Number(r.outstanding),
+      ageDays: age,
+      bucket,
+    };
+  });
+}

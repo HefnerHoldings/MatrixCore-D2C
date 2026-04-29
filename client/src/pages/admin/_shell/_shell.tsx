@@ -99,6 +99,21 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "rma",      label: "Returer",              icon: <span>↶</span>, badge: 7,  active: isActive("rma") },
       ],
     },
+    {
+      label: "ØKONOMI",
+      items: [
+        { id: "fakturaer", label: "Fakturaer",  icon: <span>¶</span>, active: isActive("fakturaer") },
+        { id: "regnskap",  label: "Regnskap",   icon: <span>∑</span>, active: isActive("regnskap") },
+        { id: "regnskap-import", label: "Bank-matching", icon: <span>≈</span>, active: isActive("regnskap-import") },
+        { id: "inkasso",   label: "Inkasso",    icon: <span>!</span>, active: isActive("inkasso") },
+      ],
+    },
+    {
+      label: "RISIKO",
+      items: [
+        { id: "review", label: "Review-kø", icon: <span>◔</span>, active: isActive("review") },
+      ],
+    },
   ];
 }
 
@@ -225,6 +240,10 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
         { id: "webhooks",  label: "Webhooks",           icon: <span>↻</span>,  badge: 14, active: isActive("webhooks") },
         { id: "apinokler", label: "API-nøkler",         icon: <span>⌕</span>,  active: isActive("apinokler") },
         { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },
+        { id: "regnskap",  label: "Regnskaps-system",   icon: <span>∑</span>,  active: isActive("regnskap") },
+        { id: "stripe",    label: "Betalinger · Stripe", icon: <span>$</span>, active: isActive("betalinger") || isActive("stripe") },
+        { id: "vipps",     label: "Betalinger · Vipps",  icon: <span>V</span>, active: isActive("vipps") },
+        { id: "klarna",    label: "Betalinger · Klarna", icon: <span>K</span>, active: isActive("klarna") },
       ],
     },
     {
@@ -305,9 +324,10 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
     {
       label: "VERKTØY",
       items: [
-        { id: "ai",        label: "AI-assistent",        icon: <span>◇</span>, active: isActive("ai") },
-        { id: "rapport",   label: "Rapport-bygger",      icon: <span>≡</span>, active: isActive("rapport") },
-        { id: "auto",      label: "Automatiseringer",    icon: <span>↻</span>, badge: 12, active: isActive("auto") },
+        { id: "ai",                label: "AI-assistent",        icon: <span>◇</span>, active: isActive("ai") },
+        { id: "rapport",           label: "Rapport-bygger",      icon: <span>≡</span>, active: isActive("rapport") },
+        { id: "regnskap-rapport",  label: "Regnskaps-rapporter", icon: <span>∑</span>, active: isActive("regnskap-rapport") },
+        { id: "auto",              label: "Automatiseringer",    icon: <span>↻</span>, badge: 12, active: isActive("auto") },
       ],
     },
     {

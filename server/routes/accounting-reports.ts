@@ -1,0 +1,427 @@
+// Admin-API for regnskaps-rapporter, SAF-T, og konnektor-administrasjon.
+// Task #228 (T7). Alle rutene er bak `requireAdmin`. Genererte filer
+// lagres i object storage og logges i `accounting_exports`.
+
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import crypto from "crypto";
+import { db } from "../db";
+import { eq, desc, and, sql } from "drizzle-orm";
+import { requireAdmin } from "../auth";
+import { logger } from "../logger";
+import { accountingConnectors, accountingExports } from "@shared/schema";
+import {
+  buildRestkontrollReport, buildAgingReport, buildVatBasisReport,
+  buildSalesJournalReport, buildCustomerLedgerReport, buildPeriodCloseReport,
+  loadCustomersForPeriod, parsePeriodSpec,
+} from "../services/accounting/report-service";
+import {
+  renderRestkontrollPdf, renderAgingPdf, renderVatBasisPdf,
+  renderSalesJournalPdf, renderCustomerLedgerPdf, renderPeriodClosePdf,
+  renderRestkontrollCsv, renderAgingCsv, renderVatBasisCsv,
+  renderSalesJournalCsv, renderCustomerLedgerCsv, renderPeriodCloseCsv,
+} from "../services/accounting/pdf-template";
+import { buildSaftXml } from "../services/accounting/saft";
+import { storeExportArtifact, fetchArtifact, recordExport } from "../services/accounting/export-storage";
+import { getConnector, listAvailableConnectors } from "../services/accounting/connectors/registry";
+
+const TAG = "AccountingReports";
+
+function sha256(buf: Buffer | string): string {
+  return crypto.createHash("sha256").update(buf).digest("hex");
+}
+
+function adminUserId(req: Request): string | null {
+  const u = (req as Request & { adminUser?: { id: string } | null }).adminUser;
+  return u?.id ?? null;
+}
+
+const reportFormatSchema = z.enum(["pdf", "csv", "json"]);
+const periodSpecSchema = z.string().regex(/^\d{4}(-(\d{2}|Q[1-4]))?$/);
+
+export function registerAccountingReportsRoutes(app: Express): void {
+  // ============================================================
+  // GET /api/admin/accounting/reports/catalog
+  // ============================================================
+  app.get("/api/admin/accounting/reports/catalog", requireAdmin, async (_req, res) => {
+    res.json({
+      reports: [
+        { slug: "restkontroll",       title: "Restkontroll",                 input: "asof",    formats: ["pdf", "csv", "json"] },
+        { slug: "aldersfordeling",    title: "Aldersfordeling kundefordringer", input: "asof", formats: ["pdf", "csv", "json"] },
+        { slug: "mva-grunnlag",       title: "MVA-grunnlag per termin",      input: "period", formats: ["pdf", "csv", "json"] },
+        { slug: "salgsjournal",       title: "Salgsjournal",                 input: "period", formats: ["pdf", "csv", "json"] },
+        { slug: "kundespesifikasjon", title: "Kundespesifikasjon",           input: "customer+period", formats: ["pdf", "csv", "json"] },
+        { slug: "periodeavslutning",  title: "Periodeavslutning (samle-bilag)", input: "period-month", formats: ["pdf", "csv", "json"] },
+        { slug: "saf-t",              title: "SAF-T full eksport (Skatteetaten v1.30)", input: "period-month", formats: ["xml"] },
+      ],
+    });
+  });
+
+  // ============================================================
+  // POST /api/admin/accounting/reports/:slug
+  // body: { period?: 'YYYY-MM', asOf?: 'YYYY-MM-DD', customerId?, format?: 'pdf'|'csv'|'json'|'xml' }
+  // ============================================================
+  app.post("/api/admin/accounting/reports/:slug", requireAdmin, async (req: Request, res: Response) => {
+    const slug = req.params.slug;
+    const body = req.body ?? {};
+    const format = (body.format ?? "json") as string;
+
+    try {
+      switch (slug) {
+        case "restkontroll": {
+          const asOf = typeof body.asOf === "string" ? body.asOf : undefined;
+          const data = await buildRestkontrollReport(asOf);
+          if (format === "json") return sendJson(res, data);
+          if (format === "csv")  return await sendAndStore(res, "restkontroll", "csv", `restkontroll-${data.asOf}.csv`, "text/csv; charset=utf-8", renderRestkontrollCsv(data), `asof:${data.asOf}`, data.rows.length, adminUserId(req));
+          if (format === "pdf")  return await sendAndStore(res, "restkontroll", "pdf", `restkontroll-${data.asOf}.pdf`, "application/pdf", await renderRestkontrollPdf(data), `asof:${data.asOf}`, data.rows.length, adminUserId(req));
+          return res.status(400).json({ error: `Ugyldig format: ${format}` });
+        }
+        case "aldersfordeling": {
+          const asOf = typeof body.asOf === "string" ? body.asOf : undefined;
+          const data = await buildAgingReport(asOf);
+          if (format === "json") return sendJson(res, data);
+          if (format === "csv")  return await sendAndStore(res, "aldersfordeling", "csv", `aldersfordeling-${data.asOf}.csv`, "text/csv; charset=utf-8", renderAgingCsv(data), `asof:${data.asOf}`, data.byCustomer.length, adminUserId(req));
+          if (format === "pdf")  return await sendAndStore(res, "aldersfordeling", "pdf", `aldersfordeling-${data.asOf}.pdf`, "application/pdf", await renderAgingPdf(data), `asof:${data.asOf}`, data.byCustomer.length, adminUserId(req));
+          return res.status(400).json({ error: `Ugyldig format: ${format}` });
+        }
+        case "mva-grunnlag": {
+          const period = periodSpecSchema.parse(body.period);
+          const data = await buildVatBasisReport(period);
+          if (format === "json") return sendJson(res, data);
+          if (format === "csv")  return await sendAndStore(res, "mva-grunnlag", "csv", `mva-grunnlag-${period}.csv`, "text/csv; charset=utf-8", renderVatBasisCsv(data), period, data.rows.length, adminUserId(req));
+          if (format === "pdf")  return await sendAndStore(res, "mva-grunnlag", "pdf", `mva-grunnlag-${period}.pdf`, "application/pdf", await renderVatBasisPdf(data), period, data.rows.length, adminUserId(req));
+          return res.status(400).json({ error: `Ugyldig format: ${format}` });
+        }
+        case "salgsjournal": {
+          const period = periodSpecSchema.parse(body.period);
+          const data = await buildSalesJournalReport(period);
+          if (format === "json") return sendJson(res, data);
+          if (format === "csv")  return await sendAndStore(res, "salgsjournal", "csv", `salgsjournal-${period}.csv`, "text/csv; charset=utf-8", renderSalesJournalCsv(data), period, data.rows.length, adminUserId(req));
+          if (format === "pdf")  return await sendAndStore(res, "salgsjournal", "pdf", `salgsjournal-${period}.pdf`, "application/pdf", await renderSalesJournalPdf(data), period, data.rows.length, adminUserId(req));
+          return res.status(400).json({ error: `Ugyldig format: ${format}` });
+        }
+        case "kundespesifikasjon": {
+          const customerId = z.string().min(1).parse(body.customerId);
+          const period = periodSpecSchema.parse(body.period);
+          const data = await buildCustomerLedgerReport(customerId, period);
+          if (format === "json") return sendJson(res, data);
+          if (format === "csv")  return await sendAndStore(res, "kundespesifikasjon", "csv", `kundespesifikasjon-${customerId}-${period}.csv`, "text/csv; charset=utf-8", renderCustomerLedgerCsv(data), period, data.movements.length, adminUserId(req));
+          if (format === "pdf")  return await sendAndStore(res, "kundespesifikasjon", "pdf", `kundespesifikasjon-${customerId}-${period}.pdf`, "application/pdf", await renderCustomerLedgerPdf(data), period, data.movements.length, adminUserId(req));
+          return res.status(400).json({ error: `Ugyldig format: ${format}` });
+        }
+        case "periodeavslutning": {
+          const period = periodSpecSchema.parse(body.period);
+          const parsed = parsePeriodSpec(period);
+          if (parsed.month == null) return res.status(400).json({ error: "Periodeavslutning krever måneds-spec (YYYY-MM)" });
+          const data = await buildPeriodCloseReport(period);
+          if (format === "json") return sendJson(res, data);
+          if (format === "csv")  return await sendAndStore(res, "periodeavslutning", "csv", `periodeavslutning-${period}.csv`, "text/csv; charset=utf-8", renderPeriodCloseCsv(data), period, data.vouchers.length, adminUserId(req));
+          if (format === "pdf")  return await sendAndStore(res, "periodeavslutning", "pdf", `periodeavslutning-${period}.pdf`, "application/pdf", await renderPeriodClosePdf(data), period, data.vouchers.length, adminUserId(req));
+          return res.status(400).json({ error: `Ugyldig format: ${format}` });
+        }
+        case "saf-t": {
+          const period = periodSpecSchema.parse(body.period);
+          const built = await buildSaftXml(period);
+          if (built.validationErrors.length > 0 && format !== "json") {
+            // Logg som failed men returner XML hvis admin ber om det med ?force=1
+            const force = body.force === true || req.query.force === "1";
+            if (!force) {
+              await recordExport({
+                kind: "saf-t", format: "xml", periodSpec: period,
+                voucherCount: built.voucherCount, payloadSize: built.bytes,
+                payloadHash: sha256(built.xml), status: "failed",
+                errorMessage: built.validationErrors.map((e) => `${e.path}: ${e.message}`).join("; "),
+                createdBy: adminUserId(req) ?? undefined,
+              });
+              return res.status(422).json({
+                error: "SAF-T validering feilet",
+                validationErrors: built.validationErrors,
+                hint: "Send body.force = true for å eksportere likevel.",
+              });
+            }
+          }
+          if (format === "json") return res.json({
+            ok: built.ok, validationErrors: built.validationErrors,
+            invoiceCount: built.invoiceCount, voucherCount: built.voucherCount,
+            bytes: built.bytes,
+          });
+          // default xml
+          return await sendAndStore(res, "saf-t", "xml", `SAF-T-${period}.xml`, "application/xml; charset=utf-8", built.xml, period, built.voucherCount, adminUserId(req));
+        }
+        default:
+          return res.status(404).json({ error: `Ukjent rapport-slug: ${slug}` });
+      }
+    } catch (err) {
+      logger.error(TAG, `Rapport ${slug} feilet`, err as Error);
+      const message = err instanceof Error ? err.message : "ukjent feil";
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // ============================================================
+  // GET /api/admin/accounting/reports/customers/search?period=YYYY-MM
+  //   — for kundespesifikasjon-velgeren
+  // ============================================================
+  app.get("/api/admin/accounting/reports/customers/search", requireAdmin, async (req, res) => {
+    const period = (req.query.period as string) || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
+    try {
+      const list = await loadCustomersForPeriod(period);
+      res.json({ customers: list });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "ukjent feil";
+      res.status(400).json({ error: message });
+    }
+  });
+
+  // ============================================================
+  // GET /api/admin/accounting/exports — audit-log
+  // ============================================================
+  app.get("/api/admin/accounting/exports", requireAdmin, async (req, res) => {
+    const limit = Math.min(Number(req.query.limit ?? 50), 200);
+    const rows = await db.select().from(accountingExports)
+      .orderBy(desc(accountingExports.createdAt))
+      .limit(limit);
+    res.json({ exports: rows });
+  });
+
+  // ============================================================
+  // GET /api/admin/accounting/exports/:id/download
+  // ============================================================
+  app.get("/api/admin/accounting/exports/:id/download", requireAdmin, async (req, res) => {
+    const [row] = await db.select().from(accountingExports).where(eq(accountingExports.id, req.params.id));
+    if (!row) return res.status(404).json({ error: "Eksport ikke funnet" });
+    if (!row.storagePath) return res.status(404).json({ error: "Ingen lagret artefakt for denne eksporten" });
+    try {
+      const { buffer } = await fetchArtifact(row.storagePath);
+      const ext = row.format === "pdf" ? "pdf" : row.format === "xml" ? "xml" : row.format === "csv" ? "csv" : "bin";
+      res.setHeader("Content-Type", row.format === "pdf" ? "application/pdf" : row.format === "xml" ? "application/xml" : "text/csv");
+      res.setHeader("Content-Disposition", `attachment; filename="${row.kind}-${row.id}.${ext}"`);
+      res.send(buffer);
+    } catch (err) {
+      logger.error(TAG, "Download failed", err as Error);
+      res.status(500).json({ error: "Kunne ikke hente artefakt" });
+    }
+  });
+
+  // ============================================================
+  // KONNEKTORER
+  // ============================================================
+
+  // GET /api/admin/accounting/connectors/available — alle registrerte
+  app.get("/api/admin/accounting/connectors/available", requireAdmin, async (_req, res) => {
+    res.json({ connectors: listAvailableConnectors() });
+  });
+
+  // GET /api/admin/accounting/connectors — installerte
+  app.get("/api/admin/accounting/connectors", requireAdmin, async (_req, res) => {
+    const rows = await db.select().from(accountingConnectors).orderBy(desc(accountingConnectors.createdAt));
+    // Maskér hemmeligheter før vi sender til frontend.
+    const masked = rows.map((r) => ({
+      ...r,
+      config: maskSecrets(r.config as Record<string, unknown>, r.connectorId),
+    }));
+    res.json({ connectors: masked });
+  });
+
+  const upsertConnectorSchema = z.object({
+    connectorId: z.string().min(1),
+    displayName: z.string().min(1),
+    config: z.record(z.unknown()).default({}),
+    isActive: z.boolean().default(true),
+    isDefault: z.boolean().default(false),
+    autoExportOnClose: z.boolean().default(false),
+  });
+
+  // POST /api/admin/accounting/connectors — installer/oppdater
+  app.post("/api/admin/accounting/connectors", requireAdmin, async (req, res) => {
+    try {
+      const input = upsertConnectorSchema.parse(req.body);
+      if (!getConnector(input.connectorId)) {
+        return res.status(400).json({ error: `Ukjent konnektor: ${input.connectorId}` });
+      }
+      // Hvis isDefault settes — clear gamle defaults først
+      if (input.isDefault) {
+        await db.update(accountingConnectors).set({ isDefault: false, updatedAt: new Date() });
+      }
+      const [created] = await db.insert(accountingConnectors).values({
+        connectorId: input.connectorId,
+        displayName: input.displayName,
+        config: input.config,
+        isActive: input.isActive,
+        isDefault: input.isDefault,
+        autoExportOnClose: input.autoExportOnClose,
+        createdBy: adminUserId(req),
+      }).returning();
+      res.json({ connector: { ...created, config: maskSecrets(created.config as Record<string, unknown>, created.connectorId) } });
+    } catch (err) {
+      logger.error(TAG, "Konnektor-opprettelse feilet", err as Error);
+      const message = err instanceof Error ? err.message : "ukjent feil";
+      res.status(400).json({ error: message });
+    }
+  });
+
+  // PATCH /api/admin/accounting/connectors/:id
+  app.patch("/api/admin/accounting/connectors/:id", requireAdmin, async (req, res) => {
+    const [existing] = await db.select().from(accountingConnectors).where(eq(accountingConnectors.id, req.params.id));
+    if (!existing) return res.status(404).json({ error: "Konnektor ikke funnet" });
+    const partial = z.object({
+      displayName: z.string().optional(),
+      config: z.record(z.unknown()).optional(),
+      isActive: z.boolean().optional(),
+      isDefault: z.boolean().optional(),
+      autoExportOnClose: z.boolean().optional(),
+    }).parse(req.body);
+    if (partial.isDefault) {
+      await db.update(accountingConnectors).set({ isDefault: false, updatedAt: new Date() });
+    }
+    // Behold eksisterende config-felter når frontend sender masked verdier
+    let mergedConfig = existing.config as Record<string, unknown>;
+    if (partial.config) {
+      mergedConfig = { ...mergedConfig, ...stripMaskedValues(partial.config) };
+    }
+    const [updated] = await db.update(accountingConnectors).set({
+      displayName: partial.displayName ?? existing.displayName,
+      config: mergedConfig,
+      isActive: partial.isActive ?? existing.isActive,
+      isDefault: partial.isDefault ?? existing.isDefault,
+      autoExportOnClose: partial.autoExportOnClose ?? existing.autoExportOnClose,
+      updatedAt: new Date(),
+    }).where(eq(accountingConnectors.id, req.params.id)).returning();
+    res.json({ connector: { ...updated, config: maskSecrets(updated.config as Record<string, unknown>, updated.connectorId) } });
+  });
+
+  // DELETE /api/admin/accounting/connectors/:id
+  app.delete("/api/admin/accounting/connectors/:id", requireAdmin, async (req, res) => {
+    const result = await db.delete(accountingConnectors).where(eq(accountingConnectors.id, req.params.id)).returning({ id: accountingConnectors.id });
+    if (result.length === 0) return res.status(404).json({ error: "Konnektor ikke funnet" });
+    res.json({ ok: true });
+  });
+
+  // POST /api/admin/accounting/connectors/:id/test
+  app.post("/api/admin/accounting/connectors/:id/test", requireAdmin, async (req, res) => {
+    const [row] = await db.select().from(accountingConnectors).where(eq(accountingConnectors.id, req.params.id));
+    if (!row) return res.status(404).json({ error: "Konnektor ikke funnet" });
+    const conn = getConnector(row.connectorId);
+    if (!conn) return res.status(400).json({ error: `Konnektor-impl mangler for ${row.connectorId}` });
+    try {
+      const result = await conn.testConnection({ config: row.config as Record<string, unknown>, connectorRowId: row.id, createdBy: adminUserId(req) });
+      await db.update(accountingConnectors).set({
+        lastTestAt: new Date(),
+        lastTestOk: result.ok,
+        lastTestMessage: result.message,
+        updatedAt: new Date(),
+      }).where(eq(accountingConnectors.id, row.id));
+      res.json({ result });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "test feilet";
+      await db.update(accountingConnectors).set({
+        lastTestAt: new Date(),
+        lastTestOk: false,
+        lastTestMessage: message,
+        updatedAt: new Date(),
+      }).where(eq(accountingConnectors.id, row.id));
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // POST /api/admin/accounting/connectors/:id/push
+  // body: { period: 'YYYY-MM', kind: 'journal' | 'customers' }
+  app.post("/api/admin/accounting/connectors/:id/push", requireAdmin, async (req, res) => {
+    const [row] = await db.select().from(accountingConnectors).where(eq(accountingConnectors.id, req.params.id));
+    if (!row) return res.status(404).json({ error: "Konnektor ikke funnet" });
+    const conn = getConnector(row.connectorId);
+    if (!conn) return res.status(400).json({ error: `Konnektor-impl mangler for ${row.connectorId}` });
+    const body = z.object({
+      period: periodSpecSchema,
+      kind: z.enum(["journal", "customers"]).default("journal"),
+    }).parse(req.body ?? {});
+
+    try {
+      let pushResult;
+      if (body.kind === "journal") {
+        const report = await buildPeriodCloseReport(body.period);
+        pushResult = await conn.pushJournal(report, { config: row.config as Record<string, unknown>, connectorRowId: row.id, createdBy: adminUserId(req) });
+      } else {
+        const list = await loadCustomersForPeriod(body.period);
+        pushResult = await conn.pushCustomers(list, { config: row.config as Record<string, unknown>, connectorRowId: row.id, createdBy: adminUserId(req) });
+      }
+
+      const exportRow = await recordExport({
+        kind: "connector-push", format: "api",
+        periodSpec: body.period, connectorId: row.connectorId, connectorRowId: row.id,
+        voucherCount: pushResult.voucherCount,
+        externalRef: pushResult.externalRef,
+        status: pushResult.ok ? "success" : "failed",
+        errorMessage: pushResult.errorMessage,
+        createdBy: adminUserId(req) ?? undefined,
+      });
+      res.json({ ok: pushResult.ok, exportId: exportRow.id, externalRef: pushResult.externalRef, voucherCount: pushResult.voucherCount });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "push feilet";
+      logger.error(TAG, `Konnektor-push for ${row.connectorId} feilet`, err as Error);
+      await recordExport({
+        kind: "connector-push", format: "api",
+        periodSpec: body.period, connectorId: row.connectorId, connectorRowId: row.id,
+        status: "failed", errorMessage: message,
+        createdBy: adminUserId(req) ?? undefined,
+      });
+      res.status(500).json({ error: message });
+    }
+  });
+}
+
+// ----------------------------------------------------------------
+// helpers
+// ----------------------------------------------------------------
+
+function sendJson(res: Response, data: unknown) {
+  res.json(data);
+}
+
+async function sendAndStore(
+  res: Response,
+  kind: string,
+  format: "pdf" | "csv" | "xml",
+  filename: string,
+  contentType: string,
+  content: string | Buffer,
+  periodSpec: string,
+  voucherCount: number,
+  createdBy: string | null,
+) {
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(content, "utf-8");
+  const stored = await storeExportArtifact({
+    kind, ext: format, contentType, content: buf, filenameHint: kind,
+  });
+  await recordExport({
+    kind, format,
+    periodSpec, voucherCount,
+    payloadHash: stored.hash, payloadSize: stored.size, storagePath: stored.path,
+    status: "success", createdBy: createdBy ?? undefined,
+  });
+  res.setHeader("Content-Type", contentType);
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  res.send(buf);
+}
+
+function maskSecrets(config: Record<string, unknown> | null, connectorId: string): Record<string, unknown> {
+  if (!config) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(config)) {
+    if (typeof v === "string" && /token|secret|key|password/i.test(k) && v.length > 0) {
+      out[k] = `••••••••${v.slice(-4)}`;
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function stripMaskedValues(config: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(config)) {
+    if (typeof v === "string" && v.startsWith("••••••••")) continue;
+    out[k] = v;
+  }
+  return out;
+}

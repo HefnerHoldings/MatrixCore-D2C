@@ -36,6 +36,15 @@ export const customers = pgTable("customers", {
   nextPaymentDate: timestamp("next_payment_date"),
   firstOrderAt: timestamp("first_order_at"),
   lastOrderAt: timestamp("last_order_at"),
+  // Task #225 — checkout pipeline.
+  // SMS-verifisering bypasses i 90 dager etter siste verifisering.
+  lastVerifiedAt: timestamp("last_verified_at"),
+  verificationBypassUntil: timestamp("verification_bypass_until"),
+  // Kreditt-status: 'ok' | 'watch' | 'blocked' | 'whitelisted' | 'blacklisted'.
+  // Cachet beslutning fra siste credit_check_log; live-tall hentes alltid
+  // fra invoice_ledger ved hver checkout.
+  creditStatus: text("credit_status").default("ok"),
+  creditCheckedAt: timestamp("credit_checked_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -342,6 +351,18 @@ export const orders = pgTable("orders", {
   fbEventId: text("fb_event_id"),
   fbPurchaseFired: boolean("fb_purchase_fired").default(false),
   fbPurchaseFiredAt: timestamp("fb_purchase_fired_at"),
+  // Task #225 — checkout-pipeline + tracking-firewall.
+  // identityMutationFlags: array av 'phone_new_address', 'email_reused_diff_phone' osv.
+  identityMutationFlags: text("identity_mutation_flags").array().default(sql`'{}'::text[]`),
+  // SMS-verifisering: 'not_required' | 'required' | 'pending' | 'verified' | 'expired' | 'failed'
+  verificationRequired: boolean("verification_required").default(false),
+  verificationStatus: text("verification_status").default("not_required"),
+  verifiedAt: timestamp("verified_at"),
+  // Tracking-firewall: 'approved' | 'pending_review' | 'rejected'.
+  // Score 0-60 → approved, 61-90 → pending_review, 91+ → rejected.
+  trackingGateStatus: text("tracking_gate_status").default("approved"),
+  trackingFiredAt: timestamp("tracking_fired_at"),
+  trackingApprovedBy: text("tracking_approved_by"),
   customerId: varchar("customer_id"),
   retryCount: integer("retry_count").default(0),
   reviewRequestSentAt: timestamp("review_request_sent_at"),
@@ -363,6 +384,13 @@ export const orders = pgTable("orders", {
   frontId: varchar("front_id"),
   paymentMethod: text("payment_method"),
   paymentStatus: text("payment_status"),
+  // Task #223: ordre-motor. 'woo' = speilet fra Woo, fakturerer via Woo.
+  // 'internal' = full eierskap her, fakturerer via InvoiceService.
+  engine: text("engine").default("woo"),
+  // Task #223: hvordan faktura når kunden — 'in_package' (3PL legger PDF i
+  // pakken), 'email' (sendes ved shipped), 'portal_only' (henter på min-side).
+  deliveryMethod: text("delivery_method").default("portal_only"),
+  withdrawalDeadline: timestamp("withdrawal_deadline"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),

@@ -871,39 +871,90 @@ export function registerIntelligenceRoutes(app: Express) {
 
   app.get("/api/admin/subscriptions/stats", requireAdmin, async (req, res) => {
     try {
+      // MRR-normalisering: konverter recurringAmount til månedlig basert på
+      // billingPeriod (week/month/year) og billingInterval. Et årsabonnement
+      // med 12 000 kr / år bidrar 1 000 kr / mnd til MRR — ikke 12 000 kr.
+      // Verdier uten kjent periode behandles som månedlig (defensiv default).
+      const mrrPerSubExpr = sql`(
+        ${subscriptions.recurringAmount}::numeric /
+        NULLIF(${subscriptions.billingInterval}, 0)::numeric *
+        CASE ${subscriptions.billingPeriod}
+          WHEN 'week'  THEN 4.345
+          WHEN 'month' THEN 1.0
+          WHEN 'year'  THEN (1.0 / 12.0)
+          ELSE 1.0
+        END
+      )`;
+
       const [totals] = await db.select({
         active: sql<number>`COUNT(*) FILTER (WHERE ${subscriptions.status} = 'active')`,
         cancelled: sql<number>`COUNT(*) FILTER (WHERE ${subscriptions.status} = 'cancelled')`,
         onHold: sql<number>`COUNT(*) FILTER (WHERE ${subscriptions.status} = 'on-hold')`,
         expired: sql<number>`COUNT(*) FILTER (WHERE ${subscriptions.status} = 'expired')`,
         pendingCancel: sql<number>`COUNT(*) FILTER (WHERE ${subscriptions.status} = 'pending-cancel')`,
+        paused: sql<number>`COUNT(*) FILTER (WHERE ${subscriptions.status} = 'paused')`,
         total: sql<number>`COUNT(*)`,
         avgDurationDays: sql<number>`COALESCE(AVG(
           EXTRACT(EPOCH FROM (COALESCE(${subscriptions.cancelledDate}, NOW()) - ${subscriptions.startDate})) / 86400
         ) FILTER (WHERE ${subscriptions.startDate} IS NOT NULL), 0)`,
         avgRenewals: sql<number>`COALESCE(AVG(${subscriptions.totalRenewals}), 0)`,
-        avgRecurringAmount: sql<number>`COALESCE(AVG(${subscriptions.recurringAmount}), 0)`,
+        avgRecurringAmount: sql<number>`COALESCE(AVG(${subscriptions.recurringAmount}) FILTER (WHERE ${subscriptions.status} = 'active'), 0)`,
+        mrrOre: sql<number>`COALESCE(SUM(${mrrPerSubExpr}) FILTER (WHERE ${subscriptions.status} = 'active'), 0)::bigint`,
+        cancelAtPeriodEnd: sql<number>`COUNT(*) FILTER (WHERE ${subscriptions.cancelAtPeriodEnd} = true AND ${subscriptions.status} = 'active')`,
       }).from(subscriptions);
 
-      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const now = new Date();
+      const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      const next30 = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
       const [recentChurn] = await db.select({
         churned: sql<number>`COUNT(*) FILTER (WHERE ${subscriptions.cancelledDate} >= ${thirtyDaysAgo})`,
       }).from(subscriptions);
 
+      // Forventet inn neste 30 dager: kun fornying-events som faller inn i
+      // [now, now+30d). Overdue rader (nextBillingAt < now) hører hjemme i en
+      // separat "overdue"-metrikk og blandes ikke inn i forventnings-tallet.
+      const [exp] = await db.select({
+        expectedNext30DaysOre: sql<number>`COALESCE(SUM(${subscriptions.recurringAmount}), 0)::int`,
+      })
+        .from(subscriptions)
+        .where(and(
+          eq(subscriptions.status, "active"),
+          gte(subscriptions.nextBillingAt, now),
+          lte(subscriptions.nextBillingAt, next30),
+        ));
+
+      const [renewalRow] = await db.select({
+        total: sql<number>`COUNT(*)::int`,
+        successful: sql<number>`COUNT(*) FILTER (WHERE ${orders.status} NOT IN ('failed','woo_failed','woo_failed_permanent','cancelled','refunded'))::int`,
+      })
+        .from(orders)
+        .where(and(
+          eq(orders.sourceKind, "renewal"),
+          gte(orders.createdAt, thirtyDaysAgo),
+        ));
+
       const activeCount = Number(totals.active) || 0;
       const churnedCount = Number(recentChurn.churned) || 0;
       const churnRate = activeCount > 0 ? Math.round((churnedCount / (activeCount + churnedCount)) * 10000) / 100 : 0;
+      const renewalsTotal = Number(renewalRow?.total ?? 0);
+      const renewalsSuccess = Number(renewalRow?.successful ?? 0);
+      const renewalSuccessRate = renewalsTotal > 0 ? Math.round((renewalsSuccess / renewalsTotal) * 1000) / 10 : 0;
 
       const [ltv] = await db.select({
         avgClv: sql<number>`COALESCE(AVG(${customers.clv}) FILTER (WHERE ${customers.subscriptionStatus} IS NOT NULL), 0)`,
       }).from(customers);
 
+      const mrrOre = Number(totals.mrrOre) || 0;
+
       res.json({
         active: activeCount,
         cancelled: Number(totals.cancelled) || 0,
         onHold: Number(totals.onHold) || 0,
+        paused: Number(totals.paused) || 0,
         expired: Number(totals.expired) || 0,
         pendingCancel: Number(totals.pendingCancel) || 0,
+        cancelAtPeriodEnd: Number(totals.cancelAtPeriodEnd) || 0,
         total: Number(totals.total) || 0,
         avgDurationDays: Math.round(Number(totals.avgDurationDays) || 0),
         avgRenewals: Math.round((Number(totals.avgRenewals) || 0) * 10) / 10,
@@ -911,10 +962,69 @@ export function registerIntelligenceRoutes(app: Express) {
         churned30d: churnedCount,
         avgClv: Math.round(Number(ltv.avgClv) || 0),
         avgRecurringAmount: Math.round(Number(totals.avgRecurringAmount) || 0),
+        mrrOre,
+        arrOre: mrrOre * 12,
+        expectedNext30DaysOre: Number(exp?.expectedNext30DaysOre) || 0,
+        renewalsLast30Days: renewalsTotal,
+        renewalSuccessRate,
       });
     } catch (error) {
       console.error("Subscription stats error:", error);
       res.status(500).json({ error: "Kunne ikke hente abonnementsstatistikk" });
+    }
+  });
+
+  app.get("/api/admin/subscriptions/at-risk", requireAdmin, async (req, res) => {
+    try {
+      const limit = clampInt(req.query.limit as string | undefined, 10, 1, 100);
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+      const rows = await db.select({
+        id: subscriptions.id,
+        status: subscriptions.status,
+        cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
+        cancelledDate: subscriptions.cancelledDate,
+        nextBillingAt: subscriptions.nextBillingAt,
+        recurringAmount: subscriptions.recurringAmount,
+        billingPeriod: subscriptions.billingPeriod,
+        totalRenewals: subscriptions.totalRenewals,
+        engine: subscriptions.engine,
+        planId: subscriptions.planId,
+        startDate: subscriptions.startDate,
+        customerId: customers.id,
+        firstName: customers.firstName,
+        lastName: customers.lastName,
+        email: customers.email,
+        phone: customers.phone,
+        rfmSegment: customers.rfmSegment,
+        clv: customers.clv,
+      })
+        .from(subscriptions)
+        .leftJoin(customers, eq(customers.id, subscriptions.customerId))
+        .where(or(
+          inArray(subscriptions.status, ["on-hold", "pending-cancel", "paused"]),
+          and(
+            eq(subscriptions.status, "active"),
+            eq(subscriptions.cancelAtPeriodEnd, true),
+          ),
+          and(
+            eq(subscriptions.status, "cancelled"),
+            gte(subscriptions.cancelledDate, thirtyDaysAgo),
+          ),
+        ))
+        .orderBy(
+          sql`CASE WHEN ${subscriptions.status} = 'on-hold' THEN 0
+                   WHEN ${subscriptions.cancelAtPeriodEnd} = true THEN 1
+                   WHEN ${subscriptions.status} = 'paused' THEN 2
+                   ELSE 3 END`,
+          desc(subscriptions.cancelledDate),
+        )
+        .limit(limit);
+
+      res.json(rows);
+    } catch (error) {
+      console.error("At-risk subscriptions error:", error);
+      res.status(500).json({ error: "Kunne ikke hente at-risk-abonnementer" });
     }
   });
 

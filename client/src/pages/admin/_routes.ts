@@ -43,6 +43,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Multi-front fundament (Task #222)
       setup: "Setup",
       fronts: "Fronts",
+      // Regnskaps-rapporter (Task #228)
+      "regnskap-rapport": "RegnskapsRapport",
     },
   },
   nettbutikk: {
@@ -64,6 +66,14 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       rma: "Returbehandling",
       loyal: "Lojalitetsprogram",
       rapport: "RapportBygger",
+      fakturaer: "Fakturaer",
+      regnskap: "Regnskap",
+      // Task #227 (T6) — review-kø, manuell bank-matching, inkasso-oversikt
+      review: "ReviewKo",
+      "regnskap-import": "BankImportMatching",
+      inkasso: "InkassoOversikt",
+      // Task #225 — checkout-/svindel-/SMS-policy-innstillinger
+      "innst": "NettbutikkInnstillinger",
     },
   },
   innhold: {
@@ -114,6 +124,13 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       synclog: "KoblingerHub",
       tracking: "SporingsSnippets",
       feil: "Feilrapport",
+      // Regnskaps-system-konnektorer (Task #228)
+      regnskap: "RegnskapsKonnektor",
+      // Betalingsleverandører (Task #226 / #229)
+      betalinger: "StripeBetalinger",
+      stripe: "StripeBetalinger",
+      vipps: "VippsBetalinger",
+      klarna: "KlarnaBetalinger",
     },
   },
 };

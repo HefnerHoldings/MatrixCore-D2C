@@ -128,6 +128,19 @@ async function handleOrderWebhook(wooOrder: any): Promise<void> {
   const convResult = await processWooStatusChange(wooOrderId, newStatus);
   console.log(`[WooWebhook] Conversion processing: fired=${convResult.fired}, blocked=${convResult.blocked}, reason=${convResult.reason}`);
 
+  // T2: shipments-side-effekt for Woo-completed → opprett/markér shipment.
+  if (localOrder && newStatus === 'completed') {
+    try {
+      const { recordWooShipmentCompleted } = await import('./services/threepl/woo-hook');
+      await recordWooShipmentCompleted(localOrder.id, {
+        trackingNumber: wooOrder.shipping_tracking_number ?? wooOrder.meta_data?.find?.((m: { key?: string; value?: unknown }) => m.key === '_tracking_number')?.value as string | undefined,
+        carrier: wooOrder.shipping_carrier ?? wooOrder.meta_data?.find?.((m: { key?: string; value?: unknown }) => m.key === '_tracking_provider')?.value as string | undefined,
+      });
+    } catch (err: unknown) {
+      console.error(`[WooWebhook] Shipment hook failed:`, err);
+    }
+  }
+
   if (newStatus === 'cancelled' || newStatus === 'refunded') {
     const billing = wooOrder.billing;
     if (billing?.phone) {

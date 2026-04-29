@@ -372,6 +372,127 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
 </div>`),
   },
   {
+    type: "shipping_confirmation",
+    name: "Pakken er sendt",
+    subject: "Pakken din er på vei — Royal Tan",
+    variables: ["firstName", "orderNumber", "trackingNumber", "trackingUrl", "carrierName", "withdrawalDeadline"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi har sendt pakken din. Det vanlige er at den ankommer i løpet av 1–3 virkedager.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
+    <p style="color:#999;margin:0 0 6px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Sporing</p>
+    <p style="color:#1C1C1C;margin:0 0 4px;font-size:14px"><strong>Ordre {{orderNumber}}</strong></p>
+    <p style="color:#666;margin:0 0 10px;font-size:13px">{{carrierName}} · {{trackingNumber}}</p>
+    <p style="margin:0"><a href="{{trackingUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:10px 20px;border-radius:6px;text-decoration:none;font-size:13px;letter-spacing:0.05em">Spor pakken</a></p>
+  </div>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#1C1C1C;margin:0 0 4px;font-size:13px;font-weight:600">Du har 14 dagers angrerett</p>
+    <p style="color:#666;margin:0;font-size:12px;line-height:1.6">
+      Fristen løper fra dagen pakken er mottatt. Siste dag for å gi beskjed: <strong>{{withdrawalDeadline}}</strong>.
+      Standardisert angreskjema følger som vedlegg, og du finner det også på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.
+    </p>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Spørsmål? Kontakt oss på <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+  },
+  {
+    type: "invoice_issued",
+    name: "Faktura utstedt",
+    subject: "Faktura {{invoiceNumber}} — Royal Tan",
+    variables: ["firstName", "invoiceNumber", "invoiceTotal", "dueDate", "kid", "accountNumber", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Faktura for din bestilling er vedlagt som PDF. Du finner detaljene under.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
+    <table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;color:#333">
+      <tr><td style="padding:4px 0;color:#888">Fakturanummer</td><td style="padding:4px 0;text-align:right"><strong>{{invoiceNumber}}</strong></td></tr>
+      <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>kr {{invoiceTotal}}</strong></td></tr>
+      <tr><td style="padding:4px 0;color:#888">Forfall</td><td style="padding:4px 0;text-align:right">{{dueDate}}</td></tr>
+      <tr><td style="padding:4px 0;color:#888">KID</td><td style="padding:4px 0;text-align:right;font-family:monospace">{{kid}}</td></tr>
+      <tr><td style="padding:4px 0;color:#888">Kontonummer</td><td style="padding:4px 0;text-align:right;font-family:monospace">{{accountNumber}}</td></tr>
+    </table>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du finner alltid fakturaen på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>. Spørsmål? Kontakt <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+  },
+  {
+    type: "withdrawal_received",
+    name: "Angrerett mottatt",
+    subject: "Vi har mottatt din angremelding — Royal Tan",
+    variables: ["firstName", "orderNumber", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi har mottatt din melding om bruk av angreretten for ordre <strong>{{orderNumber}}</strong>.
+    Vi behandler saken og kommer tilbake til deg så snart vi har mer informasjon — vanligvis innen 1–2 virkedager.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#1C1C1C;margin:0 0 6px;font-size:13px;font-weight:600">Hva skjer nå?</p>
+    <ol style="color:#666;font-size:12px;line-height:1.7;margin:0;padding-left:18px">
+      <li>Vi bekrefter saken og sender deg returinformasjon hvis du har mottatt produktet.</li>
+      <li>Når varen er returnert (eller dokumentert sendt), refunderer vi kjøpesummen senest 14 dager etter mottatt erklæring.</li>
+      <li>Refusjonen går tilbake til samme betalingsmiddel du brukte ved kjøp.</li>
+    </ol>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du følger saken på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
+</div>`),
+  },
+  {
+    type: "withdrawal_approved",
+    name: "Angrerett godkjent",
+    subject: "Din angremelding er godkjent — Royal Tan",
+    variables: ["firstName", "orderNumber", "refundAmount", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Din angremelding for ordre <strong>{{orderNumber}}</strong> er godkjent.
+    Vi refunderer <strong>kr {{refundAmount}}</strong> til samme betalingsmiddel du brukte ved kjøp.
+    Refusjonen kan ta 3–10 virkedager før den er synlig på kontoen din, avhengig av bank.
+  </p>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du finner saken på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
+</div>`),
+  },
+  {
+    type: "withdrawal_rejected",
+    name: "Angrerett avslått",
+    subject: "Oppdatering på din angremelding — Royal Tan",
+    variables: ["firstName", "orderNumber", "rejectionReason", "supportEmail"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi har gjennomgått din melding om bruk av angreretten for ordre <strong>{{orderNumber}}</strong> og har dessverre ikke kunnet godkjenne saken.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#888;margin:0 0 4px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Begrunnelse</p>
+    <p style="color:#1C1C1C;margin:0;font-size:13px;line-height:1.6">{{rejectionReason}}</p>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Hvis du er uenig i avgjørelsen, ta kontakt med oss på <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>. Du kan også klage til Forbrukertilsynet eller Forbrukerklageutvalget.</p>
+</div>`),
+  },
+  {
+    type: "refund_receipt",
+    name: "Refusjons-kvittering",
+    subject: "Refusjon utført — Royal Tan",
+    variables: ["firstName", "orderNumber", "refundAmount", "refundReference", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi har gjennomført refusjonen knyttet til ordre <strong>{{orderNumber}}</strong>.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
+    <table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;color:#333">
+      <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>kr {{refundAmount}}</strong></td></tr>
+      <tr><td style="padding:4px 0;color:#888">Referanse</td><td style="padding:4px 0;text-align:right;font-family:monospace">{{refundReference}}</td></tr>
+    </table>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Beløpet kan ta 3–10 virkedager før det er synlig på kontoen din. Detaljene finnes på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
+</div>`),
+  },
+  {
     type: "customer_address_changed",
     name: "Min side: Leveringsadresse oppdatert",
     subject: "Vi har oppdatert leveringsadressen din — Royal Tan",
@@ -416,4 +537,10 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   subscription_resumed: { firstName: "Ola", newDate: "5. juli 2026" },
   subscription_cancelled: { firstName: "Ola", endingLine: "Vi sender én siste leveranse 5. mai før vi avslutter." },
   customer_address_changed: { firstName: "Ola", address: "Karl Johans gate 1", zipCode: "0154", city: "Oslo", fullAddress: "Karl Johans gate 1, 0154 Oslo" },
+  shipping_confirmation: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", withdrawalDeadline: "13. mai 2026", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  invoice_issued: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", dueDate: "20. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  withdrawal_received: { firstName: "Ola", orderNumber: "RT-1234", minSideUrl: "https://betakaroten.plus/min-side" },
+  withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", minSideUrl: "https://betakaroten.plus/min-side" },
+  withdrawal_rejected: { firstName: "Ola", orderNumber: "RT-1234", rejectionReason: "Vi har ikke mottatt varen i retur innen rimelig tid.", supportEmail: "support@vitapura.com" },
+  refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
 };

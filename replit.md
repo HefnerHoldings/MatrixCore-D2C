@@ -283,3 +283,185 @@ T1 av ordre-arkitekturen: bygget grunnlaget for at matrixcore-hub kan drive fler
 - `npm run db:push --force` ble igjen blokkert på samme parent_order_id-rename-prompt (pre-eksisterende drift fra task #201, ikke fra task #222). Bypassed med direkte SQL `ALTER TABLE … ADD COLUMN IF NOT EXISTS …` for samtlige nye tilegg — funksjonelt ekvivalent med additive db:push, ingen ID-endringer, ingen drops. `scripts/db-push-noninteractive.sh` (fra #201) burde fungere som permanent fiks; ikke endret i denne tasken.
 - Backward-compat garantert: alle nye `front_id`-kolonner er nullable; eldre kode som ikke vet om fronter fortsetter å fungere; `ensureDefaultFront` kjører ved hver oppstart og backfiller idempotent.
 - Plattform-modus default = `hybrid` for nye installasjoner (Woo + Matrixcore side om side). Bytte via `PATCH /api/admin/system-settings` body `{ platform_mode: { mode: "..." } }` eller via UI-bryteren i Innstillinger.
+
+### Faktura + 3PL + Regnskap (Apr 29, 2026 — task #223)
+T2 av ordre-arkitekturen: faktura-kjernen, 3PL-kontrakten og NS 4102-regnskap. Se `docs/architecture/04-invoice-lifecycle.md` (sekvens-bevarende fakturanummer YYYY-NN-NNNNN, KID mod-10, 3-seksjons PDF, void-på-PDF-feil), `05-3pl-integration.md` (X-3PL-Key/Sign/TS HMAC-auth, 4 endepunkter under `/api/3pl/v1/*`, idempotens på `(partnerId, providerRef)`), `06-accounting.md` (NS 4102-kontoplan, doble bokførings-rader, periode-låsing med CSV/SIE/SAF-T-eksport).
+
+**Nye tabeller (`shared/schema/billing.ts` + `accounting.ts`):** `invoice_sequence`, `invoice_ledger`, `invoice_archive`, `shipments`, `accounting_accounts`, `accounting_periods`, `accounting_entries`, `accounting_voucher_seq`, `bank_imports`, `unmatched_payments`. `invoices`-tabellen utvidet med `delivery_method`, `kid`, `vat_breakdown` (jsonb), `free_text_note`, `pdf_hash`, `archived_at`, `voided_at`, `void_reason`, `credit_note_of`. `orders`-tabellen utvidet med `engine` (woo/internal), `delivery_method` (in_package/email/portal_only), `withdrawal_deadline`.
+
+**Backend-tjenester:**
+- `server/services/billing/sequence.ts` — atomisk `assignNextInvoiceNumber(year)` med Postgres advisory-lock per år. Format `YYYY-01-NNNNN`.
+- `server/services/billing/kid.ts` — mod-10 (Luhn-variant) på fakturanummer, stabil reproduksjon.
+- `server/services/billing/pdf.ts` — 3-seksjons PDF (selger/kjøper, varelinjer + MVA-spek, KID/betalingsinfo) via PDFKit.
+- `server/services/billing/archive.ts` — SHA-256 + opplasting til `/.private/invoices/{year}/{nummer}.pdf` med 10-års retention.
+- `server/services/billing/invoice-service.ts` — `issueInvoice/markPaid/creditInvoice/voidInvoice/writeoff`. Sekvens-bevarende void-path: hvis PDF/arkiv feiler etter nummer-tildeling, skrives en `voided`-faktura med samme nummer + `voidReason='pdf_generation_failed'` (Bokføringsloven §10).
+- `server/services/billing/status-cron.ts` — daglig overdue-flagging.
+- `server/services/accounting/{chart-of-accounts,entries,periods,bank-import,exports,voucher-seq}.ts` — NS 4102-seed, doble bokføringer (Dr 1500 / Cr 3000+2700 ved issued, m.fl.), periode-låsing med CSV/SIE 4/SAF-T XML-eksport, OCR-flatfil + CAMT.054 XML-parser.
+- `server/services/threepl/{api-key-auth,shipment-service,tracking-poller,woo-hook}.ts` — HMAC-SHA-256-validering med 5-min skew + per-partner rate-limit, idempotens på `(partnerId, providerRef)`, carrier-stubs (postnord/bring/helthjem) som returnerer tom liste hvis creds mangler, Woo `order.completed` → samme `markShipped`-flyt.
+
+**Routes:** `server/routes/billing-admin.ts` (8 endepunkter under `/api/admin/billing/*`), `server/routes/accounting-admin.ts` (10 endepunkter under `/api/admin/accounting/*`), `server/routes/threepl.ts` (4 endepunkter under `/api/3pl/v1/*`). Alle wired i `server/routes.ts`.
+
+**Frontend-filer:** `client/src/pages/admin/_shell/Fakturaer.tsx` (KPIer + liste + drawer + restkontroll-tab), `Regnskap.tsx` (perioder med close-knapp + bank-import-opplasting + NS4102-seed). Begge under ny `ØKONOMI`-gruppe i `nettbutikkNav` og registrert i `_routes.ts`.
+
+**Drift-merknader:**
+- `npm run db:push --force` blokkert (samme parent_order_id-rename-prompt fra task #201). Brukte direkte `psql`-DDL hentet fra schema-filene for alle nye T2-tabeller + nullable kolonner. `scripts/db-push-noninteractive.sh` (fra #201) er den langsiktige fiksen.
+- Smoke-verifisert: alle nye admin-routes returnerer 200; `POST /api/admin/billing/invoices/issue` mot seedet `ord-test-1` produserte fakturanummer `2026-01-00001` med KID `202601000013`. Object-storage-sidecar avviste skriving i dev-containeren ("no allowed resources"), så sekvens-bevarende void-path utløstes — fakturanummeret er forbrukt iht. Bokføringsloven §10. Happy path forventes i produksjon der sidecar har tillatelser.
+- 3PL-poller, overdue-cron og Woo-hook registreres ved oppstart i `server/scheduler/index.ts`.
+
+### E-post-spor + angrerett (Apr 29, 2026 — task #224)
+T3 av ordre-arkitekturen: full e-post-livssyklus rundt ordre + Forbrukertilsynet-konform angrerett. Se `docs/architecture/03b-email-and-withdrawal.md` for detaljert lov-grunnlag, datamodell, mal-arv og endepunkter.
+
+**Nye tabeller (`shared/schema/billing.ts`):** `customer_documents` (kvitteringer/fakturaer/angrerettskjema med SHA-256 + retention), `withdrawal_requests` (status pending/approved/rejected/refunded + admin-felter), `email_template_overrides` (per-front-overstyringer, fallback til `email_sender_profiles.templates` → defaults). `email_outbox` utvidet med `kind`, `relatedOrderId`, `relatedCustomerId`, `messageId`, `bouncedAt`, `complainedAt`, `deliveredAt`, `attachmentRefs[]` + `UNIQUE (related_order_id, kind)` for idempotens. `npm run db:push --force` synket alt rent.
+
+**Backend-tjenester:**
+- `server/services/email/dispatcher.ts` — `sendOrderEmail({ orderId, kind, attachments? })`, `sendCustomerEmail(...)`, `recordWebhookEvent(...)`. Idempotent (UNIQUE constraint), engine-aware (`DEFAULT_ENGINE_POLICIES`: order/shipping/invoice = `if_woo_off`, withdrawal/refund = `always`), mal-arv, vedlegg lagret i `customer_documents`, communicationLog backfill. Resend kalles via `REPLIT_CONNECTORS_HOSTNAME` per integrations-skill.
+- `server/services/email/withdrawal-pdf.ts` — Forbrukertilsynets standardiserte angrerettskjema som PDF. Snapshotter aktiv `terms_versions`-rad (`kind='withdrawal'`).
+- `server/email-templates-defaults.ts` — 6 nye defaults: `shipping_confirmation`, `invoice_issued`, `withdrawal_received`, `withdrawal_approved`, `withdrawal_rejected`, `refund_receipt` med `SAMPLE_DATA`.
+- `server/fraud-engine.ts::recordBounceSignal(orderId)` — kalt fra Resend-webhook ved bounce/complaint, oppretter fraud-signal.
+- T2-`shipment-service.ts::markShipped()` utvidet til å kalle dispatcher: `shipping_confirmation` + angrerettskjema som vedlegg + faktura-vedlegg når `deliveryMethod='email'` + separat `invoice_issued`-mail.
+
+**Routes:**
+- `server/routes/customer-portal.ts` (utvidet) — `GET /api/customer-portal/orders/:orderId` (detalj med dokumenter + withdrawal-status), `POST /api/customer-portal/orders/:orderId/withdrawal` (påberop angrerett, idempotent), `GET /api/customer-portal/withdrawals/:id`, `GET /api/customer-portal/orders/:orderId/documents`, `GET /api/customer-portal/documents/:docId` (signert lenke).
+- `server/routes/withdrawals-admin.ts` — `GET /api/admin/withdrawals` (liste m/ filter status/limit), `GET /api/admin/withdrawals/:id`, `PATCH /api/admin/withdrawals/:id` (action `approve`/`reject`/`mark_refunded` + adminNote + refundAmount). Sender `withdrawal_approved`/`withdrawal_rejected`/`refund_receipt` via dispatcher.
+- `server/routes/webhooks-resend.ts` — `POST /api/webhooks/resend` med Svix-signaturverifisering (RESEND_WEBHOOK_SECRET), kaller `recordWebhookEvent()` og `recordBounceSignal()`.
+- Alt registrert i `server/routes.ts`.
+
+**Frontend:**
+- `client/src/hooks/useAdminApi.ts` — ny `useWithdrawals({ status?, limit? })` + `WithdrawalRow`-type.
+- `client/src/pages/admin/_shell/Returbehandling.tsx` — ny "Angrerett-saker"-seksjon (4 KPIer + tabell med Mottatt/Kunde/Front/Ordre/Beløp/Status/Begrunnelse) over den eksisterende avbrutte-ordre-seksjonen, koblet til `/api/admin/withdrawals`.
+
+**Drift-merknader:**
+- Resend-webhook krever `RESEND_WEBHOOK_SECRET` (Svix) — ikke satt i dev; webhook returnerer 401 inntil secret er satt i prod.
+- Mal-arv: `email_template_overrides` (front_id, kind) → `email_sender_profiles.templates[kind]` → `DEFAULT_TEMPLATES[kind]`. Admin-UI for overstyringer kommer i senere task.
+- Refund-utbetaling via PSP er stub'et til `mark_refunded` (manuell admin-handling); PSP-integrasjon kommer i T5/T8.
+
+### Ordre-arkitektur T4 — Sequential checkout pipeline (Apr 29, 2026 — task #225)
+Bygd full sekvensiell checkout-pipeline (form_invoice / form_payment / cart) med kunde-vendt standalone-route `/c/:frontSlug/:orderDraftId`, identitets-graf, SMS-verifisering, kreditt-policy-motor, fraud-blokk og tracking-firewall. Se `docs/architecture/03-checkout-pipeline.md`, `07-fraud-and-identity.md`, `08-tracking-firewall.md`, `09-credit-policy.md` for design.
+
+**Pipeline-rekkefølge** (`server/services/checkout-pipeline.ts`): bot-vern (honeypot + min fill-time) → zod-validering → normalize (telefon E.164, e-post lowercase + gmail-tag-strip, adresse, navn) → policy-resolve (per produkt/marked/front) → identity-graph signal-scoring → fraud-score → SMS-policy (om verifisering kreves) → kreditt-evaluering (kun faktura) → fraud-blokk ved score ≥ 91 → atomisk ordre-create med items + fingerprint + consents → identity-graph post-write → tracking-gate decision (auto / pending / discard).
+
+**Score-bånd:** 0–60 = approved (tracking fyrer umiddelbart), 61–90 = pending_review (tracking i kø — `pending_tracking_queue`), 91+ = rejected/discarded (tracking droppes til `discarded_tracking_log`).
+
+**Backend-filer:**
+- `server/checkout/normalize.ts` — `normalizePhone` (NO E.164), `normalizeEmail` (gmail tag-strip), `normalizeAddress`, `normalizeName`.
+- `server/checkout/policy.ts` — `resolveCheckoutPolicy({ productId, marketCode, frontId })` med arv `system_settings → market_policies → product_checkout_overrides`. Returnerer `{ checkoutType, allowedPaymentMethods, defaultPaymentMethod, currency, vatRate, invoiceDueDays, allowInvoiceFallback, fallbackProviders, source }`.
+- `server/services/identity-graph.ts` — recordOrder + evaluateMutationsAgainstGraph (telefon/e-post/adresse-mutasjoner mellom kjente identiteter, geo-avstand, phone_blacklist).
+- `server/services/credit-policy.ts` — evaluerer per kunde mot `credit_policies` + live `getInvoiceSummary` fra ledger; logger til `credit_check_log`. Null-guards på `maxSinglePurchase/maxOutstandingCount/maxOutstandingAmount/maxOverdueCount` (alle nullable i schema, default 0).
+- `server/services/sms-verification.ts` — bcrypt-hash 6-sifret kode, 10 min TTL, rate-limit 5/time/telefon + 20/time/IP, 5 forsøk per kode.
+- `server/services/tracking-dispatcher.ts` — `fire(orderId, eventKind, payload)` gates per `orders.tracking_gate_status`; queues til `pending_tracking_queue` ved pending; discards til `discarded_tracking_log` ved rejected. `flushApprovedTracking(limit)` plukker `status='queued' AND order godkjent` og fyrer.
+- `server/services/checkout-pipeline.ts` — `submitCheckout(input)` orkestrerer hele kjeden, returnerer `{ ok, orderId?, requiresSms?, blockReason?, score, fraudFlags }`.
+- `server/routes/checkout.ts` — alle endepunkter under `/api/checkout/*` + admin-oversikter `/api/admin/{credit-policies,checkout-attempts,pending-tracking,phone-blacklist}`. Drafts lagres som `system_settings` JSONB-rader med 24t TTL.
+- `server/scheduler/index.ts` — `tracking-flush-tick` hvert 60s kaller `flushApprovedTracking(50)`.
+
+**Schema-tilegg (`shared/schema/checkout.ts`):** `market_policies`, `product_checkout_overrides`, `identity_nodes`, `identity_edges`, `identity_mutation_log`, `credit_policies`, `credit_check_log`, `checkout_verifications`, `checkout_attempts`, `order_fingerprints`, `pending_tracking_queue`, `discarded_tracking_log`, `phone_blacklist`. Nye kolonner på `orders`: `identity_mutation_flags`, `verification_required`, `verification_status`, `verified_at`, `tracking_gate_status`, `tracking_fired_at`, `tracking_approved_by`. Nye kolonner på `customers`: `last_verified_at`, `verification_bypass_until`, `credit_status`, `credit_checked_at`.
+
+**Frontend-filer:**
+- `client/src/pages/customer-facade/CheckoutFacadePage.tsx` — singel-fil 3-variant facade (form_invoice / form_payment / cart) med SMS-modal. Lazy-route `/c/:frontSlug/:orderDraftId` registrert i `App.tsx`.
+- `client/src/lib/trackingGuard.ts` — `fireOrPoll(orderId, status, eventBuilder)` poller `/api/order/:id/tracking-state` ved pending og fyrer kun når approved.
+- `client/src/pages/admin/_shell/NettbutikkInnstillinger.tsx` — 3 faner (kreditt / SMS / tracking) under `/admin/nettbutikk/innst`, henter `/api/admin/credit-policies` + `/api/admin/checkout-attempts?kind=sms_request` + `/api/admin/pending-tracking`.
+- `client/src/pages/admin/_shell/SvindelSenter.tsx` — utvidet med `<TrackingFirewallSection />` (pending tracking-kø + telefon-svarteliste).
+- `client/src/pages/admin/_routes.ts` — `innst` registrert under nettbutikk-namespace.
+
+**Drift-merknader:**
+- `npm run db:push --force` blokkeres fortsatt av interaktive rename-prompter (samme drift som task #201/#222). Alle 13 nye tabeller + nye kolonner er opprettet via direkte `executeSql`-SQL — ingen ID-typeendringer, alle additive. Hadde også å pre-droppe `orders.review_token`/`review_token_expires` (orphans fra task #201) og `impression_events.ip_hash` (orphan) før push kunne kjøre uten prompter; disse var allerede døde i kodebasen.
+- `system_settings`-tabellen (deklarert i `shared/schema/fronts.ts` task #222) manglet faktisk i prod-DB ved oppstart — opprettet med `CREATE TABLE IF NOT EXISTS system_settings (id varchar PRIMARY KEY DEFAULT gen_random_uuid(), key text NOT NULL UNIQUE, value jsonb NOT NULL DEFAULT '{}'::jsonb, updated_at timestamp DEFAULT now() NOT NULL)` + index. Drafts bruker nå `key = "draft:<id>"` med 24t TTL i `value.expiresAt`.
+- `req.front` er `FrontContext | null` der `FrontContext.front: Front` — bruk `req.front?.front?.id` for front-ID (ikke `req.front?.id`).
+- `pending_tracking_queue`-kolonnen heter `attempt_count` i DB (ikke `attempts`); admin-endepunktet aliaser `attempt_count AS "attempts"` i SQL.
+- `NerveShell` krever `brand`, `productName`, `pageCrumbs`, `pageTitle`, `pageSubtitle`, `nav`, `accent` (ikke `hub`/`title`/`testId`); `Card` har ikke `testId`-prop (bruk wrappende div eller la være).
+- Smoke-testet end-to-end: `POST /api/checkout/draft` → `GET /api/checkout/draft/:id` returnerer draft + policy korrekt. Admin-endepunkter `pending-tracking`, `phone-blacklist`, `credit-policies` returnerer tomme tabeller (forventet — ingen data ennå).
+
+
+### Ordre-arkitektur T5 — Stripe payment-provider (Apr 29, 2026 — task #226)
+Bygd PSP-lag etter adapter-mønster med Stripe som første implementasjon. Per-front-credentials i `payment_providers`, idempotent webhook med `provider_event_id` som unique-konstraint, refusjoner via T2-faktura-hooks, alle suksess-events går via T4 `TrackingDispatcher`. Norsk admin-UI under `koblinger/betalinger`.
+
+**Adapter-mønster** (`server/services/payments/payment-provider.ts`): `PaymentProvider`-interface med `createPaymentIntent`, `createCheckoutSession`, `createSubscription`, `createRefund`, `verifyWebhookSignature`, `dispatchWebhookEvent`. `PaymentProviderError` har stabile koder (`provider_not_configured`, `invalid_amount`, `stripe_*`). Nye PSPer (Vipps T8, Klarna) implementerer interfacet og registreres i `registry.ts` uten å røre webhook- eller checkout-koden.
+
+**Backend-filer:**
+- `server/services/payments/stripe-adapter.ts` — wrapper rundt Stripe SDK med idempotency-keys på alle write-kall (`pi:<orderId>`, `cust:<orderId>:<email>`, `sub:<subscriptionId>`, `refund:<paymentId>:<amount>`). Støtter både on-session (Elements) og off-session (recurring renewal) PaymentIntents.
+- `server/services/payments/registry.ts` — `resolveProvider(frontId, "stripe")` med in-memory-cache; oppslag i `payment_providers`-tabell (per-front rad), så fallback til `sites.psp_*`-kolonner, så env-variabler. `clearProviderCache` ved create/update/delete fra admin-UI.
+- `server/services/payments/stripe-webhook-handler.ts` — idempotent dispatcher (`payment_events` UNIQUE på `provider_event_id`). Håndterer `payment_intent.succeeded/failed`, `charge.refunded`, `invoice.paid` (recurring renewal), `customer.subscription.updated`, `checkout.session.completed`. Suksess kaller T2 `markInvoicePaid` på linket faktura, full refusjon kaller `creditInvoice`. Alle suksess-events fyrer både `purchase_pixel` og `purchase_capi` via T4 `TrackingDispatcher.fire` for klient/server-tracking.
+- `server/services/payments/stripe-billing-adapter.ts` — implementerer T4-`BillingAdapter`-interfacet for abo-fornyelser. Finner forrige vellykkede betaling for `subscriptionId`, gjenbruker `providerCustomerId` + lagret `paymentMethodId`, og oppretter off-session PaymentIntent. Faller tilbake til faktura-flyt hvis Stripe ikke konfigurert eller ingen lagret betalingsmetode finnes. Aktiveres ved oppstart i `server/index.ts` via `maybeActivateStripeBilling`.
+- `server/routes/payments.ts` — `POST /api/webhooks/stripe/:frontId` (rå-body via `req.rawBody` fra eksisterende JSON-middleware-verify-hook), `POST /api/checkout/psp-session` (intent|redirect-modus), `GET /api/checkout/psp-config`, `POST /api/admin/orders/:id/refund` (full eller delvis), `GET /api/admin/payments[/:id]?provider=&status=&frontId=&limit=`, CRUD `/api/admin/payment-providers` med maskerte secrets (`••••<last4>`).
+
+**Schema-tilegg (`shared/schema/payments.ts`):**
+- `payments` — én rad per PaymentIntent. Felter: `orderId`, `subscriptionId`, `frontId`, `provider`, `status`, `amount` (øre), `refundedAmount`, `currency`, `providerPaymentIntentId`, `providerChargeId`, `providerCustomerId`, `providerSubscriptionId`, `failureCode`, `failureMessage`, `metadata`. UNIQUE `(provider, providerPaymentIntentId)`.
+- `payment_providers` — per-front PSP-konfig. UNIQUE `(frontId, provider)`. Felter: `mode` (test|live), `accountLabel`, `publishableKey`, `secretKey`, `webhookSecret`, `markets`, `isActive`. Row-type heter `PaymentProviderConfig` (interface-navn `PaymentProvider` reservert til adapter).
+- Utvidelse av `payment_events` (`shared/schema/fronts.ts`): `providerEventId` (UNIQUE — idempotency-grunnlag), `paymentId`-fkey.
+
+**Frontend-filer:**
+- `client/src/pages/admin/_shell/StripeBetalinger.tsx` — single-file admin-side under `/admin/koblinger/betalinger`. Lister Stripe-konti per front (med fallback-rad), viser maskerte secrets, KPI-kort (aktive/live/fullførte/omsetning), AI-innsikt (advarsel ved kun-test-modus eller mislykkede betalinger), inline-form for opprett/rediger/slett, tabell over siste 50 transaksjoner med status-pill og feilkoder.
+- `client/src/pages/admin/_routes.ts` — `betalinger: "StripeBetalinger"` registrert under `koblinger`-namespace.
+- `client/src/pages/admin/_shell/_shell.tsx` — `koblingerNav` utvidet med "Betalinger (Stripe)" under INFRASTRUKTUR-seksjonen.
+
+**Drift-merknader:**
+- `npm run db:push` (uten `--force`) gikk gjennom for `payment_providers` + `payments`. Eksisterende `payment_events`-tabell utvidet additivt med `provider_event_id` (unique) + `payment_id` — ingen prompter.
+- Stripe SDK installert via package-management (`stripe` npm-pakke). Versjon plukkes opp av Stripe-konstruktøren default — ikke pin `apiVersion` i adapteren (Stripe sin `LatestApiVersion` namespace-eksport finnes ikke i v18-typene).
+- Stripe-typene har gått over til expanded-only på `Invoice.subscription`/`Invoice.payment_intent`/`Invoice.charge`. Webhook-handleren caster til lett interface for å hente IDs uten å miste type-trygghet andre steder.
+- `orders`-tabellen har **ingen** `updatedAt`-kolonne — `db.update(orders).set({ paymentStatus, ... })` skal ikke inkludere `updatedAt`.
+- `TrackingEventKind` i `shared/schema/checkout.ts` har ikke generisk `"purchase"` — bruk `purchase_pixel` (klient) + `purchase_capi` (server). Webhook-handleren fyrer begge ved `payment_intent.succeeded`.
+- Webhook-URL pattern: `/api/webhooks/stripe/<frontId|"default">`. Bruk samme strenger som `frontId` i `payment_providers` (eller `"default"` for fallback-rad).
+- `req.rawBody` settes opp av JSON-middleware-verify-hook i `server/index.ts` (allerede på plass før T5). Webhook-routen bruker det direkte for `stripe.webhooks.constructEvent(rawBody, sig, secret)`.
+- Smoke-verifisert: app starter uten feil med `[StripeBilling] Ingen aktiv Stripe-konfig funnet — beholder noop billing-adapter.` (forventet — ingen `payment_providers`-rader ennå). Når en Stripe-konto opprettes via admin-UI, vil neste oppstart aktivere `StripeBillingAdapter` for abo-fornyelser.
+
+## Task #227 (T6) — Customer-360, review-kø, inkasso & bank-matching (apr 2026)
+
+**Hva ble lagt til:**
+- 5 nye Kunde-360-faner (Dokumenter, Vilkår, Fingerprint, Sporing, Reskontro) med real-data fra `/api/admin/customers/:id/{documents,consents,fingerprints,shipments,reskontro}`.
+- Identitets-graf (SVG) under "Sporing"-fanen — viser identity_nodes + identity_edges sentrert på kunden, klikk-bare noder viser hvem andre som deler noden.
+- Saksmappe-eksport-knapp i Kunde-360 footer — laster ned ZIP fra `/api/admin/customers/:id/case-file` (docs/fingerprint/vilkår/sporing/graf/manifest.json).
+- 3 nye admin-sider under nettbutikk-hub: ReviewKo (`/admin/nettbutikk/review`), BankImportMatching (`/admin/nettbutikk/regnskap-import`), InkassoOversikt (`/admin/nettbutikk/inkasso`). Registrert i `_routes.ts` + `nettbutikkNav` (ØKONOMI + RISIKO seksjoner).
+- Customer-portal Fakturaer-tab (`/api/customer-portal/fakturaer`).
+
+**Backend-filer:**
+- `server/services/billing/payment-matching.ts` — auto-match KID + ±100 øre tolerance, `runMatchingForImport(batchId)` + `runMatchingForAllUnmatched()`. Kalles fra bank-import POST og daglig scheduler.
+- `server/services/billing/inkasso.ts` — 1d/14d/28d-tick (`runInkassoTick`), gebyr 24500 øre (245 NOK = 0.7 × gebyrsats 2026 350 kr), idempotent `recordReminder` via UNIQUE(invoiceId, kind).
+- `server/services/billing/riverty-export.ts` — CSV med `;` separator, `CollectionsPartner`-interface for fremtidige tredjepartsleverandører.
+- `server/services/billing/case-file.ts` — `archiver`-basert ZIP med `manifest.json` + alle dokumenter/vilkår/fingerprints/sporing/graf.
+- `server/services/billing/identity-graph.ts` — 1-hop traversal via `identityNodes`/`identityEdges` for Kunde-360.
+- `server/routes/collections-admin.ts` — 17 endepunkter (auto-match, manual-match, unmatched, match-candidates, overdue, ready-for-handoff, inkasso-tick, handoff, customers/{id}/{identity-graph,documents,consents,fingerprints,shipments,reskontro,case-file}, orders/{id}/case-file, review/queue + approve/reject). Alle bak `requireAdmin`.
+- `server/scheduler/index.ts` — daglige tasks `PaymentAutoMatch` + `InkassoTick`.
+
+**Schema-tilegg (`shared/schema/billing.ts`):**
+- `invoice_reminders` — UNIQUE(invoice_id, kind), `kind` ∈ påminnelse/inkasso-varsel/handoff, `due_by_law_at`, `fee_amount` (øre), `snapshot` (JSON).
+- `payment_matches` — `mode` ∈ auto/manual/reversal, `amount_matched`, `amount_diff` (for delvis-betaling-sporing).
+
+**Frontend-filer:**
+- `client/src/pages/admin/_shell/{ReviewKo,BankImportMatching,InkassoOversikt}.tsx` — bruker `NerveShell` med riktige props (`brand`, `productName`, `pageCrumbs`, `pageTitle`, `pageSubtitle`).
+- `client/src/pages/admin/_shell/IdentitetsGraf.tsx` — SVG sirkel-layout (cx=200, cy=160, r=110), node-typer (phone/email/address/device/ip) får distinkte farger; klikk-bare for "delt med X andre kunder".
+- `client/src/pages/admin/_shell/Kunde360Drawer.tsx` — utvidet `aktivFane`-type til `KundeFane` (7 verdier), lazy-fetch per fane, `eksporterSaksmappe()` bruker blob-download.
+
+**Drift-merknader:**
+- Default-import for logger funker ikke; bruk `import { logger } from "../../logger"` (named export). Path er `../../logger` for services, `../logger` for routes.
+- `KpiCard`-prop heter `value` (ikke `verdi`), `accent` (ikke `tone`), `testId` (ikke `testid`). Tilgjengelige `ACCENTS`-nøkler: `blue/cyan/emerald/pink/violet` (ikke `rose/amber`).
+- `orders`-tabellen har ikke `updatedAt` — fjern fra `.set({})` ved oppdatering.
+- `npm run db:push` (uten `--force`) gikk gjennom denne gangen — kun `payment_matches` + `invoice_reminders` lagt til, ingen rename-konflikter.
+
+### Ordre-arkitektur T8 — Vipps + Klarna PSP-konnektorer (Apr 29, 2026 — task #229)
+Lagt til Vipps og Klarna som ekstra PaymentProvider-implementasjoner ved siden av T5 Stripe. Begge bygd direkte mot vendorenes REST-APIer (ingen offisielle server-SDKer brukt). Per-front-credentials i `payment_providers` med ny `config` jsonb for vendor-spesifikke felter. Webhooks med signaturverifisering og samme idempotens-mønster som Stripe (`payment_events.providerEventId` UNIQUE). Vipps har full Recurring-støtte; Klarna har ikke recurring og kaster `klarna_recurring_unsupported`. Komposit billing-adapter i `server/index.ts` velger Vipps eller Stripe per subscription. Norske admin-UIer under `koblinger/vipps` og `koblinger/klarna`.
+
+**Backend-filer:**
+- `server/services/payments/vipps-adapter.ts` — Vipps ePayment v1 + Recurring v3 + access-token v1. Cachet bearer-token (TTL 1h med 60s margin). HMAC-SHA256 webhook-verify. `chargeAgreement(agreementId, amount)` brukes av billing-adapter for off-session renewal-charges. Test-host `apitest.vipps.no`, live-host `api.vipps.no` velges av `mode`.
+- `server/services/payments/vipps-webhook-handler.ts` — idempotent dispatcher for `payment.captured/failed/cancelled/refunded.v1` + `recurring.agreement.activated/stopped.v1` + `recurring.charge.captured/failed.v1`. Kaller T2 `markInvoicePaid`/`creditInvoice` og fyrer `purchase_pixel`/`purchase_capi` via T4 `TrackingDispatcher.fire`.
+- `server/services/payments/vipps-billing-adapter.ts` — implementerer T4 `BillingAdapter`-interfacet for abo-fornyelser. Returnerer `noop-skip` hvis subscription ikke har `agreementId` i metadata (composite-adapter faller da tilbake til Stripe).
+- `server/services/payments/klarna-adapter.ts` — Klarna Checkout v3 + Order Management. Region-aware base-URL (`api.klarna.com` / `api-na.klarna.com` / `api-oc.klarna.com`, eller `*.playground.klarna.com` for test). Basic-Auth (`username:password` → `publishableKey:secretKey`). `enabledProducts` i config styrer hvilke metoder som tillates (`pay_now`/`pay_later`/`pay_over_time`). `createSubscription` kaster `klarna_recurring_unsupported`.
+- `server/services/payments/klarna-webhook-handler.ts` — push → fetchOrder → reconcile. Klarna signerer ikke payloaden; vi bruker shared bearer-token i `Authorization`. `providerEventId` konstrueres som `klarna:<order_id>:<event_type>:<fraud_status?>` siden Klarna ikke gir event.id.
+- `server/services/payments/registry.ts` — `ResolvedConfig` utvidet med `config` jsonb. Vipps/Klarna instansieres med credential-mapping (Vipps: `clientSecret=secretKey`, `clientId/subscriptionKey/MSN` i config; Klarna: `username=publishableKey`, `password=secretKey`, `region/enabledProducts` i config). Eksponert `getProviderPublicConfig`.
+- `server/routes/payments.ts` — `POST /api/webhooks/vipps/:frontId` og `POST /api/webhooks/klarna/:frontId` (med `?order_id={checkout.order.id}` placeholder-støtte). Admin upsert-schema utvidet med `config` jsonb og per-vendor påkrevde-felter-validering. `mergeConfig`-helper bevarer maskerte/tomme verdier ved oppdatering. `maskedView` masker secret-ish keys i config-felt.
+- `server/index.ts` — composite billing-adapter aktiveres når både Stripe og Vipps er konfigurert; ellers brukes den ene som er aktiv direkte. Vipps prøves først (returnerer raskt `noop-skip` hvis subscriptionen ikke er Vipps); deretter Stripe.
+
+**Schema-tilegg (`shared/schema/payments.ts`):**
+- `payment_providers.config` jsonb (default `{}`) — vendor-spesifikk konfig (Vipps: `clientId`/`subscriptionKey`/`merchantSerialNumber`; Klarna: `region`/`enabledProducts`). Migrert via `npm run db:push -- --force`.
+
+**Frontend-filer:**
+- `client/src/pages/admin/_shell/VippsBetalinger.tsx` — admin-side under `/admin/koblinger/vipps`. Per-front Vipps-konti, KPI-kort (aktive/live/fullførte/omsetning), AI-innsikt, inline-form med MSN/clientId/subscriptionKey/clientSecret/webhookSecret + markeder, transaksjonstabell.
+- `client/src/pages/admin/_shell/KlarnaBetalinger.tsx` — admin-side under `/admin/koblinger/klarna`. Per-front Klarna-konti med region-velger (eu/na/oc), product-toggles (pay_now/pay_later/pay_over_time), Basic-Auth username+password, webhook bearer-token. Transaksjonstabell.
+- `client/src/pages/admin/_routes.ts` — registrert `vipps`/`klarna`/`stripe` slugs (sistnevnte alias for `betalinger`-slug for bakoverkompatibilitet).
+- `client/src/pages/admin/_shell/_shell.tsx` — `koblingerNav` har nå tre PSP-entries (Stripe/Vipps/Klarna) under INFRASTRUKTUR.
+
+**Drift-merknader:**
+- Vipps planRef-format: `"<MONTH|WEEK|YEAR>:<count>:<priceOere>:<navn>"` — parses i adapteren ved `createSubscription`. Avrundes til Vipps-tillatte intervals.
+- Vipps webhook-signatur godtar både `Authorization: HMAC <base64>` og `vipps-signature: <base64>`-header. HMAC-SHA256 over rå-body med `webhookSecret`.
+- Klarna webhook har **ikke** signering — kun shared bearer-token. URL i Klarna Merchant Portal må settes til `https://<host>/api/webhooks/klarna/<frontId>?token=<webhookSecret>` ELLER med `Authorization: Bearer <webhookSecret>`-header. Adapteren sjekker begge.
+- Vipps: nye konfigurasjoner krever `clientId`, `subscriptionKey` og `merchantSerialNumber` i config — admin-form valideres serverside.
+- Klarna: `publishableKey` (username) er påkrevd ved opprettelse — Basic-Auth mot Klarna API.
+- Composite billing-adapter velger Vipps først bare når subscription har `agreementId` i metadata; Stripe er fallback. Når kun én av PSPene er konfigurert, brukes den direkte.

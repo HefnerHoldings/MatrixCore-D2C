@@ -23,6 +23,14 @@ import { registerContentCategoryRoutes } from "./routes/content-categories";
 import { registerContentArticleRoutes } from "./routes/content-articles";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerSubscriptionAdminRoutes } from "./routes/subscriptions-admin";
+import { register3PLRoutes } from "./routes/threepl";
+import { registerBillingAdminRoutes } from "./routes/billing-admin";
+import { registerWithdrawalsAdminRoutes } from "./routes/withdrawals-admin";
+import { registerResendWebhookRoutes } from "./routes/webhooks-resend";
+import { registerPaymentRoutes } from "./routes/payments";
+import { registerAccountingAdminRoutes } from "./routes/accounting-admin";
+import { registerCollectionsAdminRoutes } from "./routes/collections-admin";
+import { registerAccountingReportsRoutes } from "./routes/accounting-reports";
 import { registerSubscriptionCampaignRoutes } from "./routes/subscription-campaigns";
 import { registerTrackingRoutes } from "./routes/tracking";
 import { registerAnalyticsRoutes } from "./routes/analytics";
@@ -66,6 +74,7 @@ import { registerNotificationRoutes } from "./routes/notifications";
 import { registerPortalRoutes } from "./routes/portal";
 import { registerPartnerRoutes } from "./routes/partner";
 import { registerCustomerPortalRoutes } from "./routes/customer-portal";
+import { registerCheckoutRoutes } from "./routes/checkout";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
 import { registerStudioRoutes } from "./routes/studio";
 import { registerAdTrackingRoutes } from "./routes/ad-tracking";
@@ -528,6 +537,7 @@ export async function registerRoutes(
   registerPartnerRoutes(app);
   setupCustomerPortalSession(app);
   registerCustomerPortalRoutes(app);
+  registerCheckoutRoutes(app);
   registerCreativeStudioRoutes(app);
   registerNotificationRoutes(app);
   registerStudioRoutes(app);
@@ -543,6 +553,14 @@ export async function registerRoutes(
   registerAiVisibilityRoutes(app);
   registerBrandbookRoutes(app);
   registerCommunicationLogRoutes(app);
+  register3PLRoutes(app);
+  registerBillingAdminRoutes(app);
+  registerWithdrawalsAdminRoutes(app);
+  registerResendWebhookRoutes(app);
+  registerPaymentRoutes(app);
+  registerAccountingAdminRoutes(app);
+  registerCollectionsAdminRoutes(app);
+  registerAccountingReportsRoutes(app);
   app.use(emailTemplateRoutes);
 
   try {
