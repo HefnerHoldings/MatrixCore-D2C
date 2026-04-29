@@ -721,16 +721,18 @@ export function OrbButton({
       )}
       {orbState === "idle" && !isOpen && (
         <div style={{
-          background: "rgba(10,10,15,0.70)",
-          border: "1px solid rgba(255,255,255,0.07)",
-          borderRadius: 6,
-          padding: "2px 8px",
-          fontSize: 10,
-          color: "rgba(255,255,255,0.3)",
-          letterSpacing: 0.3,
+          background: "rgba(10,10,15,0.92)",
+          border: "1px solid rgba(212,175,55,0.35)",
+          borderRadius: 8,
+          padding: "4px 10px",
+          fontSize: 11,
+          color: "rgba(240,208,96,0.95)",
+          letterSpacing: 0.4,
           whiteSpace: "nowrap",
+          boxShadow: "0 4px 14px rgba(0,0,0,0.45), 0 0 18px rgba(212,175,55,0.18)",
+          fontWeight: 500,
         }}>
-          trykk · hold · ×2 · ⌘K
+          AI-assistent — trykk for å snakke
         </div>
       )}
       <div style={{ position: "relative" }} className="orb-container">
@@ -747,7 +749,7 @@ export function OrbButton({
         )}
         <div style={{
           borderRadius: "50%",
-          boxShadow: `0 0 ${20 + (audioLevelRef.current ?? 0) * 30}px ${glowColor}44, 0 0 ${40 + (audioLevelRef.current ?? 0) * 50}px ${glowColor}22`,
+          boxShadow: `0 0 ${28 + (audioLevelRef.current ?? 0) * 30}px ${glowColor}77, 0 0 ${56 + (audioLevelRef.current ?? 0) * 50}px ${glowColor}44, 0 0 ${90 + (audioLevelRef.current ?? 0) * 70}px ${glowColor}22`,
           transition: "box-shadow 0.5s ease",
         }}>
           <OrbCanvas
