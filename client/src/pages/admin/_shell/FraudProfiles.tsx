@@ -87,6 +87,21 @@ function fmtPct(n: number | null | undefined): string {
   return `${Math.round(n * 100)}%`;
 }
 
+// Task #310 — leser `?visitor=<visitorId>` fra URL slik at lenker fra
+// ordre-detalj og review-kø kan filtrere profilene ned til den ene
+// besøkende ordren stammer fra. Bruker window.location for å unngå å
+// trekke inn en ekstra wouter-import for søkeparam-håndtering.
+function readVisitorFilterFromUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const v = params.get("visitor");
+    return v && v.trim().length > 0 ? v.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function FraudProfiles() {
   const [profiles, setProfiles] = useState<BehaviorProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,6 +111,7 @@ export default function FraudProfiles() {
   const [selected, setSelected] = useState<BehaviorProfile | null>(null);
   const [model, setModel] = useState<ModelStatus | null>(null);
   const [training, setTraining] = useState(false);
+  const [visitorFilter, setVisitorFilter] = useState<string | null>(() => readVisitorFilterFromUrl());
 
   const loadModel = async () => {
     try {
@@ -139,6 +155,7 @@ export default function FraudProfiles() {
       if (filter === "high") params.set("minScore", "60");
       if (filter === "fraud") params.set("label", "confirmed_fraud");
       if (filter === "safe") params.set("label", "confirmed_safe");
+      if (visitorFilter) params.set("visitorId", visitorFilter);
       const res = await fetch(`/api/admin/behavioral/profiles?${params.toString()}`, { credentials: "include" });
       if (res.ok) {
         const j = await res.json();
@@ -154,7 +171,24 @@ export default function FraudProfiles() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter]);
+  }, [filter, visitorFilter]);
+
+  // Auto-åpne profilen når siden lastes via en visitor-lenke fra ordre/review-kø.
+  useEffect(() => {
+    if (!visitorFilter) return;
+    const match = profiles.find((p) => p.visitor_id === visitorFilter);
+    if (match && !selected) setSelected(match);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profiles, visitorFilter]);
+
+  const clearVisitorFilter = () => {
+    setVisitorFilter(null);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("visitor");
+      window.history.replaceState({}, "", url.toString());
+    }
+  };
 
   useEffect(() => {
     loadModel();
@@ -283,6 +317,25 @@ export default function FraudProfiles() {
             ))}
             <div className="ml-auto text-[12px] text-slate-500">{loading ? "Laster…" : `${profiles.length} profiler`}</div>
           </div>
+
+          {visitorFilter && (
+            <div
+              className="mb-3 px-3 py-2 rounded text-[13px] bg-blue-50 text-blue-800 border border-blue-200 flex items-center justify-between gap-3"
+              data-testid="banner-visitor-filter"
+            >
+              <span>
+                Filtrert til visitor <span className="font-mono text-[12px]">{visitorFilter.slice(0, 24)}…</span> fra ordre-dyplenke.
+              </span>
+              <button
+                type="button"
+                onClick={clearVisitorFilter}
+                className="px-2 py-1 text-[12px] rounded border border-blue-300 hover:bg-blue-100"
+                data-testid="button-clear-visitor-filter"
+              >
+                Fjern filter
+              </button>
+            </div>
+          )}
 
           {feedback && (
             <div
