@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   BarChart3,
+  Ban,
   Database,
   ExternalLink,
   FileText,
@@ -22,6 +23,16 @@ import {
   Play,
 } from "lucide-react";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   ACCENTS,
   NerveShell,
   matrixcoreNav,
@@ -30,6 +41,8 @@ import { StudioRenderKoContent } from "./StudioRenderKo";
 import { useToast } from "@/hooks/use-toast";
 import {
   formatRelative,
+  useCancelScheduleRun,
+  useCancelScheduleRunsBulk,
   useRenderJobs,
   useRenderQueue,
   useRetryScheduleRun,
@@ -49,6 +62,7 @@ import {
   DriftsKoTabell,
   type DriftColumn,
   type DriftJobStatus,
+  type DriftSelection,
 } from "@/components/admin/DriftsKoTabell";
 
 const GOLD = "#D4AF37";
@@ -75,6 +89,14 @@ function scheduleStatusToDrift(s: ScheduleRunStatus): DriftJobStatus {
     case "failed": return "failed";
     case "cancelled": return "cancelled";
   }
+}
+
+// Task #438 — En schedule-run kan avbrytes så lenge den ikke har nådd en
+// terminal tilstand. Speiler `CANCELLABLE_STATUSES` i
+// server/routes/schedule-runs.ts; UI skjuler/disabler avbryt-handlingen
+// når denne returnerer false så vi ikke trigger 409 unødvendig.
+function canCancelSchedule(status: ScheduleRunStatus): boolean {
+  return status === "queued" || status === "scheduled" || status === "dispatching" || status === "running";
 }
 function sourceStatusToDrift(s: SourceHealthSummaryRow["status"]): DriftJobStatus {
   switch (s) {
@@ -302,6 +324,18 @@ export default function Driftsko() {
   // Render-job retry/cancel mutations bor i StudioRenderKoContent (som
   // Video-fanen reuser), så vi trenger dem ikke på dette nivået lenger.
   const retrySchedule = useRetryScheduleRun();
+  const cancelSchedule = useCancelScheduleRun();
+  const cancelScheduleBulk = useCancelScheduleRunsBulk();
+
+  // Multi-select for schedule-tabben (Task #438). Bruker Set for O(1)
+  // toggles. Konfirm-dialogen er en eksklusiv diskriminator: enten "single"
+  // (med raden) eller "bulk" (med utvalgte ID-er) — null = lukket.
+  const [selectedScheduleIds, setSelectedScheduleIds] = useState<Set<string>>(() => new Set());
+  const [cancelConfirm, setCancelConfirm] = useState<
+    | { kind: "single"; row: ScheduleRunRow }
+    | { kind: "bulk"; ids: string[] }
+    | null
+  >(null);
 
   const videoRows: VideoDriftRow[] = useMemo(
     () => (videoQ.data ?? []).map((r) => ({
@@ -409,7 +443,32 @@ export default function Driftsko() {
   function switchTab(next: TabId) {
     setTab(next);
     setStatusFilter("all");
+    // Bytt fane = nullstill multi-select (vi viser bare bulk-toolbar på
+    // schedule-tabben uansett, men dette holder utvalget rent ved retur).
+    setSelectedScheduleIds(new Set());
   }
+
+  // Rydd opp utvalget når kjøringer forsvinner fra listen, eller når en valgt
+  // rad har gått til en ikke-avbrytbar tilstand (typisk via 5-sek pollingen).
+  // Hindrer at "X valgt"-pillen viser ID-er som ikke lenger kan bulk-handles.
+  useEffect(() => {
+    if (selectedScheduleIds.size === 0) return;
+    const cancellableIds = new Set(
+      (scheduleQ.data ?? [])
+        .filter((r) => canCancelSchedule(r.status))
+        .map((r) => r.id),
+    );
+    let changed = false;
+    const next = new Set<string>();
+    for (const id of selectedScheduleIds) {
+      if (cancellableIds.has(id)) {
+        next.add(id);
+      } else {
+        changed = true;
+      }
+    }
+    if (changed) setSelectedScheduleIds(next);
+  }, [scheduleQ.data, selectedScheduleIds]);
 
   function refreshAll() {
     videoQ.refetch();
@@ -432,6 +491,91 @@ export default function Driftsko() {
       },
     );
   }
+
+  // Task #438 — Avbryt-handlinger. Vi konfirmer alltid (også enkel) for å
+  // unngå at en bom-klikk i en travel kø dreper en jobb. Etter avbryt nuller
+  // vi utvalget og inval. cachen via mutation-onSuccess.
+  function requestCancelSingle(row: ScheduleRunRow) {
+    setCancelConfirm({ kind: "single", row });
+  }
+  function requestCancelBulk() {
+    if (selectedScheduleIds.size === 0) return;
+    setCancelConfirm({ kind: "bulk", ids: Array.from(selectedScheduleIds) });
+  }
+  function executeCancelConfirm() {
+    if (!cancelConfirm) return;
+    if (cancelConfirm.kind === "single") {
+      const row = cancelConfirm.row;
+      cancelSchedule.mutate(
+        { id: row.id },
+        {
+          onSuccess: () => {
+            toast({ title: "Kjøring avbrutt", description: shortId(row.id) });
+            setSelectedScheduleIds((prev) => {
+              if (!prev.has(row.id)) return prev;
+              const next = new Set(prev);
+              next.delete(row.id);
+              return next;
+            });
+            setOpenSchedule((cur) => (cur && cur.id === row.id ? null : cur));
+          },
+          onError: (err) =>
+            toast({ title: "Avbryt feilet", description: err.message, variant: "destructive" }),
+          onSettled: () => setCancelConfirm(null),
+        },
+      );
+    } else {
+      const ids = cancelConfirm.ids;
+      cancelScheduleBulk.mutate(
+        { ids },
+        {
+          onSuccess: (result) => {
+            const skippedCount = result.skipped.length;
+            toast({
+              title: `${result.cancelled} kjøring(er) avbrutt`,
+              description:
+                skippedCount > 0
+                  ? `${skippedCount} ble hoppet over (status endret seg eller var allerede ferdig).`
+                  : `Av ${result.requested} valgte.`,
+              variant: skippedCount > 0 && result.cancelled === 0 ? "destructive" : "default",
+            });
+            setSelectedScheduleIds(new Set());
+          },
+          onError: (err) =>
+            toast({ title: "Bulk-avbryt feilet", description: err.message, variant: "destructive" }),
+          onSettled: () => setCancelConfirm(null),
+        },
+      );
+    }
+  }
+
+  // Selection-handlere som DriftsKoTabell konsumerer.
+  const scheduleSelection: DriftSelection<ScheduleDriftRow> = {
+    selectedIds: selectedScheduleIds,
+    isSelectable: (row) => canCancelSchedule(row.raw.status),
+    onToggle: (row) => {
+      setSelectedScheduleIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(row.id)) next.delete(row.id);
+        else next.add(row.id);
+        return next;
+      });
+    },
+    onToggleAll: (rows) => {
+      setSelectedScheduleIds((prev) => {
+        const allSelected = rows.length > 0 && rows.every((r) => prev.has(r.id));
+        if (allSelected) {
+          // Av-velg de synlige raden, behold evt. utenfor-filter-utvalg
+          const next = new Set(prev);
+          for (const r of rows) next.delete(r.id);
+          return next;
+        }
+        const next = new Set(prev);
+        for (const r of rows) next.add(r.id);
+        return next;
+      });
+    },
+  };
   async function onCheckSourceNow(row: SyncDriftRow) {
     if (row.isWoo) {
       toast({ title: "Woo-sync startes ikke herfra", description: "Bruk Koblinger → WooCommerce." });
@@ -499,6 +643,16 @@ export default function Driftsko() {
             label="Retry"
             testId={`btn-retry-schedule-${r.id}`}
             disabled={retrySchedule.isPending}
+          />
+        )}
+        {canCancelSchedule(r.status) && (
+          <ActionBtn
+            onClick={() => requestCancelSingle(r)}
+            icon={<Ban className="w-3 h-3" />}
+            label="Avbryt"
+            testId={`btn-cancel-schedule-${r.id}`}
+            disabled={cancelSchedule.isPending || cancelScheduleBulk.isPending}
+            intent="danger"
           />
         )}
         <ActionBtn
@@ -756,21 +910,60 @@ export default function Driftsko() {
           </div>
         )}
         {tab === "schedule" && (
-          <DriftsKoTabell
-            kind="schedule"
-            rows={scheduleRows}
-            columns={SCHEDULE_COLUMNS}
-            statusFilter={statusFilter}
-            render={renderScheduleRow}
-            emptyHint={
-              scheduleQ.isLoading
-                ? "Laster kjøringer…"
-                : scheduleQ.isError
-                  ? "Klarte ikke hente kjøringer."
-                  : "Ingen kjøringer matcher filteret."
-            }
-            apiPath="/api/admin/schedule-runs"
-          />
+          <>
+            {/* Bulk-toolbar (Task #438): viser kun når noen rader er valgt så
+                den ikke tar plass i tom-tilstand. */}
+            {selectedScheduleIds.size > 0 && (
+              <div
+                className="flex items-center justify-between border border-stone-300 bg-stone-900 text-stone-100 px-3 py-2"
+                data-testid="bulk-toolbar-schedule"
+              >
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="font-semibold tabular-nums" data-testid="text-bulk-count">
+                    {selectedScheduleIds.size}
+                  </span>
+                  <span>kjøring(er) valgt</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedScheduleIds(new Set())}
+                    className="text-[11px] px-2.5 py-1 border border-stone-700 hover:bg-stone-800 text-stone-200"
+                    data-testid="btn-bulk-clear"
+                    disabled={cancelScheduleBulk.isPending}
+                  >
+                    Nullstill
+                  </button>
+                  <button
+                    type="button"
+                    onClick={requestCancelBulk}
+                    className="text-[11px] px-2.5 py-1 bg-red-600 hover:bg-red-500 text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                    data-testid="btn-bulk-cancel"
+                    disabled={cancelScheduleBulk.isPending}
+                  >
+                    <Ban className="w-3 h-3" />
+                    {cancelScheduleBulk.isPending ? "Avbryter…" : "Avbryt valgte"}
+                  </button>
+                </div>
+              </div>
+            )}
+            <DriftsKoTabell
+              kind="schedule"
+              rows={scheduleRows}
+              columns={SCHEDULE_COLUMNS}
+              statusFilter={statusFilter}
+              render={renderScheduleRow}
+              emptyHint={
+                scheduleQ.isLoading
+                  ? "Laster kjøringer…"
+                  : scheduleQ.isError
+                    ? "Klarte ikke hente kjøringer."
+                    : "Ingen kjøringer matcher filteret."
+              }
+              apiPath="/api/admin/schedule-runs"
+              selection={scheduleSelection}
+            />
+          </>
         )}
         {tab === "sync" && (
           <DriftsKoTabell
@@ -824,8 +1017,64 @@ export default function Driftsko() {
             );
           }}
           retrying={retrySchedule.isPending}
+          onCancel={() => requestCancelSingle(openSchedule)}
+          cancelling={cancelSchedule.isPending}
+          canCancel={canCancelSchedule(openSchedule.status)}
         />
       )}
+
+      {/* AVBRYT-KONFIRMASJON (Task #438) — felles dialog for både enkel og bulk */}
+      <AlertDialog
+        open={cancelConfirm != null}
+        onOpenChange={(v) => {
+          if (!v && !cancelSchedule.isPending && !cancelScheduleBulk.isPending) {
+            setCancelConfirm(null);
+          }
+        }}
+      >
+        <AlertDialogContent data-testid="modal-cancel-schedule">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {cancelConfirm?.kind === "bulk"
+                ? `Avbryt ${cancelConfirm.ids.length} kjøring(er)?`
+                : "Avbryt kjøring?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {cancelConfirm?.kind === "bulk" ? (
+                <>
+                  Du er i ferd med å avbryte <strong>{cancelConfirm.ids.length}</strong> kjøring(er).
+                  Kjøringer som allerede er fullført eller feilet blir hoppet over. Denne handlingen
+                  kan ikke angres.
+                </>
+              ) : cancelConfirm?.kind === "single" ? (
+                <>
+                  Avbryter kjøringen <span className="font-mono">{shortId(cancelConfirm.row.id)}</span>
+                  {cancelConfirm.row.articleTitle ? ` (${cancelConfirm.row.articleTitle})` : ""}.
+                  Denne handlingen kan ikke angres.
+                </>
+              ) : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="btn-cancel-confirm-no">Behold</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                // Forhindrer at AlertDialog auto-lukkes før mutation er ferdig —
+                // executeCancelConfirm setter cancelConfirm=null i onSettled.
+                e.preventDefault();
+                executeCancelConfirm();
+              }}
+              disabled={cancelSchedule.isPending || cancelScheduleBulk.isPending}
+              className="bg-red-600 hover:bg-red-500 text-white"
+              data-testid="btn-cancel-confirm-yes"
+            >
+              {cancelSchedule.isPending || cancelScheduleBulk.isPending
+                ? "Avbryter…"
+                : "Ja, avbryt"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </NerveShell>
   );
 }
@@ -836,11 +1085,17 @@ function ScheduleDetailDrawer({
   onClose,
   onRetry,
   retrying,
+  onCancel,
+  cancelling,
+  canCancel,
 }: {
   run: ScheduleRunRow;
   onClose: () => void;
   onRetry: () => void;
   retrying: boolean;
+  onCancel: () => void;
+  cancelling: boolean;
+  canCancel: boolean;
 }) {
   const k = SCHEDULE_KIND_META[detectScheduleKind(run)];
   const Icon = k.icon;
@@ -932,6 +1187,17 @@ function ScheduleDetailDrawer({
               data-testid="btn-drawer-retry"
             >
               <RotateCcw className="w-3 h-3" /> {retrying ? "Sender…" : "Prøv på nytt"}
+            </button>
+          )}
+          {canCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={cancelling}
+              className="text-[11px] px-3 py-1.5 bg-red-600 text-white hover:bg-red-500 disabled:opacity-50 inline-flex items-center gap-1.5"
+              data-testid="btn-drawer-cancel"
+            >
+              <Ban className="w-3 h-3" /> {cancelling ? "Avbryter…" : "Avbryt kjøring"}
             </button>
           )}
           <button

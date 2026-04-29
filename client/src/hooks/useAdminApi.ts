@@ -3417,6 +3417,56 @@ export function useRetryScheduleRun() {
   });
 }
 
+// Task #438 — La operatører avbryte schedule-runs direkte fra driftskøen.
+// Endepunktet aksepterer kun avbrytbare statuser
+// (queued/scheduled/dispatching/running). Singel- og bulk-mutasjon deler
+// invaliderings-strategi så fane-badgen og side-badgen følger med umiddelbart.
+export function useCancelScheduleRun() {
+  const qc = useQueryClient();
+  return useMutation<{ id: string; status: string }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await fetch(`/api/admin/schedule-runs/${encodeURIComponent(id)}/cancel`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: SCHEDULE_RUNS_KEY });
+      qc.invalidateQueries({ queryKey: SIDEBAR_COUNTS_QUERY_KEY });
+    },
+  });
+}
+
+export interface CancelScheduleRunsBulkResult {
+  requested: number;
+  cancelled: number;
+  cancelledIds: string[];
+  skipped: { id: string; status: string; reason: string }[];
+}
+
+export function useCancelScheduleRunsBulk() {
+  const qc = useQueryClient();
+  return useMutation<CancelScheduleRunsBulkResult, Error, { ids: string[] }>({
+    mutationFn: async ({ ids }) => {
+      const res = await fetch(`/api/admin/schedule-runs/cancel-bulk`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: SCHEDULE_RUNS_KEY });
+      qc.invalidateQueries({ queryKey: SIDEBAR_COUNTS_QUERY_KEY });
+    },
+  });
+}
+
 // ===========================================================================
 // Admin-ordreliste (paginert) — speiler server/storage/orders.ts AdminOrderRow
 // ===========================================================================
