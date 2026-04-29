@@ -490,6 +490,7 @@ export class VippsAdapter implements PaymentProvider {
       reference?: string;
       pspReference?: string;
       chargeId?: string;
+      agreementId?: string;
     };
     try {
       event = JSON.parse(buf.toString("utf8"));
@@ -500,7 +501,10 @@ export class VippsAdapter implements PaymentProvider {
     // dedupe-id; så `id`/`eventId`. Aldri bruk `Date.now()` her, det ville
     // gjort retries til distinct events. `name` er state for ePayment v1
     // og event-type for Recurring v3 — bruk den om ingenting annet finnes.
-    const reference = event.reference ?? event.chargeId ?? event.pspReference ?? "";
+    // Task #258 (Discrepancy #1): Recurring agreement-events har bare
+    // `agreementId`; uten den som fallback ble `reference` tom for hele
+    // agreement-livsløpet, og dedupe-fallback-keyen mistet diskrimineringsevne.
+    const reference = event.reference ?? event.chargeId ?? event.pspReference ?? event.agreementId ?? "";
     const eventType = event.eventType ?? event.type ?? event.name ?? "unknown";
     const eventId = event.idempotencyKey
       ?? event.id

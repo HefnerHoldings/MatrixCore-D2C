@@ -170,6 +170,122 @@ Skal vise én rad for selve agreement-aktiveringen + én rad per fornyelses-char
 > JSON fra `payment_events.rawPayload` slik at fix kan gjøres i
 > `vipps-webhook-handler.ts` / `klarna-webhook-handler.ts`.
 
+#### Discrepancy #1 — `RECURRING.AGREEMENT.*` mangler `reference`/`chargeId`
+
+**Observasjon:** Vipps Recurring v3 webhooks for agreement-livsløpet
+(`RECURRING.AGREEMENT.ACTIVATED.V1`, `…STOPPED.V1`, `…EXPIRED.V1`) inneholder
+KUN `agreementId` på toppnivå — ikke `reference`, `chargeId` eller
+`pspReference`. Eksempel-body:
+
+```json
+{
+  "msn": "123456",
+  "agreementId": "agr_a1b2c3",
+  "name": "RECURRING.AGREEMENT.ACTIVATED.V1",
+  "status": "ACTIVE",
+  "timestamp": "2026-04-29T08:12:34Z",
+  "idempotencyKey": "f3a…"
+}
 ```
-(tom — fyll ut ved første avvik)
+
+**Effekt før fix:** `pickReference()` falt gjennom hele `?? `-kjeden og
+returnerte `null`, slik at `payment_events.reference` ble null for ALLE
+agreement-events. I `verifyWebhook` ble `reference` en tom streng, som
+også ødela fallback-eventId (`"":AGREEMENT…:no-ts`) og kunne kollidere
+mellom forskjellige agreements uten `idempotencyKey`.
+
+**Fix:** Lagt til `e.agreementId` som siste fallback i
+`pickReference()` (`vipps-webhook-handler.ts`) og i `reference`-utregningen
+i `VippsAdapter.verifyWebhook` (`vipps-adapter.ts`). Agreement-events får
+nå `payment_events.reference = '<agreementId>'`, slik at adapter-laget
+kan koble dem mot `payments.providerSubscriptionId`.
+
+Fixed in commit: dette commit'et (Task #258).
+
+---
+
+#### Discrepancy #2 — `RECURRING.CHARGE.CAPTURED.V1` med `success: false`
+
+**Observasjon:** Vipps Recurring v3 sender én og samme event-type
+(`RECURRING.CHARGE.CAPTURED.V1`) både for vellykkede og feilede
+capture-forsøk, og diskriminerer via `success: boolean` i bodyen.
+Eksempel på et feil-forsøk:
+
+```json
+{
+  "msn": "123456",
+  "agreementId": "agr_a1b2c3",
+  "chargeId": "chr_x9y8z7",
+  "name": "RECURRING.CHARGE.CAPTURED.V1",
+  "success": false,
+  "amount": { "value": 39900, "currency": "NOK" },
+  "timestamp": "2026-04-29T08:15:00Z",
+  "idempotencyKey": "9c1…"
+}
 ```
+
+**Effekt før fix:** Dispatcher-grenen `eventType.includes("captured")` ble
+truffet FØR `(eventType.includes("recurring.charge") && success === false)`,
+slik at en feilet charge feilaktig ble bokført som suksess (payment →
+`succeeded`, faktura merket betalt, `purchase_*`-tracking fyrt).
+
+**Fix:** Reorganisert dispatcher i `handleVippsEvent` slik at
+`failed`-grenen (inkl. `recurring.charge` + `success===false`) sjekkes
+FØR `captured`-grenen. ePayment v1 capture-events (`name:"CAPTURED"`)
+påvirkes ikke, fordi de ikke inneholder `success`.
+
+Fixed in commit: dette commit'et (Task #258).
+
+---
+
+#### Discrepancy #3 — ePayment v1 `name:"AUTHORIZED"` ble ikke dispatchet
+
+**Observasjon:** Vipps ePayment v1 webhook-bodies bruker det korte
+state-navnet i `name` (f.eks. `"AUTHORIZED"`, `"CAPTURED"`, `"REFUNDED"`),
+ikke det fulle event-subscription-navnet (`epayment.payment.authorized.v1`).
+Eksempel-body for autorisering:
+
+```json
+{
+  "msn": "123456",
+  "reference": "ord-7r3kv",
+  "pspReference": "ps-7r3kv",
+  "name": "AUTHORIZED",
+  "amount": { "value": 39900, "currency": "NOK" },
+  "timestamp": "2026-04-29T08:10:00Z",
+  "idempotencyKey": "abc…"
+}
+```
+
+Etter `pickEventType()` blir `eventType = "authorized"`.
+
+**Effekt før fix:** Dispatcher sjekket `eventType.includes("authorized.v1")`
+— en streng som aldri kunne matche `"authorized"` (kortere enn substringen).
+Resultatet var at hver eneste autorisering ble logget som "unhandled" og
+payments-raden ble stående i `pending` i stedet for `requires_action`.
+Først ved capture-eventet ble status oppdatert direkte til `succeeded`,
+så symptomet var subtilt — admins fikk aldri sett "venter på capture"-
+tilstanden, og hvis Vipps timeoutet før capture ble ordren stående i
+`pending` for evig.
+
+**Fix:** Lagt til ny `onPaymentAuthorized()`-handler som setter status til
+`requires_action` (uten å overskrive terminale tilstander). Dispatcher-
+grenen er nå `eventType === "authorized" || eventType.includes("authorized.v1")`,
+slik at både ePayment v1 sin korte state-form og hypotetiske event-type-
+formede webhooks treffer riktig handler.
+
+Fixed in commit: dette commit'et (Task #258).
+
+---
+
+#### Plassholder for live-kjøring
+
+> Når den manuelle live-kjøringen blir gjennomført med ekte sandbox-
+> credentials, før inn nye observasjoner her. Format:
+>
+> **Discrepancy #N — kort tittel**
+>
+> - Observasjon (full JSON fra `payment_events.rawPayload`)
+> - Effekt før fix
+> - Fix (filer + linjer)
+> - Fixed in commit: `<sha>`

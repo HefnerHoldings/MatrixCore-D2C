@@ -12,7 +12,6 @@ import { paymentEvents } from "@shared/schema/fronts";
 import { orders } from "@shared/schema/orders";
 import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
-import { mapVippsState } from "./vipps-adapter";
 import { logger } from "../../logger";
 
 const TAG = "VippsWebhookHandler";
@@ -41,6 +40,7 @@ export interface VippsEvent {
 }
 
 export type VippsRoute =
+  | "authorized"
   | "captured"
   | "refunded"
   | "cancelled"
@@ -52,25 +52,32 @@ export type VippsRoute =
  * Returnerer dispatcher-kategorien som `handleVippsEvent` ville rutet
  * `event` til. Holdes som ren funksjon for å gjøre rute-tabellen
  * regresjons-testbar uten DB.
+ *
+ * Rekkefølgen er bevisst (Task #258 — payload-shape-discrepancies):
+ *   - failed/cancelled FØR captured, slik at en `RECURRING.CHARGE.
+ *     CAPTURED.V1` med `success:false` ikke feilaktig registreres som
+ *     suksess (Discrepancy #2).
+ *   - authorized FØR captured slik at ePayment v1 sin bare-state `name:
+ *     "AUTHORIZED"` (lowercased "authorized") matcher autorisert-grenen
+ *     og ikke faller i "unhandled" (Discrepancy #3). Sjekken
+ *     `includes("authorized.v1")` traff aldri for ePayment v1 bodies,
+ *     fordi de bare har det korte state-navnet.
  */
 export function routeVippsEvent(event: VippsEvent): VippsRoute {
   const eventType = pickVippsEventType(event);
   if (
-    eventType.includes("captured") ||
-    eventType.includes("authorized.v1") ||
-    eventType === "recurring.charge.captured.v1"
-  ) return "captured";
-  if (eventType.includes("refunded")) return "refunded";
+    eventType.includes("failed") ||
+    (eventType.includes("recurring.charge") && event.success === false)
+  ) return "failed";
   if (
     eventType.includes("aborted") ||
     eventType.includes("cancelled") ||
     eventType.includes("expired") ||
     eventType.includes("terminated")
   ) return "cancelled";
-  if (
-    eventType.includes("failed") ||
-    (eventType.includes("recurring.charge") && event.success === false)
-  ) return "failed";
+  if (eventType === "authorized" || eventType.includes("authorized.v1")) return "authorized";
+  if (eventType.includes("captured")) return "captured";
+  if (eventType.includes("refunded")) return "refunded";
   if (eventType.includes("agreement")) return "agreement";
   return "unknown";
 }
@@ -98,7 +105,11 @@ export function pickVippsEventType(e: VippsEvent): string {
 }
 
 function pickReference(e: VippsEvent): string | null {
-  return e.reference ?? e.chargeId ?? e.pspReference ?? null;
+  // Discrepancy #1 (Vipps Recurring): RECURRING.AGREEMENT.* webhooks har
+  // verken `reference` eller `chargeId` i bodyen — bare `agreementId`.
+  // Uten fallback ble `payment_events.reference` null for alle agreement-
+  // events, slik at vi mistet sporbarheten mellom event og payments-rad.
+  return e.reference ?? e.chargeId ?? e.pspReference ?? e.agreementId ?? null;
 }
 
 function pickAmount(e: VippsEvent): number | null {
@@ -136,15 +147,17 @@ export async function handleVippsEvent(
   }
 
   // 2) Dispatch — rute-tabellen kommer fra `routeVippsEvent` slik at den
-  //    kan regresjons-testes som ren funksjon uten DB.
+  //    kan regresjons-testes som ren funksjon uten DB. Rekkefølgen og
+  //    `authorized`-grenen er beskrevet i `routeVippsEvent` (Task #258).
   try {
     switch (routeVippsEvent(event)) {
-      case "captured":  await onPaymentCaptured(event); break;
-      case "refunded":  await onPaymentRefunded(event); break;
-      case "cancelled": await onPaymentCancelled(event); break;
-      case "failed":    await onPaymentFailed(event); break;
-      case "agreement": await onAgreementUpdated(event); break;
-      case "unknown":   logger.info(TAG, `unhandled ${eventType} (id=${eventId})`); break;
+      case "authorized": await onPaymentAuthorized(event); break;
+      case "captured":   await onPaymentCaptured(event); break;
+      case "refunded":   await onPaymentRefunded(event); break;
+      case "cancelled":  await onPaymentCancelled(event); break;
+      case "failed":     await onPaymentFailed(event); break;
+      case "agreement":  await onAgreementUpdated(event); break;
+      case "unknown":    logger.info(TAG, `unhandled ${eventType} (id=${eventId})`); break;
     }
     return { ok: true, deduped: false, eventType };
   } catch (err: unknown) {
@@ -159,6 +172,28 @@ async function findPayment(reference: string): Promise<Payment | null> {
     and(eq(payments.provider, "vipps"), eq(payments.providerPaymentIntentId, reference)),
   ).limit(1);
   return rows[0] ?? null;
+}
+
+async function onPaymentAuthorized(event: VippsEvent): Promise<void> {
+  // Discrepancy #3: ePayment v1 webhook for autorisering har `name:
+  // "AUTHORIZED"`. Vi setter payment til `requires_action` slik at
+  // capture-flyten kan plukke opp den. Hvis raden allerede er i en
+  // terminal-tilstand (succeeded/refunded/...) gjør vi ingenting — for
+  // sjeldent rebrekkende push hvor authorized-pushen kommer etter
+  // capture-pushen.
+  const reference = pickReference(event);
+  if (!reference) return;
+  const payment = await findPayment(reference);
+  if (!payment) {
+    logger.info(TAG, `authorized for ukjent reference ${reference}`);
+    return;
+  }
+  const terminal = ["succeeded", "refunded", "partially_refunded", "failed", "cancelled"];
+  if (terminal.includes(payment.status)) return;
+  await db.update(payments).set({
+    status: "requires_action",
+    updatedAt: new Date(),
+  }).where(eq(payments.id, payment.id));
 }
 
 async function onPaymentCaptured(event: VippsEvent): Promise<void> {
