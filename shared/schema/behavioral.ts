@@ -1,10 +1,19 @@
-// Task #300 — Datamodell-fundamentet for portabel fraud-/atferds-motor (F1).
+// Task #300 — Datamodell-fundamentet for portabel fraud-/atferds-motor (F1)
+// + Task #301 — Runtime-utvidelser for å aktivere motor-kjernen (F2 + F3).
 //
-// Spesifikasjonen ligger i `docs/architecture/13-behavioral-fraud-and-pattern-engine.md`
-// (§5). Denne filen oppretter kun tabellene og typene — ingen inntak,
-// scoring, ML eller API skrives i denne tasken. Alle tabeller er tenant-
-// merket fra dag én slik at samme motor kan kjøre matrixCORE, Invoyo og
-// senere eksterne tenants uten omskriving.
+// F1-spesifikasjonen ligger i `docs/architecture/13-behavioral-fraud-and-pattern-engine.md`
+// (§5). F1 oppretter tabellene/typene for ni-tabells-fundamentet (tenant_registry,
+// signal_event_buffer, behavioral_session_metrics, behavioral_profiles,
+// behavioral_signatures, pattern_definitions, analyst_labels, model_runs,
+// signature_lookups). Alle tabeller er tenant-merket fra dag én slik at samme
+// motor kan kjøre matrixCORE, Invoyo og senere eksterne tenants uten omskriving.
+//
+// F2/F3 (Task #301) la til feltene som motor-kjernen i `server/services/behavior-engine/*`
+// og `server/scheduler/behavior-jobs.ts` faktisk leser/skriver i runtime —
+// bl.a. `processedAt` på buffer-rader, `submitAttemptCount`/`eventCount`/
+// `firstEventAt`/`lastEventAt` på sesjonsmetrikker, `lastScoreBreakdown`/
+// `labelReason`/`labeledBy` på profiler, `notes` på signaturer og en
+// `analyst_labels_labeled_at_idx` for raskest mulig admin-lookup.
 //
 // Stilen følger `shared/schema/checkout.ts`: pgTable + index/uniqueIndex i
 // (table)-callback, drizzle-zod insert-schema og inferred select-type.
@@ -51,12 +60,13 @@ export type TenantRegistry = typeof tenantRegistry.$inferSelect;
 
 // =====================================================================
 // signal_event_buffer — ring-buffer for rå adferds-events før de
-// aggregeres til behavioral_session_metrics. Partisjoneres etter dato
-// av cron; rader > 7 dager slettes (se §5.1 i rapporten).
+// aggregeres til behavioral_session_metrics. Aggregeringsjobben markerer
+// `processedAt` på rader som er overført, og rader > 7 dager slettes (se
+// §5.1 i rapporten).
 // =====================================================================
 export const signalEventBuffer = pgTable("signal_event_buffer", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  tenantId: varchar("tenant_id").notNull(),
+  tenantId: varchar("tenant_id").notNull().default(DEFAULT_TENANT_ID),
   visitorId: text("visitor_id").notNull(),
   sessionId: varchar("session_id"),
   eventKind: text("event_kind").notNull(),
@@ -64,16 +74,21 @@ export const signalEventBuffer = pgTable("signal_event_buffer", {
   metrics: jsonb("metrics").default(sql`'{}'::jsonb`),
   occurredAt: timestamp("occurred_at").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // Task #301 — settes av processBehavioralSessionAggregation når raden er
+  // sluset inn i behavioral_session_metrics.
+  processedAt: timestamp("processed_at"),
 }, (table) => [
   index("signal_event_buffer_tenant_visitor_idx").on(table.tenantId, table.visitorId),
   index("signal_event_buffer_session_idx").on(table.sessionId),
   index("signal_event_buffer_kind_idx").on(table.eventKind),
   index("signal_event_buffer_occurred_idx").on(table.occurredAt),
+  index("signal_event_buffer_processed_idx").on(table.processedAt),
 ]);
 
 export const insertSignalEventBufferSchema = createInsertSchema(signalEventBuffer).omit({
   id: true,
   createdAt: true,
+  processedAt: true,
 });
 export type InsertSignalEventBuffer = z.infer<typeof insertSignalEventBufferSchema>;
 export type SignalEventBufferRow = typeof signalEventBuffer.$inferSelect;
@@ -85,38 +100,44 @@ export type SignalEventBufferRow = typeof signalEventBuffer.$inferSelect;
 // =====================================================================
 export const behavioralSessionMetrics = pgTable("behavioral_session_metrics", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  tenantId: varchar("tenant_id").notNull(),
+  tenantId: varchar("tenant_id").notNull().default(DEFAULT_TENANT_ID),
   sessionId: varchar("session_id").notNull(),
   visitorId: text("visitor_id").notNull(),
   // Hastighet
-  totalDurationMs: integer("total_duration_ms"),
-  pageViewCount: integer("page_view_count"),
+  totalDurationMs: integer("total_duration_ms").default(0),
+  pageViewCount: integer("page_view_count").default(0),
   productPageCount: integer("product_page_count"),
   timeToCheckoutMs: integer("time_to_checkout_ms"),
   // Adferd
   avgDwellTimeMs: integer("avg_dwell_time_ms"),
   avgFlightTimeMs: integer("avg_flight_time_ms"),
-  pasteEventCount: integer("paste_event_count"),
-  fieldCorrectionCount: integer("field_correction_count"),
-  scrollEventCount: integer("scroll_event_count"),
+  pasteEventCount: integer("paste_event_count").default(0),
+  fieldCorrectionCount: integer("field_correction_count").default(0),
+  scrollEventCount: integer("scroll_event_count").default(0),
   scrollDepthMaxPct: integer("scroll_depth_max_pct"),
-  mouseMovePoints: integer("mouse_move_points"),
+  mouseMovePoints: integer("mouse_move_points").default(0),
   mouseLinearityScore: integer("mouse_linearity_score"),
   // Form
   formFocusOrderHash: text("form_focus_order_hash"),
-  formAbandonCount: integer("form_abandon_count"),
+  formAbandonCount: integer("form_abandon_count").default(0),
   honeypotFilled: boolean("honeypot_filled").default(false),
   submitTimeMs: integer("submit_time_ms"),
+  submitAttemptCount: integer("submit_attempt_count").default(0),
   // Botness
   webdriverDetected: boolean("webdriver_detected").default(false),
   headlessSignals: text("headless_signals").array().default(sql`'{}'::text[]`),
   // Outcome
   resultedInOrderId: varchar("resulted_in_order_id"),
+  // Task #301 — aggregat-tellere fra processBehavioralSessionAggregation
+  eventCount: integer("event_count").default(0),
+  firstEventAt: timestamp("first_event_at"),
+  lastEventAt: timestamp("last_event_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("behav_session_metrics_tenant_session_uq").on(table.tenantId, table.sessionId),
   index("behav_session_metrics_visitor_idx").on(table.tenantId, table.visitorId),
+  index("behav_session_metrics_updated_idx").on(table.updatedAt),
 ]);
 
 export const insertBehavioralSessionMetricsSchema = createInsertSchema(behavioralSessionMetrics).omit({
@@ -134,11 +155,11 @@ export type BehavioralSessionMetrics = typeof behavioralSessionMetrics.$inferSel
 // =====================================================================
 export const behavioralProfiles = pgTable("behavioral_profiles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  tenantId: varchar("tenant_id").notNull(),
+  tenantId: varchar("tenant_id").notNull().default(DEFAULT_TENANT_ID),
   visitorId: text("visitor_id").notNull(),
   customerId: varchar("customer_id"),
-  firstSeenAt: timestamp("first_seen_at").notNull(),
-  lastSeenAt: timestamp("last_seen_at").notNull(),
+  firstSeenAt: timestamp("first_seen_at").defaultNow().notNull(),
+  lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
   sessionCount: integer("session_count").default(0),
   orderCount: integer("order_count").default(0),
   // Aggregerte adferdstrekk
@@ -151,12 +172,18 @@ export const behavioralProfiles = pgTable("behavioral_profiles", {
   preferredIps: text("preferred_ips").array().default(sql`'{}'::text[]`),
   // Score-snapshot
   lastCompositeScore: integer("last_composite_score"),
+  // Task #301 — explainability for siste evaluering (vekter, regel-treff,
+  // signature-matches) — leses av FraudProfiles-admin-UI.
+  lastScoreBreakdown: jsonb("last_score_breakdown").default(sql`'{}'::jsonb`),
   lastScoreAt: timestamp("last_score_at"),
   // Identitet
   identityNodeIds: text("identity_node_ids").array().default(sql`'{}'::text[]`),
   // Etiketter
   manualLabel: text("manual_label"),
   labelSource: text("label_source"),
+  // Task #301 — admin-merking metadata
+  labelReason: text("label_reason"),
+  labeledBy: text("labeled_by"),
   labeledAt: timestamp("labeled_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -164,6 +191,9 @@ export const behavioralProfiles = pgTable("behavioral_profiles", {
   uniqueIndex("behav_profiles_tenant_visitor_uq").on(table.tenantId, table.visitorId),
   index("behav_profiles_customer_idx").on(table.tenantId, table.customerId),
   index("behav_profiles_label_idx").on(table.manualLabel),
+  // Task #301 — FraudProfiles sorterer/filtrerer på score + last_seen
+  index("behav_profiles_score_idx").on(table.lastCompositeScore),
+  index("behav_profiles_last_seen_idx").on(table.lastSeenAt),
 ]);
 
 export const insertBehavioralProfileSchema = createInsertSchema(behavioralProfiles).omit({
@@ -184,7 +214,7 @@ export type SignatureStatus = typeof SIGNATURE_STATUSES[number];
 
 export const behavioralSignatures = pgTable("behavioral_signatures", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  tenantId: varchar("tenant_id").notNull(),
+  tenantId: varchar("tenant_id").notNull().default(DEFAULT_TENANT_ID),
   signatureHash: text("signature_hash").notNull(),
   schemaVersion: text("schema_version").default("1.0").notNull(),
   // Bundle-felter
@@ -202,6 +232,8 @@ export const behavioralSignatures = pgTable("behavioral_signatures", {
   // Sharing
   isShareable: boolean("is_shareable").default(false),
   sharedAt: timestamp("shared_at"),
+  // Task #301 — admin-notater (markert "[safe] …" når en signatur retires)
+  notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -265,7 +297,7 @@ export type AnalystLabelValue = typeof ANALYST_LABEL_VALUES[number];
 
 export const analystLabels = pgTable("analyst_labels", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  tenantId: varchar("tenant_id").notNull(),
+  tenantId: varchar("tenant_id").notNull().default(DEFAULT_TENANT_ID),
   referenceKind: text("reference_kind").notNull(),
   referenceId: varchar("reference_id").notNull(),
   label: text("label").notNull(),
@@ -275,6 +307,8 @@ export const analystLabels = pgTable("analyst_labels", {
 }, (table) => [
   index("analyst_labels_tenant_ref_idx").on(table.tenantId, table.referenceKind, table.referenceId),
   index("analyst_labels_label_idx").on(table.label),
+  // Task #301 — admin-UI henter siste merker over tid
+  index("analyst_labels_labeled_at_idx").on(table.labeledAt),
 ]);
 
 export const insertAnalystLabelSchema = createInsertSchema(analystLabels).omit({

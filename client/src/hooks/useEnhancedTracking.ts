@@ -2,6 +2,7 @@ import { useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { getVisitorId, getSessionId, getDeviceType } from "@/lib/visitor";
 import { gadsTrackEngagement } from "@/lib/gadsTracking";
+import { installBehaviorTracker, flushBehaviorBuffer } from "@/lib/behaviorTracker";
 
 const globalCtaClicks: string[] = [];
 
@@ -32,6 +33,14 @@ function sendViaBeacon(url: string, data: Record<string, unknown>): boolean {
 
 export function useEnhancedTracking() {
   const [location] = useLocation();
+  // Task #301 — adferds-tracker. Idempotent installer; sjekker /admin selv.
+  useEffect(() => {
+    installBehaviorTracker();
+    return () => {
+      // Tøm buffer før unmount/navigasjon for ikke å miste signaler
+      flushBehaviorBuffer(true);
+    };
+  }, [location]);
   const pageEntryTime = useRef<number>(Date.now());
   const maxScrollDepth = useRef<number>(0);
   const scrollSum = useRef<number>(0);

@@ -10,6 +10,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRoute, useLocation } from "wouter";
 import { fireOrPoll, type TrackingGateStatus } from "@/lib/trackingGuard";
+// Task #301 — adferdsmotor leser samme visitor/sesjon som behaviorTracker.
+import { getVisitorId, getSessionId } from "@/lib/visitor";
 
 type CheckoutType = "form_invoice" | "form_payment" | "cart";
 
@@ -373,6 +375,9 @@ function SharedCheckoutForm(props: {
           submitTimeMs,
           fingerprint,
           verificationToken: tokenOverride ?? verificationToken,
+          // Task #301 — bind submit til adferdsmotorens visitor + sesjon
+          visitorId: getVisitorId(),
+          behaviorSessionId: getSessionId(),
         }),
       });
       const data = await r.json();

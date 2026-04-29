@@ -11,6 +11,8 @@ import { db } from "../db";
 import { abTests, abTestImpressions, insertAbTestSchema, pageViews, sessions } from "@shared/schema";
 import { eq, gte, and, sql, desc, count } from "drizzle-orm";
 import { classifyTraffic } from "../traffic-classifier";
+import { z as zod } from "zod";
+import { ensureBehavioralTables } from "../services/behavior-engine";
 
 export function registerTrackingRoutes(app: Express) {
   app.post("/api/analytics/pageview", trackingLimiter, async (req, res) => {
@@ -585,6 +587,63 @@ export function registerTrackingRoutes(app: Express) {
     } catch (error) {
       console.error("Active AB test error:", error);
       res.status(500).json({ error: "Kunne ikke hente aktiv A/B-test" });
+    }
+  });
+
+  // Task #301 — Behavioral signal-batch fra frontend behaviorTracker.
+  // Skriver til signal_event_buffer; aggregeres til behavioral_session_metrics
+  // av processBehavioralSessionAggregation hvert 5. minutt.
+  const behaviorEventSchema = zod.object({
+    visitorId: zod.string().min(1).max(200),
+    sessionId: zod.string().min(1).max(200).optional().nullable(),
+    tenantId: zod.string().max(60).optional(),
+    events: zod.array(zod.object({
+      kind: zod.string().min(1).max(60),
+      occurredAt: zod.union([zod.string(), zod.number()]).optional(),
+      context: zod.record(zod.unknown()).optional(),
+      metrics: zod.record(zod.unknown()).optional(),
+    })).max(200),
+  });
+
+  app.post("/api/tracking/behavior", trackingLimiter, async (req, res) => {
+    try {
+      const parsed = behaviorEventSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "invalid behavior batch" });
+      const { visitorId, sessionId, events } = parsed.data;
+      const tenantId = parsed.data.tenantId ?? "matrixcore";
+      if (events.length === 0) return res.json({ ok: true, accepted: 0 });
+
+      await ensureBehavioralTables();
+
+      const now = Date.now();
+      const values = events.map((e) => {
+        const occMs = typeof e.occurredAt === "number"
+          ? e.occurredAt
+          : (e.occurredAt ? Date.parse(String(e.occurredAt)) : now);
+        return {
+          tenant_id: tenantId,
+          visitor_id: visitorId,
+          session_id: sessionId ?? null,
+          event_kind: String(e.kind),
+          context: JSON.stringify(e.context ?? {}),
+          metrics: JSON.stringify(e.metrics ?? {}),
+          occurred_at: new Date(Number.isFinite(occMs) ? occMs : now).toISOString(),
+        };
+      });
+
+      await db.execute(sql`
+        INSERT INTO signal_event_buffer (tenant_id, visitor_id, session_id, event_kind, context, metrics, occurred_at)
+        SELECT x.tenant_id, x.visitor_id, x.session_id, x.event_kind,
+               x.context::jsonb, x.metrics::jsonb, x.occurred_at::timestamp
+          FROM jsonb_to_recordset(${JSON.stringify(values)}::jsonb)
+            AS x(tenant_id text, visitor_id text, session_id varchar, event_kind text,
+                 context text, metrics text, occurred_at text)
+      `);
+
+      res.json({ ok: true, accepted: events.length });
+    } catch (error) {
+      console.error("Behavior tracking error:", error);
+      res.status(500).json({ error: "Kunne ikke registrere adferdsdata" });
     }
   });
 

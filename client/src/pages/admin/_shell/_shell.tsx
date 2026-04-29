@@ -114,6 +114,9 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       label: "RISIKO",
       items: [
         { id: "review", label: "Review-kø", icon: <span>◔</span>, active: isActive("review") },
+        // Task #301 — adferdsmotor
+        { id: "fraud-profiles", label: "Adferds-profiler", icon: <span>◉</span>, active: isActive("fraud-profiles") },
+        { id: "fraud-signatures", label: "Signaturer", icon: <span>※</span>, active: isActive("fraud-signatures") },
       ],
     },
   ];

@@ -181,6 +181,7 @@ async function runQuickTasks(): Promise<void> {
 
     const { processSubscriptionRenewals } = await import("./subscription-renewals");
     const { pollAllShipmentTracking } = await import("../services/threepl/tracking-poller");
+    const { processBehavioralSessionAggregation } = await import("./behavior-jobs");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -191,9 +192,10 @@ async function runQuickTasks(): Promise<void> {
       processScheduledRuns(),
       processSubscriptionRenewals(),
       pollAllShipmentTracking(),
+      processBehavioralSessionAggregation(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "TrackingPoller"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "TrackingPoller", "BehavioralAggregation"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -250,6 +252,7 @@ async function runDailyTasks(): Promise<void> {
     const { flagOverdueInvoices } = await import("../services/billing/invoice-service");
     const { runInkassoTick } = await import("../services/billing/inkasso");
     const { runMatchingForAllUnmatched } = await import("../services/billing/payment-matching");
+    const { processSignaturePromotion } = await import("./behavior-jobs");
     const results = await Promise.allSettled([
       processDropoutAnalysis(),
       processAutomatedAudienceSync(),
@@ -258,6 +261,7 @@ async function runDailyTasks(): Promise<void> {
       flagOverdueInvoices(),
       runMatchingForAllUnmatched(),
       runInkassoTick(),
+      processSignaturePromotion(),
     ]);
 
     const tasks = [
@@ -268,6 +272,7 @@ async function runDailyTasks(): Promise<void> {
       "OverdueInvoiceFlag",
       "PaymentAutoMatch",
       "InkassoTick",
+      "BehaviorSignaturePromotion",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

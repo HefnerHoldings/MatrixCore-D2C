@@ -465,3 +465,27 @@ Lagt til Vipps og Klarna som ekstra PaymentProvider-implementasjoner ved siden a
 - Vipps: nye konfigurasjoner krever `clientId`, `subscriptionKey` og `merchantSerialNumber` i config — admin-form valideres serverside.
 - Klarna: `publishableKey` (username) er påkrevd ved opprettelse — Basic-Auth mot Klarna API.
 - Composite billing-adapter velger Vipps først bare når subscription har `agreementId` i metadata; Stripe er fallback. Når kun én av PSPene er konfigurert, brukes den direkte.
+
+### Adferdsmotor T0 — composite fraud-engine + signaturer (Apr 29, 2026 — task #301)
+Aktivert behavioral fraud-engine i checkout-pipeline trinn 7.5. Fronten samler tastatur-/mus-/lim-inn-signaler i checkout-skjemaer, batch-sendes til `POST /api/tracking/behavior` (rate-limited via `trackingLimiter`), aggregeres til sesjonsmetrikker hvert 5. min, scores per visitor med 4-lags composite (regler 0.40 / supervisert 0.35 / anomali 0.10 / signaturer 0.15) og persisteres på `orders.composite_fraud_score` + `orders.signature_match_ids` i samme transaksjon som ordre-insert. Composite-score med vekt 30% går inn i pipeline `totalScore`. Signatur-promote-jobb kjører daglig; analytikere kan også trigge manuelt fra UI. To nye admin-sider lar saksbehandlere bekrefte svindel/trygg på profiler og signaturer — etiketten driver promotering.
+
+**Backend-filer:**
+- `shared/schema/behavioral.ts` — `tenantRegistry`, `signalEventBuffer` (rå-events), `behavioralSessionMetrics` (aggregat per session+visitor), `behavioralProfiles` (visitor-rollup med `last_composite_score`/`last_score_breakdown`/`manual_label`), `behavioralSignatures` (candidate/active/retired med `precision`/`fingerprint_hashes`/`ip_prefixes`/`contact_hashes`), `analystLabels` (audit av menneskelige etiketter).
+- `server/services/behavior-engine/ensure-tables.ts` — DDL + ALTER for `orders.composite_fraud_score` (numeric 5,2) og `orders.signature_match_ids` (text[]) + seed av `tenant_registry` med `matrixcore`. Kjøres ved oppstart.
+- `server/services/behavior-engine/{profileBuilder,ruleEvaluator,signatureMatcher,composite,signaturePromoter}.ts` + `index.ts` — eksponerer `evaluateBehavioralRisk()`. Regelmotor sjekker submit-tid < 3s, mus-linearitet > 85, paste/correction-ratio, honeypot/webdriver. Signature-matcher gjør prefix/hash-match mot aktive signaturer. Promoter-jobben fremmer kandidater med ≥ 5 obs og precision ≥ 80%, pensjonerer aktive med precision < 40%.
+- `server/services/checkout-pipeline.ts` — trinn 7.5 mellom fraud-engine og SMS-verify; `CheckoutContext.sessionId` ny (passet fra `req.session?.id` i `routes/checkout.ts`). Composite-score bidrar 30% inn i `totalScore`. `flags`/`signatureMatchIds` skrives til ordre i samme tx via raw SQL UPDATE (kolonnene er ikke i Drizzle-`orders`).
+- `server/routes/tracking.ts` — `POST /api/tracking/behavior` (zod-validert batch: `{visitorId, sessionId, tenantId, events[]}`), bak `trackingLimiter`. Skipper /admin på frontend før POST.
+- `server/routes/admin-fraud-behavior.ts` — `GET/POST /api/admin/behavioral/{profiles,signatures,profiles/:id/label,signatures/:id/label,signatures/promote}`. Alle bak `requireAdmin`.
+- `server/scheduler/behavior-jobs.ts` + `server/scheduler/index.ts` — `processBehavioralSessionAggregation` i `runQuickTasks` (hvert 5. min), `processSignaturePromotion` i `runDailyTasks`.
+
+**Frontend-filer:**
+- `client/src/lib/behaviorTracker.ts` — installer-funksjon med pushState-watcher; måler keydown→keyup dwell, key-flight, paste-event-count, korreksjons-ratio (Backspace/Delete), mus-linearitet (rett-linje + ro-faktor), headless-signaler (`navigator.webdriver`, `plugins=0`). Flush via `sendBeacon` ved `visibilitychange`/submit, ellers `fetch keepalive`. Skipper `/admin/*` helt.
+- `client/src/hooks/useEnhancedTracking.ts` — kaller `installBehaviorTracker()` og flusher buffer ved unmount.
+- `client/src/pages/admin/_shell/{FraudProfiles,FraudSignatures}.tsx` — NerveShell-baserte sider med KPI-rad, filter-pills, detalj-panel med score-breakdown (Regler/Supervisert/Anomali/Signaturer + ruleHits + signature-match-ids), knapper "Bekreft svindel"/"Bekreft trygg"/"Pensjoner", manuell promote-knapp. Eksponert som `/admin/fraud/profiles` + `/admin/fraud/signatures` (alias) og under nettbutikk-hub `/admin/nettbutikk/fraud-{profiles,signatures}` (RISIKO-seksjon).
+
+**Drift-merknader:**
+- `composite_fraud_score` og `signature_match_ids` ligger ikke i Drizzle-`orders`-skjemaet — DDL via `ensureBehavioralTables` ved oppstart, oppdateres med raw SQL UPDATE inni insert-tx.
+- Default-tenant er `matrixcore` i alle endepunkter og frontend-payload — `tenant_registry` seedes ved første oppstart.
+- `db.execute<T>` krever at T extends `Record<string, unknown>` — `SessionMetricsRow` i `ruleEvaluator.ts` har derfor `[key: string]: unknown` index-signatur.
+- Composite-vekter: regler 0.40, supervisert 0.35, anomali 0.10, signaturer 0.15. Pipeline-vekt for composite mot total: 0.30. Promotering: ≥5 obs + ≥80% precision → active; <40% precision → retired.
+- Behavior-tracker er idempotent — `installBehaviorTracker()` trygt å kalle ved hver `useEffect`-render. PushState-patchen brukes for å avregistrere listeners ved navigasjon inn i /admin.
