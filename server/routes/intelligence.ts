@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt, parseIncludeAdmin } from "./shared";
 import { db } from "../db";
-import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productInventory, productEconomics, productReviews, wooSyncLog } from "@shared/schema";
+import { orders, orderItems, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, communicationLogs, pageViews, funnelEvents, touchpoints, sessions, products, productInventory, productEconomics, productReviews, wooSyncLog, behavioralProfiles, behavioralSessionMetrics, signalEventBuffer, identityNodes, identityEdges } from "@shared/schema";
 import { eq, sql, count, desc, or, and, inArray, gte, lte } from "drizzle-orm";
 import multer from "multer";
 
@@ -1159,6 +1159,216 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Customer timeline error:", error);
       res.status(500).json({ error: "Kunne ikke hente tidslinje" });
+    }
+  });
+
+  // ========== Kunde-360 reise-fane ==========
+  // Returnerer alt Kunde360Drawer-Reise-fanen trenger i én pakke:
+  //   - summary (sesjon-/ordre-/identitet-totaler)
+  //   - sessions (med behavioral_session_metrics + page_views)
+  //   - touchpoints (siste 100, sortert)
+  //   - identity (graf-noder/kanter koblet til kunden)
+  //   - fraud (behavioral_profiles + siste signal_event_buffer-events)
+  // Tom payload returneres for kunder uten visitor-IDer slik at klienten
+  // alltid får en stabil shape å rendre.
+  app.get("/api/admin/customers/:id/journey", requireAdmin, async (req, res) => {
+    try {
+      // Tenant-skoping. customers-tabellen har ikke tenant_id direkte, men
+      // alle ordre er tenant-merket. Vi krever at kunden har minst én
+      // ordre i den forespurte tenanten — ellers 404 (skjuler eksistens).
+      const tenantId = typeof req.query.tenantId === "string" && req.query.tenantId.trim().length > 0
+        ? req.query.tenantId.trim()
+        : "matrixcore";
+
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+
+      const allCustomerOrders = await storage.getOrdersByCustomerId(customer.id);
+      const customerOrders = allCustomerOrders.filter((o) => (o.tenantId ?? "matrixcore") === tenantId);
+      if (customerOrders.length === 0) {
+        return res.status(404).json({ error: "Kunde ikke funnet" });
+      }
+      const visitorIds = Array.from(new Set(
+        customerOrders.map((o) => o.visitorId).filter((v): v is string => !!v)
+      ));
+
+      const summary = {
+        customerId: customer.id,
+        totalOrders: customer.totalOrders ?? customerOrders.length,
+        totalRevenue: customer.totalRevenue ?? 0,
+        firstOrderAt: customer.firstOrderAt ? customer.firstOrderAt.toISOString() : null,
+        lastOrderAt: customer.lastOrderAt ? customer.lastOrderAt.toISOString() : null,
+        visitorIdCount: visitorIds.length,
+      };
+
+      if (visitorIds.length === 0) {
+        return res.json({
+          summary,
+          visitorIds: [],
+          sessions: [],
+          touchpoints: [],
+          identity: { nodes: [], edges: [] },
+          fraud: { profiles: [], recentSignals: [] },
+        });
+      }
+
+      // Henter sesjoner + behavioral metrics + page_views parallelt.
+      // Page-views slås opp på sessionId (ikke visitorId) slik at de
+      // grupperes naturlig per sesjon i klienten.
+      const [sessionRows, metricsRows, touchpointRows, profileRows, signalRows] = await Promise.all([
+        db.select().from(sessions)
+          .where(inArray(sessions.visitorId, visitorIds))
+          .orderBy(desc(sessions.firstSeen))
+          .limit(200),
+        db.select().from(behavioralSessionMetrics)
+          .where(inArray(behavioralSessionMetrics.visitorId, visitorIds))
+          .orderBy(desc(behavioralSessionMetrics.lastEventAt))
+          .limit(200),
+        db.select().from(touchpoints)
+          .where(inArray(touchpoints.visitorId, visitorIds))
+          .orderBy(desc(touchpoints.createdAt))
+          .limit(100),
+        db.select().from(behavioralProfiles)
+          .where(inArray(behavioralProfiles.visitorId, visitorIds))
+          .orderBy(desc(behavioralProfiles.lastSeenAt))
+          .limit(20),
+        db.select({
+          id: signalEventBuffer.id,
+          visitorId: signalEventBuffer.visitorId,
+          sessionId: signalEventBuffer.sessionId,
+          eventKind: signalEventBuffer.eventKind,
+          occurredAt: signalEventBuffer.occurredAt,
+          context: signalEventBuffer.context,
+          metrics: signalEventBuffer.metrics,
+        }).from(signalEventBuffer)
+          .where(inArray(signalEventBuffer.visitorId, visitorIds))
+          .orderBy(desc(signalEventBuffer.occurredAt))
+          .limit(100),
+      ]);
+
+      const sessionIds = sessionRows.map((s) => s.id);
+      const pageViewRows = sessionIds.length > 0
+        ? await db.select().from(pageViews)
+            .where(inArray(pageViews.sessionId, sessionIds))
+            .orderBy(desc(pageViews.createdAt))
+            .limit(1000)
+        : [];
+
+      // Indekser opp kjapt: metrics per sesjon-id, page_views per sesjon-id.
+      const metricsBySession = new Map<string, typeof metricsRows[number]>();
+      for (const m of metricsRows) {
+        if (m.sessionId) metricsBySession.set(m.sessionId, m);
+      }
+      const pagesBySession = new Map<string, typeof pageViewRows>();
+      for (const pv of pageViewRows) {
+        if (!pv.sessionId) continue;
+        const arr = pagesBySession.get(pv.sessionId) ?? [];
+        arr.push(pv);
+        pagesBySession.set(pv.sessionId, arr);
+      }
+
+      const sessionsOut = sessionRows.map((s) => {
+        const pages = pagesBySession.get(s.id) ?? [];
+        const m = metricsBySession.get(s.id) ?? null;
+        return {
+          id: s.id,
+          visitorId: s.visitorId,
+          firstSeen: s.firstSeen,
+          lastSeen: s.lastSeen,
+          referrer: s.referrer,
+          landingPage: s.landingPage,
+          device: s.device,
+          browser: s.browser,
+          country: s.country,
+          trafficType: s.trafficType,
+          utmSource: s.utmSource,
+          utmMedium: s.utmMedium,
+          utmCampaign: s.utmCampaign,
+          pageViews: pages.map((p) => ({
+            id: p.id,
+            url: p.url,
+            title: p.title,
+            referrer: p.referrer,
+            durationMs: p.duration,
+            createdAt: p.createdAt,
+          })),
+          behavioral: m ? {
+            totalDurationMs: m.totalDurationMs ?? 0,
+            pageViewCount: m.pageViewCount ?? 0,
+            timeToCheckoutMs: m.timeToCheckoutMs,
+            scrollDepthMaxPct: m.scrollDepthMaxPct,
+            pasteEventCount: m.pasteEventCount ?? 0,
+            fieldCorrectionCount: m.fieldCorrectionCount ?? 0,
+            mouseLinearityScore: m.mouseLinearityScore,
+            honeypotFilled: !!m.honeypotFilled,
+            webdriverDetected: !!m.webdriverDetected,
+            headlessSignals: m.headlessSignals ?? [],
+            resultedInOrderId: m.resultedInOrderId,
+            firstEventAt: m.firstEventAt,
+            lastEventAt: m.lastEventAt,
+            eventCount: m.eventCount ?? 0,
+          } : null,
+        };
+      });
+
+      // Identitetsgraf: noder lenket via behavioral_profiles.identity_node_ids
+      // + alle kanter mellom disse nodene. Holder spørringen liten ved å
+      // bare se på de noder profilen kjenner.
+      const identityNodeIds = Array.from(new Set(profileRows.flatMap((p) => p.identityNodeIds ?? [])));
+      let identityNodesOut: { id: string; kind: string; normalizedValue: string; isFlagged: boolean | null }[] = [];
+      let identityEdgesOut: { id: string; nodeAId: string; nodeBId: string; orderId: string | null; observedAt: Date }[] = [];
+      if (identityNodeIds.length > 0) {
+        const [nodes, edges] = await Promise.all([
+          db.select({
+            id: identityNodes.id,
+            kind: identityNodes.kind,
+            normalizedValue: identityNodes.normalizedValue,
+            isFlagged: identityNodes.isFlagged,
+          }).from(identityNodes).where(inArray(identityNodes.id, identityNodeIds)),
+          db.select({
+            id: identityEdges.id,
+            nodeAId: identityEdges.nodeAId,
+            nodeBId: identityEdges.nodeBId,
+            orderId: identityEdges.orderId,
+            observedAt: identityEdges.observedAt,
+          }).from(identityEdges).where(and(
+            inArray(identityEdges.nodeAId, identityNodeIds),
+            inArray(identityEdges.nodeBId, identityNodeIds),
+          )),
+        ]);
+        identityNodesOut = nodes;
+        identityEdgesOut = edges;
+      }
+
+      res.json({
+        summary,
+        visitorIds,
+        sessions: sessionsOut,
+        touchpoints: touchpointRows,
+        identity: { nodes: identityNodesOut, edges: identityEdgesOut },
+        fraud: {
+          profiles: profileRows.map((p) => ({
+            id: p.id,
+            visitorId: p.visitorId,
+            firstSeenAt: p.firstSeenAt,
+            lastSeenAt: p.lastSeenAt,
+            sessionCount: p.sessionCount ?? 0,
+            orderCount: p.orderCount ?? 0,
+            lastCompositeScore: p.lastCompositeScore,
+            lastScoreBreakdown: p.lastScoreBreakdown,
+            lastScoreAt: p.lastScoreAt,
+            preferredFingerprintIds: p.preferredFingerprintIds ?? [],
+            preferredIps: p.preferredIps ?? [],
+            manualLabel: p.manualLabel,
+            labelSource: p.labelSource,
+            labelReason: p.labelReason,
+          })),
+          recentSignals: signalRows,
+        },
+      });
+    } catch (error) {
+      console.error("Customer journey error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kundereise" });
     }
   });
 

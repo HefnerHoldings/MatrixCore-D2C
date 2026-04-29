@@ -455,19 +455,114 @@ export function registerOrderRoutes(app: Express) {
     }
   });
 
+  // Hjelper: parser et listparam som både ?status=a&status=b og ?status=a,b.
+  // Returnerer alltid en flat liste av rensa, ikke-tomme strenger.
+  function parseListParam(raw: unknown): string[] | undefined {
+    if (raw === undefined || raw === null) return undefined;
+    const arr = Array.isArray(raw) ? raw : [raw];
+    const flat = arr.flatMap((v) => String(v).split(",")).map((s) => s.trim()).filter((s) => s.length > 0);
+    return flat.length > 0 ? flat : undefined;
+  }
+
+  function parseDateParam(raw: unknown): Date | undefined {
+    if (raw === undefined || raw === null || raw === "") return undefined;
+    const d = new Date(String(raw));
+    return Number.isNaN(d.getTime()) ? undefined : d;
+  }
+
+  // Hjelper: bygger AdminOrders-options ut fra Express query. Brukes både av
+  // /api/orders (når kallet bruker nye params) og /api/admin/orders.
+  type AdminOptionsResult = Parameters<typeof storage.listOrdersForAdmin>[0];
+  function buildAdminOrdersOptions(req: Parameters<typeof requireAdmin>[0]): AdminOptionsResult {
+    const q = req.query as Record<string, unknown>;
+    const sortByRaw = typeof q.sortBy === "string" ? q.sortBy : "createdAt";
+    const allowedSort = new Set(["createdAt", "orderValue", "status", "customer", "fraudScore"]);
+    const sortBy = (allowedSort.has(sortByRaw) ? sortByRaw : "createdAt") as AdminOptionsResult extends infer T ? T extends { sortBy?: infer S } ? S : never : never;
+    const sortDir = q.sortDir === "asc" ? "asc" : "desc";
+    const customerType = q.customerType === "new" || q.customerType === "returning" || q.customerType === "subscriber"
+      ? (q.customerType as "new" | "returning" | "subscriber")
+      : undefined;
+
+    // Tenant-skoping. Følger samme mønster som admin-fraud-behavior.ts:
+    // tenantId leses fra query og defaulter til "matrixcore" som matcher
+    // schema-default. En framtidig multi-tenant variant bør bytte denne
+    // ut med en session-basert kilde.
+    const tenantId = typeof q.tenantId === "string" && q.tenantId.trim().length > 0
+      ? q.tenantId.trim()
+      : "matrixcore";
+
+    const opts: AdminOptionsResult = {
+      limit: clampInt(q.limit as string | undefined, 50, 1, 500),
+      offset: clampInt(q.offset as string | undefined, 0, 0, 1_000_000),
+      search: typeof q.search === "string" && q.search.trim().length > 0 ? q.search.trim() : undefined,
+      sortBy,
+      sortDir,
+      status: parseListParam(q.status),
+      source: parseListParam(q.source),
+      campaign: typeof q.campaign === "string" && q.campaign.trim().length > 0 ? q.campaign.trim() : undefined,
+      dateFrom: parseDateParam(q.dateFrom),
+      dateTo: parseDateParam(q.dateTo),
+      sku: typeof q.sku === "string" && q.sku.trim().length > 0 ? q.sku.trim() : undefined,
+      customerType,
+      isRenewal: q.isRenewal === "true" ? true : q.isRenewal === "false" ? false : undefined,
+      hasSubscription: q.hasSubscription === "true" ? true : q.hasSubscription === "false" ? false : undefined,
+      tenantId,
+    };
+    return opts;
+  }
+
   // Orders - Get all (admin only)
+  // Bevarer eldre kontrakt (limit+days → flat array) for OrdersTab.tsx og
+  // andre kall som var i bruk før Task #1 paginering. Når et nytt
+  // adminparam (offset/search/status/...) er sendt, returneres den
+  // paginerte responsen `{ rows, total, limit, offset }` slik den nye
+  // Ordre-siden forventer.
   app.get("/api/orders", requireAdmin, async (req, res) => {
     try {
+      const q = req.query as Record<string, unknown>;
+      const usesAdminParams = (
+        q.offset !== undefined ||
+        q.search !== undefined ||
+        q.status !== undefined ||
+        q.source !== undefined ||
+        q.campaign !== undefined ||
+        q.dateFrom !== undefined ||
+        q.dateTo !== undefined ||
+        q.sku !== undefined ||
+        q.customerType !== undefined ||
+        q.isRenewal !== undefined ||
+        q.hasSubscription !== undefined ||
+        q.sortBy !== undefined ||
+        q.sortDir !== undefined
+      );
+
+      if (usesAdminParams) {
+        const result = await storage.listOrdersForAdmin(buildAdminOrdersOptions(req));
+        return res.json(result);
+      }
+
       const limit = clampInt(req.query.limit as string | undefined, 100, 1, 1000);
       const days = clampInt(req.query.days as string | undefined, 90, 1, 365);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
-      
+
       const orderList = await storage.getOrders({ limit, startDate });
       res.json(orderList);
     } catch (error) {
       console.error("Orders fetch error:", error);
       res.status(500).json({ error: "Could not fetch orders" });
+    }
+  });
+
+  // Dedikert paginert admin-endepunkt for nye Ordre-siden. Returnerer
+  // alltid `{ rows, total, limit, offset }` uavhengig av om filter er sendt.
+  app.get("/api/admin/orders", requireAdmin, async (req, res) => {
+    try {
+      const result = await storage.listOrdersForAdmin(buildAdminOrdersOptions(req));
+      res.json(result);
+    } catch (error) {
+      console.error("Admin orders fetch error:", error);
+      res.status(500).json({ error: "Kunne ikke hente ordre" });
     }
   });
 
