@@ -24,6 +24,7 @@ export function OrbCanvas({
   "data-testid": dataTestId,
   dragDeltaRef,
   audioLevelRef,
+  idleColors,
 }: {
   state: OrbStateAnim;
   size: number;
@@ -32,12 +33,20 @@ export function OrbCanvas({
   "data-testid"?: string;
   dragDeltaRef?: React.MutableRefObject<{ x: number; y: number }>;
   audioLevelRef?: React.MutableRefObject<number>;
+  /**
+   * Hub-tintet palett som overstyrer STATE_CFG.idle.colors.
+   * Endring av denne propen rebygger ikke canvas-en — fargene
+   * leses live via `idleColorsRef.current` i animasjonsløkken.
+   */
+  idleColors?: string[];
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef(state);
   const animRef = useRef<number>(0);
+  const idleColorsRef = useRef<string[] | undefined>(idleColors);
 
   useEffect(() => { stateRef.current = state; }, [state]);
+  useEffect(() => { idleColorsRef.current = idleColors; }, [idleColors]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -138,9 +147,14 @@ export function OrbCanvas({
       t++;
 
       const s = STATE_CFG[stateRef.current];
+      // Bruk hub-tintet palett kun for idle/dreaming. Andre tilstander
+      // beholder semantiske farger (blå=lytter, lilla=tenker, grønn=snakker)
+      // som kommuniserer AI-status uavhengig av hub.
+      const tinted = (stateRef.current === "idle" || stateRef.current === "dreaming") && idleColorsRef.current && idleColorsRef.current.length > 0;
+      const activeColors = tinted ? idleColorsRef.current! : s.colors;
       const lerpSpeed = 0.04;
       for (let i = 0; i < 4; i++) {
-        const targetHsl = hexToHsl(s.colors[i % s.colors.length]);
+        const targetHsl = hexToHsl(activeColors[i % activeColors.length]);
         currentHsl[i] = lerpHsl(currentHsl[i], targetHsl, lerpSpeed);
       }
       currentGlowAlpha += (s.glowAlpha - currentGlowAlpha) * lerpSpeed;

@@ -6,6 +6,8 @@ import {
   orbControls,
   ORB_SIZE,
   STATE_CFG,
+  HUB_PALETTE,
+  resolveHubKey,
 } from "./OrbWidget-types";
 import type { OrbState, OrbMode, ChatMessage, OrbWidgetProps, OrbApiConfirmAction } from "./OrbWidget-types";
 import { useDraggableOrb } from "./OrbWidget-draggable";
@@ -783,7 +785,12 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
 
   const isDnd = dndUntil !== null && dndUntil > Date.now();
   const displayState: OrbState = isDreaming && orbState === "idle" ? "dreaming" : orbState;
-  const glowColor = STATE_CFG[displayState].glow;
+  // Hub-bevisst farging: idle/dreaming bruker hub-glød + hub-palett.
+  // Andre tilstander beholder semantiske farger (lytter/tenker/snakker).
+  const hubKey = resolveHubKey(activeTab);
+  const hubPalette = HUB_PALETTE[hubKey] ?? HUB_PALETTE.matrixcore;
+  const isIdleLike = displayState === "idle" || displayState === "dreaming";
+  const glowColor = isIdleLike ? hubPalette.glow : STATE_CFG[displayState].glow;
 
   const suggestions = useMemo(
     () => getSuggestionsForContext(activeTab, expandedView),
@@ -876,6 +883,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
         isDragging={isDragging}
         showNotificationDot={showNotificationDot && !isDnd}
         glowColor={glowColor}
+        hubIdleColors={hubPalette.idle}
         audioLevelRef={audioLevelRef}
         dragDeltaRef={dragDeltaRef}
         onPointerDown={handleOrbPointerDown}

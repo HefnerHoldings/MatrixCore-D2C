@@ -650,6 +650,7 @@ export interface OrbButtonProps {
   isDragging: boolean;
   showNotificationDot: boolean;
   glowColor: string;
+  hubIdleColors?: string[];
   audioLevelRef: React.MutableRefObject<number>;
   dragDeltaRef: React.MutableRefObject<{ x: number; y: number }>;
   onPointerDown: (e: React.PointerEvent) => void;
@@ -669,6 +670,7 @@ export function OrbButton({
   isDragging,
   showNotificationDot,
   glowColor,
+  hubIdleColors,
   audioLevelRef,
   dragDeltaRef,
   onPointerDown,
@@ -737,16 +739,17 @@ export function OrbButton({
           top: -8,
           ...hintHorizontalAlign,
           background: "rgba(10,10,15,0.92)",
-          border: "1px solid rgba(212,175,55,0.35)",
+          border: `1px solid ${glowColor}59`,
           borderRadius: 8,
           padding: "4px 10px",
           fontSize: 11,
-          color: "rgba(240,208,96,0.95)",
+          color: glowColor,
           letterSpacing: 0.4,
           whiteSpace: "nowrap",
-          boxShadow: "0 4px 14px rgba(0,0,0,0.45), 0 0 18px rgba(212,175,55,0.18)",
+          boxShadow: `0 4px 14px rgba(0,0,0,0.45), 0 0 18px ${glowColor}33`,
           fontWeight: 500,
           pointerEvents: "none",
+          opacity: 0.95,
         }}>
           AI-assistent — trykk for å snakke
         </div>
@@ -773,6 +776,7 @@ export function OrbButton({
             size={ORB_SIZE}
             dragDeltaRef={dragDeltaRef}
             audioLevelRef={audioLevelRef}
+            idleColors={hubIdleColors}
             title={orbMode === "live" && realtimeConnected ? "Live voice-to-voice aktiv" : "Trykk: tale | Hold: ta opp til du slipper | Dobbelklikk: tekstchat | ⌘K: åpne chat"}
             data-testid="orb-sphere"
           />
