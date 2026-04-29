@@ -339,6 +339,62 @@ export function useContentStats() {
   });
 }
 
+export interface ContentVolumePoint {
+  month: string;
+  generated: number;
+  published: number;
+}
+
+export function useContentVolume(months: number = 12) {
+  const url = `/api/admin/content/analytics/volume?months=${months}`;
+  return useQuery<ContentVolumePoint[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ContentVolumePoint[]>(url),
+  });
+}
+
+export interface ContentTypeRow {
+  type: string;
+  label: string;
+  count: number;
+}
+
+export function useContentTypes() {
+  return useQuery<ContentTypeRow[]>({
+    queryKey: ["/api/admin/content/analytics/types"],
+    queryFn: () => fetchJson<ContentTypeRow[]>("/api/admin/content/analytics/types"),
+  });
+}
+
+export interface ContentPublishedThisWeekRow {
+  day: "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
+  count: number;
+}
+
+export function useContentPublishedThisWeek() {
+  return useQuery<ContentPublishedThisWeekRow[]>({
+    queryKey: ["/api/admin/content/analytics/published-this-week"],
+    queryFn: () => fetchJson<ContentPublishedThisWeekRow[]>("/api/admin/content/analytics/published-this-week"),
+  });
+}
+
+export interface ContentTopPerformer {
+  articleId: string;
+  title: string;
+  slug: string;
+  views7d: number;
+  ctr7d: number;
+  conversions7d: number;
+}
+
+export function useContentTopPerformers(limit: number = 5) {
+  const url = `/api/admin/content/analytics/top-performers?limit=${limit}`;
+  return useQuery<ContentTopPerformer[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ContentTopPerformer[]>(url),
+  });
+}
+
 export interface MarketingStats {
   activeCampaigns: number;
   openAds: number;

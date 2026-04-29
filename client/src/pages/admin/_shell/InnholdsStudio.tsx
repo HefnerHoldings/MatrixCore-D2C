@@ -1,6 +1,16 @@
 import { useMemo } from "react";
-import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
-import { useContentStats, useArticles, formatRelative, type ArticleSummary } from "@/hooks/useAdminApi";
+import { useLocation } from "wouter";
+import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
+import {
+  useContentStats,
+  useArticles,
+  useContentVolume,
+  useContentTypes,
+  useContentPublishedThisWeek,
+  useContentTopPerformers,
+  formatRelative,
+  type ArticleSummary,
+} from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
@@ -10,10 +20,17 @@ function StateNote({ children, testId }: { children: React.ReactNode; testId: st
   );
 }
 
-const generertSer = [22, 28, 34, 31, 42, 48, 52, 61, 58, 72, 84, 96];
-const publBars = [12, 18, 14, 22, 28, 24, 8];
-const dager = ["Man","Tir","Ons","Tor","Fre","Lør","Søn"];
-const mnd = ["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Des"];
+const mndShort = ["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Des"];
+const dayLabels: Record<string, string> = { mon: "Man", tue: "Tir", wed: "Ons", thu: "Tor", fri: "Fre", sat: "Lør", sun: "Søn" };
+const donutPalette = [
+  "bg-violet-500",
+  "bg-violet-400",
+  "bg-blue-500",
+  "bg-amber-500",
+  "bg-emerald-500",
+  "bg-rose-500",
+  "bg-slate-400",
+];
 
 function reviewStatus(a: ArticleSummary): { tone: "ok" | "warn" | "crit" | "info" | "neutral"; label: string } {
   switch (a.status) {
@@ -27,14 +44,66 @@ function reviewStatus(a: ArticleSummary): { tone: "ok" | "warn" | "crit" | "info
   }
 }
 
+function formatNumber(n: number): string {
+  if (n >= 1000) {
+    return (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k";
+  }
+  return String(n);
+}
+
 export default function InnholdsStudio() {
   const onNavSelect = useNerveNavSelect();
+  const [, navigate] = useLocation();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
 
   const statsQ = useContentStats();
   const reviewQ = useArticles({ status: "draft", limit: 6 });
+  const volumeQ = useContentVolume(12);
+  const typesQ = useContentTypes();
+  const publishedWeekQ = useContentPublishedThisWeek();
+  const topPerformersQ = useContentTopPerformers(5);
+
   const stats = statsQ.data;
   const reviewArticles = useMemo(() => reviewQ.data ?? [], [reviewQ.data]);
+
+  const volumeChart = useMemo(() => {
+    const rows = volumeQ.data ?? [];
+    const generatedTotal = rows.reduce((acc, r) => acc + r.generated, 0);
+    const publishedTotal = rows.reduce((acc, r) => acc + r.published, 0);
+    return {
+      generated: rows.map((r) => r.generated),
+      published: rows.map((r) => r.published),
+      labels: rows.map((r) => {
+        const monthIdx = parseInt(r.month.slice(5, 7), 10) - 1;
+        return mndShort[monthIdx] ?? r.month.slice(5, 7);
+      }),
+      generatedTotal,
+      publishedTotal,
+      total: generatedTotal + publishedTotal,
+    };
+  }, [volumeQ.data]);
+
+  const typesData = useMemo(() => {
+    const rows = typesQ.data ?? [];
+    const total = rows.reduce((acc, r) => acc + r.count, 0);
+    const top = rows.slice(0, 6);
+    const restCount = rows.slice(6).reduce((acc, r) => acc + r.count, 0);
+    const display = restCount > 0
+      ? [...top, { type: "_other", label: "Andre", count: restCount }]
+      : top;
+    const topShare = total > 0 && rows.length > 0 ? Math.round((rows[0].count / total) * 100) : 0;
+    return { rows: display, total, topShare, topLabel: rows[0]?.label ?? "" };
+  }, [typesQ.data]);
+
+  const publishedWeekData = useMemo(() => {
+    const rows = publishedWeekQ.data ?? [];
+    return {
+      counts: rows.map((r) => r.count),
+      labels: rows.map((r) => dayLabels[r.day] ?? r.day),
+      total: rows.reduce((acc, r) => acc + r.count, 0),
+      highlight: rows.reduce((bestIdx, r, i, arr) => (r.count > (arr[bestIdx]?.count ?? -1) ? i : bestIdx), 0),
+    };
+  }, [publishedWeekQ.data]);
 
   const aiInsights = (statsQ.isSuccess && reviewQ.isSuccess) ? (() => {
     const items: { tone: "kritisk" | "mulighet" | "advarsel"; label: string; text: string; sub?: string; onClick?: () => void; testId?: string }[] = [];
@@ -137,27 +206,58 @@ export default function InnholdsStudio() {
       </Card>
 
       <div className="grid grid-cols-3 gap-4">
-        <Card title="Generering-volum" subtitle="Siste 12 mnd — design-mockup" className="col-span-2"
-          action={<div className="flex gap-3 text-[11px] text-slate-500"><span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />Generert</span></div>}
+        <Card
+          title="Generering-volum"
+          subtitle={volumeQ.isSuccess ? `Siste 12 mnd — ${volumeChart.generatedTotal} generert, ${volumeChart.publishedTotal} publisert` : "Siste 12 mnd"}
+          className="col-span-2"
+          action={
+            <div className="flex gap-3 text-[11px] text-slate-500">
+              <span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />Generert</span>
+              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-slate-300" />Publisert</span>
+            </div>
+          }
         >
-          <LineChart series={generertSer} color={accent.hex} labels={mnd} />
+          {volumeQ.isLoading && <StateNote testId="state-volume-loading">Henter volum-data…</StateNote>}
+          {volumeQ.isError && <StateNote testId="state-volume-error">Kunne ikke hente volum-data: {String((volumeQ.error as Error).message)}</StateNote>}
+          {volumeQ.isSuccess && volumeChart.total === 0 && (
+            <StateNote testId="state-volume-empty">Ingen data ennå — publiser første artikkel</StateNote>
+          )}
+          {volumeQ.isSuccess && volumeChart.total > 0 && (
+            <div data-testid="chart-volume">
+              <LineChart
+                series={volumeChart.generated}
+                previousSeries={volumeChart.published}
+                color={accent.hex}
+                previousColor="#CBD5E1"
+                labels={volumeChart.labels}
+              />
+            </div>
+          )}
         </Card>
-        <Card title="Innholds-typer" subtitle="Design-mockup">
-          <div className="flex justify-center"><Donut value={62} label="62%" sub="ARTIKLER" color={accent.hex} /></div>
-          <ul className="text-[12px] mt-3 space-y-1.5">
-            {[
-              { c: accent.bg, l: "Artikler", v: "584" },
-              { c: "bg-violet-400", l: "Produkt-tekst", v: "262" },
-              { c: "bg-blue-500", l: "E-post", v: "148" },
-              { c: "bg-amber-500", l: "Sosial-post", v: "98" },
-              { c: "bg-emerald-500", l: "Annonse", v: "42" },
-            ].map((s, i) => (
-              <li key={i} className="flex items-center justify-between">
-                <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${s.c}`} />{s.l}</span>
-                <span className="text-slate-500 tabular-nums">{s.v}</span>
-              </li>
-            ))}
-          </ul>
+        <Card title="Innholds-typer" subtitle={typesQ.isSuccess ? `${typesData.total} artikler i ${(typesQ.data ?? []).length} kategorier` : "Henter…"}>
+          {typesQ.isLoading && <StateNote testId="state-types-loading">Henter type-fordeling…</StateNote>}
+          {typesQ.isError && <StateNote testId="state-types-error">Kunne ikke hente type-fordeling: {String((typesQ.error as Error).message)}</StateNote>}
+          {typesQ.isSuccess && typesData.total === 0 && (
+            <StateNote testId="state-types-empty">Ingen data ennå — publiser første artikkel</StateNote>
+          )}
+          {typesQ.isSuccess && typesData.total > 0 && (
+            <>
+              <div className="flex justify-center" data-testid="chart-types">
+                <Donut value={typesData.topShare} label={`${typesData.topShare}%`} sub={typesData.topLabel.toUpperCase()} color={accent.hex} />
+              </div>
+              <ul className="text-[12px] mt-3 space-y-1.5">
+                {typesData.rows.map((s, i) => (
+                  <li key={s.type} className="flex items-center justify-between" data-testid={`type-row-${s.type}`}>
+                    <span className="flex items-center gap-2">
+                      <span className={`w-2 h-2 rounded-full ${donutPalette[i % donutPalette.length]}`} />
+                      {s.label}
+                    </span>
+                    <span className="text-slate-500 tabular-nums">{s.count}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </Card>
       </div>
 
@@ -222,34 +322,55 @@ export default function InnholdsStudio() {
       </Card>
 
       <div className="grid grid-cols-3 gap-4">
-        <Card title="Publisert denne uka" subtitle="Design-mockup — kanal-fordeling" className="col-span-1">
-          <Bars data={publBars} color={accent.hex} labels={dager} height={140} highlight={4} />
-          <div className="text-[11px] text-slate-500 text-center mt-2">Total: <span className="font-semibold text-slate-800">126 elementer</span></div>
+        <Card title="Publisert denne uka" subtitle="Ekte data — siste 7 dager" className="col-span-1">
+          {publishedWeekQ.isLoading && <StateNote testId="state-week-loading">Henter ukens publiseringer…</StateNote>}
+          {publishedWeekQ.isError && <StateNote testId="state-week-error">Kunne ikke hente ukens publiseringer: {String((publishedWeekQ.error as Error).message)}</StateNote>}
+          {publishedWeekQ.isSuccess && publishedWeekData.total === 0 && (
+            <StateNote testId="state-week-empty">Ingen data ennå — publiser første artikkel</StateNote>
+          )}
+          {publishedWeekQ.isSuccess && publishedWeekData.total > 0 && (
+            <>
+              <div data-testid="chart-published-week">
+                <Bars data={publishedWeekData.counts} color={accent.hex} labels={publishedWeekData.labels} height={140} highlight={publishedWeekData.highlight} />
+              </div>
+              <div className="text-[11px] text-slate-500 text-center mt-2">
+                Total: <span className="font-semibold text-slate-800">{publishedWeekData.total} artikler</span>
+              </div>
+            </>
+          )}
         </Card>
-        <Card title="Topp-presterende innhold" subtitle="Design-mockup — etter engasjement" className="col-span-2"
-          action={<button className={`text-[11px] ${accent.text}`}>Full rapport →</button>}
+        <Card title="Topp-presterende innhold" subtitle="Siste 7 dager — etter visninger" className="col-span-2"
+          action={<button className={`text-[11px] ${accent.text}`} onClick={goto("art")}>Full rapport →</button>}
         >
-          <ul className="space-y-2.5">
-            {[
-              { t: "Selvbruning for nybegynnere — komplett guide", k: "Artikkel", views: "12.4k", ctr: "4.8%", t2: [12,18,22,28,32,38,42] },
-              { t: "Bronze Glow vs Silk Mist — hva passer deg?", k: "Artikkel", views: "8.7k", ctr: "3.9%", t2: [22,24,26,28,32,36,38] },
-              { t: "After-sun bundle — produktside", k: "Produkt", views: "6.2k", ctr: "5.2%", t2: [8,12,16,22,28,32,36] },
-              { t: "Mai-nyhetsbrev: Sommer-launch", k: "E-post", views: "5.8k", ctr: "12.1%", t2: [4,8,18,28,32,28,24] },
-            ].map((r, i) => (
-              <li key={i} className="flex items-center gap-3 py-1">
-                <div className={`w-7 h-7 rounded ${accent.soft} ${accent.text} grid place-items-center text-[10px] font-bold shrink-0`}>{i + 1}</div>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-slate-800 truncate">{r.t}</div>
-                  <div className="text-[10px] text-slate-500">{r.k}</div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[11px] tabular-nums font-semibold">{r.views}</div>
-                  <div className={`text-[10px] ${accent.text}`}>CTR {r.ctr}</div>
-                </div>
-                <div><Sparkline data={r.t2} color={accent.hex} /></div>
-              </li>
-            ))}
-          </ul>
+          {topPerformersQ.isLoading && <StateNote testId="state-top-loading">Henter topp-presterende…</StateNote>}
+          {topPerformersQ.isError && <StateNote testId="state-top-error">Kunne ikke hente topp-presterende: {String((topPerformersQ.error as Error).message)}</StateNote>}
+          {topPerformersQ.isSuccess && (topPerformersQ.data ?? []).length === 0 && (
+            <StateNote testId="state-top-empty">Ingen data ennå — publiser første artikkel</StateNote>
+          )}
+          {topPerformersQ.isSuccess && (topPerformersQ.data ?? []).length > 0 && (
+            <ul className="space-y-2.5">
+              {(topPerformersQ.data ?? []).map((r, i) => (
+                <li
+                  key={r.articleId}
+                  className="flex items-center gap-3 py-1 cursor-pointer hover:bg-slate-50 rounded px-1 -mx-1"
+                  onClick={() => navigate(`/admin/artikkel/${r.articleId}`)}
+                  data-testid={`row-top-performer-${r.articleId}`}
+                >
+                  <div className={`w-7 h-7 rounded ${accent.soft} ${accent.text} grid place-items-center text-[10px] font-bold shrink-0`}>{i + 1}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-slate-800 truncate">{r.title}</div>
+                    <div className="text-[10px] text-slate-500">/blogg/{r.slug}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[11px] tabular-nums font-semibold" data-testid={`text-views-${r.articleId}`}>{formatNumber(r.views7d)}</div>
+                    <div className={`text-[10px] ${accent.text}`} data-testid={`text-ctr-${r.articleId}`}>
+                      {r.conversions7d > 0 ? `${r.conversions7d} konv. — ${r.ctr7d}%` : "0 konv."}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       </div>
     </NerveShell>

@@ -2,11 +2,11 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { db } from "../db";
 import { requireAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
-import { insertKeywordSuggestionSchema, contentPlanItems, articles } from "@shared/schema";
+import { insertKeywordSuggestionSchema, contentPlanItems, articles, categories, pageViews, conversions } from "@shared/schema";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
 import { generateArticleFeaturedImage, processArticleImages, processArticleImagesV2, shouldUseVisualEngineV2, getRecentImageLog } from "../image-pipeline";
 import { imageVariants } from "@shared/schema";
-import { and, desc, eq, sql, count } from "drizzle-orm";
+import { and, desc, eq, sql, count, gte, isNotNull, inArray } from "drizzle-orm";
 import { invalidateSitemapCache } from "../sitemap";
 import { pushArticleUrl, notifyContentChange } from "../indexnow";
 import { callAI } from "../anthropic/client";
@@ -1045,6 +1045,193 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
     } catch (error: unknown) {
       logger.error("ContentArticles", "Single image regen error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke regenerere bilde" });
+    }
+  });
+
+  // Innholds-studio analytics — generation/publication volume by month
+  app.get("/api/admin/content/analytics/volume", requireAdmin, async (req, res) => {
+    try {
+      const monthsParam = parseInt(String(req.query.months ?? "12"), 10);
+      const months = Math.min(Math.max(Number.isFinite(monthsParam) ? monthsParam : 12, 1), 36);
+
+      const since = new Date();
+      since.setMonth(since.getMonth() - (months - 1));
+      since.setDate(1);
+      since.setHours(0, 0, 0, 0);
+
+      const generatedRows = await db.select({
+        m: sql<string>`TO_CHAR(${articles.createdAt}, 'YYYY-MM')`,
+        n: count(),
+      }).from(articles).where(gte(articles.createdAt, since))
+        .groupBy(sql`TO_CHAR(${articles.createdAt}, 'YYYY-MM')`);
+
+      const publishedRows = await db.select({
+        m: sql<string>`TO_CHAR(${articles.publishedAt}, 'YYYY-MM')`,
+        n: count(),
+      }).from(articles).where(and(
+        eq(articles.status, "published"),
+        isNotNull(articles.publishedAt),
+        gte(articles.publishedAt!, since),
+      )).groupBy(sql`TO_CHAR(${articles.publishedAt}, 'YYYY-MM')`);
+
+      const generatedMap = new Map(generatedRows.map(r => [r.m, Number(r.n)]));
+      const publishedMap = new Map(publishedRows.map(r => [r.m, Number(r.n)]));
+
+      const result: { month: string; generated: number; published: number }[] = [];
+      for (let i = 0; i < months; i++) {
+        const d = new Date(since);
+        d.setMonth(d.getMonth() + i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        result.push({
+          month: key,
+          generated: generatedMap.get(key) ?? 0,
+          published: publishedMap.get(key) ?? 0,
+        });
+      }
+      res.json(result);
+    } catch (error) {
+      logger.error("ContentArticles", "Volume analytics error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente volum-data" });
+    }
+  });
+
+  // Innholds-studio analytics — count by category (used as content "type" surrogate)
+  app.get("/api/admin/content/analytics/types", requireAdmin, async (_req, res) => {
+    try {
+      const rows = await db.select({
+        categoryId: articles.categoryId,
+        name: categories.name,
+        slug: categories.slug,
+        n: count(),
+      }).from(articles)
+        .leftJoin(categories, eq(articles.categoryId, categories.id))
+        .where(sql`${articles.deletedAt} IS NULL`)
+        .groupBy(articles.categoryId, categories.name, categories.slug)
+        .orderBy(desc(count()));
+
+      res.json(rows.map(r => ({
+        type: r.slug ?? "uncategorized",
+        label: r.name ?? "Ukategorisert",
+        count: Number(r.n),
+      })));
+    } catch (error) {
+      logger.error("ContentArticles", "Types analytics error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente type-fordeling" });
+    }
+  });
+
+  // Innholds-studio analytics — published per weekday for the last 7 days
+  app.get("/api/admin/content/analytics/published-this-week", requireAdmin, async (_req, res) => {
+    try {
+      const since = new Date();
+      since.setDate(since.getDate() - 6);
+      since.setHours(0, 0, 0, 0);
+
+      const rows = await db.select({
+        d: sql<string>`TO_CHAR(${articles.publishedAt}, 'YYYY-MM-DD')`,
+        n: count(),
+      }).from(articles).where(and(
+        eq(articles.status, "published"),
+        isNotNull(articles.publishedAt),
+        gte(articles.publishedAt!, since),
+      )).groupBy(sql`TO_CHAR(${articles.publishedAt}, 'YYYY-MM-DD')`);
+
+      const dayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+      const byDate = new Map(rows.map(r => [r.d, Number(r.n)]));
+
+      const result: { day: string; count: number }[] = [];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(since);
+        d.setDate(d.getDate() + i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        result.push({ day: dayKeys[d.getDay()], count: byDate.get(key) ?? 0 });
+      }
+      res.json(result);
+    } catch (error) {
+      logger.error("ContentArticles", "Published-this-week error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente ukens publiseringer" });
+    }
+  });
+
+  // Innholds-studio analytics — top performing articles last 7 days
+  app.get("/api/admin/content/analytics/top-performers", requireAdmin, async (req, res) => {
+    try {
+      const limitParam = parseInt(String(req.query.limit ?? "5"), 10);
+      const limit = Math.min(Math.max(Number.isFinite(limitParam) ? limitParam : 5, 1), 50);
+
+      const since = new Date();
+      since.setDate(since.getDate() - 7);
+
+      const topViews = await db.select({
+        url: pageViews.url,
+        views: count(),
+      }).from(pageViews).where(and(
+        sql`${pageViews.url} LIKE '/blogg/%'`,
+        gte(pageViews.createdAt, since),
+      )).groupBy(pageViews.url).orderBy(desc(count())).limit(limit * 4);
+
+      if (topViews.length === 0) {
+        return res.json([]);
+      }
+
+      const slugs = topViews
+        .map(t => t.url.replace(/^\/blogg\//, "").replace(/\/$/, ""))
+        .filter(s => s.length > 0);
+
+      const matchedArticles = slugs.length > 0 ? await db.select({
+        id: articles.id,
+        title: articles.title,
+        slug: articles.slug,
+      }).from(articles).where(and(
+        inArray(articles.slug, slugs),
+        sql`${articles.deletedAt} IS NULL`,
+      )) : [];
+
+      const articleBySlug = new Map(matchedArticles.map(a => [a.slug, a]));
+
+      const convRows = await db.select({
+        landingPage: conversions.landingPage,
+        n: count(),
+      }).from(conversions).where(and(
+        isNotNull(conversions.landingPage),
+        gte(conversions.createdAt, since),
+      )).groupBy(conversions.landingPage);
+
+      const convByUrl = new Map<string, number>();
+      for (const c of convRows) {
+        if (c.landingPage) convByUrl.set(c.landingPage, Number(c.n));
+      }
+
+      const result: {
+        articleId: string;
+        title: string;
+        slug: string;
+        views7d: number;
+        ctr7d: number;
+        conversions7d: number;
+      }[] = [];
+
+      for (const tv of topViews) {
+        const slug = tv.url.replace(/^\/blogg\//, "").replace(/\/$/, "");
+        const a = articleBySlug.get(slug);
+        if (!a) continue;
+        const v = Number(tv.views);
+        const c = convByUrl.get(tv.url) ?? 0;
+        result.push({
+          articleId: a.id,
+          title: a.title,
+          slug: a.slug,
+          views7d: v,
+          ctr7d: v > 0 ? Math.round((c / v) * 10000) / 100 : 0,
+          conversions7d: c,
+        });
+        if (result.length >= limit) break;
+      }
+
+      res.json(result);
+    } catch (error) {
+      logger.error("ContentArticles", "Top performers error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente topp-presterende innhold" });
     }
   });
 
