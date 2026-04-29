@@ -3,8 +3,15 @@
 // Klarna sender push-notifications uten signatur — vi sjekker en
 // shared bearer-token i `Authorization`-headeren via adapteren. Push-meldingen
 // inneholder bare `order_id`; vi henter ordren fra Klarna for å få
-// faktisk status. Idempotens skjer på `payment_events.providerEventId`
-// (== `${order_id}:${status_change_timestamp}`).
+// faktisk status.
+//
+// Idempotens (Task #248): Klarna sine push-bodies er svært tynne (typisk
+// kun `{ "order_id": "..." }`), så vi KAN IKKE bygge dedupe-key fra
+// `fraud_status`/`status` i bodyen — disse feltene finnes ikke der.
+// Dedupe MÅ bygges fra den faktiske ordre-tilstanden vi henter fra
+// Klarna. Slik dedupes retries av samme tilstand, mens etterfølgende
+// state-overganger (fraud accepted → captured → refunded) får hver sin
+// unike `providerEventId` og blir prosessert.
 
 import { db } from "../../db";
 import { eq, and, sql } from "drizzle-orm";
@@ -12,6 +19,7 @@ import { payments, type Payment } from "@shared/schema/payments";
 import { paymentEvents } from "@shared/schema/fronts";
 import { orders } from "@shared/schema/orders";
 import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice-service";
+import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { mapKlarnaStatus, KlarnaAdapter } from "./klarna-adapter";
 import { logger } from "../../logger";
@@ -30,50 +38,159 @@ interface KlarnaPushBody {
   _orderId?: string;
 }
 
+export interface KlarnaFetchedOrderState {
+  status?: string;
+  captured_amount?: number;
+  refunded_amount?: number;
+  fraud_status?: string;
+}
+
+/**
+ * State-derivert dedupe-id for Klarna. Push-bodyen er typisk kun
+ * `{ "order_id": "..." }` — den kan derfor IKKE alene gi en stabil id som
+ * skiller mellom retries (samme tilstand) og ekte state-overganger
+ * (fraud accepted → captured → refunded). Vi henter ordren fra Klarna,
+ * og bygger en deterministisk nøkkel av (order_id, status, captured,
+ * refunded, fraud_status). Dette gjør at retry av samme tilstand dedupes
+ * via UNIQUE-constraint på `payment_events.providerEventId`, mens neste
+ * tilstand får en ny id og blir prosessert. Holdes som ren funksjon for
+ * regresjons-testing.
+ */
+export function buildKlarnaStateEventId(
+  orderId: string,
+  fetched: KlarnaFetchedOrderState,
+): string {
+  const status = String(fetched.status ?? "").toUpperCase();
+  const captured = Number(fetched.captured_amount ?? 0);
+  const refunded = Number(fetched.refunded_amount ?? 0);
+  const fraudStatus = String(fetched.fraud_status ?? "").toUpperCase();
+  return `klarna:${orderId}:${status || "_"}:${captured}:${refunded}:${fraudStatus || "_"}`;
+}
+
+/**
+ * Task #260 — Replay-modus.
+ *
+ * Når satt:
+ *   - `providerEventId` prefikses med `replay:<tag>:` slik at radene fra
+ *     admin-replay aldri kolliderer med ekte sandbox-events på UNIQUE.
+ *   - `eventType` lagres med `replay:`-prefiks i payment_events.
+ *   - Rå-payloaden får `_replay: true` + `_replayTag`.
+ *   - Hvis `mockKlarnaOrder` er satt brukes denne i stedet for å kalle
+ *     `adapter.fetchOrder()`. Det er nødvendig fordi vi ikke har faktisk
+ *     Klarna playground-tilgang i replay-flyten — fixturen leverer den
+ *     simulerte Order Management-responsen direkte.
+ */
+export interface KlarnaReplayContext {
+  tag: string;
+  mockKlarnaOrder?: KlarnaFetchedOrderState;
+}
+
 export async function handleKlarnaEvent(
   event: { eventId: string; eventType: string; data: unknown },
   frontId: string | null,
   adapter: KlarnaAdapter,
+  replay?: KlarnaReplayContext,
 ): Promise<HandleResult> {
   const body = (event.data as KlarnaPushBody) ?? {};
   const orderId = body.order_id ?? body._orderId ?? null;
   const eventType = event.eventType || "klarna.order.push";
 
-  // 1) Idempotency-check + audit-log
+  const tagId = (id: string) => (replay ? `replay:${replay.tag}:${id}` : id);
+  const tagType = (t: string) => (replay ? `replay:${t}` : t);
+  const tagPayload = (p: Record<string, unknown>): Record<string, unknown> =>
+    replay ? { ...p, _replay: true, _replayTag: replay.tag } : p;
+
+  // 1) Push uten order_id — kan ikke fetche, kun audit-logg.
+  if (!orderId) {
+    try {
+      await db.insert(paymentEvents).values({
+        frontId,
+        paymentMethodCode: "klarna",
+        eventType: tagType(eventType),
+        providerEventId: tagId(event.eventId),
+        reference: null,
+        rawPayload: tagPayload(body as unknown as Record<string, unknown>),
+      });
+    } catch (err: unknown) {
+      const msg = String(err);
+      if (msg.includes("payment_events_provider_event_uq") || msg.includes("duplicate key")) {
+        logger.info(TAG, `dedup ${event.eventId} (${eventType})`);
+        return { ok: true, deduped: true, eventType };
+      }
+      throw err;
+    }
+    logger.info(TAG, `push uten order_id (${eventType})`);
+    return { ok: true, deduped: false, eventType };
+  }
+
+  // 2) Hent ordren FØRST — påkrevd for korrekt dedupe (se topp-kommentar).
+  // I replay-modus brukes `replay.mockKlarnaOrder` direkte slik at vi
+  // slipper å treffe Klarna playground-API-et fra admin-replay-flyten.
+  let klarnaOrder;
+  if (replay && replay.mockKlarnaOrder !== undefined) {
+    klarnaOrder = replay.mockKlarnaOrder;
+  } else {
+    try {
+      klarnaOrder = await adapter.fetchOrder(orderId);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error(TAG, `fetchOrder feilet ${orderId}`, { error: msg });
+      return { ok: false, error: msg };
+    }
+  }
+  if (!klarnaOrder) {
+    // Ordre eksisterer ikke i Klarna (404). Audit med original eventId
+    // så retries dedupes på samme id.
+    try {
+      await db.insert(paymentEvents).values({
+        frontId,
+        paymentMethodCode: "klarna",
+        eventType: tagType(eventType),
+        providerEventId: tagId(event.eventId),
+        reference: orderId,
+        rawPayload: tagPayload(body as unknown as Record<string, unknown>),
+      });
+    } catch (err: unknown) {
+      const msg = String(err);
+      if (msg.includes("payment_events_provider_event_uq") || msg.includes("duplicate key")) {
+        return { ok: true, deduped: true, eventType };
+      }
+      throw err;
+    }
+    logger.info(TAG, `order ${orderId} ikke funnet i Klarna`);
+    return { ok: true, deduped: false, eventType };
+  }
+
+  // 3) Bygg state-derivert dedupe-key fra faktisk Klarna-tilstand. Se
+  //    `buildKlarnaStateEventId` for begrunnelse.
+  const stateEventId = buildKlarnaStateEventId(orderId, klarnaOrder);
+
   try {
     await db.insert(paymentEvents).values({
       frontId,
       paymentMethodCode: "klarna",
-      eventType,
-      providerEventId: event.eventId,
+      eventType: tagType(eventType),
+      providerEventId: tagId(stateEventId),
       reference: orderId,
-      rawPayload: body as unknown as Record<string, unknown>,
+      // Behold push-bodyen + snapshot av fetched state for sporing
+      rawPayload: tagPayload({ push: body, fetched: klarnaOrder } as unknown as Record<string, unknown>),
     });
   } catch (err: unknown) {
     const msg = String(err);
     if (msg.includes("payment_events_provider_event_uq") || msg.includes("duplicate key")) {
-      logger.info(TAG, `dedup ${event.eventId} (${eventType})`);
+      logger.info(TAG, `dedup ${stateEventId} (${eventType})`);
       return { ok: true, deduped: true, eventType };
     }
     throw err;
   }
 
-  if (!orderId) {
-    logger.info(TAG, `push uten order_id (${eventType})`);
-    return { ok: true, deduped: false, eventType };
-  }
-
+  // 4) Reconcile lokal state mot Klarna sin observerte tilstand.
   try {
-    const klarnaOrder = await adapter.fetchOrder(orderId);
-    if (!klarnaOrder) {
-      logger.info(TAG, `order ${orderId} ikke funnet i Klarna`);
-      return { ok: true, deduped: false, eventType };
-    }
     await reconcilePayment(orderId, klarnaOrder, frontId);
     return { ok: true, deduped: false, eventType };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    logger.error(TAG, `handler failed ${eventType}`, { id: event.eventId, error: msg });
+    logger.error(TAG, `handler failed ${eventType}`, { id: stateEventId, error: msg });
     return { ok: false, error: msg };
   }
 }
@@ -174,6 +291,14 @@ async function reconcilePayment(
         logger.error(TAG, `tracking-dispatcher feilet`, { orderId: payment.orderId, eventKind, error: String(err) });
       }
     }
+
+    // Lager-decrement (Task #265). No-op i woo_only/hybrid og idempotent
+    // per ordre via payment_events-slot, så safe ved retry/dobbel-event.
+    try {
+      await decrementStockForOrder(payment.orderId);
+    } catch (err: unknown) {
+      logger.error(TAG, `decrementStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
+    }
   }
 
   if ((newStatus === "refunded" || newStatus === "partially_refunded") && payment.orderId) {
@@ -183,6 +308,14 @@ async function reconcilePayment(
     if (newStatus === "refunded" && payment.invoiceId) {
       try { await creditInvoice(payment.invoiceId, `Klarna full refund ${klarnaOrderId}`); }
       catch (err: unknown) { logger.error(TAG, `creditInvoice feilet`, { invoiceId: payment.invoiceId, error: String(err) }); }
+    }
+    // Lager-restore (Task #265): kun ved full refusjon. Idempotent per ordre.
+    if (newStatus === "refunded") {
+      try {
+        await restoreStockForOrder(payment.orderId);
+      } catch (err: unknown) {
+        logger.error(TAG, `restoreStockForOrder feilet`, { orderId: payment.orderId, error: String(err) });
+      }
     }
   }
 }

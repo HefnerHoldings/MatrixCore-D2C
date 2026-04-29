@@ -45,6 +45,8 @@ fra forrige nivå".
 13. ordre-opprettelse           transaksjonell DB-skriv
 14. tracking-gate-status        sett basert på score-bånd
 15. respons                     ordreId, trackingGateStatus, requirePsp?
+16. (kun PSP-metoder) PSP-launch  klient kaller /api/checkout/psp-session
+                                  → vipps/stripe redirect, klarna iframe
 ```
 
 Score-bånd:
@@ -65,7 +67,31 @@ Score-bånd:
 | POST   | `/api/checkout/sms/request`             | Be om SMS-kode                |
 | POST   | `/api/checkout/sms/confirm`             | Bekreft kode → token          |
 | POST   | `/api/checkout/submit`                  | Kjør pipelinen (alle gates)   |
+| POST   | `/api/checkout/psp-session`             | Lag PSP-sesjon for ferdig ordre (vipps/klarna/stripe) |
 | GET    | `/api/order/:id/tracking-state`         | Browser-guard polling         |
+
+## PSP-launch (steg 16)
+
+Når kunden velger en betalingsmetode som ikke er `invoice`, lager
+`POST /api/checkout/submit` ordren med `paymentStatus = psp_pending`.
+Klienten må deretter kalle `POST /api/checkout/psp-session` med ordrens
+id og valgt provider (`vipps` / `klarna` / `stripe`). Responsen styrer
+hva fasaden gjør:
+
+| Provider | Modus     | Klient-handling                                          |
+| -------- | --------- | -------------------------------------------------------- |
+| vipps    | redirect  | `window.location.assign(redirectUrl)` → Vipps-app/web    |
+| klarna   | redirect  | `htmlSnippet` injiseres i en container (Klarna-widget)   |
+| stripe   | redirect  | `window.location.assign(redirectUrl)` → Stripe Checkout  |
+| stripe   | intent    | `clientSecret` + `publishableKey` → Stripe Elements      |
+
+For Klarna setter ruteren `metadata.pushUrl` =
+`/api/webhooks/klarna/<frontId>` automatisk slik at Klarna sin push-
+notification bekrefter ordren via `klarna-webhook-handler` og flipper
+`payments.status` til `succeeded`. Vipps gjør tilsvarende via sin
+ePayment-webhook (`/api/webhooks/vipps/<frontId>`) — `successUrl`
+sendes som `returnUrl` slik at kunden lander på `/c/takk/<orderId>`
+etter betaling.
 
 ## Standalone kundefasade
 

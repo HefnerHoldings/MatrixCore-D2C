@@ -1,0 +1,14 @@
+{
+  "provider": "vipps",
+  "name": "Vipps ePayment — ABORTED",
+  "description": "Kunde avbrøt i Vipps-appen. Forventer at payment → 'cancelled'.",
+  "body": {
+    "idempotencyKey": "replay-fixture-vipps-aborted-001",
+    "name": "ABORTED",
+    "reference": "REPLAY-ORDER-ABORT-001",
+    "pspReference": "1234567893",
+    "amount": { "value": 19900, "currency": "NOK" },
+    "timestamp": "2026-04-29T10:17:00Z",
+    "success": false
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "provider": "vipps",
+  "name": "Vipps Recurring — CHARGE.CAPTURED.V1",
+  "description": "Recurring-charge ble kapret. Behandles som en vanlig 'captured' og kjører hele markInvoicePaid + tracking-pipeline.",
+  "body": {
+    "idempotencyKey": "replay-fixture-vipps-charge-cap-001",
+    "name": "RECURRING.CHARGE.CAPTURED.V1",
+    "chargeId": "chr_replay_001",
+    "agreementId": "agr_replay_001",
+    "amount": { "value": 19900, "currency": "NOK" },
+    "timestamp": "2026-04-29T10:21:00Z",
+    "success": true
+  }
+}

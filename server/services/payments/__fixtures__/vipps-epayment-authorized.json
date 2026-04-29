@@ -1,0 +1,14 @@
+{
+  "provider": "vipps",
+  "name": "Vipps ePayment — AUTHORIZED",
+  "description": "Kunde har godkjent betaling i Vipps-appen. Forventer at lokal payment går til status='processing' (eller 'succeeded' hvis auto-capture).",
+  "body": {
+    "idempotencyKey": "replay-fixture-vipps-authorized-001",
+    "name": "AUTHORIZED",
+    "reference": "REPLAY-ORDER-AUTH-001",
+    "pspReference": "1234567890",
+    "amount": { "value": 19900, "currency": "NOK" },
+    "timestamp": "2026-04-29T10:15:00Z",
+    "success": true
+  }
+}

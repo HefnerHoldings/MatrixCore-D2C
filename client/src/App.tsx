@@ -225,6 +225,11 @@ function Router() {
         <Route path="/artikkel/:slug" component={ArtikkelPage} />
         <Route path="/kategori/:slug" component={KategoriPage} />
         <Route path="/logos" component={Logos} />
+        {/* Task #263 — facade-takkeside.
+            MÅ stå før den generiske `/c/:frontSlug/:orderDraftId`-ruten,
+            ellers matcher wouter `frontSlug="takk"` og lander kunden på
+            checkout-skjemaet på nytt etter PSP-betaling. */}
+        <Route path="/c/takk/:orderId" component={TakkPage} />
         {/* Task #225 — standalone customer-facing checkout facade */}
         <Route path="/c/:frontSlug/:orderDraftId">
           {() => (

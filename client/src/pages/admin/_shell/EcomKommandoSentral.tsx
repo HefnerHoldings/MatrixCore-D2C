@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import {
   useOrderStats,
@@ -17,6 +18,16 @@ import {
   type ChannelSplitRow,
   type TopProductRow,
 } from "@/hooks/useAdminApi";
+
+// Task #262 — KPI for Vipps/Stripe/Klarna-betalinger som er autorisert
+// men venter på manuell capture. Brukes både i admin-dashboard og i
+// PSP-fanene for å gi et tydelig "Trenger handling"-tall.
+interface PaymentsNeedsActionResponse {
+  ok: boolean;
+  total: number;
+  byProvider: Record<string, number>;
+  oldestAt: string | null;
+}
 
 const accent = ACCENTS.blue;
 
@@ -60,6 +71,13 @@ export default function EcomKommandoSentral() {
   const actQ = useActivityStream(8);
   const invQ = useInventoryAlerts();
   const frontQ = useDefaultFront();
+  const needsActionQ = useQuery<PaymentsNeedsActionResponse>({
+    queryKey: ["/api/admin/payments/needs-action"],
+    queryFn: () => fetch("/api/admin/payments/needs-action", { credentials: "include" })
+      .then((r) => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))),
+    refetchInterval: 60_000,
+  });
+  const needsAction = needsActionQ.data;
   const frontTitle = frontQ.front?.name ?? (frontQ.isLoading ? "" : "Nettbutikk");
 
   const today = todayQ.data;
@@ -207,7 +225,7 @@ export default function EcomKommandoSentral() {
 
       {kpiErr && <StateNote testId="state-kpi-error">Kunne ikke hente daglig oversikt: {kpiErr.message}</StateNote>}
 
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-5 gap-4">
         <KpiCard accent={accent} label="OMSETNING I DAG" value={todayB ? formatNok(omsetningKr) : "—"} sub="NOK"
           delta={anyKpiLoading ? "henter…" : omsetningDelta.text} deltaTone={omsetningDelta.tone} icon="$"
           onClick={goto("rapport")} testId="kpi-omsetning" />
@@ -220,6 +238,25 @@ export default function EcomKommandoSentral() {
         <KpiCard accent={accent} label="AKTIVE HANDLEKURVER" value={todayB ? String(handleI) : "—"} sub="ordre under behandling i dag"
           delta={anyKpiLoading ? "henter…" : handleDelta.text} deltaTone={handleDelta.tone} icon="!"
           onClick={goto("ordre")} testId="kpi-handlekurver" />
+        {/* Task #262 — synliggjør at admin må trykke "Capture nå" på autoriserte Vipps-betalinger. */}
+        <KpiCard
+          accent={(needsAction?.total ?? 0) > 0 ? ACCENTS.amber : accent}
+          label="VENTER CAPTURE"
+          value={needsActionQ.isLoading ? "—" : String(needsAction?.total ?? 0)}
+          sub={
+            (needsAction?.total ?? 0) === 0
+              ? "ingen autoriseringer venter"
+              : `${Object.entries(needsAction?.byProvider ?? {}).map(([k, v]) => `${k}: ${v}`).join(" · ")}`
+          }
+          delta={
+            needsAction?.oldestAt
+              ? `eldste: ${formatRelative(needsAction.oldestAt)}`
+              : undefined
+          }
+          deltaTone={(needsAction?.total ?? 0) > 0 ? "down" : "neutral"}
+          icon="↻"
+          testId="kpi-needs-action"
+        />
       </div>
 
       <StateNote testId="state-kpi-disclaimer">

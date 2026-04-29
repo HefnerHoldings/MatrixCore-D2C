@@ -262,6 +262,7 @@ export class KlarnaAdapter implements PaymentProvider {
       // injiserer html_snippet. Resten av plattformen treats det som
       // `clientSecret` for Klarna.
       redirectUrl: args.successUrl.replace("{checkout.order.id}", created.order_id),
+      htmlSnippet: created.html_snippet,
     };
   }
 

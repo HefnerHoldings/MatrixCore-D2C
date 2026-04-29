@@ -23,6 +23,8 @@ import {
   type RefundResult,
   type VerifyWebhookResult,
   type PaymentStatus,
+  type CapturePaymentArgs,
+  type CapturePaymentResult,
   PaymentProviderError,
 } from "./payment-provider";
 
@@ -45,6 +47,19 @@ const API_BASE: Record<PaymentProviderMode, string> = {
 interface AccessTokenCacheEntry {
   token: string;
   expiresAt: number;
+}
+
+/**
+ * Robust 404-deteksjon for feil kastet av `vippsFetch`. Kan ikke bare
+ * sjekke `code === "vipps_http_404"` fordi Vipps' problem-payload kan
+ * sette en typed `type`-felt som overstyrer fallback-koden. Vi leser derfor
+ * også rå-status fra `cause.status` (satt av `vippsFetch`).
+ */
+function isVippsNotFound(err: unknown): boolean {
+  if (!(err instanceof PaymentProviderError)) return false;
+  if (err.code === "vipps_http_404") return true;
+  const causeStatus = (err.cause as { status?: number } | undefined)?.status;
+  return causeStatus === 404;
 }
 
 /**
@@ -165,7 +180,10 @@ export class VippsAdapter implements PaymentProvider {
         ?? (json as { title?: string } | null)?.title
         ?? text
         ?? `Vipps ${res.status}`;
-      throw new PaymentProviderError(errMsg, errCode, res.status >= 500 ? 502 : 400);
+      // Eksponer rå HTTP-status via `cause` så callere kan skille 404 fra
+      // andre 4xx selv når Vipps' problem-payload setter `type` (som blir
+      // `code`) til noe annet enn `vipps_http_404` (Task #267 review).
+      throw new PaymentProviderError(errMsg, errCode, res.status >= 500 ? 502 : 400, { status: res.status });
     }
     return json;
   }
@@ -364,6 +382,27 @@ export class VippsAdapter implements PaymentProvider {
     };
   }
 
+  /**
+   * Henter en eksisterende Recurring Agreement fra Vipps. Brukes av
+   * `vipps-reconcile.ts` for å oppdage avtaler som er EXPIRED/STOPPED hos
+   * Vipps men fortsatt står som `active` internt (Task #267).
+   *
+   * Returnerer `{ status: "NOT_FOUND" }` hvis Vipps svarer 404, slik at
+   * caller kan behandle det som en terminal-tilstand uten å throwe.
+   */
+  async getAgreement(agreementId: string): Promise<{ status: string }> {
+    try {
+      const agreement = await this.vippsFetch(
+        `/recurring/v3/agreements/${encodeURIComponent(agreementId)}`,
+        { method: "GET" },
+      ) as { status?: string } | null;
+      return { status: (agreement?.status ?? "").toUpperCase() };
+    } catch (err: unknown) {
+      if (isVippsNotFound(err)) return { status: "NOT_FOUND" };
+      throw err;
+    }
+  }
+
   async cancelSubscription(providerSubscriptionId: string): Promise<void> {
     try {
       await this.vippsFetch(`/recurring/v3/agreements/${encodeURIComponent(providerSubscriptionId)}`, {
@@ -371,9 +410,59 @@ export class VippsAdapter implements PaymentProvider {
         body: { status: "STOPPED" },
       });
     } catch (err: unknown) {
-      if (err instanceof PaymentProviderError && err.code === "vipps_http_404") return;
+      if (isVippsNotFound(err)) return;
       throw err;
     }
+  }
+
+  /**
+   * Task #262 — manuell capture av en Vipps ePayment som er AUTHORIZED.
+   * Vipps krever et eksplisitt POST `/epayment/v1/payments/{ref}/capture`
+   * med `modificationAmount` for å trekke pengene. Recurring-charges
+   * (DIRECT_CAPTURE) fanges automatisk og trenger ingen manuell capture.
+   */
+  async capturePayment(args: CapturePaymentArgs): Promise<CapturePaymentResult> {
+    const [row] = await db.select().from(payments).where(eq(payments.id, args.paymentId)).limit(1);
+    if (!row) throw new PaymentProviderError("payment not found", "payment_not_found", 404);
+    if (row.provider !== "vipps") {
+      throw new PaymentProviderError("payment not vipps", "payment_wrong_provider", 400);
+    }
+    if (row.status !== "requires_action" && row.status !== "pending") {
+      throw new PaymentProviderError(
+        `payment status ${row.status} kan ikke captures`,
+        "payment_not_capturable",
+        400,
+      );
+    }
+    if (!row.providerPaymentIntentId) {
+      throw new PaymentProviderError("missing payment reference", "missing_reference", 400);
+    }
+    if (row.providerSubscriptionId) {
+      // Recurring charges går via DIRECT_CAPTURE — admin skal ikke trenge
+      // å capture manuelt. Vi feiler eksplisitt for å unngå dobbel-trekk.
+      throw new PaymentProviderError(
+        "recurring agreement charges captures automatisk",
+        "vipps_recurring_no_capture",
+        400,
+      );
+    }
+    const requested = args.amount ?? Number(row.amount);
+    if (requested <= 0 || requested > Number(row.amount)) {
+      throw new PaymentProviderError("invalid capture amount", "capture_amount_invalid", 400);
+    }
+    await this.vippsFetch(
+      `/epayment/v1/payments/${encodeURIComponent(row.providerPaymentIntentId)}/capture`,
+      {
+        method: "POST",
+        idempotencyKey: `capture:${args.paymentId}:${requested}`,
+        body: { modificationAmount: { value: requested, currency: row.currency.toUpperCase() } },
+      },
+    );
+    await db.update(payments).set({
+      status: "succeeded",
+      updatedAt: new Date(),
+    }).where(eq(payments.id, args.paymentId));
+    return { paymentId: args.paymentId, amountCaptured: requested, status: "succeeded" };
   }
 
   /**
@@ -479,14 +568,37 @@ export class VippsAdapter implements PaymentProvider {
     if (provided.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected))) {
       throw new PaymentProviderError("vipps webhook signature mismatch", "webhook_signature_invalid", 400);
     }
-    let event: { id?: string; eventId?: string; eventType?: string; type?: string; timestamp?: string; reference?: string };
+    let event: {
+      id?: string;
+      eventId?: string;
+      idempotencyKey?: string;
+      eventType?: string;
+      type?: string;
+      name?: string;
+      timestamp?: string;
+      reference?: string;
+      pspReference?: string;
+      chargeId?: string;
+      agreementId?: string;
+    };
     try {
       event = JSON.parse(buf.toString("utf8"));
     } catch (err: unknown) {
       throw new PaymentProviderError("vipps webhook body is not JSON", "webhook_body_invalid", 400, err);
     }
-    const eventId = event.id ?? event.eventId ?? `${event.reference ?? ""}:${event.type ?? event.eventType ?? ""}:${event.timestamp ?? Date.now()}`;
-    const eventType = event.eventType ?? event.type ?? "unknown";
+    // Task #248: Foretrekk Vipps `idempotencyKey` (kanonisk retry-id) som
+    // dedupe-id; så `id`/`eventId`. Aldri bruk `Date.now()` her, det ville
+    // gjort retries til distinct events. `name` er state for ePayment v1
+    // og event-type for Recurring v3 — bruk den om ingenting annet finnes.
+    // Task #258 (Discrepancy #1): Recurring agreement-events har bare
+    // `agreementId`; uten den som fallback ble `reference` tom for hele
+    // agreement-livsløpet, og dedupe-fallback-keyen mistet diskrimineringsevne.
+    const reference = event.reference ?? event.chargeId ?? event.pspReference ?? event.agreementId ?? "";
+    const eventType = event.eventType ?? event.type ?? event.name ?? "unknown";
+    const eventId = event.idempotencyKey
+      ?? event.id
+      ?? event.eventId
+      ?? `${reference}:${eventType}:${event.timestamp ?? "no-ts"}`;
     const occurredAt = event.timestamp ? new Date(event.timestamp) : new Date();
     return { eventId, eventType, occurredAt, data: event };
   }

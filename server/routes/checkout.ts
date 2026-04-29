@@ -237,6 +237,124 @@ export function registerCheckoutRoutes(app: Express): void {
     }),
   );
 
+  // GET /api/order/:id/confirmation — Task #263.
+  // Kunde-vendt ordrebekreftelse for takkesiden (`/c/takk/:orderId` og
+  // legacy `/takk?orderId=…`). Eksponerer kun trygge felt — ingen
+  // fraud-score, interne flagg eller IP-/UA-data. Tilgangen er bevisst
+  // basert på ordreId (UUID) — samme modell som tracking-state-endepunktet
+  // over, slik at PSP-redirect og e-post-lenker fungerer uten innlogging.
+  app.get(
+    "/api/order/:id/confirmation",
+    asyncHandler(async (req: Request, res: Response) => {
+      const id = req.params.id;
+      // Valider at id ser ut som en uuid før vi prøver db-oppslaget,
+      // ellers krasjer Postgres på `invalid input syntax for type uuid`.
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        res.status(404).json({ ok: false, message: "ordre ikke funnet" });
+        return;
+      }
+      const rows = await db
+        .select({
+          id: orders.id,
+          firstName: orders.firstName,
+          lastName: orders.lastName,
+          email: orders.email,
+          phone: orders.phone,
+          address: orders.address,
+          zipCode: orders.zipCode,
+          city: orders.city,
+          orderValue: orders.orderValue,
+          currency: orders.currency,
+          status: orders.status,
+          paymentMethod: orders.paymentMethod,
+          paymentStatus: orders.paymentStatus,
+          createdAt: orders.createdAt,
+          subscriptionId: orders.subscriptionId,
+          subscriptionCampaignId: orders.subscriptionCampaignId,
+          frontId: orders.frontId,
+        })
+        .from(orders)
+        .where(eq(orders.id, id))
+        .limit(1);
+      const row = rows[0];
+      if (!row) {
+        res.status(404).json({ ok: false, message: "ordre ikke funnet" });
+        return;
+      }
+      const { getOrderItemsByOrderId } = await import("../storage/orders");
+      const items = await getOrderItemsByOrderId(id);
+
+      // Berik med abonnementsinfo (kampanje + plan + startfase) når
+      // ordren er en abo-ordre. Dette lar takkesiden vise riktig
+      // "Etter introperioden …"-tekst i PSP-retur-flyten der
+      // sessionStorage normalt er tom.
+      let subscription:
+        | {
+            id: string;
+            campaign: { id: string; name: string; slug: string | null } | null;
+            plan: {
+              id: string;
+              name: string;
+              productName: string | null;
+              cycleFrequencyUnit: string;
+              cycleFrequencyValue: number;
+              quantityPerDelivery: number;
+              basePrice: number;
+            } | null;
+            display: { priceText: string; cycleText: string; termsText: string } | null;
+          }
+        | null = null;
+      if (row.subscriptionCampaignId) {
+        const campaignsStorage = await import("../storage/subscription-campaigns");
+        const campaign = await campaignsStorage.getSubscriptionCampaign(row.subscriptionCampaignId);
+        if (campaign) {
+          const { resolveOfferForRequest, serializeOffer } = await import(
+            "../services/subscription-campaign-resolver"
+          );
+          const offer = await resolveOfferForRequest({ slug: campaign.slug ?? undefined });
+          if (offer) {
+            const serialized = serializeOffer(offer);
+            subscription = {
+              id: row.subscriptionId ?? row.subscriptionCampaignId,
+              campaign: {
+                id: serialized.campaign.id,
+                name: serialized.campaign.name,
+                slug: serialized.campaign.slug,
+              },
+              plan: {
+                id: serialized.plan.id,
+                name: serialized.plan.name,
+                productName: serialized.plan.productName,
+                cycleFrequencyUnit: serialized.plan.cycleFrequencyUnit,
+                cycleFrequencyValue: serialized.plan.cycleFrequencyValue,
+                quantityPerDelivery: serialized.plan.quantityPerDelivery,
+                basePrice: serialized.plan.basePrice,
+              },
+              display: serialized.display,
+            };
+          }
+        }
+      }
+
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        ok: true,
+        order: {
+          ...row,
+          items: items.map((it) => ({
+            productId: it.productId,
+            productName: it.productName,
+            productSlug: it.productSlug,
+            sku: it.sku,
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+          })),
+          subscription,
+        },
+      });
+    }),
+  );
+
   // Admin: godkjenn/avvis tracking for en ordre
   app.post(
     "/api/admin/orders/:id/tracking/approve",

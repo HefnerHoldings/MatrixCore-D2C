@@ -1,0 +1,14 @@
+{
+  "provider": "vipps",
+  "name": "Vipps ePayment — EXPIRED",
+  "description": "Reservasjonen utløp uten capture. Forventer at payment → 'cancelled'.",
+  "body": {
+    "idempotencyKey": "replay-fixture-vipps-expired-001",
+    "name": "EXPIRED",
+    "reference": "REPLAY-ORDER-EXP-001",
+    "pspReference": "1234567894",
+    "amount": { "value": 19900, "currency": "NOK" },
+    "timestamp": "2026-04-29T10:30:00Z",
+    "success": false
+  }
+}
