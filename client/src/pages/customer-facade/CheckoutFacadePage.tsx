@@ -436,6 +436,8 @@ function SharedCheckoutForm(props: {
           void doSubmit();
         }}
         className="space-y-4"
+        data-checkout-form
+        data-track="checkout"
       >
         {/* Honeypot */}
         <input

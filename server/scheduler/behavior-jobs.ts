@@ -1,9 +1,10 @@
-// Task #301 — Scheduler-jobber for adferdsmotor.
+// Task #301 + Task #303 — Scheduler-jobber for adferdsmotor.
 //
 // processBehavioralSessionAggregation : kjøres hvert 5. minutt sammen
 //   med øvrige quick-tasks. Slurper rå events fra signal_event_buffer
 //   inn i behavioral_session_metrics + retter opp aggregat-felter på
-//   behavioral_profiles.
+//   behavioral_profiles. Sletter også rader > BUFFER_RETENTION_DAYS
+//   (7 d) — kravet "cron som sletter rader > 7 dager" i task-303.
 //
 // processSignaturePromotion : daglig promotering / retirement.
 import { db } from "../db";
@@ -51,7 +52,7 @@ async function processOneBatch(): Promise<{ upserted: number; touchedVisitors: S
       COUNT(*)::int AS event_count,
       SUM(CASE WHEN event_kind = 'field_paste' THEN 1 ELSE 0 END)::int AS paste_count,
       SUM(CASE WHEN event_kind = 'field_correction' THEN 1 ELSE 0 END)::int AS correction_count,
-      SUM(CASE WHEN event_kind = 'scroll' THEN 1 ELSE 0 END)::int AS scroll_count,
+      SUM(CASE WHEN event_kind IN ('scroll', 'scroll_burst') THEN 1 ELSE 0 END)::int AS scroll_count,
       SUM(CASE WHEN event_kind = 'mouse_sample' THEN 1 ELSE 0 END)::int AS mouse_points,
       SUM(CASE WHEN event_kind = 'submit_attempt' THEN 1 ELSE 0 END)::int AS submit_attempts,
       AVG(NULLIF((metrics->>'dwellMs')::int, 0))::int AS avg_dwell,

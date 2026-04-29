@@ -1,9 +1,14 @@
-// Task #301 — Frontend behavior-tracker.
+// Task #301 + Task #303 — Frontend behavior-tracker (F2).
 //
 // Måler tastatur-, lim-inn-, museflyt- og submit-signaler i checkout-
 // skjemaer og sender ferdig-aggregert batch til /api/tracking/behavior
 // ved blur, submit, eller side-skjul. Ingen data inneholder selve
 // fritekst-verdiene — kun aggregat (count, dwell, flight).
+//
+// Task #303 utvidet trackeren med scroll-burst-deteksjon (>1000 px på
+// <100 ms = bot-aktig) og time-to-first-interaction, som spesifikasjonen
+// i `docs/architecture/13-behavioral-fraud-and-pattern-engine.md` §6.1
+// eksplisitt krever.
 //
 // Brukes av useEnhancedTracking ved oppstart. Hopper helt over admin-
 // sider (/admin/*) for å unngå å spore interne brukere.
@@ -25,6 +30,16 @@ interface TrackerState {
   mousePoints: { x: number; y: number; t: number }[];
   formStartAt: number | null;
   installed: boolean;
+  // Task #303 — scroll-burst + first-interaction
+  installedAt: number | null;
+  firstInteractionAt: number | null;
+  lastScrollY: number;
+  lastScrollAt: number;
+  scrollBurstCount: number;
+  // Task #303 — klient-side rate-limit (1 req/sek/visitor mot
+  // /api/tracking/behavior; matcher krav i task-303 §"Done").
+  lastFlushAt: number;
+  pendingFlush: number | null;
 }
 
 const state: TrackerState = {
@@ -36,7 +51,16 @@ const state: TrackerState = {
   mousePoints: [],
   formStartAt: null,
   installed: false,
+  installedAt: null,
+  firstInteractionAt: null,
+  lastScrollY: 0,
+  lastScrollAt: 0,
+  scrollBurstCount: 0,
+  lastFlushAt: 0,
+  pendingFlush: null,
 };
+
+const FLUSH_MIN_INTERVAL_MS = 1000;
 
 const MAX_BUFFER = 150;
 const MAX_MOUSE_POINTS = 60;
@@ -116,7 +140,7 @@ function detectHeadlessSignals(): string[] {
   return sigs;
 }
 
-export function flushBehaviorBuffer(useBeacon: boolean = false): boolean {
+function doFlushNow(useBeacon: boolean): boolean {
   if (state.buffer.length === 0) return false;
   if (isAdminPath()) {
     state.buffer = [];
@@ -125,6 +149,7 @@ export function flushBehaviorBuffer(useBeacon: boolean = false): boolean {
   const visitorId = getVisitorId();
   const sessionId = getSessionId();
   const events = state.buffer.splice(0, state.buffer.length);
+  state.lastFlushAt = Date.now();
   const payload = {
     visitorId,
     sessionId,
@@ -149,8 +174,50 @@ export function flushBehaviorBuffer(useBeacon: boolean = false): boolean {
   }
 }
 
+/**
+ * Task #303 — flush-er buffer mot /api/tracking/behavior med rate-limit
+ * 1 req/sek/visitor. `force=true` brukes ved unmount/submit/visibility-
+ * hidden — da bypasses rate-limiten siden vi ellers risikerer å miste
+ * signaler. Beacon-forsendelse bypasses også rate-limiten.
+ */
+export function flushBehaviorBuffer(useBeacon: boolean = false, force: boolean = false): boolean {
+  if (state.buffer.length === 0) return false;
+  const elapsed = Date.now() - state.lastFlushAt;
+  if (!force && !useBeacon && elapsed < FLUSH_MIN_INTERVAL_MS) {
+    // Schedule debounced flush hvis ingen er planlagt allerede.
+    if (state.pendingFlush !== null) return false;
+    const wait = FLUSH_MIN_INTERVAL_MS - elapsed;
+    state.pendingFlush = window.setTimeout(() => {
+      state.pendingFlush = null;
+      doFlushNow(false);
+    }, wait);
+    return false;
+  }
+  if (state.pendingFlush !== null) {
+    window.clearTimeout(state.pendingFlush);
+    state.pendingFlush = null;
+  }
+  return doFlushNow(useBeacon);
+}
+
+function recordFirstInteraction(kind: string) {
+  if (state.firstInteractionAt !== null) return;
+  state.firstInteractionAt = Date.now();
+  if (state.installedAt === null) return;
+  const ttfi = state.firstInteractionAt - state.installedAt;
+  if (ttfi >= 0 && ttfi < 5 * 60 * 1000) {
+    pushEvent({
+      kind: "first_interaction",
+      occurredAt: state.firstInteractionAt,
+      context: { via: kind },
+      metrics: { timeToFirstInteractionMs: ttfi },
+    });
+  }
+}
+
 function onKeyDown(ev: KeyboardEvent) {
   const now = performance.now();
+  recordFirstInteraction("key");
   if (state.lastKeyAt !== null) {
     const flight = now - state.lastKeyAt;
     if (flight > 0 && flight < 3000) state.flightSamples.push(flight);
@@ -216,6 +283,7 @@ function onFocusOut(ev: FocusEvent) {
 let mouseSampleTimer: number | null = null;
 function onMouseMove(ev: MouseEvent) {
   const now = performance.now();
+  recordFirstInteraction("mouse");
   if (state.mousePoints.length >= MAX_MOUSE_POINTS) state.mousePoints.shift();
   state.mousePoints.push({ x: ev.clientX, y: ev.clientY, t: now });
   if (mouseSampleTimer !== null) return;
@@ -227,6 +295,27 @@ function onMouseMove(ev: MouseEvent) {
 
 let scrollTimer: number | null = null;
 function onScroll() {
+  recordFirstInteraction("scroll");
+  // Task #303 — scroll-burst: > 1000 px endring på < 100 ms = bot-aktig
+  // (jf. spec §6.1 "scroll_burst_count").
+  const now = Date.now();
+  const y = (typeof window !== "undefined")
+    ? (window.scrollY ?? document.documentElement.scrollTop ?? 0)
+    : 0;
+  if (state.lastScrollAt > 0) {
+    const dt = now - state.lastScrollAt;
+    const dy = Math.abs(y - state.lastScrollY);
+    if (dt > 0 && dt < 100 && dy > 1000) {
+      state.scrollBurstCount += 1;
+      pushEvent({
+        kind: "scroll_burst",
+        occurredAt: now,
+        metrics: { deltaPx: dy, durationMs: dt, totalBursts: state.scrollBurstCount },
+      });
+    }
+  }
+  state.lastScrollAt = now;
+  state.lastScrollY = y;
   if (scrollTimer !== null) return;
   scrollTimer = window.setTimeout(() => {
     scrollTimer = null;
@@ -254,13 +343,15 @@ function onSubmit(ev: SubmitEvent) {
     metrics: {
       submitTimeMs: submitTimeMs ?? 0,
       linearityScore: linearity ?? -1,
+      scrollBurstCount: state.scrollBurstCount,
     },
   });
-  flushBehaviorBuffer(true);
+  // Submit må alltid komme gjennom — bypass rate-limit, bruk beacon.
+  flushBehaviorBuffer(true, true);
 }
 
 function onVisibilityChange() {
-  if (document.visibilityState === "hidden") flushBehaviorBuffer(true);
+  if (document.visibilityState === "hidden") flushBehaviorBuffer(true, true);
 }
 
 let installedRouteWatcher = false;
@@ -269,6 +360,11 @@ let lastInstalledPathStartsWithAdmin = false;
 function installListeners(): void {
   if (state.installed) return;
   state.installed = true;
+  state.installedAt = Date.now();
+  state.firstInteractionAt = null;
+  state.lastScrollY = (typeof window !== "undefined") ? (window.scrollY ?? 0) : 0;
+  state.lastScrollAt = 0;
+  state.scrollBurstCount = 0;
   window.addEventListener("keydown", onKeyDown, true);
   window.addEventListener("keyup", onKeyUp, true);
   window.addEventListener("paste", onPaste, true);

@@ -590,9 +590,17 @@ export function registerTrackingRoutes(app: Express) {
     }
   });
 
-  // Task #301 — Behavioral signal-batch fra frontend behaviorTracker.
-  // Skriver til signal_event_buffer; aggregeres til behavioral_session_metrics
-  // av processBehavioralSessionAggregation hvert 5. minutt.
+  // Task #301 + Task #303 — Behavioral signal-batch fra frontend
+  // behaviorTracker. Skriver til signal_event_buffer; aggregeres til
+  // behavioral_session_metrics av processBehavioralSessionAggregation
+  // hvert 5. minutt. Per-visitor rate-limit (1 req/sek) lagt på i Task
+  // #303 — matcher §"Done" i task-303 og §6.2 i 13-behavioral-fraud-
+  // and-pattern-engine.md.
+  // Task #303 — vi godtar fortsatt et tenantId-felt i payload for å være
+  // bakoverkompatibel, men det IGNORERES på serversiden. tenant_id i
+  // signal_event_buffer settes alltid til "matrixcore" jf. task-303 §Done
+  // ("skriver til signal_event_buffer med tenant_id='matrixcore'") for å
+  // hindre at en angriper poisoner andre tenants ved å forfalske feltet.
   const behaviorEventSchema = zod.object({
     visitorId: zod.string().min(1).max(200),
     sessionId: zod.string().min(1).max(200).optional().nullable(),
@@ -604,14 +612,47 @@ export function registerTrackingRoutes(app: Express) {
       metrics: zod.record(zod.unknown()).optional(),
     })).max(200),
   });
+  const BEHAVIOR_TENANT_ID = "matrixcore";
+
+  // Task #303 — in-memory per-visitor throttle. Beskytter buffer-tabellen
+  // mot at en enkelt visitor (eller en angriper som forfalsker visitorId)
+  // hamrer endepunktet. 1 req/sek/visitor; eldre entries ryddes lat ved
+  // ny request hvis vi nærmer oss MAX_TRACKED_VISITORS.
+  const visitorBehaviorThrottle = new Map<string, number>();
+  const VISITOR_THROTTLE_WINDOW_MS = 1000;
+  const MAX_TRACKED_VISITORS = 5000;
 
   app.post("/api/tracking/behavior", trackingLimiter, async (req, res) => {
     try {
       const parsed = behaviorEventSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "invalid behavior batch" });
       const { visitorId, sessionId, events } = parsed.data;
-      const tenantId = parsed.data.tenantId ?? "matrixcore";
+      // tenantId fra payload IGNORERES med vilje — alltid "matrixcore" i
+      // denne motoren (Task #303). Se kommentar over schemaet.
+      const tenantId = BEHAVIOR_TENANT_ID;
       if (events.length === 0) return res.json({ ok: true, accepted: 0 });
+
+      // Per-visitor throttle (Task #303). Returnerer 429 m/ retryAfterMs
+      // slik at klienten kan respektere vinduet og ikke retry-storme.
+      // Klienten har egne reserve-flushes ved blur/submit.
+      const throttleKey = `${tenantId}|${visitorId}`;
+      const nowMs = Date.now();
+      const lastSeenAt = visitorBehaviorThrottle.get(throttleKey) ?? 0;
+      if (nowMs - lastSeenAt < VISITOR_THROTTLE_WINDOW_MS) {
+        return res.status(429).json({
+          ok: false,
+          throttled: true,
+          retryAfterMs: VISITOR_THROTTLE_WINDOW_MS - (nowMs - lastSeenAt),
+        });
+      }
+      visitorBehaviorThrottle.set(throttleKey, nowMs);
+      // Lat opprydding av gamle entries for å holde minnet i sjakk.
+      if (visitorBehaviorThrottle.size > MAX_TRACKED_VISITORS) {
+        const cutoff = nowMs - 5 * VISITOR_THROTTLE_WINDOW_MS;
+        for (const [k, v] of visitorBehaviorThrottle) {
+          if (v < cutoff) visitorBehaviorThrottle.delete(k);
+        }
+      }
 
       await ensureBehavioralTables();
 
