@@ -510,7 +510,23 @@ export interface IStorage {
   createVideoRenderJob(data: InsertVideoRenderJob): Promise<VideoRenderJob>;
   getVideoRenderJob(id: string): Promise<VideoRenderJob | undefined>;
   updateVideoRenderJob(id: string, data: Partial<InsertVideoRenderJob>): Promise<VideoRenderJob | undefined>;
-  getVideoRenderJobs(limit?: number): Promise<VideoRenderJob[]>;
+  getVideoRenderJobs(filtersOrLimit?: number | {
+    status?: string;
+    template?: string;
+    campaignId?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<VideoRenderJob[]>;
+  deleteVideoRenderJob(id: string): Promise<boolean>;
+  bulkDeleteVideoRenderJobs(opts: { olderThan: Date; status?: string }): Promise<VideoRenderJob[]>;
+  getVideoRenderJobCounts(opts?: { since24h?: boolean }): Promise<{
+    pending: number;
+    processing: number;
+    active: number;
+    completed24h: number;
+    failed24h: number;
+    cancelled24h: number;
+  }>;
 
   createCampaignPack(data: InsertCampaignPack): Promise<CampaignPack>;
   getCampaignPack(id: string): Promise<CampaignPack | undefined>;
@@ -535,6 +551,22 @@ export interface IStorage {
   getCommunicationLogById(id: string): Promise<CommunicationLog | undefined>;
   getCommunicationLogCount(options?: { channel?: string; type?: string; status?: string; dateFrom?: Date; dateTo?: Date; search?: string }): Promise<number>;
   getCommunicationLogStats(): Promise<{ totalSent: number; totalFailed: number; failureRate: number; last24h: number; last7d: number }>;
+  // Task #395 — E-post-utboks
+  getEmailOutboxStats(windowMs: number): Promise<{
+    windowMs: number;
+    queued: number;
+    sent: number;
+    bouncing: number;
+    failed: number;
+    totalInWindow: number;
+    bounceRate: number;
+    avgDeliveryMs: number | null;
+  }>;
+  getEmailOutboxFailedLast24h(): Promise<number>;
+  findRetryableLogs(opts: { status: string; olderThanMs?: number; channel?: string; limit?: number }): Promise<CommunicationLog[]>;
+  markCommunicationLogRetrying(id: string): Promise<CommunicationLog | undefined>;
+  markCommunicationLogResult(id: string, args: { status: "sent" | "failed"; messageId?: string | null; errorMessage?: string | null }): Promise<void>;
+  applyWebhookEventToCommunicationLog(args: { messageId: string; type: "delivered" | "bounced" | "complained" | "delivery_delayed"; occurredAt?: Date }): Promise<CommunicationLog | null>;
 
   getEmailTemplates(): Promise<EmailTemplate[]>;
   getEmailTemplateByType(type: string): Promise<EmailTemplate | undefined>;

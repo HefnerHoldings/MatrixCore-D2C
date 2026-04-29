@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useSearch } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, koblingerNav } from "./_shell";
-import { useSourceHealth, adminModulesApi, type SourceHealthCheckRow } from "@/hooks/useAdminApi";
+import { useSourceHealth, adminModulesApi, type SourceHealthCheckRow, type SourceHealthTestResult } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.emerald;
 
@@ -80,8 +80,34 @@ export default function KildeDetalj() {
   const healthQ = useSourceHealth(sourceId);
   const checks = useMemo<SourceHealthCheckRow[]>(() => healthQ.data?.rows ?? [], [healthQ.data]);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Task #393 — synkron "Test kobling nå" trigger jobb-funksjon for én kilde
+  // og refresher både helse-listen og hub-sammendraget.
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<SourceHealthTestResult | null>(null);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/sources/health", sourceId] });
+
+  const onTestNow = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const result = await adminModulesApi.testSourceHealthNow(sourceId);
+      setTestResult(result);
+      await qc.invalidateQueries({ queryKey: ["/api/admin/sources/health", sourceId] });
+      await qc.invalidateQueries({ queryKey: ["/api/admin/sources/health-summary"] });
+      await qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    } catch (err) {
+      setTestResult({
+        sourceId,
+        sourceName: sourceId,
+        status: "crit",
+        note: err instanceof Error ? err.message : String(err),
+        durationMs: 0,
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const onDelete = async (h: SourceHealthCheckRow) => {
     if (!confirm(`Slette sjekk «${h.label}»?`)) return;
@@ -113,7 +139,17 @@ export default function KildeDetalj() {
       pageSubtitle="Tilkobling og helsestatus"
       nav={koblingerNav("butikker")} accent={accent}
       headerActions={
-        <button onClick={() => setDrawerOpen(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-health-check">+ Ny helse-sjekk</button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onTestNow}
+            disabled={testing}
+            className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+            data-testid="btn-test-now"
+          >
+            {testing ? "Tester…" : "⟳ Test kobling nå"}
+          </button>
+          <button onClick={() => setDrawerOpen(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-health-check">+ Ny helse-sjekk</button>
+        </div>
       }
     >
       <div>
@@ -122,6 +158,21 @@ export default function KildeDetalj() {
           {healthQ.isSuccess ? `${checks.length} helse-sjekker · ${okCount} OK · ${warnCount} ikke-OK` : "Henter helse-data…"}
         </div>
       </div>
+
+      {testResult && (
+        <div
+          className={`text-[12px] px-3 py-2 rounded border ${
+            testResult.status === "ok"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : testResult.status === "warn"
+                ? "bg-amber-50 border-amber-200 text-amber-800"
+                : "bg-rose-50 border-rose-200 text-rose-800"
+          }`}
+          data-testid="text-test-now-result"
+        >
+          <span className="font-semibold">{testResult.sourceName}</span>: {testResult.status.toUpperCase()} — {testResult.note} ({testResult.durationMs} ms)
+        </div>
+      )}
 
       {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 

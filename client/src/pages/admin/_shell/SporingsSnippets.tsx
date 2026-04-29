@@ -1,48 +1,292 @@
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, koblingerNav } from "./_shell";
-import { useMarketingConnections } from "@/hooks/useAdminApi";
+import {
+  useMarketingConnections,
+  useSnippets,
+  adminModulesApi,
+  type SnippetRow,
+  type SnippetProvider,
+  type SnippetLocation,
+} from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.emerald;
 
-const planlagteSnippets = [
-  { id: "meta",      navn: "Meta Pixel",            type: "Annonse-sporing",  formaal: "Konvertering, retargeting" },
-  { id: "ga4",       navn: "Google Analytics 4",    type: "Web-analyse",       formaal: "Trafikk, atferd, attribusjon" },
-  { id: "gtm",       navn: "Google Tag Manager",    type: "Tag-orkestrering",  formaal: "Sentral tag-administrasjon" },
-  { id: "tiktok",    navn: "TikTok Pixel",          type: "Annonse-sporing",   formaal: "Konvertering, retargeting" },
-  { id: "klaviyo",   navn: "Klaviyo Onsite",        type: "E-post-sporing",    formaal: "Profil-berikelse, e-post-flows" },
-  { id: "pinterest", navn: "Pinterest Tag",         type: "Annonse-sporing",   formaal: "Konvertering" },
-  { id: "linkedin",  navn: "LinkedIn Insight Tag",  type: "B2B-sporing",       formaal: "B2B-leads" },
-  { id: "snapchat",  navn: "Snap Pixel",            type: "Annonse-sporing",   formaal: "Konvertering" },
+const PROVIDER_OPTIONS: { value: SnippetProvider; label: string; icon: string }[] = [
+  { value: "meta",      label: "Meta Pixel",          icon: "M" },
+  { value: "ga4",       label: "Google Analytics 4",  icon: "G" },
+  { value: "gtm",       label: "Google Tag Manager",  icon: "T" },
+  { value: "tiktok",    label: "TikTok Pixel",        icon: "♪" },
+  { value: "linkedin",  label: "LinkedIn Insight",    icon: "in" },
+  { value: "pinterest", label: "Pinterest Tag",       icon: "P" },
+  { value: "snapchat",  label: "Snap Pixel",          icon: "◆" },
+  { value: "klaviyo",   label: "Klaviyo Onsite",      icon: "K" },
+  { value: "custom",    label: "Egendefinert",        icon: "{}" },
 ];
 
-export default function SporingsSnippets() {
-  const connQ = useMarketingConnections();
-  const platformsConnected = new Set((connQ.data ?? []).map((c) => c.platform.toLowerCase()));
+const LOCATION_OPTIONS: { value: SnippetLocation; label: string }[] = [
+  { value: "head_start", label: "Head — start" },
+  { value: "head_end",   label: "Head — end" },
+  { value: "body_start", label: "Body — start" },
+  { value: "body_end",   label: "Body — end" },
+];
+
+function providerInfo(p: string): { label: string; icon: string } {
+  return PROVIDER_OPTIONS.find((o) => o.value === p) ?? { label: p, icon: "?" };
+}
+
+function locationLabel(l: string): string {
+  return LOCATION_OPTIONS.find((o) => o.value === l)?.label ?? l;
+}
+
+function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
+  const cls = tone === "warn"
+    ? "bg-amber-50 border-amber-200 text-amber-800"
+    : "bg-slate-50 border-slate-100 text-slate-500";
+  return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
+}
+
+function relTime(iso: string): string {
+  const d = new Date(iso);
+  const diffSec = (Date.now() - d.getTime()) / 1000;
+  if (diffSec < 60) return "nå";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} min siden`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} t siden`;
+  return d.toLocaleDateString("nb-NO");
+}
+
+interface DrawerState { open: boolean; editing: SnippetRow | null }
+
+function SnippetDrawer({
+  state,
+  onClose,
+  onSaved,
+}: {
+  state: DrawerState;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const editing = state.editing;
+  const [name, setName] = useState(editing?.name ?? "");
+  const [provider, setProvider] = useState<SnippetProvider>(editing?.provider ?? "custom");
+  const [location, setLocation] = useState<SnippetLocation>(editing?.location ?? "head_end");
+  const [payload, setPayload] = useState(editing?.payload ?? "");
+  const [isActive, setIsActive] = useState(editing?.isActive ?? true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!state.open) return null;
+
+  const handleSave = async () => {
+    setSaving(true); setError(null);
+    try {
+      const body = {
+        name: name.trim(),
+        provider, location,
+        payload: payload.trim(),
+        isActive,
+      };
+      if (editing) {
+        await adminModulesApi.updateSnippet(editing.id, body);
+      } else {
+        await adminModulesApi.createSnippet(body);
+      }
+      onSaved(); onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const syntaxHint = provider === "ga4" || provider === "meta" || provider === "gtm"
+    ? "Lim inn hele <script>…</script>-blokken fra leverandøren."
+    : provider === "custom"
+      ? "Egendefinert HTML/<script>-blokk. Husk å pakke i <script>…</script> hvis det skal kjøre JS."
+      : "Lim inn pixel-/tag-blokken fra leverandøren.";
 
   return (
+    <div className="fixed inset-0 z-50 flex" data-testid="overlay-snippet-drawer">
+      <div className="flex-1 bg-black/40" onClick={onClose} />
+      <div className="w-[560px] bg-white shadow-2xl p-6 overflow-y-auto">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold" data-testid="text-drawer-title">
+            {editing ? "Rediger snippet" : "Ny snippet"}
+          </h2>
+          <button onClick={onClose} className="text-slate-500" data-testid="btn-close-drawer">✕</button>
+        </div>
+        <div className="space-y-4">
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Navn</label>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+              placeholder="Meta Pixel — produksjon"
+              data-testid="input-snippet-name"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Leverandør</label>
+              <select
+                value={provider}
+                onChange={(e) => setProvider(e.target.value as SnippetProvider)}
+                className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                data-testid="select-snippet-provider"
+              >
+                {PROVIDER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Lokasjon</label>
+              <select
+                value={location}
+                onChange={(e) => setLocation(e.target.value as SnippetLocation)}
+                className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
+                data-testid="select-snippet-location"
+              >
+                {LOCATION_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="text-[11px] tracking-wider uppercase text-slate-500">Payload</label>
+            <textarea
+              value={payload}
+              onChange={(e) => setPayload(e.target.value)}
+              rows={10}
+              className="mt-1 w-full text-[12px] font-mono border border-slate-200 rounded-md px-3 py-2"
+              placeholder="<script>...</script>"
+              data-testid="input-snippet-payload"
+            />
+            <div className="text-[11px] text-slate-500 mt-1">{syntaxHint}</div>
+          </div>
+          <label className="flex items-center gap-2 text-[12px] text-slate-700 select-none">
+            <input
+              type="checkbox"
+              checked={isActive}
+              onChange={(e) => setIsActive(e.target.checked)}
+              data-testid="toggle-snippet-active"
+            />
+            Aktiv — leveres til frontend
+          </label>
+          {error && <div className="text-[12px] text-rose-600" data-testid="text-snippet-error">{error}</div>}
+          <div className="flex justify-end gap-2 pt-4 border-t">
+            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            <button
+              disabled={!name.trim() || !payload.trim() || saving}
+              onClick={handleSave}
+              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+              data-testid="btn-save-snippet"
+            >{saving ? "Lagrer…" : editing ? "Lagre endringer" : "Opprett snippet"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function SporingsSnippets() {
+  const qc = useQueryClient();
+  const connQ = useMarketingConnections();
+  const snippetsQ = useSnippets({ page: 1 });
+  const platformsConnected = new Set((connQ.data ?? []).map((c) => c.platform.toLowerCase()));
+
+  const [drawer, setDrawer] = useState<DrawerState>({ open: false, editing: null });
+
+  const rows: SnippetRow[] = snippetsQ.data?.rows ?? [];
+  const total = snippetsQ.data?.total ?? 0;
+  const activeCount = snippetsQ.data?.activeCount ?? 0;
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/snippets"] });
+
+  const toggleActive = async (s: SnippetRow) => {
+    try {
+      await adminModulesApi.updateSnippet(s.id, { isActive: !s.isActive });
+      refresh();
+    } catch (e) {
+      // eslint-disable-next-line no-alert
+      alert(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleDelete = async (s: SnippetRow) => {
+    // eslint-disable-next-line no-alert
+    if (!confirm(`Slette snippet «${s.name}»?`)) return;
+    try {
+      await adminModulesApi.deleteSnippet(s.id);
+      refresh();
+    } catch (e) {
+      // eslint-disable-next-line no-alert
+      alert(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const providerCoverage = useMemo(() => {
+    const seen = new Set(rows.map((r) => r.provider));
+    return seen.size;
+  }, [rows]);
+
+  return (
+    <>
     <NerveShell
       activeHub="koblinger"
       brand="Royal Tan"
       productName="MATRIX"
       pageCrumbs={["Koblinger", "Infrastruktur", "Sporings-snippets"]}
       pageTitle="Sporings-snippets"
-      pageSubtitle="Tredjeparts-piksler og analytiske tagger på nettstedet"
+      pageSubtitle="Tredjeparts-piksler og analytiske tagger som injiseres på nettstedet"
       nav={koblingerNav("tracking")}
       accent={accent}
+      headerActions={
+        <button
+          onClick={() => setDrawer({ open: true, editing: null })}
+          className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
+          data-testid="btn-new-snippet"
+        >+ Ny snippet</button>
+      }
     >
       <div className="grid grid-cols-4 gap-3" data-testid="kpi-row">
-        <KpiCard accent={accent} label="SNIPPETS REGISTRERT" value="0" sub="ingen sporings-tabell ennå" icon="≡" />
-        <KpiCard accent={accent} label="AKTIVE"              value="—" sub="ikke målt"                  icon="✓" />
-        <KpiCard accent={accent} label="HENDELSER 24T"        value="—" sub="ingen telemetri-kilde"      icon="◔" />
-        <KpiCard accent={accent} label="MED FEIL"             value="—" sub="ikke målt"                  icon="!" />
+        <KpiCard
+          accent={accent}
+          label="SNIPPETS REGISTRERT"
+          value={snippetsQ.isLoading ? "—" : String(total)}
+          sub={total === 0 ? "ingen snippets ennå" : `${providerCoverage} ulike leverandører`}
+          icon="≡"
+        />
+        <KpiCard
+          accent={accent}
+          label="AKTIVE"
+          value={snippetsQ.isLoading ? "—" : String(activeCount)}
+          sub={activeCount === 0 ? "ingen aktive" : "leveres via /api/snippets/active"}
+          icon="✓"
+        />
+        <KpiCard
+          accent={accent}
+          label="HENDELSER 24T"
+          value="—"
+          sub="ikke aktivert ennå"
+          icon="◔"
+        />
+        <KpiCard
+          accent={accent}
+          label="MED FEIL"
+          value="—"
+          sub="ikke aktivert ennå"
+          icon="!"
+        />
       </div>
 
       <AiInsightRow
         items={[
           {
-            tone: "advarsel",
-            label: "MODUL IKKE AKTIVERT",
-            text: "Sporings-snippets har ingen backend-kilde i nåværende build.",
-            sub: "Når en pixel-/tag-tabell legges til vil status, hendelser og feil dukke opp her.",
+            tone: total === 0 ? "advarsel" : "mulighet",
+            label: "LIVE-INJEKSJON",
+            text: total === 0
+              ? "Ingen snippets registrert ennå."
+              : `${activeCount} aktive snippet${activeCount === 1 ? "" : "s"} injiseres ved sidelast (5 min cache).`,
+            sub: "Endringer er synlige på frontend innen 5 minutter.",
           },
           {
             tone: "mulighet",
@@ -57,63 +301,100 @@ export default function SporingsSnippets() {
         ]}
       />
 
-      <div className="rounded-md border border-amber-200 bg-amber-50 p-4" data-testid="banner-not-configured">
-        <div className="flex items-start gap-3">
-          <span className="w-7 h-7 rounded grid place-items-center bg-amber-200 text-amber-800 text-sm shrink-0">!</span>
-          <div className="flex-1">
-            <div className="text-[13px] font-semibold text-amber-900">Ikke konfigurert</div>
-            <div className="text-[12px] text-amber-800 mt-1">
-              Sporings-snippets vises her når en backend-kilde for pixel-status er på plass. I mellomtiden viser vi planlagt katalog under
-              uten falske statistikk.
-            </div>
-            <div className="text-[10px] font-mono tracking-wider text-amber-700 mt-2">IKKE AKTIVERT</div>
-          </div>
-        </div>
-      </div>
-
       <Card
-        title="Planlagt katalog"
-        subtitle="Snippets som typisk skal forvaltes når modulen er aktivert"
+        title="Registrerte snippets"
+        subtitle={snippetsQ.isLoading ? "Henter…" : `${total} totalt · ${activeCount} aktive`}
         action={
-          <span className={`text-[11px] ${accent.text} font-mono tracking-wider`}>
-            {planlagteSnippets.length} I PLANEN
-          </span>
+          <button
+            onClick={() => setDrawer({ open: true, editing: null })}
+            className={`text-[11px] ${accent.text} font-medium`}
+            data-testid="btn-add-snippet-card"
+          >+ Ny snippet</button>
         }
       >
-        <div className="overflow-x-auto" data-testid="table-snippets-planlagt">
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="text-left text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-200">
-                <th className="py-2 pr-3 font-medium">Snippet</th>
-                <th className="py-2 px-3 font-medium">Type</th>
-                <th className="py-2 px-3 font-medium">Formål</th>
-                <th className="py-2 px-3 font-medium text-right">Plattform-kobling</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {planlagteSnippets.map((s) => {
-                const koblet =
-                  platformsConnected.has(s.id) ||
-                  (s.id === "ga4" && platformsConnected.has("google_ads"));
-                return (
-                  <tr key={s.id} data-testid={`row-snippet-${s.id}`}>
-                    <td className="py-3 pr-3 font-medium text-slate-800">{s.navn}</td>
-                    <td className="py-3 px-3 text-slate-600">{s.type}</td>
-                    <td className="py-3 px-3 text-slate-500">{s.formaal}</td>
-                    <td className="py-3 px-3 text-right">
-                      {koblet ? (
-                        <span className={`text-[11px] font-mono tracking-wider ${accent.text}`}>● kobling finnes</span>
-                      ) : (
-                        <span className="text-[11px] font-mono tracking-wider text-slate-400">○ ikke koblet</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        {snippetsQ.isLoading && <StateNote testId="state-snippets-loading">Henter snippets…</StateNote>}
+        {snippetsQ.isError && (
+          <StateNote testId="state-snippets-error" tone="warn">
+            Feil: {(snippetsQ.error as Error).message}
+          </StateNote>
+        )}
+        {snippetsQ.isSuccess && rows.length === 0 && (
+          <div className="py-10 text-center" data-testid="empty-snippets">
+            <div className="text-sm text-slate-700 font-medium">Ingen snippets ennå.</div>
+            <div className="text-[12px] text-slate-500 mt-1 mb-3">
+              Opprett din første snippet for å begynne å levere sporings-koder til frontend.
+            </div>
+            <button
+              onClick={() => setDrawer({ open: true, editing: null })}
+              className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`}
+              data-testid="btn-empty-create-snippet"
+            >Opprett din første snippet</button>
+          </div>
+        )}
+        {rows.length > 0 && (
+          <div className="overflow-x-auto" data-testid="table-snippets">
+            <table className="w-full text-[12px]">
+              <thead>
+                <tr className="text-left text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-200">
+                  <th className="py-2 pr-3 font-medium">Snippet</th>
+                  <th className="py-2 px-3 font-medium">Leverandør</th>
+                  <th className="py-2 px-3 font-medium">Lokasjon</th>
+                  <th className="py-2 px-3 font-medium">Aktiv</th>
+                  <th className="py-2 px-3 font-medium">Sist endret</th>
+                  <th className="py-2 px-3 font-medium text-right">Handlinger</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((s) => {
+                  const info = providerInfo(s.provider);
+                  return (
+                    <tr key={s.id} data-testid={`row-snippet-${s.id}`}>
+                      <td className="py-3 pr-3 font-medium text-slate-800">{s.name}</td>
+                      <td className="py-3 px-3 text-slate-600">
+                        <span className="inline-flex items-center gap-2">
+                          <span className={`w-5 h-5 rounded ${accent.soft} ${accent.text} grid place-items-center text-[10px] font-bold`}>{info.icon}</span>
+                          {info.label}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 font-mono text-[11px]">{locationLabel(s.location)}</td>
+                      <td className="py-3 px-3">
+                        <button
+                          onClick={() => toggleActive(s)}
+                          className={`relative inline-flex items-center w-9 h-5 rounded-full transition ${s.isActive ? accent.bg : "bg-slate-300"}`}
+                          data-testid={`toggle-snippet-active-${s.id}`}
+                          aria-pressed={s.isActive}
+                          aria-label={`${s.isActive ? "Deaktiver" : "Aktiver"} ${s.name}`}
+                        >
+                          <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${s.isActive ? "translate-x-4" : ""}`} />
+                        </button>
+                      </td>
+                      <td className="py-3 px-3 text-slate-500 text-[11px]">{relTime(s.updatedAt)}</td>
+                      <td className="py-3 px-3 text-right">
+                        <button
+                          onClick={() => setDrawer({ open: true, editing: s })}
+                          className={`text-[11px] ${accent.text} font-medium hover:underline mr-3`}
+                          data-testid={`btn-edit-snippet-${s.id}`}
+                        >Rediger</button>
+                        <button
+                          onClick={() => handleDelete(s)}
+                          className="text-[11px] text-rose-600 hover:underline"
+                          data-testid={`btn-delete-snippet-${s.id}`}
+                        >Slett</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </NerveShell>
+    <SnippetDrawer
+      state={drawer}
+      onClose={() => setDrawer({ open: false, editing: null })}
+      onSaved={refresh}
+    />
+    </>
   );
 }

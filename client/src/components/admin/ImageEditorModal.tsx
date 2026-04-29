@@ -5,6 +5,7 @@ import {
   Download, Save, Layers, ZoomIn
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
+import { useToast } from "@/hooks/use-toast";
 
 interface ImageEditorModalProps {
   imageUrl: string;
@@ -104,6 +105,7 @@ export default function ImageEditorModal({
   const [saving, setSaving] = useState(false);
   const [exportingAll, setExportingAll] = useState(false);
   const [editorKey, setEditorKey] = useState(0);
+  const { toast } = useToast();
 
   const handleAiAction = useCallback(async (action: AiAction) => {
     if (!action || aiLoading) return;
@@ -191,14 +193,17 @@ export default function ImageEditorModal({
       );
       if (res.formats && res.formats.length > 0) {
         setAiError("");
-        alert(`Eksportert ${res.formats.length} formater til Object Storage!`);
+        toast({
+          title: "Eksport fullført",
+          description: `${res.formats.length} formater er eksportert til Object Storage.`,
+        });
       }
     } catch (e) {
       setAiError(e instanceof Error ? e.message : "Eksport feilet");
     } finally {
       setExportingAll(false);
     }
-  }, [currentImageUrl, currentImagePath]);
+  }, [currentImageUrl, currentImagePath, toast]);
 
   return (
     <div

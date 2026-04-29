@@ -491,6 +491,9 @@ Aktivert behavioral fraud-engine i checkout-pipeline trinn 7.5. Fronten samler t
 - Composite-vekter: regler 0.40, supervisert 0.35, anomali 0.10, signaturer 0.15. Pipeline-vekt for composite mot total: 0.30. Promotering: ≥5 obs + ≥80% precision → active; <40% precision → retired.
 - Behavior-tracker er idempotent — `installBehaviorTracker()` trygt å kalle ved hver `useEffect`-render. PushState-patchen brukes for å avregistrere listeners ved navigasjon inn i /admin.
 
+### Engine-tenants admin-UI (Apr 29, 2026 — task #391)
+Admin-side `/admin/koblinger/engine-tenants` (`client/src/pages/admin/_shell/EngineTenants.tsx`) lister alle rader i `tenant_registry` med status, hash-prefix, rate-limit, lookups og siste API-kall. Detalj-drawer per tenant: redigér display-navn/aktiv/rate-limit/allowed-origins, key-value-tabell for `scoring_weights`, knapper for "Generer engang-nøkkel" og "Roter nøkkel" (begge viser rå-nøkkelen i en modal — kun én gang). Audit-historikk vises nederst i drawer. Backend-endepunkter i `server/routes/engine-api.ts`: `GET /api/admin/engine/tenants`, `GET /api/admin/engine/tenants/:id/audit`, `PATCH /api/admin/engine/tenants/:id`, `POST /api/admin/engine/tenants/:id/rotate-key`, `POST /api/admin/engine/tenants/:id/issue-onetime-key`. Endring/rotasjon logges til `audit_logs` med `entity_type='engine_tenant'`, `entity_id=<tenantId>`, `action ∈ {engine_tenant.update, engine_tenant.rotate_key, engine_tenant.issue_onetime_key}`. Den eksisterende `GET /api/admin/engine/onetime-key/:tenantId` returnerer nå **410 Gone** (i stedet for 404) når nøkkelen er hentet eller utløpt — `consumedOneTimeKeys`-buffer husker tenants i 60 min etter consume. Tenant-cache i `engine-auth.ts` invalideres etter hver patch/rotate. `shared` cross-tenant-tenanten er beskyttet mot endring/rotasjon (returnerer 400).
+
 ## Tjenester-oversikt i admin (Apr 2026)
 
 Samlet status- og oppsett-side for alle eksterne tjenester appen bruker.

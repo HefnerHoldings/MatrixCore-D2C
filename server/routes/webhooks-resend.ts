@@ -13,6 +13,7 @@ import express from "express";
 import { recordWebhookEvent } from "../services/email/dispatcher";
 import { recordBounceSignal } from "../fraud-engine";
 import { logger } from "../logger";
+import { storage } from "../storage";
 
 const TAG = "ResendWebhook";
 
@@ -100,10 +101,13 @@ export function registerResendWebhookRoutes(app: Express): void {
 
         // Resend events: email.delivered, email.bounced, email.complained,
         // email.delivery_delayed, email.opened, email.clicked, email.sent.
-        let webhookKind: "delivered" | "bounced" | "complained" | null = null;
+        // Task #395 — vi behandler nå også email.delivery_delayed for å
+        // oppdatere kommunikasjons-loggen med 'queued' + nextRetryAt.
+        let webhookKind: "delivered" | "bounced" | "complained" | "delivery_delayed" | null = null;
         if (eventType === "email.delivered") webhookKind = "delivered";
         else if (eventType === "email.bounced") webhookKind = "bounced";
         else if (eventType === "email.complained") webhookKind = "complained";
+        else if (eventType === "email.delivery_delayed") webhookKind = "delivery_delayed";
 
         if (!webhookKind) {
           // Andre event-typer logges men gir ikke status-update.
@@ -111,22 +115,39 @@ export function registerResendWebhookRoutes(app: Express): void {
           return;
         }
 
-        const result = await recordWebhookEvent({
-          type: webhookKind,
-          messageId,
-          occurredAt,
-        });
+        // email_outbox-row (Task #224) støtter ikke delivery_delayed —
+        // hopp over den der, men oppdater alltid communication_logs.
+        let outboxResult: { orderId: string | null; kind: string | null } = { orderId: null, kind: null };
+        if (webhookKind !== "delivery_delayed") {
+          outboxResult = await recordWebhookEvent({
+            type: webhookKind,
+            messageId,
+            occurredAt,
+          });
+        }
+
+        // Task #395 — speil status til communication_logs så Markedsføring →
+        // Utboks viser samme tall som drift-API-et og fraud-engine.
+        try {
+          await storage.applyWebhookEventToCommunicationLog({
+            messageId,
+            type: webhookKind,
+            occurredAt,
+          });
+        } catch (err: unknown) {
+          logger.warn(TAG, "communication_logs sync failed", { messageId, error: String(err) });
+        }
 
         // Signaler fraud-engine ved bounce/complaint på ordre-bundne mailer.
-        if (result.orderId && (webhookKind === "bounced" || webhookKind === "complained")) {
+        if (outboxResult.orderId && (webhookKind === "bounced" || webhookKind === "complained")) {
           await recordBounceSignal({
-            orderId: result.orderId,
-            kind: result.kind ?? "unknown",
+            orderId: outboxResult.orderId,
+            kind: outboxResult.kind ?? "unknown",
             bounceType: webhookKind,
           });
         }
 
-        res.json({ ok: true, type: webhookKind, messageId, orderId: result.orderId });
+        res.json({ ok: true, type: webhookKind, messageId, orderId: outboxResult.orderId });
       } catch (err: unknown) {
         logger.error(TAG, "webhook handler failed", { error: String(err) });
         res.status(500).json({ error: "internal_error" });

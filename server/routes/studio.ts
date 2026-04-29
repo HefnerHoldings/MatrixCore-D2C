@@ -7,7 +7,15 @@ import fs from "fs";
 import os from "os";
 import crypto from "crypto";
 import { renderKenBurnsVideo, trimVideo, mergeVideos, getVideoInfo } from "../video/renderer";
-import { enqueueRender, getQueuePosition, getQueueStats } from "../video/render-queue";
+import {
+  enqueueRender,
+  getQueuePosition,
+  getQueueStats,
+  cancelRender,
+  isCancelled,
+  clearCancellation,
+  RenderCancelledError,
+} from "../video/render-queue";
 import { VIDEO_TEMPLATES, FORMAT_DIMENSIONS } from "../video/compositions/index";
 import type { TemplateId } from "../video/compositions/index";
 
@@ -132,6 +140,137 @@ const templatePropsSchemas: Record<string, z.ZodType<any>> = {
   "split-screen": splitScreenPropsSchema,
 };
 
+function jobQueueIds(jobId: string): string[] {
+  return [
+    `render-${jobId}`,
+    `generate-${jobId}`,
+    `trim-${jobId}`,
+    `merge-${jobId}`,
+  ];
+}
+
+function ensureNotCancelled(jobId: string): void {
+  if (isCancelled(jobQueueIds(jobId))) {
+    throw new RenderCancelledError();
+  }
+}
+
+async function deleteRenderObject(outputPath: string | null | undefined): Promise<void> {
+  if (!outputPath || !outputPath.startsWith("/objects/")) return;
+  try {
+    const { ObjectStorageService, objectStorageClient } = await import(
+      "../replit_integrations/object_storage/objectStorage"
+    );
+    const objectStorageService = new ObjectStorageService();
+    const privateDir = objectStorageService.getPrivateObjectDir();
+    const relPath = outputPath.replace(/^\/objects\//, "");
+    const fullPath = `${privateDir}/${relPath}`;
+    const parts = fullPath.startsWith("/") ? fullPath.slice(1).split("/") : fullPath.split("/");
+    const bucketName = parts[0];
+    const objectName = parts.slice(1).join("/");
+    const bucket = objectStorageClient.bucket(bucketName);
+    await bucket.file(objectName).delete({ ignoreNotFound: true });
+  } catch (err) {
+    console.warn(`Best-effort delete of object ${outputPath} failed:`, err);
+  }
+}
+
+async function handleWorkerError(
+  jobId: string,
+  err: any,
+  failureMessage: string,
+): Promise<void> {
+  if (err instanceof RenderCancelledError || isCancelled(jobQueueIds(jobId))) {
+    await storage.updateVideoRenderJob(jobId, {
+      status: "cancelled",
+      error: "Avbrutt av administrator",
+    });
+  } else {
+    console.error(`Render job ${jobId} failed:`, err);
+    await storage.updateVideoRenderJob(jobId, {
+      status: "failed",
+      error: err?.message || failureMessage,
+    });
+  }
+  clearCancellation(jobQueueIds(jobId));
+}
+
+async function markProcessingIfPending(jobId: string): Promise<void> {
+  const current = await storage.getVideoRenderJob(jobId);
+  if (current?.status === "pending") {
+    await storage.updateVideoRenderJob(jobId, { status: "processing" });
+  }
+}
+
+async function startRenderWorker(
+  jobId: string,
+  templateId: string,
+  format: string,
+  durationSec: number,
+  validatedProps: any,
+  campaignId: string | null,
+): Promise<void> {
+  try {
+    ensureNotCancelled(jobId);
+    await markProcessingIfPending(jobId);
+    const imageUrl = validatedProps.imageUrl || validatedProps.imageUrl1;
+    if (!imageUrl) throw new Error("Mangler bilde-URL i props");
+
+    const localImage = await downloadFileToTmp(imageUrl);
+    ensureNotCancelled(jobId);
+    const tmpOutput = path.join(os.tmpdir(), `render-${jobId}.mp4`);
+
+    await enqueueRender(`render-${jobId}`, () =>
+      renderKenBurnsVideo({
+        imagePath: localImage,
+        outputPath: tmpOutput,
+        durationSec,
+        format,
+        headline: validatedProps.headline || validatedProps.headline1,
+        hookText: validatedProps.hookText,
+        ctaText: validatedProps.ctaText,
+        zoomDirection: validatedProps.zoomDirection || "in",
+      }),
+    );
+    ensureNotCancelled(jobId);
+
+    const template = VIDEO_TEMPLATES[templateId as TemplateId];
+    const { objectPath, url } = await uploadToObjectStorage(
+      tmpOutput,
+      `${templateId}-${format.replace(":", "x")}.mp4`,
+    );
+    ensureNotCancelled(jobId);
+
+    const dims = FORMAT_DIMENSIONS[format];
+    const mediaAsset = await storage.createMediaAsset({
+      type: "video",
+      filename: `${templateId}-${format.replace(":", "x")}.mp4`,
+      originalName: `${template.name} (${format})`,
+      mimeType: "video/mp4",
+      objectPath,
+      url,
+      duration: durationSec,
+      width: dims.width,
+      height: dims.height,
+      aiGenerated: false,
+      tags: `video,${templateId},${format}`,
+    });
+
+    await storage.updateVideoRenderJob(jobId, {
+      status: "completed",
+      outputPath: objectPath,
+      outputUrl: url,
+      mediaAssetId: mediaAsset.id,
+    });
+    clearCancellation(jobQueueIds(jobId));
+
+    try { fs.unlinkSync(tmpOutput); } catch {}
+    try { fs.unlinkSync(localImage); } catch {}
+  } catch (err) {
+    await handleWorkerError(jobId, err, "Ukjent feil under rendering");
+  }
+}
+
 export function registerStudioRoutes(app: Express) {
   app.get("/api/admin/studio/templates", requireAdmin, async (_req, res) => {
     try {
@@ -180,62 +319,14 @@ export function registerStudioRoutes(app: Express) {
         error: null,
       });
 
-      (async () => {
-        try {
-          const imageUrl = validatedProps.imageUrl || validatedProps.imageUrl1;
-          if (!imageUrl) throw new Error("Mangler bilde-URL i props");
-
-          const localImage = await downloadFileToTmp(imageUrl);
-          const tmpOutput = path.join(os.tmpdir(), `render-${job.id}.mp4`);
-
-          await enqueueRender(`render-${job.id}`, () =>
-            renderKenBurnsVideo({
-              imagePath: localImage,
-              outputPath: tmpOutput,
-              durationSec: params.durationSec,
-              format: params.format,
-              headline: validatedProps.headline || validatedProps.headline1,
-              hookText: validatedProps.hookText,
-              ctaText: validatedProps.ctaText,
-              zoomDirection: validatedProps.zoomDirection || "in",
-            })
-          );
-
-          const template = VIDEO_TEMPLATES[params.templateId as TemplateId];
-          const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `${params.templateId}-${params.format.replace(":", "x")}.mp4`);
-
-          const dims = FORMAT_DIMENSIONS[params.format];
-          const mediaAsset = await storage.createMediaAsset({
-            type: "video",
-            filename: `${params.templateId}-${params.format.replace(":", "x")}.mp4`,
-            originalName: `${template.name} (${params.format})`,
-            mimeType: "video/mp4",
-            objectPath,
-            url,
-            duration: params.durationSec,
-            width: dims.width,
-            height: dims.height,
-            aiGenerated: false,
-            tags: `video,${params.templateId},${params.format}`,
-          });
-
-          await storage.updateVideoRenderJob(job.id, {
-            status: "completed",
-            outputPath: objectPath,
-            outputUrl: url,
-            mediaAssetId: mediaAsset.id,
-          });
-
-          try { fs.unlinkSync(tmpOutput); } catch {}
-          try { fs.unlinkSync(localImage); } catch {}
-        } catch (error: any) {
-          console.error(`Render job ${job.id} failed:`, error);
-          await storage.updateVideoRenderJob(job.id, {
-            status: "failed",
-            error: error.message || "Ukjent feil under rendering",
-          });
-        }
-      })();
+      void startRenderWorker(
+        job.id,
+        params.templateId,
+        params.format,
+        params.durationSec,
+        validatedProps,
+        params.campaignId || null,
+      );
 
       res.status(202).json({
         jobId: job.id,
@@ -266,18 +357,39 @@ export function registerStudioRoutes(app: Express) {
 
   app.get("/api/admin/studio/render-queue", requireAdmin, async (_req, res) => {
     try {
-      res.json(getQueueStats());
+      const counts = await storage.getVideoRenderJobCounts({ since24h: true });
+      const queue = getQueueStats();
+      res.json({
+        pending: counts.pending,
+        active: queue.active,
+        processing: counts.processing,
+        completed24h: counts.completed24h,
+        failed24h: counts.failed24h,
+        cancelled24h: counts.cancelled24h,
+        queueDepth: queue.pending,
+      });
     } catch (error) {
       console.error("Failed to get render queue stats:", error);
       res.status(500).json({ error: "Kunne ikke hente kø-status" });
     }
   });
 
-  app.get("/api/admin/studio/render-jobs", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/studio/render-jobs", requireAdmin, async (req, res) => {
     try {
-      const jobs = await storage.getVideoRenderJobs();
+      const querySchema = z.object({
+        status: z.string().optional(),
+        template: z.string().optional(),
+        campaignId: z.string().optional(),
+        limit: z.coerce.number().int().min(1).max(500).optional(),
+        offset: z.coerce.number().int().min(0).optional(),
+      });
+      const filters = querySchema.parse(req.query);
+      const jobs = await storage.getVideoRenderJobs(filters);
       res.json(jobs);
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig filter", details: error.errors });
+      }
       console.error("Failed to get render jobs:", error);
       res.status(500).json({ error: "Kunne ikke hente render-jobber" });
     }
@@ -320,7 +432,9 @@ export function registerStudioRoutes(app: Express) {
 
       (async () => {
         try {
+          ensureNotCancelled(job.id);
           const localImage = await downloadFileToTmp(params.imageUrl);
+          ensureNotCancelled(job.id);
           const tmpOutput = path.join(os.tmpdir(), `generate-${job.id}.mp4`);
 
           const zoomDirection =
@@ -338,11 +452,13 @@ export function registerStudioRoutes(app: Express) {
               zoomDirection,
             })
           );
+          ensureNotCancelled(job.id);
 
           const { objectPath, url } = await uploadToObjectStorage(
             tmpOutput,
             `ai-video-${params.format.replace(":", "x")}.mp4`
           );
+          ensureNotCancelled(job.id);
 
           const dims = FORMAT_DIMENSIONS[params.format];
           const mediaAsset = await storage.createMediaAsset({
@@ -365,15 +481,12 @@ export function registerStudioRoutes(app: Express) {
             outputUrl: url,
             mediaAssetId: mediaAsset.id,
           });
+          clearCancellation(jobQueueIds(job.id));
 
           try { fs.unlinkSync(tmpOutput); } catch {}
           try { fs.unlinkSync(localImage); } catch {}
         } catch (error: any) {
-          console.error(`Generate video job ${job.id} failed:`, error);
-          await storage.updateVideoRenderJob(job.id, {
-            status: "failed",
-            error: error.message || "Ukjent feil under videogenerering",
-          });
+          await handleWorkerError(job.id, error, "Ukjent feil under videogenerering");
         }
       })();
 
@@ -430,7 +543,9 @@ export function registerStudioRoutes(app: Express) {
 
       (async () => {
         try {
+          ensureNotCancelled(job.id);
           const localVideo = await downloadFileToTmp(params.videoUrl);
+          ensureNotCancelled(job.id);
           const tmpOutput = path.join(os.tmpdir(), `trim-${job.id}.mp4`);
 
           await enqueueRender(`trim-${job.id}`, () =>
@@ -441,6 +556,7 @@ export function registerStudioRoutes(app: Express) {
               endSec: params.endSec,
             })
           );
+          ensureNotCancelled(job.id);
 
           const videoInfo = await getVideoInfo(tmpOutput).catch(() => ({
             duration: params.endSec - params.startSec,
@@ -449,6 +565,7 @@ export function registerStudioRoutes(app: Express) {
           }));
 
           const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `trimmed-video.mp4`);
+          ensureNotCancelled(job.id);
 
           const mediaAsset = await storage.createMediaAsset({
             type: "video",
@@ -470,15 +587,12 @@ export function registerStudioRoutes(app: Express) {
             outputUrl: url,
             mediaAssetId: mediaAsset.id,
           });
+          clearCancellation(jobQueueIds(job.id));
 
           try { fs.unlinkSync(tmpOutput); } catch {}
           try { fs.unlinkSync(localVideo); } catch {}
         } catch (error: any) {
-          console.error(`Trim job ${job.id} failed:`, error);
-          await storage.updateVideoRenderJob(job.id, {
-            status: "failed",
-            error: error.message || "Ukjent feil under klipping",
-          });
+          await handleWorkerError(job.id, error, "Ukjent feil under klipping");
         }
       })();
 
@@ -529,11 +643,14 @@ export function registerStudioRoutes(app: Express) {
 
       (async () => {
         try {
+          ensureNotCancelled(job.id);
           const localPaths: string[] = [];
           for (const videoUrl of params.videoUrls) {
+            ensureNotCancelled(job.id);
             const localPath = await downloadFileToTmp(videoUrl);
             localPaths.push(localPath);
           }
+          ensureNotCancelled(job.id);
 
           const tmpOutput = path.join(os.tmpdir(), `merge-${job.id}.mp4`);
 
@@ -545,6 +662,7 @@ export function registerStudioRoutes(app: Express) {
               transitionDurationSec: params.transitionDurationSec,
             })
           );
+          ensureNotCancelled(job.id);
 
           const videoInfo = await getVideoInfo(tmpOutput).catch(() => ({
             duration: 0,
@@ -553,6 +671,7 @@ export function registerStudioRoutes(app: Express) {
           }));
 
           const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `merged-video.mp4`);
+          ensureNotCancelled(job.id);
 
           const mediaAsset = await storage.createMediaAsset({
             type: "video",
@@ -574,17 +693,14 @@ export function registerStudioRoutes(app: Express) {
             outputUrl: url,
             mediaAssetId: mediaAsset.id,
           });
+          clearCancellation(jobQueueIds(job.id));
 
           try { fs.unlinkSync(tmpOutput); } catch {}
           for (const p of localPaths) {
             try { fs.unlinkSync(p); } catch {}
           }
         } catch (error: any) {
-          console.error(`Merge job ${job.id} failed:`, error);
-          await storage.updateVideoRenderJob(job.id, {
-            status: "failed",
-            error: error.message || "Ukjent feil under sammenslåing",
-          });
+          await handleWorkerError(job.id, error, "Ukjent feil under sammenslåing");
         }
       })();
 
@@ -599,6 +715,339 @@ export function registerStudioRoutes(app: Express) {
       }
       console.error("Failed to start video merge:", error);
       res.status(500).json({ error: "Kunne ikke starte videosammenslåing" });
+    }
+  });
+
+  app.post("/api/admin/studio/render-jobs/:id/retry", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const original = await storage.getVideoRenderJob(id);
+      if (!original) {
+        return res.status(404).json({ error: "Render-jobb ikke funnet" });
+      }
+      if (original.status !== "failed" && original.status !== "cancelled") {
+        return res.status(409).json({
+          error: `Kan kun starte feilede eller avbrutte jobber på nytt (status='${original.status}')`,
+        });
+      }
+
+      const props = (original.props ?? {}) as Record<string, any>;
+
+      const newJob = await storage.createVideoRenderJob({
+        templateId: original.templateId,
+        format: original.format,
+        durationSec: original.durationSec,
+        props,
+        status: "pending",
+        campaignId: original.campaignId,
+        outputPath: null,
+        outputUrl: null,
+        mediaAssetId: null,
+        error: null,
+      });
+
+      const isStandardTemplate = !!templatePropsSchemas[original.templateId];
+
+      if (isStandardTemplate) {
+        void startRenderWorker(
+          newJob.id,
+          original.templateId,
+          original.format,
+          original.durationSec,
+          props,
+          original.campaignId,
+        );
+      } else if (original.templateId === "ai-generate") {
+        const zoomDirection = props.style === "zoom-out" ? "out" : "in";
+        (async () => {
+          try {
+            ensureNotCancelled(newJob.id);
+            await markProcessingIfPending(newJob.id);
+            const localImage = await downloadFileToTmp(props.imageUrl);
+            ensureNotCancelled(newJob.id);
+            const tmpOutput = path.join(os.tmpdir(), `generate-${newJob.id}.mp4`);
+
+            await enqueueRender(`generate-${newJob.id}`, () =>
+              renderKenBurnsVideo({
+                imagePath: localImage,
+                outputPath: tmpOutput,
+                durationSec: original.durationSec,
+                format: original.format,
+                headline: props.headline,
+                hookText: props.hookText,
+                ctaText: props.ctaText,
+                zoomDirection,
+              }),
+            );
+            ensureNotCancelled(newJob.id);
+
+            const { objectPath, url } = await uploadToObjectStorage(
+              tmpOutput,
+              `ai-video-${original.format.replace(":", "x")}.mp4`,
+            );
+            ensureNotCancelled(newJob.id);
+
+            const dims = FORMAT_DIMENSIONS[original.format];
+            const mediaAsset = await storage.createMediaAsset({
+              type: "video",
+              filename: `ai-video-${original.format.replace(":", "x")}.mp4`,
+              originalName: `AI-generert video (${original.format})`,
+              mimeType: "video/mp4",
+              objectPath,
+              url,
+              duration: original.durationSec,
+              width: dims.width,
+              height: dims.height,
+              aiGenerated: true,
+              tags: `video,ai-generated,${original.format}`,
+            });
+
+            await storage.updateVideoRenderJob(newJob.id, {
+              status: "completed",
+              outputPath: objectPath,
+              outputUrl: url,
+              mediaAssetId: mediaAsset.id,
+            });
+            clearCancellation(jobQueueIds(newJob.id));
+
+            try { fs.unlinkSync(tmpOutput); } catch {}
+            try { fs.unlinkSync(localImage); } catch {}
+          } catch (err) {
+            await handleWorkerError(newJob.id, err, "Ukjent feil under videogenerering");
+          }
+        })();
+      } else if (original.templateId === "trim") {
+        (async () => {
+          try {
+            ensureNotCancelled(newJob.id);
+            await markProcessingIfPending(newJob.id);
+            const localVideo = await downloadFileToTmp(props.videoUrl);
+            ensureNotCancelled(newJob.id);
+            const tmpOutput = path.join(os.tmpdir(), `trim-${newJob.id}.mp4`);
+
+            await enqueueRender(`trim-${newJob.id}`, () =>
+              trimVideo({
+                inputPath: localVideo,
+                outputPath: tmpOutput,
+                startSec: props.startSec,
+                endSec: props.endSec,
+              }),
+            );
+            ensureNotCancelled(newJob.id);
+
+            const videoInfo = await getVideoInfo(tmpOutput).catch(() => ({
+              duration: props.endSec - props.startSec,
+              width: 0,
+              height: 0,
+            }));
+
+            const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `trimmed-video.mp4`);
+            ensureNotCancelled(newJob.id);
+
+            const mediaAsset = await storage.createMediaAsset({
+              type: "video",
+              filename: "trimmed-video.mp4",
+              originalName: "Klippet video",
+              mimeType: "video/mp4",
+              objectPath,
+              url,
+              duration: Math.ceil(videoInfo.duration),
+              width: videoInfo.width || null,
+              height: videoInfo.height || null,
+              aiGenerated: false,
+              tags: "video,trimmed",
+            });
+
+            await storage.updateVideoRenderJob(newJob.id, {
+              status: "completed",
+              outputPath: objectPath,
+              outputUrl: url,
+              mediaAssetId: mediaAsset.id,
+            });
+            clearCancellation(jobQueueIds(newJob.id));
+
+            try { fs.unlinkSync(tmpOutput); } catch {}
+            try { fs.unlinkSync(localVideo); } catch {}
+          } catch (err) {
+            await handleWorkerError(newJob.id, err, "Ukjent feil under klipping");
+          }
+        })();
+      } else if (original.templateId === "merge") {
+        (async () => {
+          try {
+            ensureNotCancelled(newJob.id);
+            await markProcessingIfPending(newJob.id);
+            const localPaths: string[] = [];
+            for (const videoUrl of (props.videoUrls as string[])) {
+              ensureNotCancelled(newJob.id);
+              localPaths.push(await downloadFileToTmp(videoUrl));
+            }
+            ensureNotCancelled(newJob.id);
+
+            const tmpOutput = path.join(os.tmpdir(), `merge-${newJob.id}.mp4`);
+
+            await enqueueRender(`merge-${newJob.id}`, () =>
+              mergeVideos({
+                inputPaths: localPaths,
+                outputPath: tmpOutput,
+                transitionType: props.transitionType,
+                transitionDurationSec: props.transitionDurationSec,
+              }),
+            );
+            ensureNotCancelled(newJob.id);
+
+            const videoInfo = await getVideoInfo(tmpOutput).catch(() => ({
+              duration: 0,
+              width: 0,
+              height: 0,
+            }));
+
+            const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `merged-video.mp4`);
+            ensureNotCancelled(newJob.id);
+
+            const mediaAsset = await storage.createMediaAsset({
+              type: "video",
+              filename: "merged-video.mp4",
+              originalName: "Sammenslått video",
+              mimeType: "video/mp4",
+              objectPath,
+              url,
+              duration: Math.ceil(videoInfo.duration),
+              width: videoInfo.width || null,
+              height: videoInfo.height || null,
+              aiGenerated: false,
+              tags: "video,merged",
+            });
+
+            await storage.updateVideoRenderJob(newJob.id, {
+              status: "completed",
+              outputPath: objectPath,
+              outputUrl: url,
+              mediaAssetId: mediaAsset.id,
+            });
+            clearCancellation(jobQueueIds(newJob.id));
+
+            try { fs.unlinkSync(tmpOutput); } catch {}
+            for (const p of localPaths) {
+              try { fs.unlinkSync(p); } catch {}
+            }
+          } catch (err) {
+            await handleWorkerError(newJob.id, err, "Ukjent feil under sammenslåing");
+          }
+        })();
+      } else {
+        await storage.updateVideoRenderJob(newJob.id, {
+          status: "failed",
+          error: `Ukjent mal-ID: ${original.templateId}`,
+        });
+        return res.status(400).json({ error: `Kan ikke retry mal-ID: ${original.templateId}` });
+      }
+
+      res.status(202).json({
+        jobId: newJob.id,
+        status: "processing",
+        message: "Render-jobb startet på nytt",
+      });
+    } catch (error) {
+      console.error("Failed to retry render job:", error);
+      res.status(500).json({ error: "Kunne ikke starte render-jobb på nytt" });
+    }
+  });
+
+  app.post("/api/admin/studio/render-jobs/:id/cancel", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const job = await storage.getVideoRenderJob(id);
+      if (!job) {
+        return res.status(404).json({ error: "Render-jobb ikke funnet" });
+      }
+      if (job.status !== "pending" && job.status !== "processing") {
+        return res.status(400).json({
+          error: `Kan ikke avbryte jobb med status '${job.status}'`,
+        });
+      }
+
+      const result = cancelRender(jobQueueIds(id));
+      const updated = await storage.updateVideoRenderJob(id, {
+        status: "cancelled",
+        error: "Avbrutt av administrator",
+      });
+
+      res.json({
+        jobId: id,
+        status: "cancelled",
+        removedFromQueue: result.removed,
+        flaggedActive: result.flagged,
+        job: updated,
+      });
+    } catch (error) {
+      console.error("Failed to cancel render job:", error);
+      res.status(500).json({ error: "Kunne ikke avbryte render-jobb" });
+    }
+  });
+
+  app.delete("/api/admin/studio/render-jobs", requireAdmin, async (req, res) => {
+    try {
+      const querySchema = z.object({
+        olderThan: z.string().min(1),
+        status: z.string().optional(),
+      });
+      const params = querySchema.parse(req.query);
+      const olderThan = new Date(params.olderThan);
+      if (Number.isNaN(olderThan.getTime())) {
+        return res.status(400).json({ error: "Ugyldig dato i olderThan" });
+      }
+      if (params.status === "processing" || params.status === "pending") {
+        return res.status(400).json({
+          error: "Bulk-cleanup kan ikke målrette aktive jobber",
+        });
+      }
+
+      const deletedJobs = await storage.bulkDeleteVideoRenderJobs({
+        olderThan,
+        status: params.status,
+      });
+
+      void Promise.all(
+        deletedJobs.map((j) => deleteRenderObject(j.outputPath ?? j.outputUrl)),
+      );
+
+      res.json({
+        deleted: deletedJobs.length,
+        ids: deletedJobs.map((j) => j.id),
+      });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to bulk delete render jobs:", error);
+      res.status(500).json({ error: "Kunne ikke slette render-jobber" });
+    }
+  });
+
+  app.delete("/api/admin/studio/render-jobs/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const job = await storage.getVideoRenderJob(id);
+      if (!job) {
+        return res.status(404).json({ error: "Render-jobb ikke funnet" });
+      }
+      if (job.status === "processing") {
+        return res.status(409).json({ error: "Avbryt aktiv jobb først" });
+      }
+
+      const outputPath = job.outputPath ?? job.outputUrl;
+      const ok = await storage.deleteVideoRenderJob(id);
+      if (!ok) {
+        return res.status(500).json({ error: "Kunne ikke slette render-jobb" });
+      }
+
+      void deleteRenderObject(outputPath);
+
+      res.json({ jobId: id, deleted: true });
+    } catch (error) {
+      console.error("Failed to delete render job:", error);
+      res.status(500).json({ error: "Kunne ikke slette render-jobb" });
     }
   });
 }

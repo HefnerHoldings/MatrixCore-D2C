@@ -304,6 +304,9 @@ export class DatabaseStorage implements IStorage {
   getVideoRenderJob = marketing.getVideoRenderJob;
   updateVideoRenderJob = marketing.updateVideoRenderJob;
   getVideoRenderJobs = marketing.getVideoRenderJobs;
+  deleteVideoRenderJob = marketing.deleteVideoRenderJob;
+  bulkDeleteVideoRenderJobs = marketing.bulkDeleteVideoRenderJobs;
+  getVideoRenderJobCounts = marketing.getVideoRenderJobCounts;
   createCampaignPack = marketing.createCampaignPack;
   getCampaignPack = marketing.getCampaignPack;
   updateCampaignPack = marketing.updateCampaignPack;
@@ -377,6 +380,13 @@ export class DatabaseStorage implements IStorage {
   getCommunicationLogById = system.getCommunicationLogById;
   getCommunicationLogCount = system.getCommunicationLogCount;
   getCommunicationLogStats = system.getCommunicationLogStats;
+  // Task #395 — E-post-utboks
+  getEmailOutboxStats = system.getEmailOutboxStats;
+  getEmailOutboxFailedLast24h = system.getEmailOutboxFailedLast24h;
+  findRetryableLogs = system.findRetryableLogs;
+  markCommunicationLogRetrying = system.markCommunicationLogRetrying;
+  markCommunicationLogResult = system.markCommunicationLogResult;
+  applyWebhookEventToCommunicationLog = system.applyWebhookEventToCommunicationLog;
   getEmailTemplates = system.getEmailTemplates;
   getEmailTemplateByType = system.getEmailTemplateByType;
   upsertEmailTemplate = system.upsertEmailTemplate;

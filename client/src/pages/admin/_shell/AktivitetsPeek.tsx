@@ -1,6 +1,7 @@
 import { useMemo } from "react";
+import { Link } from "wouter";
 import { useAuditLogs, type AuditLogEntry } from "@/hooks/useAdminApi";
-import { LoadingPanel, ErrorBanner, EmptyPanel, describeError } from "./_states";
+import { LoadingPanel, ErrorBanner, describeError } from "./_states";
 
 type EventTone = "ok" | "info" | "warn" | "edit" | "sync" | "refund" | "mail" | "settings" | "login" | "tag" | "test";
 
@@ -155,11 +156,25 @@ export default function AktivitetsPeek() {
               onRetry={() => auditQuery.refetch()}
             />
           ) : events.length === 0 ? (
-            <EmptyPanel
-              title="Ingen aktivitet ennå"
-              detail="Hendelser vises her etter hvert som brukerne arbeider i admin-panelet."
-              testId="empty-aktivitet"
-            />
+            <div
+              className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-6 text-center"
+              data-testid="empty-aktivitet"
+            >
+              <div className="text-2xl text-slate-300 mb-2" aria-hidden>◔</div>
+              <div className="text-sm font-medium text-slate-700">
+                Ingen aktivitet siste 24 timer
+              </div>
+              <div className="text-[12px] text-slate-500 mt-1">
+                Hendelser vises her etter hvert som brukerne arbeider i admin-panelet.
+              </div>
+              <Link
+                href="/admin/matrixcore/audit"
+                className="inline-block mt-3 text-[12px] font-medium text-slate-700 underline underline-offset-2 hover:text-slate-900"
+                data-testid="link-vis-full-audit"
+              >
+                Vis full audit-logg →
+              </Link>
+            </div>
           ) : (
             <ol className="relative" data-testid="list-aktivitets-events">
               <span aria-hidden className="absolute left-[7px] top-1 bottom-1 w-px bg-slate-200" />

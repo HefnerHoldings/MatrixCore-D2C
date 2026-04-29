@@ -41,6 +41,8 @@ import {
   fetchGA4Metrics,
   getCachedGA4Data,
   syncGA4DailyData,
+  disconnectGA4,
+  getGa4SyncHistory,
 } from "../google-analytics";
 
 export function registerAnalyticsRoutes(app: Express) {
@@ -555,7 +557,16 @@ export function registerAnalyticsRoutes(app: Express) {
   app.get("/api/ga4/status", requireAdmin, async (_req, res) => {
     try {
       if (!isGA4Configured()) {
-        return res.json({ connected: false, propertyId: null, propertyName: null, hasAnalyticsScope: false });
+        // Task #392 — returner samme shape som getGA4Status() for å unngå
+        // `undefined` i KPI-kortene på den nye GA4-konfig-siden.
+        return res.json({
+          connected: false,
+          propertyId: null,
+          propertyName: null,
+          hasAnalyticsScope: false,
+          lastSyncAt: null,
+          rowsLast24h: 0,
+        });
       }
       const status = await getGA4Status();
       res.json(status);
@@ -629,6 +640,32 @@ export function registerAnalyticsRoutes(app: Express) {
       res.json(result);
     } catch (error: any) {
       console.error("GA4 sync error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // Frakoble GA4 — sletter property-konfig og setter disconnected-flagg
+  // slik at status går til "ikke koblet". Tokens i adPlatformConnections
+  // beholdes fordi de deles med Google Search Console (samme OAuth-flyt).
+  app.delete("/api/ga4/connection", requireAdmin, async (_req, res) => {
+    try {
+      await disconnectGA4();
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("GA4 disconnect error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // Sync-historikk — siste 30 dager fra ga4_daily_cache. En rad per dag
+  // hvor data ble importert; sortert nyeste først.
+  app.get("/api/ga4/sync-history", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 90);
+      const history = await getGa4SyncHistory(days);
+      res.json({ history, days });
+    } catch (error: any) {
+      console.error("GA4 sync history error:", error);
       res.status(500).json({ error: error.message });
     }
   });

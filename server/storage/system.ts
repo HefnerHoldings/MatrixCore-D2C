@@ -806,3 +806,189 @@ export async function updateDiscountCode(
 export async function deleteDiscountCode(id: string): Promise<void> {
   await db.delete(discountCodes).where(eq(discountCodes.id, id));
 }
+
+// =====================================================================
+// Task #395 — communication_logs utvidelse for E-post-utboks.
+// ensureCommunicationLogColumns kjøres ved oppstart (server/routes.ts) og
+// legger til retry-felter + komposit-indeks idempotent. Holdes her så
+// schema-utvidelser bor sammen med øvrige communication-log-funksjoner.
+// =====================================================================
+export async function ensureCommunicationLogColumns(): Promise<void> {
+  await db.execute(sql`ALTER TABLE communication_logs ADD COLUMN IF NOT EXISTS retry_count INTEGER NOT NULL DEFAULT 0`);
+  await db.execute(sql`ALTER TABLE communication_logs ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMP`);
+  await db.execute(sql`ALTER TABLE communication_logs ADD COLUMN IF NOT EXISTS sent_at TIMESTAMP`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS communication_logs_outbox_idx ON communication_logs(channel, status, created_at)`);
+}
+
+// Task #395 — Utboks-statistikk for KPI-rad. `windowMs` definerer
+// glidende vindu (default 24t). Snitt-leveringstid er sent_at − created_at
+// for sendte e-poster i vinduet.
+export interface OutboxStats {
+  windowMs: number;
+  queued: number;
+  sent: number;
+  bouncing: number;
+  failed: number;
+  totalInWindow: number;
+  bounceRate: number;
+  avgDeliveryMs: number | null;
+}
+
+export async function getEmailOutboxStats(windowMs: number): Promise<OutboxStats> {
+  const since = new Date(Date.now() - windowMs);
+  const result = await db.execute<{
+    queued: number;
+    sent: number;
+    bouncing: number;
+    failed: number;
+    total_in_window: number;
+    avg_delivery_ms: number | null;
+  }>(sql`
+    SELECT
+      COUNT(*) FILTER (WHERE status = 'queued')::int        AS queued,
+      COUNT(*) FILTER (WHERE status = 'sent' AND created_at >= ${since})::int     AS sent,
+      COUNT(*) FILTER (WHERE status = 'bouncing' AND created_at >= ${since})::int AS bouncing,
+      COUNT(*) FILTER (WHERE status = 'failed' AND created_at >= ${since})::int   AS failed,
+      COUNT(*) FILTER (WHERE created_at >= ${since})::int                         AS total_in_window,
+      AVG(EXTRACT(EPOCH FROM (sent_at - created_at)) * 1000)
+        FILTER (WHERE status = 'sent' AND sent_at IS NOT NULL AND created_at >= ${since})
+        AS avg_delivery_ms
+    FROM communication_logs
+    WHERE channel = 'email'
+  `);
+  const row = (result as { rows?: Array<Record<string, unknown>> }).rows?.[0] ?? (Array.isArray(result) ? result[0] : null);
+  const r = (row ?? {}) as {
+    queued?: number; sent?: number; bouncing?: number; failed?: number;
+    total_in_window?: number; avg_delivery_ms?: number | null;
+  };
+  const sent = Number(r.sent ?? 0);
+  const bouncing = Number(r.bouncing ?? 0);
+  const failed = Number(r.failed ?? 0);
+  const totalInWindow = Number(r.total_in_window ?? 0);
+  const eligibleForBounce = sent + bouncing + failed;
+  const bounceRate = eligibleForBounce > 0
+    ? Math.round((bouncing / eligibleForBounce) * 10000) / 100
+    : 0;
+  return {
+    windowMs,
+    queued: Number(r.queued ?? 0),
+    sent,
+    bouncing,
+    failed,
+    totalInWindow,
+    bounceRate,
+    avgDeliveryMs: r.avg_delivery_ms != null ? Math.round(Number(r.avg_delivery_ms)) : null,
+  };
+}
+
+// Antall e-post-rader med status `failed` siste 24t — driver sidebar-badge.
+export async function getEmailOutboxFailedLast24h(): Promise<number> {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const result = await db
+    .select({ c: sql<number>`count(*)::int` })
+    .from(communicationLogs)
+    .where(and(
+      eq(communicationLogs.channel, "email"),
+      eq(communicationLogs.status, "failed"),
+      gte(communicationLogs.createdAt, since),
+    ));
+  return Number(result[0]?.c ?? 0);
+}
+
+// Hent rader for bulk-retry. `olderThan` (ms) er nedre grense for createdAt
+// (eldre enn nå minus olderThan), så driften kan målrette gamle, fastlåste
+// e-poster uten å treffe nylige feil som retries automatisk.
+export async function findRetryableLogs(opts: {
+  status: string;
+  olderThanMs?: number;
+  channel?: string;
+  limit?: number;
+}): Promise<CommunicationLog[]> {
+  const cutoff = opts.olderThanMs ? new Date(Date.now() - opts.olderThanMs) : null;
+  const conditions = [eq(communicationLogs.status, opts.status)];
+  if (opts.channel) conditions.push(eq(communicationLogs.channel, opts.channel));
+  if (cutoff) conditions.push(lte(communicationLogs.createdAt, cutoff));
+  return db
+    .select()
+    .from(communicationLogs)
+    .where(and(...conditions))
+    .orderBy(desc(communicationLogs.createdAt))
+    .limit(opts.limit ?? 100);
+}
+
+// Marker en utboks-rad som "sender på nytt" (retry-count++ og status=queued).
+// Returnerer den oppdaterte raden så caller kan bruke samme payload videre.
+export async function markCommunicationLogRetrying(id: string): Promise<CommunicationLog | undefined> {
+  const [row] = await db
+    .update(communicationLogs)
+    .set({
+      status: "queued",
+      retryCount: sql`${communicationLogs.retryCount} + 1`,
+      nextRetryAt: null,
+      errorMessage: null,
+    })
+    .where(eq(communicationLogs.id, id))
+    .returning();
+  return row;
+}
+
+// Sett endelig status etter retry-forsøk. `messageId` lagres i metadata så
+// webhook-mottak kan koble bounce/delivered-events tilbake til denne raden.
+export async function markCommunicationLogResult(id: string, args: {
+  status: "sent" | "failed";
+  messageId?: string | null;
+  errorMessage?: string | null;
+}): Promise<void> {
+  const existing = await getCommunicationLogById(id);
+  const meta = (existing?.metadata as Record<string, unknown> | null) ?? {};
+  const nextMeta: Record<string, unknown> = { ...meta };
+  if (args.messageId) nextMeta.messageId = args.messageId;
+  await db
+    .update(communicationLogs)
+    .set({
+      status: args.status,
+      sentAt: args.status === "sent" ? new Date() : existing?.sentAt ?? null,
+      errorMessage: args.errorMessage ?? null,
+      metadata: nextMeta,
+    })
+    .where(eq(communicationLogs.id, id));
+}
+
+// Webhook-håndtering: oppdater status basert på Resend-event for en gitt
+// messageId. Returnerer raden hvis funnet — kalleren kan logge eller
+// trigge fraud-signal.
+export async function applyWebhookEventToCommunicationLog(args: {
+  messageId: string;
+  type: "delivered" | "bounced" | "complained" | "delivery_delayed";
+  occurredAt?: Date;
+}): Promise<CommunicationLog | null> {
+  const [row] = await db
+    .select()
+    .from(communicationLogs)
+    .where(sql`${communicationLogs.metadata} ->> 'messageId' = ${args.messageId}`)
+    .limit(1);
+  if (!row) return null;
+  const updates: Partial<typeof communicationLogs.$inferInsert> = {};
+  if (args.type === "delivered") {
+    updates.status = "sent";
+    updates.sentAt = args.occurredAt ?? new Date();
+    updates.errorMessage = null;
+  } else if (args.type === "bounced") {
+    updates.status = "bouncing";
+    updates.errorMessage = "Resend reported a hard bounce";
+  } else if (args.type === "delivery_delayed") {
+    updates.status = "queued";
+    updates.nextRetryAt = new Date(Date.now() + 5 * 60 * 1000);
+    updates.errorMessage = "Delivery delayed by Resend — venter på retry";
+  } else if (args.type === "complained") {
+    updates.status = "bouncing";
+    updates.errorMessage = "Mottaker markerte som spam";
+  }
+  if (Object.keys(updates).length === 0) return row;
+  const [updated] = await db
+    .update(communicationLogs)
+    .set(updates)
+    .where(eq(communicationLogs.id, row.id))
+    .returning();
+  return updated ?? row;
+}

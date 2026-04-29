@@ -108,6 +108,16 @@ export async function setSelectedPropertyId(propertyId: string): Promise<void> {
   } else {
     await db.insert(dashboardSettings).values({ key: "ga4_property_id", value: propertyId });
   }
+  // Velging av property indikerer aktiv GA4-bruk → fjern eventuell
+  // disconnect-flagg så `getGA4Status` kan returnere connected=true igjen.
+  const flag = await db.select().from(dashboardSettings)
+    .where(eq(dashboardSettings.key, "ga4_disconnected"))
+    .limit(1);
+  if (flag.length > 0) {
+    await db.update(dashboardSettings)
+      .set({ value: false, updatedAt: new Date() })
+      .where(eq(dashboardSettings.key, "ga4_disconnected"));
+  }
 }
 
 export async function listGA4Properties(): Promise<GA4Property[]> {
@@ -325,14 +335,53 @@ export async function getCachedGA4Data(days: number): Promise<Array<{ date: stri
   }));
 }
 
+async function isGa4Disconnected(): Promise<boolean> {
+  const rows = await db.select().from(dashboardSettings)
+    .where(eq(dashboardSettings.key, "ga4_disconnected"))
+    .limit(1);
+  if (rows.length === 0) return false;
+  const v = rows[0].value as unknown;
+  return v === true || v === "true";
+}
+
+async function setGa4Disconnected(value: boolean): Promise<void> {
+  const existing = await db.select().from(dashboardSettings)
+    .where(eq(dashboardSettings.key, "ga4_disconnected"))
+    .limit(1);
+  if (existing.length > 0) {
+    await db.update(dashboardSettings)
+      .set({ value, updatedAt: new Date() })
+      .where(eq(dashboardSettings.key, "ga4_disconnected"));
+  } else {
+    await db.insert(dashboardSettings).values({ key: "ga4_disconnected", value });
+  }
+}
+
+export async function clearGa4PropertySettings(): Promise<void> {
+  await db.delete(dashboardSettings).where(eq(dashboardSettings.key, "ga4_property_id"));
+  await db.delete(dashboardSettings).where(eq(dashboardSettings.key, "ga4_property_name"));
+}
+
+export async function disconnectGA4(): Promise<void> {
+  await clearGa4PropertySettings();
+  await setGa4Disconnected(true);
+}
+
+export async function markGa4Connected(): Promise<void> {
+  await setGa4Disconnected(false);
+}
+
 export async function getGA4Status(): Promise<{
   connected: boolean;
   propertyId: string | null;
   propertyName: string | null;
   hasAnalyticsScope: boolean;
+  lastSyncAt: string | null;
+  rowsLast24h: number;
 }> {
   const conn = await getGA4Connection();
-  const propertyId = await getSelectedPropertyId();
+  const disconnected = await isGa4Disconnected();
+  const propertyId = disconnected ? null : await getSelectedPropertyId();
 
   let propertyName: string | null = null;
   if (propertyId) {
@@ -342,10 +391,62 @@ export async function getGA4Status(): Promise<{
     propertyName = nameRow.length > 0 ? String(nameRow[0].value) : null;
   }
 
+  let lastSyncAt: string | null = null;
+  let rowsLast24h = 0;
+  if (propertyId && !disconnected) {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const recent = await db.select().from(ga4DailyCache)
+      .where(and(eq(ga4DailyCache.propertyId, propertyId), gte(ga4DailyCache.createdAt, since)))
+      .orderBy(desc(ga4DailyCache.createdAt));
+    rowsLast24h = recent.length;
+    if (recent.length > 0 && recent[0].createdAt) {
+      lastSyncAt = recent[0].createdAt.toISOString();
+    } else {
+      const latest = await db.select().from(ga4DailyCache)
+        .where(eq(ga4DailyCache.propertyId, propertyId))
+        .orderBy(desc(ga4DailyCache.createdAt))
+        .limit(1);
+      lastSyncAt = latest.length > 0 && latest[0].createdAt ? latest[0].createdAt.toISOString() : null;
+    }
+  }
+
+  const connected = !!conn && !disconnected;
+
   return {
-    connected: !!conn,
+    connected,
     propertyId,
     propertyName,
     hasAnalyticsScope: !!conn,
+    lastSyncAt,
+    rowsLast24h,
   };
+}
+
+export interface GA4SyncHistoryEntry {
+  date: string;
+  syncedAt: string | null;
+  rowsImported: number;
+  sessions: number;
+  pageViews: number;
+  durationMs: number | null;
+  error: string | null;
+}
+
+export async function getGa4SyncHistory(days = 30): Promise<GA4SyncHistoryEntry[]> {
+  const propertyId = await getSelectedPropertyId();
+  if (!propertyId) return [];
+  const since = new Date();
+  since.setDate(since.getDate() - days);
+  const rows = await db.select().from(ga4DailyCache)
+    .where(and(eq(ga4DailyCache.propertyId, propertyId), gte(ga4DailyCache.date, since)))
+    .orderBy(desc(ga4DailyCache.date));
+  return rows.map((r) => ({
+    date: r.date.toISOString().split("T")[0],
+    syncedAt: r.createdAt ? r.createdAt.toISOString() : null,
+    rowsImported: 1,
+    sessions: r.sessions ?? 0,
+    pageViews: r.pageViews ?? 0,
+    durationMs: null,
+    error: null,
+  }));
 }

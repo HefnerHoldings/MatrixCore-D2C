@@ -2,6 +2,7 @@ import { ChangeEvent, ReactNode, createContext, useContext, useEffect, useMemo, 
 import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 import HjelpTour from "./_HjelpTour";
 import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
+import { useToast } from "@/hooks/use-toast";
 
 // Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
@@ -81,9 +82,9 @@ export type HubKey = "matrixcore" | "nettbutikk" | "innhold" | "marked" | "kobli
 const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   nettbutikk: ["ordre", "abo", "svindel", "lager", "anm"],
   innhold: ["art", "review"],
-  marked: ["kamp", "ann"],
-  koblinger: ["butikker", "webhooks", "synclog", "feil"],
-  matrixcore: [],
+  marked: ["kamp", "ann", "utboks", "studio-ko"],
+  koblinger: ["butikker", "webhooks", "synclog", "feil", "koblinger-helse-feil"],
+  matrixcore: ["driftsko"],
 };
 
 /**
@@ -111,6 +112,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "ordre",    label: "Ordre",              icon: <span>$</span>, active: isActive("ordre") },
         { id: "abo",      label: "Abonnementer",       icon: <span>↻</span>, active: isActive("abo") },
         { id: "abo-kampanjer", label: "Abo-kampanjer", icon: <span>◎</span>, active: isActive("abo-kampanjer") },
+        { id: "abo-planer",    label: "Abo-planer",    icon: <span>≣</span>, active: isActive("abo-planer") },
         { id: "ref",      label: "Refusjoner",         icon: <span>↶</span>, active: isActive("ref") },
         { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, active: isActive("svindel") },
         { id: "rabatt",   label: "Rabatter & koder",   icon: <span>%</span>, active: isActive("rabatt") },
@@ -241,6 +243,7 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
         { id: "ann",      label: "Annonser",               icon: <span>★</span>, active: isActive("ann") },
         { id: "malg",     label: "Målgrupper",             icon: <span>◐</span>, active: isActive("malg") },
         { id: "studio",   label: "Ad-creative-studio",     icon: <span>✎</span>, active: isActive("studio") },
+        { id: "studio-ko", label: "Render-kø",             icon: <span>↻</span>, active: isActive("studio-ko") },
         { id: "kalender", label: "Markedsføringskalender", icon: <span>▣</span>, active: isActive("kalender") },
       ],
     },
@@ -249,6 +252,7 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "epost",    label: "E-post-flows",           icon: <span>✉</span>, active: isActive("epost") },
         { id: "sms",      label: "SMS-flows",              icon: <span>◇</span>, active: isActive("sms") },
+        { id: "utboks",   label: "Utboks",                 icon: <span>⇆</span>, active: isActive("utboks") },
         { id: "mal",      label: "Mal-bibliotek",          icon: <span>▤</span>, active: isActive("mal") },
       ],
     },
@@ -282,6 +286,9 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
       label: "INFRASTRUKTUR",
       items: [
         { id: "tjenester", label: "Tjenester",          icon: <span>◉</span>,  active: isActive("tjenester") },
+        // Task #392 — dedikert GA4-oppkoblingsflate (OAuth, property-velger,
+        // sync-historikk og frakobling) under Koblinger-hub.
+        { id: "ga4",       label: "GA4-kobling",        icon: <span>📈</span>, active: isActive("ga4") },
         { id: "webhooks",  label: "Webhooks",           icon: <span>↻</span>,  active: isActive("webhooks") },
         { id: "apinokler", label: "API-nøkler",         icon: <span>⌕</span>,  active: isActive("apinokler") },
         { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },
@@ -293,6 +300,9 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
         // mappes til `WebhookReplay` i HUB_ROUTES og resolverer via
         // 3-segments-ruten /admin/koblinger/betalinger/replay.
         { id: "betalinger/replay", label: "Webhook-replay", icon: <span>↺</span>, active: isActive("betalinger/replay") },
+        // Task #391 — admin-UI for behavioral-engine-tenants (Invoyo,
+        // matrixCORE, kommende partnere). Nøkkelrotasjon + scoring-konfig.
+        { id: "engine-tenants", label: "Engine-tenants", icon: <span>⚙</span>, active: isActive("engine-tenants") },
       ],
     },
     {
@@ -300,6 +310,10 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "synclog",   label: "Sync-logg",          icon: <span>↻</span>,  active: isActive("synclog") },
         { id: "feil",      label: "Feilrapport",        icon: <span>!</span>,  active: isActive("feil") },
+        // Task #393 — live-badge for kilder med siste status `crit` fra
+        // source_health_checks. Klikk fører tilbake til Oversikt der hver
+        // kilde-rad får en HealthDot.
+        { id: "koblinger-helse-feil", label: "Helse-feil", icon: <span>◉</span>, active: isActive("koblinger-helse-feil") },
       ],
     },
   ];
@@ -368,6 +382,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "sok",       label: "Global søk",          icon: <span>⌕</span>, active: isActive("sok") },
         { id: "varsler",   label: "Varsler",             icon: <span>◔</span>, active: isActive("varsler") },
         { id: "aktivitet", label: "Aktivitets-strøm",    icon: <span>≡</span>, active: isActive("aktivitet") },
+        { id: "driftsko",  label: "Driftskø",            icon: <span>◫</span>, active: isActive("driftsko") },
       ],
     },
     {
@@ -650,6 +665,7 @@ export function NerveShell({
   // dersom forelder eksplisitt har sendt inn en bruker (snapshots/preview).
   const ctxUser = useNerveAdminUser();
   const user = userOverride !== undefined ? userOverride : ctxUser;
+  const { toast } = useToast();
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
   const onPaletteSelect = useNervePaletteSelect();
@@ -734,7 +750,11 @@ export function NerveShell({
     const MAX_BYTES = 2 * 1024 * 1024;
     if (file.size > MAX_BYTES) {
       setUploadTarget(null);
-      window.alert("Bildet er for stort (maks 2 MB). Velg et mindre bilde.");
+      toast({
+        variant: "destructive",
+        title: "For stort bilde",
+        description: "Bildet overstiger grensen på 2 MB. Velg et mindre bilde og prøv igjen.",
+      });
       return;
     }
     const reader = new FileReader();
@@ -1606,6 +1626,21 @@ export function NerveShell({
                         }
                         const value = live ? live.value : it.badge;
                         if (value == null) return null;
+                        // Task #393 — kritiske helse-feil rendres rødt så
+                        // driftsteamet ser dem uten å åpne hub-en.
+                        const isCriticalBadge =
+                          it.id === "koblinger-helse-feil" && typeof value === "number" && value > 0;
+                        if (isCriticalBadge) {
+                          return (
+                            <span
+                              data-testid={`badge-${it.id}`}
+                              className="text-[9px] px-1.5 py-0.5 rounded-sm font-mono tabular-nums text-white"
+                              style={{ background: "rgb(244 63 94)", boxShadow: "0 0 8px rgba(244,63,94,0.6)" }}
+                            >
+                              {value}
+                            </span>
+                          );
+                        }
                         return (
                           <span
                             data-testid={`badge-${it.id}`}

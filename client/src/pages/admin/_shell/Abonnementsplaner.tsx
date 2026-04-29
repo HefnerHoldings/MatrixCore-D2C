@@ -1,0 +1,1020 @@
+// Admin UI for editing internal subscription plans (Task #386).
+//
+// Lets operators create / update / delete `subscription_plans` together with
+// their ordered `subscription_plan_phases` and `loyalty_tiers` — all in one
+// PATCH/POST roundtrip per the existing admin API. Without this page the
+// only way to seed plans is via SQL or `curl`, which is unsafe in production.
+//
+// Layout: master/detail. Plan list to the left (with active-subscription
+// counts), full editor drawer to the right when a row is selected or a new
+// plan is being drafted.
+
+import { useEffect, useMemo, useState } from "react";
+import { NerveShell, nettbutikkNav, ACCENTS, Card, KpiCard } from "./_shell";
+import { useToast } from "@/hooks/use-toast";
+import {
+  useSubscriptionPlans,
+  useSubscriptionPlan,
+  useUpsertSubscriptionPlan,
+  useDeleteSubscriptionPlan,
+  type SubscriptionPlanRow,
+  type SubscriptionPlanPhaseInput,
+  type LoyaltyTierInput,
+  type UpsertSubscriptionPlanInput,
+} from "@/hooks/useAdminApi";
+
+const accent = ACCENTS.blue;
+const nav = nettbutikkNav("abo-planer");
+
+// ---------- Form state ----------
+
+type PhaseRow = SubscriptionPlanPhaseInput & { _key: string };
+type TierRow = LoyaltyTierInput & { _key: string };
+
+interface FormState {
+  name: string;
+  slug: string;
+  description: string;
+  productName: string;
+  productSlug: string;
+  basePriceKr: string; // kroner with optional decimals — convert til øre på lagring
+  status: "active" | "inactive" | "archived";
+  cycleFrequencyUnit: "day" | "week" | "month" | "year";
+  cycleFrequencyValue: string;
+  quantityPerDelivery: string;
+  phases: PhaseRow[];
+  loyaltyTiers: TierRow[];
+}
+
+const FREQ_LABEL: Record<string, string> = {
+  day: "dag",
+  week: "uke",
+  month: "måned",
+  year: "år",
+};
+
+const PRICE_MODES = [
+  { value: "fixed", label: "Fast pris (øre)" },
+  { value: "percent_off", label: "% rabatt" },
+  { value: "amount_off", label: "Beløp av (øre)" },
+  { value: "free", label: "Gratis" },
+];
+
+function newKey(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function slugify(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+const EMPTY_FORM: FormState = {
+  name: "",
+  slug: "",
+  description: "",
+  productName: "",
+  productSlug: "",
+  basePriceKr: "0",
+  status: "active",
+  cycleFrequencyUnit: "month",
+  cycleFrequencyValue: "1",
+  quantityPerDelivery: "1",
+  phases: [
+    { _key: newKey(), sequence: 1, kind: "intro", cycles: 1, priceMode: "free", value: 0, label: "Gratis prøve" },
+    { _key: newKey(), sequence: 2, kind: "standard", cycles: null, priceMode: "fixed", value: 0, label: "Standardpris" },
+  ],
+  loyaltyTiers: [],
+};
+
+function planToForm(plan: SubscriptionPlanRow): FormState {
+  return {
+    name: plan.name,
+    slug: plan.slug,
+    description: plan.description ?? "",
+    productName: plan.productName,
+    productSlug: plan.productSlug ?? "",
+    basePriceKr: (plan.basePrice / 100).toString(),
+    status: (["active", "inactive", "archived"].includes(plan.status) ? plan.status : "active") as FormState["status"],
+    cycleFrequencyUnit: (["day", "week", "month", "year"].includes(plan.cycleFrequencyUnit) ? plan.cycleFrequencyUnit : "month") as FormState["cycleFrequencyUnit"],
+    cycleFrequencyValue: String(plan.cycleFrequencyValue ?? 1),
+    quantityPerDelivery: String(plan.quantityPerDelivery ?? 1),
+    phases: [...plan.phases]
+      .sort((a, b) => a.sequence - b.sequence)
+      .map((p) => ({
+        _key: newKey(),
+        sequence: p.sequence,
+        kind: p.kind,
+        cycles: p.cycles,
+        priceMode: p.priceMode,
+        value: p.value,
+        label: p.label,
+      })),
+    loyaltyTiers: [...plan.loyaltyTiers]
+      .sort((a, b) => a.sequence - b.sequence)
+      .map((t) => ({
+        _key: newKey(),
+        sequence: t.sequence,
+        name: t.name,
+        thresholdKind: t.thresholdKind,
+        threshold: t.threshold,
+        discountMode: t.discountMode,
+        value: t.value,
+      })),
+  };
+}
+
+function formatKrFromOre(ore: number): string {
+  const kr = ore / 100;
+  return kr.toLocaleString("nb-NO", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + " kr";
+}
+
+function describePhase(phase: PhaseRow | { priceMode: string; value: number; cycles: number | null }): string {
+  const cycles = phase.cycles == null ? "alle videre sykluser" : `${phase.cycles} syklus${phase.cycles === 1 ? "" : "er"}`;
+  switch (phase.priceMode) {
+    case "free": return `Gratis i ${cycles}`;
+    case "fixed": return `${formatKrFromOre(phase.value)} i ${cycles}`;
+    case "percent_off": return `−${phase.value} % i ${cycles}`;
+    case "amount_off": return `−${formatKrFromOre(phase.value)} i ${cycles}`;
+    default: return `${phase.priceMode} ${phase.value} (${cycles})`;
+  }
+}
+
+function statusTone(status: string): string {
+  switch (status) {
+    case "active": return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    case "inactive": return "bg-slate-50 text-slate-600 border-slate-200";
+    case "archived": return "bg-amber-50 text-amber-700 border-amber-200";
+    default: return "bg-slate-50 text-slate-600 border-slate-200";
+  }
+}
+
+// ---------- Validation ----------
+
+function validateForm(f: FormState): string | null {
+  if (!f.name.trim()) return "Navn er påkrevd.";
+  if (!f.slug.trim()) return "Slug er påkrevd.";
+  if (!f.productName.trim()) return "Produktnavn er påkrevd.";
+  if (f.phases.length === 0) return "Planen må ha minst én pris-fase.";
+  const seqSet = new Set<number>();
+  for (const p of f.phases) {
+    if (!Number.isFinite(p.sequence) || p.sequence < 1) return "Fase-rekkefølge må være et heltall ≥ 1.";
+    if (seqSet.has(p.sequence)) return `To faser har samme rekkefølge (${p.sequence}). Juster verdiene.`;
+    seqSet.add(p.sequence);
+    if (p.priceMode === "percent_off" && (p.value < 0 || p.value > 100)) {
+      return "Prosent-rabatt må være mellom 0 og 100.";
+    }
+    if (p.cycles != null && p.cycles < 1) return "Antall sykluser må være ≥ 1 (eller tomt for ∞).";
+  }
+  const tierSeq = new Set<number>();
+  for (const t of f.loyaltyTiers) {
+    if (!Number.isFinite(t.sequence) || t.sequence < 1) return "Lojalitets-rekkefølge må være ≥ 1.";
+    if (tierSeq.has(t.sequence)) return `To lojalitetsnivåer har samme rekkefølge (${t.sequence}).`;
+    tierSeq.add(t.sequence);
+    if (t.threshold < 0) return "Minimum-sykluser kan ikke være negativ.";
+    if (t.discountMode === "percent_off" && (t.value < 0 || t.value > 100)) {
+      return "Lojalitets-prosent må være mellom 0 og 100.";
+    }
+  }
+  const basePrice = Math.round(parseFloat(f.basePriceKr.replace(",", ".") || "0") * 100);
+  if (!Number.isFinite(basePrice) || basePrice < 0) return "Grunnpris må være et positivt tall.";
+  return null;
+}
+
+function formToInput(f: FormState, id?: string): UpsertSubscriptionPlanInput {
+  const basePrice = Math.round(parseFloat(f.basePriceKr.replace(",", ".") || "0") * 100);
+  return {
+    id,
+    name: f.name.trim(),
+    slug: f.slug.trim(),
+    description: f.description.trim() || null,
+    productName: f.productName.trim(),
+    productSlug: f.productSlug.trim() || null,
+    basePrice,
+    status: f.status,
+    cycleFrequencyUnit: f.cycleFrequencyUnit,
+    cycleFrequencyValue: Math.max(1, parseInt(f.cycleFrequencyValue || "1", 10) || 1),
+    quantityPerDelivery: Math.max(1, parseInt(f.quantityPerDelivery || "1", 10) || 1),
+    phases: f.phases.map((p) => ({
+      sequence: p.sequence,
+      kind: p.kind,
+      cycles: p.cycles,
+      priceMode: p.priceMode,
+      value: p.value,
+      label: p.label?.trim() || null,
+    })),
+    loyaltyTiers: f.loyaltyTiers.map((t) => ({
+      sequence: t.sequence,
+      name: t.name?.trim() || null,
+      thresholdKind: t.thresholdKind,
+      threshold: t.threshold,
+      discountMode: t.discountMode,
+      value: t.value,
+    })),
+  };
+}
+
+// ---------- Page ----------
+
+export default function Abonnementsplaner() {
+  const { toast } = useToast();
+
+  const plansQ = useSubscriptionPlans();
+  const plans = plansQ.data ?? [];
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+
+  // Hent full detalj når en eksisterende plan er valgt slik at vi alltid
+  // jobber med den siste serverversjonen (faser/tiers kan endres elsewhere).
+  const detailQ = useSubscriptionPlan(creating ? null : selectedId);
+  const selectedDetail = detailQ.data ?? plans.find((p) => p.id === selectedId) ?? null;
+
+  useEffect(() => {
+    if (creating) {
+      setForm(EMPTY_FORM);
+    } else if (selectedDetail) {
+      setForm(planToForm(selectedDetail));
+    } else {
+      setForm(EMPTY_FORM);
+    }
+    // selectedDetail kan endre identitet ved refetch — bruk id som anker.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, creating, selectedDetail?.id, selectedDetail?.updatedAt]);
+
+  const upsert = useUpsertSubscriptionPlan();
+  const remove = useDeleteSubscriptionPlan();
+
+  // Inline active-toggle direkte i listevisningen — speccet som "aktiv
+  // (boolean toggle)". Vi mapper boolean → status (active ↔ inactive) og
+  // sender en partial PATCH for å unngå å overskrive faser/tiers.
+  const toggleActive = (plan: SubscriptionPlanRow, nextActive: boolean) => {
+    const nextStatus = nextActive ? "active" : "inactive";
+    if (plan.status === nextStatus) return;
+    upsert.mutate(
+      {
+        id: plan.id,
+        name: plan.name,
+        slug: plan.slug,
+        description: plan.description,
+        productName: plan.productName,
+        productSlug: plan.productSlug,
+        basePrice: plan.basePrice,
+        status: nextStatus,
+        cycleFrequencyUnit: plan.cycleFrequencyUnit,
+        cycleFrequencyValue: plan.cycleFrequencyValue,
+        quantityPerDelivery: plan.quantityPerDelivery,
+        // Send eksisterende faser/tiers tilbake uendret slik at PATCH-en
+        // ikke nuller dem (backend erstatter alltid hele settet).
+        phases: plan.phases.map((p) => ({
+          sequence: p.sequence,
+          kind: p.kind,
+          cycles: p.cycles,
+          priceMode: p.priceMode,
+          value: p.value,
+          label: p.label,
+        })),
+        loyaltyTiers: plan.loyaltyTiers.map((t) => ({
+          sequence: t.sequence,
+          name: t.name,
+          thresholdKind: t.thresholdKind,
+          threshold: t.threshold,
+          discountMode: t.discountMode,
+          value: t.value,
+        })),
+      },
+      {
+        onSuccess: () => toast({ title: nextActive ? "Plan aktivert" : "Plan deaktivert", description: plan.name }),
+        onError: (err) => toast({ title: "Endring feilet", description: err.message, variant: "destructive" }),
+      },
+    );
+  };
+
+  const totalActive = plans.reduce((sum, p) => sum + (p.activeSubscriptionsCount ?? 0), 0);
+  const totalPlans = plans.length;
+  const activePlans = plans.filter((p) => p.status === "active").length;
+  const totalPhases = plans.reduce((sum, p) => sum + (p.phases?.length ?? 0), 0);
+
+  const handleSave = () => {
+    const error = validateForm(form);
+    if (error) {
+      toast({ title: "Kan ikke lagre", description: error, variant: "destructive" });
+      return;
+    }
+    const input = formToInput(form, creating ? undefined : selectedId ?? undefined);
+    upsert.mutate(input, {
+      onSuccess: (saved) => {
+        toast({ title: creating ? "Plan opprettet" : "Plan oppdatert", description: saved.name });
+        setCreating(false);
+        setSelectedId(saved.id);
+      },
+      onError: (err) => {
+        toast({ title: "Lagring feilet", description: err.message, variant: "destructive" });
+      },
+    });
+  };
+
+  const handleDelete = () => {
+    if (!selectedDetail) return;
+    const activeCount = selectedDetail.activeSubscriptionsCount ?? 0;
+    if (activeCount > 0) {
+      toast({
+        title: "Kan ikke slette plan",
+        description: `${activeCount} aktive abonnement bruker denne planen. Migrer eller kanseller dem først.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!window.confirm(`Slette planen «${selectedDetail.name}»? Dette kan ikke angres.`)) return;
+    remove.mutate(selectedDetail.id, {
+      onSuccess: () => {
+        toast({ title: "Plan slettet", description: selectedDetail.name });
+        setSelectedId(null);
+      },
+      onError: (err) => {
+        toast({ title: "Sletting feilet", description: err.message, variant: "destructive" });
+      },
+    });
+  };
+
+  return (
+    <NerveShell
+      activeHub="nettbutikk"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Abo-motor", "Abo-planer"]}
+      pageTitle="Abonnementsplaner"
+      pageSubtitle="Definer planer, pris-faser og lojalitetsnivåer for interne abonnementer"
+      nav={nav}
+      accent={accent}
+      headerActions={
+        <button
+          className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
+          data-testid="button-new-plan"
+          onClick={() => { setCreating(true); setSelectedId(null); }}
+        >
+          + Ny plan
+        </button>
+      }
+    >
+      <div className="grid grid-cols-4 gap-3 mb-4">
+        <KpiCard label="Antall planer" value={String(totalPlans)} accent={accent} testId="kpi-total-plans" />
+        <KpiCard label="Aktive planer" value={String(activePlans)} accent={accent} testId="kpi-active-plans" />
+        <KpiCard label="Pris-faser totalt" value={String(totalPhases)} accent={accent} testId="kpi-total-phases" />
+        <KpiCard label="Aktive abonnement" value={String(totalActive)} accent={accent} testId="kpi-total-active-subs" />
+      </div>
+
+      <div className="grid grid-cols-12 gap-4">
+        <div className="col-span-5">
+          <Card title="Planer" subtitle="Velg en plan for å redigere">
+            {plansQ.isLoading ? (
+              <div className="text-sm text-slate-500" data-testid="text-loading-plans">Laster…</div>
+            ) : plans.length === 0 ? (
+              <div
+                className="text-sm text-slate-500 px-3 py-4 border border-dashed border-slate-200 rounded"
+                data-testid="text-no-plans"
+              >
+                Ingen abonnementsplaner enda. Klikk «+ Ny plan» for å opprette den første.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm" data-testid="table-plans">
+                  <thead>
+                    <tr className="text-[11px] uppercase text-slate-500 border-b border-slate-200">
+                      <th className="text-left py-2 px-2">Navn</th>
+                      <th className="text-left py-2 px-2">Frekvens</th>
+                      <th className="text-right py-2 px-2">Grunnpris</th>
+                      <th className="text-right py-2 px-2">Faser</th>
+                      <th className="text-right py-2 px-2">Aktive abos</th>
+                      <th className="text-left py-2 px-2">Aktiv</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {plans.map((p) => {
+                      const isSel = selectedId === p.id && !creating;
+                      return (
+                        <tr
+                          key={p.id}
+                          className={`border-b border-slate-100 cursor-pointer hover:bg-slate-50 ${isSel ? "bg-slate-100" : ""}`}
+                          onClick={() => { setCreating(false); setSelectedId(p.id); }}
+                          data-testid={`row-plan-${p.id}`}
+                        >
+                          <td className="py-2 px-2">
+                            <div className="font-medium text-slate-900" data-testid={`text-plan-name-${p.id}`}>{p.name}</div>
+                            <div className="text-xs text-slate-500">/{p.slug}</div>
+                          </td>
+                          <td className="py-2 px-2 text-slate-700" data-testid={`text-plan-freq-${p.id}`}>
+                            {p.cycleFrequencyValue} {FREQ_LABEL[p.cycleFrequencyUnit] ?? p.cycleFrequencyUnit}
+                          </td>
+                          <td className="py-2 px-2 text-right text-slate-700" data-testid={`text-plan-price-${p.id}`}>
+                            {formatKrFromOre(p.basePrice)}
+                          </td>
+                          <td className="py-2 px-2 text-right text-slate-700" data-testid={`text-plan-phases-${p.id}`}>
+                            {p.phases?.length ?? 0}
+                          </td>
+                          <td className="py-2 px-2 text-right text-slate-700" data-testid={`text-plan-active-${p.id}`}>
+                            {p.activeSubscriptionsCount ?? 0}
+                          </td>
+                          <td className="py-2 px-2" onClick={(e) => e.stopPropagation()}>
+                            <label className="inline-flex items-center gap-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 accent-blue-600"
+                                checked={p.status === "active"}
+                                disabled={upsert.isPending}
+                                onChange={(e) => toggleActive(p, e.target.checked)}
+                                data-testid={`toggle-plan-active-${p.id}`}
+                              />
+                              <span
+                                className={`text-[11px] px-2 py-0.5 rounded border ${statusTone(p.status)}`}
+                                data-testid={`status-plan-${p.id}`}
+                              >{p.status}</span>
+                            </label>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
+
+        <div className="col-span-7">
+          {!creating && !selectedDetail ? (
+            <Card title="Detaljer" subtitle="Velg en plan, eller opprett en ny">
+              <div className="text-sm text-slate-500" data-testid="text-empty-detail">Ingen plan valgt.</div>
+            </Card>
+          ) : (
+            <PlanEditor
+              key={creating ? "new" : selectedDetail?.id}
+              creating={creating}
+              activeSubscriptionsCount={selectedDetail?.activeSubscriptionsCount ?? 0}
+              form={form}
+              setForm={setForm}
+              isSaving={upsert.isPending}
+              isDeleting={remove.isPending}
+              onSave={handleSave}
+              onDelete={handleDelete}
+              onCancel={() => { setCreating(false); }}
+            />
+          )}
+        </div>
+      </div>
+    </NerveShell>
+  );
+}
+
+// ---------- Editor ----------
+
+function PlanEditor({
+  creating,
+  activeSubscriptionsCount,
+  form,
+  setForm,
+  isSaving,
+  isDeleting,
+  onSave,
+  onDelete,
+  onCancel,
+}: {
+  creating: boolean;
+  activeSubscriptionsCount: number;
+  form: FormState;
+  setForm: (next: FormState | ((prev: FormState) => FormState)) => void;
+  isSaving: boolean;
+  isDeleting: boolean;
+  onSave: () => void;
+  onDelete: () => void;
+  onCancel: () => void;
+}) {
+  const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const updatePhase = (key: string, patch: Partial<PhaseRow>) => {
+    setForm((prev) => ({
+      ...prev,
+      phases: prev.phases.map((p) => (p._key === key ? { ...p, ...patch } : p)),
+    }));
+  };
+
+  const addPhase = () => {
+    setForm((prev) => {
+      const nextSeq = (prev.phases.reduce((m, p) => Math.max(m, p.sequence), 0) || 0) + 1;
+      return {
+        ...prev,
+        phases: [
+          ...prev.phases,
+          { _key: newKey(), sequence: nextSeq, kind: "standard", cycles: null, priceMode: "fixed", value: 0, label: null },
+        ],
+      };
+    });
+  };
+
+  const removePhase = (key: string) => {
+    setForm((prev) => ({ ...prev, phases: prev.phases.filter((p) => p._key !== key) }));
+  };
+
+  const movePhase = (key: string, dir: -1 | 1) => {
+    setForm((prev) => {
+      const sorted = [...prev.phases].sort((a, b) => a.sequence - b.sequence);
+      const idx = sorted.findIndex((p) => p._key === key);
+      if (idx < 0) return prev;
+      const swap = idx + dir;
+      if (swap < 0 || swap >= sorted.length) return prev;
+      const a = sorted[idx];
+      const b = sorted[swap];
+      const aSeq = a.sequence;
+      a.sequence = b.sequence;
+      b.sequence = aSeq;
+      // Renormaliser sekvensen til 1..N for å hindre samme tall.
+      const renorm = sorted
+        .sort((x, y) => x.sequence - y.sequence)
+        .map((p, i) => ({ ...p, sequence: i + 1 }));
+      return { ...prev, phases: renorm };
+    });
+  };
+
+  const addTier = () => {
+    setForm((prev) => {
+      const nextSeq = (prev.loyaltyTiers.reduce((m, t) => Math.max(m, t.sequence), 0) || 0) + 1;
+      return {
+        ...prev,
+        loyaltyTiers: [
+          ...prev.loyaltyTiers,
+          { _key: newKey(), sequence: nextSeq, name: null, thresholdKind: "renewals", threshold: 6, discountMode: "percent_off", value: 5 },
+        ],
+      };
+    });
+  };
+
+  const updateTier = (key: string, patch: Partial<TierRow>) => {
+    setForm((prev) => ({
+      ...prev,
+      loyaltyTiers: prev.loyaltyTiers.map((t) => (t._key === key ? { ...t, ...patch } : t)),
+    }));
+  };
+
+  const removeTier = (key: string) => {
+    setForm((prev) => ({ ...prev, loyaltyTiers: prev.loyaltyTiers.filter((t) => t._key !== key) }));
+  };
+
+  const sortedPhases = useMemo(() => [...form.phases].sort((a, b) => a.sequence - b.sequence), [form.phases]);
+
+  return (
+    <div className="space-y-4">
+      <Card
+        title={creating ? "Ny plan" : `Rediger plan: ${form.name || "(uten navn)"}`}
+        subtitle={creating ? "Definer grunninfo, pris-faser og lojalitetsnivåer" : `${activeSubscriptionsCount} aktive abonnement bruker denne planen`}
+        action={
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
+              data-testid="button-cancel-edit"
+              onClick={onCancel}
+              disabled={isSaving || isDeleting}
+            >
+              Lukk
+            </button>
+            <button
+              type="button"
+              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+              data-testid="button-save-plan"
+              onClick={onSave}
+              disabled={isSaving}
+            >
+              {isSaving ? "Lagrer…" : creating ? "Opprett plan" : "Lagre endringer"}
+            </button>
+          </div>
+        }
+      >
+        {/* ---------- Grunninfo ---------- */}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Navn" required>
+            <input
+              type="text"
+              className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5"
+              value={form.name}
+              onChange={(e) => {
+                const value = e.target.value;
+                setForm((prev) => ({
+                  ...prev,
+                  name: value,
+                  // Auto-foreslå slug ved opprettelse hvis bruker ikke har skrevet egen.
+                  slug: creating && !prev.slug ? slugify(value) : prev.slug,
+                }));
+              }}
+              data-testid="input-plan-name"
+            />
+          </Field>
+          <Field label="Slug" required hint="Brukes i URL og API. Kun små bokstaver / tall / bindestrek.">
+            <input
+              type="text"
+              className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5 font-mono"
+              value={form.slug}
+              onChange={(e) => update("slug", slugify(e.target.value))}
+              data-testid="input-plan-slug"
+            />
+          </Field>
+          <Field label="Produktnavn" required>
+            <input
+              type="text"
+              className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5"
+              value={form.productName}
+              onChange={(e) => update("productName", e.target.value)}
+              data-testid="input-plan-product-name"
+            />
+          </Field>
+          <Field label="Produkt-slug" hint="Valgfri kobling til produktkatalogen.">
+            <input
+              type="text"
+              className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5 font-mono"
+              value={form.productSlug}
+              onChange={(e) => update("productSlug", e.target.value)}
+              data-testid="input-plan-product-slug"
+            />
+          </Field>
+          <Field label="Beskrivelse" full>
+            <textarea
+              className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5"
+              rows={2}
+              value={form.description}
+              onChange={(e) => update("description", e.target.value)}
+              data-testid="input-plan-description"
+            />
+          </Field>
+          <Field label="Grunnpris (kr)" required hint="Lagres som øre i databasen.">
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5"
+              value={form.basePriceKr}
+              onChange={(e) => update("basePriceKr", e.target.value)}
+              data-testid="input-plan-base-price"
+            />
+          </Field>
+          <Field label="Aktiv" hint="Slå av for å skjule planen for nye abos uten å arkivere den.">
+            <div className="flex items-center gap-3 pt-1">
+              <label className="inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-blue-600"
+                  checked={form.status === "active"}
+                  onChange={(e) => update("status", e.target.checked ? "active" : "inactive")}
+                  data-testid="toggle-plan-active"
+                />
+                <span className="ml-2 text-sm text-slate-700">{form.status === "active" ? "Planen er aktiv" : "Planen er ikke aktiv"}</span>
+              </label>
+              <select
+                className="text-xs border border-slate-300 rounded-md px-2 py-1 ml-auto"
+                value={form.status}
+                onChange={(e) => update("status", e.target.value as FormState["status"])}
+                data-testid="select-plan-status"
+                title="Avansert status"
+              >
+                <option value="active">aktiv</option>
+                <option value="inactive">inaktiv</option>
+                <option value="archived">arkivert</option>
+              </select>
+            </div>
+          </Field>
+          <Field label="Frekvens-enhet">
+            <select
+              className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5"
+              value={form.cycleFrequencyUnit}
+              onChange={(e) => update("cycleFrequencyUnit", e.target.value as FormState["cycleFrequencyUnit"])}
+              data-testid="select-plan-cycle-unit"
+            >
+              <option value="day">Dag</option>
+              <option value="week">Uke</option>
+              <option value="month">Måned</option>
+              <option value="year">År</option>
+            </select>
+          </Field>
+          <Field label="Frekvens-verdi" hint="Hvor mange enheter mellom hver fornying.">
+            <input
+              type="number"
+              min={1}
+              step={1}
+              className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5"
+              value={form.cycleFrequencyValue}
+              onChange={(e) => update("cycleFrequencyValue", e.target.value)}
+              data-testid="input-plan-cycle-value"
+            />
+          </Field>
+          <Field label="Antall pr leveranse">
+            <input
+              type="number"
+              min={1}
+              step={1}
+              className="w-full text-sm border border-slate-300 rounded-md px-2 py-1.5"
+              value={form.quantityPerDelivery}
+              onChange={(e) => update("quantityPerDelivery", e.target.value)}
+              data-testid="input-plan-qty"
+            />
+          </Field>
+        </div>
+      </Card>
+
+      {/* ---------- Pris-faser ---------- */}
+      <Card
+        title="Pris-faser"
+        subtitle="Sekvensiell prising — første fase brukes på første ordre, så går abonnementet videre nedover listen."
+        action={
+          <button
+            type="button"
+            className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
+            data-testid="button-add-phase"
+            onClick={addPhase}
+          >
+            + Legg til fase
+          </button>
+        }
+      >
+        {sortedPhases.length === 0 ? (
+          <div className="text-sm text-slate-500 px-3 py-4 border border-dashed border-slate-200 rounded" data-testid="text-no-phases">
+            Ingen faser. Legg til minst én — den siste bør vanligvis være «full pris i alle videre sykluser».
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {sortedPhases.map((p, idx) => (
+              <div
+                key={p._key}
+                className="border border-slate-200 rounded-md p-3 bg-white"
+                data-testid={`row-phase-${p._key}`}
+              >
+                <div className="grid grid-cols-12 gap-2 items-end">
+                  <div className="col-span-1">
+                    <div className="text-[11px] text-slate-500 mb-0.5">#</div>
+                    <div className="flex items-center gap-1">
+                      <span className="font-mono text-sm" data-testid={`text-phase-seq-${p._key}`}>{p.sequence}</span>
+                      <div className="flex flex-col">
+                        <button
+                          type="button"
+                          className="text-[10px] text-slate-500 hover:text-slate-900 disabled:opacity-30 leading-none"
+                          onClick={() => movePhase(p._key, -1)}
+                          disabled={idx === 0}
+                          data-testid={`button-phase-up-${p._key}`}
+                        >▲</button>
+                        <button
+                          type="button"
+                          className="text-[10px] text-slate-500 hover:text-slate-900 disabled:opacity-30 leading-none"
+                          onClick={() => movePhase(p._key, 1)}
+                          disabled={idx === sortedPhases.length - 1}
+                          data-testid={`button-phase-down-${p._key}`}
+                        >▼</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-span-2">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Type (kind)</div>
+                    <input
+                      type="text"
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1"
+                      value={p.kind}
+                      onChange={(e) => updatePhase(p._key, { kind: e.target.value })}
+                      data-testid={`input-phase-kind-${p._key}`}
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Sykluser</div>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      placeholder="∞"
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1"
+                      value={p.cycles ?? ""}
+                      onChange={(e) => {
+                        const v = e.target.value.trim();
+                        updatePhase(p._key, { cycles: v === "" ? null : Math.max(1, parseInt(v, 10) || 1) });
+                      }}
+                      data-testid={`input-phase-cycles-${p._key}`}
+                    />
+                  </div>
+                  <div className="col-span-3">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Pris-modus</div>
+                    <select
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1"
+                      value={p.priceMode}
+                      onChange={(e) => updatePhase(p._key, { priceMode: e.target.value })}
+                      data-testid={`select-phase-mode-${p._key}`}
+                    >
+                      {PRICE_MODES.map((m) => (
+                        <option key={m.value} value={m.value}>{m.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Verdi</div>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      disabled={p.priceMode === "free"}
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1 disabled:bg-slate-100"
+                      value={p.value}
+                      onChange={(e) => updatePhase(p._key, { value: parseInt(e.target.value, 10) || 0 })}
+                      data-testid={`input-phase-value-${p._key}`}
+                    />
+                  </div>
+                  <div className="col-span-2 flex justify-end gap-1">
+                    <button
+                      type="button"
+                      className="text-[12px] text-rose-600 border border-rose-200 rounded px-2 py-1 hover:bg-rose-50"
+                      onClick={() => removePhase(p._key)}
+                      data-testid={`button-remove-phase-${p._key}`}
+                    >Slett</button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-12 gap-2 mt-2">
+                  <div className="col-span-9">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Etikett (valgfri)</div>
+                    <input
+                      type="text"
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1"
+                      placeholder="F.eks. «Velkomstpris»"
+                      value={p.label ?? ""}
+                      onChange={(e) => updatePhase(p._key, { label: e.target.value })}
+                      data-testid={`input-phase-label-${p._key}`}
+                    />
+                  </div>
+                  <div className="col-span-3 text-right">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Forhåndsvisning</div>
+                    <div className="text-xs text-slate-700 italic" data-testid={`text-phase-preview-${p._key}`}>
+                      {describePhase(p)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* ---------- Lojalitetsnivåer ---------- */}
+      <Card
+        title="Lojalitetsnivåer"
+        subtitle="Belønner kunder som har holdt seg over tid. Aktiveres når kunden krysser terskelen."
+        action={
+          <button
+            type="button"
+            className="text-sm border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
+            data-testid="button-add-tier"
+            onClick={addTier}
+          >
+            + Legg til nivå
+          </button>
+        }
+      >
+        {form.loyaltyTiers.length === 0 ? (
+          <div className="text-sm text-slate-500 px-3 py-4 border border-dashed border-slate-200 rounded" data-testid="text-no-tiers">
+            Ingen lojalitetsnivåer. Helt valgfritt — planen fungerer uten.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {form.loyaltyTiers
+              .slice()
+              .sort((a, b) => a.sequence - b.sequence)
+              .map((t) => (
+                <div
+                  key={t._key}
+                  className="border border-slate-200 rounded-md p-3 bg-white grid grid-cols-12 gap-2 items-end"
+                  data-testid={`row-tier-${t._key}`}
+                >
+                  <div className="col-span-1">
+                    <div className="text-[11px] text-slate-500 mb-0.5">#</div>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1"
+                      value={t.sequence}
+                      onChange={(e) => updateTier(t._key, { sequence: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                      data-testid={`input-tier-seq-${t._key}`}
+                    />
+                  </div>
+                  <div className="col-span-3">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Etikett</div>
+                    <input
+                      type="text"
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1"
+                      placeholder="Sølv / Gull / VIP"
+                      value={t.name ?? ""}
+                      onChange={(e) => updateTier(t._key, { name: e.target.value })}
+                      data-testid={`input-tier-name-${t._key}`}
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Terskel-type</div>
+                    <select
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1"
+                      value={t.thresholdKind}
+                      onChange={(e) => updateTier(t._key, { thresholdKind: e.target.value })}
+                      data-testid={`select-tier-threshold-kind-${t._key}`}
+                    >
+                      <option value="renewals">Antall fornyinger</option>
+                      <option value="cycles">Antall sykluser</option>
+                      <option value="months">Måneder</option>
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Terskel</div>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1"
+                      value={t.threshold}
+                      onChange={(e) => updateTier(t._key, { threshold: parseInt(e.target.value, 10) || 0 })}
+                      data-testid={`input-tier-threshold-${t._key}`}
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Rabatt-modus</div>
+                    <select
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1"
+                      value={t.discountMode}
+                      onChange={(e) => updateTier(t._key, { discountMode: e.target.value })}
+                      data-testid={`select-tier-mode-${t._key}`}
+                    >
+                      <option value="percent_off">% rabatt</option>
+                      <option value="amount_off">Beløp av (øre)</option>
+                      <option value="fixed">Fast pris (øre)</option>
+                    </select>
+                  </div>
+                  <div className="col-span-1">
+                    <div className="text-[11px] text-slate-500 mb-0.5">Verdi</div>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      className="w-full text-sm border border-slate-300 rounded px-2 py-1"
+                      value={t.value}
+                      onChange={(e) => updateTier(t._key, { value: parseInt(e.target.value, 10) || 0 })}
+                      data-testid={`input-tier-value-${t._key}`}
+                    />
+                  </div>
+                  <div className="col-span-1 flex justify-end">
+                    <button
+                      type="button"
+                      className="text-[12px] text-rose-600 border border-rose-200 rounded px-2 py-1 hover:bg-rose-50"
+                      onClick={() => removeTier(t._key)}
+                      data-testid={`button-remove-tier-${t._key}`}
+                    >Slett</button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
+      </Card>
+
+      {/* ---------- Slett ---------- */}
+      {!creating && (
+        <Card title="Faresone" subtitle="Sletting er permanent og kan ikke angres.">
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-sm text-slate-700" data-testid="text-delete-warning">
+              {activeSubscriptionsCount > 0 ? (
+                <span className="text-amber-700">
+                  Kan ikke slette — <strong>{activeSubscriptionsCount}</strong> aktive abonnement{activeSubscriptionsCount === 1 ? "" : "er"} bruker denne planen. Migrer eller kanseller dem først.
+                </span>
+              ) : (
+                <span>Ingen aktive abonnement bruker planen — den kan trygt slettes.</span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="text-sm bg-rose-600 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
+              onClick={onDelete}
+              disabled={isDeleting || activeSubscriptionsCount > 0}
+              data-testid="button-delete-plan"
+            >
+              {isDeleting ? "Sletter…" : "Slett plan"}
+            </button>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function Field({ label, children, hint, required, full }: { label: string; children: React.ReactNode; hint?: string; required?: boolean; full?: boolean }) {
+  return (
+    <div className={full ? "col-span-2" : ""}>
+      <label className="text-[11px] uppercase tracking-wide text-slate-500 block mb-1">
+        {label} {required && <span className="text-rose-500">*</span>}
+      </label>
+      {children}
+      {hint && <div className="text-[11px] text-slate-400 mt-1">{hint}</div>}
+    </div>
+  );
+}

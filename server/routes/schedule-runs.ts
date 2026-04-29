@@ -23,7 +23,7 @@ const createSchema = z.object({
 });
 
 const ALLOWED_MODES = ["weekly", "single", "campaign", "manual", "scheduled"] as const;
-const ALLOWED_STATUSES = ["queued", "running", "completed", "failed", "cancelled"] as const;
+const ALLOWED_STATUSES = ["queued", "scheduled", "dispatching", "running", "completed", "failed", "cancelled"] as const;
 
 function parseCsv(value: unknown, allowed: readonly string[]): string[] {
   if (typeof value !== "string" || !value.trim()) return [];
@@ -202,6 +202,45 @@ export function registerScheduleRunRoutes(app: Express): void {
     } catch (err: unknown) {
       logger.error("ScheduleRuns", "Failed to list schedule runs", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke hente kjøringer" });
+    }
+  });
+
+  // Task #429 — Retry av en feilet schedule-run.
+  // Resetter raden til status='scheduled' med scheduledFor = now slik at den
+  // eksisterende `processScheduledRuns`-jobben plukker den opp ved neste tick.
+  // Tømmer errorMessage og completedAt så aggregat-backfill ikke "ser" den
+  // som ferdig før den faktisk er kjørt på nytt. `startedAt` er notNull i
+  // skjemaet (defaultNow); scheduleren overskriver feltet til ny `now()`
+  // når kjøringen faktisk starter, så vi rører den ikke her.
+  app.post("/api/admin/schedule-runs/:id/retry", requireAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id ?? "").trim();
+      if (!id) return res.status(400).json({ error: "Mangler id" });
+
+      const [existing] = await db
+        .select()
+        .from(scheduleRuns)
+        .where(eq(scheduleRuns.id, id));
+      if (!existing) return res.status(404).json({ error: "Kjøringen finnes ikke" });
+      if (existing.status !== "failed") {
+        return res.status(409).json({ error: `Kan kun prøve på nytt feilete kjøringer (status='${existing.status}')` });
+      }
+
+      const [updated] = await db
+        .update(scheduleRuns)
+        .set({
+          status: "scheduled",
+          scheduledFor: new Date(),
+          errorMessage: null,
+          completedAt: null,
+        })
+        .where(eq(scheduleRuns.id, id))
+        .returning({ id: scheduleRuns.id, status: scheduleRuns.status });
+
+      res.json({ id: updated.id, status: updated.status });
+    } catch (err: unknown) {
+      logger.error("ScheduleRuns", "Failed to retry schedule run", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke prøve kjøringen på nytt" });
     }
   });
 }

@@ -476,14 +476,25 @@ export function registerMarketingPlatformRoutes(app: Express) {
     }
   });
 
-  app.get("/api/auth/gsc/authorize", requireAdmin, async (_req: Request, res: Response) => {
+  app.get("/api/auth/gsc/authorize", requireAdmin, async (req: Request, res: Response) => {
     const clientId = process.env.GOOGLE_ADS_CLIENT_ID;
     if (!clientId) {
       return res.status(500).json({ error: "GOOGLE_ADS_CLIENT_ID ikke konfigurert" });
     }
 
+    // Task #392 — bevar return_to slik at OAuth-callback kan sende admin
+    // tilbake til siden de startet flowen fra (f.eks. /admin/koblinger/ga4).
+    // Vi tillater bare interne /admin-paths for å unngå open-redirect.
+    const rawReturnTo = typeof req.query.return_to === "string" ? req.query.return_to : "";
+    const safeReturnTo = rawReturnTo.startsWith("/admin") && !rawReturnTo.startsWith("//")
+      ? rawReturnTo
+      : "/admin";
+
     const state = crypto.randomBytes(32).toString("hex");
-    const stateData = `oauth_state:${state}:${Date.now()}`;
+    // Vi koder return-to inn i samme sync_frequency-celle som state slik at
+    // callback kan slå opp den samme raden uten å trenge cookies/sessions.
+    const encodedReturnTo = Buffer.from(safeReturnTo, "utf8").toString("base64url");
+    const stateData = `oauth_state:${state}:${Date.now()}:${encodedReturnTo}`;
     const existing = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google_search_console"));
     if (existing.length > 0) {
       await db.update(adPlatformConnections)
@@ -505,11 +516,21 @@ export function registerMarketingPlatformRoutes(app: Express) {
   });
 
   app.get("/api/auth/gsc/callback", async (req: Request, res: Response) => {
+    const baseUrl = process.env.BASE_URL || "https://betakaroten.plus";
+    // Default fallback hvis vi mangler stored state — bevarer gammel oppførsel
+    // (redirect til /admin) men flyt-en vil bli erstattet etter state-lookup.
+    let returnTo = "/admin";
+    const buildRedirect = (params: Record<string, string>) => {
+      const sep = returnTo.includes("?") ? "&" : "?";
+      const qs = new URLSearchParams(params).toString();
+      return `${baseUrl}${returnTo}${sep}${qs}`;
+    };
+
     try {
       const { code, state, error: oauthError } = req.query;
 
       if (oauthError) {
-        return res.redirect(`${process.env.BASE_URL || "https://betakaroten.plus"}/admin?gsc_error=${encodeURIComponent(String(oauthError))}`);
+        return res.redirect(buildRedirect({ gsc_error: String(oauthError) }));
       }
       if (!code || typeof code !== "string") {
         return res.status(400).send("Mangler autorisasjonskode");
@@ -521,9 +542,24 @@ export function registerMarketingPlatformRoutes(app: Express) {
         return res.status(403).send("Ugyldig eller utløpt OAuth state-parameter. Prøv å koble til på nytt.");
       }
 
-      const stateTimestamp = parseInt(storedState.split(":")[2]);
+      // Format: oauth_state:<state>:<ts>[:<base64url-return-to>]
+      const stateParts = storedState.split(":");
+      const stateTimestamp = parseInt(stateParts[2]);
       if (Date.now() - stateTimestamp > 10 * 60 * 1000) {
         return res.status(403).send("OAuth state utløpt. Prøv igjen.");
+      }
+
+      // Task #392 — gjenopprett return_to fra state-cellen. Tom/ugyldig
+      // verdi faller tilbake til /admin (samme oppførsel som før).
+      if (stateParts.length >= 4 && stateParts[3]) {
+        try {
+          const decoded = Buffer.from(stateParts[3], "base64url").toString("utf8");
+          if (decoded.startsWith("/admin") && !decoded.startsWith("//")) {
+            returnTo = decoded;
+          }
+        } catch {
+          // ignorer korrupt return_to og bruk default
+        }
       }
 
       const clientId = process.env.GOOGLE_ADS_CLIENT_ID!;
@@ -545,7 +581,7 @@ export function registerMarketingPlatformRoutes(app: Express) {
       if (!tokenRes.ok) {
         const errorBody = await tokenRes.text();
         logger.error("MarketingPlatform", "GSC OAuth token exchange failed", { status: String(tokenRes.status), body: errorBody });
-        return res.redirect(`${process.env.BASE_URL || "https://betakaroten.plus"}/admin?gsc_error=${encodeURIComponent("Token exchange failed: " + tokenRes.status)}`);
+        return res.redirect(buildRedirect({ gsc_error: "Token exchange failed: " + tokenRes.status }));
       }
 
       const tokenData = await tokenRes.json() as { access_token?: string; refresh_token?: string; expires_in?: number };
@@ -585,7 +621,7 @@ export function registerMarketingPlatformRoutes(app: Express) {
       }
 
       logger.error("MarketingPlatform", "Google Search Console refresh token saved successfully", {});
-      res.redirect(`${process.env.BASE_URL || "https://betakaroten.plus"}/admin?gsc_connected=1`);
+      res.redirect(buildRedirect({ gsc_connected: "1" }));
     } catch (error: unknown) {
       logger.error("MarketingPlatform", "GSC OAuth callback error", { error: String(error) });
       res.status(500).send(`OAuth-feil: ${String(error)}`);

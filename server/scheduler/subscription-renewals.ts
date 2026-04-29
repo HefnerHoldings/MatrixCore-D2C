@@ -14,24 +14,113 @@ import { invalidateOrderCaches } from "../cache";
 
 let isRunning = false;
 
+export interface RenewalRunPreview {
+  subscriptionId: string;
+  customerName: string | null;
+  unitPriceOre: number;
+  quantity: number;
+  totalAmountOre: number;
+  nextBillingAt: string;
+  status: "would-renew" | "skipped" | "error";
+  reason?: string;
+}
+
 export interface RenewalRunResult {
   considered: number;
   renewed: number;
   skipped: number;
   errors: number;
+  totalAmountOre: number;
+  dryRun: boolean;
+  previews: RenewalRunPreview[];
 }
 
-export async function processSubscriptionRenewals(now: Date = new Date()): Promise<RenewalRunResult> {
-  if (isRunning) return { considered: 0, renewed: 0, skipped: 0, errors: 0 };
-  isRunning = true;
-  const result: RenewalRunResult = { considered: 0, renewed: 0, skipped: 0, errors: 0 };
-  try {
-    // 1. Auto-resume any paused subs whose pause window has elapsed.
-    const resumed = await subStorage.resumeExpiredPauses(now);
-    if (resumed > 0) logger.info("SubRenewals", `Resumed ${resumed} paused subscription(s)`);
+export interface ProcessRenewalsOptions {
+  dryRun?: boolean;
+  // Når satt: kun dette ene abonnementet behandles. Brukes av "tving fornying nå"
+  // — vi hopper over due-sjekken slik at kundeservice kan kjøre fornying selv om
+  // nextBillingAt er litt i framtiden.
+  subscriptionId?: string;
+  // Når true (kun gyldig sammen med subscriptionId): hopp over due-sjekken.
+  // Force bypasser KUN timing (nextBillingAt) — engine='internal' og en
+  // akseptabel status (active/past_due) er fortsatt påkrevd for å unngå at vi
+  // fakturerer kansellerte/eksterne abonnementer.
+  force?: boolean;
+  // Hvor kjøringen kommer fra — brukes til renewal_runs.triggerSource. Når dette
+  // er satt loggføres kjøringen automatisk (én rad per kjøring, single source
+  // of truth).
+  triggerSource?: string;
+  triggeredByUserId?: string | null;
+  notes?: string | null;
+}
 
-    // 2. Find due subscriptions.
-    const due = await subStorage.findDueSubscriptions(now, 200);
+function customerNameOf(parentOrder: { firstName?: string | null; lastName?: string | null; email?: string | null; phone?: string | null } | undefined): string | null {
+  if (!parentOrder) return null;
+  const fn = (parentOrder.firstName || "").trim();
+  const ln = (parentOrder.lastName || "").trim();
+  const full = `${fn} ${ln}`.trim();
+  if (full) return full;
+  return parentOrder.email || parentOrder.phone || null;
+}
+
+export async function processSubscriptionRenewals(
+  now: Date = new Date(),
+  options: ProcessRenewalsOptions = {},
+): Promise<RenewalRunResult> {
+  const dryRun = options.dryRun === true;
+  const force = options.force === true && !!options.subscriptionId;
+
+  // Vi tillater dry-run å kjøre parallelt med en ekte jobb (den skriver ikke),
+  // men vi blokkerer to ekte jobber fra å kjøre samtidig.
+  if (!dryRun) {
+    if (isRunning) return { considered: 0, renewed: 0, skipped: 0, errors: 0, totalAmountOre: 0, dryRun, previews: [] };
+    isRunning = true;
+  }
+
+  const result: RenewalRunResult = {
+    considered: 0,
+    renewed: 0,
+    skipped: 0,
+    errors: 0,
+    totalAmountOre: 0,
+    dryRun,
+    previews: [],
+  };
+
+  try {
+    // 1. Auto-resume any paused subs whose pause window has elapsed (kun ved
+    //    ekte kjøring — dry-run skal ikke skrive noe).
+    if (!dryRun && !options.subscriptionId) {
+      const resumed = await subStorage.resumeExpiredPauses(now);
+      if (resumed > 0) logger.info("SubRenewals", `Resumed ${resumed} paused subscription(s)`);
+    }
+
+    // 2. Find subscriptions to consider.
+    let due: Awaited<ReturnType<typeof subStorage.findDueSubscriptions>>;
+    if (options.subscriptionId) {
+      const single = await subStorage.getSubscription(options.subscriptionId);
+      if (!single) {
+        return result;
+      }
+      // Force bypasser KUN timing (nextBillingAt). Uavhengig av force krever vi
+      // at abonnementet er på den interne motoren og har en fakturer-bar status,
+      // ellers risikerer vi å fornye et eksternt eller kansellert abonnement.
+      const allowedStatuses = new Set(["active", "past_due"]);
+      if (single.engine !== "internal" || !allowedStatuses.has(single.status)) {
+        return result;
+      }
+      if (!force) {
+        if (!single.nextBillingAt || single.nextBillingAt > now) {
+          return result;
+        }
+      }
+      due = [single];
+    } else {
+      // Dry-run innen vindu på 24 timer fram (ikke bare det som er forfalt akkurat nå).
+      const horizon = dryRun ? new Date(now.getTime() + 24 * 60 * 60 * 1000) : now;
+      due = await subStorage.findDueSubscriptions(horizon, 200);
+    }
+
     result.considered = due.length;
     if (due.length === 0) return result;
 
@@ -40,6 +129,18 @@ export async function processSubscriptionRenewals(now: Date = new Date()): Promi
         if (!sub.planId || !sub.cycleFrequencyUnit || !sub.cycleFrequencyValue || !sub.sourceOrderId) {
           logger.warn("SubRenewals", `Skipping ${sub.id} — missing plan/cycle/source order config`);
           result.skipped += 1;
+          if (dryRun) {
+            result.previews.push({
+              subscriptionId: sub.id,
+              customerName: null,
+              unitPriceOre: 0,
+              quantity: 0,
+              totalAmountOre: 0,
+              nextBillingAt: (sub.nextBillingAt || now).toISOString(),
+              status: "skipped",
+              reason: "Mangler plan/syklus/kilde-ordre",
+            });
+          }
           continue;
         }
 
@@ -53,18 +154,39 @@ export async function processSubscriptionRenewals(now: Date = new Date()): Promi
         if (!plan) {
           logger.warn("SubRenewals", `Skipping ${sub.id} — plan ${sub.planId} not found`);
           result.skipped += 1;
+          if (dryRun) {
+            result.previews.push({
+              subscriptionId: sub.id,
+              customerName: customerNameOf(parentOrder),
+              unitPriceOre: 0,
+              quantity: 0,
+              totalAmountOre: 0,
+              nextBillingAt: (sub.nextBillingAt || now).toISOString(),
+              status: "skipped",
+              reason: "Plan ikke funnet",
+            });
+          }
           continue;
         }
         if (!parentOrder) {
           logger.warn("SubRenewals", `Skipping ${sub.id} — source order ${sub.sourceOrderId} not found`);
           result.skipped += 1;
+          if (dryRun) {
+            result.previews.push({
+              subscriptionId: sub.id,
+              customerName: null,
+              unitPriceOre: 0,
+              quantity: 0,
+              totalAmountOre: 0,
+              nextBillingAt: (sub.nextBillingAt || now).toISOString(),
+              status: "skipped",
+              reason: "Kilde-ordre ikke funnet",
+            });
+          }
           continue;
         }
 
         const cycleNumber = (sub.currentCycleNumber || 0) + 1;
-        // Task #194: when this subscription was opened by a campaign that
-        // chose a non-default starting phase, propagate that phase id into
-        // the pricing engine so it skips the plan's earlier phases.
         const pricingPhases = phases.map(p => ({
           sequence: p.sequence,
           kind: p.kind,
@@ -89,6 +211,24 @@ export async function processSubscriptionRenewals(now: Date = new Date()): Promi
           now,
         });
 
+        const quantity = sub.quantityPerDelivery || 1;
+        const orderTotalOre = price.unitPrice * quantity;
+
+        if (dryRun) {
+          result.previews.push({
+            subscriptionId: sub.id,
+            customerName: customerNameOf(parentOrder),
+            unitPriceOre: price.unitPrice,
+            quantity,
+            totalAmountOre: orderTotalOre,
+            nextBillingAt: (sub.nextBillingAt || now).toISOString(),
+            status: "would-renew",
+          });
+          result.renewed += 1;
+          result.totalAmountOre += orderTotalOre;
+          continue;
+        }
+
         const nextBillingAt = subStorage.computeNextBillingAt(
           sub.nextBillingAt || now,
           sub.cycleFrequencyUnit,
@@ -99,7 +239,7 @@ export async function processSubscriptionRenewals(now: Date = new Date()): Promi
           subscription: sub,
           parentOrder,
           unitPrice: price.unitPrice,
-          quantity: sub.quantityPerDelivery || 1,
+          quantity,
           productName: plan.productName,
           productSlug: plan.productSlug,
           productId: plan.productId,
@@ -127,18 +267,54 @@ export async function processSubscriptionRenewals(now: Date = new Date()): Promi
         }
 
         result.renewed += 1;
+        result.totalAmountOre += orderTotalOre;
       } catch (err) {
         result.errors += 1;
         logger.error("SubRenewals", `Failed to renew ${sub.id}: ${err instanceof Error ? err.message : String(err)}`);
+        if (dryRun) {
+          result.previews.push({
+            subscriptionId: sub.id,
+            customerName: null,
+            unitPriceOre: 0,
+            quantity: 0,
+            totalAmountOre: 0,
+            nextBillingAt: (sub.nextBillingAt || now).toISOString(),
+            status: "error",
+            reason: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
     }
 
-    if (result.renewed > 0) {
+    if (!dryRun && result.renewed > 0) {
       invalidateOrderCaches();
       logger.info("SubRenewals", `Renewed ${result.renewed}/${result.considered} due subscription(s); ${result.skipped} skipped, ${result.errors} errors`);
     }
   } finally {
-    isRunning = false;
+    if (!dryRun) isRunning = false;
   }
+
+  // Logg kjøringen til renewal_runs slik at admin-historikken er komplett
+  // — uavhengig av om kjøringen kom fra scheduler eller en admin-rute.
+  if (options.triggerSource) {
+    try {
+      await subStorage.recordRenewalRun({
+        finishedAt: new Date(),
+        processed: result.considered,
+        succeeded: result.renewed,
+        failed: result.errors,
+        skipped: result.skipped,
+        totalAmountOre: result.totalAmountOre,
+        dryRun,
+        subscriptionId: options.subscriptionId ?? null,
+        triggeredByUserId: options.triggeredByUserId ?? null,
+        triggerSource: options.triggerSource,
+        notes: options.notes ?? null,
+      });
+    } catch (err) {
+      logger.warn("SubRenewals", `Failed to record renewal_runs row: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   return result;
 }

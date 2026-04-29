@@ -1,15 +1,49 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { ChurnRisikoDetaljDrawerOverlay, ChurnRisikoRecord } from "./ChurnRisikoDetaljDrawer";
+import { AbonnementDetaljDrawer } from "@/components/admin/AbonnementDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useToast } from "@/hooks/use-toast";
 import {
   useCustomerStats,
   useMonthlyRevenue,
   useSubscriptionStats,
   useAtRiskSubscriptions,
+  useInternalSubscriptions,
+  useSubscriptionPlansLite,
+  usePauseSubscription,
+  useResumeSubscription,
+  useSkipNextSubscription,
+  useCancelSubscription,
+  useDryRunRenewals,
+  useForceRunRenewals,
+  useRenewalRuns,
   formatNok,
   type AtRiskSubscriptionRow,
+  type InternalSubscriptionNextWindow,
+  type InternalSubscriptionRow,
+  type RenewalRunResult,
+  type RenewalRunRow,
+  type SubscriptionPlanLite,
 } from "@/hooks/useAdminApi";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("abo");
@@ -101,6 +135,770 @@ function oreToK(ore: number): number {
   return Math.round(ore / 100 / 1000);
 }
 
+// =====================================================================
+// Task #384 — Alle abonnementer: paginert liste med søk + filter +
+// hurtighandlinger.
+// =====================================================================
+
+const STATUS_FILTERS: { id: string; label: string }[] = [
+  { id: "active", label: "Aktiv" },
+  { id: "paused", label: "Pauset" },
+  { id: "on-hold", label: "Fakturahold" },
+  { id: "cancelled", label: "Kansellert" },
+  { id: "expired", label: "Utløpt" },
+];
+
+const WINDOW_FILTERS: { id: InternalSubscriptionNextWindow; label: string }[] = [
+  { id: "today", label: "I dag" },
+  { id: "next7", label: "Neste 7 d" },
+  { id: "next30", label: "Neste 30 d" },
+  { id: "overdue", label: "Forsinket" },
+];
+
+const PAGE_SIZE = 25;
+
+function statusBadgeClass(status: string): string {
+  switch (status) {
+    case "active": return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    case "paused": return "bg-amber-50 text-amber-700 border-amber-200";
+    case "on-hold": return "bg-rose-50 text-rose-700 border-rose-200";
+    case "pending-cancel": return "bg-orange-50 text-orange-700 border-orange-200";
+    case "cancelled": return "bg-slate-100 text-slate-600 border-slate-200";
+    case "expired": return "bg-stone-100 text-stone-600 border-stone-200";
+    default: return "bg-slate-100 text-slate-600 border-slate-200";
+  }
+}
+
+function rowName(s: InternalSubscriptionRow): string {
+  const fn = (s.firstName || "").trim();
+  const ln = (s.lastName || "").trim();
+  const full = `${fn} ${ln}`.trim();
+  if (full) return full;
+  if (s.email) return s.email;
+  if (s.phone) return s.phone;
+  return "Ukjent kunde";
+}
+
+function periodLabel(unit: string | null): string {
+  if (!unit) return "—";
+  switch (unit) {
+    case "day": return "dag";
+    case "week": return "uke";
+    case "month": return "mnd";
+    case "year": return "år";
+    default: return unit;
+  }
+}
+
+function planLabel(planId: string | null, plans: SubscriptionPlanLite[] | undefined): string {
+  if (!planId) return "—";
+  const found = plans?.find((p) => p.id === planId);
+  if (found) return found.name;
+  return `Plan ${planId.slice(0, 6)}`;
+}
+
+function formatDateNo(date: string | null): string {
+  if (!date) return "—";
+  try {
+    return new Date(date).toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" });
+  } catch {
+    return "—";
+  }
+}
+
+function formatMrr(s: InternalSubscriptionRow): string {
+  if (s.recurringAmount == null) return "—";
+  const kr = Math.round(s.recurringAmount / 100);
+  return `${formatNok(kr)} kr / ${periodLabel(s.billingPeriod)}`;
+}
+
+function useDebounce<T>(value: T, delay: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(t);
+  }, [value, delay]);
+  return debounced;
+}
+
+function FilterChip({ active, onClick, children, testId }: { active: boolean; onClick: () => void; children: React.ReactNode; testId: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={testId}
+      className={`text-[11px] px-2.5 py-1 rounded-full border transition ${
+        active
+          ? `${accent.bg} text-white border-transparent`
+          : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function StateRow({ children, testId }: { children: React.ReactNode; testId: string }) {
+  return (
+    <tr><td colSpan={7} className="py-6 text-center text-[12px] text-slate-500" data-testid={testId}>{children}</td></tr>
+  );
+}
+
+function AlleAbonnementerSeksjon({
+  onOpenAbo,
+}: {
+  onOpenAbo: (id: string, customerName: string) => void;
+}) {
+  const { toast } = useToast();
+  const [statusFilter, setStatusFilter] = useState<string | null>(null);
+  const [planFilter, setPlanFilter] = useState<string[]>([]);
+  const [windowFilter, setWindowFilter] = useState<InternalSubscriptionNextWindow | null>(null);
+  const [searchInput, setSearchInput] = useState("");
+  const [offset, setOffset] = useState(0);
+  const debouncedSearch = useDebounce(searchInput.trim(), 300);
+
+  // Når filtere endres må vi tilbakestille pagineringen.
+  useEffect(() => { setOffset(0); }, [statusFilter, planFilter.join(","), windowFilter, debouncedSearch]);
+
+  const planFilterId = planFilter.length === 1 ? planFilter[0] : undefined;
+  const listQ = useInternalSubscriptions({
+    status: statusFilter ?? undefined,
+    planId: planFilterId,
+    nextWindow: windowFilter ?? undefined,
+    search: debouncedSearch || undefined,
+    limit: PAGE_SIZE,
+    offset,
+  });
+  const plansQ = useSubscriptionPlansLite();
+
+  // Klient-side filtrering for multi-plan (backend støtter bare én planId).
+  const filteredRows = useMemo(() => {
+    const rows = listQ.data?.rows ?? [];
+    if (planFilter.length <= 1) return rows;
+    const set = new Set(planFilter);
+    return rows.filter((r) => r.planId && set.has(r.planId));
+  }, [listQ.data, planFilter]);
+
+  const totalRaw = listQ.data?.total ?? 0;
+  // Når vi multi-filtrerer på plan klientsiden er totalen vanskelig å regne
+  // ut eksakt — vis "≥ N" så brukeren ikke blir lurt.
+  const totalIsApprox = planFilter.length > 1;
+  const totalLabel = totalIsApprox ? `≥ ${filteredRows.length}` : String(totalRaw);
+
+  const pauseM = usePauseSubscription();
+  const resumeM = useResumeSubscription();
+  const skipM = useSkipNextSubscription();
+  const cancelM = useCancelSubscription();
+  const forceRenewM = useForceRunRenewals();
+  const [forceTarget, setForceTarget] = useState<InternalSubscriptionRow | null>(null);
+
+  const togglePlan = (id: string) => {
+    setPlanFilter((prev) => prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]);
+  };
+
+  const runAction = useCallback(async (
+    action: "pause" | "resume" | "skip" | "cancel" | "force-renewal",
+    row: InternalSubscriptionRow,
+  ) => {
+    try {
+      const name = rowName(row);
+      if (action === "pause") {
+        await pauseM.mutateAsync({ id: row.id });
+        toast({ title: "Abonnement pauset", description: `${name} er satt på pause.` });
+      } else if (action === "resume") {
+        await resumeM.mutateAsync({ id: row.id });
+        toast({ title: "Abonnement gjenopptatt", description: `${name} løper igjen.` });
+      } else if (action === "skip") {
+        await skipM.mutateAsync({ id: row.id });
+        toast({ title: "Hoppet over neste fornying", description: `Neste runde for ${name} er hoppet over.` });
+      } else if (action === "cancel") {
+        await cancelM.mutateAsync({ id: row.id, atPeriodEnd: true });
+        toast({ title: "Sagt opp ved periodeslutt", description: `${name} avsluttes når inneværende periode er ute.` });
+      } else if (action === "force-renewal") {
+        // Krever bekreftelse — åpne modal i stedet for å kjøre direkte.
+        setForceTarget(row);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Ukjent feil";
+      toast({ title: "Handlingen feilet", description: message, variant: "destructive" });
+    }
+  }, [pauseM, resumeM, skipM, cancelM, toast]);
+
+  const confirmForceRenewal = useCallback(async () => {
+    if (!forceTarget) return;
+    const target = forceTarget;
+    setForceTarget(null);
+    try {
+      const result = await forceRenewM.mutateAsync({ subscriptionId: target.id, force: true });
+      const name = rowName(target);
+      if (result.errors > 0) {
+        toast({
+          title: "Tving fornying — feilet",
+          description: `${name}: ${result.errors} feil. Sjekk siste-kjøring-loggen.`,
+          variant: "destructive",
+        });
+      } else if (result.renewed > 0) {
+        toast({
+          title: "Fornying tvunget",
+          description: `${name} fornyet for ${formatNok(Math.round(result.totalAmountOre / 100))} kr.`,
+        });
+      } else {
+        toast({
+          title: "Ingen fornying utført",
+          description: `${name}: ${result.skipped} hoppet over (ikke klar?).`,
+        });
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Ukjent feil";
+      toast({ title: "Tving fornying — feilet", description: message, variant: "destructive" });
+    }
+  }, [forceTarget, forceRenewM, toast]);
+
+  const pageStart = totalRaw === 0 ? 0 : offset + 1;
+  const pageEnd = Math.min(offset + PAGE_SIZE, totalRaw);
+  const canPrev = offset > 0;
+  const canNext = !totalIsApprox && offset + PAGE_SIZE < totalRaw;
+
+  return (
+    <Card
+      title="Alle abonnementer"
+      subtitle={listQ.isSuccess ? `${totalLabel} treff · viser ${pageStart}–${pageEnd}` : "Henter abonnementer…"}
+      action={
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Søk navn, e-post eller telefon"
+            className="text-[12px] px-3 py-1.5 border border-slate-200 rounded-md w-64 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            data-testid="input-subscription-search"
+          />
+        </div>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1">Status</span>
+          <FilterChip active={statusFilter === null} onClick={() => setStatusFilter(null)} testId="chip-status-all">Alle</FilterChip>
+          {STATUS_FILTERS.map((f) => (
+            <FilterChip
+              key={f.id}
+              active={statusFilter === f.id}
+              onClick={() => setStatusFilter(statusFilter === f.id ? null : f.id)}
+              testId={`chip-status-${f.id}`}
+            >
+              {f.label}
+            </FilterChip>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1">Fornying</span>
+          <FilterChip active={windowFilter === null} onClick={() => setWindowFilter(null)} testId="chip-window-any">Når som helst</FilterChip>
+          {WINDOW_FILTERS.map((f) => (
+            <FilterChip
+              key={f.id}
+              active={windowFilter === f.id}
+              onClick={() => setWindowFilter(windowFilter === f.id ? null : f.id)}
+              testId={`chip-window-${f.id}`}
+            >
+              {f.label}
+            </FilterChip>
+          ))}
+        </div>
+
+        {(plansQ.data?.length ?? 0) > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1">Plan</span>
+            {plansQ.data!.map((p) => (
+              <FilterChip
+                key={p.id}
+                active={planFilter.includes(p.id)}
+                onClick={() => togglePlan(p.id)}
+                testId={`chip-plan-${p.id}`}
+              >
+                {p.name}
+              </FilterChip>
+            ))}
+            {planFilter.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPlanFilter([])}
+                className="text-[11px] text-slate-500 underline hover:text-slate-700"
+                data-testid="link-plan-clear"
+              >
+                Nullstill
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm" data-testid="table-internal-subscriptions">
+          <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+            <tr>
+              <th className="text-left py-2">Kunde</th>
+              <th className="text-left">Plan</th>
+              <th className="text-left">Status</th>
+              <th className="text-left">Neste fornying</th>
+              <th className="text-right">MRR</th>
+              <th className="text-right">Sist endret</th>
+              <th className="text-right pr-1">Handling</th>
+            </tr>
+          </thead>
+          <tbody>
+            {listQ.isLoading && <StateRow testId="state-list-loading">Henter abonnementer…</StateRow>}
+            {listQ.isError && <StateRow testId="state-list-error">Feil: {(listQ.error as Error).message}</StateRow>}
+            {listQ.isSuccess && filteredRows.length === 0 && (
+              <StateRow testId="state-list-empty">Ingen abonnementer matcher filteret.</StateRow>
+            )}
+            {filteredRows.map((s) => {
+              const isCancelled = s.status === "cancelled" || s.status === "expired";
+              const isPaused = s.status === "paused";
+              const openDrawer = () => onOpenAbo(s.id, rowName(s));
+              return (
+                <tr
+                  key={s.id}
+                  className="border-b border-slate-50 last:border-0 hover:bg-slate-50 cursor-pointer focus:outline-none focus:bg-slate-100 transition"
+                  onClick={openDrawer}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDrawer(); } }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Åpne detaljer for ${rowName(s)}`}
+                  data-testid={`row-subscription-${s.id}`}
+                >
+                  <td className="py-2.5">
+                    <div className="font-medium text-slate-800" data-testid={`text-name-${s.id}`}>{rowName(s)}</div>
+                    <div className="text-[11px] text-slate-500">{s.email || s.phone || "—"}</div>
+                  </td>
+                  <td className="text-[12px] text-slate-600" data-testid={`text-plan-${s.id}`}>{planLabel(s.planId, plansQ.data)}</td>
+                  <td>
+                    <span className={`inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full ${statusBadgeClass(s.status)}`} data-testid={`badge-status-${s.id}`}>
+                      {statusLabel(s.status)}
+                      {s.cancelAtPeriodEnd ? <span className="ml-1 text-[9px] opacity-70">· slutt v/period</span> : null}
+                    </span>
+                  </td>
+                  <td className="text-[12px] text-slate-600" data-testid={`text-next-${s.id}`}>{formatDateNo(s.nextBillingAt)}</td>
+                  <td className="text-right text-[12px] text-slate-700 tabular-nums" data-testid={`text-mrr-${s.id}`}>{formatMrr(s)}</td>
+                  <td className="text-right text-[11px] text-slate-500" data-testid={`text-updated-${s.id}`}>{formatDateNo(s.updatedAt)}</td>
+                  <td className="text-right pr-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          className="text-[11px] px-2 py-1 border border-slate-200 rounded-md hover:bg-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          data-testid={`button-actions-${s.id}`}
+                          aria-label={`Åpne handlinger for ${rowName(s)}`}
+                        >
+                          ⋯
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-52">
+                        <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-slate-400">Hurtighandlinger</DropdownMenuLabel>
+                        {isPaused ? (
+                          <DropdownMenuItem
+                            onSelect={() => runAction("resume", s)}
+                            data-testid={`action-resume-${s.id}`}
+                          >
+                            Gjenoppta abonnement
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem
+                            onSelect={() => runAction("pause", s)}
+                            disabled={isCancelled}
+                            data-testid={`action-pause-${s.id}`}
+                          >
+                            Pause abonnement
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem
+                          onSelect={() => runAction("skip", s)}
+                          disabled={isCancelled || isPaused}
+                          data-testid={`action-skip-${s.id}`}
+                        >
+                          Hopp over neste fornying
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => runAction("force-renewal", s)}
+                          disabled={isCancelled}
+                          data-testid={`action-force-renewal-${s.id}`}
+                        >
+                          Tving fornying nå
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onSelect={() => runAction("cancel", s)}
+                          disabled={isCancelled || (s.cancelAtPeriodEnd ?? false)}
+                          className="text-rose-600 focus:text-rose-700"
+                          data-testid={`action-cancel-${s.id}`}
+                        >
+                          Si opp ved periodeslutt
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-100 text-[12px] text-slate-500">
+        <div data-testid="text-pagination-info">
+          {totalRaw === 0 ? "Ingen treff" : `Viser ${pageStart}–${pageEnd} av ${totalLabel}`}
+          {totalIsApprox && <span className="ml-2 text-[10px] uppercase tracking-wider text-amber-600">multi-plan filter aktivt</span>}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+            disabled={!canPrev}
+            className="px-3 py-1 border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+            data-testid="button-page-prev"
+          >
+            ← Forrige
+          </button>
+          <button
+            type="button"
+            onClick={() => setOffset(offset + PAGE_SIZE)}
+            disabled={!canNext}
+            className="px-3 py-1 border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+            data-testid="button-page-next"
+          >
+            Neste →
+          </button>
+        </div>
+      </div>
+      <AlertDialog
+        open={forceTarget !== null}
+        onOpenChange={(open) => { if (!open) setForceTarget(null); }}
+      >
+        <AlertDialogContent data-testid="dialog-confirm-force-renewal-row">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Tving fornying nå?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {forceTarget ? (
+                <>Dette vil opprette en ny fornyings-ordre for <span className="font-semibold text-slate-800">{rowName(forceTarget)}</span> umiddelbart, selv om <span className="font-mono">nextBillingAt</span> ligger litt fram i tid. Handlingen kan ikke angres.</>
+              ) : "Velg et abonnement først."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-confirm-force-cancel">Avbryt</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmForceRenewal}
+              className="bg-rose-600 hover:bg-rose-700 text-white"
+              data-testid="button-confirm-force-ok"
+            >
+              Ja, kjør fornying
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Card>
+  );
+}
+
+// =====================================================================
+// Task #387 — Fornyelses-kontroll: dry-run, force-run og kjørings-historikk
+// =====================================================================
+
+function formatDateTimeNo(value: string | null): string {
+  if (!value) return "—";
+  try {
+    return new Date(value).toLocaleString("nb-NO", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "—";
+  }
+}
+
+function triggerSourceLabel(source: string): string {
+  switch (source) {
+    case "scheduler": return "Planlagt";
+    case "manual-all": return "Manuell";
+    case "manual-dry": return "Dry-run";
+    case "manual-single": return "Manuell · enkelt";
+    case "manual-dry-single": return "Dry-run · enkelt";
+    case "manual-force-single": return "Tvunget · enkelt";
+    default: return source;
+  }
+}
+
+function PreviewBadge({ status }: { status: "would-renew" | "skipped" | "error" }) {
+  const cls = status === "would-renew"
+    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+    : status === "skipped"
+      ? "bg-slate-100 text-slate-600 border-slate-200"
+      : "bg-rose-50 text-rose-700 border-rose-200";
+  const label = status === "would-renew" ? "Ville fornyes" : status === "skipped" ? "Hopper over" : "Feil";
+  return (
+    <span className={`inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full ${cls}`}>{label}</span>
+  );
+}
+
+function FornyelsesKontrollSeksjon() {
+  const { toast } = useToast();
+  const dryRunM = useDryRunRenewals();
+  const forceRunM = useForceRunRenewals();
+  const runsQ = useRenewalRuns(20);
+
+  const [preview, setPreview] = useState<RenewalRunResult | null>(null);
+  const [lastResult, setLastResult] = useState<RenewalRunResult | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const runDryRun = useCallback(async () => {
+    try {
+      const result = await dryRunM.mutateAsync({});
+      setPreview(result);
+      toast({
+        title: "Dry-run fullført",
+        description: `${result.renewed} av ${result.considered} ville fornyes — ${formatNok(Math.round(result.totalAmountOre / 100))} kr totalt.`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Ukjent feil";
+      toast({ title: "Dry-run feilet", description: message, variant: "destructive" });
+    }
+  }, [dryRunM, toast]);
+
+  const runForceRun = useCallback(async () => {
+    setConfirmOpen(false);
+    try {
+      const result = await forceRunM.mutateAsync({});
+      setLastResult(result);
+      setPreview(null);
+      if (result.errors > 0) {
+        toast({
+          title: "Fornying ferdig — med feil",
+          description: `${result.renewed} fornyet · ${result.errors} feil · ${result.skipped} hoppet over.`,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Fornying ferdig",
+          description: `${result.renewed} fornyet · ${formatNok(Math.round(result.totalAmountOre / 100))} kr totalt.`,
+        });
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Ukjent feil";
+      toast({ title: "Fornying feilet", description: message, variant: "destructive" });
+    }
+  }, [forceRunM, toast]);
+
+  const last = runsQ.data?.last ?? null;
+  const runs = runsQ.data?.runs ?? [];
+  const isBusy = dryRunM.isPending || forceRunM.isPending;
+
+  return (
+    <>
+      <Card
+        title="Fornyelses-kontroll"
+        subtitle="Dry-run for å se hva som ville skje, force-run for å kjøre jobben manuelt"
+        action={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={runDryRun}
+              disabled={isBusy}
+              className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              data-testid="button-renewal-dry-run"
+            >
+              {dryRunM.isPending ? "Kjører dry-run…" : "Dry-run (24 t)"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              disabled={isBusy}
+              className={`text-[12px] ${accent.bg} text-white rounded-md px-3 py-1.5 hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed`}
+              data-testid="button-renewal-force-run"
+            >
+              {forceRunM.isPending ? "Kjører…" : "Force-run nå"}
+            </button>
+          </div>
+        }
+      >
+        {/* Siste-kjøring-kort + KPI-rad */}
+        <div className="grid grid-cols-4 gap-3 mb-4">
+          <div className="border border-slate-200 rounded-md p-3 bg-slate-50/60" data-testid="card-last-run">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">Siste ekte kjøring</div>
+            <div className="text-[14px] font-semibold text-slate-800 mt-1" data-testid="text-last-run-time">
+              {last ? formatDateTimeNo(last.startedAt) : "—"}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5" data-testid="text-last-run-source">
+              {last ? triggerSourceLabel(last.triggerSource) : "Ingen kjøring registrert ennå"}
+            </div>
+          </div>
+          <div className="border border-slate-200 rounded-md p-3" data-testid="card-last-processed">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">Behandlet</div>
+            <div className="text-[18px] font-semibold text-slate-800 mt-1 tabular-nums" data-testid="text-last-processed">
+              {last ? last.processed : "—"}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">vurderte abos</div>
+          </div>
+          <div className="border border-slate-200 rounded-md p-3" data-testid="card-last-succeeded">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">Vellykket</div>
+            <div className="text-[18px] font-semibold text-emerald-700 mt-1 tabular-nums" data-testid="text-last-succeeded">
+              {last ? last.succeeded : "—"}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {last ? `${formatNok(Math.round(last.totalAmountOre / 100))} kr fakturert` : "—"}
+            </div>
+          </div>
+          <div className="border border-slate-200 rounded-md p-3" data-testid="card-last-failed">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500">Feilet</div>
+            <div className={`text-[18px] font-semibold mt-1 tabular-nums ${last && last.failed > 0 ? "text-rose-600" : "text-slate-800"}`} data-testid="text-last-failed">
+              {last ? last.failed : "—"}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {last ? `${last.skipped} hoppet over` : "—"}
+            </div>
+          </div>
+        </div>
+
+        {/* Resultat-badge for ferskeste kjøring (force-run-utfall) */}
+        {lastResult && (
+          <div className="mb-4 p-3 border border-emerald-200 bg-emerald-50 rounded-md text-[12px]" data-testid="badge-force-result">
+            <div className="font-semibold text-emerald-800">Resultat fra siste force-run</div>
+            <div className="text-emerald-700 mt-1">
+              {lastResult.renewed} vellykket · {lastResult.errors} feilet · {lastResult.skipped} hoppet over · totalt {formatNok(Math.round(lastResult.totalAmountOre / 100))} kr
+            </div>
+          </div>
+        )}
+
+        {/* Dry-run-preview */}
+        {preview && (
+          <div className="mb-4 border border-blue-200 bg-blue-50/60 rounded-md p-3" data-testid="panel-dry-run-preview">
+            <div className="flex items-center justify-between mb-2">
+              <div>
+                <div className="text-[12px] font-semibold text-blue-900">Dry-run-preview (neste 24 t)</div>
+                <div className="text-[11px] text-blue-700 mt-0.5">
+                  {preview.renewed} ville fornyes · {preview.skipped} hoppes over · {preview.errors} feil · totalt {formatNok(Math.round(preview.totalAmountOre / 100))} kr
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreview(null)}
+                className="text-[11px] text-slate-500 hover:text-slate-700"
+                data-testid="button-clear-preview"
+              >
+                Lukk
+              </button>
+            </div>
+            {preview.previews.length === 0 ? (
+              <div className="text-[12px] text-slate-600 italic" data-testid="text-preview-empty">
+                Ingen abonnementer forfaller de neste 24 timene.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-[12px]" data-testid="table-preview">
+                  <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-blue-200">
+                    <tr>
+                      <th className="text-left py-1.5">Kunde</th>
+                      <th className="text-left">Status</th>
+                      <th className="text-left">Neste fornying</th>
+                      <th className="text-right">Beløp</th>
+                      <th className="text-left pl-3">Notat</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.previews.map((p) => (
+                      <tr key={p.subscriptionId} className="border-b border-blue-100 last:border-0" data-testid={`row-preview-${p.subscriptionId}`}>
+                        <td className="py-1.5 text-slate-700">{p.customerName || `Abo ${p.subscriptionId.slice(0, 6)}`}</td>
+                        <td><PreviewBadge status={p.status} /></td>
+                        <td className="text-slate-600">{formatDateTimeNo(p.nextBillingAt)}</td>
+                        <td className="text-right tabular-nums text-slate-700">
+                          {p.totalAmountOre > 0 ? `${formatNok(Math.round(p.totalAmountOre / 100))} kr` : "—"}
+                        </td>
+                        <td className="pl-3 text-[11px] text-slate-500">{p.reason ?? ""}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Kjørings-historikk */}
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-2">Kjørings-historikk · siste 20</div>
+          {runsQ.isLoading && <StateNote testId="state-runs-loading">Henter historikk…</StateNote>}
+          {runsQ.isError && <StateNote testId="state-runs-error" tone="warn">Feil: {(runsQ.error as Error).message}</StateNote>}
+          {runsQ.isSuccess && runs.length === 0 && (
+            <StateNote testId="state-runs-empty">Ingen kjøringer registrert ennå.</StateNote>
+          )}
+          {runs.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-[12px]" data-testid="table-renewal-runs">
+                <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                  <tr>
+                    <th className="text-left py-2">Tidspunkt</th>
+                    <th className="text-left">Type</th>
+                    <th className="text-left">Mål</th>
+                    <th className="text-right">Behandlet</th>
+                    <th className="text-right">Vellykket</th>
+                    <th className="text-right">Feilet</th>
+                    <th className="text-right">Hoppet over</th>
+                    <th className="text-right pr-1">Beløp</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {runs.map((r: RenewalRunRow) => (
+                    <tr key={r.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50" data-testid={`row-renewal-run-${r.id}`}>
+                      <td className="py-2 text-slate-700" data-testid={`text-run-time-${r.id}`}>{formatDateTimeNo(r.startedAt)}</td>
+                      <td>
+                        {r.dryRun ? (
+                          <span className="inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full bg-blue-50 text-blue-700 border-blue-200" data-testid={`badge-run-dry-${r.id}`}>Dry-run</span>
+                        ) : (
+                          <span className="inline-flex items-center text-[10px] px-2 py-0.5 border rounded-full bg-emerald-50 text-emerald-700 border-emerald-200" data-testid={`badge-run-real-${r.id}`}>Ekte</span>
+                        )}
+                      </td>
+                      <td className="text-[11px] text-slate-500">{triggerSourceLabel(r.triggerSource)}{r.subscriptionId ? <span className="ml-1 text-slate-400">· {r.subscriptionId.slice(0, 6)}…</span> : null}</td>
+                      <td className="text-right tabular-nums text-slate-700">{r.processed}</td>
+                      <td className="text-right tabular-nums text-emerald-700 font-medium">{r.succeeded}</td>
+                      <td className={`text-right tabular-nums font-medium ${r.failed > 0 ? "text-rose-600" : "text-slate-400"}`}>{r.failed}</td>
+                      <td className="text-right tabular-nums text-slate-500">{r.skipped}</td>
+                      <td className="text-right tabular-nums text-slate-700 pr-1">
+                        {r.totalAmountOre > 0 ? `${formatNok(Math.round(r.totalAmountOre / 100))} kr` : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent data-testid="dialog-confirm-force-run">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Kjøre fornyelses-jobben nå?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Dette starter den ekte fornyelses-jobben mot alle abonnementer som forfaller. Det opprettes nye fornyings-ordre, sendes til betalings-adapteret og resultatet logges. Bruk dry-run først hvis du er usikker.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-renewal-confirm-cancel">Avbryt</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={runForceRun}
+              className={`${accent.bg} text-white hover:opacity-90`}
+              data-testid="button-renewal-confirm-ok"
+            >
+              Ja, kjør fornying
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
 export default function AbonnementsMotoren() {
   const subStatsQ = useSubscriptionStats();
   const customerStatsQ = useCustomerStats();
@@ -113,6 +911,18 @@ export default function AbonnementsMotoren() {
     return churnRows.find((r) => r.id === id) ?? null;
   }, [churnRows]);
   const [valgtChurn, setValgtChurn] = useOverlayParam<ChurnRisikoRecord>("churn", resolveChurn);
+
+  // Task #385 — `?abo=<id>` åpner detalj-drawer for et abonnement.
+  // Resolveren returnerer bare id-en + et eventuelt customerName-hint
+  // (drawer-komponenten henter selv full detalj fra serveren).
+  type AboHandle = { id: string; customerName?: string };
+  const resolveAbo = useCallback((id: string): AboHandle | null => {
+    return id ? { id } : null;
+  }, []);
+  const [valgtAbo, setValgtAbo] = useOverlayParam<AboHandle>("abo", resolveAbo);
+  const onOpenAbo = useCallback((id: string, customerName: string) => {
+    setValgtAbo({ id, customerName }, id);
+  }, [setValgtAbo]);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
@@ -315,6 +1125,10 @@ export default function AbonnementsMotoren() {
         </Card>
       </div>
 
+      <AlleAbonnementerSeksjon onOpenAbo={onOpenAbo} />
+
+      <FornyelsesKontrollSeksjon />
+
       <Card title="At-risk-abonnementer — prioritert oppfølging"
         subtitle={atRiskQ.isSuccess ? `${churnRows.length} abo som krever handling` : "Henter…"}
         action={<button className={`text-[11px] ${accent.text}`} onClick={goto("kunder")} data-testid="link-all-customers">Se alle kunder →</button>}
@@ -377,6 +1191,13 @@ export default function AbonnementsMotoren() {
       </Card>
     </NerveShell>
     {valgtChurn && <ChurnRisikoDetaljDrawerOverlay record={valgtChurn} onClose={() => setValgtChurn(null)} />}
+    {valgtAbo && (
+      <AbonnementDetaljDrawer
+        id={valgtAbo.id}
+        customerName={valgtAbo.customerName}
+        onClose={() => setValgtAbo(null)}
+      />
+    )}
     </>
   );
 }

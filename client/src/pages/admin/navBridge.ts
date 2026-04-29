@@ -65,6 +65,7 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     auto: { kind: "hubPage", hub: "matrixcore", page: "auto" },
     // oversikt
     aktivitet: { kind: "hubPage", hub: "matrixcore", page: "aktivitet" },
+    driftsko: { kind: "hubPage", hub: "matrixcore", page: "driftsko" },
     // organisasjon & sikkerhet
     "org-profil": { kind: "hubPage", hub: "matrixcore", page: "org-profil" },
     "dom-lok": { kind: "hubPage", hub: "matrixcore", page: "dom-lok" },
@@ -148,6 +149,8 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     feil: { kind: "hubPage", hub: "koblinger", page: "feil" },
     // Tjenester-oversikt (standalone-side, ikke embedded tab i KoblingerHub).
     tjenester: { kind: "hubPage", hub: "koblinger", page: "tjenester" },
+    // Task #392 — dedikert GA4-oppkoblingsflate (standalone-side).
+    ga4: { kind: "hubPage", hub: "koblinger", page: "ga4" },
     webhooks: { kind: "hubPage", hub: "koblinger", page: "webhooks" },
     apinokler: { kind: "hubPage", hub: "koblinger", page: "apinokler" },
     synclog: { kind: "hubPage", hub: "koblinger", page: "synclog" },

@@ -46,6 +46,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       fronts: "Fronts",
       // Regnskaps-rapporter (Task #228)
       "regnskap-rapport": "RegnskapsRapport",
+      // Driftskø — operativ kø av jobber (Task #429)
+      driftsko: "Driftsko",
     },
   },
   nettbutikk: {
@@ -63,6 +65,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       kunder: "KundeVerkstedet",
       abo: "AbonnementsMotoren",
       "abo-kampanjer": "Abokampanjer",
+      // Task #386 — plan-editor for abonnementer
+      "abo-planer": "Abonnementsplaner",
       innboks: "KundeserviceInnboks",
       rma: "Returbehandling",
       loyal: "Lojalitetsprogram",
@@ -112,11 +116,16 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       ann: "Annonser",
       malg: "Malgrupper",
       studio: "AdCreativeStudio",
+      // Task #389 — render-kø-side for ad creative team. Viser alle
+      // jobber fra `video_render_jobs` med live polling, retry og cancel.
+      "studio-ko": "StudioRenderKo",
       kalender: "Publiseringsplan",
       epost: "EpostFlows",
       sms: "SmsFlows",
       mal: "MalBibliotek",
       rapport: "RapportBygger",
+      // Task #395 — E-post-utboks (queue/bounce/retry).
+      utboks: "EpostOutbox",
     },
   },
   koblinger: {
@@ -132,6 +141,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       synclog: "KoblingerHub",
       tracking: "SporingsSnippets",
       feil: "Feilrapport",
+      // Task #393 — sidebar-snarvei "Helse-feil" landes på Koblinger-hub-en
+      // (oversikt) der hver kilde-rad får en HealthDot + "Test kobling nå".
+      "koblinger-helse-feil": "KoblingerHub",
       kilde: "KildeDetalj",
       // Regnskaps-system-konnektorer (Task #228)
       regnskap: "RegnskapsKonnektor",
@@ -142,10 +154,15 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       klarna: "KlarnaBetalinger",
       // Samlet tjeneste-oversikt: SMS, e-post, AI, lagring, betalinger
       tjenester: "Tjenester",
+      // Task #392 — dedikert GA4-oppkoblingsflate (OAuth, property, sync)
+      ga4: "Ga4Konfig",
       // Task #260 — webhook-replay-side. Bruker en `:page/:step`-slug
       // (`betalinger/replay`) slik at URL-en ligger under
       // /admin/koblinger/betalinger/replay som spec'et i tasken.
       "betalinger/replay": "WebhookReplay",
+      // Task #391 — admin-UI for engine-tenants (nøkkelrotasjon, rate-
+      // limit, allowed-origins, scoring-vekter).
+      "engine-tenants": "EngineTenants",
     },
   },
 };

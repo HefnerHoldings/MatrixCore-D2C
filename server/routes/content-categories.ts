@@ -73,7 +73,16 @@ export function registerImageGenerationHandler() {
 
       for (let i = 0; i < ids.length; i++) {
         const id = ids[i];
-        updateProgress(Math.round((i / ids.length) * 100), `Behandler artikkel ${i + 1} av ${ids.length}...`);
+        updateProgress(
+          Math.round((i / ids.length) * 100),
+          `Behandler artikkel ${i + 1} av ${ids.length}...`,
+          {
+            phaseLabel: `Artikkel ${i + 1} av ${ids.length}`,
+            itemsDone: i,
+            itemsTotal: ids.length,
+            itemsUnit: "artikler",
+          },
+        );
 
         const article = await storage.getArticleById(id);
         if (!article) {

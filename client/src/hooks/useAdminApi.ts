@@ -339,6 +339,62 @@ export function useContentStats() {
   });
 }
 
+export interface ContentVolumePoint {
+  month: string;
+  generated: number;
+  published: number;
+}
+
+export function useContentVolume(months: number = 12) {
+  const url = `/api/admin/content/analytics/volume?months=${months}`;
+  return useQuery<ContentVolumePoint[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ContentVolumePoint[]>(url),
+  });
+}
+
+export interface ContentTypeRow {
+  type: string;
+  label: string;
+  count: number;
+}
+
+export function useContentTypes() {
+  return useQuery<ContentTypeRow[]>({
+    queryKey: ["/api/admin/content/analytics/types"],
+    queryFn: () => fetchJson<ContentTypeRow[]>("/api/admin/content/analytics/types"),
+  });
+}
+
+export interface ContentPublishedThisWeekRow {
+  day: "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
+  count: number;
+}
+
+export function useContentPublishedThisWeek() {
+  return useQuery<ContentPublishedThisWeekRow[]>({
+    queryKey: ["/api/admin/content/analytics/published-this-week"],
+    queryFn: () => fetchJson<ContentPublishedThisWeekRow[]>("/api/admin/content/analytics/published-this-week"),
+  });
+}
+
+export interface ContentTopPerformer {
+  articleId: string;
+  title: string;
+  slug: string;
+  views7d: number;
+  ctr7d: number;
+  conversions7d: number;
+}
+
+export function useContentTopPerformers(limit: number = 5) {
+  const url = `/api/admin/content/analytics/top-performers?limit=${limit}`;
+  return useQuery<ContentTopPerformer[]>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ContentTopPerformer[]>(url),
+  });
+}
+
 export interface MarketingStats {
   activeCampaigns: number;
   openAds: number;
@@ -1493,6 +1549,152 @@ export function useSubscriptionStats() {
   });
 }
 
+// ----- Subscription plan editor (Task #386) -----
+
+export type SubscriptionPlanPhaseRow = {
+  id: string;
+  planId: string;
+  sequence: number;
+  kind: string;
+  cycles: number | null;
+  priceMode: string;
+  value: number;
+  label: string | null;
+  createdAt: string;
+};
+
+export type LoyaltyTierRow = {
+  id: string;
+  planId: string;
+  sequence: number;
+  name: string | null;
+  thresholdKind: string;
+  threshold: number;
+  discountMode: string;
+  value: number;
+  createdAt: string;
+};
+
+export type SubscriptionPlanRow = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  productId: string | null;
+  productName: string;
+  productSlug: string | null;
+  basePrice: number;
+  status: string;
+  cycleFrequencyUnit: string;
+  cycleFrequencyValue: number;
+  quantityPerDelivery: number;
+  defaultCycle: unknown;
+  createdAt: string;
+  updatedAt: string;
+  phases: SubscriptionPlanPhaseRow[];
+  loyaltyTiers: LoyaltyTierRow[];
+  activeSubscriptionsCount: number;
+};
+
+export type SubscriptionPlanPhaseInput = {
+  sequence: number;
+  kind: string;
+  cycles: number | null;
+  priceMode: string;
+  value: number;
+  label: string | null;
+};
+
+export type LoyaltyTierInput = {
+  sequence: number;
+  name: string | null;
+  thresholdKind: string;
+  threshold: number;
+  discountMode: string;
+  value: number;
+};
+
+export type UpsertSubscriptionPlanInput = {
+  id?: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  productName: string;
+  productSlug: string | null;
+  basePrice: number;
+  status: string;
+  cycleFrequencyUnit: string;
+  cycleFrequencyValue: number;
+  quantityPerDelivery: number;
+  phases: SubscriptionPlanPhaseInput[];
+  loyaltyTiers: LoyaltyTierInput[];
+};
+
+export function useSubscriptionPlans() {
+  return useQuery<SubscriptionPlanRow[]>({
+    queryKey: ["/api/admin/subscription-plans"],
+    queryFn: () => fetchJson<SubscriptionPlanRow[]>("/api/admin/subscription-plans"),
+  });
+}
+
+export function useSubscriptionPlan(id: string | null | undefined) {
+  return useQuery<SubscriptionPlanRow>({
+    queryKey: ["/api/admin/subscription-plans", id],
+    queryFn: () => fetchJson<SubscriptionPlanRow>(`/api/admin/subscription-plans/${id}`),
+    enabled: !!id,
+  });
+}
+
+export function useUpsertSubscriptionPlan() {
+  const qc = useQueryClient();
+  return useMutation<SubscriptionPlanRow, Error, UpsertSubscriptionPlanInput>({
+    mutationFn: async (input) => {
+      const { id, ...body } = input;
+      const url = id
+        ? `/api/admin/subscription-plans/${id}`
+        : `/api/admin/subscription-plans`;
+      const method = id ? "PATCH" : "POST";
+      const res = await fetch(url, {
+        method,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || err.message || `Lagring feilet (${res.status})`);
+      }
+      return res.json();
+    },
+    onSuccess: (plan) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans", plan.id] });
+      qc.invalidateQueries({ queryKey: ["admin", "subscription-plans"] });
+    },
+  });
+}
+
+export function useDeleteSubscriptionPlan() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: true }, Error, string>({
+    mutationFn: async (id) => {
+      const res = await fetch(`/api/admin/subscription-plans/${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || err.message || `Sletting feilet (${res.status})`);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/subscription-plans"] });
+      qc.invalidateQueries({ queryKey: ["admin", "subscription-plans"] });
+    },
+  });
+}
+
 export interface AtRiskSubscriptionRow {
   id: string;
   status: string;
@@ -1519,6 +1721,388 @@ export function useAtRiskSubscriptions(limit = 10) {
   return useQuery<AtRiskSubscriptionRow[]>({
     queryKey: [url],
     queryFn: () => fetchJson<AtRiskSubscriptionRow[]>(url),
+  });
+}
+
+// =====================================================================
+// Task #384 — Interne abonnementer: paginert liste, søk, filter,
+// hurtighandlinger.
+// =====================================================================
+
+export type InternalSubscriptionNextWindow = "today" | "next7" | "next30" | "overdue";
+
+export interface InternalSubscriptionRow {
+  id: string;
+  status: string;
+  cancelAtPeriodEnd: boolean | null;
+  cancelledDate: string | null;
+  nextBillingAt: string | null;
+  recurringAmount: number | null;
+  billingPeriod: string | null;
+  totalRenewals: number | null;
+  engine: string;
+  planId: string | null;
+  startDate: string | null;
+  updatedAt: string | null;
+  createdAt: string | null;
+  customerId: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  rfmSegment: string | null;
+  clv: number | null;
+}
+
+export interface InternalSubscriptionsPage {
+  rows: InternalSubscriptionRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface InternalSubscriptionsParams {
+  status?: string;
+  planId?: string;
+  search?: string;
+  nextWindow?: InternalSubscriptionNextWindow;
+  limit?: number;
+  offset?: number;
+}
+
+export const INTERNAL_SUBSCRIPTIONS_QUERY_KEY = ["/api/admin/internal-subscriptions"] as const;
+
+function buildInternalSubscriptionsUrl(params: InternalSubscriptionsParams): string {
+  const qs = new URLSearchParams();
+  if (params.status) qs.set("status", params.status);
+  if (params.planId) qs.set("planId", params.planId);
+  if (params.search) qs.set("search", params.search);
+  if (params.nextWindow) qs.set("nextWindow", params.nextWindow);
+  qs.set("limit", String(params.limit ?? 25));
+  qs.set("offset", String(params.offset ?? 0));
+  return `/api/admin/internal-subscriptions?${qs.toString()}`;
+}
+
+export function useInternalSubscriptions(params: InternalSubscriptionsParams) {
+  const url = buildInternalSubscriptionsUrl(params);
+  return useQuery<InternalSubscriptionsPage>({
+    queryKey: [...INTERNAL_SUBSCRIPTIONS_QUERY_KEY, params],
+    queryFn: () => fetchJson<InternalSubscriptionsPage>(url),
+    placeholderData: (previousData) => previousData,
+  });
+}
+
+export interface SubscriptionPlanLite {
+  id: string;
+  name: string;
+  slug: string;
+  basePrice: number;
+  cycleFrequencyUnit: string;
+  cycleFrequencyValue: number;
+  active?: boolean;
+}
+
+export function useSubscriptionPlansLite() {
+  return useQuery<SubscriptionPlanLite[]>({
+    queryKey: ["/api/admin/subscription-plans"],
+    queryFn: () => fetchJson<SubscriptionPlanLite[]>("/api/admin/subscription-plans"),
+  });
+}
+
+function invalidateInternalSubscriptionLists(qc: ReturnType<typeof useQueryClient>): void {
+  qc.invalidateQueries({ queryKey: INTERNAL_SUBSCRIPTIONS_QUERY_KEY });
+  qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+  qc.invalidateQueries({ queryKey: ["/api/admin/subscriptions/stats"] });
+  qc.invalidateQueries({ queryKey: [`/api/admin/subscriptions/at-risk?limit=10`] });
+}
+
+async function postSubscriptionAction(id: string, action: string, body?: unknown): Promise<unknown> {
+  const res = await apiRequest("POST", `/api/admin/internal-subscriptions/${id}/${action}`, body ?? {});
+  return res.json();
+}
+
+export function usePauseSubscription() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; until?: string | null }>({
+    mutationFn: ({ id, until }) => postSubscriptionAction(id, "pause", until ? { until } : {}),
+    onSuccess: () => invalidateInternalSubscriptionLists(qc),
+  });
+}
+
+export function useResumeSubscription() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string }>({
+    mutationFn: ({ id }) => postSubscriptionAction(id, "resume"),
+    onSuccess: () => invalidateInternalSubscriptionLists(qc),
+  });
+}
+
+export function useSkipNextSubscription() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string }>({
+    mutationFn: ({ id }) => postSubscriptionAction(id, "skip-next"),
+    onSuccess: () => invalidateInternalSubscriptionLists(qc),
+  });
+}
+
+export function useCancelSubscription() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; atPeriodEnd: boolean }>({
+    mutationFn: ({ id, atPeriodEnd }) => postSubscriptionAction(id, "cancel", { atPeriodEnd }),
+    onSuccess: () => invalidateInternalSubscriptionLists(qc),
+  });
+}
+
+// ===== Task #387 — Manuelt fornyelses-panel =====
+
+export interface RenewalRunPreview {
+  subscriptionId: string;
+  customerName: string | null;
+  unitPriceOre: number;
+  quantity: number;
+  totalAmountOre: number;
+  nextBillingAt: string;
+  status: "would-renew" | "skipped" | "error";
+  reason?: string;
+}
+
+export interface RenewalRunResult {
+  considered: number;
+  renewed: number;
+  skipped: number;
+  errors: number;
+  totalAmountOre: number;
+  dryRun: boolean;
+  previews: RenewalRunPreview[];
+}
+
+export interface RenewalRunRow {
+  id: string;
+  startedAt: string;
+  finishedAt: string | null;
+  processed: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  totalAmountOre: number;
+  dryRun: boolean;
+  subscriptionId: string | null;
+  triggeredByUserId: string | null;
+  triggerSource: string;
+  notes: string | null;
+}
+
+export interface RenewalRunsResponse {
+  runs: RenewalRunRow[];
+  last: RenewalRunRow | null;
+}
+
+export const RENEWAL_RUNS_QUERY_KEY = ["/api/admin/internal-subscriptions/_renewal-runs"] as const;
+
+export function useRenewalRuns(limit = 20) {
+  return useQuery<RenewalRunsResponse>({
+    queryKey: [...RENEWAL_RUNS_QUERY_KEY, limit],
+    queryFn: () => fetchJson<RenewalRunsResponse>(`/api/admin/internal-subscriptions/_renewal-runs?limit=${limit}`),
+    refetchOnWindowFocus: false,
+  });
+}
+
+async function postRenewalControl(path: string, body: { subscriptionId?: string; force?: boolean; dryRun?: boolean }): Promise<RenewalRunResult> {
+  const res = await apiRequest("POST", `/api/admin/internal-subscriptions/${path}`, body);
+  return res.json() as Promise<RenewalRunResult>;
+}
+
+export function useDryRunRenewals() {
+  const qc = useQueryClient();
+  return useMutation<RenewalRunResult, Error, { subscriptionId?: string; force?: boolean }>({
+    mutationFn: (body) => postRenewalControl("_dry-run-renewals", body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: RENEWAL_RUNS_QUERY_KEY });
+    },
+  });
+}
+
+export function useForceRunRenewals() {
+  const qc = useQueryClient();
+  return useMutation<RenewalRunResult, Error, { subscriptionId?: string; force?: boolean }>({
+    mutationFn: (body) => postRenewalControl("_run-renewals", body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: RENEWAL_RUNS_QUERY_KEY });
+      invalidateInternalSubscriptionLists(qc);
+    },
+  });
+}
+
+// =====================================================================
+// Task #385 — Detalj-drawer for interne abonnementer.
+// =====================================================================
+
+export interface SubscriptionPlanPhaseLite {
+  id: string;
+  planId: string;
+  sequence: number;
+  kind: string;
+  cycles: number | null;
+  priceMode: string;
+  value: number;
+  label: string | null;
+}
+
+export interface LoyaltyTierLite {
+  id: string;
+  planId: string;
+  sequence: number;
+  name: string | null;
+  thresholdKind: string;
+  threshold: number;
+  discountMode: string;
+  value: number;
+}
+
+export interface SubscriptionPlanDetail {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  productName: string;
+  productSlug: string | null;
+  basePrice: number;
+  status: string;
+  cycleFrequencyUnit: string;
+  cycleFrequencyValue: number;
+  quantityPerDelivery: number;
+  phases?: SubscriptionPlanPhaseLite[];
+  loyaltyTiers?: LoyaltyTierLite[];
+}
+
+export interface InternalSubscriptionDetail {
+  id: string;
+  status: string;
+  customerId: string | null;
+  planId: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  cancelledDate: string | null;
+  nextBillingAt: string | null;
+  nextPaymentDate: string | null;
+  recurringAmount: number | null;
+  billingPeriod: string | null;
+  billingInterval: number | null;
+  totalRenewals: number | null;
+  cycleFrequencyUnit: string | null;
+  cycleFrequencyValue: number | null;
+  quantityPerDelivery: number | null;
+  currentCycleNumber: number | null;
+  pausedUntil: string | null;
+  cancelAtPeriodEnd: boolean | null;
+  nextPriceOverride: number | null;
+  startPhaseId: string | null;
+  engine: string;
+  createdAt: string;
+  updatedAt: string;
+  phone: string | null;
+}
+
+export interface SubscriptionEventRow {
+  id: string;
+  subscriptionId: string;
+  kind: string;
+  payload: Record<string, unknown> | null;
+  actor: string | null;
+  createdAt: string;
+}
+
+export interface SubscriptionOrderRow {
+  id: string;
+  status: string | null;
+  paymentStatus: string | null;
+  orderValue: number | null;
+  currency: string | null;
+  createdAt: string;
+  sourceKind: string | null;
+  firstName: string | null;
+  lastName: string | null;
+}
+
+export interface InternalSubscriptionDetailResponse {
+  subscription: InternalSubscriptionDetail;
+  plan: SubscriptionPlanDetail | null;
+  events: SubscriptionEventRow[];
+  orders: SubscriptionOrderRow[];
+}
+
+export const internalSubscriptionDetailKey = (id: string) =>
+  ["/api/admin/internal-subscriptions", id] as const;
+
+export function useInternalSubscription(id: string | null | undefined) {
+  return useQuery<InternalSubscriptionDetailResponse>({
+    queryKey: internalSubscriptionDetailKey(id ?? ""),
+    queryFn: () => fetchJson<InternalSubscriptionDetailResponse>(`/api/admin/internal-subscriptions/${encodeURIComponent(id ?? "")}`),
+    enabled: !!id,
+  });
+}
+
+function invalidateSubscriptionDetail(qc: ReturnType<typeof useQueryClient>, id: string): void {
+  qc.invalidateQueries({ queryKey: internalSubscriptionDetailKey(id) });
+  invalidateInternalSubscriptionLists(qc);
+}
+
+export function useChangeSubscriptionPlan() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; newPlanId: string }>({
+    mutationFn: ({ id, newPlanId }) => postSubscriptionAction(id, "change-plan", { newPlanId }),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+export function useSetNextBilling() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; date: string }>({
+    mutationFn: ({ id, date }) => postSubscriptionAction(id, "set-next-billing", { date }),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+export function useOverrideNextPrice() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; amount: number }>({
+    mutationFn: ({ id, amount }) => postSubscriptionAction(id, "override-price", { amount }),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+// Wrap the existing list-only mutations so the drawer can also invalidate
+// the single-subscription detail query without losing the list invalidation
+// the toolbar already relies on.
+export function usePauseSubscriptionDetail() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; until?: string | null }>({
+    mutationFn: ({ id, until }) => postSubscriptionAction(id, "pause", until ? { until } : {}),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+export function useResumeSubscriptionDetail() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string }>({
+    mutationFn: ({ id }) => postSubscriptionAction(id, "resume"),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+export function useSkipNextSubscriptionDetail() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string }>({
+    mutationFn: ({ id }) => postSubscriptionAction(id, "skip-next"),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+export function useCancelSubscriptionDetail() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; atPeriodEnd: boolean }>({
+    mutationFn: ({ id, atPeriodEnd }) => postSubscriptionAction(id, "cancel", { atPeriodEnd }),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
   });
 }
 
@@ -1587,6 +2171,10 @@ export interface CommunicationLogRow {
   relatedEntityType: string | null;
   relatedEntityId: string | null;
   createdAt: string;
+  // Task #395 — utboks-felter
+  retryCount?: number | null;
+  nextRetryAt?: string | null;
+  sentAt?: string | null;
 }
 
 export interface CommunicationLogResponse {
@@ -1596,11 +2184,25 @@ export interface CommunicationLogResponse {
   offset: number;
 }
 
-export function useCommunicationLog(opts?: { channel?: string; status?: string; limit?: number }) {
+export function useCommunicationLog(opts?: {
+  channel?: string;
+  status?: string;
+  type?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  limit?: number;
+  offset?: number;
+}) {
   const params = new URLSearchParams();
   if (opts?.channel) params.set("channel", opts.channel);
   if (opts?.status) params.set("status", opts.status);
+  if (opts?.type) params.set("type", opts.type);
+  if (opts?.search) params.set("search", opts.search);
+  if (opts?.dateFrom) params.set("dateFrom", opts.dateFrom);
+  if (opts?.dateTo) params.set("dateTo", opts.dateTo);
   if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.offset) params.set("offset", String(opts.offset));
   const qs = params.toString();
   const url = `/api/admin/communication-log${qs ? `?${qs}` : ""}`;
   return useQuery<CommunicationLogResponse>({
@@ -1621,6 +2223,98 @@ export function useCommunicationLogStats() {
   return useQuery<CommunicationLogStats>({
     queryKey: ["/api/admin/communication-log/stats"],
     queryFn: () => fetchJson<CommunicationLogStats>("/api/admin/communication-log/stats"),
+  });
+}
+
+// Task #395 — E-post-utboks
+export interface EmailOutboxStats {
+  windowMs: number;
+  window: string;
+  queued: number;
+  sent: number;
+  bouncing: number;
+  failed: number;
+  totalInWindow: number;
+  bounceRate: number;
+  avgDeliveryMs: number | null;
+}
+
+export function useEmailOutboxStats(window: "1h" | "24h" | "7d" | "30d" = "24h") {
+  const url = `/api/admin/email-outbox/stats?window=${window}`;
+  return useQuery<EmailOutboxStats>({
+    queryKey: [url],
+    queryFn: () => fetchJson<EmailOutboxStats>(url),
+    refetchInterval: 15_000,
+  });
+}
+
+export interface RetryResponse {
+  ok: boolean;
+  status: "sent" | "failed";
+  messageId?: string | null;
+  retryCount?: number;
+  error?: string;
+}
+
+export function useRetryCommunicationLog() {
+  const qc = useQueryClient();
+  return useMutation<RetryResponse, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await apiRequest("POST", `/api/admin/communication-log/${id}/retry`);
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/communication-log"] });
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && k.startsWith("/api/admin/communication-log");
+      }});
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && k.startsWith("/api/admin/email-outbox/stats");
+      }});
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
+  });
+}
+
+export interface BulkRetryResponse {
+  ok: boolean;
+  attempted: number;
+  succeeded: number;
+  failed: number;
+  errors: Array<{ id: string; error: string }>;
+}
+
+export function useBulkRetryEmailOutbox() {
+  const qc = useQueryClient();
+  return useMutation<BulkRetryResponse, Error, {
+    status?: "failed" | "bouncing";
+    olderThan?: "1h" | "24h" | "7d" | "30d";
+    channel?: string;
+    limit?: number;
+  }>({
+    mutationFn: async (opts) => {
+      const params = new URLSearchParams();
+      if (opts.status) params.set("status", opts.status);
+      if (opts.olderThan) params.set("olderThan", opts.olderThan);
+      if (opts.channel) params.set("channel", opts.channel);
+      if (opts.limit) params.set("limit", String(opts.limit));
+      const qs = params.toString();
+      const url = `/api/admin/email-outbox/bulk-retry${qs ? `?${qs}` : ""}`;
+      const res = await apiRequest("POST", url);
+      return res.json();
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && (
+          k.startsWith("/api/admin/communication-log") ||
+          k.startsWith("/api/admin/email-outbox/stats")
+        );
+      }});
+      qc.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
   });
 }
 
@@ -1666,6 +2360,120 @@ export function useFraudProfiles() {
   return useQuery<FraudProfile[]>({
     queryKey: ["/api/admin/fraud/profiles"],
     queryFn: () => fetchJson<FraudProfile[]>("/api/admin/fraud/profiles"),
+  });
+}
+
+// Task #396 — Ventende-promoteringer-oversikt for adferds-signaturer.
+export interface PendingPromotionMatch {
+  visitor_id: string | null;
+  created_at: string;
+  match_kind: string | null;
+  match_score: number | null;
+  order_id: string | null;
+}
+
+export interface PendingPromotionSignature {
+  id: string;
+  signature_hash: string;
+  status: "candidate" | "active" | "retired";
+  observation_count: number | null;
+  fraud_hit_count: number | null;
+  precision: number | null;
+  computed_precision: number | null;
+  fingerprint_hashes: string[] | null;
+  ip_prefixes: string[] | null;
+  contact_hashes: string[] | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  promoted_at: string | null;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  recent_matches: PendingPromotionMatch[];
+}
+
+export interface PendingPromotionResponse {
+  signatures: PendingPromotionSignature[];
+  minObservations: number;
+}
+
+export function usePendingPromotionSignatures(opts?: { minObservations?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.minObservations != null) params.set("minObservations", String(opts.minObservations));
+  const qs = params.toString();
+  const url = `/api/admin/behavioral/signatures/pending-promotion${qs ? `?${qs}` : ""}`;
+  return useQuery<PendingPromotionResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<PendingPromotionResponse>(url),
+  });
+}
+
+export interface BulkLabelSignaturesInput {
+  ids: string[];
+  action: "confirm" | "retire";
+  reason: string;
+}
+
+export interface BulkLabelSignaturesResult {
+  ok: boolean;
+  action: "confirm" | "retire";
+  updated: number;
+  missing: string[];
+  requested: number;
+}
+
+export function useBulkLabelSignaturesMutation() {
+  const qc = useQueryClient();
+  return useMutation<BulkLabelSignaturesResult, Error, BulkLabelSignaturesInput>({
+    mutationFn: async (input) => {
+      const res = await apiRequest("POST", "/api/admin/behavioral/signatures/bulk-label", input);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ predicate: (q) => {
+        const key = q.queryKey[0];
+        return typeof key === "string" && key.startsWith("/api/admin/behavioral/signatures");
+      }});
+    },
+  });
+}
+
+export interface PromotionPreviewItem {
+  signatureHash: string;
+  visitorIds: string[];
+  fraudHits: number;
+  fingerprintCount: number;
+  ipPrefixCount: number;
+  contactCount: number;
+  projectedStatus: "active" | "candidate";
+  alreadyExists: boolean;
+  currentStatus: string | null;
+}
+
+export interface PromoteSignaturesResponse {
+  ok: boolean;
+  promoted: number;
+  retired: number;
+  candidates: number;
+  dryRun?: boolean;
+  preview?: PromotionPreviewItem[];
+}
+
+export function usePromoteSignaturesMutation() {
+  const qc = useQueryClient();
+  return useMutation<PromoteSignaturesResponse, Error, { dryRun?: boolean }>({
+    mutationFn: async ({ dryRun } = {}) => {
+      const res = await apiRequest("POST", "/api/admin/behavioral/signatures/promote", { dryRun: dryRun === true });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (!data.dryRun) {
+        qc.invalidateQueries({ predicate: (q) => {
+          const key = q.queryKey[0];
+          return typeof key === "string" && key.startsWith("/api/admin/behavioral/signatures");
+        }});
+      }
+    },
   });
 }
 
@@ -1889,7 +2697,19 @@ export function useWooSyncStatus() {
   return useQuery<WooSyncStatus>({
     queryKey: ["/api/admin/woo-sync/status"],
     queryFn: () => fetchJson<WooSyncStatus>("/api/admin/woo-sync/status"),
-    staleTime: 60_000,
+    // Selv-gating polling (Task #429): så lenge siste Woo-sync er aktiv
+    // (running/pending/partial) refetcher vi hvert 5. sek, slik at klienten
+    // merker overgangen til ferdig/feilet uten manuell refresh. Sett av
+    // status-verdier matcher backend (server/routes/sidebar-counts.ts som
+    // bruker `('running','pending','partial')`) så badge i sidefelt og
+    // polling-gating ikke divergerer.
+    refetchInterval: (query) => {
+      const data = query.state.data as WooSyncStatus | undefined;
+      const s = data?.latest?.status;
+      return s === "running" || s === "pending" || s === "partial" ? 5_000 : false;
+    },
+    refetchIntervalInBackground: false,
+    staleTime: 2_000,
   });
 }
 
@@ -1996,6 +2816,22 @@ export const adminModulesApi = {
   sourceHealth: (sourceId: string) => fetchJson<{ rows: SourceHealthCheckRow[] }>(`/api/admin/sources/${sourceId}/health`),
   createSourceHealth: (sourceId: string, body: Record<string, unknown>) => postJson<SourceHealthCheckRow>(`/api/admin/sources/${sourceId}/health`, body),
   deleteSourceHealth: (id: string) => deleteRequest(`/api/admin/sources/health/${id}`),
+  // Task #393 — aggregert helse pr kilde + manuell test-nå.
+  sourceHealthSummary: () => fetchJson<{ rows: SourceHealthSummaryRow[] }>("/api/admin/sources/health-summary"),
+  testSourceHealthNow: (sourceId: string) =>
+    postJson<SourceHealthTestResult>(`/api/admin/sources/${sourceId}/health/test-now`, {}),
+
+  // Snippets (Task #394)
+  snippets: (q: { page?: number; search?: string; frontId?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.page) sp.set("page", String(q.page));
+    if (q.search) sp.set("search", q.search);
+    if (q.frontId) sp.set("frontId", q.frontId);
+    return fetchJson<SnippetListResponse>(`/api/admin/snippets${sp.toString() ? `?${sp}` : ""}`);
+  },
+  createSnippet: (body: Record<string, unknown>) => postJson<SnippetRow>("/api/admin/snippets", body),
+  updateSnippet: (id: string, body: Record<string, unknown>) => patchJson<SnippetRow>(`/api/admin/snippets/${id}`, body),
+  deleteSnippet: (id: string) => deleteRequest(`/api/admin/snippets/${id}`),
 };
 
 export interface LoyaltyProgramRow {
@@ -2027,6 +2863,32 @@ export interface GiftCardDesignRow {
 export interface SourceHealthCheckRow {
   id: string; sourceId: string; label: string; status: string;
   note: string | null; lastRunAt: string; createdAt: string;
+}
+export interface SourceHealthSummaryRow {
+  sourceId: string;
+  status: "ok" | "warn" | "crit" | "unknown";
+  consecutiveErrors: number;
+  lastRunAt: string | null;
+  note: string | null;
+  label: string | null;
+}
+export interface SourceHealthTestResult {
+  sourceId: string;
+  sourceName: string;
+  status: "ok" | "warn" | "crit";
+  note: string;
+  durationMs: number;
+}
+export type SnippetProvider = "meta" | "ga4" | "gtm" | "tiktok" | "linkedin" | "pinterest" | "snapchat" | "klaviyo" | "custom";
+export type SnippetLocation = "head_start" | "head_end" | "body_start" | "body_end";
+export interface SnippetRow {
+  id: string; frontId: string | null; name: string;
+  provider: SnippetProvider; location: SnippetLocation;
+  payload: string; isActive: boolean;
+  createdAt: string; updatedAt: string;
+}
+export interface SnippetListResponse extends PageList<SnippetRow> {
+  activeCount: number;
 }
 
 export function useLoyaltyPrograms(opts: { page?: number; search?: string } = {}) {
@@ -2071,10 +2933,486 @@ export function useGiftCardDesigns(opts: { page?: number; search?: string } = {}
     queryFn: () => adminModulesApi.giftCardDesigns(opts),
   });
 }
+export function useSnippets(opts: { page?: number; search?: string; frontId?: string } = {}) {
+  return useQuery<SnippetListResponse>({
+    queryKey: ["/api/admin/snippets", opts],
+    queryFn: () => adminModulesApi.snippets(opts),
+  });
+}
 export function useSourceHealth(sourceId: string) {
   return useQuery<{ rows: SourceHealthCheckRow[] }>({
     queryKey: ["/api/admin/sources/health", sourceId],
     queryFn: () => adminModulesApi.sourceHealth(sourceId),
     enabled: !!sourceId,
+  });
+}
+
+// Task #393 — aggregert helse pr kilde, brukes av Koblinger-hub for å vise
+// HealthDot på hvert kilde-kort. Refetcher hvert minutt som standard så
+// bakgrunnsjobben blir synlig uten manuell reload. Driftskø-fanen sender
+// inn `refetchInterval: false` når det ikke er aktive jobber, slik at
+// auto-refresh kun kjører når noe faktisk skjer (Task #429).
+export function useSourceHealthSummary(opts?: {
+  refetchInterval?: number | false;
+  enabled?: boolean;
+}) {
+  return useQuery<{ rows: SourceHealthSummaryRow[] }>({
+    queryKey: ["/api/admin/sources/health-summary"],
+    queryFn: () => adminModulesApi.sourceHealthSummary(),
+    refetchInterval: opts?.refetchInterval ?? 60_000,
+    enabled: opts?.enabled ?? true,
+  });
+}
+
+// =====================================================================
+// Task #391 — Engine-tenant admin (nøkkelrotasjon, rate-limit, scoring).
+// =====================================================================
+
+export interface EngineTenantRow {
+  id: string;
+  displayName: string;
+  apiKeyHint: string | null;
+  apiKeyHashPrefix: string;
+  scoringWeights: Record<string, number>;
+  shareSignaturesIn: boolean;
+  shareSignaturesOut: boolean;
+  rateLimitPerMin: number;
+  retentionDays: number;
+  webhookUrl: string | null;
+  consentNotice: string | null;
+  allowedOrigins: string[];
+  isActive: boolean;
+  rotatedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  lastRequestAt: string | null;
+  totalRequests: number;
+  hasPendingOneTimeKey: boolean;
+}
+
+export interface EngineTenantAuditRow {
+  id: string;
+  adminUser: string;
+  action: string;
+  details: Record<string, unknown> | null;
+  createdAt: string | null;
+}
+
+export interface EngineTenantPatch {
+  displayName?: string;
+  isActive?: boolean;
+  rateLimitPerMin?: number;
+  allowedOrigins?: string[];
+  scoringWeights?: Record<string, number>;
+}
+
+export interface EngineRotateKeyResponse {
+  tenant_id: string;
+  api_key: string;
+  hint: string;
+  hash_prefix: string;
+  rotated_at: string;
+  note: string;
+}
+
+export interface EngineOneTimeKeyResponse {
+  tenant_id: string;
+  api_key: string;
+  hint?: string;
+  note: string;
+}
+
+export function useEngineTenants() {
+  return useQuery<{ rows: EngineTenantRow[] }>({
+    queryKey: ["/api/admin/engine/tenants"],
+    queryFn: () => fetchJson<{ rows: EngineTenantRow[] }>("/api/admin/engine/tenants"),
+  });
+}
+
+export function useEngineTenantAudit(tenantId: string | null) {
+  return useQuery<{ rows: EngineTenantAuditRow[] }>({
+    queryKey: ["/api/admin/engine/tenants/audit", tenantId],
+    queryFn: () => fetchJson<{ rows: EngineTenantAuditRow[] }>(`/api/admin/engine/tenants/${tenantId}/audit`),
+    enabled: !!tenantId,
+  });
+}
+
+export function usePatchEngineTenant() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (args: { id: string; patch: EngineTenantPatch }) => {
+      return patchJson<{ ok: boolean; changed: boolean; before?: Record<string, unknown>; after?: Record<string, unknown> }>(
+        `/api/admin/engine/tenants/${args.id}`,
+        args.patch,
+      );
+    },
+    onSuccess: (_data, variables) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants/audit", variables.id] });
+    },
+  });
+}
+
+export function useRotateEngineTenantKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      return postJson<EngineRotateKeyResponse>(`/api/admin/engine/tenants/${id}/rotate-key`, {});
+    },
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants/audit", id] });
+    },
+  });
+}
+
+export function useIssueEngineTenantOneTimeKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      return postJson<EngineOneTimeKeyResponse>(`/api/admin/engine/tenants/${id}/issue-onetime-key`, {});
+    },
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants/audit", id] });
+    },
+  });
+}
+
+export async function fetchEngineOneTimeKey(tenantId: string): Promise<EngineOneTimeKeyResponse> {
+  const res = await fetch(`/api/admin/engine/onetime-key/${tenantId}`, { credentials: "include" });
+  if (res.status === 410) {
+    throw new Error("gone");
+  }
+  if (res.status === 404) {
+    throw new Error("not_found");
+  }
+  if (!res.ok) {
+    throw new Error(`${res.status} ${res.statusText}`);
+  }
+  return res.json() as Promise<EngineOneTimeKeyResponse>;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GA4-koblingsflate (Task #392)
+// Hooks som driver `Ga4Konfig`-siden under Koblinger-hub. Status-hook
+// refetcher hvert 60. sekund slik at OAuth-callback og bakgrunns-syncer
+// blir synlige uten manuell reload.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface Ga4Status {
+  connected: boolean;
+  propertyId: string | null;
+  propertyName: string | null;
+  hasAnalyticsScope: boolean;
+  lastSyncAt: string | null;
+  rowsLast24h: number;
+}
+
+export interface Ga4Property {
+  name: string;
+  displayName: string;
+  propertyId: string;
+}
+
+export interface Ga4SyncHistoryEntry {
+  date: string;
+  syncedAt: string | null;
+  rowsImported: number;
+  sessions: number;
+  pageViews: number;
+  durationMs: number | null;
+  error: string | null;
+}
+
+export function useGa4Status() {
+  return useQuery<Ga4Status>({
+    queryKey: ["/api/ga4/status"],
+    queryFn: () => fetchJson<Ga4Status>("/api/ga4/status"),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useGa4Properties(enabled: boolean) {
+  return useQuery<{ properties: Ga4Property[] }>({
+    queryKey: ["/api/ga4/properties"],
+    queryFn: () => fetchJson<{ properties: Ga4Property[] }>("/api/ga4/properties"),
+    enabled,
+  });
+}
+
+export function useSelectGa4Property() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { propertyId: string; propertyName?: string }) =>
+      apiRequest("POST", "/api/ga4/select-property", input).then((r) => r.json()),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/ga4/status"] });
+      qc.invalidateQueries({ queryKey: ["/api/ga4/sync-history"] });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && q.queryKey[0] === "ga4-metrics" });
+    },
+  });
+}
+
+export function useTriggerGa4Sync() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiRequest("POST", "/api/ga4/sync").then((r) => r.json()),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/ga4/status"] });
+      qc.invalidateQueries({ queryKey: ["/api/ga4/sync-history"] });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && q.queryKey[0] === "ga4-metrics" });
+    },
+  });
+}
+
+export function useDisconnectGa4() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiRequest("DELETE", "/api/ga4/connection").then((r) => r.json()),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/ga4/status"] });
+      qc.invalidateQueries({ queryKey: ["/api/ga4/properties"] });
+      qc.invalidateQueries({ queryKey: ["/api/ga4/sync-history"] });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && q.queryKey[0] === "ga4-metrics" });
+    },
+  });
+}
+
+export function useGa4SyncHistory(days = 30) {
+  return useQuery<{ history: Ga4SyncHistoryEntry[]; days: number }>({
+    queryKey: ["/api/ga4/sync-history", days],
+    queryFn: () => fetchJson<{ history: Ga4SyncHistoryEntry[]; days: number }>(`/api/ga4/sync-history?days=${days}`),
+  });
+}
+
+
+// =====================================================================
+// Task #389 — Studio render-kø (video render jobs)
+// =====================================================================
+
+export type RenderJobStatus =
+  | "pending"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface RenderQueueStats {
+  pending: number;
+  active: number;
+  processing: number;
+  completed24h: number;
+  failed24h: number;
+  cancelled24h: number;
+  queueDepth: number;
+}
+
+export interface RenderJobRow {
+  id: string;
+  status: RenderJobStatus;
+  templateId: string;
+  format: string;
+  durationSec: number;
+  props: Record<string, unknown> | null;
+  outputPath: string | null;
+  outputUrl: string | null;
+  mediaAssetId: string | null;
+  campaignId: string | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RenderJobsFilters {
+  status?: RenderJobStatus | "all";
+  template?: string;
+  campaignId?: string;
+  limit?: number;
+}
+
+export const RENDER_QUEUE_KEY = ["/api/admin/studio/render-queue"] as const;
+export const RENDER_JOBS_KEY = ["/api/admin/studio/render-jobs"] as const;
+
+function shouldPollRender(jobs: RenderJobRow[] | undefined, queue: RenderQueueStats | undefined): boolean {
+  if (queue && (queue.pending > 0 || queue.processing > 0 || queue.active > 0)) return true;
+  if (!jobs) return false;
+  return jobs.some((j) => j.status === "pending" || j.status === "processing");
+}
+
+export function useRenderQueue() {
+  return useQuery<RenderQueueStats>({
+    queryKey: RENDER_QUEUE_KEY,
+    queryFn: () => fetchJson<RenderQueueStats>("/api/admin/studio/render-queue"),
+    refetchInterval: (query) => {
+      const data = query.state.data as RenderQueueStats | undefined;
+      if (!data) return 5_000;
+      return data.pending > 0 || data.processing > 0 || data.active > 0 ? 5_000 : false;
+    },
+    refetchIntervalInBackground: false,
+    staleTime: 2_000,
+  });
+}
+
+function buildRenderJobsKey(filters: RenderJobsFilters = {}) {
+  return [
+    ...RENDER_JOBS_KEY,
+    filters.status ?? "all",
+    filters.template ?? "all",
+    filters.campaignId ?? "all",
+    filters.limit ?? 100,
+  ] as const;
+}
+
+export function useRenderJobs(filters: RenderJobsFilters = {}) {
+  return useQuery<RenderJobRow[]>({
+    queryKey: buildRenderJobsKey(filters),
+    queryFn: () => {
+      const sp = new URLSearchParams();
+      if (filters.status && filters.status !== "all") sp.set("status", filters.status);
+      if (filters.template) sp.set("template", filters.template);
+      if (filters.campaignId) sp.set("campaignId", filters.campaignId);
+      sp.set("limit", String(filters.limit ?? 100));
+      return fetchJson<RenderJobRow[]>(`/api/admin/studio/render-jobs?${sp.toString()}`);
+    },
+    refetchInterval: (query) => {
+      const data = query.state.data as RenderJobRow[] | undefined;
+      return shouldPollRender(data, undefined) ? 5_000 : false;
+    },
+    refetchIntervalInBackground: false,
+    staleTime: 2_000,
+  });
+}
+
+function invalidateRenderQueries(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: RENDER_QUEUE_KEY });
+  qc.invalidateQueries({ queryKey: RENDER_JOBS_KEY });
+  qc.invalidateQueries({ queryKey: SIDEBAR_COUNTS_QUERY_KEY });
+}
+
+export function useRetryRenderJob() {
+  const qc = useQueryClient();
+  return useMutation<{ jobId: string; status: string; message?: string }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await fetch(`/api/admin/studio/render-jobs/${encodeURIComponent(id)}/retry`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+      return res.json();
+    },
+    onSuccess: () => invalidateRenderQueries(qc),
+  });
+}
+
+export function useCancelRenderJob() {
+  const qc = useQueryClient();
+  return useMutation<{ jobId: string; status: string }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await fetch(`/api/admin/studio/render-jobs/${encodeURIComponent(id)}/cancel`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+      return res.json();
+    },
+    onSuccess: () => invalidateRenderQueries(qc),
+  });
+}
+
+export function useDeleteRenderJob() {
+  const qc = useQueryClient();
+  return useMutation<{ jobId: string; deleted: boolean }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await fetch(`/api/admin/studio/render-jobs/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+      return res.json();
+    },
+    onSuccess: () => invalidateRenderQueries(qc),
+  });
+}
+
+
+// =====================================================================
+// Task #429 — Driftskø: schedule-runs (innhold/rapporter) + Woo-sync logg
+// =====================================================================
+
+export type ScheduleRunStatus =
+  | "queued"
+  | "scheduled"
+  | "dispatching"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface ScheduleRunRow {
+  id: string;
+  scheduleId: string | null;
+  articleId: string | null;
+  status: ScheduleRunStatus;
+  keyword: string | null;
+  categoryId: string | null;
+  imageGenerated: boolean | null;
+  errorMessage: string | null;
+  mode: string | null;
+  scheduledFor: string | null;
+  settingsSnapshot: Record<string, unknown> | null;
+  costEstimatedNok: number | null;
+  costActualNok: number | null;
+  qualityAvg: number | null;
+  imageQualityAvg: number | null;
+  manualEditsCount: number | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  articleTitle: string | null;
+  articleSlug: string | null;
+  articleStatus: string | null;
+}
+
+const SCHEDULE_RUNS_KEY = ["/api/admin/schedule-runs"] as const;
+
+function shouldPollScheduleRuns(rows: ScheduleRunRow[] | undefined): boolean {
+  if (!rows) return false;
+  return rows.some((r) =>
+    r.status === "queued" || r.status === "running" ||
+    r.status === "scheduled" || r.status === "dispatching"
+  );
+}
+
+export function useScheduleRunsRecent(limit = 100) {
+  return useQuery<ScheduleRunRow[]>({
+    queryKey: [...SCHEDULE_RUNS_KEY, "recent", limit],
+    queryFn: () => fetchJson<ScheduleRunRow[]>(`/api/admin/schedule-runs?limit=${limit}`),
+    refetchInterval: (query) => {
+      const data = query.state.data as ScheduleRunRow[] | undefined;
+      return shouldPollScheduleRuns(data) ? 5_000 : false;
+    },
+    refetchIntervalInBackground: false,
+    staleTime: 2_000,
+  });
+}
+
+export function useRetryScheduleRun() {
+  const qc = useQueryClient();
+  return useMutation<{ id: string; status: string }, Error, { id: string }>({
+    mutationFn: async ({ id }) => {
+      const res = await fetch(`/api/admin/schedule-runs/${encodeURIComponent(id)}/retry`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: SCHEDULE_RUNS_KEY });
+      qc.invalidateQueries({ queryKey: SIDEBAR_COUNTS_QUERY_KEY });
+    },
   });
 }

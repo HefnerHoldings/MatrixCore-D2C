@@ -13,14 +13,21 @@ import {
   fronts,
   wooSyncLog,
   systemSettings,
+  communicationLogs,
+  videoRenderJobs,
+  scheduleRuns,
 } from "@shared/schema";
-import { sql, eq, and, gte, ne } from "drizzle-orm";
+import { sql, eq, and, gte, ne, inArray } from "drizzle-orm";
 
 const CACHE_TTL_MS = 30_000;
 let cache: { at: number; data: SidebarCountsResponse } | null = null;
 
 export interface SidebarCountsResponse {
   hubs: Record<string, Record<string, number>>;
+  /** Task #393 — antall kilder med siste auto-helse-sjekk i status `crit`.
+   *  Eksponert som top-level felt i tillegg til `hubs.koblinger["koblinger-helse-feil"]`
+   *  så eksterne klienter (dashboards, varsler) kan lese verdien direkte. */
+  sourceHealthCritical: number;
   generatedAt: string;
   durationMs: number;
 }
@@ -36,6 +43,8 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
   const today = startOfTodayUtc();
   const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
+  const { countSourceHealthCritical } = await import("../jobs/source-health-check");
+
   const [
     ordersToday,
     activeSubs,
@@ -50,6 +59,11 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     activeFronts,
     totalSyncLogs,
     syncFailures,
+    sourceHealthCritical,
+    outboxFailedLast24h,
+    studioRenderActive,
+    scheduleActive,
+    syncActive,
   ] = await Promise.all([
     db.select({ c: sql<number>`count(*)::int` }).from(orders).where(gte(orders.createdAt, today)),
     db.select({ c: sql<number>`count(*)::int` }).from(subscriptions).where(eq(subscriptions.status, "active")),
@@ -73,6 +87,35 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     db.select({ c: sql<number>`count(*)::int` }).from(wooSyncLog).where(
       and(gte(wooSyncLog.startedAt, dayAgo), ne(wooSyncLog.status, "success")),
     ),
+    countSourceHealthCritical(),
+    // Task #395 — Utboks-badge: failed/bouncing siste 24t.
+    db.select({ c: sql<number>`count(*)::int` }).from(communicationLogs).where(
+      and(
+        eq(communicationLogs.channel, "email"),
+        sql`${communicationLogs.status} in ('failed','bouncing')`,
+        gte(communicationLogs.createdAt, dayAgo),
+      ),
+    ),
+    db.select({ c: sql<number>`count(*)::int` }).from(videoRenderJobs).where(
+      inArray(videoRenderJobs.status, ["pending", "processing"]),
+    ),
+    // Task #429 — Aktive plan-/innholdskjøringer for matrixcore Driftskø-badge.
+    db.select({ c: sql<number>`count(*)::int` }).from(scheduleRuns).where(
+      inArray(scheduleRuns.status, ["queued", "running", "scheduled", "dispatching"]),
+    ),
+    // Task #429 — Aktiv Woo-sync siste 24t. Vi teller distinkte sync_type-
+    // strømmer hvor minst én rad er i ikke-terminal status (running/pending/
+    // partial). Distinct hindrer overcount når samme sync-strøm har flere
+    // historiske rader, og holder badgen i tråd med UI-en (som viser én
+    // "siste status" per strøm).
+    db.select({
+      c: sql<number>`count(distinct ${wooSyncLog.syncType})::int`,
+    }).from(wooSyncLog).where(
+      and(
+        gte(wooSyncLog.startedAt, dayAgo),
+        sql`${wooSyncLog.status} in ('running','pending','partial')`,
+      ),
+    ),
   ]);
 
   const v = (rows: { c: number }[]) => Number(rows[0]?.c ?? 0);
@@ -92,18 +135,27 @@ async function buildCounts(): Promise<SidebarCountsResponse> {
     marked: {
       kamp: v(activeCampaigns),
       ann: v(totalCreatives),
+      utboks: v(outboxFailedLast24h),
+      "studio-ko": v(studioRenderActive),
+      studioRenderActive: v(studioRenderActive),
     },
     koblinger: {
       butikker: v(activeFronts),
       webhooks: v(totalWebhooks),
       synclog: v(totalSyncLogs),
       feil: v(syncFailures),
+      "koblinger-helse-feil": Number(sourceHealthCritical ?? 0),
     },
-    matrixcore: {},
+    matrixcore: {
+      // Task #429 — Driftskø-badge: sum av aktive jobber på tvers av faner
+      // (video-render + plan-/innholdskjøringer + Woo-sync).
+      driftsko: v(studioRenderActive) + v(scheduleActive) + v(syncActive),
+    },
   };
 
   return {
     hubs,
+    sourceHealthCritical: Number(sourceHealthCritical ?? 0),
     generatedAt: new Date().toISOString(),
     durationMs: Date.now() - t0,
   };

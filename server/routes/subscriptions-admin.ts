@@ -19,10 +19,12 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
   // ===== Plans =====
   app.get("/api/admin/subscription-plans", requireAdmin, asyncHandler(async (_req, res) => {
     const plans = await subStorage.listSubscriptionPlans();
+    const counts = await subStorage.countActiveSubscriptionsByPlan();
     const expanded = await Promise.all(plans.map(async (plan) => ({
       ...plan,
       phases: await subStorage.listPlanPhases(plan.id),
       loyaltyTiers: await subStorage.listLoyaltyTiers(plan.id),
+      activeSubscriptionsCount: counts[plan.id] ?? 0,
     })));
     res.json(expanded);
   }));
@@ -32,7 +34,8 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     if (!plan) return res.status(404).json({ error: "Plan ikke funnet" });
     const phases = await subStorage.listPlanPhases(plan.id);
     const tiers = await subStorage.listLoyaltyTiers(plan.id);
-    res.json({ ...plan, phases, loyaltyTiers: tiers });
+    const activeSubscriptionsCount = await subStorage.countActiveSubscriptionsForPlan(plan.id);
+    res.json({ ...plan, phases, loyaltyTiers: tiers, activeSubscriptionsCount });
   }));
 
   app.post("/api/admin/subscription-plans", requireAdmin, asyncHandler(async (req, res) => {
@@ -71,17 +74,27 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
   }));
 
   app.delete("/api/admin/subscription-plans/:id", requireAdmin, asyncHandler(async (req, res) => {
+    const activeCount = await subStorage.countActiveSubscriptionsForPlan(req.params.id);
+    if (activeCount > 0) {
+      return res.status(409).json({
+        error: `Kan ikke slette planen — ${activeCount} aktive abonnement${activeCount === 1 ? "" : "er"} bruker den. Migrer eller kanseller disse først.`,
+        activeSubscriptionsCount: activeCount,
+      });
+    }
     const ok = await subStorage.deleteSubscriptionPlan(req.params.id);
     if (!ok) return res.status(404).json({ error: "Plan ikke funnet" });
     res.json({ ok: true });
   }));
 
   // ===== Subscriptions =====
+  // Task #384 — Paginert + søkbar admin-liste over interne abonnementer.
+  // Returnerer `{ rows, total, limit, offset }` slik at frontend kan vise
+  // server-side paginering og total-teller. Beholder også de gamle
+  // query-paramene `status` og `planId` for bakoverkompatibilitet.
   app.get("/api/admin/internal-subscriptions", requireAdmin, asyncHandler(async (req, res) => {
-    const status = typeof req.query.status === "string" ? req.query.status : undefined;
-    const planId = typeof req.query.planId === "string" ? req.query.planId : undefined;
-    const subs = await subStorage.listSubscriptions({ engine: "internal", status, planId, limit: 200 });
-    res.json(subs);
+    const params = subStorage.normalizeAdminListParams(req.query as Record<string, unknown>);
+    const page = await subStorage.listSubscriptionsForAdmin({ ...params, engine: "internal" });
+    res.json(page);
   }));
 
   app.get("/api/admin/internal-subscriptions/:id", requireAdmin, asyncHandler(async (req, res) => {
@@ -92,7 +105,17 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       subStorage.listSubscriptionOrders(sub.id),
       sub.planId ? subStorage.getSubscriptionPlan(sub.planId) : Promise.resolve(undefined),
     ]);
-    res.json({ subscription: sub, plan, events, orders: ordersList });
+    // Task #385: drawer trenger fasene + lojalitetsnivåene for å vise
+    // gjeldende fase og rabattnivå. Hentes parallelt og festes på plan-objektet.
+    let expandedPlan: unknown = null;
+    if (plan) {
+      const [phases, loyaltyTiers] = await Promise.all([
+        subStorage.listPlanPhases(plan.id),
+        subStorage.listLoyaltyTiers(plan.id),
+      ]);
+      expandedPlan = { ...plan, phases, loyaltyTiers };
+    }
+    res.json({ subscription: sub, plan: expandedPlan, events, orders: ordersList });
   }));
 
   // ===== Actions =====
@@ -156,10 +179,87 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     res.json(report);
   }));
 
-  // Manual trigger for the renewal scheduler — useful for QA / staging.
-  app.post("/api/admin/internal-subscriptions/_run-renewals", requireAdmin, asyncHandler(async (_req, res) => {
+  // ===== Task #387 — Manuelt fornyelses-panel =====
+
+  const runRenewalsBodySchema = z.object({
+    subscriptionId: z.string().min(1).optional(),
+    dryRun: z.boolean().optional(),
+    force: z.boolean().optional(),
+  });
+
+  // Manual trigger for the renewal scheduler. Brukes av admin-panelet
+  // (force-run + per-abo force-run) og av QA / staging.
+  // Body (alle valgfri):
+  //   - subscriptionId: kun behandle dette ene abo
+  //   - dryRun: simuler uten å skrive
+  //   - force: når brukt sammen med subscriptionId, hopp over due-sjekken
+  app.post("/api/admin/internal-subscriptions/_run-renewals", requireAdmin, asyncHandler(async (req, res) => {
+    const body = runRenewalsBodySchema.parse(req.body || {});
     const { processSubscriptionRenewals } = await import("../scheduler/subscription-renewals");
-    const result = await processSubscriptionRenewals(new Date());
+
+    const triggerSource = body.subscriptionId
+      ? (body.dryRun ? "manual-dry-single" : (body.force ? "manual-force-single" : "manual-single"))
+      : (body.dryRun ? "manual-dry" : "manual-all");
+
+    const startedAt = new Date();
+    // processSubscriptionRenewals logger automatisk til renewal_runs når
+    // triggerSource er satt — én rad per kjøring, samme kodepath som scheduler.
+    const result = await processSubscriptionRenewals(startedAt, {
+      dryRun: body.dryRun,
+      subscriptionId: body.subscriptionId,
+      force: body.force,
+      triggerSource,
+      triggeredByUserId: req.session.userId ?? null,
+    });
+
+    // Per-abo force-run skal også etterlate seg et subscription_event slik
+    // at abo-historikken forteller hvem som tvang fornyingen.
+    if (!body.dryRun && body.subscriptionId) {
+      try {
+        await subStorage.recordSubscriptionEvent({
+          subscriptionId: body.subscriptionId,
+          kind: "renewal_forced",
+          actor: actorOf(req),
+          payload: {
+            triggerSource,
+            considered: result.considered,
+            renewed: result.renewed,
+            skipped: result.skipped,
+            errors: result.errors,
+            force: body.force === true,
+          },
+        });
+      } catch (err) {
+        console.warn("[subscriptions-admin] Failed to record renewal_forced event:", err);
+      }
+    }
+
     res.json(result);
+  }));
+
+  // Convenience-alias for dry-run, så frontend kan kalle et tydelig endepunkt.
+  app.post("/api/admin/internal-subscriptions/_dry-run-renewals", requireAdmin, asyncHandler(async (req, res) => {
+    const body = runRenewalsBodySchema.omit({ dryRun: true }).parse(req.body || {});
+    const { processSubscriptionRenewals } = await import("../scheduler/subscription-renewals");
+
+    const startedAt = new Date();
+    const result = await processSubscriptionRenewals(startedAt, {
+      dryRun: true,
+      subscriptionId: body.subscriptionId,
+      force: body.force,
+      triggerSource: body.subscriptionId ? "manual-dry-single" : "manual-dry",
+      triggeredByUserId: req.session.userId ?? null,
+    });
+
+    res.json(result);
+  }));
+
+  // Historikk for fornyelses-kjøringer (siste N).
+  app.get("/api/admin/internal-subscriptions/_renewal-runs", requireAdmin, asyncHandler(async (req, res) => {
+    const limitRaw = Number.parseInt(String(req.query.limit ?? "20"), 10);
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 100) : 20;
+    const runs = await subStorage.listRenewalRuns(limit);
+    const last = await subStorage.getLastRenewalRun();
+    res.json({ runs, last: last ?? null });
   }));
 }
