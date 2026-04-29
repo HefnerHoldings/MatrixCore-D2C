@@ -54,6 +54,36 @@ async function findCustomerByPhone(e164: string) {
   return row;
 }
 
+function normalizeEmailInput(raw: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase();
+  // Cheap RFC-ish check; full validation happens via the Zod schema before
+  // we ever reach this point.
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return null;
+  if (trimmed.length > 200) return null;
+  return trimmed;
+}
+
+async function findCustomerByEmail(email: string) {
+  // Customer rows historically contain email addresses with mixed casing.
+  // We match case-insensitively so legacy rows still resolve.
+  //
+  // The `customers.email` column is NOT unique in the schema (legacy WC
+  // imports can produce duplicates), so we explicitly require a unique match
+  // before accepting an email-based login. If two or more customers share
+  // the same address we refuse to bind a session — better to fail closed than
+  // to silently log the user into the wrong account. Callers must treat the
+  // "ambiguous" case the same as "no customer".
+  const rows = await db
+    .select()
+    .from(customers)
+    .where(sql`lower(${customers.email}) = ${email}`)
+    .limit(2);
+  if (rows.length === 0) return { row: undefined, ambiguous: false } as const;
+  if (rows.length > 1) return { row: undefined, ambiguous: true } as const;
+  return { row: rows[0], ambiguous: false } as const;
+}
+
 function clientIp(req: Request): string {
   const fwd = req.headers["x-forwarded-for"];
   if (typeof fwd === "string" && fwd.length > 0) return fwd.split(",")[0]!.trim();
@@ -110,14 +140,26 @@ function customerPhoneSearchSet(customer: { phone: string | null }): string[] {
   return Array.from(set);
 }
 
-const requestCodeSchema = z.object({
-  phone: z.string().min(8).max(20),
-});
+// The auth endpoints accept either a phone number OR an email address —
+// exactly one must be present. We use a discriminated union so the Zod
+// error messages stay precise.
+const requestCodeSchema = z.union([
+  z.object({ phone: z.string().min(8).max(20), email: z.undefined().optional() }),
+  z.object({ email: z.string().email().max(200), phone: z.undefined().optional() }),
+]);
 
-const verifyCodeSchema = z.object({
-  phone: z.string().min(8).max(20),
-  code: z.string().regex(/^\d{6}$/, "Koden må være 6 sifre"),
-});
+const verifyCodeSchema = z.union([
+  z.object({
+    phone: z.string().min(8).max(20),
+    email: z.undefined().optional(),
+    code: z.string().regex(/^\d{6}$/, "Koden må være 6 sifre"),
+  }),
+  z.object({
+    email: z.string().email().max(200),
+    phone: z.undefined().optional(),
+    code: z.string().regex(/^\d{6}$/, "Koden må være 6 sifre"),
+  }),
+]);
 
 const changeNextDateSchema = z.object({
   date: z.string().refine((s) => !isNaN(Date.parse(s)), "Ugyldig dato"),
@@ -149,24 +191,50 @@ export function registerCustomerPortalRoutes(app: Express) {
     try {
       const parsed = requestCodeSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: "Ugyldig telefonnummer" });
-      }
-      const phone = normalizePhoneInput(parsed.data.phone);
-      if (!phone) {
-        return res.status(400).json({ error: "Ugyldig telefonnummer" });
+        return res.status(400).json({ error: "Ugyldig telefonnummer eller e-postadresse" });
       }
 
-      const recentByPhone = await portalStorage.countRecentRequests({
-        phone,
+      // Resolve which channel the request is for. The Zod union guarantees
+      // exactly one of phone/email is present, but we still re-validate the
+      // value (E.164 formatting / lowercase normalization).
+      const rawPhone = "phone" in parsed.data ? parsed.data.phone : undefined;
+      const rawEmail = "email" in parsed.data ? parsed.data.email : undefined;
+
+      let identifier: portalStorage.LoginIdentifier;
+      let displayKind: "phone" | "email";
+      if (rawPhone) {
+        const phone = normalizePhoneInput(rawPhone);
+        if (!phone) {
+          return res.status(400).json({ error: "Ugyldig telefonnummer" });
+        }
+        identifier = { channel: "sms", phone };
+        displayKind = "phone";
+      } else {
+        const email = rawEmail ? normalizeEmailInput(rawEmail) : null;
+        if (!email) {
+          return res.status(400).json({ error: "Ugyldig e-postadresse" });
+        }
+        identifier = { channel: "email", email };
+        displayKind = "email";
+      }
+
+      // Per-identifier rate limit (separate buckets for phone vs e-post).
+      const recentByIdentifier = await portalStorage.countRecentRequests({
+        phone: identifier.channel === "sms" ? identifier.phone! : undefined,
+        email: identifier.channel === "email" ? identifier.email! : undefined,
         withinMs: 60 * 60 * 1000,
       });
-      if (recentByPhone >= portalStorage.REQUEST_LIMIT_PER_HOUR_PER_PHONE) {
+      const identifierLimit =
+        identifier.channel === "sms"
+          ? portalStorage.REQUEST_LIMIT_PER_HOUR_PER_PHONE
+          : portalStorage.REQUEST_LIMIT_PER_HOUR_PER_EMAIL;
+      if (recentByIdentifier >= identifierLimit) {
         await portalStorage.logAttempt({
-          phone,
+          identifier,
           ipAddress: ip,
           kind: "request",
           success: false,
-          reason: "rate_limit_phone",
+          reason: identifier.channel === "sms" ? "rate_limit_phone" : "rate_limit_email",
         });
         return res
           .status(429)
@@ -178,7 +246,7 @@ export function registerCustomerPortalRoutes(app: Express) {
       });
       if (recentByIp >= portalStorage.REQUEST_LIMIT_PER_HOUR_PER_IP) {
         await portalStorage.logAttempt({
-          phone,
+          identifier,
           ipAddress: ip,
           kind: "request",
           success: false,
@@ -190,32 +258,75 @@ export function registerCustomerPortalRoutes(app: Express) {
       }
 
       // We always tell the user we sent a code, regardless of whether the
-      // phone exists in our system (account-enumeration prevention). We only
-      // actually send if the phone exists.
-      const customer = await findCustomerByPhone(phone);
+      // identifier exists in our system (account-enumeration prevention).
+      // We only actually send if the customer record exists.
+      let customer: typeof customers.$inferSelect | undefined;
+      let ambiguousEmail = false;
+      if (identifier.channel === "sms") {
+        customer = await findCustomerByPhone(identifier.phone!);
+      } else {
+        const lookup = await findCustomerByEmail(identifier.email!);
+        customer = lookup.row;
+        ambiguousEmail = lookup.ambiguous;
+      }
 
       await portalStorage.logAttempt({
-        phone,
+        identifier,
         ipAddress: ip,
         kind: "request",
         success: true,
+        // Track ambiguous-email lookups so support can investigate datakvalitet.
+        reason: ambiguousEmail ? "ambiguous_email" : undefined,
       });
 
-      if (customer) {
-        await portalStorage.expireExistingCodesForPhone(phone);
+      if (ambiguousEmail) {
+        // Multiple customers share this email address. Refuse to send a code
+        // — sending one would let either record be authenticated by typing
+        // the same address. The user-facing message stays generic so we
+        // don't leak which addresses are duplicated.
+        logger.warn("CustomerPortal", "ambiguous email login refused", {
+          email: identifier.email,
+        });
+      }
+
+      if (customer && !ambiguousEmail) {
+        await portalStorage.expireExistingCodesFor(identifier);
         const code = portalStorage.generateNumericCode(6);
-        await portalStorage.createLoginCode({ phone, rawCode: code, ipAddress: ip });
+        await portalStorage.createLoginCode({ identifier, rawCode: code, ipAddress: ip });
 
-        // Fire-and-forget the SMS so a slow Twilio response doesn't slow the
-        // user down. We always log the failure on the SMS side.
-        sendLoginCodeSMS(phone, code).catch((err) =>
-          logger.error("CustomerPortal", "SMS send failed", { phone, error: String(err) }),
-        );
+        if (identifier.channel === "sms") {
+          // Fire-and-forget the SMS so a slow Twilio response doesn't slow
+          // the user down. We always log the failure on the SMS side.
+          sendLoginCodeSMS(identifier.phone!, code).catch((err) =>
+            logger.error("CustomerPortal", "SMS send failed", {
+              phone: identifier.phone,
+              error: String(err),
+            }),
+          );
 
-        // Email the code as a backup channel if the customer has an email.
-        if (customer.email) {
+          // Email the code as a backup channel if the customer has an email.
+          if (customer.email) {
+            sendCustomerPortalEmail({
+              to: customer.email,
+              templateType: "portal_login_code",
+              variables: {
+                firstName: customer.firstName || "kunde",
+                code,
+              },
+            }).catch((err) =>
+              logger.error("CustomerPortal", "Email send failed", {
+                email: customer.email,
+                error: String(err),
+              }),
+            );
+          }
+        } else {
+          // Email-channel login: send the code to the address the user typed,
+          // not the customer record's email. They are equivalent here (we
+          // looked the customer up by email), but using the requested address
+          // means we never leak a different stored address.
           sendCustomerPortalEmail({
-            to: customer.email,
+            to: identifier.email!,
             templateType: "portal_login_code",
             variables: {
               firstName: customer.firstName || "kunde",
@@ -223,7 +334,7 @@ export function registerCustomerPortalRoutes(app: Express) {
             },
           }).catch((err) =>
             logger.error("CustomerPortal", "Email send failed", {
-              email: customer.email,
+              email: identifier.email,
               error: String(err),
             }),
           );
@@ -232,7 +343,10 @@ export function registerCustomerPortalRoutes(app: Express) {
 
       return res.json({
         ok: true,
-        message: "Hvis nummeret er registrert, har vi sendt en kode på SMS.",
+        message:
+          displayKind === "phone"
+            ? "Hvis nummeret er registrert, har vi sendt en kode på SMS."
+            : "Hvis e-postadressen er registrert, har vi sendt en kode på e-post.",
       });
     } catch (err) {
       logger.error("CustomerPortal", "request-code failed", { error: String(err) });
@@ -245,17 +359,31 @@ export function registerCustomerPortalRoutes(app: Express) {
     try {
       const parsed = verifyCodeSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ error: "Ugyldig kode eller telefonnummer" });
-      }
-      const phone = normalizePhoneInput(parsed.data.phone);
-      if (!phone) {
-        return res.status(400).json({ error: "Ugyldig telefonnummer" });
+        return res.status(400).json({ error: "Ugyldig kode eller kontaktinfo" });
       }
 
-      const active = await portalStorage.getActiveCodeForPhone(phone);
+      const rawPhone = "phone" in parsed.data ? parsed.data.phone : undefined;
+      const rawEmail = "email" in parsed.data ? parsed.data.email : undefined;
+
+      let identifier: portalStorage.LoginIdentifier;
+      if (rawPhone) {
+        const phone = normalizePhoneInput(rawPhone);
+        if (!phone) {
+          return res.status(400).json({ error: "Ugyldig telefonnummer" });
+        }
+        identifier = { channel: "sms", phone };
+      } else {
+        const email = rawEmail ? normalizeEmailInput(rawEmail) : null;
+        if (!email) {
+          return res.status(400).json({ error: "Ugyldig e-postadresse" });
+        }
+        identifier = { channel: "email", email };
+      }
+
+      const active = await portalStorage.getActiveCodeFor(identifier);
       if (!active) {
         await portalStorage.logAttempt({
-          phone,
+          identifier,
           ipAddress: ip,
           kind: "verify",
           success: false,
@@ -266,7 +394,7 @@ export function registerCustomerPortalRoutes(app: Express) {
       if (active.attempts >= portalStorage.MAX_VERIFY_ATTEMPTS) {
         await portalStorage.consumeCode(active.id);
         await portalStorage.logAttempt({
-          phone,
+          identifier,
           ipAddress: ip,
           kind: "verify",
           success: false,
@@ -281,7 +409,7 @@ export function registerCustomerPortalRoutes(app: Express) {
       if (!matches) {
         const newCount = await portalStorage.incrementCodeAttempts(active.id);
         await portalStorage.logAttempt({
-          phone,
+          identifier,
           ipAddress: ip,
           kind: "verify",
           success: false,
@@ -296,20 +424,55 @@ export function registerCustomerPortalRoutes(app: Express) {
       await portalStorage.consumeCode(active.id);
 
       // Bind the matched customer to the session.
-      const customer = await findCustomerByPhone(phone);
+      let customer: typeof customers.$inferSelect | undefined;
+      let ambiguousEmail = false;
+      if (identifier.channel === "sms") {
+        customer = await findCustomerByPhone(identifier.phone!);
+      } else {
+        const lookup = await findCustomerByEmail(identifier.email!);
+        customer = lookup.row;
+        ambiguousEmail = lookup.ambiguous;
+      }
+
+      if (ambiguousEmail) {
+        // Two or more customer rows share this email — refuse to bind a
+        // session rather than guess. Defensive: should never reach here
+        // because request-code refuses to send a code in this case.
+        logger.warn("CustomerPortal", "ambiguous email at verify", {
+          email: identifier.email,
+        });
+        await portalStorage.logAttempt({
+          identifier,
+          ipAddress: ip,
+          kind: "verify",
+          success: false,
+          reason: "ambiguous_email",
+        });
+        return res.status(409).json({
+          error:
+            "Vi finner flere kontoer med denne e-postadressen. Logg inn med telefonnummer i stedet, eller kontakt support.",
+        });
+      }
 
       if (!customer) {
         // Defensive: if the request-code path correctly hides enumeration, we
         // should never reach this branch. But we don't want a verified code to
         // produce a 500 if the customer was deleted mid-flow.
         await portalStorage.logAttempt({
-          phone,
+          identifier,
           ipAddress: ip,
           kind: "verify",
           success: false,
           reason: "no_customer",
         });
-        return res.status(404).json({ error: "Vi finner ingen konto for dette nummeret." });
+        return res
+          .status(404)
+          .json({
+            error:
+              identifier.channel === "sms"
+                ? "Vi finner ingen konto for dette nummeret."
+                : "Vi finner ingen konto for denne e-postadressen.",
+          });
       }
 
       // Regenerate the session id on login to defend against fixation.
@@ -323,7 +486,7 @@ export function registerCustomerPortalRoutes(app: Express) {
       );
 
       await portalStorage.logAttempt({
-        phone,
+        identifier,
         ipAddress: ip,
         kind: "verify",
         success: true,
@@ -348,7 +511,12 @@ export function registerCustomerPortalRoutes(app: Express) {
   app.post("/api/customer-portal/auth/logout", async (req, res) => {
     const phone = req.session.customerPhone;
     if (phone) {
-      await portalStorage.logAttempt({ phone, ipAddress: clientIp(req), kind: "logout", success: true });
+      await portalStorage.logAttempt({
+        identifier: { channel: "sms", phone },
+        ipAddress: clientIp(req),
+        kind: "logout",
+        success: true,
+      });
     }
     delete req.session.customerId;
     delete req.session.customerPhone;

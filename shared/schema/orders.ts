@@ -245,9 +245,16 @@ export type SubscriptionRenewalKey = typeof subscriptionRenewalKeys.$inferSelect
 // Customer-portal magic-code login. We never store the raw code — only a
 // bcrypt hash. Codes expire after 10 minutes (enforced in code) and lock
 // after 5 failed verify attempts.
+//
+// The `phone` column was originally NOT NULL when SMS was the only channel.
+// We now also support email-based login, so `phone` is nullable, `email`
+// is nullable, and exactly one of them is set per row. `channel` records
+// which transport was used so audit + rate-limiting can stay accurate.
 export const customerLoginCodes = pgTable("customer_login_codes", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  phone: text("phone").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  channel: text("channel").default("sms").notNull(),
   codeHash: text("code_hash").notNull(),
   expiresAt: timestamp("expires_at").notNull(),
   attempts: integer("attempts").default(0).notNull(),
@@ -256,6 +263,7 @@ export const customerLoginCodes = pgTable("customer_login_codes", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("customer_login_codes_phone_idx").on(table.phone),
+  index("customer_login_codes_email_idx").on(table.email),
   index("customer_login_codes_expires_idx").on(table.expiresAt),
 ]);
 
@@ -263,9 +271,13 @@ export type CustomerLoginCode = typeof customerLoginCodes.$inferSelect;
 
 // Audit log for customer-portal login attempts (request + verify). The raw
 // code is never stored here. Used for rate-limiting + sporbarhet only.
+// Same nullability story as customerLoginCodes: legacy rows have phone set,
+// new email rows have email set, `channel` distinguishes them.
 export const customerLoginAttempts = pgTable("customer_login_attempts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  phone: text("phone").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  channel: text("channel").default("sms").notNull(),
   ipAddress: text("ip_address"),
   kind: text("kind").notNull(),
   success: boolean("success").default(false).notNull(),
@@ -273,6 +285,7 @@ export const customerLoginAttempts = pgTable("customer_login_attempts", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("customer_login_attempts_phone_idx").on(table.phone),
+  index("customer_login_attempts_email_idx").on(table.email),
   index("customer_login_attempts_ip_idx").on(table.ipAddress),
   index("customer_login_attempts_created_idx").on(table.createdAt),
 ]);
@@ -344,6 +357,10 @@ export const orders = pgTable("orders", {
   fraudReviewed: boolean("fraud_reviewed").default(false),
   fraudReviewedBy: text("fraud_reviewed_by"),
   fraudReviewedAt: timestamp("fraud_reviewed_at"),
+  // Behavioral fraud-engine (Task #301): kombinert score fra rule-based +
+  // behavior-based signaler, samt array av matchende signature-id-er.
+  compositeFraudScore: integer("composite_fraud_score"),
+  signatureMatchIds: text("signature_match_ids").array(),
   wooStatus: text("woo_status"),
   wooSyncedAt: timestamp("woo_synced_at"),
   wooNotes: text("woo_notes"),

@@ -171,20 +171,29 @@ function isMutableSubscription(s: PortalSubscription): boolean {
 
 // ---------- Login ----------
 
+type LoginMethod = "phone" | "email";
+
 function LoginScreen() {
-  const [step, setStep] = useState<"phone" | "code">("phone");
-  // Pre-fill phone from `?phone=` query param so customers landing here right
+  // Pre-fill phone or email from query params so customers landing here right
   // after the bestill thank-you screen can request a code in one tap.
-  const [phone, setPhone] = useState(() => {
-    if (typeof window === "undefined") return "";
+  const initial = (() => {
+    if (typeof window === "undefined") return { method: "phone" as LoginMethod, phone: "", email: "" };
     try {
       const params = new URLSearchParams(window.location.search);
-      const p = params.get("phone");
-      return p ? p.trim() : "";
+      const p = params.get("phone")?.trim() || "";
+      const e = params.get("email")?.trim() || "";
+      // If only email was provided, default the method to email.
+      const method: LoginMethod = !p && e ? "email" : "phone";
+      return { method, phone: p, email: e };
     } catch {
-      return "";
+      return { method: "phone" as LoginMethod, phone: "", email: "" };
     }
-  });
+  })();
+
+  const [method, setMethod] = useState<LoginMethod>(initial.method);
+  const [step, setStep] = useState<"identifier" | "code">("identifier");
+  const [phone, setPhone] = useState(initial.phone);
+  const [email, setEmail] = useState(initial.email);
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -195,15 +204,28 @@ function LoginScreen() {
     e.preventDefault();
     setError(null);
     setInfo(null);
-    if (phone.replace(/\D/g, "").length < 8) {
-      setError("Skriv inn et gyldig telefonnummer");
-      return;
+    if (method === "phone") {
+      if (phone.replace(/\D/g, "").length < 8) {
+        setError("Skriv inn et gyldig telefonnummer");
+        return;
+      }
+    } else {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        setError("Skriv inn en gyldig e-postadresse");
+        return;
+      }
     }
     setLoading(true);
     try {
-      const res = await apiRequest("POST", "/api/customer-portal/auth/request-code", { phone });
+      const body = method === "phone" ? { phone } : { email: email.trim() };
+      const res = await apiRequest("POST", "/api/customer-portal/auth/request-code", body);
       const data = await res.json();
-      setInfo(data.message || "Vi har sendt en kode på SMS.");
+      setInfo(
+        data.message ||
+          (method === "phone"
+            ? "Vi har sendt en kode på SMS."
+            : "Vi har sendt en kode på e-post."),
+      );
       setStep("code");
     } catch (err: any) {
       setError(err?.message?.includes(":") ? err.message.split(":").slice(1).join(":").trim() : "Kunne ikke sende kode. Prøv igjen.");
@@ -222,7 +244,8 @@ function LoginScreen() {
     }
     setLoading(true);
     try {
-      await apiRequest("POST", "/api/customer-portal/auth/verify-code", { phone, code });
+      const body = method === "phone" ? { phone, code } : { email: email.trim(), code };
+      await apiRequest("POST", "/api/customer-portal/auth/verify-code", body);
       await queryClient.invalidateQueries({ queryKey: ["/api/customer-portal/me"] });
       setLocation("/min-side");
     } catch (err: any) {
@@ -231,6 +254,15 @@ function LoginScreen() {
       setLoading(false);
     }
   }
+
+  function switchMethod(next: LoginMethod) {
+    if (next === method || loading) return;
+    setMethod(next);
+    setError(null);
+    setInfo(null);
+  }
+
+  const identifierLabel = method === "phone" ? "telefonnummer" : "e-postadresse";
 
   return (
     <div className="min-h-screen bg-stone-50 flex items-center justify-center px-4 py-12">
@@ -245,40 +277,98 @@ function LoginScreen() {
         </div>
         <Card className="border-stone-200 shadow-sm">
           <CardContent className="p-6">
-            {step === "phone" && (
-              <form onSubmit={handleRequest} className="space-y-4">
-                <div>
-                  <Label htmlFor="phone">Telefonnummer</Label>
-                  <Input
-                    id="phone"
-                    type="tel"
-                    autoComplete="tel"
-                    placeholder="+47 123 45 678"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    disabled={loading}
-                    className="mt-1.5"
-                    data-testid="input-phone"
-                  />
-                  <p className="text-xs text-stone-500 mt-1.5">
-                    Vi sender en engangskode på SMS. Ingen passord trengs.
-                  </p>
-                </div>
-                {error && (
-                  <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded p-2.5 flex gap-2" data-testid="text-login-error">
-                    <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                    <span>{error}</span>
-                  </div>
-                )}
-                <Button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-[#D4AF37] hover:bg-[#B8962E] text-black"
-                  data-testid="button-request-code"
+            {step === "identifier" && (
+              <>
+                <div
+                  className="grid grid-cols-2 gap-1 p-1 mb-5 bg-stone-100 rounded-md"
+                  role="tablist"
+                  aria-label="Velg innloggingsmåte"
                 >
-                  {loading ? "Sender..." : "Send kode"}
-                </Button>
-              </form>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={method === "phone"}
+                    onClick={() => switchMethod("phone")}
+                    disabled={loading}
+                    className={`text-sm py-2 rounded transition-colors ${
+                      method === "phone"
+                        ? "bg-white text-stone-900 shadow-sm font-medium"
+                        : "text-stone-600 hover:text-stone-900"
+                    }`}
+                    data-testid="tab-method-phone"
+                  >
+                    Telefon
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={method === "email"}
+                    onClick={() => switchMethod("email")}
+                    disabled={loading}
+                    className={`text-sm py-2 rounded transition-colors ${
+                      method === "email"
+                        ? "bg-white text-stone-900 shadow-sm font-medium"
+                        : "text-stone-600 hover:text-stone-900"
+                    }`}
+                    data-testid="tab-method-email"
+                  >
+                    E-post
+                  </button>
+                </div>
+                <form onSubmit={handleRequest} className="space-y-4">
+                  {method === "phone" ? (
+                    <div>
+                      <Label htmlFor="phone">Telefonnummer</Label>
+                      <Input
+                        id="phone"
+                        type="tel"
+                        autoComplete="tel"
+                        placeholder="+47 123 45 678"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        disabled={loading}
+                        className="mt-1.5"
+                        data-testid="input-phone"
+                      />
+                      <p className="text-xs text-stone-500 mt-1.5">
+                        Vi sender en engangskode på SMS. Ingen passord trengs.
+                      </p>
+                    </div>
+                  ) : (
+                    <div>
+                      <Label htmlFor="email">E-postadresse</Label>
+                      <Input
+                        id="email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="navn@eksempel.no"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        disabled={loading}
+                        className="mt-1.5"
+                        data-testid="input-email"
+                      />
+                      <p className="text-xs text-stone-500 mt-1.5">
+                        Vi sender en engangskode på e-post. Ingen passord trengs.
+                      </p>
+                    </div>
+                  )}
+                  {error && (
+                    <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded p-2.5 flex gap-2" data-testid="text-login-error">
+                      <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                      <span>{error}</span>
+                    </div>
+                  )}
+                  <Button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-[#D4AF37] hover:bg-[#B8962E] text-black"
+                    data-testid="button-request-code"
+                  >
+                    {loading ? "Sender..." : "Send kode"}
+                  </Button>
+                </form>
+              </>
             )}
             {step === "code" && (
               <form onSubmit={handleVerify} className="space-y-4">
@@ -313,14 +403,14 @@ function LoginScreen() {
                   variant="ghost"
                   className="w-full"
                   onClick={() => {
-                    setStep("phone");
+                    setStep("identifier");
                     setCode("");
                     setError(null);
                     setInfo(null);
                   }}
-                  data-testid="button-back-to-phone"
+                  data-testid="button-back-to-identifier"
                 >
-                  Tilbake
+                  Bruk en annen {identifierLabel}
                 </Button>
               </form>
             )}
