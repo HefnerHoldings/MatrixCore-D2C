@@ -50,7 +50,7 @@ export const STATE_CFG: Record<OrbStateAnim, {
 export const DRAG_THRESHOLD = 10;
 export const EDGE_PADDING = 24;
 export const ORB_STORAGE_KEY = "orb_position";
-export const ORB_SIZE = 56;
+export const ORB_SIZE = 76;
 
 export interface OrbApiConfirmAction {
   type: string;
