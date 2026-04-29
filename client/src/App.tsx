@@ -31,6 +31,7 @@ const SlikFungererDetPage = lazy(() => import("@/pages/slik-fungerer-det"));
 const BestillPage = lazy(() => import("@/pages/bestill"));
 const MaksimalOpptakPage = lazy(() => import("@/pages/maksimal-opptak"));
 const TakkPage = lazy(() => import("@/pages/takk"));
+const CheckoutFacadePage = lazy(() => import("@/pages/customer-facade/CheckoutFacadePage"));
 const BlogPage = lazy(() => import("@/pages/blogg"));
 const RetargetPage = lazy(() => import("@/pages/retarget"));
 const SolklarPage = lazy(() => import("@/pages/landing/SolklarPage"));
@@ -224,6 +225,14 @@ function Router() {
         <Route path="/artikkel/:slug" component={ArtikkelPage} />
         <Route path="/kategori/:slug" component={KategoriPage} />
         <Route path="/logos" component={Logos} />
+        {/* Task #225 — standalone customer-facing checkout facade */}
+        <Route path="/c/:frontSlug/:orderDraftId">
+          {() => (
+            <Suspense fallback={<div className="p-8 text-slate-400">Laster bestillingen…</div>}>
+              <CheckoutFacadePage />
+            </Suspense>
+          )}
+        </Route>
         {/* Power-user fallback: any `_shell/`-component by name. */}
         <Route path="/admin/p/:component">
           {() => (

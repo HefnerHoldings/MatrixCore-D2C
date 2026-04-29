@@ -393,6 +393,8 @@ export async function runScheduler(): Promise<void> {
 let fullSchedulerInterval: NodeJS.Timeout | null = null;
 let quickTasksInterval: NodeJS.Timeout | null = null;
 let hourlyTasksInterval: NodeJS.Timeout | null = null;
+let trackingFlushInterval: NodeJS.Timeout | null = null;
+let isTrackingFlushRunning = false;
 let isSchedulerRunning = false;
 let isQuickTasksRunning = false;
 let isHourlyTasksRunning = false;
@@ -455,6 +457,25 @@ export function startScheduler(intervalMinutes: number = 180): void {
       isSchedulerRunning = false;
     }
   }, intervalMinutes * 60 * 1000);
+
+  // Task #225 — tracking-firewall flush-tick. Hver 60s ser vi gjennom
+  // pending_tracking_queue og fyrer av kø-rader hvis ordren er flagget
+  // som approved (auto via fraud-engine eller manuelt av admin).
+  trackingFlushInterval = setInterval(async () => {
+    if (isTrackingFlushRunning) return;
+    isTrackingFlushRunning = true;
+    try {
+      const { flushApprovedTracking } = await import("../services/tracking-dispatcher");
+      const result = await flushApprovedTracking(50);
+      if (result.fired > 0 || result.failed > 0) {
+        logger.info("Scheduler", `Tracking flush: fired ${result.fired}, failed ${result.failed}`);
+      }
+    } catch (e: unknown) {
+      logger.warn("Scheduler", "Tracking flush failed", { error: String(e) });
+    } finally {
+      isTrackingFlushRunning = false;
+    }
+  }, 60 * 1000);
 }
 
 export function stopScheduler(): void {
@@ -469,6 +490,10 @@ export function stopScheduler(): void {
   if (hourlyTasksInterval) {
     clearInterval(hourlyTasksInterval);
     hourlyTasksInterval = null;
+  }
+  if (trackingFlushInterval) {
+    clearInterval(trackingFlushInterval);
+    trackingFlushInterval = null;
   }
   logger.info("Scheduler", "Stopped");
 }

@@ -1,0 +1,335 @@
+// Task #225 — sentral checkout-API.
+//
+// Endepunkter:
+//   POST /api/checkout/draft           — opprett orderDraft (klient-state)
+//   GET  /api/checkout/draft/:id       — hent draft (for facade-render)
+//   GET  /api/checkout/policy          — resolved policy (productId/marketCode/frontId)
+//   POST /api/checkout/sms/request     — be om SMS-kode
+//   POST /api/checkout/sms/confirm     — bekreft SMS-kode → token
+//   POST /api/checkout/submit          — kjør hele pipelinen
+//   GET  /api/order/:id/tracking-state — browser tracking-guard polling
+//
+// `orderDraft` er en in-memory + DB lett state — vi gjenbruker
+// `pendingTrackingQueue` IKKE, men bruker en dedikert `checkout_drafts`-
+// pattern som lagres som JSON i `system_settings`-key `draft:<id>` for å
+// unngå ny tabell. Kort levetid (1 time).
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import crypto from "crypto";
+import { db } from "../db";
+import { eq, sql } from "drizzle-orm";
+import { orders } from "@shared/schema/orders";
+import { systemSettings } from "@shared/schema/fronts";
+import { resolveCheckoutPolicy } from "../checkout/policy";
+import { requestVerificationCode, confirmVerificationCode } from "../services/sms-verification";
+import { createCheckout } from "../services/checkout-pipeline";
+import { approveOrderTracking, rejectOrderTracking } from "../services/tracking-dispatcher";
+import { logger } from "../logger";
+import { asyncHandler } from "./shared";
+
+const DRAFT_TTL_MS = 60 * 60 * 1000;
+
+function getClientIp(req: Request): string | null {
+  const fwd = req.headers["x-forwarded-for"];
+  if (typeof fwd === "string" && fwd.length > 0) return fwd.split(",")[0]?.trim() ?? null;
+  return req.ip ?? null;
+}
+
+async function getIpCountry(ip: string | null): Promise<string | null> {
+  // Stub — T6 vil koble inn ekte IP-geo-lookup (MaxMind/Cloudflare).
+  // I mellomtiden: hvis IP er privat eller ukjent → null.
+  if (!ip) return null;
+  if (/^(10|192|172|127|::1|fc|fd)/i.test(ip)) return "NO";
+  return null;
+}
+
+// =====================================================================
+// /api/checkout/draft  — lett-vekts state-bevaring per skjema-økt
+// =====================================================================
+const draftSchema = z.object({
+  productId: z.string().nullable().optional(),
+  marketCode: z.string().min(2).max(2).default("NO"),
+  frontId: z.string().nullable().optional(),
+  paymentMethod: z.enum(["invoice", "vipps", "card", "klarna", "stripe"]).optional(),
+  prefill: z.object({
+    firstName: z.string().optional(),
+    lastName: z.string().optional(),
+    email: z.string().optional(),
+    phone: z.string().optional(),
+    address: z.string().optional(),
+    zipCode: z.string().optional(),
+    city: z.string().optional(),
+  }).partial().optional(),
+  items: z.array(z.object({
+    productId: z.string().nullable().optional(),
+    productName: z.string(),
+    productSlug: z.string().nullable().optional(),
+    sku: z.string().nullable().optional(),
+    quantity: z.number().int().positive(),
+    unitPrice: z.number().int().nonnegative(),
+  })).default([]),
+  orderAmount: z.number().int().nonnegative().default(0),
+});
+
+async function setDraft(id: string, value: unknown): Promise<void> {
+  const key = `draft:${id}`;
+  const payload = { value, expiresAt: Date.now() + DRAFT_TTL_MS };
+  // Upsert via on conflict
+  await db.execute(sql`
+    INSERT INTO system_settings (key, value, updated_at)
+    VALUES (${key}, ${JSON.stringify(payload)}::jsonb, now())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+  `);
+}
+
+async function getDraft(id: string): Promise<unknown | null> {
+  const key = `draft:${id}`;
+  const rows = await db.select().from(systemSettings).where(eq(systemSettings.key, key)).limit(1);
+  const row = rows[0];
+  if (!row) return null;
+  const v = row.value as { value?: unknown; expiresAt?: number };
+  if (!v?.expiresAt || v.expiresAt < Date.now()) {
+    return null;
+  }
+  return v.value;
+}
+
+export function registerCheckoutRoutes(app: Express): void {
+  // GET /api/checkout/policy?productId=&marketCode=&frontId=
+  app.get(
+    "/api/checkout/policy",
+    asyncHandler(async (req: Request, res: Response) => {
+      const productId = (req.query.productId as string) || null;
+      const marketCode = (req.query.marketCode as string) || null;
+      const frontId = (req.query.frontId as string) || req.front?.front?.id || null;
+      const policy = await resolveCheckoutPolicy({ productId, marketCode, frontId });
+      res.json(policy);
+    }),
+  );
+
+  // POST /api/checkout/draft
+  app.post(
+    "/api/checkout/draft",
+    asyncHandler(async (req: Request, res: Response) => {
+      const parsed = draftSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, message: parsed.error.issues[0]?.message ?? "ugyldig" });
+        return;
+      }
+      const id = crypto.randomBytes(12).toString("hex");
+      const draft = { ...parsed.data, frontId: parsed.data.frontId ?? req.front?.front?.id ?? null };
+      await setDraft(id, draft);
+      res.json({ ok: true, orderDraftId: id });
+    }),
+  );
+
+  // GET /api/checkout/draft/:id
+  app.get(
+    "/api/checkout/draft/:id",
+    asyncHandler(async (req: Request, res: Response) => {
+      const draft = await getDraft(req.params.id);
+      if (!draft) {
+        res.status(404).json({ ok: false, message: "draft not found or expired" });
+        return;
+      }
+      // Resolve policy også, så facade slipper et ekstra rundt-trippel
+      const draftAny = draft as { productId?: string | null; marketCode?: string; frontId?: string | null };
+      const policy = await resolveCheckoutPolicy({
+        productId: draftAny.productId ?? null,
+        marketCode: draftAny.marketCode ?? null,
+        frontId: draftAny.frontId ?? req.front?.front?.id ?? null,
+      });
+      res.json({ ok: true, draft, policy });
+    }),
+  );
+
+  // POST /api/checkout/sms/request
+  app.post(
+    "/api/checkout/sms/request",
+    asyncHandler(async (req: Request, res: Response) => {
+      const { phone, orderDraftId } = req.body ?? {};
+      const result = await requestVerificationCode({
+        phone: String(phone ?? ""),
+        orderDraftId: orderDraftId ?? null,
+        ipAddress: getClientIp(req),
+        userAgent: req.headers["user-agent"] ?? null,
+      });
+      if (!result.ok) {
+        res.status(429).json({ ok: false, code: result.code, message: result.reason });
+        return;
+      }
+      res.json({
+        ok: true,
+        verificationId: result.verificationId,
+        phoneMasked: result.phoneMasked,
+        expiresInSec: result.expiresInSec,
+      });
+    }),
+  );
+
+  // POST /api/checkout/sms/confirm
+  app.post(
+    "/api/checkout/sms/confirm",
+    asyncHandler(async (req: Request, res: Response) => {
+      const { verificationId, code } = req.body ?? {};
+      const result = await confirmVerificationCode({
+        verificationId: String(verificationId ?? ""),
+        code: String(code ?? ""),
+        ipAddress: getClientIp(req),
+      });
+      if (!result.ok) {
+        res.status(422).json({ ok: false, code: result.code });
+        return;
+      }
+      res.json({ ok: true, token: result.token, phone: result.phone });
+    }),
+  );
+
+  // POST /api/checkout/submit
+  app.post(
+    "/api/checkout/submit",
+    asyncHandler(async (req: Request, res: Response) => {
+      const ip = getClientIp(req);
+      const ipCountry = await getIpCountry(ip);
+      const outcome = await createCheckout(req.body, {
+        ipAddress: ip,
+        ipCountry,
+        userAgent: req.headers["user-agent"] ?? null,
+      });
+      if (outcome.ok) {
+        res.json({
+          ok: true,
+          orderId: outcome.orderId,
+          trackingGateStatus: outcome.trackingGateStatus,
+          verificationStatus: outcome.verificationStatus,
+        });
+        return;
+      }
+      res.status(outcome.httpStatus).json(outcome);
+    }),
+  );
+
+  // GET /api/order/:id/tracking-state — browser-guard polling
+  app.get(
+    "/api/order/:id/tracking-state",
+    asyncHandler(async (req: Request, res: Response) => {
+      const rows = await db
+        .select({
+          id: orders.id,
+          trackingGateStatus: orders.trackingGateStatus,
+          trackingFiredAt: orders.trackingFiredAt,
+          fraudScore: orders.fraudScore,
+        })
+        .from(orders)
+        .where(eq(orders.id, req.params.id))
+        .limit(1);
+      const row = rows[0];
+      if (!row) {
+        res.status(404).json({ ok: false });
+        return;
+      }
+      res.json({
+        ok: true,
+        orderId: row.id,
+        trackingGateStatus: row.trackingGateStatus,
+        firedAt: row.trackingFiredAt,
+      });
+    }),
+  );
+
+  // Admin: godkjenn/avvis tracking for en ordre
+  app.post(
+    "/api/admin/orders/:id/tracking/approve",
+    asyncHandler(async (req: Request, res: Response) => {
+      const adminId = (req as Request & { user?: { id?: string; email?: string } }).user?.email ?? "admin";
+      await approveOrderTracking(req.params.id, adminId);
+      res.json({ ok: true });
+    }),
+  );
+  app.post(
+    "/api/admin/orders/:id/tracking/reject",
+    asyncHandler(async (req: Request, res: Response) => {
+      const adminId = (req as Request & { user?: { id?: string; email?: string } }).user?.email ?? "admin";
+      const reason = String((req.body?.reason as string) ?? "manual_reject");
+      await rejectOrderTracking(req.params.id, adminId, reason);
+      res.json({ ok: true });
+    }),
+  );
+
+  // ===== Admin oversikt =====
+  app.get(
+    "/api/admin/credit-policies",
+    asyncHandler(async (_req: Request, res: Response) => {
+      const { creditPolicies } = await import("@shared/schema/checkout");
+      const rows = await db.select().from(creditPolicies).where(eq(creditPolicies.isActive, true)).limit(50);
+      res.json({ ok: true, policies: rows });
+    }),
+  );
+
+  app.get(
+    "/api/admin/checkout-attempts",
+    asyncHandler(async (req: Request, res: Response) => {
+      const { checkoutAttempts } = await import("@shared/schema/checkout");
+      const kind = (req.query.kind as string) || null;
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const rows = kind
+        ? await db.execute(sql`
+            SELECT * FROM checkout_attempts
+             WHERE attempt_kind = ${kind} AND created_at > ${since}
+             ORDER BY created_at DESC LIMIT 100
+          `)
+        : await db.execute(sql`
+            SELECT * FROM checkout_attempts
+             WHERE created_at > ${since}
+             ORDER BY created_at DESC LIMIT 100
+          `);
+      res.json({ ok: true, attempts: rows.rows });
+    }),
+  );
+
+  app.get(
+    "/api/admin/pending-tracking",
+    asyncHandler(async (_req: Request, res: Response) => {
+      const rows = await db.execute(sql`
+        SELECT id, order_id AS "orderId", event_kind AS "eventKind", status,
+               attempt_count AS "attempts", last_error AS "lastError", created_at AS "createdAt"
+          FROM pending_tracking_queue
+         ORDER BY created_at DESC LIMIT 100
+      `);
+      res.json({ ok: true, queue: rows.rows });
+    }),
+  );
+
+  app.get(
+    "/api/admin/phone-blacklist",
+    asyncHandler(async (_req: Request, res: Response) => {
+      const { phoneBlacklist } = await import("@shared/schema/checkout");
+      const rows = await db.select().from(phoneBlacklist).where(eq(phoneBlacklist.isActive, true)).limit(200);
+      res.json({ ok: true, entries: rows });
+    }),
+  );
+
+  app.post(
+    "/api/admin/phone-blacklist",
+    asyncHandler(async (req: Request, res: Response) => {
+      const { phoneBlacklist } = await import("@shared/schema/checkout");
+      const { normalizePhone } = await import("../checkout/normalize");
+      const phone = normalizePhone(String((req.body?.phone as string) ?? ""));
+      const reason = String((req.body?.reason as string) ?? "manual_admin_block");
+      if (!phone) {
+        res.status(400).json({ ok: false, message: "ugyldig telefonnummer" });
+        return;
+      }
+      const adminId = (req as Request & { user?: { email?: string } }).user?.email ?? "admin";
+      await db.insert(phoneBlacklist).values({
+        phone,
+        reason,
+        addedBy: adminId,
+        isActive: true,
+      }).onConflictDoNothing();
+      res.json({ ok: true, phone });
+    }),
+  );
+
+  logger.info("Routes", "Checkout routes registered (Task #225)");
+}

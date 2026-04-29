@@ -1,0 +1,492 @@
+// Task #225 — CheckoutPipeline.create(orderInput)
+//
+// Sentral funksjon som kjører hele sekvensen for én ordre:
+//   1.  bot-vern v1            honeypot, submit-tid, IP/phone rate-limit
+//   2.  validering             zod-schema mot input
+//   3.  normalisering          phone/email/address/name
+//   4.  policy-resolve         checkout-type + tillatte betalingsmetoder
+//   5.  identitets-graf-record noder + kanter, mutasjons-signaler
+//   6.  blacklist + geo        legges til av identity-graf
+//   7.  basis-fraud-score      runFraudCheck (legges på toppen)
+//   8.  SMS-verifiserings-policy  → 422 hvis kreves og ikke verifisert
+//   9.  kreditt-sjekk (faktura) → 422 hvis blokk + fallback, 403 hvis ikke
+//   10. fraud-blokk            score 91+ → 403, kun forskuddsbetalings-PSP
+//   11. consents + fingerprint
+//   12. ordre-opprettelse + identity-edges
+//   13. tracking-gate-status   sett basert på score-bånd
+//   14. respons                {ok, orderId, trackingGateStatus, requirePsp?}
+import { z } from "zod";
+import { db } from "../db";
+import { eq, sql, and, gt } from "drizzle-orm";
+import {
+  checkoutAttempts,
+  orderFingerprints,
+  type TrackingGateStatus,
+  type OrderVerificationStatus,
+} from "@shared/schema/checkout";
+import { customerConsents } from "@shared/schema/fronts";
+import { orders, customers, type InsertOrder } from "@shared/schema/orders";
+import { runFraudCheck } from "../fraud-engine";
+import { recordOrderAndEvaluate } from "./identity-graph";
+import { evaluateCredit } from "./credit-policy";
+import { hasValidBypass, consumeConfirmationToken } from "./sms-verification";
+import { gateStatusForScore } from "./tracking-dispatcher";
+import { resolveCheckoutPolicy } from "../checkout/policy";
+import { normalizePhone, normalizeEmail } from "../checkout/normalize";
+import { logger } from "../logger";
+
+const FINAL_BLOCK_SCORE = 91;
+const REVIEW_BAND_MIN = 61;
+const MIN_SUBMIT_MS = 3000;
+const RATE_LIMIT_IP_PER_MIN = 10;
+const RATE_LIMIT_PHONE_PER_HOUR = 5;
+
+export const checkoutSubmitSchema = z.object({
+  // Identitet
+  firstName: z.string().min(1).max(100),
+  lastName: z.string().min(1).max(100),
+  email: z.string().email(),
+  phone: z.string().min(5).max(30),
+  address: z.string().min(2).max(200),
+  zipCode: z.string().min(2).max(10),
+  city: z.string().min(1).max(100),
+  // Forretning
+  productId: z.string().nullable().optional(),
+  marketCode: z.string().min(2).max(2).default("NO"),
+  frontId: z.string().nullable().optional(),
+  paymentMethod: z.enum(["invoice", "vipps", "card", "klarna", "stripe"]).default("invoice"),
+  orderAmount: z.number().int().positive(),
+  currency: z.string().default("NOK"),
+  items: z.array(z.object({
+    productId: z.string().nullable().optional(),
+    productName: z.string(),
+    productSlug: z.string().nullable().optional(),
+    sku: z.string().nullable().optional(),
+    quantity: z.number().int().positive(),
+    unitPrice: z.number().int().nonnegative(),
+  })).default([]),
+  // Bot-vern + fingerprint
+  honeypot: z.string().optional(),
+  submitTimeMs: z.number().int().nonnegative().optional(),
+  fingerprint: z.object({
+    screenWidth: z.number().int().nullable().optional(),
+    screenHeight: z.number().int().nullable().optional(),
+    pixelRatio: z.number().int().nullable().optional(),
+    timezone: z.string().nullable().optional(),
+    language: z.string().nullable().optional(),
+    canvasHash: z.string().nullable().optional(),
+    audioHash: z.string().nullable().optional(),
+    webglVendor: z.string().nullable().optional(),
+    doNotTrack: z.boolean().optional(),
+  }).partial().optional(),
+  // Verifikasjon
+  verificationToken: z.string().nullable().optional(),
+  // Consents (samtykker)
+  acceptTerms: z.boolean().default(false),
+  acceptMarketing: z.boolean().default(false),
+  termsVersionId: z.string().nullable().optional(),
+  // Attribution
+  utmSource: z.string().nullable().optional(),
+  utmMedium: z.string().nullable().optional(),
+  utmCampaign: z.string().nullable().optional(),
+  utmTerm: z.string().nullable().optional(),
+  utmContent: z.string().nullable().optional(),
+  fbc: z.string().nullable().optional(),
+  fbp: z.string().nullable().optional(),
+  gclid: z.string().nullable().optional(),
+  fbclid: z.string().nullable().optional(),
+  visitorId: z.string().nullable().optional(),
+  referrer: z.string().nullable().optional(),
+  landingPage: z.string().nullable().optional(),
+});
+
+export type CheckoutSubmitInput = z.infer<typeof checkoutSubmitSchema>;
+
+export interface CheckoutContext {
+  ipAddress: string | null;
+  ipCountry: string | null;
+  userAgent: string | null;
+}
+
+export type CheckoutOutcome =
+  | { ok: true; orderId: string; trackingGateStatus: TrackingGateStatus; verificationStatus: OrderVerificationStatus; requirePsp?: false }
+  | { ok: false; httpStatus: 400 | 403 | 422 | 429; code: string; message: string; requirePsp?: boolean; providers?: string[]; verificationId?: string; phoneMasked?: string }
+;
+
+// ---------------------------------------------------------------------
+// Bot-vern v1
+// ---------------------------------------------------------------------
+async function runBotChecks(input: CheckoutSubmitInput, ctx: CheckoutContext): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (input.honeypot) {
+    return { ok: false, reason: "honeypot" };
+  }
+  if (input.submitTimeMs !== undefined && input.submitTimeMs < MIN_SUBMIT_MS) {
+    return { ok: false, reason: "too_fast" };
+  }
+  // Rate-limit per IP (10/min) og per phone (5/hour)
+  if (ctx.ipAddress) {
+    const oneMinAgo = new Date(Date.now() - 60 * 1000);
+    const ipCount = (await db.execute(sql`
+      SELECT COUNT(*)::int AS c FROM checkout_attempts
+      WHERE ip_address = ${ctx.ipAddress} AND attempt_kind = 'submit'
+        AND created_at > ${oneMinAgo}
+    `)).rows[0] as { c: number } | undefined;
+    if ((ipCount?.c ?? 0) >= RATE_LIMIT_IP_PER_MIN) return { ok: false, reason: "ip_rate_limit" };
+  }
+  const phoneN = normalizePhone(input.phone);
+  if (phoneN) {
+    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    const phoneCount = (await db.execute(sql`
+      SELECT COUNT(*)::int AS c FROM checkout_attempts
+      WHERE phone = ${phoneN} AND attempt_kind = 'submit'
+        AND created_at > ${oneHourAgo}
+    `)).rows[0] as { c: number } | undefined;
+    if ((phoneCount?.c ?? 0) >= RATE_LIMIT_PHONE_PER_HOUR) return { ok: false, reason: "phone_rate_limit" };
+  }
+  return { ok: true };
+}
+
+async function logAttempt(input: CheckoutSubmitInput, ctx: CheckoutContext, outcome: string, reason?: string): Promise<void> {
+  try {
+    await db.insert(checkoutAttempts).values({
+      attemptKind: "submit",
+      ipAddress: ctx.ipAddress,
+      phone: normalizePhone(input.phone) || null,
+      outcome,
+      reason: reason ?? null,
+      metadata: { paymentMethod: input.paymentMethod, marketCode: input.marketCode } as Record<string, unknown>,
+    });
+  } catch {
+    // audit-tabellen kan ikke kollapse hovedflyten
+  }
+}
+
+// ---------------------------------------------------------------------
+// SMS-verifiserings-policy
+// ---------------------------------------------------------------------
+async function shouldRequireVerification(args: {
+  phone: string;
+  customerId: string | null;
+  orderAmount: number;
+  fraudScore: number;
+  identityFlags: string[];
+  paymentMethod: string;
+  policyAlwaysVerify?: boolean;
+}): Promise<boolean> {
+  // Customer-bypass (90 dager)
+  if (await hasValidBypass(args.phone)) return false;
+  // Hvis policy alltid verifiser
+  if (args.policyAlwaysVerify) return true;
+  // Identitets-mutasjon → krever
+  if (args.identityFlags.length > 0) return true;
+  // Høy fraud-score → krever
+  if (args.fraudScore >= 31) return true;
+  // Stor sum → krever
+  if (args.orderAmount >= 200000) return true; // 2000 NOK
+  // Faktura-fallback default: ny kunde → krever
+  if (args.paymentMethod === "invoice" && !args.customerId) return true;
+  return false;
+}
+
+// ---------------------------------------------------------------------
+// Hovedmetoden
+// ---------------------------------------------------------------------
+export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): Promise<CheckoutOutcome> {
+  // 1+2) Validering
+  const parsed = checkoutSubmitSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return { ok: false, httpStatus: 400, code: "validation_failed", message: parsed.error.issues[0]?.message ?? "invalid input" };
+  }
+  const input = parsed.data;
+
+  // Bot-vern
+  const bot = await runBotChecks(input, ctx);
+  if (!bot.ok) {
+    await logAttempt(input, ctx, bot.reason);
+    if (bot.reason === "honeypot" || bot.reason === "too_fast") {
+      // Silent reject — vi later som om det fungerte for å ikke gi feedback til botten
+      return { ok: false, httpStatus: 400, code: "bot_rejected", message: "Skjemaet ble avvist." };
+    }
+    return { ok: false, httpStatus: 429, code: "rate_limited", message: "For mange forsøk. Vent litt og prøv igjen." };
+  }
+
+  // 3) Normalisering
+  const phoneN = normalizePhone(input.phone);
+  const emailN = normalizeEmail(input.email);
+
+  // 4) Policy-resolve
+  const policy = await resolveCheckoutPolicy({
+    productId: input.productId ?? null,
+    marketCode: input.marketCode,
+    frontId: input.frontId ?? null,
+  });
+  if (!policy.allowedPaymentMethods.includes(input.paymentMethod)) {
+    await logAttempt(input, ctx, "rate_limited", "payment_method_not_allowed");
+    return { ok: false, httpStatus: 400, code: "payment_method_not_allowed", message: `Betalingsmetoden ${input.paymentMethod} er ikke tillatt for dette produktet.` };
+  }
+
+  // 5+6+7) Identitets-graf + basis-fraud (parallelt)
+  // Vi bygger grafen FØR vi skriver ordre — først evaluering uten orderId,
+  // så registrerer vi noder/kanter etter at ordre er opprettet (steg 12).
+  const [graphPre, fraud] = await Promise.all([
+    recordOrderAndEvaluate({
+      orderId: null,
+      customerId: null,
+      phone: input.phone,
+      email: input.email,
+      firstName: input.firstName,
+      lastName: input.lastName,
+      address: input.address,
+      zipCode: input.zipCode,
+      city: input.city,
+      ipCountry: ctx.ipCountry,
+    }),
+    runFraudCheck({
+      phone: input.phone,
+      email: input.email,
+      firstName: input.firstName,
+      lastName: input.lastName,
+      address: input.address,
+      zipCode: input.zipCode,
+      city: input.city,
+      ipAddress: ctx.ipAddress ?? undefined,
+      paymentMethod: input.paymentMethod,
+      orderValue: input.orderAmount,
+      visitorId: input.visitorId ?? undefined,
+    }),
+  ]);
+
+  const totalScore = (fraud.score ?? 0) + graphPre.scoreDelta;
+  const allFlags = [...(fraud.flags ?? []), ...graphPre.flags];
+
+  // Hent eksisterende kunde for å sjekke bypass / customerId
+  const existingCustomerRows = await db.select({ id: customers.id }).from(customers).where(eq(customers.phone, phoneN)).limit(1);
+  const existingCustomerId = existingCustomerRows[0]?.id ?? null;
+
+  // 8) SMS-verifiserings-policy
+  const verifNeeded = await shouldRequireVerification({
+    phone: input.phone,
+    customerId: existingCustomerId,
+    orderAmount: input.orderAmount,
+    fraudScore: totalScore,
+    identityFlags: graphPre.flags,
+    paymentMethod: input.paymentMethod,
+  });
+
+  let verificationStatus: OrderVerificationStatus = verifNeeded ? "required" : "not_required";
+
+  if (verifNeeded) {
+    if (!input.verificationToken) {
+      await logAttempt(input, ctx, "rate_limited", "verification_required");
+      return {
+        ok: false,
+        httpStatus: 422,
+        code: "verification_required",
+        message: "SMS-bekreftelse kreves før ordren kan opprettes.",
+      };
+    }
+    const tok = await consumeConfirmationToken(input.verificationToken, input.phone);
+    if (!tok.ok) {
+      return { ok: false, httpStatus: 422, code: "verification_invalid", message: "Verifiserings-token er ugyldig eller utløpt." };
+    }
+    verificationStatus = "verified";
+  }
+
+  // 9) Kreditt-sjekk (kun faktura)
+  let requirePsp = false;
+  let pspProviders: string[] = [];
+  if (input.paymentMethod === "invoice") {
+    const credit = await evaluateCredit({
+      customerId: existingCustomerId,
+      frontId: input.frontId ?? null,
+      marketCode: input.marketCode,
+      orderAmount: input.orderAmount,
+    });
+    if (credit.decision === "blocked") {
+      await logAttempt(input, ctx, "rate_limited", `credit_blocked:${credit.blockReason}`);
+      return {
+        ok: false,
+        httpStatus: 403,
+        code: "credit_blocked",
+        message: `Kan ikke gi faktura: ${credit.blockReason ?? "kreditt-policy avviste"}.`,
+      };
+    }
+    if (credit.decision === "fallback") {
+      await logAttempt(input, ctx, "allowed", `credit_fallback:${credit.blockReason}`);
+      requirePsp = true;
+      pspProviders = credit.fallbackProviders.length > 0 ? credit.fallbackProviders : policy.fallbackProviders;
+      return {
+        ok: false,
+        httpStatus: 422,
+        code: "credit_blocked_with_fallback",
+        message: `Kan ikke gi faktura nå (${credit.blockReason}). Velg en annen betalingsmetode.`,
+        requirePsp: true,
+        providers: pspProviders,
+      };
+    }
+  }
+
+  // 10) Fraud-blokk: score 91+
+  if (totalScore >= FINAL_BLOCK_SCORE) {
+    await logAttempt(input, ctx, "rate_limited", `fraud_block:${totalScore}`);
+    // Tilby kun forskuddsbetalings-PSP-er som fallback
+    return {
+      ok: false,
+      httpStatus: 403,
+      code: "fraud_blocked",
+      message: "Ordren kunne ikke opprettes. Velg forskuddsbetaling for å fortsette.",
+      requirePsp: true,
+      providers: ["stripe", "vipps"],
+    };
+  }
+
+  // 11+12+13) Atomisk: opprett ordre, fingerprint, consents, identity-graf
+  const trackingGateStatus = gateStatusForScore(totalScore);
+  const orderStatus = totalScore >= REVIEW_BAND_MIN ? "review" : "pending";
+
+  const orderInsert: InsertOrder = {
+    firstName: input.firstName,
+    lastName: input.lastName,
+    email: input.email,
+    phone: phoneN,
+    address: input.address,
+    zipCode: input.zipCode,
+    city: input.city,
+    orderValue: input.orderAmount,
+    currency: input.currency,
+    status: orderStatus,
+    paymentMethod: input.paymentMethod,
+    paymentStatus: requirePsp ? "psp_pending" : (input.paymentMethod === "invoice" ? "invoice_pending" : "psp_pending"),
+    fraudScore: totalScore,
+    fraudFlags: allFlags.join("; "),
+    identityMutationFlags: graphPre.flags,
+    verificationRequired: verifNeeded,
+    verificationStatus,
+    verifiedAt: verificationStatus === "verified" ? new Date() : null,
+    trackingGateStatus,
+    customerId: existingCustomerId,
+    frontId: input.frontId ?? null,
+    utmSource: input.utmSource ?? null,
+    utmMedium: input.utmMedium ?? null,
+    utmCampaign: input.utmCampaign ?? null,
+    utmTerm: input.utmTerm ?? null,
+    utmContent: input.utmContent ?? null,
+    referrer: input.referrer ?? null,
+    landingPage: input.landingPage ?? null,
+    visitorId: input.visitorId ?? null,
+    gclid: input.gclid ?? null,
+    fbclid: input.fbclid ?? null,
+    ipAddress: ctx.ipAddress ?? null,
+    userAgent: ctx.userAgent ?? null,
+  };
+
+  let createdOrderId: string;
+  try {
+    createdOrderId = await db.transaction(async (tx) => {
+      const [row] = await tx.insert(orders).values(orderInsert).returning({ id: orders.id });
+      const orderId = row.id;
+
+      // Items
+      if (input.items.length > 0) {
+        await tx.execute(sql`
+          INSERT INTO order_items (order_id, product_id, product_name, product_slug, sku, quantity, unit_price)
+          SELECT ${orderId}, x.product_id, x.product_name, x.product_slug, x.sku, x.quantity, x.unit_price
+            FROM jsonb_to_recordset(${JSON.stringify(input.items.map(i => ({
+              product_id: i.productId ?? null,
+              product_name: i.productName,
+              product_slug: i.productSlug ?? null,
+              sku: i.sku ?? null,
+              quantity: i.quantity,
+              unit_price: i.unitPrice,
+            })))}::jsonb)
+              AS x(product_id text, product_name text, product_slug text, sku text, quantity int, unit_price int)
+        `);
+      }
+
+      // Fingerprint
+      const fp = input.fingerprint ?? {};
+      await tx.insert(orderFingerprints).values({
+        orderId,
+        ipAddress: ctx.ipAddress,
+        ipCountry: ctx.ipCountry,
+        userAgent: ctx.userAgent,
+        screenWidth: fp.screenWidth ?? null,
+        screenHeight: fp.screenHeight ?? null,
+        pixelRatio: fp.pixelRatio ?? null,
+        timezone: fp.timezone ?? null,
+        language: fp.language ?? null,
+        canvasHash: fp.canvasHash ?? null,
+        audioHash: fp.audioHash ?? null,
+        webglVendor: fp.webglVendor ?? null,
+        doNotTrack: fp.doNotTrack ?? false,
+        fbp: input.fbp ?? null,
+        fbc: input.fbc ?? null,
+        submitTimeMs: input.submitTimeMs ?? null,
+        honeypotFilled: false,
+      });
+
+      // Consents
+      if (input.acceptTerms) {
+        await tx.insert(customerConsents).values({
+          customerId: existingCustomerId,
+          orderId,
+          frontId: input.frontId ?? null,
+          termsVersionId: input.termsVersionId ?? null,
+          kind: "terms_accept",
+          granted: true,
+          ipAddress: ctx.ipAddress,
+          userAgent: ctx.userAgent,
+        });
+      }
+      if (input.acceptMarketing) {
+        await tx.insert(customerConsents).values({
+          customerId: existingCustomerId,
+          orderId,
+          frontId: input.frontId ?? null,
+          termsVersionId: input.termsVersionId ?? null,
+          kind: "marketing_accept",
+          granted: true,
+          ipAddress: ctx.ipAddress,
+          userAgent: ctx.userAgent,
+        });
+      }
+
+      return orderId;
+    });
+  } catch (err) {
+    logger.error("CheckoutPipeline", "Atomic order create failed", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return { ok: false, httpStatus: 400, code: "order_create_failed", message: "Kunne ikke opprette ordre. Prøv igjen." };
+  }
+
+  // Skriv identity-graf-kanter etterpå (krever orderId)
+  try {
+    await recordOrderAndEvaluate({
+      orderId: createdOrderId,
+      customerId: existingCustomerId,
+      phone: input.phone,
+      email: input.email,
+      firstName: input.firstName,
+      lastName: input.lastName,
+      address: input.address,
+      zipCode: input.zipCode,
+      city: input.city,
+      ipCountry: ctx.ipCountry,
+    });
+  } catch (err) {
+    logger.warn("CheckoutPipeline", "Identity graph post-write failed (order still committed)", {
+      orderId: createdOrderId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  await logAttempt(input, ctx, "allowed", `score:${totalScore} gate:${trackingGateStatus}`);
+
+  return {
+    ok: true,
+    orderId: createdOrderId,
+    trackingGateStatus,
+    verificationStatus,
+  };
+}

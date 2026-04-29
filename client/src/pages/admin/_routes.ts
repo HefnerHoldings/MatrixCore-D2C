@@ -66,6 +66,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       rapport: "RapportBygger",
       fakturaer: "Fakturaer",
       regnskap: "Regnskap",
+      // Task #225 — checkout-/svindel-/SMS-policy-innstillinger
+      "innst": "NettbutikkInnstillinger",
     },
   },
   innhold: {

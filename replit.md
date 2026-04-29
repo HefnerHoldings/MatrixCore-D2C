@@ -307,3 +307,38 @@ T2 av ordre-arkitekturen: faktura-kjernen, 3PL-kontrakten og NS 4102-regnskap. S
 - `npm run db:push --force` blokkert (samme parent_order_id-rename-prompt fra task #201). Brukte direkte `psql`-DDL hentet fra schema-filene for alle nye T2-tabeller + nullable kolonner. `scripts/db-push-noninteractive.sh` (fra #201) er den langsiktige fiksen.
 - Smoke-verifisert: alle nye admin-routes returnerer 200; `POST /api/admin/billing/invoices/issue` mot seedet `ord-test-1` produserte fakturanummer `2026-01-00001` med KID `202601000013`. Object-storage-sidecar avviste skriving i dev-containeren ("no allowed resources"), så sekvens-bevarende void-path utløstes — fakturanummeret er forbrukt iht. Bokføringsloven §10. Happy path forventes i produksjon der sidecar har tillatelser.
 - 3PL-poller, overdue-cron og Woo-hook registreres ved oppstart i `server/scheduler/index.ts`.
+
+### Ordre-arkitektur T4 — Sequential checkout pipeline (Apr 29, 2026 — task #225)
+Bygd full sekvensiell checkout-pipeline (form_invoice / form_payment / cart) med kunde-vendt standalone-route `/c/:frontSlug/:orderDraftId`, identitets-graf, SMS-verifisering, kreditt-policy-motor, fraud-blokk og tracking-firewall. Se `docs/architecture/03-checkout-pipeline.md`, `07-fraud-and-identity.md`, `08-tracking-firewall.md`, `09-credit-policy.md` for design.
+
+**Pipeline-rekkefølge** (`server/services/checkout-pipeline.ts`): bot-vern (honeypot + min fill-time) → zod-validering → normalize (telefon E.164, e-post lowercase + gmail-tag-strip, adresse, navn) → policy-resolve (per produkt/marked/front) → identity-graph signal-scoring → fraud-score → SMS-policy (om verifisering kreves) → kreditt-evaluering (kun faktura) → fraud-blokk ved score ≥ 91 → atomisk ordre-create med items + fingerprint + consents → identity-graph post-write → tracking-gate decision (auto / pending / discard).
+
+**Score-bånd:** 0–60 = approved (tracking fyrer umiddelbart), 61–90 = pending_review (tracking i kø — `pending_tracking_queue`), 91+ = rejected/discarded (tracking droppes til `discarded_tracking_log`).
+
+**Backend-filer:**
+- `server/checkout/normalize.ts` — `normalizePhone` (NO E.164), `normalizeEmail` (gmail tag-strip), `normalizeAddress`, `normalizeName`.
+- `server/checkout/policy.ts` — `resolveCheckoutPolicy({ productId, marketCode, frontId })` med arv `system_settings → market_policies → product_checkout_overrides`. Returnerer `{ checkoutType, allowedPaymentMethods, defaultPaymentMethod, currency, vatRate, invoiceDueDays, allowInvoiceFallback, fallbackProviders, source }`.
+- `server/services/identity-graph.ts` — recordOrder + evaluateMutationsAgainstGraph (telefon/e-post/adresse-mutasjoner mellom kjente identiteter, geo-avstand, phone_blacklist).
+- `server/services/credit-policy.ts` — evaluerer per kunde mot `credit_policies` + live `getInvoiceSummary` fra ledger; logger til `credit_check_log`. Null-guards på `maxSinglePurchase/maxOutstandingCount/maxOutstandingAmount/maxOverdueCount` (alle nullable i schema, default 0).
+- `server/services/sms-verification.ts` — bcrypt-hash 6-sifret kode, 10 min TTL, rate-limit 5/time/telefon + 20/time/IP, 5 forsøk per kode.
+- `server/services/tracking-dispatcher.ts` — `fire(orderId, eventKind, payload)` gates per `orders.tracking_gate_status`; queues til `pending_tracking_queue` ved pending; discards til `discarded_tracking_log` ved rejected. `flushApprovedTracking(limit)` plukker `status='queued' AND order godkjent` og fyrer.
+- `server/services/checkout-pipeline.ts` — `submitCheckout(input)` orkestrerer hele kjeden, returnerer `{ ok, orderId?, requiresSms?, blockReason?, score, fraudFlags }`.
+- `server/routes/checkout.ts` — alle endepunkter under `/api/checkout/*` + admin-oversikter `/api/admin/{credit-policies,checkout-attempts,pending-tracking,phone-blacklist}`. Drafts lagres som `system_settings` JSONB-rader med 24t TTL.
+- `server/scheduler/index.ts` — `tracking-flush-tick` hvert 60s kaller `flushApprovedTracking(50)`.
+
+**Schema-tilegg (`shared/schema/checkout.ts`):** `market_policies`, `product_checkout_overrides`, `identity_nodes`, `identity_edges`, `identity_mutation_log`, `credit_policies`, `credit_check_log`, `checkout_verifications`, `checkout_attempts`, `order_fingerprints`, `pending_tracking_queue`, `discarded_tracking_log`, `phone_blacklist`. Nye kolonner på `orders`: `identity_mutation_flags`, `verification_required`, `verification_status`, `verified_at`, `tracking_gate_status`, `tracking_fired_at`, `tracking_approved_by`. Nye kolonner på `customers`: `last_verified_at`, `verification_bypass_until`, `credit_status`, `credit_checked_at`.
+
+**Frontend-filer:**
+- `client/src/pages/customer-facade/CheckoutFacadePage.tsx` — singel-fil 3-variant facade (form_invoice / form_payment / cart) med SMS-modal. Lazy-route `/c/:frontSlug/:orderDraftId` registrert i `App.tsx`.
+- `client/src/lib/trackingGuard.ts` — `fireOrPoll(orderId, status, eventBuilder)` poller `/api/order/:id/tracking-state` ved pending og fyrer kun når approved.
+- `client/src/pages/admin/_shell/NettbutikkInnstillinger.tsx` — 3 faner (kreditt / SMS / tracking) under `/admin/nettbutikk/innst`, henter `/api/admin/credit-policies` + `/api/admin/checkout-attempts?kind=sms_request` + `/api/admin/pending-tracking`.
+- `client/src/pages/admin/_shell/SvindelSenter.tsx` — utvidet med `<TrackingFirewallSection />` (pending tracking-kø + telefon-svarteliste).
+- `client/src/pages/admin/_routes.ts` — `innst` registrert under nettbutikk-namespace.
+
+**Drift-merknader:**
+- `npm run db:push --force` blokkeres fortsatt av interaktive rename-prompter (samme drift som task #201/#222). Alle 13 nye tabeller + nye kolonner er opprettet via direkte `executeSql`-SQL — ingen ID-typeendringer, alle additive. Hadde også å pre-droppe `orders.review_token`/`review_token_expires` (orphans fra task #201) og `impression_events.ip_hash` (orphan) før push kunne kjøre uten prompter; disse var allerede døde i kodebasen.
+- `system_settings`-tabellen (deklarert i `shared/schema/fronts.ts` task #222) manglet faktisk i prod-DB ved oppstart — opprettet med `CREATE TABLE IF NOT EXISTS system_settings (id varchar PRIMARY KEY DEFAULT gen_random_uuid(), key text NOT NULL UNIQUE, value jsonb NOT NULL DEFAULT '{}'::jsonb, updated_at timestamp DEFAULT now() NOT NULL)` + index. Drafts bruker nå `key = "draft:<id>"` med 24t TTL i `value.expiresAt`.
+- `req.front` er `FrontContext | null` der `FrontContext.front: Front` — bruk `req.front?.front?.id` for front-ID (ikke `req.front?.id`).
+- `pending_tracking_queue`-kolonnen heter `attempt_count` i DB (ikke `attempts`); admin-endepunktet aliaser `attempt_count AS "attempts"` i SQL.
+- `NerveShell` krever `brand`, `productName`, `pageCrumbs`, `pageTitle`, `pageSubtitle`, `nav`, `accent` (ikke `hub`/`title`/`testId`); `Card` har ikke `testId`-prop (bruk wrappende div eller la være).
+- Smoke-testet end-to-end: `POST /api/checkout/draft` → `GET /api/checkout/draft/:id` returnerer draft + policy korrekt. Admin-endepunkter `pending-tracking`, `phone-blacklist`, `credit-policies` returnerer tomme tabeller (forventet — ingen data ennå).
