@@ -547,3 +547,38 @@ under INFRASTRUKTUR.
   (gratis), ikke chat-API (koster). For Stripe/Vipps/Klarna returnerer
   testen kun antall aktive fronts — psp-spesifikke health-checks gjøres
   via webhook-replay-siden.
+
+### Org-profil auto-fyll (Apr 29, 2026)
+
+Org-profil-siden (matrixcore) har nå et auto-fyll-panel som kan hente
+selskaps-data uten at admin må fylle ut alt manuelt.
+
+**To kilder:**
+- **Brønnøysund (org.nr)** — `POST /api/admin/org-lookup/brreg`
+  henter fra `data.brreg.no/enhetsregisteret/api/enheter/{orgnr}` (gratis,
+  ingen auth). Mapper navn, forretningsadresse, postnr/sted, hjemmeside +
+  meta (org-form, næring, antall ansatte, konkurs/avvikling-flagg).
+- **Skann nettside (URL)** — `POST /api/admin/org-lookup/scan-website`
+  henter HTML og parser title, og:title/og:description/og:site_name,
+  apple-touch-icon/favicon, mailto/tel-lenker, og social-lenker
+  (facebook/instagram/tiktok/youtube).
+
+**SSRF-beskyttelse** (`server/routes/admin-org-lookup.ts`):
+- DNS-oppslag før hver fetch; sjekker IP mot full liste over private/
+  reserverte IPv4-blokker (10/8, 100.64/10 CGNAT, 127/8, 169.254/16,
+  172.16/12, 192.168/16, 192.0.2/24 m.fl., 224/4, 240/4) og IPv6
+  (::1, fc00::/7 ULA, fe80::/10 link-local, ff00::/8 multicast,
+  IPv4-mapped ::ffff:).
+- Manuell redirect-håndtering (`redirect: "manual"`) med per-hop
+  IP-validering, maks 4 hopp.
+- Maks 1.5 MB HTML, 8 sek timeout, content-type må være text/html.
+
+**UI** (`OrgProfil.tsx` → `AutoFillCard`): To faner (brreg/scan).
+Etter lookup viser komponenten en sjekkliste med felt-for-felt-forslag
+— hvert forslag har checkbox, og felter som ville overskrive eksisterende
+verdier vises med strikethrough av gammel verdi. Standard-utvalg er
+"bare tomme felt". "Bruk valgte" merger inn i form-state; admin må
+fortsatt klikke "Lagre endringer" for å persiste.
+
+**Auth:** Begge endepunktene bruker `requireAdmin + requireSection("system")
++ requireEditPermission` — samme nivå som `PUT /api/admin/site-settings`.

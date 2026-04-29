@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
-import { useSiteSettings, useUpdateSiteSettingsMutation, type SiteSettings } from "@/hooks/useAdminApi";
+import {
+  useSiteSettings,
+  useUpdateSiteSettingsMutation,
+  useOrgLookupBrregMutation,
+  useOrgLookupScanMutation,
+  type SiteSettings,
+  type OrgLookupBrregResponse,
+  type OrgLookupScanResponse,
+} from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.cyan;
@@ -63,6 +71,289 @@ const EMPTY_FORM: FormState = {
   socialTiktok: "",
   socialYoutube: "",
 };
+
+type AutoFieldKey = EditableKeys;
+
+const FIELD_LABELS: Record<AutoFieldKey, string> = {
+  companyName: "Org-navn",
+  contactEmail: "Kontakt-e-post",
+  contactPhone: "Telefon",
+  contactAddress: "Adresse",
+  contactZipCode: "Postnr",
+  contactCity: "By",
+  orgNumber: "Org.nr",
+  siteName: "Merkevare-navn",
+  tagline: "Slogan / tagline",
+  seoDefaultTitle: "SEO-tittel",
+  seoDefaultDescription: "SEO-beskrivelse",
+  socialFacebook: "Facebook",
+  socialInstagram: "Instagram",
+  socialTiktok: "TikTok",
+  socialYoutube: "YouTube",
+};
+
+type Suggestion = { key: AutoFieldKey; value: string; existing: string };
+
+function buildSuggestions(form: FormState, fields: Partial<Record<AutoFieldKey, string | undefined>>): Suggestion[] {
+  const out: Suggestion[] = [];
+  (Object.keys(FIELD_LABELS) as AutoFieldKey[]).forEach((k) => {
+    const v = fields[k];
+    if (typeof v !== "string") return;
+    const trimmed = v.trim();
+    if (!trimmed) return;
+    if (form[k] === trimmed) return;
+    out.push({ key: k, value: trimmed, existing: form[k] });
+  });
+  return out;
+}
+
+function AutoFillCard({
+  form,
+  onApply,
+}: {
+  form: FormState;
+  onApply: (patch: Partial<Record<AutoFieldKey, string>>) => void;
+}) {
+  const [tab, setTab] = useState<"brreg" | "scan">("brreg");
+  const [orgInput, setOrgInput] = useState("");
+  const [urlInput, setUrlInput] = useState("");
+  const [suggestions, setSuggestions] = useState<Suggestion[] | null>(null);
+  const [selected, setSelected] = useState<Set<AutoFieldKey>>(new Set());
+  const [sourceMeta, setSourceMeta] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
+  const brregMut = useOrgLookupBrregMutation();
+  const scanMut = useOrgLookupScanMutation();
+  const { toast } = useToast();
+
+  const setSuggestionResult = (
+    fields: Partial<Record<AutoFieldKey, string | undefined>>,
+    metaText: string,
+  ) => {
+    const list = buildSuggestions(form, fields);
+    setSuggestions(list);
+    setSelected(new Set(list.filter((s) => !s.existing).map((s) => s.key)));
+    setSourceMeta(metaText);
+  };
+
+  const handleBrreg = () => {
+    setError(null);
+    setSuggestions(null);
+    const cleaned = orgInput.replace(/\s+/g, "");
+    if (!/^\d{9}$/.test(cleaned)) {
+      setError("Org.nr må være 9 siffer");
+      return;
+    }
+    brregMut.mutate({ orgNumber: cleaned }, {
+      onSuccess: (res: OrgLookupBrregResponse) => {
+        const meta = [
+          res.meta.orgform,
+          res.meta.naering,
+          res.meta.antallAnsatte != null ? `${res.meta.antallAnsatte} ansatte` : null,
+          res.meta.konkurs ? "KONKURS" : null,
+          res.meta.underAvvikling ? "UNDER AVVIKLING" : null,
+        ].filter(Boolean).join(" · ");
+        setSuggestionResult(res.fields, `Brønnøysund · ${res.fields.companyName ?? cleaned}${meta ? ` — ${meta}` : ""}`);
+      },
+      onError: (err) => setError(err instanceof Error ? err.message : String(err)),
+    });
+  };
+
+  const handleScan = () => {
+    setError(null);
+    setSuggestions(null);
+    const trimmed = urlInput.trim();
+    if (!trimmed) {
+      setError("Skriv inn en URL");
+      return;
+    }
+    scanMut.mutate({ url: trimmed }, {
+      onSuccess: (res: OrgLookupScanResponse) => {
+        setSuggestionResult(res.fields, `Skannet ${res.meta.finalUrl}${res.meta.truncated ? " (delvis lest)" : ""}`);
+      },
+      onError: (err) => setError(err instanceof Error ? err.message : String(err)),
+    });
+  };
+
+  const toggle = (k: AutoFieldKey) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k); else next.add(k);
+      return next;
+    });
+  };
+
+  const handleApply = () => {
+    if (!suggestions) return;
+    const patch: Partial<Record<AutoFieldKey, string>> = {};
+    suggestions.forEach((s) => { if (selected.has(s.key)) patch[s.key] = s.value; });
+    if (Object.keys(patch).length === 0) {
+      toast({ title: "Ingen felter valgt", variant: "destructive" });
+      return;
+    }
+    onApply(patch);
+    toast({ title: `${Object.keys(patch).length} felt fylt inn`, description: "Husk å lagre endringene." });
+    setSuggestions(null);
+    setSelected(new Set());
+  };
+
+  const isLoading = brregMut.isPending || scanMut.isPending;
+
+  return (
+    <Card title="Auto-fyll org-profil" subtitle="Hent fra Brønnøysund eller skann nettsiden">
+      <div className="flex gap-2 mb-4">
+        <button
+          type="button"
+          onClick={() => { setTab("brreg"); setSuggestions(null); setError(null); }}
+          className={`text-[12px] px-3 py-1.5 rounded-md border transition ${tab === "brreg" ? "bg-cyan-50 border-cyan-300 text-cyan-700 font-semibold" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+          data-testid="tab-autofill-brreg"
+        >
+          Brønnøysund (org.nr)
+        </button>
+        <button
+          type="button"
+          onClick={() => { setTab("scan"); setSuggestions(null); setError(null); }}
+          className={`text-[12px] px-3 py-1.5 rounded-md border transition ${tab === "scan" ? "bg-cyan-50 border-cyan-300 text-cyan-700 font-semibold" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+          data-testid="tab-autofill-scan"
+        >
+          Skann nettside (URL)
+        </button>
+      </div>
+
+      {tab === "brreg" ? (
+        <div className="flex gap-2 items-center">
+          <input
+            type="text"
+            value={orgInput}
+            onChange={(e) => setOrgInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") handleBrreg(); }}
+            placeholder="9-sifret org.nr (f.eks. 998877665)"
+            className="flex-1 text-sm border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            data-testid="input-autofill-orgnr"
+            inputMode="numeric"
+            maxLength={11}
+          />
+          <button
+            type="button"
+            onClick={handleBrreg}
+            disabled={isLoading}
+            className={`text-sm ${accent.bg} text-white rounded-md px-4 py-1.5 disabled:opacity-50`}
+            data-testid="btn-autofill-brreg"
+          >
+            {brregMut.isPending ? "Henter …" : "Hent"}
+          </button>
+        </div>
+      ) : (
+        <div className="flex gap-2 items-center">
+          <input
+            type="url"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") handleScan(); }}
+            placeholder="https://din-nettside.no"
+            className="flex-1 text-sm border border-slate-200 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            data-testid="input-autofill-url"
+          />
+          <button
+            type="button"
+            onClick={handleScan}
+            disabled={isLoading}
+            className={`text-sm ${accent.bg} text-white rounded-md px-4 py-1.5 disabled:opacity-50`}
+            data-testid="btn-autofill-scan"
+          >
+            {scanMut.isPending ? "Skanner …" : "Skann"}
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div className="mt-3 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-2" data-testid="text-autofill-error">
+          {error}
+        </div>
+      )}
+
+      {suggestions && (
+        <div className="mt-4 border-t border-slate-100 pt-4" data-testid="panel-autofill-suggestions">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <div className="text-[12px] font-semibold text-slate-800">Forslag fra kilde</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">{sourceMeta}</div>
+            </div>
+            <div className="text-[11px] text-slate-500">{selected.size} av {suggestions.length} valgt</div>
+          </div>
+
+          {suggestions.length === 0 ? (
+            <div className="text-[12px] text-slate-500 italic">Ingen nye verdier funnet — alle felt har allerede samme innhold.</div>
+          ) : (
+            <>
+              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                {suggestions.map((s) => {
+                  const isSel = selected.has(s.key);
+                  return (
+                    <li key={s.key} className="grid grid-cols-12 gap-3 items-start px-3 py-2.5" data-testid={`suggestion-${s.key}`}>
+                      <label className="col-span-1 pt-0.5">
+                        <input
+                          type="checkbox"
+                          checked={isSel}
+                          onChange={() => toggle(s.key)}
+                          className="cursor-pointer"
+                          data-testid={`checkbox-suggestion-${s.key}`}
+                        />
+                      </label>
+                      <div className="col-span-3 text-[11px] tracking-wider uppercase text-slate-500 pt-0.5">{FIELD_LABELS[s.key]}</div>
+                      <div className="col-span-8 min-w-0 space-y-0.5">
+                        <div className="text-sm text-slate-900 break-all">{s.value}</div>
+                        {s.existing && (
+                          <div className="text-[11px] text-slate-500 break-all">
+                            <span className="text-slate-400">overskriver:</span> <span className="line-through">{s.existing}</span>
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="flex justify-end gap-2 mt-3">
+                <button
+                  type="button"
+                  onClick={() => setSelected(new Set(suggestions.filter((s) => !s.existing).map((s) => s.key)))}
+                  className="text-[12px] text-slate-600 px-3 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50"
+                  data-testid="btn-autofill-only-empty"
+                >
+                  Bare tomme felt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelected(new Set(suggestions.map((s) => s.key)))}
+                  className="text-[12px] text-slate-600 px-3 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50"
+                  data-testid="btn-autofill-all"
+                >
+                  Velg alle
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setSuggestions(null); setSelected(new Set()); }}
+                  className="text-[12px] text-slate-600 px-3 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50"
+                  data-testid="btn-autofill-cancel"
+                >
+                  Forkast
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApply}
+                  disabled={selected.size === 0}
+                  className={`text-[12px] ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
+                  data-testid="btn-autofill-apply"
+                >
+                  Bruk valgte ({selected.size})
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 function settingsToForm(s: SiteSettings | undefined): FormState {
   if (!s) return EMPTY_FORM;
@@ -274,6 +565,20 @@ export default function OrgProfil() {
               </div>
             </div>
           </Card>
+
+          <AutoFillCard
+            form={form}
+            onApply={(patch) => {
+              setForm((prev) => {
+                const next = { ...prev };
+                (Object.keys(patch) as EditableKeys[]).forEach((k) => {
+                  const v = patch[k];
+                  if (typeof v === "string") next[k] = v;
+                });
+                return next;
+              });
+            }}
+          />
 
           {aiInsights.length > 0 && <AiInsightRow items={aiInsights} />}
 

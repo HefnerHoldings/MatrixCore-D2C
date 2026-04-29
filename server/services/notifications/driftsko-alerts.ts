@@ -1,0 +1,609 @@
+// Task #437 — Aktiv varsling for driftskø-jobber.
+//
+// Bakgrunns-jobben kjøres fra `runQuickTasks` i scheduleren hvert 5. min, men
+// selv-throttler til hvert ~minutt. For hver tikk:
+//   1. Skanner `schedule_runs` for nye `failed`-rader (completedAt innenfor
+//      lookback-vinduet).
+//   2. Skanner `source_health_checks` for kilder med siste status = `crit`.
+//   3. Skanner `woo_sync_log` for `pending`/`running`-rader som har stått fast
+//      lenger enn terskel-min.
+//
+// For hvert funn dispatcher vi e-post (Resend) og/eller SMS (Twilio) til
+// mottakere konfigurert i `system_settings.driftsko_alerts`. Dedup-logikk via
+// en lett `driftsko_alert_dispatches`-tabell sikrer at samme feil ikke varsler
+// gjentatte ganger innen et konfigurerbart vindu (default 30 min).
+
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "../../db";
+import { logger } from "../../logger";
+import { storage } from "../../storage";
+import { SYSTEM_SETTING_KEYS } from "@shared/schema/fronts";
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+export const driftskoAlertChannelSchema = z.object({
+  email: z.boolean().default(true),
+  sms: z.boolean().default(false),
+});
+
+export const driftskoAlertRecipientsSchema = z.object({
+  email: z.array(z.string().email()).default([]),
+  sms: z.array(z.string().min(4)).default([]),
+});
+
+export const driftskoAlertThresholdsSchema = z.object({
+  // Hvor langt tilbake vi ser etter feilede schedule_runs (minutter).
+  scheduleRunLookbackMinutes: z.number().int().min(1).max(1440).default(60),
+  // Slå på/av varsling for source_health ok→crit-overganger.
+  sourceHealthCriticalEnabled: z.boolean().default(true),
+  // Antall minutter en woo-sync må stå i pending/running før den regnes som
+  // "fastlåst" og varsles. Skal være > forventet sync-varighet.
+  wooSyncStuckMinutes: z.number().int().min(1).max(720).default(30),
+});
+
+export const driftskoAlertSettingsSchema = z.object({
+  enabled: z.boolean().default(true),
+  channels: driftskoAlertChannelSchema.default({ email: true, sms: false }),
+  recipients: driftskoAlertRecipientsSchema.default({ email: [], sms: [] }),
+  thresholds: driftskoAlertThresholdsSchema.default({
+    scheduleRunLookbackMinutes: 60,
+    sourceHealthCriticalEnabled: true,
+    wooSyncStuckMinutes: 30,
+  }),
+  // Antall minutter en alarm av samme type+entityKey blokkeres etter siste
+  // dispatch. Beskytter mot varsels-spam ved gjentatte feil.
+  dedupWindowMinutes: z.number().int().min(1).max(1440).default(30),
+});
+
+export type DriftskoAlertSettings = z.infer<typeof driftskoAlertSettingsSchema>;
+
+const DEFAULT_SETTINGS: DriftskoAlertSettings = {
+  enabled: true,
+  channels: { email: true, sms: false },
+  recipients: { email: [], sms: [] },
+  thresholds: {
+    scheduleRunLookbackMinutes: 60,
+    sourceHealthCriticalEnabled: true,
+    wooSyncStuckMinutes: 30,
+  },
+  dedupWindowMinutes: 30,
+};
+
+export async function getDriftskoAlertSettings(): Promise<DriftskoAlertSettings> {
+  try {
+    const raw = await storage.getSystemSetting<unknown>(SYSTEM_SETTING_KEYS.DRIFTSKO_ALERTS);
+    const parsed = driftskoAlertSettingsSchema.safeParse(raw ?? {});
+    if (!parsed.success) {
+      logger.warn("DriftskoAlerts", "Lagrede innstillinger er ugyldige — bruker default", {
+        issues: parsed.error.flatten(),
+      });
+      return DEFAULT_SETTINGS;
+    }
+    return parsed.data;
+  } catch (err) {
+    logger.error("DriftskoAlerts", "Kunne ikke hente innstillinger", { error: String(err) });
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export async function updateDriftskoAlertSettings(
+  patch: Partial<DriftskoAlertSettings>,
+): Promise<DriftskoAlertSettings> {
+  const current = await getDriftskoAlertSettings();
+  const next = driftskoAlertSettingsSchema.parse({
+    ...current,
+    ...patch,
+    channels: { ...current.channels, ...(patch.channels ?? {}) },
+    recipients: { ...current.recipients, ...(patch.recipients ?? {}) },
+    thresholds: { ...current.thresholds, ...(patch.thresholds ?? {}) },
+  });
+  await storage.setSystemSetting(SYSTEM_SETTING_KEYS.DRIFTSKO_ALERTS, next);
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// Dedup-tabell
+// ---------------------------------------------------------------------------
+
+let ensureTablePromise: Promise<void> | null = null;
+
+export async function ensureDriftskoAlertTable(): Promise<void> {
+  if (ensureTablePromise) return ensureTablePromise;
+  // Cache promise — men nullstill ved feil så neste kall får ny sjanse
+  // (transient DB-feil ved første init skal ikke låse skanneren for godt).
+  const promise = (async () => {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS driftsko_alert_dispatches (
+        id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+        kind TEXT NOT NULL,
+        entity_key TEXT NOT NULL,
+        channels TEXT[] NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'sent',
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        error_message TEXT,
+        dispatched_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS driftsko_alert_dispatches_lookup_idx
+        ON driftsko_alert_dispatches(kind, entity_key, dispatched_at DESC)
+    `);
+  })();
+  ensureTablePromise = promise.catch((err) => {
+    logger.error("DriftskoAlerts", "ensureDriftskoAlertTable feilet", { error: String(err) });
+    ensureTablePromise = null; // tillat retry på neste kall
+    throw err;
+  });
+  // Returner en variant som ikke kaster videre — kallere bør ikke krasje hvis
+  // tabell-init feiler én gang; recordDispatch/isAlreadyDispatched håndterer
+  // egne feil separat.
+  return ensureTablePromise.catch(() => undefined);
+}
+
+interface DispatchLogRow {
+  count: number;
+}
+
+async function isAlreadyDispatched(
+  kind: string,
+  entityKey: string,
+  windowMinutes: number,
+): Promise<boolean> {
+  try {
+    // Kun ekte leveranser ('sent' eller 'partial') skal blokkere nye forsøk.
+    // Tidligere 'failed'-rader (f.eks. midlertidig Resend-utfall) skal IKKE
+    // hindre at vi prøver igjen — ellers utsetter vi recovery-varsling med
+    // hele dedup-vinduet.
+    const rows = (await db.execute(sql`
+      SELECT COUNT(*)::int AS count
+      FROM driftsko_alert_dispatches
+      WHERE kind = ${kind}
+        AND entity_key = ${entityKey}
+        AND status IN ('sent', 'partial')
+        AND dispatched_at > NOW() - (${windowMinutes} || ' minutes')::interval
+    `)).rows as unknown as DispatchLogRow[];
+    return Number(rows[0]?.count ?? 0) > 0;
+  } catch (err) {
+    logger.warn("DriftskoAlerts", "Dedup-sjekk feilet — antar ikke-dispatchet", {
+      error: String(err),
+    });
+    return false;
+  }
+}
+
+async function recordDispatch(params: {
+  kind: AlertKind;
+  entityKey: string;
+  channels: string[];
+  status: "sent" | "partial" | "failed";
+  title: string;
+  message: string;
+  errorMessage?: string | null;
+}): Promise<void> {
+  try {
+    // Bygg ARRAY[...]::text[] eksplisitt — drizzles sql-template parameteriser
+    // ikke string[] direkte til Postgres-arrays uten å trigge syntax-feil.
+    const channelsArr = params.channels.length === 0
+      ? sql`ARRAY[]::text[]`
+      : sql`ARRAY[${sql.join(params.channels.map((c) => sql`${c}`), sql`, `)}]::text[]`;
+    await db.execute(sql`
+      INSERT INTO driftsko_alert_dispatches (kind, entity_key, channels, status, title, message, error_message)
+      VALUES (
+        ${params.kind},
+        ${params.entityKey},
+        ${channelsArr},
+        ${params.status},
+        ${params.title},
+        ${params.message},
+        ${params.errorMessage ?? null}
+      )
+    `);
+  } catch (err) {
+    logger.error("DriftskoAlerts", "Klarte ikke logge dispatch", { error: String(err) });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Alert-dispatcher
+// ---------------------------------------------------------------------------
+
+export type AlertKind = "schedule_run_failed" | "source_health_critical" | "woo_sync_stuck";
+
+const KIND_LABELS: Record<AlertKind, string> = {
+  schedule_run_failed: "Schedule-kjøring feilet",
+  source_health_critical: "Kilde nede (kritisk)",
+  woo_sync_stuck: "Woo-sync står fast",
+};
+
+interface AlertCandidate {
+  kind: AlertKind;
+  entityKey: string;
+  title: string;
+  message: string;
+  link?: string | null;
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildEmailHtml(alert: AlertCandidate): string {
+  const link = alert.link
+    ? `<p style="margin-top:16px"><a href="${escapeHtml(alert.link)}" style="color:#D4AF37;font-weight:600;text-decoration:none">Åpne i Driftskø →</a></p>`
+    : "";
+  return `<!doctype html>
+<html><body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0c0a09;color:#fafaf9;margin:0;padding:24px">
+  <div style="max-width:560px;margin:0 auto;background:#1c1917;border:1px solid #292524;padding:24px">
+    <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#D4AF37;margin-bottom:8px">Driftskø-varsel · ${escapeHtml(KIND_LABELS[alert.kind as AlertKind] ?? alert.kind)}</div>
+    <h1 style="margin:0 0 12px 0;font-size:18px;color:#fafaf9">${escapeHtml(alert.title)}</h1>
+    <p style="margin:0;color:#d6d3d1;line-height:1.5;white-space:pre-wrap">${escapeHtml(alert.message)}</p>
+    ${link}
+    <hr style="border:none;border-top:1px solid #292524;margin:20px 0" />
+    <div style="font-size:10px;color:#78716c">MatrixCORE · automatisk varsel fra driftskø-overvåker. Endre mottakere/kanaler under Innstillinger → Driftskø-varsler.</div>
+  </div>
+</body></html>`;
+}
+
+function buildSmsBody(alert: AlertCandidate): string {
+  const head = `[MatrixCORE] ${KIND_LABELS[alert.kind] ?? alert.kind}`;
+  const body = `${alert.title}\n${alert.message}`;
+  const full = `${head}\n${body}`;
+  return full.length > 600 ? `${full.slice(0, 597)}...` : full;
+}
+
+interface DispatchResult {
+  channels: string[];
+  status: "sent" | "partial" | "failed";
+  errors: string[];
+}
+
+async function dispatchAlert(
+  alert: AlertCandidate,
+  settings: DriftskoAlertSettings,
+): Promise<DispatchResult> {
+  const channels: string[] = [];
+  const errors: string[] = [];
+
+  if (settings.channels.email && settings.recipients.email.length > 0) {
+    try {
+      const { sendDriftskoAlertEmail } = await import("../../email");
+      const subject = `[Driftskø] ${alert.title}`;
+      const html = buildEmailHtml(alert);
+      let allOk = true;
+      for (const to of settings.recipients.email) {
+        const ok = await sendDriftskoAlertEmail({
+          to,
+          subject,
+          html,
+          metadata: { kind: alert.kind, entityKey: alert.entityKey },
+        });
+        if (!ok) allOk = false;
+      }
+      if (allOk) channels.push("email");
+      else errors.push("e-post: minst én mottaker feilet");
+    } catch (err) {
+      errors.push(`e-post: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  if (settings.channels.sms && settings.recipients.sms.length > 0) {
+    try {
+      const { sendDriftskoAlertSms } = await import("../../sms");
+      const body = buildSmsBody(alert);
+      let allOk = true;
+      for (const to of settings.recipients.sms) {
+        const ok = await sendDriftskoAlertSms(to, body, alert.kind);
+        if (!ok) allOk = false;
+      }
+      if (allOk) channels.push("sms");
+      else errors.push("sms: minst én mottaker feilet");
+    } catch (err) {
+      errors.push(`sms: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  let status: DispatchResult["status"];
+  if (channels.length === 0) status = "failed";
+  else if (errors.length > 0) status = "partial";
+  else status = "sent";
+
+  return { channels, status, errors };
+}
+
+// ---------------------------------------------------------------------------
+// Skann-funksjoner
+// ---------------------------------------------------------------------------
+
+interface ScheduleRunFailedRow {
+  id: string;
+  mode: string | null;
+  keyword: string | null;
+  error_message: string | null;
+  completed_at: Date | string | null;
+}
+
+async function findFailedScheduleRuns(lookbackMinutes: number): Promise<AlertCandidate[]> {
+  try {
+    const rows = (await db.execute(sql`
+      SELECT id, mode, keyword, error_message, completed_at
+      FROM schedule_runs
+      WHERE status = 'failed'
+        AND COALESCE(completed_at, started_at) > NOW() - (${lookbackMinutes} || ' minutes')::interval
+      ORDER BY COALESCE(completed_at, started_at) DESC
+      LIMIT 20
+    `)).rows as unknown as ScheduleRunFailedRow[];
+
+    return rows.map((r) => {
+      const titleParts = [r.mode ? `${r.mode}-kjøring` : "Kjøring", r.keyword ? `"${r.keyword}"` : null]
+        .filter(Boolean)
+        .join(" ");
+      const title = `${titleParts} feilet`;
+      const message = r.error_message
+        ? `Feilmelding: ${r.error_message.slice(0, 500)}`
+        : "Ingen feilmelding registrert. Sjekk logs i Driftskø → Innholds-kjøringer.";
+      return {
+        kind: "schedule_run_failed" as const,
+        entityKey: r.id,
+        title,
+        message,
+        link: "/admin/_shell/driftsko",
+      };
+    });
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findFailedScheduleRuns feilet", { error: String(err) });
+    return [];
+  }
+}
+
+interface SourceHealthCriticalRow {
+  source_id: string;
+  label: string | null;
+  note: string | null;
+  last_run_at: Date | string | null;
+}
+
+async function findSourceHealthCritical(): Promise<AlertCandidate[]> {
+  try {
+    // Siste rad per source_id med status = crit. Bruker DISTINCT ON likt som
+    // getSourceHealthSummary, så vi kun varsler for kilder hvor *gjeldende*
+    // status er crit (ikke historiske crit-rader som senere ble friske).
+    const rows = (await db.execute(sql`
+      SELECT source_id, label, note, last_run_at
+      FROM (
+        SELECT DISTINCT ON (source_id)
+          source_id, label, status, note, last_run_at
+        FROM source_health_checks
+        ORDER BY source_id, last_run_at DESC
+      ) t
+      WHERE status = 'crit'
+    `)).rows as unknown as SourceHealthCriticalRow[];
+
+    return rows.map((r) => ({
+      kind: "source_health_critical" as const,
+      entityKey: r.source_id,
+      title: `Kilde nede: ${r.label ?? r.source_id}`,
+      message: r.note
+        ? `Helse-sjekk rapporterer kritisk status: ${r.note}`
+        : "Helse-sjekk rapporterer kritisk status. Åpne Koblinger-hub for detaljer.",
+      link: "/admin/_shell/driftsko",
+    }));
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findSourceHealthCritical feilet", { error: String(err) });
+    return [];
+  }
+}
+
+interface WooStuckRow {
+  id: string;
+  sync_type: string;
+  status: string;
+  started_at: Date | string;
+  age_minutes: number;
+}
+
+async function findStuckWooSyncs(stuckMinutes: number): Promise<AlertCandidate[]> {
+  try {
+    const rows = (await db.execute(sql`
+      SELECT
+        id,
+        sync_type,
+        status,
+        started_at,
+        EXTRACT(EPOCH FROM (NOW() - started_at)) / 60.0 AS age_minutes
+      FROM woo_sync_log
+      WHERE status IN ('pending', 'running')
+        AND completed_at IS NULL
+        AND started_at < NOW() - (${stuckMinutes} || ' minutes')::interval
+      ORDER BY started_at ASC
+      LIMIT 20
+    `)).rows as unknown as WooStuckRow[];
+
+    return rows.map((r) => {
+      const ageMin = Math.round(Number(r.age_minutes) || 0);
+      return {
+        kind: "woo_sync_stuck" as const,
+        entityKey: r.id,
+        title: `Woo-sync (${r.sync_type}) står fast`,
+        message: `Sync har vært i status "${r.status}" i ${ageMin} min — over terskel på ${stuckMinutes} min. Sjekk WooCommerce-kobling og kø-status.`,
+        link: "/admin/_shell/driftsko",
+      };
+    });
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findStuckWooSyncs feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Hovedjobb
+// ---------------------------------------------------------------------------
+
+let lastRun = 0;
+const MIN_INTERVAL_MS = 60 * 1000;
+
+export async function processDriftskoAlerts(options: { force?: boolean } = {}): Promise<{
+  scanned: number;
+  dispatched: number;
+  skipped: number;
+  failed: number;
+}> {
+  const now = Date.now();
+  if (!options.force && now - lastRun < MIN_INTERVAL_MS) {
+    return { scanned: 0, dispatched: 0, skipped: 0, failed: 0 };
+  }
+  lastRun = now;
+
+  await ensureDriftskoAlertTable();
+  const settings = await getDriftskoAlertSettings();
+  if (!settings.enabled) {
+    return { scanned: 0, dispatched: 0, skipped: 0, failed: 0 };
+  }
+
+  const hasRecipients =
+    (settings.channels.email && settings.recipients.email.length > 0) ||
+    (settings.channels.sms && settings.recipients.sms.length > 0);
+  if (!hasRecipients) {
+    return { scanned: 0, dispatched: 0, skipped: 0, failed: 0 };
+  }
+
+  const candidates: AlertCandidate[] = [];
+  candidates.push(...(await findFailedScheduleRuns(settings.thresholds.scheduleRunLookbackMinutes)));
+  if (settings.thresholds.sourceHealthCriticalEnabled) {
+    candidates.push(...(await findSourceHealthCritical()));
+  }
+  candidates.push(...(await findStuckWooSyncs(settings.thresholds.wooSyncStuckMinutes)));
+
+  let dispatched = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const candidate of candidates) {
+    const already = await isAlreadyDispatched(
+      candidate.kind,
+      candidate.entityKey,
+      settings.dedupWindowMinutes,
+    );
+    if (already) {
+      skipped += 1;
+      continue;
+    }
+    const result = await dispatchAlert(candidate, settings);
+    await recordDispatch({
+      kind: candidate.kind,
+      entityKey: candidate.entityKey,
+      channels: result.channels,
+      status: result.status,
+      title: candidate.title,
+      message: candidate.message,
+      errorMessage: result.errors.length > 0 ? result.errors.join("; ") : null,
+    });
+    if (result.status === "failed") failed += 1;
+    else dispatched += 1;
+  }
+
+  if (candidates.length > 0) {
+    logger.info(
+      "DriftskoAlerts",
+      `Skannet ${candidates.length} kandidat(er) — dispatched:${dispatched} skipped:${skipped} failed:${failed}`,
+    );
+  }
+
+  return { scanned: candidates.length, dispatched, skipped, failed };
+}
+
+// ---------------------------------------------------------------------------
+// Test-utsendelse fra admin-UI
+// ---------------------------------------------------------------------------
+
+export async function sendTestDriftskoAlert(): Promise<{
+  channels: string[];
+  status: "sent" | "partial" | "failed";
+  errors: string[];
+}> {
+  const settings = await getDriftskoAlertSettings();
+  const candidate: AlertCandidate = {
+    kind: "schedule_run_failed",
+    entityKey: `test-${Date.now()}`,
+    title: "Test-varsel fra Driftskø-overvåker",
+    message: "Dette er en test for å bekrefte at e-post / SMS-mottakere er korrekt konfigurert. Hvis du ikke skulle fått dette, fjern deg selv fra mottakerlisten i Innstillinger → Driftskø-varsler.",
+    link: "/admin/_shell/driftsko",
+  };
+  const result = await dispatchAlert(candidate, settings);
+  // Logg test-utsendelser også, så de vises i historikken (men uten dedup —
+  // samme entityKey hver test ville ellers blokkere senere tester).
+  await ensureDriftskoAlertTable();
+  await recordDispatch({
+    kind: candidate.kind,
+    entityKey: candidate.entityKey,
+    channels: result.channels,
+    status: result.status,
+    title: candidate.title,
+    message: candidate.message,
+    errorMessage: result.errors.length > 0 ? result.errors.join("; ") : null,
+  });
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Historikk-lesere for admin-UI
+// ---------------------------------------------------------------------------
+
+export interface DriftskoAlertDispatchRow {
+  id: string;
+  kind: string;
+  entityKey: string;
+  channels: string[];
+  status: string;
+  title: string;
+  message: string;
+  errorMessage: string | null;
+  dispatchedAt: string;
+}
+
+export async function listRecentDispatches(limit = 50): Promise<DriftskoAlertDispatchRow[]> {
+  await ensureDriftskoAlertTable();
+  try {
+    const rows = (await db.execute(sql`
+      SELECT id, kind, entity_key, channels, status, title, message, error_message, dispatched_at
+      FROM driftsko_alert_dispatches
+      ORDER BY dispatched_at DESC
+      LIMIT ${Math.max(1, Math.min(limit, 200))}
+    `)).rows as Array<{
+      id: string;
+      kind: string;
+      entity_key: string;
+      channels: string[] | null;
+      status: string;
+      title: string;
+      message: string;
+      error_message: string | null;
+      dispatched_at: string | Date;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      entityKey: r.entity_key,
+      channels: Array.isArray(r.channels) ? r.channels : [],
+      status: r.status,
+      title: r.title,
+      message: r.message,
+      errorMessage: r.error_message,
+      dispatchedAt:
+        r.dispatched_at instanceof Date
+          ? r.dispatched_at.toISOString()
+          : new Date(r.dispatched_at).toISOString(),
+    }));
+  } catch (err) {
+    logger.error("DriftskoAlerts", "listRecentDispatches feilet", { error: String(err) });
+    return [];
+  }
+}

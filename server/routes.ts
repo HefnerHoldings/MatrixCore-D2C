@@ -38,6 +38,7 @@ import { registerIntelligenceRoutes } from "./routes/intelligence";
 import { registerSidebarCountsRoutes } from "./routes/sidebar-counts";
 import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
+import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
 import { registerAdminDiscountCodeRoutes } from "./routes/admin-discount-codes";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
@@ -91,6 +92,7 @@ import { registerCampaignPageRoutes } from "./routes/campaign-pages";
 import { registerAutopilotRoutes } from "./routes/autopilot";
 import { registerAutomationSuggestionRoutes } from "./routes/automation-suggestions";
 import { registerScheduleRunRoutes } from "./routes/schedule-runs";
+import { registerDriftskoAlertRoutes } from "./routes/driftsko-alerts";
 import { registerContentExperimentRoutes } from "./routes/content-experiments";
 import { registerAiVisibilityRoutes } from "./routes/ai-visibility";
 import { registerBrandbookRoutes } from "./routes/brandbook";
@@ -533,6 +535,7 @@ export async function registerRoutes(
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
+  registerAdminOrgLookupRoutes(app);
   registerAdminInviteRoutes(app);
   registerAdminDiscountCodeRoutes(app);
   registerContentCategoryRoutes(app);
@@ -596,6 +599,7 @@ export async function registerRoutes(
   registerAutopilotRoutes(app);
   registerAutomationSuggestionRoutes(app);
   registerScheduleRunRoutes(app);
+  registerDriftskoAlertRoutes(app);
   registerContentExperimentRoutes(app);
   registerAiVisibilityRoutes(app);
   registerBrandbookRoutes(app);

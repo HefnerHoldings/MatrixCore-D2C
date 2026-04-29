@@ -44,6 +44,9 @@ export const SYSTEM_SETTING_KEYS = {
   FRAUD_POLICY: "fraud_policy",
   ACCOUNTING_DEFAULT: "accounting_default",
   THREEPL_DEFAULT: "threepl_default",
+  // Task #437 — varslings-konfig for driftskø-alarmer (e-post / SMS, mottakere,
+  // terskler og dedup-vindu). Lagres som JSONB i system_settings.
+  DRIFTSKO_ALERTS: "driftsko_alerts",
 } as const;
 
 export const PLATFORM_MODES = ["woo_only", "hybrid", "standalone"] as const;

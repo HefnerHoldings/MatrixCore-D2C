@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { z } from "zod";
-import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
 import { scheduleRuns } from "@shared/schema";
@@ -205,6 +205,92 @@ export function registerScheduleRunRoutes(app: Express): void {
     }
   });
 
+  // Task #436 — Historikk for en planlagt jobb.
+  // Returnerer de siste ~10 kjøringene som tilhører samme "planlagte jobb"
+  // som den valgte raden, slik at operatører i Driftskø-skuffen kan se om
+  // en feil er gjentakende eller en engangshendelse.
+  //
+  // Grupperingsnøkkel — i prioritert rekkefølge:
+  //   1) `schedule_id` (samme cron/plan-rad)
+  //   2) `article_id`  (samme artikkel re-prosessert flere ganger)
+  //   3) `keyword` + `mode` (best-effort for ad-hoc/manuelle kjøringer
+  //      uten plan-id eller artikkel-id)
+  // Den valgte raden ekskluderes fra resultatet. Maks 10 elementer,
+  // sortert med nyeste først.
+  app.get("/api/admin/schedule-runs/:id/history", requireAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id ?? "").trim();
+      if (!id) return res.status(400).json({ error: "Mangler id" });
+
+      const [current] = await db
+        .select({
+          id: scheduleRuns.id,
+          scheduleId: scheduleRuns.scheduleId,
+          articleId: scheduleRuns.articleId,
+          keyword: scheduleRuns.keyword,
+          mode: scheduleRuns.mode,
+        })
+        .from(scheduleRuns)
+        .where(eq(scheduleRuns.id, id));
+      if (!current) return res.status(404).json({ error: "Kjøringen finnes ikke" });
+
+      let groupCondition: SQL | undefined;
+      let groupKey: "scheduleId" | "articleId" | "keyword" | "none" = "none";
+      if (current.scheduleId) {
+        groupCondition = eq(scheduleRuns.scheduleId, current.scheduleId);
+        groupKey = "scheduleId";
+      } else if (current.articleId) {
+        groupCondition = eq(scheduleRuns.articleId, current.articleId);
+        groupKey = "articleId";
+      } else if (current.keyword && current.mode) {
+        groupCondition = and(
+          eq(scheduleRuns.keyword, current.keyword),
+          eq(scheduleRuns.mode, current.mode),
+        );
+        groupKey = "keyword";
+      }
+
+      if (!groupCondition) {
+        // Ingen identifiserbar gruppe — denne kjøringen står alene.
+        return res.json({ groupKey, items: [] });
+      }
+
+      const whereClause = and(
+        groupCondition,
+        sql`${scheduleRuns.id} <> ${id}`,
+      );
+
+      const rows = await db
+        .select({
+          id: scheduleRuns.id,
+          status: scheduleRuns.status,
+          mode: scheduleRuns.mode,
+          articleId: scheduleRuns.articleId,
+          articleTitle: articles.title,
+          articleSlug: articles.slug,
+          articleStatus: articles.status,
+          keyword: scheduleRuns.keyword,
+          errorMessage: scheduleRuns.errorMessage,
+          costActualNok: scheduleRuns.costActualNok,
+          costEstimatedNok: scheduleRuns.costEstimatedNok,
+          qualityAvg: scheduleRuns.qualityAvg,
+          settingsSnapshot: scheduleRuns.settingsSnapshot,
+          startedAt: scheduleRuns.startedAt,
+          completedAt: scheduleRuns.completedAt,
+        })
+        .from(scheduleRuns)
+        .leftJoin(articles, eq(scheduleRuns.articleId, articles.id))
+        .where(whereClause)
+        .orderBy(desc(scheduleRuns.startedAt))
+        .limit(10);
+
+      res.json({ groupKey, items: rows });
+    } catch (err: unknown) {
+      logger.error("ScheduleRuns", "Failed to fetch run history", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente historikk" });
+    }
+  });
+
   // Task #429 — Retry av en feilet schedule-run.
   // Resetter raden til status='scheduled' med scheduledFor = now slik at den
   // eksisterende `processScheduledRuns`-jobben plukker den opp ved neste tick.
@@ -241,6 +327,101 @@ export function registerScheduleRunRoutes(app: Express): void {
     } catch (err: unknown) {
       logger.error("ScheduleRuns", "Failed to retry schedule run", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke prøve kjøringen på nytt" });
+    }
+  });
+
+  // Task #438 — Avbryt en (eller flere) schedule-runs.
+  // Setter status='cancelled' kun fra ikke-terminale tilstander
+  // (queued/scheduled/dispatching/running). Sletter scheduledFor så
+  // scheduleren ikke plukker den opp igjen ved neste tick. Setter
+  // completedAt = now() for å markere terminering. errorMessage rører vi
+  // bevisst ikke — eventuelle feilmeldinger fra tidligere phaser forblir
+  // synlige for postmortem.
+  const CANCELLABLE_STATUSES = ["queued", "scheduled", "dispatching", "running"] as const;
+
+  async function cancelOne(id: string): Promise<{
+    id: string;
+    ok: boolean;
+    status: string;
+    reason?: string;
+  }> {
+    const [existing] = await db
+      .select({ id: scheduleRuns.id, status: scheduleRuns.status })
+      .from(scheduleRuns)
+      .where(eq(scheduleRuns.id, id));
+    if (!existing) {
+      return { id, ok: false, status: "missing", reason: "Kjøringen finnes ikke" };
+    }
+    if (!(CANCELLABLE_STATUSES as readonly string[]).includes(existing.status)) {
+      return {
+        id,
+        ok: false,
+        status: existing.status,
+        reason: `Kan ikke avbryte status='${existing.status}'`,
+      };
+    }
+    const [updated] = await db
+      .update(scheduleRuns)
+      .set({
+        status: "cancelled",
+        completedAt: new Date(),
+        scheduledFor: null,
+      })
+      .where(
+        and(
+          eq(scheduleRuns.id, id),
+          inArray(scheduleRuns.status, CANCELLABLE_STATUSES as unknown as string[]),
+        ),
+      )
+      .returning({ id: scheduleRuns.id, status: scheduleRuns.status });
+    if (!updated) {
+      // Rasebetingelse: status endret seg mellom select og update.
+      return { id, ok: false, status: "raced", reason: "Status endret seg under avbrytelsen" };
+    }
+    return { id: updated.id, ok: true, status: updated.status };
+  }
+
+  app.post("/api/admin/schedule-runs/:id/cancel", requireAdmin, async (req, res) => {
+    try {
+      const id = String(req.params.id ?? "").trim();
+      if (!id) return res.status(400).json({ error: "Mangler id" });
+      const result = await cancelOne(id);
+      if (!result.ok) {
+        if (result.status === "missing") return res.status(404).json({ error: result.reason });
+        return res.status(409).json({ error: result.reason, status: result.status });
+      }
+      res.json({ id: result.id, status: result.status });
+    } catch (err: unknown) {
+      logger.error("ScheduleRuns", "Failed to cancel schedule run", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke avbryte kjøringen" });
+    }
+  });
+
+  const bulkCancelSchema = z.object({
+    ids: z.array(z.string().min(1)).min(1).max(100),
+  });
+
+  app.post("/api/admin/schedule-runs/cancel-bulk", requireAdmin, async (req, res) => {
+    try {
+      const parsed = bulkCancelSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig payload", details: parsed.error.flatten() });
+      }
+      const uniqueIds = Array.from(new Set(parsed.data.ids.map((s) => s.trim()).filter(Boolean)));
+      const results = await Promise.all(uniqueIds.map((id) => cancelOne(id)));
+      const cancelled = results.filter((r) => r.ok).map((r) => r.id);
+      const skipped = results
+        .filter((r) => !r.ok)
+        .map((r) => ({ id: r.id, status: r.status, reason: r.reason ?? "" }));
+      res.json({
+        requested: uniqueIds.length,
+        cancelled: cancelled.length,
+        cancelledIds: cancelled,
+        skipped,
+      });
+    } catch (err: unknown) {
+      logger.error("ScheduleRuns", "Failed bulk cancel", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke avbryte kjøringene" });
     }
   });
 }
