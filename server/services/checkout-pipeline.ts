@@ -27,6 +27,7 @@ import {
 import { customerConsents } from "@shared/schema/fronts";
 import { orders, customers, type InsertOrder } from "@shared/schema/orders";
 import { runFraudCheck } from "../fraud-engine";
+import { evaluateBehavioralRisk } from "./behavior-engine";
 import { recordOrderAndEvaluate } from "./identity-graph";
 import { evaluateCredit } from "./credit-policy";
 import { hasValidBypass, consumeConfirmationToken } from "./sms-verification";
@@ -96,6 +97,10 @@ export const checkoutSubmitSchema = z.object({
   gclid: z.string().nullable().optional(),
   fbclid: z.string().nullable().optional(),
   visitorId: z.string().nullable().optional(),
+  // Task #301 — analytics-sesjon-id (samme namespace som behaviorTracker
+  // på frontend, ikke Express-cookien). Brukes til å slå opp adferds-
+  // metrikker for denne checkout-økten.
+  behaviorSessionId: z.string().nullable().optional(),
   referrer: z.string().nullable().optional(),
   landingPage: z.string().nullable().optional(),
 });
@@ -256,8 +261,45 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     }),
   ]);
 
-  const totalScore = (fraud.score ?? 0) + graphPre.scoreDelta;
-  const allFlags = [...(fraud.flags ?? []), ...graphPre.flags];
+  // 7.5) Behavioral motor (Task #301) — leser signal_event_buffer +
+  // behavioral_session_metrics, kobler regelmotor + signaturmatch og
+  // returnerer ett 0–100-tall som vektes inn i totalScore.
+  let behavioralScore = 0;
+  let signatureMatchIds: string[] = [];
+  let behavioralBreakdown: Record<string, unknown> | null = null;
+  try {
+    const behav = await evaluateBehavioralRisk({
+      visitorId: input.visitorId ?? "anonymous",
+      // Bruk den analytics-sesjon-id-en som behaviorTracker sender
+      // til /api/tracking/behavior — ikke Express-session-cookien.
+      sessionId: input.behaviorSessionId ?? null,
+      ipAddress: ctx.ipAddress ?? null,
+      email: input.email,
+      phone: phoneN,
+      fingerprintHash: input.fingerprint?.canvasHash ?? null,
+      persist: true,
+    });
+    behavioralScore = behav.compositeScore;
+    signatureMatchIds = behav.signatureMatchIds;
+    behavioralBreakdown = behav.breakdown as unknown as Record<string, unknown>;
+    if (behav.manualLabelOverride === "confirmed_fraud") {
+      logger.warn("CheckoutPipeline", "Behavior override = confirmed_fraud", { visitorId: input.visitorId });
+    }
+  } catch (err) {
+    logger.warn("CheckoutPipeline", "evaluateBehavioralRisk failed (soft)", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Behavioral-score vektes inn med 30 % i totalScore — så den kan
+  // dytte en allerede høy score inn i review/blokk-bånd uten å overstyre
+  // eksisterende grafsignaler. Holdes klippet til 0–100.
+  const baseScore = (fraud.score ?? 0) + graphPre.scoreDelta;
+  const totalScore = Math.max(0, Math.min(100, Math.round(baseScore + behavioralScore * 0.3)));
+  const allFlags = [
+    ...(fraud.flags ?? []),
+    ...graphPre.flags,
+    ...(behavioralScore >= 60 ? [`behavioral_high:${behavioralScore}`] : []),
+    ...(signatureMatchIds.length > 0 ? [`signature_match:${signatureMatchIds.length}`] : []),
+  ];
 
   // Hent eksisterende kunde for å sjekke bypass / customerId
   const existingCustomerRows = await db.select({ id: customers.id }).from(customers).where(eq(customers.phone, phoneN)).limit(1);
@@ -385,6 +427,16 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     createdOrderId = await db.transaction(async (tx) => {
       const [row] = await tx.insert(orders).values(orderInsert).returning({ id: orders.id });
       const orderId = row.id;
+
+      // Task #301 — composite-score + signaturtreff (kolonnene legges til av
+      // ensureBehavioralTables; ikke i Drizzle-schema for å unngå migrasjons-
+      // krav på eksisterende tabell).
+      await tx.execute(sql`
+        UPDATE orders
+          SET composite_fraud_score = ${behavioralScore},
+              signature_match_ids = ${signatureMatchIds}::text[]
+          WHERE id = ${orderId}
+      `);
 
       // Items
       if (input.items.length > 0) {

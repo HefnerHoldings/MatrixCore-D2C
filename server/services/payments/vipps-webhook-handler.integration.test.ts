@@ -17,7 +17,7 @@
 //
 // Ryddes opp etter hver test så data ikke lekker mellom kjøringer.
 
-import { test, afterEach } from "node:test";
+import { test as nodeTest, afterEach as nodeAfterEach } from "node:test";
 import { strict as assert } from "node:assert";
 import { eq } from "drizzle-orm";
 import { db } from "../../db";
@@ -25,6 +25,35 @@ import { payments } from "@shared/schema/payments";
 import { paymentEvents } from "@shared/schema/fronts";
 import { subscriptions } from "@shared/schema/orders";
 import { handleVippsEvent, type VippsEvent } from "./vipps-webhook-handler";
+
+// ---------------------------------------------------------------------------
+// DB-availability guard (Task #273)
+// ---------------------------------------------------------------------------
+// Filen kjører ekte INSERT/UPDATE mot Postgres. For å holde
+// `scripts/run-tests.sh` grønn også i CI-miljøer uten DB (f.eks. en lett
+// "smoke"-job) wrapper vi `test`/`afterEach` slik at:
+//   - hver test markeres som skipped med en tydelig melding når
+//     `DATABASE_URL` mangler,
+//   - `afterEach`-hooken no-op-er så vi aldri rører `db`.
+const SKIP_REASON: string | null = process.env.DATABASE_URL
+  ? null
+  : "DATABASE_URL er ikke satt — hopper over Vipps recurring-integrasjonstester (krever Postgres).";
+
+type TestBody = (t: unknown) => unknown | Promise<unknown>;
+type HookBody = () => unknown | Promise<unknown>;
+
+function test(name: string, fn: TestBody): void {
+  if (SKIP_REASON) {
+    nodeTest(name, { skip: SKIP_REASON }, fn as never);
+    return;
+  }
+  nodeTest(name, fn as never);
+}
+
+function afterEach(fn: HookBody): void {
+  if (SKIP_REASON) return;
+  nodeAfterEach(fn);
+}
 
 // Unik prefix per testkjøring slik at parallelle/etterfølgende kjøringer
 // aldri kolliderer på UNIQUE-constrainten i `payment_events.providerEventId`

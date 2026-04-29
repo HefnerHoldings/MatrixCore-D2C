@@ -74,6 +74,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       inkasso: "InkassoOversikt",
       // Task #225 — checkout-/svindel-/SMS-policy-innstillinger
       "innst": "NettbutikkInnstillinger",
+      // Task #301 — adferdsmotor (composite fraud-profiles + signaturer)
+      "fraud-profiles": "FraudProfiles",
+      "fraud-signatures": "FraudSignatures",
     },
   },
   innhold: {

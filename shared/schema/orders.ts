@@ -245,9 +245,16 @@ export type SubscriptionRenewalKey = typeof subscriptionRenewalKeys.$inferSelect
 // Customer-portal magic-code login. We never store the raw code — only a
 // bcrypt hash. Codes expire after 10 minutes (enforced in code) and lock
 // after 5 failed verify attempts.
+//
+// The `phone` column was originally NOT NULL when SMS was the only channel.
+// We now also support email-based login, so `phone` is nullable, `email`
+// is nullable, and exactly one of them is set per row. `channel` records
+// which transport was used so audit + rate-limiting can stay accurate.
 export const customerLoginCodes = pgTable("customer_login_codes", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  phone: text("phone").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  channel: text("channel").default("sms").notNull(),
   codeHash: text("code_hash").notNull(),
   expiresAt: timestamp("expires_at").notNull(),
   attempts: integer("attempts").default(0).notNull(),
@@ -256,6 +263,7 @@ export const customerLoginCodes = pgTable("customer_login_codes", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("customer_login_codes_phone_idx").on(table.phone),
+  index("customer_login_codes_email_idx").on(table.email),
   index("customer_login_codes_expires_idx").on(table.expiresAt),
 ]);
 
@@ -263,9 +271,13 @@ export type CustomerLoginCode = typeof customerLoginCodes.$inferSelect;
 
 // Audit log for customer-portal login attempts (request + verify). The raw
 // code is never stored here. Used for rate-limiting + sporbarhet only.
+// Same nullability story as customerLoginCodes: legacy rows have phone set,
+// new email rows have email set, `channel` distinguishes them.
 export const customerLoginAttempts = pgTable("customer_login_attempts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  phone: text("phone").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  channel: text("channel").default("sms").notNull(),
   ipAddress: text("ip_address"),
   kind: text("kind").notNull(),
   success: boolean("success").default(false).notNull(),
@@ -273,6 +285,7 @@ export const customerLoginAttempts = pgTable("customer_login_attempts", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("customer_login_attempts_phone_idx").on(table.phone),
+  index("customer_login_attempts_email_idx").on(table.email),
   index("customer_login_attempts_ip_idx").on(table.ipAddress),
   index("customer_login_attempts_created_idx").on(table.createdAt),
 ]);
@@ -309,6 +322,10 @@ export type CustomerAddress = typeof customerAddresses.$inferSelect;
 
 export const orders = pgTable("orders", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant. Defaultes til 'matrixcore' for alle eksisterende
+  // ordrer; settes per tenant for ordrer som kommer fra eksterne eiendommer
+  // (Invoyo, demo-partnere) via fraud-motorens sjekk-API.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   wooOrderId: text("woo_order_id"),
   firstName: text("first_name").notNull(),
   lastName: text("last_name").notNull(),
@@ -340,6 +357,10 @@ export const orders = pgTable("orders", {
   fraudReviewed: boolean("fraud_reviewed").default(false),
   fraudReviewedBy: text("fraud_reviewed_by"),
   fraudReviewedAt: timestamp("fraud_reviewed_at"),
+  // Behavioral fraud-engine (Task #301): kombinert score fra rule-based +
+  // behavior-based signaler, samt array av matchende signature-id-er.
+  compositeFraudScore: integer("composite_fraud_score"),
+  signatureMatchIds: text("signature_match_ids").array(),
   wooStatus: text("woo_status"),
   wooSyncedAt: timestamp("woo_synced_at"),
   wooNotes: text("woo_notes"),
@@ -409,6 +430,7 @@ export const orders = pgTable("orders", {
   index("orders_subscription_idx").on(table.subscriptionId),
   index("orders_source_kind_idx").on(table.sourceKind),
   index("orders_sub_campaign_idx").on(table.subscriptionCampaignId),
+  index("orders_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertOrderSchema = createInsertSchema(orders).omit({
@@ -500,6 +522,9 @@ export type PendingConversion = typeof pendingConversions.$inferSelect;
 
 export const fraudProfiles = pgTable("fraud_profiles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant. Tabellen er planlagt utfaset til fordel for
+  // behavioral_profiles, men beholdes i overgangsperioden.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   phone: text("phone"),
   email: text("email"),
   ipAddress: text("ip_address"),
@@ -518,6 +543,7 @@ export const fraudProfiles = pgTable("fraud_profiles", {
   index("fraud_profiles_ip_idx").on(table.ipAddress),
   index("fraud_profiles_hash_idx").on(table.addressHash),
   index("fraud_profiles_active_idx").on(table.isActive),
+  index("fraud_profiles_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertFraudProfileSchema = createInsertSchema(fraudProfiles).omit({
@@ -552,6 +578,8 @@ export type WooSyncLog = typeof wooSyncLog.$inferSelect;
 
 export const visitorProfiles = pgTable("visitor_profiles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Task #300 — multi-tenant.
+  tenantId: varchar("tenant_id").notNull().default("matrixcore"),
   visitorId: text("visitor_id").notNull(),
   language: text("language"),
   languages: text("languages"),
@@ -598,6 +626,7 @@ export const visitorProfiles = pgTable("visitor_profiles", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("visitor_profiles_visitor_idx").on(table.visitorId),
+  index("visitor_profiles_tenant_idx").on(table.tenantId),
 ]);
 
 export const insertVisitorProfileSchema = createInsertSchema(visitorProfiles).omit({

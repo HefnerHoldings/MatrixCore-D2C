@@ -54,6 +54,9 @@ import {
 } from "@/pages/admin/Page";
 const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
+// Task #301 — adferdsmotor (også eksponert som /admin/fraud/* alias)
+const FraudProfiles = lazy(() => import("@/pages/admin/_shell/FraudProfiles"));
+const FraudSignatures = lazy(() => import("@/pages/admin/_shell/FraudSignatures"));
 const RapportPage = lazy(() => import("@/pages/RapportPage"));
 const PortalApp = lazy(() => import("@/pages/portal/PortalApp"));
 const PartnerPortal = lazy(() => import("@/pages/partner/PartnerPortal"));
@@ -255,6 +258,25 @@ function Router() {
             <AdminErrorBoundary>
               <Suspense fallback={<AdminLoader />}>
                 <ArticleHub />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        {/* Task #301 — adferds-motor admin (alias for /admin/nettbutikk/fraud-*). */}
+        <Route path="/admin/fraud/profiles">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <FraudProfiles />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
+        <Route path="/admin/fraud/signatures">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <FraudSignatures />
               </Suspense>
             </AdminErrorBoundary>
           )}

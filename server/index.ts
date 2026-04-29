@@ -238,6 +238,12 @@ function gracefulShutdown(signal: string) {
       } catch (err: any) {
         logger.info("Startup", `Q2 seed skipped: ${err.message}`);
       }
+      try {
+        const { seedTenantRegistry } = await import("./seed-tenant-registry");
+        await seedTenantRegistry();
+      } catch (err: any) {
+        logger.info("Startup", `Tenant registry seed skipped: ${err.message}`);
+      }
     },
   );
 })();

@@ -67,6 +67,7 @@ import { registerArticleOptimizeRoutes } from "./routes/article-optimize";
 import { registerCommandChatRoutes } from "./routes/command-chat";
 import { registerSeoToolsRoutes } from "./routes/seo-tools";
 import { registerOrbRoutes } from "./routes/orb";
+import { registerAdminBehavioralFraudRoutes } from "./routes/admin-fraud-behavior";
 import { registerOrbTtsRoutes } from "./routes/orb-tts";
 import { registerReportRoutes } from "./routes/reports";
 import { registerOrbTranscribeRoutes } from "./routes/orb-transcribe";
@@ -531,6 +532,7 @@ export async function registerRoutes(
   registerCommandChatRoutes(app); // Legacy: kept for backward-compat; UI now uses OrbWidget
   registerSeoToolsRoutes(app);
   registerOrbRoutes(app);
+  registerAdminBehavioralFraudRoutes(app);
   registerOrbTtsRoutes(app);
   registerOrbTranscribeRoutes(app);
   registerPortalRoutes(app);
@@ -566,6 +568,9 @@ export async function registerRoutes(
   try {
     const { ensureOrbTables } = await import("./orb-memory");
     await ensureOrbTables();
+    // Task #301 — opprett adferdsmotor-tabellene ved oppstart
+    const { ensureBehavioralTables } = await import("./services/behavior-engine");
+    await ensureBehavioralTables();
   } catch (err) {
     logger.warn("Routes", "Failed to ensure Orb tables", { error: err instanceof Error ? err.message : String(err) });
   }
