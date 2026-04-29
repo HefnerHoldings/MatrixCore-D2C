@@ -12,6 +12,7 @@ import {
   type Order, type InsertOrder, orders,
   type InsertOrderItem, orderItems,
   subscriptionRenewalKeys,
+  type RenewalRun, type InsertRenewalRun, renewalRuns,
   customers,
 } from "@shared/schema";
 
@@ -512,6 +513,31 @@ export async function listSubscriptionEvents(subscriptionId: string, limit = 100
     .where(eq(subscriptionEvents.subscriptionId, subscriptionId))
     .orderBy(desc(subscriptionEvents.createdAt))
     .limit(limit);
+}
+
+// ----- renewal runs (Task #387) -----
+//
+// Hver gang fornyelses-jobben kjøres logger vi en rad så kundeservice kan
+// se i admin når jobben sist gikk og hva utfallet ble.
+
+export async function recordRenewalRun(data: InsertRenewalRun): Promise<RenewalRun> {
+  const [created] = await db.insert(renewalRuns).values(data).returning();
+  return created;
+}
+
+export async function listRenewalRuns(limit = 20): Promise<RenewalRun[]> {
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit) || 20));
+  return db.select().from(renewalRuns)
+    .orderBy(desc(renewalRuns.startedAt))
+    .limit(safeLimit);
+}
+
+export async function getLastRenewalRun(): Promise<RenewalRun | undefined> {
+  const [last] = await db.select().from(renewalRuns)
+    .where(eq(renewalRuns.dryRun, false))
+    .orderBy(desc(renewalRuns.startedAt))
+    .limit(1);
+  return last;
 }
 
 // ----- renewal recording -----

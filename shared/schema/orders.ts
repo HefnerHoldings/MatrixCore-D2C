@@ -242,6 +242,37 @@ export const subscriptionRenewalKeys = pgTable("subscription_renewal_keys", {
 
 export type SubscriptionRenewalKey = typeof subscriptionRenewalKeys.$inferSelect;
 
+// Task #387 — Logger hver kjøring av fornyelses-jobben (både scheduler-,
+// dry-run- og force-run-kjøringer). Brukes av admin-panelet for å vise
+// "Siste-kjøring"-kort + 20-historikk slik at kundeservice ser om jobben
+// går som den skal.
+export const renewalRuns = pgTable("renewal_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  finishedAt: timestamp("finished_at"),
+  processed: integer("processed").default(0).notNull(),
+  succeeded: integer("succeeded").default(0).notNull(),
+  failed: integer("failed").default(0).notNull(),
+  skipped: integer("skipped").default(0).notNull(),
+  totalAmountOre: integer("total_amount_ore").default(0).notNull(),
+  dryRun: boolean("dry_run").default(false).notNull(),
+  // Filter brukt ved kjøring (null = alle due abos).
+  subscriptionId: varchar("subscription_id"),
+  triggeredByUserId: varchar("triggered_by_user_id"),
+  triggerSource: text("trigger_source").default("scheduler").notNull(),
+  notes: text("notes"),
+}, (table) => [
+  index("renewal_runs_started_idx").on(table.startedAt),
+  index("renewal_runs_dry_run_idx").on(table.dryRun),
+]);
+
+export const insertRenewalRunSchema = createInsertSchema(renewalRuns).omit({
+  id: true,
+  startedAt: true,
+});
+export type InsertRenewalRun = z.infer<typeof insertRenewalRunSchema>;
+export type RenewalRun = typeof renewalRuns.$inferSelect;
+
 // Customer-portal magic-code login. We never store the raw code — only a
 // bcrypt hash. Codes expire after 10 minutes (enforced in code) and lock
 // after 5 failed verify attempts.

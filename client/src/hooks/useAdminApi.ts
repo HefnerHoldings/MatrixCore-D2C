@@ -1853,6 +1853,86 @@ export function useCancelSubscription() {
   });
 }
 
+// ===== Task #387 — Manuelt fornyelses-panel =====
+
+export interface RenewalRunPreview {
+  subscriptionId: string;
+  customerName: string | null;
+  unitPriceOre: number;
+  quantity: number;
+  totalAmountOre: number;
+  nextBillingAt: string;
+  status: "would-renew" | "skipped" | "error";
+  reason?: string;
+}
+
+export interface RenewalRunResult {
+  considered: number;
+  renewed: number;
+  skipped: number;
+  errors: number;
+  totalAmountOre: number;
+  dryRun: boolean;
+  previews: RenewalRunPreview[];
+}
+
+export interface RenewalRunRow {
+  id: string;
+  startedAt: string;
+  finishedAt: string | null;
+  processed: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  totalAmountOre: number;
+  dryRun: boolean;
+  subscriptionId: string | null;
+  triggeredByUserId: string | null;
+  triggerSource: string;
+  notes: string | null;
+}
+
+export interface RenewalRunsResponse {
+  runs: RenewalRunRow[];
+  last: RenewalRunRow | null;
+}
+
+export const RENEWAL_RUNS_QUERY_KEY = ["/api/admin/internal-subscriptions/_renewal-runs"] as const;
+
+export function useRenewalRuns(limit = 20) {
+  return useQuery<RenewalRunsResponse>({
+    queryKey: [...RENEWAL_RUNS_QUERY_KEY, limit],
+    queryFn: () => fetchJson<RenewalRunsResponse>(`/api/admin/internal-subscriptions/_renewal-runs?limit=${limit}`),
+    refetchOnWindowFocus: false,
+  });
+}
+
+async function postRenewalControl(path: string, body: { subscriptionId?: string; force?: boolean; dryRun?: boolean }): Promise<RenewalRunResult> {
+  const res = await apiRequest("POST", `/api/admin/internal-subscriptions/${path}`, body);
+  return res.json() as Promise<RenewalRunResult>;
+}
+
+export function useDryRunRenewals() {
+  const qc = useQueryClient();
+  return useMutation<RenewalRunResult, Error, { subscriptionId?: string; force?: boolean }>({
+    mutationFn: (body) => postRenewalControl("_dry-run-renewals", body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: RENEWAL_RUNS_QUERY_KEY });
+    },
+  });
+}
+
+export function useForceRunRenewals() {
+  const qc = useQueryClient();
+  return useMutation<RenewalRunResult, Error, { subscriptionId?: string; force?: boolean }>({
+    mutationFn: (body) => postRenewalControl("_run-renewals", body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: RENEWAL_RUNS_QUERY_KEY });
+      invalidateInternalSubscriptionLists(qc);
+    },
+  });
+}
+
 export interface ReviewRow {
   id: string;
   productId: string | null;

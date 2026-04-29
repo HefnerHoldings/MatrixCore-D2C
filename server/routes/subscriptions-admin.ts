@@ -169,10 +169,87 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     res.json(report);
   }));
 
-  // Manual trigger for the renewal scheduler — useful for QA / staging.
-  app.post("/api/admin/internal-subscriptions/_run-renewals", requireAdmin, asyncHandler(async (_req, res) => {
+  // ===== Task #387 — Manuelt fornyelses-panel =====
+
+  const runRenewalsBodySchema = z.object({
+    subscriptionId: z.string().min(1).optional(),
+    dryRun: z.boolean().optional(),
+    force: z.boolean().optional(),
+  });
+
+  // Manual trigger for the renewal scheduler. Brukes av admin-panelet
+  // (force-run + per-abo force-run) og av QA / staging.
+  // Body (alle valgfri):
+  //   - subscriptionId: kun behandle dette ene abo
+  //   - dryRun: simuler uten å skrive
+  //   - force: når brukt sammen med subscriptionId, hopp over due-sjekken
+  app.post("/api/admin/internal-subscriptions/_run-renewals", requireAdmin, asyncHandler(async (req, res) => {
+    const body = runRenewalsBodySchema.parse(req.body || {});
     const { processSubscriptionRenewals } = await import("../scheduler/subscription-renewals");
-    const result = await processSubscriptionRenewals(new Date());
+
+    const triggerSource = body.subscriptionId
+      ? (body.dryRun ? "manual-dry-single" : (body.force ? "manual-force-single" : "manual-single"))
+      : (body.dryRun ? "manual-dry" : "manual-all");
+
+    const startedAt = new Date();
+    // processSubscriptionRenewals logger automatisk til renewal_runs når
+    // triggerSource er satt — én rad per kjøring, samme kodepath som scheduler.
+    const result = await processSubscriptionRenewals(startedAt, {
+      dryRun: body.dryRun,
+      subscriptionId: body.subscriptionId,
+      force: body.force,
+      triggerSource,
+      triggeredByUserId: req.session.userId ?? null,
+    });
+
+    // Per-abo force-run skal også etterlate seg et subscription_event slik
+    // at abo-historikken forteller hvem som tvang fornyingen.
+    if (!body.dryRun && body.subscriptionId) {
+      try {
+        await subStorage.recordSubscriptionEvent({
+          subscriptionId: body.subscriptionId,
+          kind: "renewal_forced",
+          actor: actorOf(req),
+          payload: {
+            triggerSource,
+            considered: result.considered,
+            renewed: result.renewed,
+            skipped: result.skipped,
+            errors: result.errors,
+            force: body.force === true,
+          },
+        });
+      } catch (err) {
+        console.warn("[subscriptions-admin] Failed to record renewal_forced event:", err);
+      }
+    }
+
     res.json(result);
+  }));
+
+  // Convenience-alias for dry-run, så frontend kan kalle et tydelig endepunkt.
+  app.post("/api/admin/internal-subscriptions/_dry-run-renewals", requireAdmin, asyncHandler(async (req, res) => {
+    const body = runRenewalsBodySchema.omit({ dryRun: true }).parse(req.body || {});
+    const { processSubscriptionRenewals } = await import("../scheduler/subscription-renewals");
+
+    const startedAt = new Date();
+    const result = await processSubscriptionRenewals(startedAt, {
+      dryRun: true,
+      subscriptionId: body.subscriptionId,
+      force: body.force,
+      triggerSource: body.subscriptionId ? "manual-dry-single" : "manual-dry",
+      triggeredByUserId: req.session.userId ?? null,
+    });
+
+    res.json(result);
+  }));
+
+  // Historikk for fornyelses-kjøringer (siste N).
+  app.get("/api/admin/internal-subscriptions/_renewal-runs", requireAdmin, asyncHandler(async (req, res) => {
+    const limitRaw = Number.parseInt(String(req.query.limit ?? "20"), 10);
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 100) : 20;
+    const runs = await subStorage.listRenewalRuns(limit);
+    const last = await subStorage.getLastRenewalRun();
+    res.json({ runs, last: last ?? null });
   }));
 }

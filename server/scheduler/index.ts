@@ -191,7 +191,7 @@ async function runQuickTasks(): Promise<void> {
       processConversionRetry(),
       processReviewRequests(),
       processScheduledRuns(),
-      processSubscriptionRenewals(),
+      processSubscriptionRenewals(new Date(), { triggerSource: "scheduler" }),
       pollAllShipmentTracking(),
       processBehavioralSessionAggregation(),
       processSourceHealthChecks(),
