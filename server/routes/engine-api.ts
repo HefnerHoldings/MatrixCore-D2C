@@ -19,10 +19,13 @@ import {
   type SignatureMatchKind,
   type RiskBand,
 } from "@shared/schema/behavioral";
-import { engineAuth, engineCors, hashApiKey, generateApiKey } from "../middleware/engine-auth";
+import { engineAuth, engineCors, hashApiKey, generateApiKey, invalidateTenantCache } from "../middleware/engine-auth";
 import { asyncHandler } from "./shared";
 import { logger } from "../logger";
 import { requireAdmin } from "../auth";
+import { auditLogs } from "@shared/schema";
+import { desc } from "drizzle-orm";
+import { logAudit } from "../audit";
 
 // Bootstrap-DDL. Tabellene defineres i `shared/schema/behavioral.ts`;
 // `IF NOT EXISTS` lar oss starte uten et eget migrasjons-steg.
@@ -462,6 +465,17 @@ const feedbackSchema = z.object({
   request_id_hint: z.string().optional(),
 });
 
+// Admin-UI patch-payload (Task #391). Alle felter er valgfrie; bare felter
+// som er sendt blir oppdatert. Verdi-validering matcher kolonne-typene i
+// `tenant_registry`.
+const tenantPatchSchema = z.object({
+  displayName: z.string().min(1).max(200).optional(),
+  isActive: z.boolean().optional(),
+  rateLimitPerMin: z.number().int().min(0).max(10_000).optional(),
+  allowedOrigins: z.array(z.string().max(500)).max(50).optional(),
+  scoringWeights: z.record(z.string(), z.number().min(0).max(1)).optional(),
+});
+
 // ---------------------------------------------------------------------
 // Audit-logg helper.
 // ---------------------------------------------------------------------
@@ -523,22 +537,57 @@ async function auditLookup(args: {
 // (/api/admin/engine/onetime-key). Vi logger ALDRI råverdien.
 // ---------------------------------------------------------------------
 const ONE_TIME_KEY_TTL_MS = 5 * 60 * 1000;
+const CONSUMED_KEY_MEMORY_MS = 60 * 60 * 1000;
 const oneTimeKeys = new Map<string, { key: string; expiresAt: number }>();
+// Tenants vi har sluppet en engang-nøkkel for. Lar onetime-key-endepunktet
+// returnere 410 Gone når superadmin lukker modalen og prøver igjen,
+// i stedet for 404 (som ikke skiller "aldri eksistert" fra "allerede brukt").
+const consumedOneTimeKeys = new Map<string, number>();
 
 function rememberOneTimeKey(tenantId: string, key: string): void {
   oneTimeKeys.set(tenantId, { key, expiresAt: Date.now() + ONE_TIME_KEY_TTL_MS });
+  consumedOneTimeKeys.delete(tenantId);
 }
-function consumeOneTimeKey(tenantId: string): string | null {
-  const entry = oneTimeKeys.get(tenantId);
-  if (!entry) return null;
+// Brukes når admin-UI allerede har avslørt nøkkelen i en modal
+// (rotate-key / issue-onetime-key responder med rå-nøkkelen direkte).
+// Da skal pickup-bufferen være tom, og GET /onetime-key/:tenantId må
+// returnere 410 Gone umiddelbart — ikke 200 med samme nøkkel én gang til.
+function markOneTimeKeyDelivered(tenantId: string): void {
   oneTimeKeys.delete(tenantId);
-  if (entry.expiresAt < Date.now()) return null;
-  return entry.key;
+  consumedOneTimeKeys.set(tenantId, Date.now());
+}
+type OneTimeKeyResult =
+  | { status: "ok"; key: string }
+  | { status: "gone" }
+  | { status: "missing" };
+
+function consumeOneTimeKey(tenantId: string): OneTimeKeyResult {
+  const entry = oneTimeKeys.get(tenantId);
+  if (!entry) {
+    const consumedAt = consumedOneTimeKeys.get(tenantId);
+    if (consumedAt && consumedAt + CONSUMED_KEY_MEMORY_MS > Date.now()) {
+      return { status: "gone" };
+    }
+    return { status: "missing" };
+  }
+  oneTimeKeys.delete(tenantId);
+  if (entry.expiresAt < Date.now()) {
+    consumedOneTimeKeys.set(tenantId, Date.now());
+    return { status: "gone" };
+  }
+  consumedOneTimeKeys.set(tenantId, Date.now());
+  return { status: "ok", key: entry.key };
 }
 setInterval(() => {
   const now = Date.now();
   for (const [id, entry] of oneTimeKeys.entries()) {
-    if (entry.expiresAt < now) oneTimeKeys.delete(id);
+    if (entry.expiresAt < now) {
+      oneTimeKeys.delete(id);
+      consumedOneTimeKeys.set(id, now);
+    }
+  }
+  for (const [id, ts] of consumedOneTimeKeys.entries()) {
+    if (ts + CONSUMED_KEY_MEMORY_MS < now) consumedOneTimeKeys.delete(id);
   }
 }, 60_000).unref?.();
 
@@ -757,12 +806,214 @@ export async function registerEngineApiRoutes(app: Express): Promise<void> {
   // glemt fra minne-bufferen — én og kun én lesing.
   app.get("/api/admin/engine/onetime-key/:tenantId", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
     const tenantId = String(req.params.tenantId || "").slice(0, 64);
-    const key = consumeOneTimeKey(tenantId);
-    if (!key) {
+    const result = consumeOneTimeKey(tenantId);
+    if (result.status === "gone") {
+      res.status(410).json({ error: { code: "gone", message: "Engang-nøkkelen er allerede vist eller utløpt. Roter for å generere en ny." } });
+      return;
+    }
+    if (result.status === "missing") {
       res.status(404).json({ error: { code: "not_found", message: "Ingen ventende engang-nøkkel for denne tenanten." } });
       return;
     }
-    res.json({ tenant_id: tenantId, api_key: key, note: "Lagre i Secrets umiddelbart — denne verdien vises kun én gang." });
+    res.json({ tenant_id: tenantId, api_key: result.key, note: "Lagre i Secrets umiddelbart — denne verdien vises kun én gang." });
+  }));
+
+  // ================================================================
+  // Admin-UI for engine-tenants (Task #391). Alle endepunkter krever
+  // admin-login og logger til `audit_logs`.
+  // ================================================================
+
+  // -- GET /api/admin/engine/tenants -----------------------------------
+  // Liste over alle tenants med siste API-kall fra `signature_lookups`.
+  app.get("/api/admin/engine/tenants", requireAdmin, asyncHandler(async (_req: Request, res: Response) => {
+    const tenants = await db.select().from(tenantRegistry);
+    // Bygg map over siste request per tenant fra signature_lookups.
+    const lastSeenRows = await db.execute(sql`
+      SELECT tenant_id, MAX(created_at) AS last_at, COUNT(*) AS total
+      FROM signature_lookups
+      GROUP BY tenant_id
+    `);
+    const lastSeen = new Map<string, { lastAt: string | null; total: number }>();
+    for (const row of (lastSeenRows.rows ?? lastSeenRows) as Array<{ tenant_id: string; last_at: Date | string | null; total: number | string }>) {
+      const lastAt = row.last_at instanceof Date ? row.last_at.toISOString() : (row.last_at ? String(row.last_at) : null);
+      lastSeen.set(row.tenant_id, { lastAt, total: Number(row.total ?? 0) });
+    }
+    const out = tenants.map((t) => {
+      const stats = lastSeen.get(t.id) ?? { lastAt: null, total: 0 };
+      return {
+        id: t.id,
+        displayName: t.displayName,
+        apiKeyHint: t.apiKeyHint ?? null,
+        apiKeyHashPrefix: (t.apiKeyHash ?? "").slice(0, 8),
+        scoringWeights: (t.scoringWeights ?? {}) as Record<string, number>,
+        shareSignaturesIn: t.shareSignaturesIn ?? true,
+        shareSignaturesOut: t.shareSignaturesOut ?? true,
+        rateLimitPerMin: t.rateLimitPerMin ?? 120,
+        retentionDays: t.retentionDays ?? 180,
+        webhookUrl: t.webhookUrl ?? null,
+        consentNotice: t.consentNotice ?? null,
+        allowedOrigins: (t.allowedOrigins as string[] | null) ?? [],
+        isActive: t.isActive ?? true,
+        rotatedAt: t.rotatedAt ? t.rotatedAt.toISOString() : null,
+        createdAt: t.createdAt ? t.createdAt.toISOString() : null,
+        updatedAt: t.updatedAt ? t.updatedAt.toISOString() : null,
+        lastRequestAt: stats.lastAt,
+        totalRequests: stats.total,
+        hasPendingOneTimeKey: oneTimeKeys.has(t.id),
+      };
+    });
+    res.json({ rows: out });
+  }));
+
+  // -- GET /api/admin/engine/tenants/:id/audit -----------------------
+  // Siste audit-entries for tenant (rotasjoner + konfig-endringer).
+  app.get("/api/admin/engine/tenants/:id/audit", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = String(req.params.id || "").slice(0, 64);
+    const rows = await db
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.entityType, "engine_tenant"), eq(auditLogs.entityId, tenantId)))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(50);
+    res.json({
+      rows: rows.map((r) => ({
+        id: r.id,
+        adminUser: r.adminUser,
+        action: r.action,
+        details: r.details ?? null,
+        createdAt: r.createdAt?.toISOString() ?? null,
+      })),
+    });
+  }));
+
+  // -- PATCH /api/admin/engine/tenants/:id ---------------------------
+  // Oppdaterer name/active/allowed_origins/rate_limit_per_min/scoring_weights.
+  // Logger diff til audit_logs og invaliderer tenant-cachen.
+  app.patch("/api/admin/engine/tenants/:id", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = String(req.params.id || "").slice(0, 64);
+    if (tenantId === SHARED_TENANT_ID) {
+      res.status(400).json({ error: { code: "shared_tenant", message: "Den delte signatur-tenanten kan ikke endres." } });
+      return;
+    }
+    const [existing] = await db.select().from(tenantRegistry).where(eq(tenantRegistry.id, tenantId)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: { code: "not_found", message: "Tenant finnes ikke." } });
+      return;
+    }
+    const parsed = tenantPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: "invalid_payload", message: "Ugyldig konfigurasjon.", issues: parsed.error.flatten() } });
+      return;
+    }
+    const body = parsed.data;
+    const patch: Record<string, unknown> = { updatedAt: new Date() };
+    const before: Record<string, unknown> = {};
+    const after: Record<string, unknown> = {};
+    if (body.displayName !== undefined && body.displayName !== existing.displayName) {
+      before.displayName = existing.displayName; after.displayName = body.displayName;
+      patch.displayName = body.displayName;
+    }
+    if (body.isActive !== undefined && body.isActive !== (existing.isActive ?? true)) {
+      before.isActive = existing.isActive ?? true; after.isActive = body.isActive;
+      patch.isActive = body.isActive;
+    }
+    if (body.rateLimitPerMin !== undefined && body.rateLimitPerMin !== (existing.rateLimitPerMin ?? 120)) {
+      before.rateLimitPerMin = existing.rateLimitPerMin ?? 120; after.rateLimitPerMin = body.rateLimitPerMin;
+      patch.rateLimitPerMin = body.rateLimitPerMin;
+    }
+    if (body.allowedOrigins !== undefined) {
+      const cur = (existing.allowedOrigins as string[] | null) ?? [];
+      const next = body.allowedOrigins;
+      const same = cur.length === next.length && cur.every((o, i) => o === next[i]);
+      if (!same) {
+        before.allowedOrigins = cur; after.allowedOrigins = next;
+        patch.allowedOrigins = next.length > 0 ? next : null;
+      }
+    }
+    if (body.scoringWeights !== undefined) {
+      const cur = (existing.scoringWeights ?? {}) as Record<string, number>;
+      const next = body.scoringWeights;
+      const sameKeys = Object.keys(cur).length === Object.keys(next).length
+        && Object.keys(cur).every((k) => Math.abs((cur[k] ?? 0) - (next[k] ?? 0)) < 1e-9);
+      if (!sameKeys) {
+        before.scoringWeights = cur; after.scoringWeights = next;
+        patch.scoringWeights = next;
+      }
+    }
+
+    if (Object.keys(after).length === 0) {
+      res.json({ ok: true, changed: false });
+      return;
+    }
+
+    await db.update(tenantRegistry).set(patch).where(eq(tenantRegistry.id, tenantId));
+    invalidateTenantCache(tenantId);
+    await logAudit(req, "engine_tenant.update", "engine_tenant", tenantId, { before, after });
+    res.json({ ok: true, changed: true, before, after });
+  }));
+
+  // -- POST /api/admin/engine/tenants/:id/rotate-key -----------------
+  // Genererer ny hash + returnerer rå nøkkel én gang. Lagrer ikke
+  // råverdien i DB; kun hash + hint persisteres.
+  app.post("/api/admin/engine/tenants/:id/rotate-key", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = String(req.params.id || "").slice(0, 64);
+    if (tenantId === SHARED_TENANT_ID) {
+      res.status(400).json({ error: { code: "shared_tenant", message: "Den delte signatur-tenanten har ikke API-tilgang." } });
+      return;
+    }
+    const [existing] = await db.select().from(tenantRegistry).where(eq(tenantRegistry.id, tenantId)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: { code: "not_found", message: "Tenant finnes ikke." } });
+      return;
+    }
+    const oldHashPrefix = (existing.apiKeyHash ?? "").slice(0, 8);
+    const gen = generateApiKey(tenantId);
+    await db.update(tenantRegistry)
+      .set({ apiKeyHash: gen.hash, apiKeyHint: gen.hint, rotatedAt: new Date(), updatedAt: new Date() })
+      .where(eq(tenantRegistry.id, tenantId));
+    invalidateTenantCache(tenantId);
+    markOneTimeKeyDelivered(tenantId);
+    await logAudit(req, "engine_tenant.rotate_key", "engine_tenant", tenantId, {
+      oldHashPrefix,
+      newHashPrefix: gen.hash.slice(0, 8),
+      newHint: gen.hint,
+    });
+    logger.warn("EngineAPI", `Roterte API-nøkkel for tenant '${tenantId}' via admin-UI`, { tenantId, hint: gen.hint });
+    res.json({
+      tenant_id: tenantId,
+      api_key: gen.key,
+      hint: gen.hint,
+      hash_prefix: gen.hash.slice(0, 8),
+      rotated_at: new Date().toISOString(),
+      note: "Lagre i Secrets umiddelbart — denne verdien vises kun én gang.",
+    });
+  }));
+
+  // -- POST /api/admin/engine/tenants/:id/issue-onetime-key ----------
+  // Tving fram en engang-nøkkel uten å rotere hash (bruksområde: tenant
+  // ble seedet uten ENV-key og admin trenger å hente nøkkelen). Hvis
+  // tenanten har en aktiv hash som ikke matcher minne-bufferen, må vi
+  // rotere — dette endepunktet roterer alltid for å garantere at en
+  // gyldig nøkkel kan returneres.
+  app.post("/api/admin/engine/tenants/:id/issue-onetime-key", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const tenantId = String(req.params.id || "").slice(0, 64);
+    if (tenantId === SHARED_TENANT_ID) {
+      res.status(400).json({ error: { code: "shared_tenant", message: "Den delte signatur-tenanten har ikke API-tilgang." } });
+      return;
+    }
+    const [existing] = await db.select().from(tenantRegistry).where(eq(tenantRegistry.id, tenantId)).limit(1);
+    if (!existing) {
+      res.status(404).json({ error: { code: "not_found", message: "Tenant finnes ikke." } });
+      return;
+    }
+    const gen = generateApiKey(tenantId);
+    await db.update(tenantRegistry)
+      .set({ apiKeyHash: gen.hash, apiKeyHint: gen.hint, rotatedAt: new Date(), updatedAt: new Date() })
+      .where(eq(tenantRegistry.id, tenantId));
+    invalidateTenantCache(tenantId);
+    markOneTimeKeyDelivered(tenantId);
+    await logAudit(req, "engine_tenant.issue_onetime_key", "engine_tenant", tenantId, { hint: gen.hint });
+    res.json({ tenant_id: tenantId, api_key: gen.key, hint: gen.hint, note: "Lagre i Secrets umiddelbart — denne verdien vises kun én gang." });
   }));
 
   // -- GET /v1/tenant/me --------------------------------------------

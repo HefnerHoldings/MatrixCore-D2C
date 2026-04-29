@@ -294,6 +294,9 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
         // mappes til `WebhookReplay` i HUB_ROUTES og resolverer via
         // 3-segments-ruten /admin/koblinger/betalinger/replay.
         { id: "betalinger/replay", label: "Webhook-replay", icon: <span>↺</span>, active: isActive("betalinger/replay") },
+        // Task #391 — admin-UI for behavioral-engine-tenants (Invoyo,
+        // matrixCORE, kommende partnere). Nøkkelrotasjon + scoring-konfig.
+        { id: "engine-tenants", label: "Engine-tenants", icon: <span>⚙</span>, active: isActive("engine-tenants") },
       ],
     },
     {

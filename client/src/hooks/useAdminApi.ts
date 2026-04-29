@@ -2406,3 +2406,132 @@ export function useSourceHealth(sourceId: string) {
     enabled: !!sourceId,
   });
 }
+
+// =====================================================================
+// Task #391 — Engine-tenant admin (nøkkelrotasjon, rate-limit, scoring).
+// =====================================================================
+
+export interface EngineTenantRow {
+  id: string;
+  displayName: string;
+  apiKeyHint: string | null;
+  apiKeyHashPrefix: string;
+  scoringWeights: Record<string, number>;
+  shareSignaturesIn: boolean;
+  shareSignaturesOut: boolean;
+  rateLimitPerMin: number;
+  retentionDays: number;
+  webhookUrl: string | null;
+  consentNotice: string | null;
+  allowedOrigins: string[];
+  isActive: boolean;
+  rotatedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  lastRequestAt: string | null;
+  totalRequests: number;
+  hasPendingOneTimeKey: boolean;
+}
+
+export interface EngineTenantAuditRow {
+  id: string;
+  adminUser: string;
+  action: string;
+  details: Record<string, unknown> | null;
+  createdAt: string | null;
+}
+
+export interface EngineTenantPatch {
+  displayName?: string;
+  isActive?: boolean;
+  rateLimitPerMin?: number;
+  allowedOrigins?: string[];
+  scoringWeights?: Record<string, number>;
+}
+
+export interface EngineRotateKeyResponse {
+  tenant_id: string;
+  api_key: string;
+  hint: string;
+  hash_prefix: string;
+  rotated_at: string;
+  note: string;
+}
+
+export interface EngineOneTimeKeyResponse {
+  tenant_id: string;
+  api_key: string;
+  hint?: string;
+  note: string;
+}
+
+export function useEngineTenants() {
+  return useQuery<{ rows: EngineTenantRow[] }>({
+    queryKey: ["/api/admin/engine/tenants"],
+    queryFn: () => fetchJson<{ rows: EngineTenantRow[] }>("/api/admin/engine/tenants"),
+  });
+}
+
+export function useEngineTenantAudit(tenantId: string | null) {
+  return useQuery<{ rows: EngineTenantAuditRow[] }>({
+    queryKey: ["/api/admin/engine/tenants/audit", tenantId],
+    queryFn: () => fetchJson<{ rows: EngineTenantAuditRow[] }>(`/api/admin/engine/tenants/${tenantId}/audit`),
+    enabled: !!tenantId,
+  });
+}
+
+export function usePatchEngineTenant() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (args: { id: string; patch: EngineTenantPatch }) => {
+      return patchJson<{ ok: boolean; changed: boolean; before?: Record<string, unknown>; after?: Record<string, unknown> }>(
+        `/api/admin/engine/tenants/${args.id}`,
+        args.patch,
+      );
+    },
+    onSuccess: (_data, variables) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants/audit", variables.id] });
+    },
+  });
+}
+
+export function useRotateEngineTenantKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      return postJson<EngineRotateKeyResponse>(`/api/admin/engine/tenants/${id}/rotate-key`, {});
+    },
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants/audit", id] });
+    },
+  });
+}
+
+export function useIssueEngineTenantOneTimeKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      return postJson<EngineOneTimeKeyResponse>(`/api/admin/engine/tenants/${id}/issue-onetime-key`, {});
+    },
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/engine/tenants/audit", id] });
+    },
+  });
+}
+
+export async function fetchEngineOneTimeKey(tenantId: string): Promise<EngineOneTimeKeyResponse> {
+  const res = await fetch(`/api/admin/engine/onetime-key/${tenantId}`, { credentials: "include" });
+  if (res.status === 410) {
+    throw new Error("gone");
+  }
+  if (res.status === 404) {
+    throw new Error("not_found");
+  }
+  if (!res.ok) {
+    throw new Error(`${res.status} ${res.statusText}`);
+  }
+  return res.json() as Promise<EngineOneTimeKeyResponse>;
+}

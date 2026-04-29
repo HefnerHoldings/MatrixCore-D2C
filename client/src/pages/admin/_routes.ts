@@ -146,6 +146,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // (`betalinger/replay`) slik at URL-en ligger under
       // /admin/koblinger/betalinger/replay som spec'et i tasken.
       "betalinger/replay": "WebhookReplay",
+      // Task #391 — admin-UI for engine-tenants (nøkkelrotasjon, rate-
+      // limit, allowed-origins, scoring-vekter).
+      "engine-tenants": "EngineTenants",
     },
   },
 };
