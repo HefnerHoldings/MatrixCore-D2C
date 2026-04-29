@@ -24,8 +24,11 @@ export type HandleResult =
 interface VippsEvent {
   id?: string;
   eventId?: string;
+  idempotencyKey?: string;     // Vipps' kanoniske retry-id (ePayment v1 + Recurring v3)
   type?: string;
   eventType?: string;
+  name?: string;               // ePayment v1: state-navn (CAPTURED, REFUNDED, …)
+                               // Recurring v3: event-type (RECURRING.CHARGE.CAPTURED.V1, …)
   reference?: string;          // ePayment reference
   pspReference?: string;
   agreementId?: string;        // Recurring
@@ -38,7 +41,11 @@ interface VippsEvent {
 }
 
 function pickEventType(e: VippsEvent): string {
-  return (e.eventType ?? e.type ?? "vipps.unknown").toLowerCase();
+  // Vipps ePayment v1 sender state-navn i `name` (f.eks. "CAPTURED"). Lower-
+  // case slik at vår eksisterende `includes("captured")`-dispatcher matcher.
+  // Vipps Recurring v3 bruker `name` for full event-type ("RECURRING.CHARGE.
+  // CAPTURED.V1"), som også matcher etter lower-casing.
+  return (e.eventType ?? e.type ?? e.name ?? "vipps.unknown").toLowerCase();
 }
 
 function pickReference(e: VippsEvent): string | null {
@@ -55,7 +62,16 @@ export async function handleVippsEvent(
   event: VippsEvent & { id?: string },
   frontId: string | null,
 ): Promise<HandleResult> {
-  const eventId = event.id ?? event.eventId ?? `${pickReference(event) ?? "unknown"}:${pickEventType(event)}:${event.timestamp ?? Date.now()}`;
+  // `idempotencyKey` er Vipps' kanoniske retry-id og skal foretrekkes som
+  // dedupe-key. Først deretter faller vi tilbake på `id`/`eventId`. Aller
+  // sist syntetiserer vi en stabil id (uten Date.now() — det skal aldri
+  // være med, siden retries da ville fått ulik id og brutt idempotensen;
+  // bruker `event.timestamp` hvis den finnes, ellers en konstant slik at
+  // bare ÉN slik "ukjent" event kan logges per (reference, type)).
+  const eventId = event.idempotencyKey
+    ?? event.id
+    ?? event.eventId
+    ?? `${pickReference(event) ?? "unknown"}:${pickEventType(event)}:${event.timestamp ?? "no-ts"}`;
   const eventType = pickEventType(event);
 
   // 1) Idempotency-check + audit-log insert

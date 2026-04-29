@@ -479,14 +479,33 @@ export class VippsAdapter implements PaymentProvider {
     if (provided.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected))) {
       throw new PaymentProviderError("vipps webhook signature mismatch", "webhook_signature_invalid", 400);
     }
-    let event: { id?: string; eventId?: string; eventType?: string; type?: string; timestamp?: string; reference?: string };
+    let event: {
+      id?: string;
+      eventId?: string;
+      idempotencyKey?: string;
+      eventType?: string;
+      type?: string;
+      name?: string;
+      timestamp?: string;
+      reference?: string;
+      pspReference?: string;
+      chargeId?: string;
+    };
     try {
       event = JSON.parse(buf.toString("utf8"));
     } catch (err: unknown) {
       throw new PaymentProviderError("vipps webhook body is not JSON", "webhook_body_invalid", 400, err);
     }
-    const eventId = event.id ?? event.eventId ?? `${event.reference ?? ""}:${event.type ?? event.eventType ?? ""}:${event.timestamp ?? Date.now()}`;
-    const eventType = event.eventType ?? event.type ?? "unknown";
+    // Task #248: Foretrekk Vipps `idempotencyKey` (kanonisk retry-id) som
+    // dedupe-id; så `id`/`eventId`. Aldri bruk `Date.now()` her, det ville
+    // gjort retries til distinct events. `name` er state for ePayment v1
+    // og event-type for Recurring v3 — bruk den om ingenting annet finnes.
+    const reference = event.reference ?? event.chargeId ?? event.pspReference ?? "";
+    const eventType = event.eventType ?? event.type ?? event.name ?? "unknown";
+    const eventId = event.idempotencyKey
+      ?? event.id
+      ?? event.eventId
+      ?? `${reference}:${eventType}:${event.timestamp ?? "no-ts"}`;
     const occurredAt = event.timestamp ? new Date(event.timestamp) : new Date();
     return { eventId, eventType, occurredAt, data: event };
   }
