@@ -1,3 +1,7 @@
+import { useMemo } from "react";
+import { useAuditLogs, type AuditLogEntry } from "@/hooks/useAdminApi";
+import { LoadingPanel, ErrorBanner, EmptyPanel, describeError } from "./_states";
+
 type EventTone = "ok" | "info" | "warn" | "edit" | "sync" | "refund" | "mail" | "settings" | "login" | "tag" | "test";
 
 type Event = {
@@ -7,21 +11,6 @@ type Event = {
   text: string;
   sub: string;
 };
-
-const events: Event[] = [
-  { tid: "14:32", icon: "✓", tone: "ok",       text: "Ordre #RT-10847 betalt",                 sub: "Kari Nordmann, kr 1 890 via Vipps" },
-  { tid: "14:28", icon: "⊕", tone: "info",     text: "Ny kunde: Ola Nordmann",                 sub: "Registrerte seg fra eksempel.no" },
-  { tid: "14:21", icon: "✎", tone: "edit",     text: "Artikkel «Sjattering for nordisk hud» publisert", sub: "Per Hansen" },
-  { tid: "14:15", icon: "↻", tone: "sync",     text: "Sync fullført: Shopify",                 sub: "1 600 produkter, 0 feil" },
-  { tid: "14:08", icon: "!", tone: "warn",     text: "Lager lavt: Self-Tan Mousse Light",      sub: "12 stk igjen" },
-  { tid: "13:55", icon: "↶", tone: "refund",   text: "Refusjon kr 698",                        sub: "#RT-10821 Ingrid Olsen" },
-  { tid: "13:42", icon: "✓", tone: "ok",       text: "Kampanje «VAR2026» startet",             sub: "Måler: Konverteringsrate" },
-  { tid: "13:30", icon: "✉", tone: "mail",     text: "Velkomstmail sendt til Ingrid Halvorsen", sub: "Mal: Velkommen-flyt" },
-  { tid: "13:22", icon: "⚙", tone: "settings", text: "Innstillinger oppdatert",                sub: "Frakt-pris EU" },
-  { tid: "13:15", icon: "◉", tone: "login",    text: "Ny innlogging",                          sub: "Lise Berg, Oslo, IP 88.x.x.x" },
-  { tid: "13:02", icon: "★", tone: "tag",      text: "Tagg «VIP» lagt til Kari Nordmann",     sub: "Av Ingrid Olsen" },
-  { tid: "12:48", icon: "◔", tone: "test",     text: "A/B-test «VELKOMST20» nådde signifikans", sub: "Vinner: Variant B" },
-];
 
 const dotBg: Record<EventTone, string> = {
   ok:       "bg-emerald-500",
@@ -36,6 +25,49 @@ const dotBg: Record<EventTone, string> = {
   tag:      "bg-amber-400",
   test:     "bg-pink-500",
 };
+
+function formatTid(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function classifyAction(action: string): { tone: EventTone; icon: string } {
+  const a = action.toLowerCase();
+  if (a.includes("login") || a.includes("logg_inn")) return { tone: "login", icon: "◉" };
+  if (a.includes("refund") || a.includes("refusj")) return { tone: "refund", icon: "↶" };
+  if (a.includes("sync") || a.includes("synk")) return { tone: "sync", icon: "↻" };
+  if (a.includes("mail") || a.includes("epost") || a.includes("send")) return { tone: "mail", icon: "✉" };
+  if (a.includes("setting") || a.includes("innstilling") || a.includes("config")) return { tone: "settings", icon: "⚙" };
+  if (a.includes("tag") || a.includes("tagg")) return { tone: "tag", icon: "★" };
+  if (a.includes("test")) return { tone: "test", icon: "◔" };
+  if (a.includes("warn") || a.includes("alert") || a.includes("varsel")) return { tone: "warn", icon: "!" };
+  if (a.includes("edit") || a.includes("update") || a.includes("oppdater") || a.includes("publi")) return { tone: "edit", icon: "✎" };
+  if (a.includes("create") || a.includes("opprett") || a.includes("ny")) return { tone: "info", icon: "⊕" };
+  if (a.includes("complete") || a.includes("paid") || a.includes("betalt") || a.includes("ok")) return { tone: "ok", icon: "✓" };
+  return { tone: "info", icon: "•" };
+}
+
+function entryTilEvent(entry: AuditLogEntry): Event {
+  const { tone, icon } = classifyAction(entry.action);
+  const subParts: string[] = [];
+  if (entry.adminUser) subParts.push(entry.adminUser);
+  if (entry.entityType && entry.entityId) {
+    subParts.push(`${entry.entityType} ${entry.entityId}`);
+  } else if (entry.entityType) {
+    subParts.push(entry.entityType);
+  }
+  return {
+    tid: formatTid(entry.createdAt),
+    icon,
+    tone,
+    text: entry.action,
+    sub: subParts.length > 0 ? subParts.join(" — ") : "—",
+  };
+}
 
 function FadedAdminBg() {
   return (
@@ -65,6 +97,11 @@ function FadedAdminBg() {
 }
 
 export default function AktivitetsPeek() {
+  const auditQuery = useAuditLogs({ limit: 12 });
+  const events: Event[] = useMemo(
+    () => (auditQuery.data?.logs ?? []).map(entryTilEvent),
+    [auditQuery.data],
+  );
   return (
     <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <FadedAdminBg />
@@ -109,28 +146,44 @@ export default function AktivitetsPeek() {
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          <ol className="relative" data-testid="list-aktivitets-events">
-            <span aria-hidden className="absolute left-[7px] top-1 bottom-1 w-px bg-slate-200" />
-            {events.map((e, i) => (
-              <li
-                key={i}
-                className="relative pl-6 pb-4 last:pb-0"
-                data-testid={`event-${i}`}
-              >
-                <span
-                  className={`absolute left-0 top-1 w-3.5 h-3.5 rounded-full ring-2 ring-white grid place-items-center text-[8px] text-white ${dotBg[e.tone]}`}
-                  aria-hidden
+          {auditQuery.isLoading ? (
+            <LoadingPanel label="Laster aktivitet …" />
+          ) : auditQuery.isError ? (
+            <ErrorBanner
+              title="Kunne ikke laste aktivitet"
+              detail={describeError(auditQuery.error)}
+              onRetry={() => auditQuery.refetch()}
+            />
+          ) : events.length === 0 ? (
+            <EmptyPanel
+              title="Ingen aktivitet ennå"
+              detail="Hendelser vises her etter hvert som brukerne arbeider i admin-panelet."
+              testId="empty-aktivitet"
+            />
+          ) : (
+            <ol className="relative" data-testid="list-aktivitets-events">
+              <span aria-hidden className="absolute left-[7px] top-1 bottom-1 w-px bg-slate-200" />
+              {events.map((e, i) => (
+                <li
+                  key={i}
+                  className="relative pl-6 pb-4 last:pb-0"
+                  data-testid={`event-${i}`}
                 >
-                  {e.icon}
-                </span>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-[10px] font-mono text-slate-400 tabular-nums shrink-0">{e.tid}</span>
-                  <span className="text-[12.5px] text-slate-800 font-medium leading-snug" data-testid={`text-event-title-${i}`}>{e.text}</span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-0.5 ml-[34px] -indent-[34px] pl-[34px]">{e.sub}</div>
-              </li>
-            ))}
-          </ol>
+                  <span
+                    className={`absolute left-0 top-1 w-3.5 h-3.5 rounded-full ring-2 ring-white grid place-items-center text-[8px] text-white ${dotBg[e.tone]}`}
+                    aria-hidden
+                  >
+                    {e.icon}
+                  </span>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[10px] font-mono text-slate-400 tabular-nums shrink-0">{e.tid}</span>
+                    <span className="text-[12.5px] text-slate-800 font-medium leading-snug" data-testid={`text-event-title-${i}`}>{e.text}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 ml-[34px] -indent-[34px] pl-[34px]">{e.sub}</div>
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
 
         <div className="px-5 py-3 border-t border-slate-200 bg-slate-50/60">

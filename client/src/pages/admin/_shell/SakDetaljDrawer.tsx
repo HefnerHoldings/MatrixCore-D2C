@@ -34,14 +34,14 @@ export type SakRecord = {
 
 const standardRecord: SakRecord = {
   id: "S-9821",
-  navn: "Ingrid Halvorsen",
-  initialer: "IH",
+  navn: "—",
+  initialer: "—",
   kanal: "Chat",
-  preview: "Hei, har bestilt Self-Tan Mousse Light men har ikke fått sporings-link…",
+  preview: "—",
   tag: "Frakt",
-  ventet: "4 t 12 m",
-  prioritet: "Høy",
-  tildelt: "AB",
+  ventet: "—",
+  prioritet: "Middels",
+  tildelt: "—",
 };
 
 const prioTone: Record<SakRecord["prioritet"], "crit" | "warn" | "info"> = {

@@ -7,12 +7,12 @@ type Row = {
 };
 
 const rows: Row[] = [
-  { id: "#RT-10847", kunde: "Kari Nordmann",   belop: "kr 1 890", status: "Ny",        selected: true },
-  { id: "#RT-10846", kunde: "Ola Nordmann",     belop: "kr 689",   status: "Ny",        selected: true },
-  { id: "#RT-10845", kunde: "Ingrid Halvorsen", belop: "kr 2 480", status: "Behandles", selected: true },
+  { id: "#RT-10847", kunde: "—",                belop: "kr 1 890", status: "Ny",        selected: true },
+  { id: "#RT-10846", kunde: "—",                belop: "kr 689",   status: "Ny",        selected: true },
+  { id: "#RT-10845", kunde: "—",                belop: "kr 2 480", status: "Behandles", selected: true },
   { id: "#RT-10844", kunde: "Lars Pedersen",    belop: "kr 489",   status: "Behandles" },
-  { id: "#RT-10843", kunde: "Per Hansen",      belop: "kr 1 240", status: "Sendt"     },
-  { id: "#RT-10842", kunde: "Ingrid Olsen",     belop: "kr 990",   status: "Sendt"     },
+  { id: "#RT-10843", kunde: "—",                belop: "kr 1 240", status: "Sendt"     },
+  { id: "#RT-10842", kunde: "—",                belop: "kr 990",   status: "Sendt"     },
   { id: "#RT-10841", kunde: "Camilla Berg",     belop: "kr 1 470", status: "Sendt"     },
   { id: "#RT-10840", kunde: "Marte Lie",        belop: "kr 690",   status: "Levert"    },
   { id: "#RT-10839", kunde: "Jonas Strand",     belop: "kr 1 180", status: "Levert"    },

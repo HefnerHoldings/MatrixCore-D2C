@@ -1,4 +1,5 @@
 import { useEmailTemplates } from "@/hooks/useAdminApi";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
 type Node = {
   id: string;
@@ -35,6 +36,8 @@ function NodeCard({ n }: { n: Node }) {
 
 export default function EpostFlowBygger() {
   const templates = useEmailTemplates();
+  const { user } = useAdminMe();
+  const avsenderDefault = user ? `${user.name} — ${user.email}` : "—";
   return (
     <div className="min-h-screen bg-slate-50" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <div className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between">
@@ -112,7 +115,8 @@ export default function EpostFlowBygger() {
             <label className="text-[10px] tracking-wider text-slate-500 uppercase">Avsender</label>
             <input
               type="text"
-              defaultValue="Lise Berg — silje@eksempel.no"
+              defaultValue={avsenderDefault}
+              key={avsenderDefault}
               className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
               data-testid="input-avsender"
             />

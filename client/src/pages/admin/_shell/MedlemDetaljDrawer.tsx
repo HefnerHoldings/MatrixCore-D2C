@@ -33,13 +33,13 @@ export type MedlemRecord = {
 
 const standardRecord: MedlemRecord = {
   id: "0",
-  navn: "Ingrid Halvorsen",
-  initialer: "IH",
-  niva: "VIP",
-  poeng: 5184,
-  livstid: "kr 84 200",
-  siste: "for 2 d",
-  progress: 100,
+  navn: "—",
+  initialer: "—",
+  niva: "Bronze",
+  poeng: 0,
+  livstid: "—",
+  siste: "—",
+  progress: 0,
   nesteNiva: "—",
 };
 

@@ -602,7 +602,6 @@ const PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
   { group: "Kunder", items: [
     { id: "k-anna",   label: "Anna Bergersen",   sub: "VIP · 12 ordre · NOK 24 580",   kind: "customer", customerId: "AB" },
     { id: "k-marius", label: "Marius Olsen",     sub: "Siste ordre #4892 · for 2 min",  kind: "customer", customerId: "MS" },
-    { id: "k-ingrid", label: "Ingrid Halvorsen", sub: "Ny kunde · velkomst sendt",      kind: "customer", customerId: "IH" },
   ]},
 ];
 

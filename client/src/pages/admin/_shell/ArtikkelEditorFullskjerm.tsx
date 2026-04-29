@@ -3,6 +3,7 @@ import { useEscClose } from "./_shell";
 import { loadArticleDraft, saveArticleDraft, loadJSON, saveJSON, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { useMockApiResource, useMockApiMutation } from "@/lib/useMockApi";
 import { useArticle } from "@/hooks/useAdminApi";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,7 +45,6 @@ type ArtikkelDetalj = {
 const standardRecord: ArtikkelRecord = {
   id: "Ny",
   tittel: "Slik velger du riktig sjattering for din hudtype",
-  forfatter: "Ingrid Olsen",
   status: "Utkast",
 };
 
@@ -307,6 +307,8 @@ function sanitizeFixtureDetalj(d: ArtikkelDetalj): ArtikkelDetalj {
 function EditorBody({ onClose, record }: { onClose: () => void; record?: ArtikkelRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
+  const { user: innloggetBruker } = useAdminMe();
+  const innloggetNavn = innloggetBruker?.name ?? "—";
   const isUuid = UUID_RE.test(r.id);
 
   // Når r.id er en UUID, hent ekte artikkel fra backend.
@@ -342,7 +344,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
 
   const historikkNokkel = `artikkel-historikk:${r.id}`;
   const seedUtkast: ArtikkelUtkast = { tittel: r.tittel, avsnitt: detalj.avsnitt };
-  const forfatterNavn = r.forfatter ?? "Ingrid Olsen";
+  const forfatterNavn = r.forfatter ?? innloggetNavn;
 
   const [tittel, setTittel] = useState<string>(r.tittel);
   const [avsnitt, setAvsnitt] = useState<string[]>(detalj.avsnitt);
@@ -592,7 +594,7 @@ function EditorBody({ onClose, record }: { onClose: () => void; record?: Artikke
       </div>
 
       <footer className="h-14 bg-white border-t border-slate-200 flex items-center justify-between px-4">
-        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? "Ingrid Olsen"}</div>
+        <div className="text-[11px] text-slate-500" data-testid="text-redigert-av">Royal Tan — Innhold & SEO — Sist redigert av {r.forfatter ?? innloggetNavn}</div>
         <div className="flex items-center gap-2">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-forhandsvis">Forhåndsvis</button>
           <button onClick={() => lagreNa(tittel, avsnitt)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-lagre-utkast">Lagre utkast</button>

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "./_shell";
 import { loadRefundComment, saveRefundComment, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
 type RefundReasonCode = "duplicate" | "fraudulent" | "requested_by_customer" | "other";
 
@@ -97,7 +98,7 @@ export type RefusjonRecord = {
 const standardRecord: RefusjonRecord = {
   id: "RET-1042",
   ordre: "#RT-10847",
-  kunde: "Kari Nordmann",
+  kunde: "—",
   belop: "kr 1 890",
 };
 
@@ -250,7 +251,8 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
 
   // Persistert per refusjon-id på serveren: aktivt utkast + lagret historikk.
   // Andre brukere som åpner samme refusjon ser samme utkast og kommentarer.
-  const NAVAERENDE_BRUKER = "Lise Berg";
+  const { user: innloggetBruker } = useAdminMe();
+  const NAVAERENDE_BRUKER = innloggetBruker?.name ?? "—";
   const [demoRolle] = useDemoRolle();
   const ER_ADMIN = demoRolle === "admin";
   const [kommentar, setKommentar] = useState<string>(detalj.kommentar);
@@ -292,17 +294,9 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   useEffect(() => {
     let avbrutt = false;
     setKommentar(detalj.kommentar);
-    // Seed-historikk fra annen forfatter slik at vanlig bruker ser låst rad
-    // umiddelbart (demonstrasjon av rolle-toggle). Brukes kun som default
-    // når serveren ikke har lagrede kommentarer for denne refusjonen.
-    const seedHistorikk: KommentarHistorikk[] = [
-      {
-        id: "k-seed-0",
-        tekst: "Lager-team har bekreftet at produktet er kassert.",
-        av: "Per Hansen",
-        tid: "23 apr 09:14",
-      },
-    ];
+    // Tom historikk som default — ekte kommentarer hentes fra serveren via
+    // loadRefundComment under når andre brukere har skrevet noe.
+    const seedHistorikk: KommentarHistorikk[] = [];
     setHistorikk(seedHistorikk);
     setSistLagret(null);
     setLagringsFeil(null);

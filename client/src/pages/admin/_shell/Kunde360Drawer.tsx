@@ -110,10 +110,9 @@ export type KundeRecord = {
 };
 
 const standardRecord: KundeRecord = {
-  id: "AB",
-  navn: "Kari Nordmann",
-  initialer: "AB",
-  segment: "VIP",
+  id: "—",
+  navn: "—",
+  initialer: "—",
 };
 
 const tagTone: Record<string, string> = {

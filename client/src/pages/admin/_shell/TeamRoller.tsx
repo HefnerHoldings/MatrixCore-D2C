@@ -1,10 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, AiInsightRow, Card, Donut, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { TeamMedlemDetaljDrawerOverlay, TeamMedlemRecord } from "./TeamMedlemDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { InviterMedlemModal } from "./InviterMedlemModal";
-import { useUserInvites, type UserInviteRow } from "@/hooks/useAdminApi";
+import { useAdminTeam, useUserInvites, type AdminTeamMember, type UserInviteRow } from "@/hooks/useAdminApi";
+import { LoadingPanel, ErrorBanner, EmptyPanel, describeError } from "./_states";
 
 const accent = ACCENTS.cyan;
 
@@ -29,20 +30,32 @@ type Member = {
   mfa: boolean;
 };
 
-const members: Member[] = [
-  { name: "Lise Berg",     email: "silje@eksempel.no",     role: "Admin",      last: "for 4 min",    mfa: true  },
-  { name: "Ola Nordmann",     email: "marius@eksempel.no",    role: "Admin",      last: "for 28 min",   mfa: true  },
-  { name: "Kari Nordmann",   email: "anna@eksempel.no",      role: "Redaktør",   last: "for 1 t",      mfa: true  },
-  { name: "Per Hansen",      email: "henrik@eksempel.no",    role: "Analytiker", last: "for 3 t",      mfa: true  },
-  { name: "Ingrid Olsen",     email: "solveig@eksempel.no",   role: "Redaktør",   last: "i går 16:42",  mfa: false },
-  { name: "Ingrid Halvorsen", email: "ingrid@eksempel.no",    role: "Lese",       last: "i går 09:18",  mfa: true  },
-  { name: "Kari Nordmann",    email: "kari@eksempel.no",      role: "Redaktør",   last: "for 2 d",      mfa: true  },
-  { name: "Lars Pedersen",    email: "lars@eksempel.no",      role: "Analytiker", last: "for 4 d",      mfa: true  },
-  { name: "Marte Lie",        email: "marte@eksempel.no",     role: "Redaktør",   last: "for 8 d",      mfa: true  },
-  { name: "Jonas Strand",     email: "jonas@eksempel.no",     role: "Lese",       last: "for 14 d",     mfa: true  },
-  { name: "Camilla Berg",     email: "camilla@eksempel.no",   role: "Redaktør",   last: "for 22 d",     mfa: true  },
-  { name: "Vegard Holm",      email: "vegard@eksempel.no",    role: "Analytiker", last: "for 32 d",     mfa: true  },
-];
+const ROLLE_MAP: Record<string, Role> = {
+  admin: "Admin",
+  owner: "Admin",
+  editor: "Redaktør",
+  redaktør: "Redaktør",
+  redaktor: "Redaktør",
+  analyst: "Analytiker",
+  analytiker: "Analytiker",
+  viewer: "Lese",
+  lese: "Lese",
+};
+
+function mapRolle(role: string): Role {
+  const normalisert = role.toLowerCase().trim();
+  return ROLLE_MAP[normalisert] ?? "Lese";
+}
+
+function teamMedlemTilMember(t: AdminTeamMember): Member {
+  return {
+    name: t.name,
+    email: t.email,
+    role: mapRolle(t.role),
+    last: "—",
+    mfa: false,
+  };
+}
 
 const roleTone: Record<Role, "info" | "warn" | "ok" | "neutral"> = {
   Admin: "warn",
@@ -75,7 +88,12 @@ function CellGlyph({ c }: { c: Cell }) {
 }
 
 export default function TeamRoller() {
-  const buildMember = (m: Member, idx: number): TeamMedlemRecord => ({
+  const teamQuery = useAdminTeam();
+  const members: Member[] = useMemo(
+    () => (teamQuery.data ?? []).map(teamMedlemTilMember),
+    [teamQuery.data],
+  );
+  const buildMember = useCallback((m: Member, idx: number): TeamMedlemRecord => ({
     id: m.email,
     name: m.name,
     email: m.email,
@@ -84,15 +102,22 @@ export default function TeamRoller() {
     mfa: m.mfa,
     initials: initials(m.name),
     color: memberColors[idx % memberColors.length],
-  });
+  }), []);
   const resolveMember = useCallback((id: string): TeamMedlemRecord | null => {
     const idx = members.findIndex((x) => x.email === id);
     return idx >= 0 ? buildMember(members[idx], idx) : null;
-  }, []);
+  }, [members, buildMember]);
   const [valgtMedlem, setValgtMedlem] = useOverlayParam<TeamMedlemRecord>("medlem", resolveMember);
   const [visInviter, setVisInviter] = useState(false);
   const invitesQuery = useUserInvites();
   const pendingInvites = (invitesQuery.data ?? []).filter((i) => i.status === "pending");
+
+  const totaltMedlemmer = members.length;
+  const rolleCount = useMemo(() => {
+    const counts: Record<Role, number> = { Admin: 0, Redaktør: 0, Analytiker: 0, Lese: 0 };
+    for (const m of members) counts[m.role] += 1;
+    return counts;
+  }, [members]);
 
   return (
     <>
@@ -112,7 +137,7 @@ export default function TeamRoller() {
       <div>
         <div className="text-[22px] font-semibold text-slate-900">Team & roller</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-team-summary">
-          12 aktive medlemmer · 4 roller · {invitesQuery.isLoading ? "…" : pendingInvites.length} åpne invitasjoner venter på aksept
+          {totaltMedlemmer} aktive medlemmer · {roles.length} roller · {invitesQuery.isLoading ? "…" : pendingInvites.length} åpne invitasjoner venter på aksept
         </div>
       </div>
 
@@ -136,16 +161,16 @@ export default function TeamRoller() {
       <div className="grid grid-cols-12 gap-4">
         <Card className="col-span-4">
           <div className="flex flex-col items-center justify-center py-2">
-            <Donut value={100} label="12" sub="medlemmer" color={accent.hex} size={140} />
-            <div className="text-[11px] text-slate-500 mt-3">Sist innlogget 4 min siden</div>
+            <Donut value={totaltMedlemmer > 0 ? 100 : 0} label={String(totaltMedlemmer)} sub="medlemmer" color={accent.hex} size={140} />
+            <div className="text-[11px] text-slate-500 mt-3">Synkronisert fra organisasjonens brukere</div>
           </div>
         </Card>
         <div className="col-span-8 grid grid-cols-2 gap-3">
           {[
-            { slug: "admin",      label: "Admin",      count: 2, desc: "Full tilgang",         bg: "bg-cyan-50",    border: "border-cyan-200",    text: "text-cyan-700"    },
-            { slug: "redaktor",   label: "Redaktør",   count: 4, desc: "Innhold + kampanjer",  bg: "bg-blue-50",    border: "border-blue-200",    text: "text-blue-700"    },
-            { slug: "analytiker", label: "Analytiker", count: 3, desc: "Lese + rapport",       bg: "bg-emerald-50", border: "border-emerald-200", text: "text-emerald-700" },
-            { slug: "lese",       label: "Lese",       count: 3, desc: "Kun lese-tilgang",     bg: "bg-slate-50",   border: "border-slate-200",   text: "text-slate-700"   },
+            { slug: "admin",      label: "Admin",      count: rolleCount.Admin,      desc: "Full tilgang",         bg: "bg-cyan-50",    border: "border-cyan-200",    text: "text-cyan-700"    },
+            { slug: "redaktor",   label: "Redaktør",   count: rolleCount["Redaktør"], desc: "Innhold + kampanjer", bg: "bg-blue-50",    border: "border-blue-200",    text: "text-blue-700"    },
+            { slug: "analytiker", label: "Analytiker", count: rolleCount.Analytiker, desc: "Lese + rapport",       bg: "bg-emerald-50", border: "border-emerald-200", text: "text-emerald-700" },
+            { slug: "lese",       label: "Lese",       count: rolleCount.Lese,       desc: "Kun lese-tilgang",     bg: "bg-slate-50",   border: "border-slate-200",   text: "text-slate-700"   },
           ].map((r) => (
             <button
               key={r.slug}
@@ -165,13 +190,13 @@ export default function TeamRoller() {
 
       <AiInsightRow
         items={[
-          { tone: "advarsel", label: "MFA-GAP",  text: "Ingrid Olsen mangler MFA — minn på aktivering",                       sub: "Send påminnelse direkte fra medlem-raden — eller blokker innlogging fra ukjente nettverk." },
-          { tone: "mulighet", label: "STILLE",   text: "3 medlemmer har ikke logget inn på 30 dager — vurder rolle-rydding", sub: "Marte Lie, Jonas Strand og Camilla Berg har vært inaktive — frigjør lisens eller send velkomst-tilbake." },
+          { tone: "advarsel", label: "MFA-GAP",  text: "Sjekk at alle administratorer har MFA aktivert",                       sub: "Be medlemmer uten MFA om å aktivere det — eller blokker innlogging fra ukjente nettverk." },
+          { tone: "mulighet", label: "RYDDING", text: "Vurder rolle-rydding for medlemmer som ikke har vært aktive på 30 dager", sub: "Frigjør lisens eller send velkomst-tilbake til inaktive medlemmer." },
         ]}
       />
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Medlemmer" subtitle="12 av 12 brukere" className="col-span-7"
+        <Card title="Medlemmer" subtitle={`${totaltMedlemmer} av ${totaltMedlemmer} brukere`} className="col-span-7"
           action={
             <input
               type="text"
@@ -181,52 +206,68 @@ export default function TeamRoller() {
             />
           }
         >
-          <table className="w-full text-sm">
-            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
-              <tr>
-                <th className="text-left py-2">Medlem</th>
-                <th className="text-left">Rolle</th>
-                <th className="text-left">Siste pålogging</th>
-                <th className="text-center">MFA</th>
-                <th className="text-right"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {members.map((m, i) => (
-                <tr
-                  key={m.email}
-                  className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
-                  onClick={() => setValgtMedlem(buildMember(m, i), m.email)}
-                  data-testid={`row-member-${i}`}
-                >
-                  <td className="py-2.5">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="w-8 h-8 rounded-full grid place-items-center text-white text-[11px] font-semibold shrink-0"
-                        style={{ background: memberColors[i % memberColors.length] }}
-                      >
-                        {initials(m.name)}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-slate-800 truncate">{m.name}</div>
-                        <div className="text-[11px] text-slate-500 truncate">{m.email}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td><StatusPill tone={roleTone[m.role]}>{m.role}</StatusPill></td>
-                  <td className="text-[11px] text-slate-500 font-mono whitespace-nowrap">{m.last}</td>
-                  <td className="text-center">
-                    {m.mfa
-                      ? <span className="inline-grid place-items-center w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold" aria-label="MFA aktiv">✓</span>
-                      : <span className="inline-grid place-items-center w-5 h-5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold" aria-label="MFA mangler">!</span>}
-                  </td>
-                  <td className="text-right">
-                    <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-member-${i}`}>Rediger →</button>
-                  </td>
+          {teamQuery.isLoading ? (
+            <LoadingPanel label="Laster medlemmer …" />
+          ) : teamQuery.isError ? (
+            <ErrorBanner
+              title="Kunne ikke laste medlemmer"
+              detail={describeError(teamQuery.error)}
+              onRetry={() => teamQuery.refetch()}
+            />
+          ) : members.length === 0 ? (
+            <EmptyPanel
+              title="Ingen medlemmer ennå"
+              detail="Inviter ditt første team-medlem for å komme i gang."
+              testId="empty-team-members"
+            />
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">Medlem</th>
+                  <th className="text-left">Rolle</th>
+                  <th className="text-left">Siste pålogging</th>
+                  <th className="text-center">MFA</th>
+                  <th className="text-right"></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {members.map((m, i) => (
+                  <tr
+                    key={m.email}
+                    className="border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50 transition"
+                    onClick={() => setValgtMedlem(buildMember(m, i), m.email)}
+                    data-testid={`row-member-${i}`}
+                  >
+                    <td className="py-2.5">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className="w-8 h-8 rounded-full grid place-items-center text-white text-[11px] font-semibold shrink-0"
+                          style={{ background: memberColors[i % memberColors.length] }}
+                        >
+                          {initials(m.name)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-slate-800 truncate">{m.name}</div>
+                          <div className="text-[11px] text-slate-500 truncate">{m.email}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><StatusPill tone={roleTone[m.role]}>{m.role}</StatusPill></td>
+                    <td className="text-[11px] text-slate-500 font-mono whitespace-nowrap">{m.last}</td>
+                    <td className="text-center">
+                      {m.mfa
+                        ? <span className="inline-grid place-items-center w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold" aria-label="MFA aktiv">✓</span>
+                        : <span className="inline-grid place-items-center w-5 h-5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold" aria-label="MFA mangler">!</span>}
+                    </td>
+                    <td className="text-right">
+                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-member-${i}`}>Rediger →</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </Card>
 
         <Card title="Roller & tilganger" subtitle="Hva hver rolle kan gjøre" className="col-span-5">

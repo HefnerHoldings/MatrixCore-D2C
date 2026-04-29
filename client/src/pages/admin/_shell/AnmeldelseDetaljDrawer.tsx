@@ -34,11 +34,11 @@ export type AnmeldelseRecord = {
 const standardRecord: AnmeldelseRecord = {
   id: "0",
   rating: 5,
-  navn: "Kari Nordmann",
-  verifisert: true,
-  produkt: "Self-Tan Mousse Light",
-  dato: "for 2 t",
-  tekst: "Endelig en selvbruning som ikke setter striper! Brukte den før jobb i går — fikk fem komplimenter på én dag.",
+  navn: "—",
+  verifisert: false,
+  produkt: "—",
+  dato: "—",
+  tekst: "—",
   ai: "Ren",
 };
 
