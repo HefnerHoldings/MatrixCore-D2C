@@ -1,8 +1,59 @@
 import { useEffect, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "./_shell";
 import { loadRefundComment, saveRefundComment, nowHM, nowDateTime, nowTs } from "./_hubPersistence";
-import { useMockApiResource, useMockApiMutation } from "@/lib/useMockApi";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
+
+type RefundReasonCode = "duplicate" | "fraudulent" | "requested_by_customer" | "other";
+
+function mapArsakTilReason(arsak: string): RefundReasonCode | undefined {
+  if (!arsak || arsak === "Velg årsak") return undefined;
+  if (arsak === "Ombestemt") return "requested_by_customer";
+  return "other";
+}
+
+function parseBelopTilOre(belop: string): number | undefined {
+  if (!belop) return undefined;
+  const digits = belop.replace(/[^\d]/g, "");
+  if (!digits) return undefined;
+  const kr = parseInt(digits, 10);
+  if (!Number.isFinite(kr) || kr <= 0) return undefined;
+  return kr * 100;
+}
+
+type RefundResponse = {
+  ok: boolean;
+  refund?: { id: string; amount: number; status: string };
+  error?: string;
+  message?: string;
+};
+
+async function postRefund(
+  ordreId: string,
+  body: { amount?: number; reason?: RefundReasonCode },
+): Promise<RefundResponse> {
+  const res = await fetch(`/api/admin/orders/${encodeURIComponent(ordreId)}/refund`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(body),
+  });
+  let json: RefundResponse | null = null;
+  try {
+    json = (await res.json()) as RefundResponse;
+  } catch {
+    json = null;
+  }
+  if (!res.ok || !json?.ok) {
+    const code = json?.error || `${res.status}`;
+    const msg = json?.message || res.statusText || "Ukjent feil";
+    const err = new Error(msg);
+    (err as Error & { code?: string; status?: number }).code = code;
+    (err as Error & { code?: string; status?: number }).status = res.status;
+    throw err;
+  }
+  return json;
+}
 
 function FadedParent() {
   return (
@@ -170,7 +221,9 @@ function fallbackDetalj(r: RefusjonRecord): RefusjonDetalj {
     refusjonSum: r.belop,
     arsakValgt: r.arsak ?? "Velg årsak",
     metodeValgt: "vipps",
-    steg: 2,
+    // Ekte ordrer har ingen lagret wizard-state — start på «klar til å bekrefte»
+    // slik at admin kan trigge refusjonen direkte mot PSP-en.
+    steg: 3,
     kommentar: "",
   };
 }
@@ -186,14 +239,14 @@ type KommentarHistorikk = { id: string; tekst: string; av: string; tid: string; 
 export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => void; record?: RefusjonRecord }) {
   useEscClose(onClose);
   const r = record ?? standardRecord;
-  const resourceState = useMockApiResource<RefusjonDetalj>("refunds", r.id, {
-    refetchIntervalMs: 3000,
-  });
+  // Initial-data hentes fra prop-en som åpner wizarden (RefusjonRecord) og
+  // suppleres av en lokal seed-tabell for legacy demo-IDer. Selve refusjonen
+  // utføres mot ekte PSP via POST /api/admin/orders/:id/refund (se
+  // refundMutation under).
   const detalj: RefusjonDetalj =
-    resourceState.status === "ready"
-      ? resourceState.data
-      : detaljerByRefusjon[r.id] ?? fallbackDetalj(r);
+    detaljerByRefusjon[r.id] ?? fallbackDetalj(r);
   const stegTekst = `Steg ${detalj.steg} av 3`;
+  const erEkteOrdre = r.id !== "Ny" && !r.id.startsWith("RET-");
 
   // Persistert per refusjon-id på serveren: aktivt utkast + lagret historikk.
   // Andre brukere som åpner samme refusjon ser samme utkast og kommentarer.
@@ -209,7 +262,31 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
   const [bekreftSlett, setBekreftSlett] = useState<string | null>(null);
   const [klarLastet, setKlarLastet] = useState<boolean>(false);
   const [bekreftet, setBekreftet] = useState<string | null>(null);
-  const { state: apiState, mutate, reset } = useMockApiMutation<unknown>("refunds", r.id);
+  const queryClient = useQueryClient();
+  const refundMutation = useMutation({
+    mutationFn: async (body: { amount?: number; reason?: RefundReasonCode }) => {
+      return postRefund(r.id, body);
+    },
+    onSuccess: () => {
+      // Invalider relevante react-query-cacher slik at admin-UIet viser
+      // oppdatert ordre-status og refusjon-historikk uten manuell refresh.
+      queryClient.invalidateQueries({
+        predicate: (q) => {
+          const key = q.queryKey?.[0];
+          if (typeof key !== "string") return false;
+          return (
+            key.startsWith("/api/orders") ||
+            key.startsWith("/api/admin/orders") ||
+            key.startsWith("/api/admin/payments") ||
+            key.startsWith("/api/admin/customers")
+          );
+        },
+      });
+    },
+  });
+  const refundError = refundMutation.error as
+    | (Error & { code?: string; status?: number })
+    | null;
 
   useEffect(() => {
     let avbrutt = false;
@@ -233,7 +310,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
     setBekreftSlett(null);
     setKlarLastet(false);
     setBekreftet(null);
-    reset();
+    refundMutation.reset();
     loadRefundComment(r.id, { utkast: detalj.kommentar, historikk: seedHistorikk }).then(
       (data) => {
         if (avbrutt) return;
@@ -251,7 +328,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
     };
     // detalj.kommentar er stabil per r.id; trygt å utelate fra deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [r.id, reset]);
+  }, [r.id]);
 
   // Auto-lagre utkast (debounced) slik at det overlever lukking av wizard
   // og blir synlig for andre brukere som åpner samme refusjon.
@@ -283,45 +360,36 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
     return true;
   };
 
-  const apiKommentarFeil =
-    apiState.status === "error"
-      ? apiState.fieldErrors.kommentar ?? null
-      : null;
-  const apiLinjerFeil =
-    apiState.status === "error"
-      ? apiState.fieldErrors.linjer ?? null
-      : null;
-  const apiArsakFeil =
-    apiState.status === "error"
-      ? apiState.fieldErrors.arsakValgt ?? null
-      : null;
+  // Server-endepunktet returnerer feil på rot-nivå (`error` + `message`),
+  // ikke per felt — vis derfor en tydelig generell feilmelding i wizarden.
+  const apiKommentarFeil: string | null = null;
+  const apiLinjerFeil: string | null = null;
+  const apiArsakFeil: string | null = null;
   const apiGenerellFeil =
-    apiState.status === "error"
-      ? apiState.fieldErrors._root ?? (Object.keys(apiState.fieldErrors).length === 0 ? apiState.message : null)
+    refundMutation.isError && refundError
+      ? refundError.message || refundError.code || "Refusjonen kunne ikke fullføres."
       : null;
 
   const sendTilApi = async () => {
     setBekreftet(null);
-    const body = {
-      linjer: detalj.linjer,
-      refusjonSum: detalj.refusjonSum,
-      arsakValgt: detalj.arsakValgt,
-      metodeValgt: detalj.metodeValgt,
-      steg: 3,
-      kommentar,
-    };
-    const result = await mutate("PUT", body);
-    if (result.ok) {
+    const body: { amount?: number; reason?: RefundReasonCode } = {};
+    const amount = parseBelopTilOre(detalj.refusjonSum);
+    if (amount && amount > 0) body.amount = amount;
+    const reason = mapArsakTilReason(detalj.arsakValgt);
+    if (reason) body.reason = reason;
+    try {
+      await refundMutation.mutateAsync(body);
       setBekreftet(`Refusjon bekreftet ${nowHM()}.`);
+    } catch {
+      // Feilen vises via apiGenerellFeil — refundMutation.error inneholder
+      // PSP-koden og meldingen returnert fra serveren.
     }
-    return result;
   };
 
 
   const lagreKommentar = async () => {
     const tekst = kommentar.trim();
     if (!tekst) return;
-    const tidligereHistorikk = historikk;
     const ny: KommentarHistorikk = {
       id: `k-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       tekst,
@@ -329,22 +397,7 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
       tid: nowDateTime(),
       ts: nowTs(),
     };
-    if (!(await persisterHistorikk([...historikk, ny]))) return;
-
-    const body = {
-      linjer: detalj.linjer,
-      refusjonSum: detalj.refusjonSum,
-      arsakValgt: detalj.arsakValgt,
-      metodeValgt: detalj.metodeValgt,
-      steg: detalj.steg,
-      kommentar: tekst,
-    };
-    const result = await mutate("PUT", body);
-    if (!result.ok) {
-      // Rull tilbake optimistisk lokal historikk når API-validering feiler
-      await persisterHistorikk(tidligereHistorikk);
-      setLagringsFeil(result.fieldErrors.kommentar ?? result.message);
-    }
+    await persisterHistorikk([...historikk, ny]);
   };
 
   const startRediger = (id: string, tekst: string) => {
@@ -476,11 +529,11 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
                 <button
                   type="button"
                   onClick={lagreKommentar}
-                  disabled={kommentar.trim().length === 0 || apiState.status === "saving"}
+                  disabled={kommentar.trim().length === 0}
                   className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
                   data-testid="btn-lagre-kommentar"
                 >
-                  {apiState.status === "saving" ? "Lagrer…" : "Lagre kommentar i historikk"}
+                  Lagre kommentar i historikk
                 </button>
               </div>
 
@@ -621,11 +674,12 @@ export function RefusjonsWizardOverlay({ onClose, record }: { onClose: () => voi
               <button
                 type="button"
                 onClick={detalj.steg === 3 ? sendTilApi : undefined}
-                disabled={apiState.status === "saving"}
+                disabled={refundMutation.isPending || (detalj.steg === 3 && !erEkteOrdre)}
                 className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
                 data-testid="btn-neste"
+                title={detalj.steg === 3 && !erEkteOrdre ? "Manuell refusjon krever en eksisterende ordre" : undefined}
               >
-                {apiState.status === "saving" ? "Sender…" : detalj.steg === 3 ? "Bekreft refusjon" : "Neste →"}
+                {refundMutation.isPending ? "Sender…" : detalj.steg === 3 ? "Bekreft refusjon" : "Neste →"}
               </button>
             </div>
           </div>
