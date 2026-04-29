@@ -105,7 +105,17 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       subStorage.listSubscriptionOrders(sub.id),
       sub.planId ? subStorage.getSubscriptionPlan(sub.planId) : Promise.resolve(undefined),
     ]);
-    res.json({ subscription: sub, plan, events, orders: ordersList });
+    // Task #385: drawer trenger fasene + lojalitetsnivåene for å vise
+    // gjeldende fase og rabattnivå. Hentes parallelt og festes på plan-objektet.
+    let expandedPlan: unknown = null;
+    if (plan) {
+      const [phases, loyaltyTiers] = await Promise.all([
+        subStorage.listPlanPhases(plan.id),
+        subStorage.listLoyaltyTiers(plan.id),
+      ]);
+      expandedPlan = { ...plan, phases, loyaltyTiers };
+    }
+    res.json({ subscription: sub, plan: expandedPlan, events, orders: ordersList });
   }));
 
   // ===== Actions =====

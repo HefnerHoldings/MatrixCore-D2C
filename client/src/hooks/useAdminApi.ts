@@ -1933,6 +1933,179 @@ export function useForceRunRenewals() {
   });
 }
 
+// =====================================================================
+// Task #385 — Detalj-drawer for interne abonnementer.
+// =====================================================================
+
+export interface SubscriptionPlanPhaseLite {
+  id: string;
+  planId: string;
+  sequence: number;
+  kind: string;
+  cycles: number | null;
+  priceMode: string;
+  value: number;
+  label: string | null;
+}
+
+export interface LoyaltyTierLite {
+  id: string;
+  planId: string;
+  sequence: number;
+  name: string | null;
+  thresholdKind: string;
+  threshold: number;
+  discountMode: string;
+  value: number;
+}
+
+export interface SubscriptionPlanDetail {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  productName: string;
+  productSlug: string | null;
+  basePrice: number;
+  status: string;
+  cycleFrequencyUnit: string;
+  cycleFrequencyValue: number;
+  quantityPerDelivery: number;
+  phases?: SubscriptionPlanPhaseLite[];
+  loyaltyTiers?: LoyaltyTierLite[];
+}
+
+export interface InternalSubscriptionDetail {
+  id: string;
+  status: string;
+  customerId: string | null;
+  planId: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  cancelledDate: string | null;
+  nextBillingAt: string | null;
+  nextPaymentDate: string | null;
+  recurringAmount: number | null;
+  billingPeriod: string | null;
+  billingInterval: number | null;
+  totalRenewals: number | null;
+  cycleFrequencyUnit: string | null;
+  cycleFrequencyValue: number | null;
+  quantityPerDelivery: number | null;
+  currentCycleNumber: number | null;
+  pausedUntil: string | null;
+  cancelAtPeriodEnd: boolean | null;
+  nextPriceOverride: number | null;
+  startPhaseId: string | null;
+  engine: string;
+  createdAt: string;
+  updatedAt: string;
+  phone: string | null;
+}
+
+export interface SubscriptionEventRow {
+  id: string;
+  subscriptionId: string;
+  kind: string;
+  payload: Record<string, unknown> | null;
+  actor: string | null;
+  createdAt: string;
+}
+
+export interface SubscriptionOrderRow {
+  id: string;
+  status: string | null;
+  paymentStatus: string | null;
+  orderValue: number | null;
+  currency: string | null;
+  createdAt: string;
+  sourceKind: string | null;
+  firstName: string | null;
+  lastName: string | null;
+}
+
+export interface InternalSubscriptionDetailResponse {
+  subscription: InternalSubscriptionDetail;
+  plan: SubscriptionPlanDetail | null;
+  events: SubscriptionEventRow[];
+  orders: SubscriptionOrderRow[];
+}
+
+export const internalSubscriptionDetailKey = (id: string) =>
+  ["/api/admin/internal-subscriptions", id] as const;
+
+export function useInternalSubscription(id: string | null | undefined) {
+  return useQuery<InternalSubscriptionDetailResponse>({
+    queryKey: internalSubscriptionDetailKey(id ?? ""),
+    queryFn: () => fetchJson<InternalSubscriptionDetailResponse>(`/api/admin/internal-subscriptions/${encodeURIComponent(id ?? "")}`),
+    enabled: !!id,
+  });
+}
+
+function invalidateSubscriptionDetail(qc: ReturnType<typeof useQueryClient>, id: string): void {
+  qc.invalidateQueries({ queryKey: internalSubscriptionDetailKey(id) });
+  invalidateInternalSubscriptionLists(qc);
+}
+
+export function useChangeSubscriptionPlan() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; newPlanId: string }>({
+    mutationFn: ({ id, newPlanId }) => postSubscriptionAction(id, "change-plan", { newPlanId }),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+export function useSetNextBilling() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; date: string }>({
+    mutationFn: ({ id, date }) => postSubscriptionAction(id, "set-next-billing", { date }),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+export function useOverrideNextPrice() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; amount: number }>({
+    mutationFn: ({ id, amount }) => postSubscriptionAction(id, "override-price", { amount }),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+// Wrap the existing list-only mutations so the drawer can also invalidate
+// the single-subscription detail query without losing the list invalidation
+// the toolbar already relies on.
+export function usePauseSubscriptionDetail() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; until?: string | null }>({
+    mutationFn: ({ id, until }) => postSubscriptionAction(id, "pause", until ? { until } : {}),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+export function useResumeSubscriptionDetail() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string }>({
+    mutationFn: ({ id }) => postSubscriptionAction(id, "resume"),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+export function useSkipNextSubscriptionDetail() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string }>({
+    mutationFn: ({ id }) => postSubscriptionAction(id, "skip-next"),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
+export function useCancelSubscriptionDetail() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; atPeriodEnd: boolean }>({
+    mutationFn: ({ id, atPeriodEnd }) => postSubscriptionAction(id, "cancel", { atPeriodEnd }),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
 export interface ReviewRow {
   id: string;
   productId: string | null;

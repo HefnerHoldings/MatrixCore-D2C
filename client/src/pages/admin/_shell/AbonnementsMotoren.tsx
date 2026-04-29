@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { ChurnRisikoDetaljDrawerOverlay, ChurnRisikoRecord } from "./ChurnRisikoDetaljDrawer";
+import { AbonnementDetaljDrawer } from "@/components/admin/AbonnementDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import {
   DropdownMenu,
@@ -243,7 +244,11 @@ function StateRow({ children, testId }: { children: React.ReactNode; testId: str
   );
 }
 
-function AlleAbonnementerSeksjon() {
+function AlleAbonnementerSeksjon({
+  onOpenAbo,
+}: {
+  onOpenAbo: (id: string, customerName: string) => void;
+}) {
   const { toast } = useToast();
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
   const [planFilter, setPlanFilter] = useState<string[]>([]);
@@ -451,8 +456,18 @@ function AlleAbonnementerSeksjon() {
             {filteredRows.map((s) => {
               const isCancelled = s.status === "cancelled" || s.status === "expired";
               const isPaused = s.status === "paused";
+              const openDrawer = () => onOpenAbo(s.id, rowName(s));
               return (
-                <tr key={s.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50" data-testid={`row-subscription-${s.id}`}>
+                <tr
+                  key={s.id}
+                  className="border-b border-slate-50 last:border-0 hover:bg-slate-50 cursor-pointer focus:outline-none focus:bg-slate-100 transition"
+                  onClick={openDrawer}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDrawer(); } }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Åpne detaljer for ${rowName(s)}`}
+                  data-testid={`row-subscription-${s.id}`}
+                >
                   <td className="py-2.5">
                     <div className="font-medium text-slate-800" data-testid={`text-name-${s.id}`}>{rowName(s)}</div>
                     <div className="text-[11px] text-slate-500">{s.email || s.phone || "—"}</div>
@@ -467,7 +482,7 @@ function AlleAbonnementerSeksjon() {
                   <td className="text-[12px] text-slate-600" data-testid={`text-next-${s.id}`}>{formatDateNo(s.nextBillingAt)}</td>
                   <td className="text-right text-[12px] text-slate-700 tabular-nums" data-testid={`text-mrr-${s.id}`}>{formatMrr(s)}</td>
                   <td className="text-right text-[11px] text-slate-500" data-testid={`text-updated-${s.id}`}>{formatDateNo(s.updatedAt)}</td>
-                  <td className="text-right pr-1">
+                  <td className="text-right pr-1" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <button
@@ -896,6 +911,18 @@ export default function AbonnementsMotoren() {
     return churnRows.find((r) => r.id === id) ?? null;
   }, [churnRows]);
   const [valgtChurn, setValgtChurn] = useOverlayParam<ChurnRisikoRecord>("churn", resolveChurn);
+
+  // Task #385 — `?abo=<id>` åpner detalj-drawer for et abonnement.
+  // Resolveren returnerer bare id-en + et eventuelt customerName-hint
+  // (drawer-komponenten henter selv full detalj fra serveren).
+  type AboHandle = { id: string; customerName?: string };
+  const resolveAbo = useCallback((id: string): AboHandle | null => {
+    return id ? { id } : null;
+  }, []);
+  const [valgtAbo, setValgtAbo] = useOverlayParam<AboHandle>("abo", resolveAbo);
+  const onOpenAbo = useCallback((id: string, customerName: string) => {
+    setValgtAbo({ id, customerName }, id);
+  }, [setValgtAbo]);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
@@ -1098,7 +1125,7 @@ export default function AbonnementsMotoren() {
         </Card>
       </div>
 
-      <AlleAbonnementerSeksjon />
+      <AlleAbonnementerSeksjon onOpenAbo={onOpenAbo} />
 
       <FornyelsesKontrollSeksjon />
 
@@ -1164,6 +1191,13 @@ export default function AbonnementsMotoren() {
       </Card>
     </NerveShell>
     {valgtChurn && <ChurnRisikoDetaljDrawerOverlay record={valgtChurn} onClose={() => setValgtChurn(null)} />}
+    {valgtAbo && (
+      <AbonnementDetaljDrawer
+        id={valgtAbo.id}
+        customerName={valgtAbo.customerName}
+        onClose={() => setValgtAbo(null)}
+      />
+    )}
     </>
   );
 }
