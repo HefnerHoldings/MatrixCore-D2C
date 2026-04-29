@@ -103,7 +103,10 @@ export function registerAdminBehavioralFraudRoutes(app: Express) {
     if (!p) return res.status(404).json({ error: "profil ikke funnet" });
 
     const sess = (req as unknown as { session?: { adminUserId?: string; userId?: string } }).session;
-    const adminId = sess?.adminUserId ?? sess?.userId ?? "admin";
+    const adminId = sess?.adminUserId ?? sess?.userId;
+    if (!adminId) {
+      return res.status(401).json({ error: "Ikke autorisert" });
+    }
     const label = parsed.data.label;
 
     if (label === "retire") {
@@ -168,7 +171,10 @@ export function registerAdminBehavioralFraudRoutes(app: Express) {
     const s = sig.rows[0];
     if (!s) return res.status(404).json({ error: "signatur ikke funnet" });
     const sess = (req as unknown as { session?: { adminUserId?: string; userId?: string } }).session;
-    const adminId = sess?.adminUserId ?? sess?.userId ?? "admin";
+    const adminId = sess?.adminUserId ?? sess?.userId;
+    if (!adminId) {
+      return res.status(401).json({ error: "Ikke autorisert" });
+    }
 
     if (parsed.data.label === "retire") {
       await db.execute(sql`

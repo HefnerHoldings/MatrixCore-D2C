@@ -1,6 +1,7 @@
-import { Suspense, lazy, useCallback, useMemo, type ComponentType } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, type ComponentType, type ReactNode } from "react";
 import { useLocation, useRoute, Link } from "wouter";
 import {
+  NerveAdminUserProvider,
   NerveHubSelectProvider,
   NerveNavSelectProvider,
   NervePaletteSelectProvider,
@@ -13,6 +14,7 @@ import {
   useAdminPaletteSelect,
 } from "./navBridge";
 import { resolveAdminRoute } from "./_routes";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
 const OrbWidget = lazy(() =>
   import("@/components/admin/OrbWidget").then((m) => ({ default: m.OrbWidget })),
@@ -53,6 +55,27 @@ function AdminOrbAssistant() {
       />
     </Suspense>
   );
+}
+
+/**
+ * Henter ekte admin-sesjon via `useAdminMe()` og pakker barna i
+ * `NerveAdminUserProvider` slik at NerveShell-instansene kan vise
+ * navn/initialer/rolle for innlogget bruker. Hvis sesjonen er utløpt (401)
+ * redirecter vi til /admin/innlogging med return-url for å sende brukeren
+ * tilbake til samme side etter ny innlogging.
+ */
+function AdminUserBoundary({ children }: { children: ReactNode }) {
+  const { user, isUnauthorized } = useAdminMe();
+  const [location, setLocation] = useLocation();
+
+  useEffect(() => {
+    if (!isUnauthorized) return;
+    if (location.startsWith("/admin/innlogging")) return;
+    const here = location || "/admin";
+    setLocation(`/admin/innlogging?return=${encodeURIComponent(here)}`);
+  }, [isUnauthorized, location, setLocation]);
+
+  return <NerveAdminUserProvider value={user}>{children}</NerveAdminUserProvider>;
 }
 
 type ModuleLoader = () => Promise<{ default: ComponentType<unknown> }>;
@@ -145,15 +168,17 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
           </div>
         }
       >
-        <NerveNavSelectProvider value={handleNavSelect}>
-          <NerveHubSelectProvider value={handleHubSelect}>
-            <NervePaletteSelectProvider value={handlePaletteSelect}>
-              <Component />
-              <AdminSegmentOverlayHost />
-              <AdminOrbAssistant />
-            </NervePaletteSelectProvider>
-          </NerveHubSelectProvider>
-        </NerveNavSelectProvider>
+        <AdminUserBoundary>
+          <NerveNavSelectProvider value={handleNavSelect}>
+            <NerveHubSelectProvider value={handleHubSelect}>
+              <NervePaletteSelectProvider value={handlePaletteSelect}>
+                <Component />
+                <AdminSegmentOverlayHost />
+                <AdminOrbAssistant />
+              </NervePaletteSelectProvider>
+            </NerveHubSelectProvider>
+          </NerveNavSelectProvider>
+        </AdminUserBoundary>
       </Suspense>
       {showBackFloater && (
         <Link

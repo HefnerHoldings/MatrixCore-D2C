@@ -52,6 +52,7 @@ import {
   AdminHubSubPage,
   AdminHubSubStepPage,
 } from "@/pages/admin/Page";
+const AdminLoginPage = lazy(() => import("@/pages/admin/login"));
 const ArticleHub = lazy(() => import("@/pages/admin/ArticleHub"));
 const BlueprintEditor = lazy(() => import("@/pages/admin/BlueprintEditor"));
 // Task #301 — adferdsmotor (også eksponert som /admin/fraud/* alias)
@@ -239,6 +240,19 @@ function Router() {
             <Suspense fallback={<div className="p-8 text-slate-400">Laster bestillingen…</div>}>
               <CheckoutFacadePage />
             </Suspense>
+          )}
+        </Route>
+        {/* Eksplisitt login-side. Brukes både som direkte URL og som
+            redirect-target når en intern admin-hook (f.eks. useAdminMe)
+            ser at sesjonen har utløpt. ?return=... peker på siden brukeren
+            kom fra slik at vi kan sende dem tilbake etter ny innlogging. */}
+        <Route path="/admin/innlogging">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminLoginPage onLogin={() => { /* AdminLoginPage håndterer egen redirect via ?return */ }} />
+              </Suspense>
+            </AdminErrorBoundary>
           )}
         </Route>
         {/* Power-user fallback: any `_shell/`-component by name. */}

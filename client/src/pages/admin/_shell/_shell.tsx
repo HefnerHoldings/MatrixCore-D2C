@@ -27,6 +27,27 @@ export function useNervePaletteSelect(): NervePaletteSelectHandler | null {
   return useContext(NervePaletteSelectContext);
 }
 
+/**
+ * Innlogget admin-bruker som top-rail og audit-loggen tidligere viste hardkodet
+ * (Silje Larsen). `null` betyr "ikke lastet enda" og lar shellet vise et lite
+ * skeleton i avatar-chipen. Verdien settes av en wrapper rundt
+ * `AdminPageRenderer` som leser ekte sesjon via `useAdminMe()`.
+ */
+export type NerveAdminUser = {
+  id: string;
+  name: string;
+  email: string;
+  initials: string;
+  role: string;
+  roleLabel: string;
+  frontId: string | null;
+};
+const NerveAdminUserContext = createContext<NerveAdminUser | null>(null);
+export const NerveAdminUserProvider = NerveAdminUserContext.Provider;
+export function useNerveAdminUser(): NerveAdminUser | null {
+  return useContext(NerveAdminUserContext);
+}
+
 export type NerveAccent = {
   hex: string;
   bg: string;
@@ -585,7 +606,7 @@ export function NerveShell({
   activeHub,
   headerActions,
   liveLabel = "LIVE",
-  user = { name: "Silje Larsen", role: "Daglig leder", initials: "SL" },
+  user: userOverride,
   notifications = 3,
   children,
 }: {
@@ -599,10 +620,19 @@ export function NerveShell({
   activeHub?: HubKey;
   headerActions?: ReactNode;
   liveLabel?: string;
-  user?: { name: string; role: string; initials: string };
+  /**
+   * Overstyr innlogget bruker (sjelden — brukes kun for snapshots/storybook).
+   * Normalt skal komponenten lese ekte sesjon via `NerveAdminUserProvider` og
+   * `useAdminMe()`. Hvis verdien er `null` viser shellet skeleton i avatar.
+   */
+  user?: NerveAdminUser | null;
   notifications?: number;
   children: ReactNode;
 }) {
+  // Read real session from context. Override (`userOverride`) tar precedens
+  // dersom forelder eksplisitt har sendt inn en bruker (snapshots/preview).
+  const ctxUser = useNerveAdminUser();
+  const user = userOverride !== undefined ? userOverride : ctxUser;
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
   const onPaletteSelect = useNervePaletteSelect();
@@ -1530,36 +1560,59 @@ export function NerveShell({
           ))}
         </nav>
 
-        {/* User chip — flyttet ned fra topp-headeren */}
+        {/* User chip — flyttet ned fra topp-headeren. Viser ekte sesjon
+            (via NerveAdminUserProvider). Hvis konteksten ikke er satt enda
+            (f.eks. mens `useAdminMe()` laster) viser vi et skeleton. */}
         <button
           type="button"
           className="relative w-full text-left px-3 py-3 border-t border-white/5 flex items-center gap-2.5 transition hover:bg-white/[0.04] focus:bg-white/[0.05] focus:outline-none"
           data-testid="btn-user-chip"
-          aria-label={`Bruker: ${user.name} — ${user.role}`}
+          aria-label={user ? `Bruker: ${user.name} — ${user.roleLabel}` : "Laster bruker"}
+          aria-busy={user ? undefined : true}
         >
           <div className="relative shrink-0">
-            <div
-              className="w-9 h-9 rounded-md text-white text-xs grid place-items-center font-bold font-mono tracking-wider"
-              style={{
-                background: `linear-gradient(135deg, ${accent.hex} 0%, #18181b 120%)`,
-                boxShadow: `0 0 0 1px ${accent.hex}66, 0 4px 14px -4px ${accent.hex}aa`,
-              }}
-              aria-hidden="true"
-            >
-              {user.initials}
-            </div>
-            <span
-              className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full"
-              style={{
-                background: "#10b981",
-                boxShadow: "0 0 0 2px #08080c, 0 0 6px #10b981",
-              }}
-              aria-hidden="true"
-            />
+            {user ? (
+              <div
+                className="w-9 h-9 rounded-md text-white text-xs grid place-items-center font-bold font-mono tracking-wider"
+                style={{
+                  background: `linear-gradient(135deg, ${accent.hex} 0%, #18181b 120%)`,
+                  boxShadow: `0 0 0 1px ${accent.hex}66, 0 4px 14px -4px ${accent.hex}aa`,
+                }}
+                aria-hidden="true"
+                data-testid="avatar-user-initials"
+              >
+                {user.initials}
+              </div>
+            ) : (
+              <div
+                className="w-9 h-9 rounded-md bg-white/[0.06] animate-pulse"
+                aria-hidden="true"
+                data-testid="skeleton-user-avatar"
+              />
+            )}
+            {user && (
+              <span
+                className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full"
+                style={{
+                  background: "#10b981",
+                  boxShadow: "0 0 0 2px #08080c, 0 0 6px #10b981",
+                }}
+                aria-hidden="true"
+              />
+            )}
           </div>
           <div className="flex-1 min-w-0 text-xs leading-tight">
-            <div className="font-semibold text-zinc-100 tracking-tight truncate">{user.name}</div>
-            <div className="text-zinc-500 text-[10px] font-mono tracking-wider uppercase truncate">{user.role}</div>
+            {user ? (
+              <>
+                <div className="font-semibold text-zinc-100 tracking-tight truncate" data-testid="text-user-name">{user.name}</div>
+                <div className="text-zinc-500 text-[10px] font-mono tracking-wider uppercase truncate" data-testid="text-user-role">{user.roleLabel}</div>
+              </>
+            ) : (
+              <>
+                <div className="h-2.5 w-24 rounded bg-white/[0.06] animate-pulse mb-1.5" />
+                <div className="h-2 w-16 rounded bg-white/[0.04] animate-pulse" />
+              </>
+            )}
           </div>
           <svg viewBox="0 0 16 16" className="w-3 h-3 text-zinc-500 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 6l3 3 3-3" />

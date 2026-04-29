@@ -236,6 +236,68 @@ export function adminLogout(req: Request, res: Response) {
   });
 }
 
+function deriveInitials(name: string | null | undefined, email: string | null | undefined): string {
+  const source = (name && name.trim()) || (email ? email.split("@")[0] : "");
+  if (!source) return "?";
+  const parts = source.replace(/[._-]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  superadmin: "Superadmin",
+  admin: "Admin",
+  editor: "Redaktør",
+  marketer: "Markedsfører",
+  viewer: "Leser",
+};
+
+export async function getAdminMe(req: Request, res: Response) {
+  if (req.session.isAdmin !== true || !req.session.userId) {
+    return res.status(401).json({ error: "Ikke autorisert" });
+  }
+  try {
+    const [user] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        displayName: users.displayName,
+        role: users.role,
+      })
+      .from(users)
+      .where(eq(users.id, req.session.userId))
+      .limit(1);
+
+    if (!user) {
+      // Session points at a deleted user — clear it and 401 so the client
+      // re-authenticates instead of showing stale identity.
+      req.session.destroy(() => {});
+      return res.status(401).json({ error: "Ikke autorisert" });
+    }
+
+    const name = user.displayName || user.email;
+    return res.json({
+      id: user.id,
+      name,
+      email: user.email,
+      initials: deriveInitials(user.displayName, user.email),
+      role: user.role,
+      roleLabel: ROLE_LABELS[user.role] || user.role,
+      // `frontId` reserved for multi-front fundament (Task #222). The users-
+      // tabellen har ingen frontId-kolonne enda, så vi returnerer null inntil
+      // bruker-↔-front-mapping blir implementert.
+      frontId: null as string | null,
+    });
+  } catch (error) {
+    logger.error("Auth", "Failed to load admin profile", {
+      userId: req.session.userId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return res.status(500).json({ error: "Kunne ikke hente brukerinfo" });
+  }
+}
+
 export async function checkAdminSession(req: Request, res: Response) {
   const isDev = process.env.NODE_ENV !== "production";
 

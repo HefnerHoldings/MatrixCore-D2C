@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, setupCustomerPortalSession, adminLogin, adminLogout, checkAdminSession, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
+import { setupAuth, setupCustomerPortalSession, adminLogin, adminLogout, checkAdminSession, getAdminMe, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
@@ -525,6 +525,7 @@ export async function registerRoutes(
   app.post("/api/admin/login", loginLimiter, adminLogin);
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
+  app.get("/api/admin/me", getAdminMe);
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
