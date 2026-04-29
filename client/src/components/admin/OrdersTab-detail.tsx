@@ -61,6 +61,8 @@ interface BehavioralProfileSummary {
   id: string;
   visitor_id: string;
   manual_label: string | null;
+  labeled_by: string | null;
+  labeled_at: string | null;
 }
 
 // Task #327 — gjenbrukbar form-blokk for popover-en som ber saksbehandleren
@@ -215,9 +217,16 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       // OrderDetailDialog konsistent når brukeren lukker/åpner ordren igjen.
       queryClient.setQueryData<BehavioralProfileSummary | null>(profileQueryKey, (prev) =>
         prev
-          ? { ...prev, manual_label: label === "retire" ? null : label }
+          ? {
+              ...prev,
+              manual_label: label === "retire" ? null : label,
+              labeled_by: label === "retire" ? null : prev.labeled_by,
+              labeled_at: label === "retire" ? null : prev.labeled_at,
+            }
           : prev,
       );
+      // Hent ferske labeled_by/labeled_at fra serveren (vi har ikke admin-eposten lokalt).
+      queryClient.invalidateQueries({ queryKey: profileQueryKey });
       // Profil-listen kan vise samme visitor — invalider for å unngå stale data.
       queryClient.invalidateQueries({ queryKey: ["admin", "behavioral", "profiles"] });
       // Lukk popover og nullstill teksten etter en vellykket lagring.
@@ -539,6 +548,31 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                       <Loader2 size={12} className="animate-spin" /> Lagrer…
                     </span>
                   )}
+                </div>
+              )}
+              {/* Task #328 — vis hvem som sist merket ordren + når, slik at
+                  saksbehandlere ser at andre allerede har vurdert profilen.
+                  Skjules helt når profilen er umarkert (manual_label = null). */}
+              {behavioralProfile?.manual_label && (behavioralProfile.labeled_by || behavioralProfile.labeled_at) && (
+                <div
+                  className="mt-2 text-[11px] text-stone-500"
+                  data-testid="text-label-meta"
+                >
+                  Sist markert
+                  {behavioralProfile.labeled_by ? (
+                    <>
+                      {" av "}
+                      <span className="font-medium text-stone-700" data-testid="text-label-meta-by">
+                        {behavioralProfile.labeled_by}
+                      </span>
+                    </>
+                  ) : null}
+                  {behavioralProfile.labeled_at ? (
+                    <>
+                      {" — "}
+                      <span data-testid="text-label-meta-at">{formatDateTime(behavioralProfile.labeled_at)}</span>
+                    </>
+                  ) : null}
                 </div>
               )}
               {order.signatureMatchIds && order.signatureMatchIds.length > 0 && (
