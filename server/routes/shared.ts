@@ -1,6 +1,8 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
+import { sql, type SQL } from "drizzle-orm";
+import type { AnyColumn } from "drizzle-orm";
 
 export function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => Promise<any>) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -66,6 +68,30 @@ export function clampInt(value: string | undefined, defaultVal: number, min: num
   const parsed = parseInt(value || String(defaultVal));
   if (isNaN(parsed)) return defaultVal;
   return Math.max(min, Math.min(max, parsed));
+}
+
+// Task #361 — admin-trafikk filtreres ut av rapporter som standard slik
+// at intern browsing ikke blåser opp KPI-er. Frontend kan sende
+// ?includeAdmin=true for å vise alt (toggle "Inkluder admin-trafikk").
+export function parseIncludeAdmin(query: { includeAdmin?: unknown }): boolean {
+  const raw = query?.includeAdmin;
+  if (raw === undefined || raw === null) return false;
+  const s = String(raw).toLowerCase().trim();
+  return s === "true" || s === "1" || s === "yes" || s === "on";
+}
+
+// Returnerer en WHERE-fragment som ekskluderer rader knyttet til admin-
+// sesjoner. `sessionIdColumn` er tabellens session_id-kolonne (kan være
+// nullable). Rader uten session_id (legacy/orfaner) beholdes — vi
+// ekskluderer kun det vi vet er admin-trafikk.
+export function excludeAdminBySessionId(sessionIdColumn: AnyColumn): SQL {
+  return sql`(${sessionIdColumn} IS NULL OR ${sessionIdColumn} NOT IN (SELECT id FROM sessions WHERE is_admin = true))`;
+}
+
+// Returnerer en WHERE-fragment som ekskluderer admin-rader direkte fra
+// sessions-tabellen. Bruk denne når du allerede selecter FROM sessions.
+export function excludeAdminSessions(sessionsTableAlias: string = "sessions"): SQL {
+  return sql.raw(`${sessionsTableAlias}.is_admin = false`);
 }
 
 export function parseDateRange(query: { from?: string; to?: string; days?: string }, defaultDays = 30): { startDate: Date; endDate: Date; prevStartDate: Date; prevEndDate: Date } {

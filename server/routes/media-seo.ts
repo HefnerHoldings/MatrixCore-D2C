@@ -249,7 +249,9 @@ export function registerMediaSeoRoutes(app: Express) {
 
       if (section === "dashboard" || !section) {
         const orderStats = await storage.getOrderStats(30);
-        const funnelStats = await storage.getFunnelStats(30);
+        // Task #361 — anbefalingsmotoren bør baseres på reell trafikk,
+        // ikke admin-browsing.
+        const funnelStats = await storage.getFunnelStats(30, { excludeAdmin: true });
         
         if (funnelStats.checkoutStart > 0 && funnelStats.checkoutComplete / funnelStats.checkoutStart < 0.5) {
           recommendations.push({

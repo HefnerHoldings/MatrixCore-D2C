@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
-import { trackingLimiter, publicLimiter, pageviewSchema, conversionSchema, fbTrackSchema, funnelSchema, touchpointSchema, clampInt } from "./shared";
+import { trackingLimiter, publicLimiter, pageviewSchema, conversionSchema, fbTrackSchema, funnelSchema, touchpointSchema, clampInt, parseIncludeAdmin } from "./shared";
 import { trackViewContent, trackInitiateCheckout, trackAddPaymentInfo, trackSubscribe, trackPurchase, trackLead, trackPageView, generateEventId } from "../facebook";
 import { uploadEnhancedConversion, isGoogleAdsConfigured } from "../google-ads";
 import { closeHypothesisLoop } from "../dropout-analyzer";
@@ -305,7 +305,10 @@ export function registerTrackingRoutes(app: Express) {
   app.get("/api/analytics/overview", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
-      const overview = await storage.getAnalyticsOverview(days);
+      // Task #361 — admin-trafikk filtreres ut som standard. Send
+      // ?includeAdmin=true for å vise alt (toggle "Inkluder admin-trafikk").
+      const includeAdmin = parseIncludeAdmin(req.query as any);
+      const overview = await storage.getAnalyticsOverview(days, { excludeAdmin: !includeAdmin });
       res.json(overview);
     } catch (error) {
       console.error("Analytics overview error:", error);
@@ -317,10 +320,11 @@ export function registerTrackingRoutes(app: Express) {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 100, 1, 1000);
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const includeAdmin = parseIncludeAdmin(req.query as any);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
-      
-      const pageViews = await storage.getPageViews({ startDate, limit });
+
+      const pageViews = await storage.getPageViews({ startDate, limit, excludeAdmin: !includeAdmin });
       res.json(pageViews);
     } catch (error) {
       console.error("Analytics pageviews error:", error);
@@ -331,10 +335,11 @@ export function registerTrackingRoutes(app: Express) {
   app.get("/api/analytics/conversions", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const includeAdmin = parseIncludeAdmin(req.query as any);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
-      
-      const conversionsList = await storage.getConversions({ startDate });
+
+      const conversionsList = await storage.getConversions({ startDate, excludeAdmin: !includeAdmin });
       res.json(conversionsList);
     } catch (error) {
       console.error("Analytics conversions error:", error);
@@ -384,7 +389,8 @@ export function registerTrackingRoutes(app: Express) {
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
-      const stats = await storage.getFunnelStats(days);
+      const includeAdmin = parseIncludeAdmin(req.query as any);
+      const stats = await storage.getFunnelStats(days, { excludeAdmin: !includeAdmin });
       res.json(stats);
     } catch (error) {
       console.error("Funnel stats error:", error);

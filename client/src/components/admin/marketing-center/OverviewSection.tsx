@@ -14,6 +14,7 @@ import {
   ArrowDownRight,
   Loader2,
   Unplug,
+  Shield,
 } from "lucide-react";
 import type { OverviewData } from "./types";
 import { fmt } from "./utils";
@@ -35,10 +36,10 @@ function TrendBadge({ value, invert = false }: { value: number; invert?: boolean
   );
 }
 
-export function OverviewSection({ days }: { days: number }) {
+export function OverviewSection({ days, includeAdmin = false }: { days: number; includeAdmin?: boolean }) {
   const { data, isLoading, error } = useQuery<OverviewData>({
-    queryKey: ["mc-overview", days],
-    queryFn: () => apiRequest<OverviewData>(`/api/admin/marketing-center/overview?days=${days}`),
+    queryKey: ["mc-overview", days, includeAdmin],
+    queryFn: () => apiRequest<OverviewData>(`/api/admin/marketing-center/overview?days=${days}&includeAdmin=${includeAdmin}`),
     refetchInterval: 60000,
   });
 
@@ -123,12 +124,48 @@ export function OverviewSection({ days }: { days: number }) {
     },
   ];
 
+  // Task #361 — sanity-banner som viser hvor mye admin-trafikk som er
+  // ekskludert/inkludert i perioden. Hjelper med å verifisere at
+  // tallene faktisk reflekterer reelle besøkende.
+  const adminTraffic = data.adminTraffic;
+
   return (
     <div className="space-y-6" data-testid="mc-overview">
       {!hasAdPlatform && (
         <div className="flex items-center gap-2 px-3 py-2.5 bg-stone-50 border border-stone-200 text-stone-600 text-xs" data-testid="banner-no-ad-platforms">
           <Unplug size={14} className="flex-shrink-0 text-stone-400" />
           <span>Ingen annonseplattformer koblet til — annonsekost, CPA og ROAS er utilgjengelig. Koble til via Integrasjoner-fanen.</span>
+        </div>
+      )}
+
+      {adminTraffic && (
+        <div
+          className="flex flex-wrap items-center gap-3 px-3 py-2 bg-amber-50/40 border border-amber-200/60 text-stone-700 text-xs rounded"
+          data-testid="banner-admin-traffic"
+        >
+          <Shield size={14} className="flex-shrink-0 text-amber-700" />
+          <span className="font-medium">
+            {adminTraffic.excludeAdmin ? "Kun reell trafikk:" : "Inkl. admin-trafikk:"}
+          </span>
+          <span data-testid="text-mc-real-visitors">
+            {fmt(adminTraffic.realVisitors)} reelle besøkende
+          </span>
+          <span className="text-stone-400">·</span>
+          <span data-testid="text-mc-admin-visitors">
+            {fmt(adminTraffic.adminVisitors)} admin-besøkende
+          </span>
+          <span className="text-stone-400">·</span>
+          <span data-testid="text-mc-total-visitors-incl-admin">
+            {fmt(adminTraffic.totalVisitorsInclAdmin)} totalt
+          </span>
+          <span className="text-stone-400 ml-2">|</span>
+          <span data-testid="text-mc-real-conversions">
+            {fmt(adminTraffic.realConversions)} reelle konv.
+          </span>
+          <span className="text-stone-400">·</span>
+          <span data-testid="text-mc-admin-conversions">
+            {fmt(adminTraffic.adminConversions)} admin-konv.
+          </span>
         </div>
       )}
 

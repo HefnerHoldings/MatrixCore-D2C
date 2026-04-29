@@ -24,14 +24,14 @@ import {
 import type { ArticlesResponse } from "./types";
 import { fmt, crColor, milestoneConfig, generateArticleHypotheses } from "./utils";
 
-export function ArticlesSection({ days }: { days: number }) {
+export function ArticlesSection({ days, includeAdmin = false }: { days: number; includeAdmin?: boolean }) {
   const [sortBy, setSortBy] = useState<"revenue" | "pageViews" | "conversionRate" | "seoScore">("revenue");
   const [filterMilestone, setFilterMilestone] = useState<string>("all");
   const [showHypotheses, setShowHypotheses] = useState(true);
 
   const { data, isLoading, error } = useQuery<ArticlesResponse>({
-    queryKey: ["mc-articles", days],
-    queryFn: () => apiRequest<ArticlesResponse>(`/api/admin/marketing-center/articles?days=${days}`),
+    queryKey: ["mc-articles", days, includeAdmin],
+    queryFn: () => apiRequest<ArticlesResponse>(`/api/admin/marketing-center/articles?days=${days}&includeAdmin=${includeAdmin}`),
     refetchInterval: 60000,
   });
 
