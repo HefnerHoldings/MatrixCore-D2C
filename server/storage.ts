@@ -308,6 +308,10 @@ export class DatabaseStorage implements IStorage {
   getCampaignPack = marketing.getCampaignPack;
   updateCampaignPack = marketing.updateCampaignPack;
   cleanupStuckCampaignPacks = marketing.cleanupStuckCampaignPacks;
+  createCreativeFeedback = marketing.createCreativeFeedback;
+  getFeedbackByCreative = marketing.getFeedbackByCreative;
+  getFeedbackSummaryByCreative = marketing.getFeedbackSummaryByCreative;
+  updateCreativeFeedbackJudge = marketing.updateCreativeFeedbackJudge;
   getSites = system.getSites;
   getSiteById = system.getSiteById;
   getSiteByName = system.getSiteByName;

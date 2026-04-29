@@ -12,7 +12,10 @@ import {
   insertCreativeDnaSchema, insertProductPlaybookSchema,
   insertStrategyBriefSchema, insertTestHypothesisSchema,
   insertOrchestrationRunSchema,
+  insertCreativeFeedbackSchema,
 } from "@shared/schema";
+import { storage } from "../storage";
+import { callAI, OPENAI_FALLBACK_MODEL } from "../ai-provider";
 import * as productEngine from "../engines/product-engine";
 import * as brandbookEngine from "../engines/brandbook-engine";
 import * as strategyEngine from "../engines/strategy-engine";
@@ -1354,16 +1357,103 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
     }
   });
 
-  // Task #333 — ærlig status. Det finnes ingen leverandør- eller worker-
-  // implementasjon for kreativ-feedback (RLHF/judge-pipeline mangler).
-  // Returner 501 så frontend ikke later som om feedbacken ble lagret.
-  app.post("/api/ai/creative/feedback", requireAdmin, async (_req, res) => {
-    res.status(501).json({
-      error: "Ikke implementert",
-      code: "not_implemented",
-      message:
-        "Kreativ-feedback-pipeline er ikke implementert (ingen judge/RLHF-leverandør konfigurert). Bruk eksperiment-kvalifisering i marketing-center for kvantitativ vurdering inntil videre.",
-    });
+  // Task #360 — Kreativ-feedback-pipeline. Lagrer rating + valgfri judge-LLM-vurdering.
+  app.post("/api/ai/creative/feedback", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertCreativeFeedbackSchema.parse({
+        ...req.body,
+        raterId: req.body?.raterId ?? req.session.userId ?? null,
+      });
+
+      const creative = await storage.getAdCreative(parsed.creativeId);
+      if (!creative) {
+        return res.status(404).json({ error: "Kreativ ikke funnet" });
+      }
+
+      const feedback = await storage.createCreativeFeedback(parsed);
+
+      const runJudge = req.body?.runJudge !== false && process.env.OPENAI_API_KEY;
+      if (runJudge) {
+        const judgeText = [
+          `Headline: ${creative.headline ?? "(ingen)"}`,
+          `Primær tekst: ${creative.primaryText ?? "(ingen)"}`,
+          `Beskrivelse: ${creative.description ?? "(ingen)"}`,
+          `CTA: ${creative.callToAction ?? "(ingen)"}`,
+          `Reviewer-rating (1-5): ${parsed.rating}`,
+          `Reviewer-notater: ${parsed.notes ?? "(ingen)"}`,
+        ].join("\n");
+
+        try {
+          const result = await callAI({
+            forceProvider: "openai",
+            maxTokens: 400,
+            temperature: 0.2,
+            system:
+              "Du er en streng kreativ direktør for premium norsk hudpleie. Vurder annonsekreativen på en skala 0-10 (heltall) basert på hook, klarhet, troverdighet og merkevareharmoni. Returner JSON: {\"score\": number, \"notes\": string}.",
+            messages: [{ role: "user", content: judgeText }],
+          });
+
+          let score: number | null = null;
+          let notes: string | null = result.text?.slice(0, 1000) ?? null;
+          const jsonMatch = result.text.match(/\{[\s\S]*\}/);
+          if (jsonMatch) {
+            try {
+              const parsedJson = JSON.parse(jsonMatch[0]);
+              const rawScore = Number(parsedJson.score);
+              if (Number.isFinite(rawScore)) {
+                score = Math.max(0, Math.min(10, rawScore));
+              }
+              if (typeof parsedJson.notes === "string") {
+                notes = parsedJson.notes.slice(0, 1000);
+              }
+            } catch {
+              // beholder rå tekst
+            }
+          }
+
+          if (score !== null || notes) {
+            await storage.updateCreativeFeedbackJudge(feedback.id, {
+              judgeScore: score,
+              judgeNotes: notes,
+              judgeModel: OPENAI_FALLBACK_MODEL,
+            });
+            return res.status(201).json({
+              ...feedback,
+              judgeScore: score,
+              judgeNotes: notes,
+              judgeModel: OPENAI_FALLBACK_MODEL,
+            });
+          }
+        } catch (judgeError) {
+          console.warn("[CreativeFeedback] Judge LLM failed:", judgeError);
+        }
+      }
+
+      res.status(201).json(feedback);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to save creative feedback:", error);
+      res.status(500).json({ error: "Kunne ikke lagre feedback" });
+    }
+  });
+
+  app.get("/api/ai/creative/feedback", requireAdmin, async (req, res) => {
+    try {
+      const creativeId = (req.query.creativeId as string | undefined)?.trim();
+      if (!creativeId) {
+        return res.status(400).json({ error: "creativeId mangler" });
+      }
+      const [feedback, summary] = await Promise.all([
+        storage.getFeedbackByCreative(creativeId),
+        storage.getFeedbackSummaryByCreative(creativeId),
+      ]);
+      res.json({ feedback, summary });
+    } catch (error) {
+      console.error("Failed to fetch creative feedback:", error);
+      res.status(500).json({ error: "Kunne ikke hente feedback" });
+    }
   });
 
   seedDefaultEngines().catch(err => {
