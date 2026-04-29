@@ -147,3 +147,41 @@ export async function sendAbandonedCartSMS(phone: string, firstName: string, rec
     return false;
   }
 }
+
+// Task #437 — generisk admin-varsel for driftskø-overvåker. Bruker
+// `kindLabel` som communication-log-type-suffix slik at vi kan filtrere på
+// hvilken type drifts-alarm som ble sendt.
+export async function sendDriftskoAlertSms(
+  phone: string,
+  body: string,
+  kindLabel: string,
+): Promise<boolean> {
+  const toNumber = formatNorwegianPhone(phone);
+  const type = `driftsko_alert_${kindLabel}`;
+  try {
+    const client = await getTwilioClient();
+    const fromNumber = await getFromNumber();
+    await client.messages.create({ body, from: fromNumber, to: toNumber });
+    await logSms({
+      type,
+      recipientAddress: toNumber,
+      senderAddress: fromNumber,
+      textContent: body,
+      status: "sent",
+      relatedEntityType: "driftsko_alert",
+    });
+    return true;
+  } catch (error) {
+    await logSms({
+      type,
+      recipientAddress: toNumber,
+      senderAddress: "unknown",
+      textContent: body,
+      status: "failed",
+      errorMessage: error instanceof Error ? error.message : String(error),
+      relatedEntityType: "driftsko_alert",
+    });
+    console.error('[SMS] Failed to send driftskø alert SMS:', error);
+    return false;
+  }
+}

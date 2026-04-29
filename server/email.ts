@@ -545,3 +545,31 @@ export async function sendUserInviteEmail(params: {
     return false;
   }
 }
+
+// Task #437 — generisk admin-varsel for driftskø-overvåker. Bruker rå HTML
+// (ingen template-lookup) siden alarmene har deterministisk markup bygget i
+// notifications/driftsko-alerts.ts.
+export async function sendDriftskoAlertEmail(params: {
+  to: string;
+  subject: string;
+  html: string;
+  metadata?: Record<string, unknown>;
+}): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    const from = fromEmail || 'MatrixCORE <noreply@betakaroten.plus>';
+    await logAndSend(client, {
+      type: "driftsko_alert",
+      to: params.to,
+      from,
+      subject: params.subject,
+      html: params.html,
+      relatedEntityType: "driftsko_alert",
+      metadata: params.metadata,
+    });
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send driftskø alert:', error);
+    return false;
+  }
+}

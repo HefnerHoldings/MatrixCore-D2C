@@ -183,6 +183,7 @@ async function runQuickTasks(): Promise<void> {
     const { pollAllShipmentTracking } = await import("../services/threepl/tracking-poller");
     const { processBehavioralSessionAggregation } = await import("./behavior-jobs");
     const { processSourceHealthChecks } = await import("../jobs/source-health-check");
+    const { processDriftskoAlerts } = await import("../services/notifications/driftsko-alerts");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -195,9 +196,10 @@ async function runQuickTasks(): Promise<void> {
       pollAllShipmentTracking(),
       processBehavioralSessionAggregation(),
       processSourceHealthChecks(),
+      processDriftskoAlerts(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "TrackingPoller", "BehavioralAggregation", "SourceHealthChecks"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "TrackingPoller", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
