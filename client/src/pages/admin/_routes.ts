@@ -149,6 +149,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       klarna: "KlarnaBetalinger",
       // Samlet tjeneste-oversikt: SMS, e-post, AI, lagring, betalinger
       tjenester: "Tjenester",
+      // Task #392 — dedikert GA4-oppkoblingsflate (OAuth, property, sync)
+      ga4: "Ga4Konfig",
       // Task #260 — webhook-replay-side. Bruker en `:page/:step`-slug
       // (`betalinger/replay`) slik at URL-en ligger under
       // /admin/koblinger/betalinger/replay som spec'et i tasken.

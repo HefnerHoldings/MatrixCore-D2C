@@ -285,6 +285,9 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
       label: "INFRASTRUKTUR",
       items: [
         { id: "tjenester", label: "Tjenester",          icon: <span>◉</span>,  active: isActive("tjenester") },
+        // Task #392 — dedikert GA4-oppkoblingsflate (OAuth, property-velger,
+        // sync-historikk og frakobling) under Koblinger-hub.
+        { id: "ga4",       label: "GA4-kobling",        icon: <span>📈</span>, active: isActive("ga4") },
         { id: "webhooks",  label: "Webhooks",           icon: <span>↻</span>,  active: isActive("webhooks") },
         { id: "apinokler", label: "API-nøkler",         icon: <span>⌕</span>,  active: isActive("apinokler") },
         { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },

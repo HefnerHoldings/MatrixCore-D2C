@@ -17,7 +17,7 @@ import {
   useSubscriptionStats,
   useAtRiskSubscriptions,
   useInternalSubscriptions,
-  useSubscriptionPlans,
+  useSubscriptionPlansLite,
   usePauseSubscription,
   useResumeSubscription,
   useSkipNextSubscription,
@@ -249,7 +249,7 @@ function AlleAbonnementerSeksjon() {
     limit: PAGE_SIZE,
     offset,
   });
-  const plansQ = useSubscriptionPlans();
+  const plansQ = useSubscriptionPlansLite();
 
   // Klient-side filtrering for multi-plan (backend støtter bare én planId).
   const filteredRows = useMemo(() => {

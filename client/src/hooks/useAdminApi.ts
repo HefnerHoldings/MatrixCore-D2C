@@ -1802,7 +1802,7 @@ export interface SubscriptionPlanLite {
   active?: boolean;
 }
 
-export function useSubscriptionPlans() {
+export function useSubscriptionPlansLite() {
   return useQuery<SubscriptionPlanLite[]>({
     queryKey: ["/api/admin/subscription-plans"],
     queryFn: () => fetchJson<SubscriptionPlanLite[]>("/api/admin/subscription-plans"),
@@ -2681,6 +2681,7 @@ export function useSourceHealth(sourceId: string) {
     enabled: !!sourceId,
   });
 }
+
 // Task #393 — aggregert helse pr kilde, brukes av Koblinger-hub for å vise
 // HealthDot på hvert kilde-kort. Refetcher hvert minutt så bakgrunnsjobben blir
 // synlig uten manuell reload.
@@ -2819,4 +2820,97 @@ export async function fetchEngineOneTimeKey(tenantId: string): Promise<EngineOne
     throw new Error(`${res.status} ${res.statusText}`);
   }
   return res.json() as Promise<EngineOneTimeKeyResponse>;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GA4-koblingsflate (Task #392)
+// Hooks som driver `Ga4Konfig`-siden under Koblinger-hub. Status-hook
+// refetcher hvert 60. sekund slik at OAuth-callback og bakgrunns-syncer
+// blir synlige uten manuell reload.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface Ga4Status {
+  connected: boolean;
+  propertyId: string | null;
+  propertyName: string | null;
+  hasAnalyticsScope: boolean;
+  lastSyncAt: string | null;
+  rowsLast24h: number;
+}
+
+export interface Ga4Property {
+  name: string;
+  displayName: string;
+  propertyId: string;
+}
+
+export interface Ga4SyncHistoryEntry {
+  date: string;
+  syncedAt: string | null;
+  rowsImported: number;
+  sessions: number;
+  pageViews: number;
+  durationMs: number | null;
+  error: string | null;
+}
+
+export function useGa4Status() {
+  return useQuery<Ga4Status>({
+    queryKey: ["/api/ga4/status"],
+    queryFn: () => fetchJson<Ga4Status>("/api/ga4/status"),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useGa4Properties(enabled: boolean) {
+  return useQuery<{ properties: Ga4Property[] }>({
+    queryKey: ["/api/ga4/properties"],
+    queryFn: () => fetchJson<{ properties: Ga4Property[] }>("/api/ga4/properties"),
+    enabled,
+  });
+}
+
+export function useSelectGa4Property() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { propertyId: string; propertyName?: string }) =>
+      apiRequest("POST", "/api/ga4/select-property", input).then((r) => r.json()),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/ga4/status"] });
+      qc.invalidateQueries({ queryKey: ["/api/ga4/sync-history"] });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && q.queryKey[0] === "ga4-metrics" });
+    },
+  });
+}
+
+export function useTriggerGa4Sync() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiRequest("POST", "/api/ga4/sync").then((r) => r.json()),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/ga4/status"] });
+      qc.invalidateQueries({ queryKey: ["/api/ga4/sync-history"] });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && q.queryKey[0] === "ga4-metrics" });
+    },
+  });
+}
+
+export function useDisconnectGa4() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiRequest("DELETE", "/api/ga4/connection").then((r) => r.json()),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/ga4/status"] });
+      qc.invalidateQueries({ queryKey: ["/api/ga4/properties"] });
+      qc.invalidateQueries({ queryKey: ["/api/ga4/sync-history"] });
+      qc.invalidateQueries({ predicate: (q) => Array.isArray(q.queryKey) && q.queryKey[0] === "ga4-metrics" });
+    },
+  });
+}
+
+export function useGa4SyncHistory(days = 30) {
+  return useQuery<{ history: Ga4SyncHistoryEntry[]; days: number }>({
+    queryKey: ["/api/ga4/sync-history", days],
+    queryFn: () => fetchJson<{ history: Ga4SyncHistoryEntry[]; days: number }>(`/api/ga4/sync-history?days=${days}`),
+  });
 }
