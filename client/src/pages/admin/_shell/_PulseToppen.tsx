@@ -323,7 +323,7 @@ export default function PulseToppen() {
 
       {/* 1C · AI-pulsen — plassholder fram til Innsikt-motoren (bolk 6) */}
       <div
-        className="border-l-2 px-5 py-4 bg-slate-900 text-slate-100 rounded-md"
+        className="border border-l-2 border-slate-200 px-5 py-4 bg-stone-50 text-slate-800 rounded-md"
         style={{ borderLeftColor: GOLD }}
         data-testid="pulse-ai-stripe"
       >
@@ -336,20 +336,23 @@ export default function PulseToppen() {
           </div>
           <div className="flex-1">
             <div className="flex items-center gap-2 mb-1">
-              <span className="text-[10px] uppercase tracking-[0.18em] font-bold" style={{ color: GOLD }}>
+              <span className="text-[10px] uppercase tracking-[0.18em] font-bold text-slate-700">
                 AI-pulsen
               </span>
-              <span className="text-[10px] px-1.5 py-0.5 bg-slate-800 text-slate-300 uppercase tracking-wider font-medium">
+              <span
+                className="text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium"
+                style={{ backgroundColor: "#FAF3DC", color: "#8B6F1A" }}
+              >
                 Kommer
               </span>
             </div>
-            <p className="text-[13px] leading-snug text-slate-200">
+            <p className="text-[13px] leading-snug text-slate-700">
               Dagens viktigste forslag fra Innsikt-motoren havner her — én anbefaling per dag basert på salg,
               kampanjer, drift og innhold. Hvert forslag får ferdige handlingsvalg (utfør, utsett eller avvis)
               og lærer av valgene dine.
             </p>
             <div className="flex items-center gap-3 mt-3">
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[11px] text-slate-500">
                 Bygges som bolk 6 i dashboard-planen · regelmotor → språkmodell → læringssløyfe
               </span>
             </div>
