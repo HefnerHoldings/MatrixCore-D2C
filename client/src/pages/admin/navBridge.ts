@@ -79,6 +79,9 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     rapport: { kind: "hubPage", hub: "nettbutikk", page: "rapport" },
     ordre: { kind: "hubPage", hub: "nettbutikk", page: "ordre" },
     abo: { kind: "hubPage", hub: "nettbutikk", page: "abo" },
+    // Abonnement-tilleggsider (Task #386 — plan-editor + kampanje-editor).
+    "abo-kampanjer": { kind: "hubPage", hub: "nettbutikk", page: "abo-kampanjer" },
+    "abo-planer": { kind: "hubPage", hub: "nettbutikk", page: "abo-planer" },
     ref: { kind: "hubPage", hub: "nettbutikk", page: "ref" },
     svindel: { kind: "hubPage", hub: "nettbutikk", page: "svindel" },
     rabatt: { kind: "hubPage", hub: "nettbutikk", page: "rabatt" },
@@ -93,6 +96,14 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     rma: { kind: "hubPage", hub: "nettbutikk", page: "rma" },
     loyal: { kind: "hubPage", hub: "nettbutikk", page: "loyal" },
     gavekort: { kind: "hubPage", hub: "nettbutikk", page: "gavekort" },
+    // ØKONOMI-seksjon — alle pekte fra nettbutikkNav.
+    fakturaer: { kind: "hubPage", hub: "nettbutikk", page: "fakturaer" },
+    regnskap: { kind: "hubPage", hub: "nettbutikk", page: "regnskap" },
+    "regnskap-import": { kind: "hubPage", hub: "nettbutikk", page: "regnskap-import" },
+    inkasso: { kind: "hubPage", hub: "nettbutikk", page: "inkasso" },
+    // Task #301 — adferdsmotor (også eksponert via /admin/fraud/*-aliasene).
+    "fraud-profiles": { kind: "hubPage", hub: "nettbutikk", page: "fraud-profiles" },
+    "fraud-signatures": { kind: "hubPage", hub: "nettbutikk", page: "fraud-signatures" },
   },
   innhold: {
     studio: { kind: "hub", hub: "innhold" },
