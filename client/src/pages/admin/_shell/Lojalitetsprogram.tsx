@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, ACCENTS, useNerveNavSelect } from "./_shell";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, ACCENTS, useNerveNavSelect, useEscClose } from "./_shell";
 import { MedlemDetaljDrawerOverlay, MedlemRecord } from "./MedlemDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
+import { useToast } from "@/hooks/use-toast";
 import {
   useCustomerStats, useCustomers, useMonthlyRevenue,
   useLoyaltyPrograms, useLoyaltyRewards, adminModulesApi,
@@ -45,113 +46,331 @@ function nivaForCustomer(c: CustomerRow): { niva: NivaaKey; nesteNiva: NivaaKey 
 
 const slugifyMedlem = (n: string) => n.replace(/\s+/g, "-").toLowerCase();
 
-function NyttProgramDrawer({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [pointsPerNok, setPointsPerNok] = useState(10);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (!open) return null;
+// Felles høyre-side-drawer for begge create-skjemaer.
+//
+// - Lytter på Escape og låser bakgrunns-scroll via useEscClose (samme oppførsel
+//   som de andre overlayene i admin-en).
+// - Setter `role="dialog"` + `aria-modal` + `aria-labelledby` slik at
+//   skjermlesere kunngjør drawer-en som et modalt vindu.
+// - Auto-fokuserer første interaktive felt når drawer-en åpnes; ved Escape
+//   eller backdrop-klikk returnerer fokus til triggeren via `returnFocus`.
+function DrawerShell({
+  titleId,
+  title,
+  testId,
+  closeTestId,
+  onClose,
+  initialFocusRef,
+  children,
+}: {
+  titleId: string;
+  title: string;
+  testId: string;
+  closeTestId: string;
+  onClose: () => void;
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
+  children: React.ReactNode;
+}) {
+  useEscClose(onClose);
+  useEffect(() => {
+    const t = window.setTimeout(() => initialFocusRef?.current?.focus(), 0);
+    return () => window.clearTimeout(t);
+  }, [initialFocusRef]);
   return (
-    <div className="fixed inset-0 z-50 flex" data-testid="overlay-program-drawer">
-      <div className="flex-1 bg-black/40" onClick={onClose} />
+    <div className="fixed inset-0 z-50 flex" data-testid={testId} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div className="flex-1 bg-black/40" onClick={onClose} data-testid={`${testId}-backdrop`} />
       <div className="w-[420px] bg-white shadow-2xl p-6 overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">Nytt lojalitetsprogram</h2>
-          <button onClick={onClose} className="text-slate-500" data-testid="btn-close-drawer">✕</button>
+          <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-500 hover:text-slate-700 rounded p-1 -m-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+            aria-label="Lukk"
+            data-testid={closeTestId}
+          >✕</button>
         </div>
-        <div className="space-y-4">
-          <div>
-            <label className="text-[11px] tracking-wider uppercase text-slate-500">Navn</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-program-name" />
-          </div>
-          <div>
-            <label className="text-[11px] tracking-wider uppercase text-slate-500">Beskrivelse</label>
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 min-h-[80px]" data-testid="input-program-desc" />
-          </div>
-          <div>
-            <label className="text-[11px] tracking-wider uppercase text-slate-500">Poeng per NOK</label>
-            <input type="number" value={pointsPerNok} onChange={(e) => setPointsPerNok(parseInt(e.target.value) || 0)} className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2 tabular-nums" data-testid="input-program-points" />
-          </div>
-          {error && <div className="text-[12px] text-rose-600">{error}</div>}
-          <div className="flex justify-end gap-2 pt-4 border-t">
-            <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
-            <button
-              disabled={!name.trim() || saving}
-              onClick={async () => {
-                setSaving(true); setError(null);
-                try {
-                  await adminModulesApi.createLoyaltyProgram({ name: name.trim(), description: description || null, pointsPerNok, isActive: true });
-                  onSaved(); onClose();
-                  setName(""); setDescription(""); setPointsPerNok(10);
-                } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setSaving(false); }
-              }}
-              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
-              data-testid="btn-save-program"
-            >{saving ? "Lagrer…" : "Opprett program"}</button>
-          </div>
-        </div>
+        {children}
       </div>
     </div>
   );
 }
 
-function NyBelonningDrawer({ open, onClose, onSaved, programId }: { open: boolean; onClose: () => void; onSaved: () => void; programId: string | null }) {
+// Tall-felt der tom verdi tillates under skriving men oversettes til 0
+// ved lagring. Unngår "stuck at 0"-bug-en der `parseInt(e.target.value)||0`
+// nullstiller cursor-en hver gang feltet tømmes.
+function useNumberFieldState(initial: number, min = 0): {
+  raw: string;
+  setRaw: (s: string) => void;
+  numeric: number;
+  reset: () => void;
+} {
+  const [raw, setRaw] = useState(String(initial));
+  const numeric = useMemo(() => {
+    const n = parseInt(raw, 10);
+    if (!Number.isFinite(n)) return min;
+    return Math.max(min, n);
+  }, [raw, min]);
+  const reset = useCallback(() => setRaw(String(initial)), [initial]);
+  return { raw, setRaw, numeric, reset };
+}
+
+function NyttProgramDrawer({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
+  const { toast } = useToast();
   const [name, setName] = useState("");
-  const [pointsCost, setPointsCost] = useState(200);
-  const [valueText, setValueText] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [description, setDescription] = useState("");
+  const points = useNumberFieldState(10, 0);
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  const reset = useCallback(() => {
+    setName("");
+    setDescription("");
+    points.reset();
+  }, [points]);
+
+  // Reset alle felter når drawer-en lukkes så neste åpning starter blank.
+  useEffect(() => { if (!open) reset(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open]);
+
+  // onSaved trigger-ar parent sin refreshAll (invalidate-ar både programs og
+  // rewards), så ingen ekstra invalidateQueries her — unngår dobbelt-fetch.
+  const createProgram = useMutation({
+    mutationFn: (body: { name: string; description: string | null; pointsPerNok: number }) =>
+      adminModulesApi.createLoyaltyProgram({ ...body, isActive: true }),
+    onSuccess: (saved) => {
+      onSaved();
+      toast({ title: "Program opprettet", description: saved.name });
+      onClose();
+    },
+    onError: (err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      toast({ title: "Kunne ikke opprette program", description: message, variant: "destructive" });
+    },
+  });
+
   if (!open) return null;
+  const trimmedName = name.trim();
+  const canSave = trimmedName.length > 0 && !createProgram.isPending;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSave) return;
+    createProgram.mutate({
+      name: trimmedName,
+      description: description.trim() || null,
+      pointsPerNok: points.numeric,
+    });
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex" data-testid="overlay-reward-drawer">
-      <div className="flex-1 bg-black/40" onClick={onClose} />
-      <div className="w-[420px] bg-white shadow-2xl p-6 overflow-y-auto">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">Ny belønning</h2>
-          <button onClick={onClose} className="text-slate-500" data-testid="btn-close-reward-drawer">✕</button>
+    <DrawerShell
+      titleId="drawer-program-title"
+      title="Nytt lojalitetsprogram"
+      testId="overlay-program-drawer"
+      closeTestId="btn-close-drawer"
+      onClose={onClose}
+      initialFocusRef={nameRef}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label htmlFor="program-name" className="text-[11px] tracking-wider uppercase text-slate-500">Navn</label>
+          <input
+            id="program-name"
+            ref={nameRef}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+            maxLength={120}
+            className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            data-testid="input-program-name"
+          />
         </div>
-        {!programId && <StateNote tone="warn" testId="state-no-program">Opprett et program først.</StateNote>}
-        {programId && (
-          <div className="space-y-4">
-            <div>
-              <label className="text-[11px] tracking-wider uppercase text-slate-500">Navn</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-reward-name" />
-            </div>
-            <div>
-              <label className="text-[11px] tracking-wider uppercase text-slate-500">Poeng-kost</label>
-              <input type="number" value={pointsCost} onChange={(e) => setPointsCost(parseInt(e.target.value) || 0)} className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2 tabular-nums" data-testid="input-reward-cost" />
-            </div>
-            <div>
-              <label className="text-[11px] tracking-wider uppercase text-slate-500">Verdi (tekst, valgfri)</label>
-              <input value={valueText} onChange={(e) => setValueText(e.target.value)} placeholder="kr 100, gratis frakt …" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-reward-value" />
-            </div>
-            {error && <div className="text-[12px] text-rose-600">{error}</div>}
-            <div className="flex justify-end gap-2 pt-4 border-t">
-              <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
-              <button
-                disabled={!name.trim() || saving}
-                onClick={async () => {
-                  setSaving(true); setError(null);
-                  try {
-                    await adminModulesApi.createLoyaltyReward({ programId, name: name.trim(), kind: "coupon", pointsCost, valueText: valueText || null, isActive: true });
-                    onSaved(); onClose();
-                    setName(""); setValueText(""); setPointsCost(200);
-                  } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setSaving(false); }
-                }}
-                className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`}
-                data-testid="btn-save-reward"
-              >{saving ? "Lagrer…" : "Opprett belønning"}</button>
-            </div>
+        <div>
+          <label htmlFor="program-desc" className="text-[11px] tracking-wider uppercase text-slate-500">Beskrivelse</label>
+          <textarea
+            id="program-desc"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            maxLength={500}
+            className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 min-h-[80px] focus:outline-none focus:ring-1 focus:ring-blue-500"
+            data-testid="input-program-desc"
+          />
+        </div>
+        <div>
+          <label htmlFor="program-points" className="text-[11px] tracking-wider uppercase text-slate-500">Poeng per NOK</label>
+          <input
+            id="program-points"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={points.raw}
+            onChange={(e) => points.setRaw(e.target.value)}
+            className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2 tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500"
+            data-testid="input-program-points"
+          />
+          <div className="text-[11px] text-slate-500 mt-1">Hvor mange poeng en kunde tjener per krone brukt.</div>
+        </div>
+        {createProgram.isError && (
+          <div className="text-[12px] text-rose-600" data-testid="text-program-error">
+            {(createProgram.error as Error)?.message ?? "Ukjent feil"}
           </div>
         )}
-      </div>
-    </div>
+        <div className="flex justify-end gap-2 pt-4 border-t">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+            data-testid="btn-cancel-program"
+          >Avbryt</button>
+          <button
+            type="submit"
+            disabled={!canSave}
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed`}
+            data-testid="btn-save-program"
+          >{createProgram.isPending ? "Lagrer…" : "Opprett program"}</button>
+        </div>
+      </form>
+    </DrawerShell>
+  );
+}
+
+function NyBelonningDrawer({ open, onClose, onSaved, programId }: { open: boolean; onClose: () => void; onSaved: () => void; programId: string | null }) {
+  const { toast } = useToast();
+  const [name, setName] = useState("");
+  const points = useNumberFieldState(200, 0);
+  const [valueText, setValueText] = useState("");
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  const reset = useCallback(() => {
+    setName("");
+    setValueText("");
+    points.reset();
+  }, [points]);
+
+  useEffect(() => { if (!open) reset(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open]);
+
+  // Som over: onSaved håndterer cache-invalidering globalt.
+  const createReward = useMutation({
+    mutationFn: (body: { programId: string; name: string; pointsCost: number; valueText: string | null }) =>
+      adminModulesApi.createLoyaltyReward({ ...body, kind: "coupon", isActive: true }),
+    onSuccess: (saved) => {
+      onSaved();
+      toast({ title: "Belønning opprettet", description: saved.name });
+      onClose();
+    },
+    onError: (err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      toast({ title: "Kunne ikke opprette belønning", description: message, variant: "destructive" });
+    },
+  });
+
+  if (!open) return null;
+  const trimmedName = name.trim();
+  const canSave = !!programId && trimmedName.length > 0 && !createReward.isPending;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSave || !programId) return;
+    createReward.mutate({
+      programId,
+      name: trimmedName,
+      pointsCost: points.numeric,
+      valueText: valueText.trim() || null,
+    });
+  };
+
+  return (
+    <DrawerShell
+      titleId="drawer-reward-title"
+      title="Ny belønning"
+      testId="overlay-reward-drawer"
+      closeTestId="btn-close-reward-drawer"
+      onClose={onClose}
+      initialFocusRef={programId ? nameRef : undefined}
+    >
+      {!programId && (
+        <div className="space-y-4">
+          <StateNote tone="warn" testId="state-no-program">
+            Du må opprette et lojalitetsprogram før du kan legge til belønninger.
+          </StateNote>
+          <div className="flex justify-end pt-4 border-t">
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+              data-testid="btn-cancel-reward"
+            >Lukk</button>
+          </div>
+        </div>
+      )}
+      {programId && (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label htmlFor="reward-name" className="text-[11px] tracking-wider uppercase text-slate-500">Navn</label>
+            <input
+              id="reward-name"
+              ref={nameRef}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              maxLength={120}
+              className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              data-testid="input-reward-name"
+            />
+          </div>
+          <div>
+            <label htmlFor="reward-cost" className="text-[11px] tracking-wider uppercase text-slate-500">Poeng-kost</label>
+            <input
+              id="reward-cost"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={points.raw}
+              onChange={(e) => points.setRaw(e.target.value)}
+              className="mt-1 w-32 text-sm border border-slate-200 rounded-md px-3 py-2 tabular-nums focus:outline-none focus:ring-1 focus:ring-blue-500"
+              data-testid="input-reward-cost"
+            />
+            <div className="text-[11px] text-slate-500 mt-1">Sett 0 for belønninger som tildeles automatisk.</div>
+          </div>
+          <div>
+            <label htmlFor="reward-value" className="text-[11px] tracking-wider uppercase text-slate-500">Verdi (tekst, valgfri)</label>
+            <input
+              id="reward-value"
+              value={valueText}
+              onChange={(e) => setValueText(e.target.value)}
+              placeholder="kr 100, gratis frakt …"
+              maxLength={120}
+              className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              data-testid="input-reward-value"
+            />
+          </div>
+          {createReward.isError && (
+            <div className="text-[12px] text-rose-600" data-testid="text-reward-error">
+              {(createReward.error as Error)?.message ?? "Ukjent feil"}
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-4 border-t">
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+              data-testid="btn-cancel-reward"
+            >Avbryt</button>
+            <button
+              type="submit"
+              disabled={!canSave}
+              className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed`}
+              data-testid="btn-save-reward"
+            >{createReward.isPending ? "Lagrer…" : "Opprett belønning"}</button>
+          </div>
+        </form>
+      )}
+    </DrawerShell>
   );
 }
 
 export default function Lojalitetsprogram() {
   const qc = useQueryClient();
+  const { toast } = useToast();
   const statsQ = useCustomerStats();
   const customersQ = useCustomers({ limit: 10 });
   const revenueQ = useMonthlyRevenue(12);
@@ -206,21 +425,37 @@ export default function Lojalitetsprogram() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
-  const refreshAll = () => {
+  const refreshAll = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["/api/admin/loyalty/programs"] });
     qc.invalidateQueries({ queryKey: ["/api/admin/loyalty/rewards"] });
-  };
+  }, [qc]);
 
-  const deleteReward = async (r: LoyaltyRewardRow) => {
-    if (!confirm(`Slette belønningen «${r.name}»?`)) return;
-    await adminModulesApi.deleteLoyaltyReward(r.id);
-    refreshAll();
-  };
-  const deleteProgram = async (p: LoyaltyProgramRow) => {
-    if (!confirm(`Slette programmet «${p.name}» og alle belønningene?`)) return;
-    await adminModulesApi.deleteLoyaltyProgram(p.id);
-    refreshAll();
-  };
+  // Slett-handlere bruker fortsatt window.confirm for å holde flow-en enkel,
+  // men gir nå tydelig toast-tilbakemelding på suksess/feil i stedet for å
+  // svelge feil i bakgrunnen.
+  const deleteReward = useCallback(async (r: LoyaltyRewardRow) => {
+    if (!window.confirm(`Slette belønningen «${r.name}»?`)) return;
+    try {
+      await adminModulesApi.deleteLoyaltyReward(r.id);
+      refreshAll();
+      toast({ title: "Belønning slettet", description: r.name });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      toast({ title: "Sletting feilet", description: message, variant: "destructive" });
+    }
+  }, [refreshAll, toast]);
+
+  const deleteProgram = useCallback(async (p: LoyaltyProgramRow) => {
+    if (!window.confirm(`Slette programmet «${p.name}» og alle belønningene?`)) return;
+    try {
+      await adminModulesApi.deleteLoyaltyProgram(p.id);
+      refreshAll();
+      toast({ title: "Program slettet", description: p.name });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      toast({ title: "Sletting feilet", description: message, variant: "destructive" });
+    }
+  }, [refreshAll, toast]);
 
   return (
     <>
@@ -232,8 +467,20 @@ export default function Lojalitetsprogram() {
       nav={nav} accent={accent}
       headerActions={
         <>
-          <button onClick={() => setOpenProgramDrawer(true)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-nytt-program">+ Nytt program</button>
-          <button onClick={() => setOpenRewardDrawer(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ny-belonning">+ Ny belønning</button>
+          <button
+            type="button"
+            onClick={() => setOpenProgramDrawer(true)}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50"
+            data-testid="btn-nytt-program"
+          >+ Nytt program</button>
+          <button
+            type="button"
+            onClick={() => setOpenRewardDrawer(true)}
+            disabled={!activeProgramId}
+            title={activeProgramId ? "Opprett ny belønning" : "Opprett et program først"}
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed`}
+            data-testid="btn-ny-belonning"
+          >+ Ny belønning</button>
         </>
       }
     >
