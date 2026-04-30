@@ -1,8 +1,91 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { LagerDetaljDrawerOverlay, LagerRecord } from "./LagerDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, useWooSyncStatus, formatRelative, rowKeyboardProps, type ProductRow } from "@/hooks/useAdminApi";
+
+// Task #450 — multi-warehouse matrise + transfer-wizard.
+interface WarehouseRow { id: string; code: string; name: string; isDefault: boolean; isActive: boolean }
+interface InvCell { warehouseId: string; warehouseCode: string; quantity: number; reserved: number }
+interface InvRow { sku: string; productName: string; totalStock: number; priceOre: number | null; threshold: number; perWarehouse: InvCell[] }
+interface MatrixResponse { warehouses: WarehouseRow[]; rows: InvRow[] }
+
+interface TransferLine { sku: string; quantity: number }
+function NyTransferOverlay({ warehouses, onClose, onCreated }: { warehouses: WarehouseRow[]; onClose: () => void; onCreated: () => void }) {
+  const [fromId, setFromId] = useState(warehouses[0]?.id ?? "");
+  const [toId, setToId] = useState(warehouses[1]?.id ?? warehouses[0]?.id ?? "");
+  const [notes, setNotes] = useState("");
+  const [lines, setLines] = useState<TransferLine[]>([{ sku: "", quantity: 1 }]);
+  const [error, setError] = useState<string | null>(null);
+  const accent = ACCENTS.blue;
+  const submit = async () => {
+    setError(null);
+    if (fromId === toId) { setError("Fra og til må være ulike"); return; }
+    const cleanLines = lines.filter((l) => l.sku.trim() && l.quantity > 0);
+    if (cleanLines.length === 0) { setError("Minst én linje kreves"); return; }
+    try {
+      const r = await fetch("/api/admin/inventory/transfers", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fromWarehouseId: fromId, toWarehouseId: toId, notes: notes || null, items: cleanLines }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+      onCreated();
+      onClose();
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+  };
+  return (
+    <div className="fixed inset-0 bg-slate-900/40 z-50 flex items-start justify-center pt-12 overflow-auto" data-testid="overlay-ny-transfer">
+      <div className="bg-white border border-slate-200 w-full max-w-2xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="text-lg font-semibold">Ny lager-overføring</div>
+          <button className="text-slate-400 hover:text-slate-700" onClick={onClose} data-testid="btn-lukk-transfer">×</button>
+        </div>
+        {error && <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2">{error}</div>}
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-sm">
+            <div className="text-slate-500 mb-1">Fra</div>
+            <select className="w-full border border-slate-200 px-2 py-1.5" value={fromId} onChange={(e) => setFromId(e.target.value)} data-testid="select-from">
+              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </label>
+          <label className="block text-sm">
+            <div className="text-slate-500 mb-1">Til</div>
+            <select className="w-full border border-slate-200 px-2 py-1.5" value={toId} onChange={(e) => setToId(e.target.value)} data-testid="select-to">
+              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </label>
+        </div>
+        <div>
+          <div className="text-sm text-slate-700 font-medium mb-2">Linjer</div>
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase"><tr><th className="text-left">SKU</th><th className="text-right">Antall</th><th /></tr></thead>
+            <tbody>
+              {lines.map((l, i) => (
+                <tr key={i} className="border-b border-slate-50">
+                  <td><input className="w-full border border-slate-200 px-2 py-1" value={l.sku} onChange={(e) => setLines((arr) => arr.map((x, j) => j === i ? { ...x, sku: e.target.value } : x))} data-testid={`input-tr-sku-${i}`} /></td>
+                  <td><input type="number" min={1} className="w-20 text-right border border-slate-200 px-2 py-1" value={l.quantity} onChange={(e) => setLines((arr) => arr.map((x, j) => j === i ? { ...x, quantity: Number(e.target.value) || 0 } : x))} data-testid={`input-tr-qty-${i}`} /></td>
+                  <td className="text-right"><button className="text-rose-600 text-xs" onClick={() => setLines((arr) => arr.filter((_, j) => j !== i))} data-testid={`btn-fjern-tr-${i}`}>Fjern</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button className="text-xs text-blue-600 mt-2" onClick={() => setLines((arr) => [...arr, { sku: "", quantity: 1 }])} data-testid="btn-legg-til-tr-linje">+ Legg til linje</button>
+        </div>
+        <label className="block text-sm">
+          <div className="text-slate-500 mb-1">Notater</div>
+          <textarea className="w-full border border-slate-200 px-2 py-1.5" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="textarea-tr-notes" />
+        </label>
+        <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+          <button className="text-sm border border-slate-200 px-4 py-1.5 hover:bg-slate-50" onClick={onClose} data-testid="btn-avbryt-transfer">Avbryt</button>
+          <button className={`text-sm ${accent.bg} text-white px-4 py-1.5`} onClick={submit} data-testid="btn-opprett-transfer">Opprett overføring</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const accent = ACCENTS.blue;
 
@@ -45,6 +128,41 @@ export default function Lager() {
   const productsQ = useProducts({ limit: 100 });
   const statsQ = useProductStats();
   const syncQ = useWooSyncStatus();
+  const qc = useQueryClient();
+  const [showTransfer, setShowTransfer] = useState(false);
+  const matrixQ = useQuery<MatrixResponse>({
+    queryKey: ["/api/admin/inventory/by-warehouse"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/inventory/by-warehouse", { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+  });
+  const transfersQ = useQuery<{ transfers: Array<{ id: string; reference: string; status: string; fromWarehouseId: string; toWarehouseId: string; createdAt: string; items: Array<{ sku: string; quantity: number }> }> }>({
+    queryKey: ["/api/admin/inventory/transfers"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/inventory/transfers", { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+  });
+  const transferAction = useMutation({
+    mutationFn: async ({ id, action }: { id: string; action: "ship" | "receive" | "cancel" }) => {
+      const r = await fetch(`/api/admin/inventory/transfers/${id}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/inventory/transfers"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/inventory/by-warehouse"] });
+    },
+  });
+  const matrix = matrixQ.data;
+  const warehousesForOverlay = matrix?.warehouses ?? [];
 
   const all: ProductRow[] = productsQ.data || [];
   const stats = statsQ.data;
@@ -210,6 +328,92 @@ export default function Lager() {
         </Card>
       </div>
 
+      <Card
+        title="Lager pr. lokasjon"
+        subtitle={matrix ? `${matrix.rows.length} SKU-er fordelt på ${matrix.warehouses.length} lokasjon(er)` : "Henter…"}
+        className="col-span-12"
+        action={
+          <button
+            className={`text-sm ${accent.bg} text-white px-3 py-1.5`}
+            onClick={() => setShowTransfer(true)}
+            disabled={!matrix || matrix.warehouses.length < 2}
+            data-testid="btn-ny-transfer"
+          >+ Ny overføring</button>
+        }
+      >
+        {matrixQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-matrix-loading">Henter lager-matrise…</div>}
+        {matrixQ.error && <div className="text-sm text-rose-700 px-3 py-2" data-testid="state-matrix-error">Kunne ikke hente: {(matrixQ.error as Error).message}</div>}
+        {matrix && matrix.rows.length === 0 && (
+          <div className="text-sm text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100" data-testid="state-matrix-empty">
+            Ingen lagerbeholdning registrert ennå. Ved første order-decrement eller lager-justering vil rader dukke opp her.
+          </div>
+        )}
+        {matrix && matrix.rows.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+                <tr>
+                  <th className="text-left py-2">SKU</th>
+                  <th className="text-left">Produkt</th>
+                  {matrix.warehouses.map((w) => <th key={w.id} className="text-right">{w.code}</th>)}
+                  <th className="text-right">Sum</th>
+                </tr>
+              </thead>
+              <tbody>
+                {matrix.rows.slice(0, 50).map((r) => (
+                  <tr key={r.sku} className="border-b border-slate-50" data-testid={`row-matrix-${r.sku}`}>
+                    <td className="py-2 font-mono text-xs">{r.sku}</td>
+                    <td className="font-medium text-slate-800">{r.productName}</td>
+                    {matrix.warehouses.map((w) => {
+                      const cell = r.perWarehouse.find((c) => c.warehouseId === w.id);
+                      return <td key={w.id} className="text-right tabular-nums" data-testid={`cell-${r.sku}-${w.code}`}>{cell?.quantity ?? 0}</td>;
+                    })}
+                    <td className="text-right tabular-nums font-medium">{r.totalStock}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Card title="Lager-overføringer" subtitle={transfersQ.data ? `${transfersQ.data.transfers.length} overføringer` : "Henter…"} className="col-span-12">
+        {transfersQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-transfers-loading">Henter…</div>}
+        {transfersQ.data && transfersQ.data.transfers.length === 0 && (
+          <div className="text-sm text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100" data-testid="state-transfers-empty">
+            Ingen overføringer registrert ennå.
+          </div>
+        )}
+        {transfersQ.data && transfersQ.data.transfers.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr><th className="text-left py-2">Ref</th><th className="text-left">Status</th><th className="text-left">Linjer</th><th className="text-right">Opprettet</th><th className="text-right">Handlinger</th></tr>
+            </thead>
+            <tbody>
+              {transfersQ.data.transfers.map((t) => (
+                <tr key={t.id} className="border-b border-slate-50" data-testid={`row-transfer-${t.reference}`}>
+                  <td className="py-2 font-mono text-xs">{t.reference}</td>
+                  <td>
+                    <StatusPill tone={t.status === "received" ? "ok" : t.status === "in_transit" ? "info" : t.status === "cancelled" ? "crit" : "neutral"}>
+                      {t.status === "draft" ? "Utkast" : t.status === "in_transit" ? "Underveis" : t.status === "received" ? "Mottatt" : "Kansellert"}
+                    </StatusPill>
+                  </td>
+                  <td className="text-xs text-slate-500">{t.items.map((i) => `${i.sku}×${i.quantity}`).join(", ")}</td>
+                  <td className="text-right text-xs text-slate-500">{new Date(t.createdAt).toLocaleString("nb-NO")}</td>
+                  <td className="text-right">
+                    <div className="flex justify-end gap-2 text-xs">
+                      {t.status === "draft" && <button className={`${accent.text} hover:underline`} onClick={() => transferAction.mutate({ id: t.id, action: "ship" })} data-testid={`btn-ship-${t.reference}`}>Send</button>}
+                      {t.status === "in_transit" && <button className={`${accent.text} hover:underline`} onClick={() => transferAction.mutate({ id: t.id, action: "receive" })} data-testid={`btn-receive-${t.reference}`}>Motta</button>}
+                      {(t.status === "draft" || t.status === "in_transit") && <button className="text-rose-600 hover:underline" onClick={() => transferAction.mutate({ id: t.id, action: "cancel" })} data-testid={`btn-cancel-${t.reference}`}>Kanseller</button>}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+
       <Card title="Datakilde" subtitle="Hvor henter vi lagerdata fra?" className="col-span-12">
         <div className="text-sm text-slate-600 leading-relaxed space-y-2">
           <p>Denne siden viser kun katalog-metadata fra hovedappens products-tabell. Faktiske beholdninger (antall på lager, plassering, etterforsyning, leverandør-ledetid) hentes ikke ennå.</p>
@@ -218,6 +422,16 @@ export default function Lager() {
       </Card>
     </NerveShell>
     {valgtLager && <LagerDetaljDrawerOverlay record={valgtLager} onClose={() => setValgtLager(null)} />}
+    {showTransfer && (
+      <NyTransferOverlay
+        warehouses={warehousesForOverlay}
+        onClose={() => setShowTransfer(false)}
+        onCreated={() => {
+          qc.invalidateQueries({ queryKey: ["/api/admin/inventory/transfers"] });
+          qc.invalidateQueries({ queryKey: ["/api/admin/inventory/by-warehouse"] });
+        }}
+      />
+    )}
     </>
   );
 }

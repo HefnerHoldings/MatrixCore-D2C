@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, LineChart, Donut, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
-import { useTrackedKeywords, useAiVisibility, formatRelative } from "@/hooks/useAdminApi";
+import { useTrackedKeywords, useAiVisibility, useGscTopPages, formatRelative } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
@@ -22,6 +22,7 @@ export default function SeoRadar() {
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const kwQ = useTrackedKeywords();
   const aiQ = useAiVisibility();
+  const gscPagesQ = useGscTopPages(7);
 
   const allKw = useMemo(() => kwQ.data ?? [], [kwQ.data]);
 
@@ -294,6 +295,39 @@ export default function SeoRadar() {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          )}
+        </Card>
+
+        {/* Task #448 — Topp-sider fra Google Search Console (gsc_metrics, siste 7 dager). */}
+        <Card title="Topp-sider · Google Search Console" subtitle="Siste 7 dager · klikk · visninger · CTR · snittposisjon" className="col-span-12">
+          {gscPagesQ.isLoading && <StateNote testId="state-gsc-loading">Henter…</StateNote>}
+          {gscPagesQ.isError && <StateNote testId="state-gsc-error">Kunne ikke hente Search Console-data.</StateNote>}
+          {gscPagesQ.isSuccess && (gscPagesQ.data?.rows.length ?? 0) === 0 && (
+            <StateNote testId="state-gsc-empty">Ingen GSC-data tilgjengelig ennå. Daglig synk fyller tabellen.</StateNote>
+          )}
+          {gscPagesQ.isSuccess && (gscPagesQ.data?.rows.length ?? 0) > 0 && (
+            <table className="w-full text-sm" data-testid="table-gsc-top-pages">
+              <thead>
+                <tr className="text-left text-[11px] uppercase tracking-wider text-slate-500">
+                  <th className="py-2">Side</th>
+                  <th className="text-right">Klikk</th>
+                  <th className="text-right">Visninger</th>
+                  <th className="text-right">CTR %</th>
+                  <th className="text-right">Posisjon</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gscPagesQ.data!.rows.map((r, i) => (
+                  <tr key={r.pageUrl} className="border-b border-slate-50 last:border-0" data-testid={`row-gsc-page-${i}`}>
+                    <td className="py-2.5 truncate max-w-[420px] text-slate-800" title={r.pageUrl}>{r.pageUrl}</td>
+                    <td className="text-right tabular-nums font-semibold text-slate-800">{r.clicks}</td>
+                    <td className="text-right tabular-nums text-slate-600">{r.impressions}</td>
+                    <td className="text-right tabular-nums text-slate-600">{r.ctr}</td>
+                    <td className="text-right tabular-nums text-slate-600">{r.position}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           )}

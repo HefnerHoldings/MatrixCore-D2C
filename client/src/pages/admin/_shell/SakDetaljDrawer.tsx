@@ -1,5 +1,24 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEscClose, StatusPill } from "./_shell";
 import { getSakDrawerData } from "./drawerData";
+import { fetchJson } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/queryClient";
+
+interface KbArticle {
+  id: string;
+  title: string;
+  body: string;
+  tags: string[] | null;
+  usageCount: number;
+}
+
+interface CloseCaseResult {
+  ok: boolean;
+  ticketRef: string;
+  csatPath: string;
+  expiresAt: number;
+}
 
 function FadedParent() {
   return (
@@ -58,6 +77,34 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
   useEscClose(onClose);
   const r: SakRecord = record ?? standardRecord;
   const data = getSakDrawerData(r);
+  const qc = useQueryClient();
+  const [closeStatus, setCloseStatus] = useState<{ kind: "ok" | "err"; msg: string; csatUrl?: string } | null>(null);
+
+  // Hent topp-3 kunnskapsbase-artikler som matcher kundens siste melding.
+  // Vi sender hele meldingsteksten inn — server-siden gjør ILIKE-søk i
+  // tittel + brødtekst og returnerer mest brukte/nyeste først.
+  const sisteKundeMelding = data.samtale.filter((m) => m.fra === "kunde").slice(-1)[0]?.tekst ?? r.preview;
+  const kbQ = useQuery<{ rows: KbArticle[] }>({
+    queryKey: ["/api/admin/kb/search", sisteKundeMelding],
+    queryFn: () => fetchJson(`/api/admin/kb/search?q=${encodeURIComponent(sisteKundeMelding)}&limit=3`),
+    enabled: sisteKundeMelding.trim().length > 0,
+    staleTime: 30_000,
+  });
+
+  const closeM = useMutation<CloseCaseResult>({
+    mutationFn: async () => {
+      const resp = await apiRequest("POST", `/api/admin/inbox/cases/${encodeURIComponent(r.id)}/close`);
+      return resp.json();
+    },
+    onSuccess: (res) => {
+      const fullUrl = window.location.origin + res.csatPath;
+      setCloseStatus({ kind: "ok", msg: "Sak markert som løst — CSAT-link generert.", csatUrl: fullUrl });
+      qc.invalidateQueries({ queryKey: ["/api/admin/inbox/sla-status"] });
+      qc.invalidateQueries({ queryKey: ["communicationLogs"] });
+    },
+    onError: (err) => setCloseStatus({ kind: "err", msg: (err as Error).message || "Kunne ikke lukke sak" }),
+  });
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-sak-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-sak-detalj" />
@@ -144,6 +191,39 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
               <span className="text-[10px] text-slate-500">Sonnet · varm tone</span>
             </div>
             <p className="text-[13px] text-slate-800 leading-relaxed bg-white border border-blue-100 rounded-md p-2.5" data-testid="text-ai-utkast">{data.aiUtkast}</p>
+
+            {/* KB-forslag: konkrete artikler fra kunnskapsbasen som matcher
+                kundens spørsmål. Klikk på en artikkel teller usageCount opp
+                så drift ser hvilke artikler som faktisk brukes. */}
+            <div className="mt-3 pt-3 border-t border-blue-100">
+              <div className="text-[10px] font-semibold tracking-wider text-blue-700 uppercase mb-1.5 flex items-center gap-1.5">
+                <span>📚</span> Foreslåtte artikler fra kunnskapsbasen
+              </div>
+              {kbQ.isLoading && (
+                <div className="text-[11px] text-slate-500" data-testid="state-kb-loading">Søker i kunnskapsbasen…</div>
+              )}
+              {kbQ.isError && (
+                <div className="text-[11px] text-rose-600" data-testid="state-kb-error">Feil: {(kbQ.error as Error).message}</div>
+              )}
+              {kbQ.isSuccess && (kbQ.data.rows.length === 0 ? (
+                <div className="text-[11px] text-slate-500" data-testid="state-kb-empty">Ingen matchende artikler — vurder å opprette en.</div>
+              ) : (
+                <ul className="space-y-1.5" data-testid="list-kb-suggestions">
+                  {kbQ.data.rows.map((art) => (
+                    <li key={art.id} className="bg-white border border-blue-100 rounded-md p-2" data-testid={`kb-suggestion-${art.id}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[12px] font-semibold text-slate-800 truncate">{art.title}</div>
+                          <div className="text-[11px] text-slate-500 line-clamp-2">{art.body}</div>
+                        </div>
+                        <span className="text-[10px] text-slate-400 tabular-nums shrink-0">×{art.usageCount}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ))}
+            </div>
+
             <div className="flex items-center justify-end gap-1.5 mt-2">
               <button className="text-[11px] text-slate-500 hover:text-slate-800 px-2 py-1" data-testid="btn-ai-avvis">Avvis</button>
               <button className="text-[11px] text-slate-700 hover:text-slate-900 px-2 py-1" data-testid="btn-ai-rediger">Rediger</button>
@@ -169,9 +249,48 @@ export function SakDetaljDrawerOverlay({ onClose, record }: { onClose: () => voi
           </section>
         </div>
 
+        {closeStatus && (
+          <div className="px-6 pt-3" data-testid="state-close-status">
+            {closeStatus.kind === "ok" ? (
+              <div className="rounded-md border border-emerald-200 bg-emerald-50 p-2.5 text-[12px] text-emerald-900">
+                <div className="font-semibold">{closeStatus.msg}</div>
+                {closeStatus.csatUrl && (
+                  <div className="mt-1 flex items-center gap-2">
+                    <input
+                      readOnly
+                      value={closeStatus.csatUrl}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="flex-1 text-[11px] font-mono bg-white border border-emerald-200 rounded px-2 py-1 truncate"
+                      data-testid="input-csat-url"
+                    />
+                    <button
+                      type="button"
+                      className="text-[11px] bg-emerald-700 text-white rounded px-2 py-1 hover:bg-emerald-800"
+                      onClick={() => navigator.clipboard?.writeText(closeStatus.csatUrl!)}
+                      data-testid="btn-copy-csat-url"
+                    >
+                      Kopier
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-md border border-rose-200 bg-rose-50 p-2.5 text-[12px] text-rose-900" data-testid="text-close-error">
+                {closeStatus.msg}
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-eskaler">Eskaler</button>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-marker-lost">Marker som løst</button>
+          <button
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+            data-testid="btn-marker-lost"
+            disabled={closeM.isPending || closeStatus?.kind === "ok"}
+            onClick={() => closeM.mutate()}
+          >
+            {closeM.isPending ? "Lukker…" : closeStatus?.kind === "ok" ? "Løst" : "Marker som løst"}
+          </button>
           <button className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-send-svar">Send svar</button>
         </div>
       </div>

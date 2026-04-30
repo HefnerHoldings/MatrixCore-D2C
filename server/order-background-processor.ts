@@ -101,6 +101,12 @@ async function runBackgroundTasks(ctx: BackgroundOrderContext): Promise<void> {
     await sendConfirmationEmailSafe(ctx, wooResult.orderId);
 
     await createPendingConversionSafe(ctx, wooResult.orderId);
+
+    // Task #453 — Lojalitet & affiliate. Begge kallene er idempotente per
+    // (kunde,ordre) / (partner,ordre), så det er trygt å re-kjøre dem ved
+    // re-prosessering. Feil her må ikke ødelegge selve ordre-flyten.
+    await awardLoyaltyForOrderSafe(ctx, orderValue);
+    await attributeAffiliateCommissionSafe(ctx, orderValue);
   } else {
     await storage.updateOrderStatus(localOrderId, "woo_failed");
     invalidateOrderCaches();
@@ -381,3 +387,64 @@ async function runNewsletterSignup(orderData: {
   }
 }
 
+
+// =====================================================================
+// Task #453 — Lojalitet & affiliate-attribuering
+// =====================================================================
+// Disse to helperne kjører etter at en ordre er bekreftet i WooCommerce:
+//   1. `awardLoyaltyForOrderSafe` slår opp/oppretter en customers-rad fra
+//      ordre-detaljene (kunde-ID lever ikke på orders direkte) og tildeler
+//      poeng via lojalitets-tjenestens idempotente earn-engine.
+//   2. `attributeAffiliateCommissionSafe` matcher utm_source på ordren mot
+//      partners.utm_sources og bokfører kommisjon til partneren.
+// Begge kallene logger og svelger feil — vi skal aldri bryte ordre-flyten
+// pga lojalitets- eller affiliate-feil.
+async function awardLoyaltyForOrderSafe(
+  ctx: BackgroundOrderContext,
+  orderValue: number,
+): Promise<void> {
+  try {
+    const { localOrderId, orderData } = ctx;
+    // Ordren har allerede fått `customerId` satt i routes/orders.ts via
+    // `upsertCustomerByPhone`. Det er kilden til sannhet — re-lookup på
+    // telefon her er en safety-net om customerId av en eller annen grunn
+    // mangler.
+    const order = await storage.getOrderById(localOrderId);
+    let customerId: string | null = order?.customerId ?? null;
+    if (!customerId && orderData.phone) {
+      const customer = await storage.getCustomerByPhone(orderData.phone);
+      customerId = customer?.id ?? null;
+    }
+    if (!customerId) return;
+    const { awardPurchasePoints } = await import("./services/loyalty-service");
+    await awardPurchasePoints({
+      customerId,
+      orderId: localOrderId,
+      orderTotalOre: Math.round(orderValue),
+    });
+  } catch (err) {
+    logger.error("BackgroundOrder", `Loyalty award failed for order ${ctx.localOrderId}`, {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+async function attributeAffiliateCommissionSafe(
+  ctx: BackgroundOrderContext,
+  orderValue: number,
+): Promise<void> {
+  try {
+    const { localOrderId, orderData } = ctx;
+    if (!orderData.utmSource) return;
+    const { attributeOrderToPartner } = await import("./services/affiliate-commission-service");
+    await attributeOrderToPartner({
+      orderId: localOrderId,
+      utmSource: orderData.utmSource,
+      baseAmountOre: Math.round(orderValue),
+    });
+  } catch (err) {
+    logger.error("BackgroundOrder", `Affiliate attribution failed for order ${ctx.localOrderId}`, {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}

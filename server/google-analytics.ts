@@ -450,3 +450,92 @@ export async function getGa4SyncHistory(days = 30): Promise<GA4SyncHistoryEntry[
     error: null,
   }));
 }
+
+// =====================================================================
+// Task #448 — daglig kanal-/dimensjonsbasert pull til ga4_metrics. Brukes
+// av RapportBygger til å bygge sesjonsfordeling per kanal/source over tid.
+// Idempotent pga. unique-index (property_id, date, dimension, dimension_value).
+// =====================================================================
+
+export async function syncGa4ChannelMetrics(args: {
+  daysBack?: number;
+  dimensions?: ("sessionDefaultChannelGroup" | "sessionSource" | "sessionMedium" | "deviceCategory" | "country")[];
+} = {}): Promise<{ synced: number; errors: string[] }> {
+  const errors: string[] = [];
+  let synced = 0;
+
+  const propertyId = await getSelectedPropertyId();
+  if (!propertyId) {
+    return { synced: 0, errors: ["Ingen GA4-property valgt"] };
+  }
+
+  const daysBack = Math.max(1, args.daysBack ?? 1);
+  const target = new Date();
+  target.setUTCDate(target.getUTCDate() - daysBack);
+  const dateStr = target.toISOString().slice(0, 10);
+  const dateGa = dateStr.replace(/-/g, "");
+
+  const dims = args.dimensions ?? ["sessionDefaultChannelGroup", "deviceCategory"];
+
+  try {
+    const credentials = await getCredentials();
+    const accessToken = await getAccessToken(credentials);
+    const { db } = await import("./db");
+    const { ga4Metrics } = await import("@shared/schema");
+
+    for (const dimension of dims) {
+      const response = await fetch(`${GA4_DATA_API_BASE}/properties/${propertyId}:runReport`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          dateRanges: [{ startDate: dateStr, endDate: dateStr }],
+          dimensions: [{ name: "date" }, { name: dimension }],
+          metrics: [
+            { name: "sessions" },
+            { name: "totalUsers" },
+            { name: "screenPageViews" },
+            { name: "conversions" },
+            { name: "totalRevenue" },
+          ],
+        }),
+      });
+      if (!response.ok) {
+        errors.push(`${dimension}: ${response.status} ${await response.text()}`);
+        continue;
+      }
+      const data = await response.json() as any;
+      for (const row of data.rows ?? []) {
+        const rowDate = row.dimensionValues?.[0]?.value ?? dateGa;
+        const dimValue = row.dimensionValues?.[1]?.value ?? "(other)";
+        const mv = row.metricValues ?? [];
+        const formattedDate = new Date(`${rowDate.slice(0, 4)}-${rowDate.slice(4, 6)}-${rowDate.slice(6, 8)}`);
+        try {
+          await db
+            .insert(ga4Metrics)
+            .values({
+              propertyId,
+              date: formattedDate,
+              dimension,
+              dimensionValue: dimValue,
+              sessions: parseInt(mv[0]?.value ?? "0"),
+              users: parseInt(mv[1]?.value ?? "0"),
+              pageViews: parseInt(mv[2]?.value ?? "0"),
+              conversions: parseInt(mv[3]?.value ?? "0"),
+              revenue: parseFloat(mv[4]?.value ?? "0"),
+            })
+            .onConflictDoNothing();
+          synced += 1;
+        } catch (err) {
+          errors.push(`${dimension} insert ${dimValue}: ${String(err)}`);
+        }
+      }
+    }
+  } catch (err) {
+    errors.push(`ga4 channel fetch: ${String(err)}`);
+  }
+
+  return { synced, errors };
+}

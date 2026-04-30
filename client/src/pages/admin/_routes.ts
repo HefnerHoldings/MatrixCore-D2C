@@ -48,6 +48,15 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "regnskap-rapport": "RegnskapsRapport",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
+      // Drift-konsoll (Task #454)
+      "feature-flags":     "FeatureFlags",
+      "status-incidenter": "StatusIncidenter",
+      jobber:              "Jobber",
+      backup:              "Backup",
+      "innboks-makroer":   "InnboksMakroer",
+      kunnskapsbase:       "Kunnskapsbase",
+      // Task #449 — GDPR-saker (DSAR) kø
+      gdpr: "GdprSaker",
     },
   },
   nettbutikk: {
@@ -55,12 +64,22 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
     pages: {
       puls: "EcomKommandoSentral",
       ordre: "Ordre",
+      // Task #451 — salgsmotor
+      tilbud: "Tilbud",
+      prislister: "Prislister",
+      "mva-land": "MvaLand",
       ref: "Refusjoner",
       svindel: "SvindelSenter",
       rabatt: "Rabatter",
       gavekort: "Gavekort",
       prod: "Produkter",
       lager: "Lager",
+      // Task #450 — innkjøps-ordrer mot leverandør.
+      innkjop: "Innkjopsordrer",
+      // Task #450 — Excel-basert bulk-pris-import med diff-preview.
+      "pris-import": "PrisImport",
+      // Task #450 — bundle/kit-administrasjon.
+      bundles: "Bundles",
       anm: "Anmeldelser",
       kunder: "KundeVerkstedet",
       abo: "AbonnementsMotoren",
@@ -79,6 +98,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #227 (T6) — review-kø, manuell bank-matching, inkasso-oversikt
       review: "ReviewKo",
       "regnskap-import": "BankImportMatching",
+      // Task #447 — finans-avstemming og tviste-innboks
+      avstemming: "Avstemming",
+      tvister: "Tvister",
       inkasso: "InkassoOversikt",
       // Task #225 — checkout-/svindel-/SMS-policy-innstillinger
       "innst": "NettbutikkInnstillinger",
@@ -108,6 +130,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // fra Artikler-listen og som canonical mål for "Ny artikkel"-handlingen
       // i kommando-paletten (PALETTE_ACTION_FALLBACK).
       editor: "ArtikkelEditorFullskjerm",
+      // Task #449 — CMP-redaktør (Cookie-banner)
+      cmp: "CookieBannerEditor",
     },
   },
   marked: {
@@ -129,6 +153,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       rapport: "RapportBygger",
       // Task #395 — E-post-utboks (queue/bounce/retry).
       utboks: "EpostOutbox",
+      // Task #453 — affiliate-administrasjon (kommisjoner, utbetalinger).
+      affiliates: "Affiliates",
     },
   },
   koblinger: {

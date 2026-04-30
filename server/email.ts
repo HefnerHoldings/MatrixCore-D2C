@@ -29,12 +29,17 @@ interface LogAndSendOptions {
 
 async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<void> {
   try {
-    await client.emails.send({
+    // Task #448 — fang Resend-id-en så daglig backup-pull kan reconcilie events.
+    const sendResult = await client.emails.send({
       from: options.from,
       to: options.to,
       subject: options.subject,
       html: options.html,
     });
+    const providerMessageId = sendResult?.data?.id ?? null;
+    const metaWithId = providerMessageId
+      ? { ...(options.metadata || {}), provider: "resend", providerMessageId }
+      : (options.metadata || null);
     await logCommunication({
       channel: "email",
       type: options.type,
@@ -46,7 +51,7 @@ async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<v
       status: "sent",
       relatedEntityType: options.relatedEntityType || null,
       relatedEntityId: options.relatedEntityId || null,
-      metadata: options.metadata || null,
+      metadata: metaWithId,
     });
   } catch (error) {
     await logCommunication({

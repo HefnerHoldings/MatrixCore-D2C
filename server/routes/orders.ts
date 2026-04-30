@@ -499,6 +499,7 @@ export function registerOrderRoutes(app: Express) {
       sortDir,
       status: parseListParam(q.status),
       source: parseListParam(q.source),
+      kind: parseListParam(q.kind),
       campaign: typeof q.campaign === "string" && q.campaign.trim().length > 0 ? q.campaign.trim() : undefined,
       dateFrom: parseDateParam(q.dateFrom),
       dateTo: parseDateParam(q.dateTo),

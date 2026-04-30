@@ -218,6 +218,10 @@ export function registerTrackingRoutes(app: Express) {
       };
 
       let result;
+      // Task #448 — For events med stabilt entitets-id (Purchase, Subscribe)
+      // pre-genererer vi IKKE en tilfeldig id. trackPurchase/trackSubscribe
+      // beregner deterministisk event_id fra orderId/subscriptionId, slik
+      // at retries og pixel-side event dedupes mot samme id.
       const id = eventId || generateEventId();
 
       switch (eventName) {
@@ -228,13 +232,14 @@ export function registerTrackingRoutes(app: Express) {
           result = await trackViewContent(eventUrl, userData, req.body.contentName, id);
           break;
         case 'InitiateCheckout':
-          result = await trackInitiateCheckout(eventUrl, userData, value, id);
+          // Pass cartId/sessionId hvis vi har det; ellers tilfeldig id.
+          result = await trackInitiateCheckout(eventUrl, userData, value, eventId, req.body.cartId || req.body.sessionId);
           break;
         case 'AddPaymentInfo':
           result = await trackAddPaymentInfo(eventUrl, userData, id);
           break;
         case 'Subscribe':
-          result = await trackSubscribe(eventUrl, userData, value || 0, subscriptionId, id);
+          result = await trackSubscribe(eventUrl, userData, value || 0, subscriptionId, eventId);
           break;
         case 'Purchase':
           if (orderId) {
@@ -250,7 +255,10 @@ export function registerTrackingRoutes(app: Express) {
               return res.json({ success: true, eventId: id, blocked: true });
             }
           }
-          result = await trackPurchase(eventUrl, userData, value || 0, orderId || '', id);
+          // Task #448 — pass eventId (kan være undefined). trackPurchase
+          // genererer deterministisk event_id fra orderId når id mangler,
+          // slik at server-CAPI og pixel-side Purchase dedupes.
+          result = await trackPurchase(eventUrl, userData, value || 0, orderId || '', eventId);
 
           if (isGoogleAdsConfigured() && orderId) {
             try {

@@ -8,11 +8,14 @@ import {
   orderItems,
   subscriptionPlans,
   loyaltyTiers,
+  loyaltyRewards as loyaltyRewardsTable,
 } from "@shared/schema";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import * as portalStorage from "../storage/customer-portal";
 import * as subActions from "../services/subscription-actions";
 import * as subStorage from "../storage/subscriptions";
+import * as loyaltySvc from "../services/loyalty-service";
+import * as referralSvc from "../services/referral-service";
 import {
   formatNorwegianPhone,
   sendLoginCodeSMS,
@@ -1266,6 +1269,434 @@ export function registerCustomerPortalRoutes(app: Express) {
         city: parsed.data.city,
       },
     });
+  });
+
+  // ---------- Lojalitet & Verv-en-venn (Task #453) ----------
+  // Disse rutene speiler poeng-saldo, tier-progresjon, opptjenings-historikk
+  // og personlig verve-lenke til kunden. Re-bruker session-guarden.
+
+  app.get("/api/customer-portal/loyalty", requireCustomerSession, async (req, res) => {
+    try {
+      const snapshot = await loyaltySvc.getCustomerSnapshot(req.session.customerId!);
+      const ledger = await loyaltySvc.getLedger(req.session.customerId!, 50);
+      // Plukk de aktive belønningene knyttet til programmet så front-endet
+      // kan vise "innløsbart nå" basert på saldoen.
+      const rewards = snapshot.programId
+        ? await db
+            .select()
+            .from(loyaltyRewardsTable)
+            .where(
+              and(
+                eq(loyaltyRewardsTable.programId, snapshot.programId),
+                eq(loyaltyRewardsTable.isActive, true),
+              ),
+            )
+            .orderBy(loyaltyRewardsTable.pointsCost)
+        : [];
+      res.json({
+        balance: snapshot.pointsBalance,
+        lifetimePoints: snapshot.lifetimePoints,
+        currentTier: snapshot.tier,
+        nextTier: snapshot.nextTier,
+        pointsToNextTier: snapshot.pointsToNextTier,
+        ladder: snapshot.ladder,
+        history: ledger.map((l) => ({
+          id: l.id,
+          eventKind: l.eventKind,
+          points: l.points,
+          balanceAfter: l.balanceAfter,
+          orderId: l.orderId,
+          referralId: l.referralId,
+          note: l.note,
+          createdAt: l.createdAt,
+        })),
+        rewards: rewards.map((r) => ({
+          id: r.id,
+          name: r.name,
+          kind: r.kind,
+          pointsCost: r.pointsCost,
+          valueText: r.valueText,
+          canRedeem: snapshot.pointsBalance >= r.pointsCost,
+        })),
+      });
+    } catch (err) {
+      logger.error("CustomerPortal", `loyalty fetch failed: ${(err as Error).message}`);
+      res.status(500).json({ error: "Kunne ikke hente lojalitets-data" });
+    }
+  });
+
+  app.post("/api/customer-portal/loyalty/redeem", requireCustomerSession, async (req, res) => {
+    try {
+      const rewardId = String(req.body.rewardId ?? "").trim();
+      if (!rewardId) return res.status(400).json({ error: "rewardId må sendes med" });
+      const result = await loyaltySvc.redeemReward({ customerId: req.session.customerId!, rewardId });
+      res.json({
+        success: true,
+        rewardName: result.rewardName,
+        valueText: result.valueText,
+        pointsSpent: result.pointsCost,
+        balanceAfter: result.balanceAfter,
+      });
+    } catch (err) {
+      if (err instanceof loyaltySvc.InsufficientPointsError) {
+        return res.status(400).json({ error: err.message, required: err.required, available: err.available });
+      }
+      logger.error("CustomerPortal", `loyalty redeem failed: ${(err as Error).message}`);
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get("/api/customer-portal/referrals", requireCustomerSession, async (req, res) => {
+    try {
+      const customerId = req.session.customerId!;
+      const { code } = await referralSvc.getOrCreateReferralCode(customerId);
+      const list = await referralSvc.listReferralsForCustomer(customerId);
+      const origin = req.headers.origin || `https://${req.headers.host}`;
+      const link = `${origin}/?ref=${encodeURIComponent(code)}`;
+      const converted = list.filter((r) => r.status === "converted");
+      const totalRewardEarned = converted.reduce((s, r) => s + r.rewardPointsReferrer, 0);
+      res.json({
+        code,
+        link,
+        rewardPerConversion: referralSvc.REFERRAL_REWARD_REFERRER_DEFAULT,
+        refereeBonus: referralSvc.REFERRAL_REWARD_REFEREE_DEFAULT,
+        convertedCount: converted.length,
+        totalRewardEarned,
+        history: list.map((r) => ({
+          id: r.id,
+          status: r.status,
+          refereePhone: r.refereePhone,
+          refereeEmail: r.refereeEmail,
+          rewardPoints: r.rewardPointsReferrer,
+          convertedAt: r.convertedAt,
+          createdAt: r.createdAt,
+        })),
+      });
+    } catch (err) {
+      logger.error("CustomerPortal", `referrals fetch failed: ${(err as Error).message}`);
+      res.status(500).json({ error: "Kunne ikke hente verve-data" });
+    }
+  });
+
+  // ===========================================================
+  // Task #449 — Returer (selvbetjent) + GDPR-portal (Mine data)
+  // ===========================================================
+
+  // List kundens egne returer (alle statuser, nyeste først).
+  app.get("/api/customer-portal/returns", requireCustomerSession, async (req, res) => {
+    const { withdrawalRequests } = await import("@shared/schema");
+    const customerId = req.session.customerId!;
+    const rows = await db.select().from(withdrawalRequests)
+      .where(eq(withdrawalRequests.customerId, customerId))
+      .orderBy(desc(withdrawalRequests.requestedAt))
+      .limit(50);
+
+    // Slå opp ordre-nummer for visning av eksisterende returer.
+    const orderIds = Array.from(new Set(rows.map((r) => r.orderId).filter(Boolean)));
+    const orderMap = orderIds.length
+      ? new Map((await db.select().from(orders).where(inArray(orders.id, orderIds))).map((o) => [o.id, o]))
+      : new Map();
+
+    // Hent ordrer som er kvalifisert for retur: paid, < 60 dager, og som
+    // ikke allerede har en aktiv (ikke-rejected/cancelled) retur-sak.
+    const cutoff = new Date(Date.now() - 60 * 86400 * 1000);
+    const customerOrders = await db.select().from(orders)
+      .where(and(
+        eq(orders.customerId, customerId),
+        gte(orders.createdAt, cutoff),
+      ))
+      .orderBy(desc(orders.createdAt))
+      .limit(20);
+    const blockedOrderIds = new Set(
+      rows.filter((r) => r.status !== "rejected" && r.status !== "cancelled").map((r) => r.orderId),
+    );
+    const eligibleOrderRows = customerOrders.filter((o) =>
+      !blockedOrderIds.has(o.id)
+      && (o.paymentStatus === "paid" || o.paymentStatus === "captured" || o.status === "completed"),
+    );
+    // Hent linjevarer for de kvalifiserte ordrene.
+    const eligibleOrderIds = eligibleOrderRows.map((o) => o.id);
+    const itemsByOrder = new Map<string, Array<{ id: string; productName: string; quantity: number; unitPrice: number; sku: string | null }>>();
+    if (eligibleOrderIds.length > 0) {
+      const items = await db.select().from(orderItems).where(inArray(orderItems.orderId, eligibleOrderIds));
+      for (const it of items) {
+        const arr = itemsByOrder.get(it.orderId) ?? [];
+        arr.push({
+          id: it.id,
+          productName: it.productName,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          sku: it.sku,
+        });
+        itemsByOrder.set(it.orderId, arr);
+      }
+    }
+
+    return res.json({
+      returns: rows.map((r) => {
+        const o = orderMap.get(r.orderId);
+        return {
+          id: r.id,
+          orderId: r.orderId,
+          orderRef: o?.wooOrderId ?? r.orderId.slice(0, 8),
+          status: r.status,
+          requestedAt: r.requestedAt,
+          reason: r.reason,
+          lineSelections: r.lineSelections ?? [],
+          proposedRefundAmount: r.proposedRefundAmount,
+          refundAmount: r.refundAmount,
+          refundedAt: r.refundedAt,
+          trackingNumber: r.trackingNumber,
+          shippingLabelUrl: r.shippingLabelUrl,
+          carrierState: r.carrierState,
+          adminNote: r.adminNote,
+        };
+      }),
+      eligibleOrders: eligibleOrderRows.map((o) => ({
+        id: o.id,
+        wooOrderId: o.wooOrderId,
+        createdAt: o.createdAt,
+        orderValue: o.orderValue,
+        productName: o.productName,
+        items: itemsByOrder.get(o.id) ?? [],
+      })),
+    });
+  });
+
+  // Opprett ny retur. Tar imot ordreId + linjevalg + grunn.
+  // Auto-genererer fraktlapp-stub (PostNord/Bring API stubbes — kommer senere).
+  const createReturnSchema = z.object({
+    orderId: z.string().min(1),
+    lineSelections: z.array(z.object({
+      orderItemId: z.string().min(1),
+      quantity: z.number().int().min(1).max(100),
+    })).min(1, "Du må velge minst én vare"),
+    reason: z.string().max(2000).optional(),
+    customerPhotoPath: z.string().max(500).optional(),
+  });
+  app.post("/api/customer-portal/returns", requireCustomerSession, async (req, res) => {
+    const parsed = createReturnSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: "Ugyldig forespørsel", details: parsed.error.format() });
+    }
+    const owned = await loadOwnedOrder(req, parsed.data.orderId);
+    if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+
+    const { withdrawalRequests, termsVersions, customerDocuments } = await import("@shared/schema");
+
+    // Idempotent — én aktiv retur per ordre.
+    const [existing] = await db.select().from(withdrawalRequests)
+      .where(and(
+        eq(withdrawalRequests.orderId, owned.order.id),
+        inArray(withdrawalRequests.status, ["pending", "approved", "in_transit", "received", "refunded"]),
+      ))
+      .limit(1);
+    if (existing) {
+      return res.status(409).json({ error: "Du har allerede en aktiv retur på denne ordren", id: existing.id });
+    }
+
+    // Beregn foreslått refusjon basert på valgte linjer.
+    const items = await db.select().from(orderItems).where(eq(orderItems.orderId, owned.order.id));
+    const itemMap = new Map(items.map((it) => [it.id, it]));
+    let proposedRefund = 0;
+    for (const sel of parsed.data.lineSelections) {
+      const it = itemMap.get(sel.orderItemId);
+      if (!it) {
+        return res.status(400).json({ error: `Ukjent varelinje: ${sel.orderItemId}` });
+      }
+      if (sel.quantity > it.quantity) {
+        return res.status(400).json({ error: `Du kan ikke returnere flere enn ${it.quantity} av ${it.productName}` });
+      }
+      proposedRefund += (it.unitPrice ?? 0) * sel.quantity;
+    }
+
+    const [terms] = await db.select().from(termsVersions)
+      .where(eq(termsVersions.kind, "withdrawal"))
+      .orderBy(desc(termsVersions.effectiveAt)).limit(1);
+
+    // Stub fraktlapp — i prod kalles PostNord/Bring API her. Vi lager et
+    // syntetisk tracking-nr så flyten fungerer end-to-end. Når API-integrasjon
+    // kommer, byttes dette ut med faktisk label-bestilling.
+    const trackingNumber = `RT${Date.now().toString().slice(-10)}`;
+    const shippingLabelId = `stub-${Math.random().toString(36).slice(2, 10)}`;
+
+    const [created] = await db.insert(withdrawalRequests).values({
+      orderId: owned.order.id,
+      frontId: owned.order.frontId ?? null,
+      customerId: owned.customer.id,
+      reason: parsed.data.reason ?? null,
+      status: "pending",
+      lineSelections: parsed.data.lineSelections,
+      customerPhotoPath: parsed.data.customerPhotoPath ?? null,
+      proposedRefundAmount: proposedRefund,
+      shippingLabelId,
+      trackingNumber,
+      carrier: "postnord",
+      carrierState: "label_issued",
+      carrierUpdatedAt: new Date(),
+      termsVersionId: terms?.id ?? null,
+    }).returning();
+
+    // Bekreftelse til kunden via outbox (samme dispatcher som angre-flyt).
+    try {
+      const { sendOrderEmail } = await import("../services/email/dispatcher");
+      await sendOrderEmail({
+        kind: "withdrawal_received",
+        orderId: owned.order.id,
+        variables: { trackingNumber },
+      });
+    } catch (err) {
+      logger.error("CustomerPortal", "return confirmation email failed", { returnId: created.id, error: String(err) });
+    }
+
+    return res.json({
+      id: created.id,
+      status: created.status,
+      requestedAt: created.requestedAt,
+      trackingNumber,
+      proposedRefundAmount: proposedRefund,
+    });
+  });
+
+  // ---------- GDPR / Mine data ----------
+
+  // List kundens egne DSAR-saker.
+  app.get("/api/customer-portal/dsar", requireCustomerSession, async (req, res) => {
+    const { dsarRequests } = await import("@shared/schema");
+    const rows = await db.select().from(dsarRequests)
+      .where(eq(dsarRequests.customerId, req.session.customerId!))
+      .orderBy(desc(dsarRequests.requestedAt))
+      .limit(50);
+    return res.json({
+      requests: rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        status: r.status,
+        requestedAt: r.requestedAt,
+        slaDeadline: r.slaDeadline,
+        scheduledDeleteAt: r.scheduledDeleteAt,
+        completedAt: r.completedAt,
+        exportDocumentId: r.exportDocumentId,
+        rejectReason: r.rejectReason,
+      })),
+    });
+  });
+
+  // Opprett ny DSAR — type 'export' eller 'delete'.
+  const createDsarSchema = z.object({
+    kind: z.enum(["export", "delete"]),
+  });
+  app.post("/api/customer-portal/dsar", requireCustomerSession, async (req, res) => {
+    const parsed = createDsarSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: "Ugyldig forespørsel" });
+
+    const [customer] = await db.select().from(customers).where(eq(customers.id, req.session.customerId!)).limit(1);
+    if (!customer) return res.status(401).json({ error: "Konto finnes ikke" });
+
+    const { dsarRequests } = await import("@shared/schema");
+
+    // Idempotent — kunden kan ha kun én pending sak per type om gangen.
+    const [existing] = await db.select().from(dsarRequests)
+      .where(and(
+        eq(dsarRequests.customerId, customer.id),
+        eq(dsarRequests.kind, parsed.data.kind),
+        inArray(dsarRequests.status, ["pending", "in_progress"]),
+      ))
+      .limit(1);
+    if (existing) {
+      return res.status(409).json({ error: "Du har allerede en aktiv forespørsel av denne typen", id: existing.id });
+    }
+
+    const now = Date.now();
+    const slaDeadline = new Date(now + 30 * 24 * 60 * 60 * 1000);
+    const [created] = await db.insert(dsarRequests).values({
+      customerId: customer.id,
+      email: customer.email,
+      phone: customer.phone,
+      kind: parsed.data.kind,
+      status: "pending",
+      slaDeadline,
+      scheduledDeleteAt: parsed.data.kind === "delete" ? slaDeadline : null,
+    }).returning();
+
+    // Bekreftelse til kunden.
+    try {
+      if (customer.email) {
+        await sendCustomerPortalEmail({
+          to: customer.email,
+          subject: parsed.data.kind === "export"
+            ? "Vi har mottatt din forespørsel om data-eksport"
+            : "Vi har mottatt din forespørsel om sletting",
+          html: parsed.data.kind === "export"
+            ? `<p>Hei!</p><p>Vi har registrert din forespørsel om eksport av personopplysninger. Du får filen klar innen 30 dager, normalt mye raskere.</p><p>Hilsen Royal Tan</p>`
+            : `<p>Hei!</p><p>Vi har registrert din forespørsel om å slette kontoen din. Etter 30 dager (${slaDeadline.toLocaleDateString("nb-NO")}) anonymiseres alle dine personopplysninger. Du kan trekke tilbake forespørselen når som helst i denne perioden ved å logge inn på Min side.</p><p>Hilsen Royal Tan</p>`,
+        });
+      }
+    } catch (err) {
+      logger.error("CustomerPortal", "DSAR confirmation email failed", { dsarId: created.id, error: String(err) });
+    }
+
+    return res.json({
+      id: created.id,
+      kind: created.kind,
+      status: created.status,
+      requestedAt: created.requestedAt,
+      slaDeadline: created.slaDeadline,
+    });
+  });
+
+  // Trekk tilbake DSAR (kunden ombestemmer seg, f.eks. innen 30-dagers
+  // angre-vinduet for sletting).
+  app.delete("/api/customer-portal/dsar/:id", requireCustomerSession, async (req, res) => {
+    const { dsarRequests } = await import("@shared/schema");
+    const [row] = await db.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
+    if (!row || row.customerId !== req.session.customerId) {
+      return res.status(404).json({ error: "Forespørselen finnes ikke" });
+    }
+    if (row.status === "completed") {
+      return res.status(400).json({ error: "Forespørselen er allerede ferdigbehandlet og kan ikke trekkes tilbake" });
+    }
+    const [updated] = await db.update(dsarRequests)
+      .set({ status: "cancelled", updatedAt: new Date(), processedBy: "customer" })
+      .where(eq(dsarRequests.id, row.id))
+      .returning();
+    return res.json({ id: updated.id, status: updated.status });
+  });
+
+  // Last ned ferdig generert eksport-fil (kunden henter etter at admin har
+  // godkjent og generert filen — fil ligger i customer_documents).
+  app.get("/api/customer-portal/dsar/:id/download", requireCustomerSession, async (req, res) => {
+    const { dsarRequests, customerDocuments } = await import("@shared/schema");
+    const [row] = await db.select().from(dsarRequests).where(eq(dsarRequests.id, req.params.id)).limit(1);
+    if (!row || row.customerId !== req.session.customerId) {
+      return res.status(404).json({ error: "Forespørselen finnes ikke" });
+    }
+    if (row.kind !== "export" || row.status !== "completed" || !row.exportDocumentId) {
+      return res.status(400).json({ error: "Eksport ikke klar" });
+    }
+    const [doc] = await db.select().from(customerDocuments).where(eq(customerDocuments.id, row.exportDocumentId)).limit(1);
+    if (!doc) return res.status(404).json({ error: "Dokument finnes ikke" });
+    // Returner JSON-payload direkte fra audit_payload (vi lagrer eksporten der
+    // i admin-flyten) — fallback for når pdfPath ikke er en faktisk fil.
+    return res.json(row.auditPayload ?? {});
+  });
+
+  // Task #449 — kunde-side opplasting av bilde til retur (defekt-bevis).
+  // Returnerer en signert PUT-URL kunden kan laste opp filen direkte til,
+  // sammen med objektstien som senere sendes med POST /returns
+  // (`customerPhotoPath`). Lasting opp via signed URL gjør at vi ikke
+  // proxer binær-data gjennom Express.
+  app.post("/api/customer-portal/uploads/return-photo", requireCustomerSession, async (req, res) => {
+    try {
+      const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
+      const svc = new ObjectStorageService();
+      const uploadURL = await svc.getObjectEntityUploadURL();
+      const objectPath = svc.normalizeObjectEntityPath(uploadURL);
+      res.json({ uploadURL, objectPath });
+    } catch (err) {
+      logger.error("CustomerPortal", "return photo upload-url failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke generere opplastings-URL" });
+    }
   });
 }
 

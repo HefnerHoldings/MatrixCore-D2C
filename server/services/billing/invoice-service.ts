@@ -23,6 +23,48 @@ const TAG = "InvoiceService";
 const DEFAULT_DUE_DAYS = 14;
 const DEFAULT_VAT_RATE = 25;
 
+/**
+ * Task #451 — bestem MVA-sats for en ordre. Hierarki:
+ *   1. order.vatRateOverride (manuell override fra admin)
+ *   2. customer.vatExempt → 0%
+ *   3. country VAT lookup (countryVatRates)
+ *   4. fallback: 25% (Norge)
+ */
+async function resolveVatContext(opts: {
+  countryCode: string | null;
+  vatOverride: number | null;
+  vatExempt: boolean;
+  ossOverride: string | null;
+}): Promise<{ rate: number; ossScheme: string | null; vatTreatment: string }> {
+  if (opts.vatExempt) {
+    return { rate: 0, ossScheme: null, vatTreatment: "exempt" };
+  }
+  if (typeof opts.vatOverride === "number") {
+    return {
+      rate: opts.vatOverride,
+      ossScheme: opts.ossOverride,
+      vatTreatment: opts.ossOverride ? opts.ossOverride : "standard",
+    };
+  }
+  const code = (opts.countryCode ?? "NO").toUpperCase();
+  if (code === "NO") {
+    return { rate: DEFAULT_VAT_RATE, ossScheme: null, vatTreatment: "standard" };
+  }
+  // Lazy lookup — unngå sirkulær import (sales-engine importerer
+  // billing-modulen indirekte via routes).
+  const { db } = await import("../../db");
+  const { countryVatRates } = await import("@shared/schema");
+  const { eq } = await import("drizzle-orm");
+  const [row] = await db.select().from(countryVatRates).where(eq(countryVatRates.countryCode, code));
+  if (!row) return { rate: DEFAULT_VAT_RATE, ossScheme: null, vatTreatment: "standard" };
+  const oss = opts.ossOverride ?? row.defaultOssScheme;
+  return {
+    rate: row.standardRate,
+    ossScheme: oss,
+    vatTreatment: oss ? oss : "standard",
+  };
+}
+
 export class InvoiceServiceError extends Error {}
 
 interface ResolvedInvoiceContext {
@@ -59,7 +101,10 @@ async function resolveFreeText(): Promise<string> {
   return "Takk for handelen.";
 }
 
-function computeVatBreakdown(items: Array<typeof orderItems.$inferSelect>): {
+function computeVatBreakdown(
+  items: Array<typeof orderItems.$inferSelect>,
+  vatRate: number = DEFAULT_VAT_RATE,
+): {
   lines: VatLine[];
   totalIncVat: number;
   totalExVat: number;
@@ -68,7 +113,7 @@ function computeVatBreakdown(items: Array<typeof orderItems.$inferSelect>): {
   const byRate = new Map<number, { base: number; vat: number }>();
   for (const it of items) {
     const lineExVat = (it.unitPrice ?? 0) * (it.quantity ?? 1);
-    const rate = DEFAULT_VAT_RATE;
+    const rate = vatRate;
     const base = lineExVat;
     const vat = Math.round((base * rate) / 100);
     const cur = byRate.get(rate) ?? { base: 0, vat: 0 };
@@ -132,13 +177,29 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
   }
 
   const ctx = await resolveContext(orderId);
-  const { lines, totalIncVat, totalExVat, totalVat } = computeVatBreakdown(ctx.items);
+
+  // Task #451: bestem MVA-sats per land + OSS/IOSS-merking + snapshot
+  // av kundens betalingsfrist (B2B 14/30/60).
+  const vatCtx = await resolveVatContext({
+    countryCode: ctx.order.countryCode ?? ctx.customer?.countryCode ?? "NO",
+    vatOverride: ctx.order.vatRateOverride ?? null,
+    vatExempt: ctx.customer?.vatExempt ?? false,
+    ossOverride: ctx.order.ossScheme ?? null,
+  });
+  const dueDays = ctx.customer?.defaultDueDays ?? DEFAULT_DUE_DAYS;
+  const customerType = ctx.customer?.customerType ?? "b2c";
+  const customerOrgNumber = ctx.order.orgNumber ?? ctx.customer?.orgNumber ?? null;
+  const invoiceKind = ctx.order.kind === "manual" || ctx.order.kind === "b2b" || ctx.order.kind === "draft"
+    ? "manual"
+    : "standard";
+
+  const { lines, totalIncVat, totalExVat, totalVat } = computeVatBreakdown(ctx.items, vatCtx.rate);
 
   // Tildel nummer (atomisk).
   const seq = await assignNextInvoiceNumber();
   const kid = kidFromInvoiceNumber(`${seq.year}${seq.prefix}${String(seq.rawNumber).padStart(5, "0")}`);
   const issuedAt = new Date();
-  const dueAt = new Date(issuedAt.getTime() + DEFAULT_DUE_DAYS * 86400000);
+  const dueAt = new Date(issuedAt.getTime() + dueDays * 86400000);
 
   // Opprett invoice-rad.
   let invoiceRow: Invoice;
@@ -155,6 +216,14 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
       companyProfileId: ctx.company.id,
       customerId: ctx.customer?.id ?? null,
       frontId: ctx.order.frontId ?? null,
+      countryCode: vatCtx.rate === 25 ? (ctx.order.countryCode ?? "NO") : (ctx.order.countryCode ?? "NO"),
+      vatRate: vatCtx.rate,
+      ossScheme: vatCtx.ossScheme ?? null,
+      vatTreatment: vatCtx.vatTreatment,
+      customerOrgNumber,
+      customerType,
+      dueDays,
+      kind: invoiceKind,
       updatedAt: new Date(),
     }).where(eq(invoices.id, reuse.id)).returning();
     invoiceRow = updated;
@@ -171,6 +240,14 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
       currency: "NOK",
       issuedAt,
       dueAt,
+      countryCode: ctx.order.countryCode ?? "NO",
+      vatRate: vatCtx.rate,
+      ossScheme: vatCtx.ossScheme ?? null,
+      vatTreatment: vatCtx.vatTreatment,
+      customerOrgNumber,
+      customerType,
+      dueDays,
+      kind: invoiceKind,
     }).returning();
     invoiceRow = created;
   }
@@ -219,10 +296,15 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
         description: it.productName,
         qty: it.quantity ?? 1,
         unitPrice: it.unitPrice,
-        vatRate: DEFAULT_VAT_RATE,
-        sum: (it.unitPrice ?? 0) * (it.quantity ?? 1) + Math.round(((it.unitPrice ?? 0) * (it.quantity ?? 1) * DEFAULT_VAT_RATE) / 100),
+        vatRate: vatCtx.rate,
+        sum: (it.unitPrice ?? 0) * (it.quantity ?? 1) + Math.round(((it.unitPrice ?? 0) * (it.quantity ?? 1) * vatCtx.rate) / 100),
       })),
       order: { id: ctx.order.id, wooOrderId: ctx.order.wooOrderId },
+      customerOrgNumber,
+      customerCompanyName: ctx.customer?.companyName ?? null,
+      ossScheme: vatCtx.ossScheme,
+      vatTreatment: vatCtx.vatTreatment,
+      dueDays,
     });
     const archived = await archiveInvoicePdf({
       invoiceId: invoiceRow.id,
@@ -238,6 +320,20 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
       archivedAt: new Date(),
       updatedAt: new Date(),
     }).where(eq(invoiceExtra.invoiceId, invoiceRow.id));
+
+    // Best-effort: last opp PDF som vedlegg på ekstern voucher i regnskaps-
+    // systemet hvis admin har skrudd på autoAttachInvoicePdf på konnektoren.
+    // Aldri kast — feil her skal ikke stoppe faktura-utstedelse. Task #455.
+    try {
+      const { attachInvoicePdfToActiveConnectors } = await import("../accounting/connector-attach");
+      void attachInvoicePdfToActiveConnectors({
+        invoiceId: invoiceRow.id,
+        invoiceNumber: seq.number,
+        pdf,
+      }).catch((e) => logger.warn(TAG, `Connector PDF attach failed: ${String(e)}`));
+    } catch (e: unknown) {
+      logger.warn(TAG, `Connector attach module load failed: ${String(e)}`);
+    }
   } catch (err: unknown) {
     logger.error(TAG, "PDF/archive failed — voiding invoice (sequence preserved)", {
       orderId, invoiceNumber: seq.number, error: String(err),

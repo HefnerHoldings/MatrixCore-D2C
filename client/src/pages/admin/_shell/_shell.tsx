@@ -110,6 +110,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       label: "SALG",
       items: [
         { id: "ordre",    label: "Ordre",              icon: <span>$</span>, active: isActive("ordre") },
+        { id: "tilbud",   label: "Tilbud / Drafts",    icon: <span>✎</span>, active: isActive("tilbud") },
+        { id: "prislister", label: "Prislister (B2B)", icon: <span>≡</span>, active: isActive("prislister") },
         { id: "abo",      label: "Abonnementer",       icon: <span>↻</span>, active: isActive("abo") },
         { id: "abo-kampanjer", label: "Abo-kampanjer", icon: <span>◎</span>, active: isActive("abo-kampanjer") },
         { id: "abo-planer",    label: "Abo-planer",    icon: <span>≣</span>, active: isActive("abo-planer") },
@@ -124,6 +126,10 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       items: [
         { id: "prod",     label: "Produkter",          icon: <span>▣</span>, active: isActive("prod") },
         { id: "lager",    label: "Lager",              icon: <span>▦</span>, active: isActive("lager") },
+        // Task #450 — innkjøp + bundles + bulk-pris.
+        { id: "innkjop",  label: "Innkjøps-ordrer",    icon: <span>⊞</span>, active: isActive("innkjop") },
+        { id: "bundles",  label: "Bundles & kit",      icon: <span>◇</span>, active: isActive("bundles") },
+        { id: "pris-import", label: "Pris-import",     icon: <span>↧</span>, active: isActive("pris-import") },
         { id: "anm",      label: "Anmeldelser",        icon: <span>★</span>, active: isActive("anm") },
       ],
     },
@@ -148,7 +154,11 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "fakturaer", label: "Fakturaer",  icon: <span>¶</span>, active: isActive("fakturaer") },
         { id: "regnskap",  label: "Regnskap",   icon: <span>∑</span>, active: isActive("regnskap") },
         { id: "regnskap-import", label: "Bank-matching", icon: <span>≈</span>, active: isActive("regnskap-import") },
+        // Task #447 — finans-avstemming og tviste-innboks
+        { id: "avstemming", label: "PSP-avstemming", icon: <span>⇌</span>, active: isActive("avstemming") },
+        { id: "tvister",    label: "Tvister",        icon: <span>⚖</span>, active: isActive("tvister") },
         { id: "inkasso",   label: "Inkasso",    icon: <span>!</span>, active: isActive("inkasso") },
+        { id: "mva-land",  label: "MVA per land", icon: <span>◌</span>, active: isActive("mva-land") },
       ],
     },
     {
@@ -217,6 +227,13 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "abtest",   label: "A/B-test-oppsetter",  icon: <span>◐</span>, active: isActive("abtest") },
       ],
     },
+    {
+      label: "PERSONVERN",
+      items: [
+        // Task #449 — CMP-redaktør for cookie-banner og samtykke-kategorier.
+        { id: "cmp",      label: "Cookie-banner",       icon: <span>◔</span>, active: isActive("cmp") },
+      ],
+    },
   ];
 }
 
@@ -254,6 +271,14 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
         { id: "sms",      label: "SMS-flows",              icon: <span>◇</span>, active: isActive("sms") },
         { id: "utboks",   label: "Utboks",                 icon: <span>⇆</span>, active: isActive("utboks") },
         { id: "mal",      label: "Mal-bibliotek",          icon: <span>▤</span>, active: isActive("mal") },
+      ],
+    },
+    {
+      // Task #453 — affiliate-portalen lever som en del av marked-huben
+      // siden den deler partner/utm-attribuering med kampanje-flyten.
+      label: "PARTNER",
+      items: [
+        { id: "affiliates", label: "Affiliates",           icon: <span>$</span>, active: isActive("affiliates") },
       ],
     },
   ];
@@ -409,6 +434,19 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "ai-pol",    label: "AI-policies",         icon: <span>◇</span>, active: isActive("ai-pol") },
         { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
+        // Task #449 — DSAR-kø (eksport/sletting med 30-dagers SLA).
+        { id: "gdpr",      label: "GDPR-saker",          icon: <span>!</span>, active: isActive("gdpr") },
+      ],
+    },
+    {
+      label: "DRIFT-KONSOLL",
+      items: [
+        { id: "feature-flags",     label: "Feature flags",     icon: <span>◐</span>, active: isActive("feature-flags") },
+        { id: "status-incidenter", label: "Status & hendelser", icon: <span>◉</span>, active: isActive("status-incidenter") },
+        { id: "jobber",            label: "Jobber",             icon: <span>↻</span>, active: isActive("jobber") },
+        { id: "backup",            label: "Backup",             icon: <span>▤</span>, active: isActive("backup") },
+        { id: "innboks-makroer",   label: "Innboks-makroer/SLA", icon: <span>≡</span>, active: isActive("innboks-makroer") },
+        { id: "kunnskapsbase",     label: "Kunnskapsbase",      icon: <span>✎</span>, active: isActive("kunnskapsbase") },
       ],
     },
     {

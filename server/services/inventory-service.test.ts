@@ -13,6 +13,13 @@ import { strict as assert } from "node:assert";
 import {
   buildInventoryEventId,
   aggregateBySku,
+  expandBundlesInAggregate,
+  validatePOReceiptLines,
+  canTransitionPO,
+  canTransitionTransfer,
+  findInsufficientStock,
+  type BundleDefinition,
+  type POLineState,
 } from "./inventory-service";
 
 // ---------------------------------------------------------------------------
@@ -114,4 +121,238 @@ test("aggregateBySku: 0 og negative kvanta filtreres bort", () => {
 test("aggregateBySku: tom liste = tom Map (no-op-trygg)", () => {
   const out = aggregateBySku([]);
   assert.equal(out.size, 0);
+});
+
+// ---------------------------------------------------------------------------
+// expandBundlesInAggregate — Task #450 bundle-ekspandering
+// ---------------------------------------------------------------------------
+
+test("expandBundles: ingen bundles definert = uendret Map", () => {
+  const input = new Map([["SKU-1", 2], ["SKU-2", 3]]);
+  const out = expandBundlesInAggregate(input, []);
+  assert.equal(out.size, 2);
+  assert.equal(out.get("SKU-1"), 2);
+  assert.equal(out.get("SKU-2"), 3);
+});
+
+test("expandBundles: bundle erstattes med komponenter * antall", () => {
+  const bundles: BundleDefinition[] = [
+    {
+      bundleSku: "BUNDLE-A",
+      components: [
+        { sku: "COMP-1", quantity: 2 },
+        { sku: "COMP-2", quantity: 1 },
+      ],
+    },
+  ];
+  const input = new Map([["BUNDLE-A", 3]]);
+  const out = expandBundlesInAggregate(input, bundles);
+  assert.equal(out.has("BUNDLE-A"), false);
+  assert.equal(out.get("COMP-1"), 6);
+  assert.equal(out.get("COMP-2"), 3);
+});
+
+test("expandBundles: bundle + standalone-SKU på samme komponent slås sammen", () => {
+  const bundles: BundleDefinition[] = [
+    { bundleSku: "BUNDLE-A", components: [{ sku: "COMP-1", quantity: 2 }] },
+  ];
+  const input = new Map([["BUNDLE-A", 1], ["COMP-1", 5]]);
+  const out = expandBundlesInAggregate(input, bundles);
+  assert.equal(out.get("COMP-1"), 7);
+});
+
+test("expandBundles: SKU som ikke er bundle passerer urørt", () => {
+  const bundles: BundleDefinition[] = [
+    { bundleSku: "BUNDLE-X", components: [{ sku: "COMP-X", quantity: 1 }] },
+  ];
+  const input = new Map([["SKU-PLAIN", 4]]);
+  const out = expandBundlesInAggregate(input, bundles);
+  assert.equal(out.get("SKU-PLAIN"), 4);
+  assert.equal(out.has("COMP-X"), false);
+});
+
+// ---------------------------------------------------------------------------
+// validatePOReceiptLines — beskytter mot phantom-mottak
+// ---------------------------------------------------------------------------
+
+const baseDbLines: POLineState[] = [
+  { id: "line-a", sku: "SKU-A", quantity: 10, receivedQuantity: 0 },
+  { id: "line-b", sku: "SKU-B", quantity: 5, receivedQuantity: 2 },
+];
+
+test("validatePOReceiptLines: godkjenner gyldig delvis mottak", () => {
+  const r = validatePOReceiptLines(baseDbLines, [
+    { lineId: "line-a", sku: "SKU-A", quantity: 4 },
+    { lineId: "line-b", sku: "SKU-B", quantity: 3 },
+  ]);
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal(r.lines.length, 2);
+});
+
+test("validatePOReceiptLines: avviser lineId som ikke tilhører PO-en", () => {
+  const r = validatePOReceiptLines(baseDbLines, [
+    { lineId: "line-fra-annen-po", sku: "SKU-A", quantity: 1 },
+  ]);
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.match(r.reason, /^line_not_in_po:/);
+});
+
+test("validatePOReceiptLines: avviser SKU-mismatch (klient lyver om hva linjen er)", () => {
+  const r = validatePOReceiptLines(baseDbLines, [
+    { lineId: "line-a", sku: "SKU-X", quantity: 1 },
+  ]);
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.match(r.reason, /^sku_mismatch:/);
+});
+
+test("validatePOReceiptLines: avviser over-mottak utover gjenstående mengde", () => {
+  // line-b har quantity=5, receivedQuantity=2 → remaining=3.
+  const r = validatePOReceiptLines(baseDbLines, [
+    { lineId: "line-b", sku: "SKU-B", quantity: 4 },
+  ]);
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.match(r.reason, /^over_receive:line-b:4>3/);
+});
+
+test("validatePOReceiptLines: avviser negativ mengde", () => {
+  const r = validatePOReceiptLines(baseDbLines, [
+    { lineId: "line-a", sku: "SKU-A", quantity: -1 },
+  ]);
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.match(r.reason, /^negative_quantity:/);
+});
+
+// ---------------------------------------------------------------------------
+// canTransitionPO — lifecycle-guards
+// ---------------------------------------------------------------------------
+
+test("canTransitionPO: send er kun lovlig fra draft", () => {
+  assert.equal(canTransitionPO("draft", "send"), true);
+  assert.equal(canTransitionPO("sent", "send"), false);
+  assert.equal(canTransitionPO("partially_received", "send"), false);
+  assert.equal(canTransitionPO("received", "send"), false);
+  assert.equal(canTransitionPO("cancelled", "send"), false);
+});
+
+test("canTransitionPO: cancel kun fra draft eller sent — ikke etter mottak", () => {
+  assert.equal(canTransitionPO("draft", "cancel"), true);
+  assert.equal(canTransitionPO("sent", "cancel"), true);
+  assert.equal(canTransitionPO("partially_received", "cancel"), false);
+  assert.equal(canTransitionPO("received", "cancel"), false);
+  assert.equal(canTransitionPO("cancelled", "cancel"), false);
+});
+
+test("canTransitionPO: receive kun fra sent eller partially_received", () => {
+  assert.equal(canTransitionPO("draft", "receive"), false);
+  assert.equal(canTransitionPO("sent", "receive"), true);
+  assert.equal(canTransitionPO("partially_received", "receive"), true);
+  assert.equal(canTransitionPO("received", "receive"), false);
+  assert.equal(canTransitionPO("cancelled", "receive"), false);
+});
+
+// ---------------------------------------------------------------------------
+// canTransitionTransfer — lifecycle-guards
+// ---------------------------------------------------------------------------
+
+test("canTransitionTransfer: ship kun fra draft, receive kun fra in_transit", () => {
+  assert.equal(canTransitionTransfer("draft", "ship"), true);
+  assert.equal(canTransitionTransfer("in_transit", "ship"), false);
+  assert.equal(canTransitionTransfer("in_transit", "receive"), true);
+  assert.equal(canTransitionTransfer("draft", "receive"), false);
+  assert.equal(canTransitionTransfer("received", "receive"), false);
+});
+
+test("canTransitionTransfer: cancel kun fra draft eller in_transit", () => {
+  assert.equal(canTransitionTransfer("draft", "cancel"), true);
+  assert.equal(canTransitionTransfer("in_transit", "cancel"), true);
+  assert.equal(canTransitionTransfer("received", "cancel"), false);
+  assert.equal(canTransitionTransfer("cancelled", "cancel"), false);
+});
+
+// ---------------------------------------------------------------------------
+// findInsufficientStock — stock-conservation før shipping
+// ---------------------------------------------------------------------------
+
+test("findInsufficientStock: tom liste når alle linjer har dekning", () => {
+  const lines = [
+    { sku: "SKU-A", quantity: 3 },
+    { sku: "SKU-B", quantity: 2 },
+  ];
+  const have = new Map([["SKU-A", 5], ["SKU-B", 2]]);
+  assert.deepEqual(findInsufficientStock(lines, have), []);
+});
+
+test("findInsufficientStock: rapporterer ALLE manglende linjer (ikke bare første)", () => {
+  const lines = [
+    { sku: "SKU-A", quantity: 10 },
+    { sku: "SKU-B", quantity: 7 },
+    { sku: "SKU-C", quantity: 1 },
+  ];
+  const have = new Map([["SKU-A", 4], ["SKU-B", 7], ["SKU-C", 0]]);
+  const out = findInsufficientStock(lines, have);
+  assert.equal(out.length, 2);
+  assert.deepEqual(out[0], { sku: "SKU-A", needed: 10, available: 4 });
+  assert.deepEqual(out[1], { sku: "SKU-C", needed: 1, available: 0 });
+});
+
+test("findInsufficientStock: SKU uten oppslag behandles som 0 tilgjengelig", () => {
+  const lines = [{ sku: "SKU-NEW", quantity: 1 }];
+  const have = new Map<string, number>();
+  const out = findInsufficientStock(lines, have);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].available, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Aggregations-bugs som code-review #2 fant — duplicate lineId / SKU
+// ---------------------------------------------------------------------------
+
+test("validatePOReceiptLines: dupliserte lineId-oppføringer summeres før sjekk", () => {
+  // line-a: quantity=10, receivedQuantity=0 → remaining=10. Klient sender
+  // 6 + 5 = 11 i to oppføringer; må avvises som over_receive, ikke sluppet
+  // gjennom som to "lovlige" enkeltoppføringer.
+  const r = validatePOReceiptLines(baseDbLines, [
+    { lineId: "line-a", sku: "SKU-A", quantity: 6 },
+    { lineId: "line-a", sku: "SKU-A", quantity: 5 },
+  ]);
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.match(r.reason, /^over_receive:line-a:11>10/);
+});
+
+test("validatePOReceiptLines: dupliserte lineId med ulik SKU avvises som payload-konflikt", () => {
+  const r = validatePOReceiptLines(baseDbLines, [
+    { lineId: "line-a", sku: "SKU-A", quantity: 1 },
+    { lineId: "line-a", sku: "SKU-X", quantity: 1 },
+  ]);
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.match(r.reason, /^duplicate_line_sku_conflict:line-a/);
+});
+
+test("validatePOReceiptLines: dupliserte lineId som summer til lovlig mengde aksepteres som én bokføring", () => {
+  // 4 + 3 = 7 ≤ remaining=10. Skal slippes gjennom, men deduplisert til
+  // én linje med quantity=7 — ellers ville stock blitt bokført to ganger.
+  const r = validatePOReceiptLines(baseDbLines, [
+    { lineId: "line-a", sku: "SKU-A", quantity: 4 },
+    { lineId: "line-a", sku: "SKU-A", quantity: 3 },
+  ]);
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal(r.lines.length, 1);
+    assert.equal(r.lines[0].quantity, 7);
+  }
+});
+
+test("findInsufficientStock: dupliserte SKU-linjer summeres før sjekk mot tilgjengelig", () => {
+  // To linjer à 3 stk av samme SKU mot available=4 → sum=6 > 4, må feile.
+  // Tidligere bug: hver linje sjekket isolert (3 ≤ 4), slapp gjennom og
+  // shippet 6 stk fra fra-lager (klampet til 0) men 6 stk dukket opp på
+  // mottak — phantom inventory.
+  const lines = [
+    { sku: "SKU-A", quantity: 3 },
+    { sku: "SKU-A", quantity: 3 },
+  ];
+  const have = new Map([["SKU-A", 4]]);
+  const out = findInsufficientStock(lines, have);
+  assert.equal(out.length, 1);
+  assert.deepEqual(out[0], { sku: "SKU-A", needed: 6, available: 4 });
 });

@@ -114,6 +114,30 @@ export function registerCommunicationLogRoutes(app: Express) {
     res.json({ ...stats, window });
   }));
 
+  // Task #448 — Engagement-rapport: åpne-/klikk-rate per template-kind.
+  app.get("/api/admin/email-engagement/by-kind", requireAdmin, asyncHandler(async (req, res) => {
+    const window = String(req.query.window ?? "30d");
+    const windowMs = WINDOW_MAP[window] ?? WINDOW_MAP["30d"];
+    const stats = await storage.getEmailEngagementStatsByKind(windowMs);
+    res.json({ window, rows: stats });
+  }));
+
+  // Task #448 — DLR-status per Twilio-avsendernummer (siste 30d default).
+  app.get("/api/admin/sms-dlr/by-number", requireAdmin, asyncHandler(async (req, res) => {
+    const window = String(req.query.window ?? "30d");
+    const windowMs = WINDOW_MAP[window] ?? WINDOW_MAP["30d"];
+    const stats = await storage.getSmsDlrStatsByNumber(windowMs);
+    res.json({ window, rows: stats });
+  }));
+
+  // Task #448 — DLR-status per SMS-flyt (login/cart/order/portal/...).
+  app.get("/api/admin/sms-dlr/by-flow", requireAdmin, asyncHandler(async (req, res) => {
+    const window = String(req.query.window ?? "30d");
+    const windowMs = WINDOW_MAP[window] ?? WINDOW_MAP["30d"];
+    const stats = await storage.getSmsDlrStatsByFlow(windowMs);
+    res.json({ window, rows: stats });
+  }));
+
   // Task #395 — Manuell retry. Henter rad, gjenoppbygger e-post fra lagret
   // payload, sender via Resend, og logger ny status. Idempotens-vernet:
   // raden settes først til 'queued' (med retry_count++), og deretter

@@ -589,6 +589,9 @@ export const productInventory = pgTable("product_inventory", {
   lowStockThreshold: integer("low_stock_threshold").default(10).notNull(),
   stockStatus: text("stock_status").default("instock").notNull(),
   manageStock: boolean("manage_stock").default(true).notNull(),
+  // Task #450: kanonisk pris i øre. Brukes av bulk-pris-importen som
+  // SKU-nøklet sannhetskilde for pris i admin-flyten. NULL = ikke satt.
+  priceOre: integer("price_ore"),
   expiresAt: timestamp("expires_at"),
   lastSyncedAt: timestamp("last_synced_at").defaultNow().notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),

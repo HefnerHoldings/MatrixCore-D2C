@@ -153,6 +153,14 @@ export class VippsAdapter implements PaymentProvider {
     return json.access_token;
   }
 
+  /**
+   * Public GET-helper brukt av payouts-service for Settlement Reports
+   * (`/report/v1/...`). Returnerer rå JSON.
+   */
+  async getRaw(path: string): Promise<unknown> {
+    return this.vippsFetch(path, { method: "GET" });
+  }
+
   private async vippsFetch(path: string, init: { method?: string; body?: unknown; idempotencyKey?: string }): Promise<unknown> {
     const token = await this.getAccessToken();
     const headers: Record<string, string> = {

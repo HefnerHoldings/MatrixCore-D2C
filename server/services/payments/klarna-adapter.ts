@@ -129,6 +129,14 @@ export class KlarnaAdapter implements PaymentProvider {
     return `Basic ${token}`;
   }
 
+  /**
+   * Public GET-helper brukt av payouts-service for å hente Settlement-rapporter
+   * fra `/settlements/v1/payouts`. Returnerer rå JSON.
+   */
+  async getRaw(path: string): Promise<unknown> {
+    return this.klarnaFetch(path, { method: "GET" });
+  }
+
   private async klarnaFetch(path: string, init: { method?: string; body?: unknown }): Promise<unknown> {
     const res = await fetch(`${this.baseUrl}${path}`, {
       method: init.method ?? "POST",

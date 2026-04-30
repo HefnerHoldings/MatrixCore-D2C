@@ -42,6 +42,12 @@ export const driftskoAlertThresholdsSchema = z.object({
   // Antall minutter en woo-sync må stå i pending/running før den regnes som
   // "fastlåst" og varsles. Skal være > forventet sync-varighet.
   wooSyncStuckMinutes: z.number().int().min(1).max(720).default(30),
+  // Task #447: hvor mange timer etter expectedArrivalDate vi venter før vi
+  // varsler om en savnet PSP-utbetaling (default 24t = neste virkedag).
+  payoutMissingHours: z.number().int().min(1).max(168).default(24),
+  // Task #447: hvor mange timer før evidenceDueBy vi varsler om en
+  // dispute-frist som nærmer seg (default 72t = 3 dager).
+  disputeDeadlineLeadHours: z.number().int().min(1).max(336).default(72),
 });
 
 export const driftskoAlertSettingsSchema = z.object({
@@ -52,6 +58,8 @@ export const driftskoAlertSettingsSchema = z.object({
     scheduleRunLookbackMinutes: 60,
     sourceHealthCriticalEnabled: true,
     wooSyncStuckMinutes: 30,
+    payoutMissingHours: 24,
+    disputeDeadlineLeadHours: 72,
   }),
   // Antall minutter en alarm av samme type+entityKey blokkeres etter siste
   // dispatch. Beskytter mot varsels-spam ved gjentatte feil.
@@ -68,6 +76,8 @@ const DEFAULT_SETTINGS: DriftskoAlertSettings = {
     scheduleRunLookbackMinutes: 60,
     sourceHealthCriticalEnabled: true,
     wooSyncStuckMinutes: 30,
+    payoutMissingHours: 24,
+    disputeDeadlineLeadHours: 72,
   },
   dedupWindowMinutes: 30,
 };
@@ -211,12 +221,20 @@ async function recordDispatch(params: {
 // Alert-dispatcher
 // ---------------------------------------------------------------------------
 
-export type AlertKind = "schedule_run_failed" | "source_health_critical" | "woo_sync_stuck";
+export type AlertKind =
+  | "schedule_run_failed"
+  | "source_health_critical"
+  | "woo_sync_stuck"
+  // Task #447 — finans-overvåking
+  | "payout_missing"
+  | "dispute_deadline_near";
 
 const KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
   source_health_critical: "Kilde nede (kritisk)",
   woo_sync_stuck: "Woo-sync står fast",
+  payout_missing: "PSP-utbetaling savnet",
+  dispute_deadline_near: "Tviste-frist nærmer seg",
 };
 
 interface AlertCandidate {
@@ -443,6 +461,103 @@ async function findStuckWooSyncs(stuckMinutes: number): Promise<AlertCandidate[]
   }
 }
 
+// Task #447 — savnede PSP-utbetalinger
+interface MissingPayoutRow {
+  id: string;
+  provider: string;
+  external_id: string;
+  expected_arrival_date: string;
+  net_amount: string | number;
+  currency: string;
+  hours_overdue: number;
+}
+
+async function findMissingPayouts(thresholdHours: number): Promise<AlertCandidate[]> {
+  try {
+    const rows = (await db.execute(sql`
+      SELECT
+        id,
+        provider,
+        external_id,
+        expected_arrival_date::text AS expected_arrival_date,
+        net_amount,
+        currency,
+        EXTRACT(EPOCH FROM (NOW() - expected_arrival_date::timestamp)) / 3600.0 AS hours_overdue
+      FROM provider_payouts
+      WHERE expected_arrival_date IS NOT NULL
+        AND expected_arrival_date < (NOW() - (${thresholdHours} || ' hours')::interval)::date
+        AND status IN ('pending', 'in_transit')
+        AND bank_matched = FALSE
+      ORDER BY expected_arrival_date ASC
+      LIMIT 20
+    `)).rows as unknown as MissingPayoutRow[];
+
+    return rows.map((r) => {
+      const hours = Math.round(Number(r.hours_overdue) || 0);
+      const amountKr = (Number(r.net_amount) / 100).toLocaleString("nb-NO");
+      return {
+        kind: "payout_missing" as const,
+        entityKey: r.id,
+        title: `${r.provider.toUpperCase()}-utbetaling ${amountKr} ${r.currency} savnet`,
+        message: `Forventet ${r.expected_arrival_date} (${hours} t over terskel ${thresholdHours}t). Status er fortsatt "pending/in_transit" og ikke koblet til bank-rad. Sjekk ${r.provider}-portal og bank-import.`,
+        link: "/admin/nettbutikk/avstemming",
+      };
+    });
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findMissingPayouts feilet", { error: String(err) });
+    return [];
+  }
+}
+
+// Task #447 — disputes med nær frist
+interface DisputeNearDeadlineRow {
+  id: string;
+  provider: string;
+  external_id: string;
+  amount: string | number;
+  currency: string;
+  evidence_due_by: string;
+  hours_to_deadline: number;
+}
+
+async function findDisputesNearDeadline(leadHours: number): Promise<AlertCandidate[]> {
+  try {
+    const rows = (await db.execute(sql`
+      SELECT
+        id,
+        provider,
+        external_id,
+        amount,
+        currency,
+        evidence_due_by::text AS evidence_due_by,
+        EXTRACT(EPOCH FROM (evidence_due_by - NOW())) / 3600.0 AS hours_to_deadline
+      FROM provider_disputes
+      WHERE evidence_due_by IS NOT NULL
+        AND status IN ('needs_response', 'under_review')
+        AND submitted_at IS NULL
+        AND evidence_due_by > NOW()
+        AND evidence_due_by <= NOW() + (${leadHours} || ' hours')::interval
+      ORDER BY evidence_due_by ASC
+      LIMIT 20
+    `)).rows as unknown as DisputeNearDeadlineRow[];
+
+    return rows.map((r) => {
+      const hours = Math.max(0, Math.round(Number(r.hours_to_deadline) || 0));
+      const amountKr = (Number(r.amount) / 100).toLocaleString("nb-NO");
+      return {
+        kind: "dispute_deadline_near" as const,
+        entityKey: r.id,
+        title: `${r.provider.toUpperCase()}-tvist ${amountKr} ${r.currency} — frist om ${hours}t`,
+        message: `Bevis-frist ${r.evidence_due_by} (under terskel på ${leadHours}t). Disputen er ikke sendt enda. Åpne Tvister-innboksen og last opp bevis før fristen.`,
+        link: "/admin/nettbutikk/tvister",
+      };
+    });
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findDisputesNearDeadline feilet", { error: String(err) });
+    return [];
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Hovedjobb
 // ---------------------------------------------------------------------------
@@ -481,6 +596,9 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
     candidates.push(...(await findSourceHealthCritical()));
   }
   candidates.push(...(await findStuckWooSyncs(settings.thresholds.wooSyncStuckMinutes)));
+  // Task #447 — finans-overvåking
+  candidates.push(...(await findMissingPayouts(settings.thresholds.payoutMissingHours)));
+  candidates.push(...(await findDisputesNearDeadline(settings.thresholds.disputeDeadlineLeadHours)));
 
   let dispatched = 0;
   let skipped = 0;

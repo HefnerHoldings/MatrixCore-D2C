@@ -5,6 +5,7 @@ import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 import {
   useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok,
   useReportDefinitions, adminModulesApi, type ReportDefinitionRow,
+  useGa4ByChannel,
 } from "@/hooks/useAdminApi";
 
 const HUB_ACCENT: Record<HubName, keyof typeof ACCENTS> = {
@@ -286,9 +287,59 @@ export default function RapportBygger() {
             )}
           </div>
         </Card>
+
+        {/* Task #448 — Trafikk-fordeling per kanal-gruppe fra ga4_metrics. */}
+        <Ga4ChannelCard accent={accent} />
       </div>
 
       <ReportDefinitionDrawer key={editing?.id ?? "new"} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} editing={editing} accentBg={accent.bg} />
     </NerveShell>
+  );
+}
+
+// Task #448 — Kanal-fordeling fra GA4 (ga4_metrics).
+// Viser sesjoner, brukere, sidevisninger, konverteringer og omsetning per
+// sessionDefaultChannelGroup-verdi for de siste 7 dagene.
+function Ga4ChannelCard({ accent }: { accent: { hex: string; bg: string } }) {
+  const ga4Q = useGa4ByChannel(7, "sessionDefaultChannelGroup");
+  const rows = ga4Q.data?.rows ?? [];
+  const totalSessions = rows.reduce((s, r) => s + r.sessions, 0);
+  return (
+    <Card title="GA4 · Kanal-fordeling" subtitle="Siste 7 dager · sessionDefaultChannelGroup" className="col-span-12">
+      {ga4Q.isLoading && <StateNote testId="state-ga4ch-loading">Henter GA4-data…</StateNote>}
+      {ga4Q.isError && <StateNote testId="state-ga4ch-error" tone="warn">Feil: {(ga4Q.error as Error).message}</StateNote>}
+      {ga4Q.isSuccess && rows.length === 0 && <StateNote testId="state-ga4ch-empty">Ingen GA4-data tilgjengelig ennå. Daglig synk fyller tabellen.</StateNote>}
+      {rows.length > 0 && (
+        <table className="w-full text-sm" data-testid="table-ga4-by-channel">
+          <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+            <tr>
+              <th className="text-left py-2">Kanal</th>
+              <th className="text-right">Sesjoner</th>
+              <th className="text-right">Brukere</th>
+              <th className="text-right">Sidevisn.</th>
+              <th className="text-right">Konv.</th>
+              <th className="text-right">Omsetning</th>
+              <th className="text-right">Andel</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => {
+              const share = totalSessions > 0 ? (r.sessions / totalSessions) * 100 : 0;
+              return (
+                <tr key={r.dimensionValue} className="border-b border-slate-50 last:border-0" data-testid={`row-ga4-channel-${i}`}>
+                  <td className="py-2 font-medium text-slate-800">{r.dimensionValue || "(ukjent)"}</td>
+                  <td className="text-right tabular-nums font-semibold">{r.sessions}</td>
+                  <td className="text-right tabular-nums text-slate-600">{r.users}</td>
+                  <td className="text-right tabular-nums text-slate-600">{r.pageViews}</td>
+                  <td className="text-right tabular-nums text-slate-600">{r.conversions}</td>
+                  <td className="text-right tabular-nums text-slate-600">{formatNok(r.revenue)}</td>
+                  <td className="text-right tabular-nums" style={{ color: accent.hex }}>{share.toFixed(1)} %</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </Card>
   );
 }

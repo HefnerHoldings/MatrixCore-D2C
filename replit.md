@@ -582,3 +582,195 @@ fortsatt klikke "Lagre endringer" for å persiste.
 
 **Auth:** Begge endepunktene bruker `requireAdmin + requireSection("system")
 + requireEditPermission` — samme nivå som `PUT /api/admin/site-settings`.
+
+### Drift-konsoll (Apr 30, 2026 — task #454)
+
+Ny seksjon "Drift-konsoll" i matrixCORE-huben med 6 sider for daglig drift:
+
+- **Feature flags** (`/admin/matrixcore/feature-flags`) — globale, front-
+  scopede og segment-scopede regler med rollout-prosent. `isEnabled()` på
+  serveren bruker FNV-1a hash av `(key|subjectId)` for deterministisk
+  splitting og cacher 30 sek. Test-eval-widget validerer en regel mot et
+  subject-id direkte fra UI.
+- **Status & hendelser** (`/admin/matrixcore/status-incidenter`) — admin
+  styrer komponenter (web, ordre, betaling …) og åpner hendelser med
+  oppdaterings-tråd. "Marker som løst" setter komponentene tilbake til
+  operational og lukker hendelsen.
+- **Jobber** (`/admin/matrixcore/jobber`) — manuell trigger av 9
+  scheduler-jobber (full pipeline, RFM, lager, regnskap-eksport, leads-
+  sync, content-pipe, source-health, driftsko-alerts, customer-intel).
+  Live-status med varighet, output og feilmelding. Pollerer hvert 5–15.
+  sek mens admin er på siden.
+- **Backup** (`/admin/matrixcore/backup`) — CSV-eksport av ordre, kunder
+  og regnskap. Lagrer innholdet i `backup_jobs.content` og roterer slik
+  at vi beholder de 30 nyeste per type. Advarsel-banner hvis siste
+  backup er > 24 t gammel.
+- **Innboks-makroer & SLA** (`/admin/matrixcore/innboks-makroer`) —
+  svar-templater (med hurtigtast og bruk-teller) + frist-konfig per
+  kategori (første-respons + full løsning, eskaler ved brudd).
+  Inkluderer CSAT-stats siste 30 dager.
+- **Kunnskapsbase** (`/admin/matrixcore/kunnskapsbase`) — markdown-
+  artikler agent og AI-assistent slår opp i, med tags, søk og
+  bruks-teller.
+
+**Public /status** (`client/src/pages/StatusPage.tsx`) er en stand-alone
+side ute av admin-shell som viser samlet status, komponent-status,
+aktive hendelser og 14-dagers historikk. Pollerer `/api/status` hvert
+30. sek. Endepunktet returnerer kun publiserbare felt.
+
+**Innboks-runtime-integrasjoner** (Apr 30, 2026 — del av #454):
+- **SLA-countdown i innboks**: Kundeservice-innboksen viser live
+  countdown-pille per sak (`/api/admin/inbox/sla-status`, oppdateres
+  hvert 60. sek). Server beregner alder vs `firstResponseMinutes` /
+  `resolutionMinutes` for sakens kategori og markerer brudd.
+- **Inbox SLA-monitor-jobb** (`server/services/inbox-sla-monitor.ts`)
+  registrert i drift-job-registry som `inbox.sla-monitor`. Skanner
+  åpne saker mot SLA-konfig og logger brudd; eskalerer ved
+  `escalateOnBreach=true` på løsnings-SLA. Synlig under Drift →
+  Jobber.
+- **Lukk-sak + auto-CSAT** (`POST /api/admin/inbox/cases/:logId/close`):
+  "Marker som løst" i SakDetaljDrawer setter
+  `communication_logs.status = 'resolved'` og returnerer en
+  HMAC-signert CSAT-URL (`/csat/<token>`) som agenten kan kopiere
+  til kunden.
+- **CSAT-token-sikring**: `/api/csat/submit` krever nå et
+  HMAC-signert token (SESSION_SECRET, 14 dagers TTL) bundet til
+  `ticketRef`. Idempotent på `ticketRef`. `/api/csat/verify` lar
+  CSAT-siden sjekke gyldighet før skjemaet vises. Public CSAT-side:
+  `client/src/pages/CsatSubmitPage.tsx` rute `/csat/:token`.
+- **AI-assistent + KB**: SakDetaljDrawer henter topp-3 matchende
+  artikler fra `/api/admin/kb/search?q=...` basert på siste
+  kunde-melding og viser dem under AI-utkast-boksen som
+  "Foreslåtte artikler". Server inkrementerer `usageCount` per
+  treff slik at drift kan se hvilke artikler som faktisk hjelper.
+
+**Schema** (`shared/schema/drift-konsoll.ts`): 11 tabeller —
+`feature_flags`, `status_components`, `incidents`, `incident_updates`,
+`drift_jobs`, `drift_job_runs`, `backup_jobs`, `inbox_macros`,
+`inbox_sla_configs`, `csat_responses`, `kb_articles`. Alle ny-jobber
+registreres i `server/services/drift-job-registry.ts` med lazy
+`await import()` slik at scheduler-treet ikke lastes ekstra ganger.
+
+### Marketing-engasjement-data (Apr 30, 2026 — task #448)
+
+Mål: pull engasjement-data fra Resend, Twilio, Google Search Console, GA4
+og Meta CAPI inn i admin-modulene.
+
+**Tabeller (shared/schema/system.ts, opprettet via DDL):**
+- `email_events` — Resend webhook-events (sent/delivered/opened/clicked/
+  bounced/complained), unik på `(provider, eventId)`. Brukes i Utboks for
+  å vise åpning/klikk per `kind`.
+- `sms_log` — Twilio DLR-spor med queued/sent/delivered/failed-tellere.
+  Skrives ved utsending (`sendTwilioMessageWithLog`) og oppdateres av
+  `applyTwilioDlr`. Speilet til `communication_logs` ved DLR-status.
+- `gsc_metrics` — daglig pull pr. (date, pageUrl, query) med klikk,
+  visninger, CTR og posisjon. Joines mot `articles` via slug = siste
+  URL-segment.
+- `ga4_metrics` — daglig pull pr. (date, dimension, dimensionValue) med
+  sesjoner, brukere, sidevisninger, konverteringer, omsetning.
+  Default-dimensjon: `sessionDefaultChannelGroup`.
+
+**Webhooks:**
+- `POST /api/webhooks/resend` — utvidet til å håndtere alle event-typer
+  og skrive til `email_events`.
+- `POST /api/webhooks/twilio-dlr` — ny rute med `X-Twilio-Signature`-
+  verifisering. Oppdaterer `sms_log` + speiler status til
+  `communication_logs` via `metadata->>'providerSid'`.
+
+**Scheduler-jobber (server/scheduler/analytics-jobs.ts):**
+- `processGscPageMetricsSync` — daglig GSC-pull, kalt fra hovedplanlegger.
+- `processGa4ChannelMetricsSync` — daglig GA4-pull med konfigurerbar
+  dimensjon.
+
+**Meta CAPI:** `deterministicEventId(eventName, entityId, ts, bucketSec)`
+i `server/facebook.ts` produserer stabil event-id
+(`sha256(eventName|entityId|tsBucket|salt)`, salt = `META_PIXEL_ID`,
+default bucket 60s) for dedup mot Meta Pixel.
+
+**Eksponering i admin-UI:**
+- `EpostOutbox.tsx` — kort med åpnings-/klikkrate per `kind`
+  (`/api/admin/email-engagement/by-kind`).
+- `SmsFlows.tsx` — DLR-leveringsrate per flow
+  (`/api/admin/sms-dlr/by-flow`); også per nummer
+  (`/api/admin/sms-dlr/by-number`).
+- `SeoRadar.tsx` — topp-sider fra `gsc_metrics` siste 7 dager
+  (`/api/admin/gsc-metrics/top-pages`).
+- `RapportBygger.tsx` — kanal-fordeling fra `ga4_metrics` siste 7 dager
+  (`/api/admin/ga4-metrics/by-channel`).
+
+**Env-konfig:** `TWILIO_STATUS_CALLBACK_URL` (override), ellers
+`PUBLIC_BASE_URL`/`BASE_URL` + `/api/webhooks/twilio-dlr`. Resend
+webhook bruker eksisterende `RESEND_WEBHOOK_SECRET`.
+
+**Sikkerhet & robusthet (oppdatert):**
+- Twilio DLR-ruten er **fail-closed**: hvis verken connector-`auth_token` eller
+  `TWILIO_AUTH_TOKEN` er konfigurert returnerer `/api/webhooks/twilio-dlr` 503
+  i stedet for å akseptere usignerte requester. Auth-token hentes via
+  `getTwilioAuthToken()` i `server/sms.ts` (samme connector som SMS-utsending).
+- Resend backup-pull (`processResendBackupPull`) kjøres daglig i hovedplanlegger
+  og reconcilier `last_event` fra `resend.emails.get(id)` for siste 48t med
+  sendte e-post. `email.ts` lagrer nå `providerMessageId` i
+  `communication_logs.metadata` så reconciliation kan finne meldingene.
+- Meta CAPI: `trackPurchase` bruker nå alltid deterministisk event_id basert
+  på `orderId`. `trackSubscribe` og `trackInitiateCheckout` bruker
+  deterministisk id når stabilt entitets-id (subscriptionId/cartId) er
+  tilgjengelig. Sikrer dedup mot pixel-side events og trygg retry.
+
+## Task #450 — Lager-utvidelser (Apr 2026)
+
+**Mål:** Utvide lagerfunksjonen utover ren WooCommerce-speiling.
+Multi-warehouse, bundles/kit, innkjøps-ordrer (PO), bulk-pris-import via
+Excel og audit-logg for lager-justeringer.
+
+**Skjema** (`shared/schema/inventory-ext.ts`):
+- `warehouses` + `stock_per_warehouse` (UPSERT-key: SKU+warehouse)
+- `stock_transfers` + `stock_transfer_items` (draft → in_transit → received)
+- `bundles` + `bundle_components` (bundle-SKU eksperderes til komponenter
+  ved decrement/restore)
+- `purchase_orders` + `purchase_order_lines` + `po_receipts` (delvis-mottak
+  støttes; receipts oppdaterer lager)
+- `stock_adjustments` (audit-logg: order/transfer/po_receipt/manual + reason)
+- `bulk_price_imports` (preview/applied/cancelled — diff lagres som JSONB)
+- Ny kolonne `product_inventory.price_ore` (kilden for bulk-pris-flyten)
+
+**Tabell-bootstrap:** `server/services/inventory-ext-ensure.ts` kjører
+CREATE TABLE IF NOT EXISTS + ALTER TABLE ADD COLUMN ved registrering og
+seeder default `oslo-3pl` warehouse. Memoiseres som promise.
+
+**Backend** (`server/routes/inventory-v2.ts`):
+- Warehouses: CRUD + `/api/admin/inventory/by-warehouse` matrise
+- Adjustments: POST/GET (audit-logg)
+- Transfers: list/create/PATCH (ship/receive/cancel) — ship trekker fra
+  fra-lokasjon, receive øker til-lokasjon, alle bevegelser logges via
+  `applyStockMovement` (UPSERT + speil til product_inventory + adjustments)
+- Bundles: CRUD med komponent-array
+- Purchase orders: list/create/PATCH (send/cancel) + `/pdf` (PDFKit-basert
+  innkjøps-PDF) + `/receipts` POST (delvis mottak oppdaterer lager)
+- Bulk-pris: `/export` (XLSX med SKU + Pris (kr)), `/preview` (multer
+  upload, parser xlsx/csv, beregner diff mot product_inventory.price_ore),
+  `/apply` (oppdaterer i transaksjon + audit-rad), `/history`
+
+**Inventory-service** (`server/services/inventory-service.ts`):
+- `expandBundlesInAggregate` — pure helper som ekspanderer bundle-SKU-er til
+  komponent-SKU-er gitt en bundle-map. Brukes av både decrement og restore.
+- `loadBundlesForSkus` — slår opp bundle-tabellene; returnerer tom map hvis
+  tabellen ikke eksisterer (try/catch) — så eksisterende ordreflyt forblir
+  no-op-safe selv før første schema-bootstrap.
+- 4 nye node:test-tester dekker: bundle expand, ingen-match, restore-veien,
+  og blanding av bundle + vanlig SKU i én ordre.
+
+**Frontend:**
+- Nye sider auto-loaded via `import.meta.glob("./_shell/*.tsx")`:
+  - `Innkjopsordrer.tsx` — liste, ny-PO-overlay (multi-line), motta-overlay,
+    PDF-link, send/avbryt-handlinger
+  - `Bundles.tsx` — liste + opprett/rediger-overlay
+  - `PrisImport.tsx` — last-ned-mal, opplasting, diff-tabell (gammel vs ny
+    pris med farget delta), aktivér-knapp, historikk
+- `Lager.tsx` utvidet med "Lager pr. lokasjon"-matrise og
+  "Lager-overføringer"-tabell + Ny overføring-overlay (NyTransferOverlay).
+- Sidebar: lagt til "innkjop", "bundles", "pris-import" under
+  Nettbutikk → KATALOG (`HUB_ROUTES.nettbutikk.pages` + `nettbutikkNav()`).
+
+**Ikke i scope:** auto-reorder/EDI mot leverandør, bin-locations, og
+leverandør-portal-login. Disse kan legges til senere — skjemaet har
+allerede slack-felt (notes, status enums) som understøtter utvidelse.

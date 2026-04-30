@@ -388,6 +388,14 @@ export class DatabaseStorage implements IStorage {
   markCommunicationLogRetrying = system.markCommunicationLogRetrying;
   markCommunicationLogResult = system.markCommunicationLogResult;
   applyWebhookEventToCommunicationLog = system.applyWebhookEventToCommunicationLog;
+  // Task #448 — engagement-data
+  recordEmailEvent = system.recordEmailEvent;
+  getEmailEngagementStatsByKind = system.getEmailEngagementStatsByKind;
+  getEmailEventsForOutbox = system.getEmailEventsForOutbox;
+  upsertSmsLogOnSend = system.upsertSmsLogOnSend;
+  applyTwilioDlr = system.applyTwilioDlr;
+  getSmsDlrStatsByNumber = system.getSmsDlrStatsByNumber;
+  getSmsDlrStatsByFlow = system.getSmsDlrStatsByFlow;
   getEmailTemplates = system.getEmailTemplates;
   getEmailTemplateByType = system.getEmailTemplateByType;
   upsertEmailTemplate = system.upsertEmailTemplate;

@@ -206,6 +206,10 @@ export interface AdminOrderRow {
   primaryProductSlug: string | null;
   primarySku: string | null;
   items: AdminOrderItemSummary[];
+  /** Task #451 — orders.kind (online/manual/draft/b2b). */
+  kind: string;
+  /** Task #451 — destinasjonsland for MVA-beregning. */
+  countryCode: string | null;
 }
 
 export interface ListOrdersForAdminOptions {
@@ -223,6 +227,8 @@ export interface ListOrdersForAdminOptions {
   customerType?: "new" | "returning" | "subscriber";
   isRenewal?: boolean;
   hasSubscription?: boolean;
+  /** Task #451 — filter på orders.kind (online/manual/draft/b2b). */
+  kind?: string[];
   // Multi-tenant scoping. Standardverdi "matrixcore" matcher schema-default
   // og eksisterende admin-rute-mønster (se admin-fraud-behavior.ts). Ruten
   // setter dette eksplisitt fra session/query slik at en framtidig multi-
@@ -284,6 +290,11 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
   if (options.status && options.status.length > 0) {
     const list = sql.join(options.status.map(s => sql`${s}`), sql`, `);
     where.push(sql`o.status IN (${list})`);
+  }
+
+  if (options.kind && options.kind.length > 0) {
+    const list = sql.join(options.kind.map(k => sql`${k}`), sql`, `);
+    where.push(sql`COALESCE(o.kind, 'online') IN (${list})`);
   }
 
   if (options.source && options.source.length > 0) {
@@ -393,6 +404,8 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
       o.subscription_id,
       o.fraud_score,
       o.composite_fraud_score,
+      COALESCE(o.kind, 'online') AS kind,
+      o.country_code,
       COALESCE(c.total_orders, 0) AS customer_total_orders,
       c.subscription_status AS customer_subscription_status,
       COALESCE(items.item_count, 0) AS item_count,
@@ -440,6 +453,8 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
     utm_medium: string | null;
     utm_campaign: string | null;
     source_kind: string | null;
+    kind: string | null;
+    country_code: string | null;
     is_renewal: boolean | null;
     subscription_id: string | null;
     fraud_score: number | string | null;
@@ -492,6 +507,8 @@ export async function listOrdersForAdmin(options: ListOrdersForAdminOptions = {}
       isRenewal: !!r.is_renewal,
       subscriptionId: r.subscription_id,
       sourceKind: r.source_kind,
+      kind: r.kind ?? "online",
+      countryCode: r.country_code,
       utmSource: r.utm_source,
       utmMedium: r.utm_medium,
       utmCampaign: r.utm_campaign,

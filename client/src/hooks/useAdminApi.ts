@@ -2248,6 +2248,84 @@ export function useEmailOutboxStats(window: "1h" | "24h" | "7d" | "30d" = "24h")
   });
 }
 
+// Task #448 — engagement-rapport per template-kind (open/click-rate fra Resend).
+export interface EmailEngagementRow {
+  kind: string;
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  complained: number;
+  openRate: number;
+  clickRate: number;
+}
+
+export function useEmailEngagementByKind(window: "7d" | "30d" = "30d") {
+  const url = `/api/admin/email-engagement/by-kind?window=${window}`;
+  return useQuery<{ window: string; rows: EmailEngagementRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+// Task #448 — DLR-status per Twilio-flyt for SMS-flows-siden.
+export interface SmsDlrFlowRow {
+  type: string;
+  total: number;
+  delivered: number;
+  failed: number;
+  queued: number;
+  deliveryRate: number;
+}
+
+export function useSmsDlrByFlow(window: "7d" | "30d" = "30d") {
+  const url = `/api/admin/sms-dlr/by-flow?window=${window}`;
+  return useQuery<{ window: string; rows: SmsDlrFlowRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+// Task #448 — topp-sider fra gsc_metrics for SeoRadar.
+export interface GscTopPageRow {
+  pageUrl: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+}
+
+export function useGscTopPages(days = 7) {
+  const url = `/api/admin/gsc-metrics/top-pages?days=${days}`;
+  return useQuery<{ days: number; rows: GscTopPageRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 5 * 60_000,
+  });
+}
+
+// Task #448 — kanal-fordeling fra ga4_metrics for RapportBygger.
+export interface Ga4ChannelRow {
+  dimensionValue: string;
+  sessions: number;
+  users: number;
+  pageViews: number;
+  conversions: number;
+  revenue: number;
+}
+
+export function useGa4ByChannel(days = 7, dimension: string = "sessionDefaultChannelGroup") {
+  const url = `/api/admin/ga4-metrics/by-channel?days=${days}&dimension=${dimension}`;
+  return useQuery<{ days: number; dimension: string; rows: Ga4ChannelRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 5 * 60_000,
+  });
+}
+
 export interface RetryResponse {
   ok: boolean;
   status: "sent" | "failed";
@@ -2501,10 +2579,20 @@ export interface WithdrawalRow {
     frontId: string | null;
     requestedAt: string;
     reason: string | null;
-    status: "pending" | "approved" | "rejected" | "refunded";
+    status: "pending" | "approved" | "in_transit" | "received" | "rejected" | "refunded";
     refundedAt: string | null;
     refundAmount: number | null;
     adminNote: string | null;
+    // Task #449 — utvidede felter fra retur-portalen.
+    proposedRefundAmount: number | null;
+    customerPhotoPath: string | null;
+    shippingLabelId: string | null;
+    trackingNumber: string | null;
+    carrier: string | null;
+    carrierState: string | null;
+    carrierUpdatedAt: string | null;
+    receivedAt: string | null;
+    lineSelections: Array<{ orderItemId: string; quantity: number }> | null;
   };
   order: {
     id: string;
@@ -2746,6 +2834,16 @@ async function patchJson<T>(url: string, body: unknown): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
   return res.json() as Promise<T>;
 }
+async function putJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+  return res.json() as Promise<T>;
+}
 async function deleteRequest(url: string): Promise<void> {
   const res = await fetch(url, { method: "DELETE", credentials: "include" });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
@@ -2766,6 +2864,35 @@ export const adminModulesApi = {
   createLoyaltyReward: (body: Record<string, unknown>) => postJson<LoyaltyRewardRow>("/api/admin/loyalty/rewards", body),
   updateLoyaltyReward: (id: string, body: Record<string, unknown>) => patchJson<LoyaltyRewardRow>(`/api/admin/loyalty/rewards/${id}`, body),
   deleteLoyaltyReward: (id: string) => deleteRequest(`/api/admin/loyalty/rewards/${id}`),
+
+  // Task #453 — tier-configs (poeng-stigen) per program.
+  loyaltyTierConfigs: (programId?: string) =>
+    fetchJson<{ rows: LoyaltyTierConfigRow[] }>(`/api/admin/loyalty/tier-configs${programId ? `?programId=${programId}` : ""}`),
+  createLoyaltyTierConfig: (body: Record<string, unknown>) => postJson<LoyaltyTierConfigRow>("/api/admin/loyalty/tier-configs", body),
+  updateLoyaltyTierConfig: (id: string, body: Record<string, unknown>) => patchJson<LoyaltyTierConfigRow>(`/api/admin/loyalty/tier-configs/${id}`, body),
+  deleteLoyaltyTierConfig: (id: string) => deleteRequest(`/api/admin/loyalty/tier-configs/${id}`),
+
+  // Task #453 — affiliate admin.
+  affiliatePartners: () => fetchJson<{ rows: AffiliatePartnerWithConfig[] }>("/api/admin/affiliates/partners"),
+  updateAffiliateConfig: (partnerId: string, body: Record<string, unknown>) =>
+    putJson<AffiliatePartnerConfigRow>(`/api/admin/affiliates/configs/${partnerId}`, body),
+  affiliateCommissions: (q: { partnerId?: string; period?: string; status?: string; limit?: number } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.partnerId) sp.set("partnerId", q.partnerId);
+    if (q.period) sp.set("period", q.period);
+    if (q.status) sp.set("status", q.status);
+    if (q.limit) sp.set("limit", String(q.limit));
+    return fetchJson<{ rows: AffiliateCommissionRow[] }>(`/api/admin/affiliates/commissions${sp.toString() ? `?${sp}` : ""}`);
+  },
+  affiliatePayouts: (q: { partnerId?: string; status?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.partnerId) sp.set("partnerId", q.partnerId);
+    if (q.status) sp.set("status", q.status);
+    return fetchJson<{ rows: AffiliatePayoutRow[] }>(`/api/admin/affiliates/payouts${sp.toString() ? `?${sp}` : ""}`);
+  },
+  createAffiliatePayout: (body: { partnerId: string; period: string; invoiceNumber?: string; notes?: string }) =>
+    postJson<{ payout: AffiliatePayoutRow; included: number }>("/api/admin/affiliates/payouts", body),
+  updateAffiliatePayout: (id: string, body: Record<string, unknown>) => patchJson<AffiliatePayoutRow>(`/api/admin/affiliates/payouts/${id}`, body),
 
   // Content pipelines
   contentPipelines: (q: { page?: number; search?: string } = {}) => {
@@ -2841,6 +2968,49 @@ export interface LoyaltyProgramRow {
 export interface LoyaltyRewardRow {
   id: string; programId: string; name: string; kind: string;
   pointsCost: number; valueText: string | null; isActive: boolean; createdAt: string;
+}
+
+// Task #453 — admin-side row-typer for tier-stigen + affiliate-modulen.
+export interface LoyaltyTierConfigRow {
+  id: string; programId: string; name: string; sequence: number;
+  pointsRequired: number; rewardMultiplierBps: number; perksJson: Record<string, unknown> | null;
+  badgeColor: string | null; createdAt: string; updatedAt: string;
+}
+export interface AffiliatePartnerConfigRow {
+  id: string; partnerId: string;
+  commissionRateBps: number; payoutKind: "company" | "individual" | "external";
+  payoutMethod: string;
+  recipientName: string | null; orgNumber: string | null; personalNumber: string | null;
+  bankAccount: string | null; iban: string | null;
+  notes: string | null; createdAt: string; updatedAt: string;
+}
+export interface AffiliatePartnerWithConfig {
+  id: string; name: string; email: string | null; isActive: boolean | null;
+  utmSources: string[] | null;
+  config: AffiliatePartnerConfigRow | null;
+}
+export interface AffiliateCommissionRow {
+  id: string; partnerId: string; orderId: string;
+  baseAmountOre: number; commissionAmountOre: number; rateBps: number;
+  status: "open" | "included" | "paid" | "void";
+  payoutId: string | null; periodYearMonth: string;
+  notes: string | null; createdAt: string;
+  partnerName: string | null;
+  orderTotalAmount: number | null;
+  orderCreatedAt: string | null;
+}
+export interface AffiliatePayoutRow {
+  id: string; partnerId: string; periodYearMonth: string;
+  amountOre: number; commissionCount: number;
+  status: "draft" | "pending" | "paid" | "void";
+  payoutKind: "company" | "individual" | "external";
+  recipientName: string | null; orgNumber: string | null; personalNumber: string | null;
+  bankAccount: string | null; iban: string | null;
+  invoiceNumber: string | null;
+  notes: string | null;
+  scheduledAt: string | null; paidAt: string | null;
+  createdAt: string; updatedAt: string;
+  partnerName?: string | null;
 }
 export interface ContentPipelineRow {
   id: string; frontId: string | null; name: string; trigger: string;
@@ -3543,6 +3713,9 @@ export interface AdminOrderRow {
   primaryProductSlug: string | null;
   primarySku: string | null;
   items: AdminOrderItemSummary[];
+  /** Task #451 — orders.kind (online/manual/draft/b2b). */
+  kind: string;
+  countryCode: string | null;
 }
 
 export interface AdminOrdersResult {
@@ -3562,6 +3735,8 @@ export interface UseOrdersListParams {
   sortDir?: "asc" | "desc";
   status?: string[];
   source?: string[];
+  /** Task #451 — orders.kind filter (online/manual/draft/b2b). */
+  kind?: string[];
   campaign?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -3585,6 +3760,9 @@ export function buildOrdersListQuery(p: UseOrdersListParams): string {
   }
   if (p.source && p.source.length > 0) {
     for (const s of p.source) params.append("source", s);
+  }
+  if (p.kind && p.kind.length > 0) {
+    for (const k of p.kind) params.append("kind", k);
   }
   if (p.campaign) params.set("campaign", p.campaign);
   if (p.dateFrom) params.set("dateFrom", p.dateFrom);

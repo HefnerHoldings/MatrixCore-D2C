@@ -83,6 +83,190 @@ export function aggregateBySku(
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Task #450 — Bundle-ekspandering + warehouse-helpere.
+// ---------------------------------------------------------------------------
+//
+// Et bundle er en SKU som ved bestilling skal trekke fra komponentenes
+// SKU-er, ikke bundle-SKU-en selv. Vi løser det rent funksjonelt: ta inn
+// en aggregert (sku → qty)-Map og en bundle-tabell, returner ny Map der
+// bundles er erstattet med komponent-SKU-ene multiplisert med antall.
+// Holdes ren slik at den kan regresjons-testes uten DB.
+
+export interface BundleDefinition {
+  bundleSku: string;
+  components: Array<{ sku: string; quantity: number }>;
+}
+
+export function expandBundlesInAggregate(
+  bySku: Map<string, number>,
+  bundles: BundleDefinition[],
+): Map<string, number> {
+  if (bundles.length === 0) return new Map(bySku);
+  const bundleMap = new Map(bundles.map((b) => [b.bundleSku, b.components]));
+  const out = new Map<string, number>();
+  for (const [sku, qty] of bySku.entries()) {
+    const components = bundleMap.get(sku);
+    if (!components) {
+      out.set(sku, (out.get(sku) ?? 0) + qty);
+      continue;
+    }
+    for (const c of components) {
+      const total = c.quantity * qty;
+      if (total <= 0) continue;
+      out.set(c.sku, (out.get(c.sku) ?? 0) + total);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Validatorer for warehouse-flytene (Task #450)
+// ---------------------------------------------------------------------------
+// Holdes som rene funksjoner her så de kan testes uten DB. Kall-stedene i
+// server/routes/inventory-v2.ts gjør DB-lookup og overgir betrodde verdier
+// til disse funksjonene før de bokfører noen lager-bevegelse.
+
+export interface POLineState {
+  id: string;
+  sku: string;
+  quantity: number;
+  receivedQuantity: number;
+}
+
+export interface POReceiptInputLine {
+  lineId: string;
+  sku: string;
+  quantity: number;
+}
+
+export type POReceiptValidation =
+  | { ok: true; lines: POReceiptInputLine[] }
+  | { ok: false; reason: string };
+
+// Sjekker at hver klient-linje (a) tilhører den aktuelle PO-en, (b) har
+// matchende SKU mot DB-staten, og (c) ikke overstiger gjenstående mengde
+// (quantity − receivedQuantity). Aggregerer dupliserte lineId-oppføringer
+// først — uten dette kunne en payload med samme lineId to ganger (f.eks.
+// 2 + 2 mot remaining=3) sluppet gjennom og blitt bokført som over-mottak.
+// Avviser hele forespørselen ved første brudd så vi ikke ender opp med
+// delvis-bokførte mottak.
+export function validatePOReceiptLines(
+  dbLines: POLineState[],
+  clientLines: POReceiptInputLine[],
+): POReceiptValidation {
+  const byId = new Map(dbLines.map((l) => [l.id, l]));
+  // Aggreger klient-input per lineId. Hvis samme lineId nevnes flere
+  // ganger må SKU være konsistent på tvers av oppføringene, ellers er
+  // det en åpenbart ondsinnet payload.
+  const summedById = new Map<string, { sku: string; quantity: number }>();
+  for (const cl of clientLines) {
+    const existing = summedById.get(cl.lineId);
+    if (existing) {
+      if (existing.sku !== cl.sku) return { ok: false, reason: `duplicate_line_sku_conflict:${cl.lineId}` };
+      existing.quantity += cl.quantity;
+    } else {
+      summedById.set(cl.lineId, { sku: cl.sku, quantity: cl.quantity });
+    }
+  }
+  const validated: POReceiptInputLine[] = [];
+  for (const [lineId, agg] of summedById) {
+    const dbLine = byId.get(lineId);
+    if (!dbLine) return { ok: false, reason: `line_not_in_po:${lineId}` };
+    if (dbLine.sku !== agg.sku) return { ok: false, reason: `sku_mismatch:${lineId}` };
+    if (agg.quantity < 0) return { ok: false, reason: `negative_quantity:${lineId}` };
+    const remaining = dbLine.quantity - dbLine.receivedQuantity;
+    if (agg.quantity > remaining) return { ok: false, reason: `over_receive:${lineId}:${agg.quantity}>${remaining}` };
+    validated.push({ lineId: dbLine.id, sku: dbLine.sku, quantity: agg.quantity });
+  }
+  return { ok: true, lines: validated };
+}
+
+// Lifecycle-overganger for PO. send: kun fra draft. cancel: fra draft eller
+// sent (ikke etter mottak). receive: kun fra sent eller partially_received.
+export type POStatus = "draft" | "sent" | "partially_received" | "received" | "cancelled";
+export type POAction = "send" | "cancel" | "receive";
+
+export function canTransitionPO(current: POStatus, action: POAction): boolean {
+  if (action === "send") return current === "draft";
+  if (action === "cancel") return current === "draft" || current === "sent";
+  if (action === "receive") return current === "sent" || current === "partially_received";
+  return false;
+}
+
+// Lifecycle-overganger for stock_transfers. ship: kun fra draft. receive:
+// kun fra in_transit. cancel: fra draft eller in_transit (med revers av
+// utgående bevegelse hvis in_transit).
+export type TransferStatus = "draft" | "in_transit" | "received" | "cancelled";
+export type TransferAction = "ship" | "receive" | "cancel";
+
+export function canTransitionTransfer(current: TransferStatus, action: TransferAction): boolean {
+  if (action === "ship") return current === "draft";
+  if (action === "receive") return current === "in_transit";
+  if (action === "cancel") return current === "draft" || current === "in_transit";
+  return false;
+}
+
+// Sjekker stock-conservation for en utgående overføring: gitt available
+// per SKU på fra-lokasjonen, returner alle SKU-er som ikke har dekning.
+// Aggregerer linjene per SKU først — to linjer av samme SKU à 3 stk mot
+// available=4 må feile, ikke slippe gjennom fordi hver linje individuelt
+// har dekning.
+export interface AvailabilityCheck {
+  sku: string;
+  needed: number;
+  available: number;
+}
+export function findInsufficientStock(
+  lines: Array<{ sku: string; quantity: number }>,
+  available: Map<string, number>,
+): AvailabilityCheck[] {
+  const summed = new Map<string, number>();
+  for (const l of lines) {
+    summed.set(l.sku, (summed.get(l.sku) ?? 0) + l.quantity);
+  }
+  const out: AvailabilityCheck[] = [];
+  for (const [sku, needed] of summed) {
+    const have = available.get(sku) ?? 0;
+    if (needed > have) out.push({ sku, needed, available: have });
+  }
+  return out;
+}
+
+async function loadBundlesForSkus(skus: string[]): Promise<BundleDefinition[]> {
+  if (skus.length === 0) return [];
+  try {
+    const result = await db.execute<{ bundleSku: string; componentSku: string; quantity: number }>(sql`
+      SELECT b.bundle_sku AS "bundleSku",
+             bc.component_sku AS "componentSku",
+             bc.quantity AS "quantity"
+      FROM bundles b
+      JOIN bundle_components bc ON bc.bundle_id = b.id
+      WHERE b.bundle_sku = ANY(${skus})
+        AND b.status = 'active'
+    `);
+    const rows = result.rows as unknown as Array<{ bundleSku: string; componentSku: string; quantity: number }>;
+    const grouped = new Map<string, BundleDefinition>();
+    for (const r of rows) {
+      let entry = grouped.get(r.bundleSku);
+      if (!entry) {
+        entry = { bundleSku: r.bundleSku, components: [] };
+        grouped.set(r.bundleSku, entry);
+      }
+      entry.components.push({ sku: r.componentSku, quantity: Number(r.quantity) });
+    }
+    return Array.from(grouped.values());
+  } catch (err) {
+    // Hvis bundle-tabellene ikke finnes ennå (gammelt miljø før Task #450
+    // ble seedet) skal vi fallback til "ingen bundles" — IKKE crashe
+    // betalings-flyten. Logges som info for synlighet.
+    logger.info(TAG, "loadBundlesForSkus skipped (table missing or query failed)", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return [];
+  }
+}
+
 async function loadPlatformMode(): Promise<StockMode> {
   const [row] = await db.select().from(systemSettings)
     .where(eq(systemSettings.key, "platform_mode")).limit(1);
@@ -150,10 +334,14 @@ export async function decrementStockForOrder(orderId: string): Promise<Inventory
   }
 
   const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
-  const bySku = aggregateBySku(items);
-  if (bySku.size === 0) {
+  const rawBySku = aggregateBySku(items);
+  if (rawBySku.size === 0) {
     return { ok: true, deduped: false, mode, adjustments: [] };
   }
+  // Task #450: ekspander bundles til komponent-SKU-er. Hvis ingen bundles
+  // er definert er dette en no-op (bySku === rawBySku semantisk).
+  const bundleDefs = await loadBundlesForSkus(Array.from(rawBySku.keys()));
+  const bySku = expandBundlesInAggregate(rawBySku, bundleDefs);
 
   const adjustments: AdjustmentLog[] = [];
   for (const [sku, qty] of bySku.entries()) {
@@ -249,10 +437,14 @@ export async function restoreStockForOrder(orderId: string): Promise<InventoryRe
   }
 
   const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
-  const bySku = aggregateBySku(items);
-  if (bySku.size === 0) {
+  const rawBySku = aggregateBySku(items);
+  if (rawBySku.size === 0) {
     return { ok: true, deduped: false, mode, adjustments: [] };
   }
+  // Task #450: bundle-ekspandering speiler decrement-flyten så restore
+  // returnerer komponentene som faktisk ble trukket.
+  const bundleDefs = await loadBundlesForSkus(Array.from(rawBySku.keys()));
+  const bySku = expandBundlesInAggregate(rawBySku, bundleDefs);
 
   const adjustments: AdjustmentLog[] = [];
   for (const [sku, qty] of bySku.entries()) {

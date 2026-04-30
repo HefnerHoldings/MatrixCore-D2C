@@ -24,6 +24,16 @@ import {
 import { buildSaftXml } from "../services/accounting/saft";
 import { storeExportArtifact, fetchArtifact, recordExport } from "../services/accounting/export-storage";
 import { getConnector, listAvailableConnectors } from "../services/accounting/connectors/registry";
+import { pullPaymentsFromConnector } from "../services/accounting/payment-pull";
+import {
+  pushCustomersToConnector,
+  pullCustomersFromConnector,
+  getCustomerLinkStats,
+  listUnlinkedCustomers,
+} from "../services/accounting/customer-sync";
+import { attachInvoicePdfToConnector, recordInvoiceVoucherMapping } from "../services/accounting/connector-attach";
+import { connectorPeriodLocks, connectorPaymentPulls, invoices, invoiceExtra } from "@shared/schema";
+import { fetchArchivedPdf } from "../services/billing/archive";
 
 const TAG = "AccountingReports";
 
@@ -152,7 +162,7 @@ export function registerAccountingReportsRoutes(app: Express): void {
           return res.status(404).json({ error: `Ukjent rapport-slug: ${slug}` });
       }
     } catch (err) {
-      logger.error(TAG, `Rapport ${slug} feilet`, err as Error);
+      logger.error(TAG, `Rapport ${slug} feilet`, { error: err instanceof Error ? err.message : String(err) });
       const message = err instanceof Error ? err.message : "ukjent feil";
       res.status(500).json({ error: message });
     }
@@ -198,7 +208,7 @@ export function registerAccountingReportsRoutes(app: Express): void {
       res.setHeader("Content-Disposition", `attachment; filename="${row.kind}-${row.id}.${ext}"`);
       res.send(buffer);
     } catch (err) {
-      logger.error(TAG, "Download failed", err as Error);
+      logger.error(TAG, "Download failed", { error: err instanceof Error ? err.message : String(err) });
       res.status(500).json({ error: "Kunne ikke hente artefakt" });
     }
   });
@@ -254,7 +264,7 @@ export function registerAccountingReportsRoutes(app: Express): void {
       }).returning();
       res.json({ connector: { ...created, config: maskSecrets(created.config as Record<string, unknown>, created.connectorId) } });
     } catch (err) {
-      logger.error(TAG, "Konnektor-opprettelse feilet", err as Error);
+      logger.error(TAG, "Konnektor-opprettelse feilet", { error: err instanceof Error ? err.message : String(err) });
       const message = err instanceof Error ? err.message : "ukjent feil";
       res.status(400).json({ error: message });
     }
@@ -358,7 +368,7 @@ export function registerAccountingReportsRoutes(app: Express): void {
       res.json({ ok: pushResult.ok, exportId: exportRow.id, externalRef: pushResult.externalRef, voucherCount: pushResult.voucherCount });
     } catch (err) {
       const message = err instanceof Error ? err.message : "push feilet";
-      logger.error(TAG, `Konnektor-push for ${row.connectorId} feilet`, err as Error);
+      logger.error(TAG, `Konnektor-push for ${row.connectorId} feilet`, { error: err instanceof Error ? err.message : String(err) });
       await recordExport({
         kind: "connector-push", format: "api",
         periodSpec: body.period, connectorId: row.connectorId, connectorRowId: row.id,
@@ -367,6 +377,239 @@ export function registerAccountingReportsRoutes(app: Express): void {
       });
       res.status(500).json({ error: message });
     }
+  });
+
+  // ============================================================
+  // TOVEIS-SYNC (Task #455)
+  // ============================================================
+
+  async function loadConnectorOr404(req: Request, res: Response) {
+    const [row] = await db.select().from(accountingConnectors).where(eq(accountingConnectors.id, req.params.id));
+    if (!row) {
+      res.status(404).json({ error: "Konnektor ikke funnet" });
+      return null;
+    }
+    const conn = getConnector(row.connectorId);
+    if (!conn) {
+      res.status(400).json({ error: `Konnektor-impl mangler for ${row.connectorId}` });
+      return null;
+    }
+    return { row, conn };
+  }
+
+  // POST /api/admin/accounting/connectors/:id/attach-pdf  { invoiceId }
+  app.post("/api/admin/accounting/connectors/:id/attach-pdf", requireAdmin, async (req, res) => {
+    const loaded = await loadConnectorOr404(req, res);
+    if (!loaded) return;
+    const body = z.object({ invoiceId: z.string().min(1) }).parse(req.body ?? {});
+    try {
+      if (!loaded.conn.attachVoucherFile) {
+        return res.status(400).json({ error: `Konnektor ${loaded.row.connectorId} støtter ikke PDF-vedlegg` });
+      }
+      const [inv] = await db.select().from(invoices).where(eq(invoices.id, body.invoiceId));
+      if (!inv || !inv.pdfUrl) return res.status(404).json({ error: "Faktura/PDF ikke funnet" });
+      const [extra] = await db.select().from(invoiceExtra).where(eq(invoiceExtra.invoiceId, inv.id));
+      if (!extra?.pdfHash) return res.status(400).json({ error: "Faktura mangler PDF-hash" });
+      const pdf = await fetchArchivedPdf(inv.pdfUrl, extra.pdfHash);
+      // Single-target: kun denne konnektoren — ikke trigger andre auto-attach
+      // konnektorer (det skjer i `attachInvoicePdfToActiveConnectors` fra
+      // invoice-service).
+      const attempt = await attachInvoicePdfToConnector({
+        connectorRowId: loaded.row.id,
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber ?? inv.id,
+        pdf,
+      });
+      res.json({ ok: attempt.ok, attempts: [attempt] });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "attach feilet";
+      logger.error(TAG, `Manuell PDF-attach feilet`, { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // POST /api/admin/accounting/connectors/:id/voucher-mapping  { invoiceId, externalVoucherRef }
+  // Eksplisitt mapping mellom lokal faktura og ekstern voucher-/bilags-ID
+  // i regnskaps-systemet. Brukes når attach-PDF feilet ("ingen voucher-ref")
+  // og admin har funnet riktig bilag manuelt i Tripletex/Fiken/etc.
+  app.post("/api/admin/accounting/connectors/:id/voucher-mapping", requireAdmin, async (req, res) => {
+    const loaded = await loadConnectorOr404(req, res);
+    if (!loaded) return;
+    const body = z.object({
+      invoiceId: z.string().min(1),
+      externalVoucherRef: z.string().min(1),
+    }).parse(req.body ?? {});
+    try {
+      const [inv] = await db.select({ id: invoices.id }).from(invoices).where(eq(invoices.id, body.invoiceId));
+      if (!inv) return res.status(404).json({ error: "Faktura ikke funnet" });
+      await recordInvoiceVoucherMapping({
+        connectorRowId: loaded.row.id,
+        invoiceId: body.invoiceId,
+        externalVoucherRef: body.externalVoucherRef,
+        source: "manual",
+        createdBy: adminUserId(req) ?? "admin",
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      logger.error(TAG, `voucher-mapping feilet`, { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: err instanceof Error ? err.message : "mapping feilet" });
+    }
+  });
+
+  // POST /api/admin/accounting/connectors/:id/pull-payments  { since? }
+  app.post("/api/admin/accounting/connectors/:id/pull-payments", requireAdmin, async (req, res) => {
+    const loaded = await loadConnectorOr404(req, res);
+    if (!loaded) return;
+    const body = z.object({ since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.body ?? {});
+    try {
+      if (!loaded.conn.fetchPayments) {
+        return res.status(400).json({ error: `Konnektor ${loaded.row.connectorId} støtter ikke betalings-pull` });
+      }
+      const summary = await pullPaymentsFromConnector({
+        connectorRowId: loaded.row.id,
+        since: body.since,
+        triggeredBy: adminUserId(req) ?? "admin",
+      });
+      res.json({ ok: true, summary });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "pull feilet";
+      logger.error(TAG, `pull-payments feilet`, { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // POST /api/admin/accounting/connectors/:id/sync-customers  { direction, since? }
+  app.post("/api/admin/accounting/connectors/:id/sync-customers", requireAdmin, async (req, res) => {
+    const loaded = await loadConnectorOr404(req, res);
+    if (!loaded) return;
+    const body = z.object({
+      direction: z.enum(["push", "pull", "both"]).default("both"),
+      since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      sinceDays: z.number().int().min(1).max(3650).optional(),
+    }).parse(req.body ?? {});
+    try {
+      const triggeredBy = adminUserId(req) ?? "admin";
+      const result: Record<string, unknown> = {};
+      if (body.direction === "push" || body.direction === "both") {
+        if (loaded.conn.syncCustomer) {
+          result.push = await pushCustomersToConnector({ connectorRowId: loaded.row.id, sinceDays: body.sinceDays, triggeredBy });
+        } else {
+          result.push = { skipped: `Konnektor ${loaded.row.connectorId} støtter ikke kunde-push` };
+        }
+      }
+      if (body.direction === "pull" || body.direction === "both") {
+        if (loaded.conn.fetchCustomers) {
+          result.pull = await pullCustomersFromConnector({ connectorRowId: loaded.row.id, since: body.since, triggeredBy });
+        } else {
+          result.pull = { skipped: `Konnektor ${loaded.row.connectorId} støtter ikke kunde-pull` };
+        }
+      }
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "sync feilet";
+      logger.error(TAG, `sync-customers feilet`, { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // POST /api/admin/accounting/connectors/:id/close-period  { period, note? }
+  app.post("/api/admin/accounting/connectors/:id/close-period", requireAdmin, async (req, res) => {
+    const loaded = await loadConnectorOr404(req, res);
+    if (!loaded) return;
+    const body = z.object({
+      period: z.string().regex(/^\d{4}-\d{2}$/),
+      note: z.string().optional(),
+    }).parse(req.body ?? {});
+    try {
+      if (!loaded.conn.closePeriod) {
+        return res.status(400).json({ error: `Konnektor ${loaded.row.connectorId} støtter ikke periode-lukking` });
+      }
+      const [lock] = await db
+        .insert(connectorPeriodLocks)
+        .values({
+          connectorRowId: loaded.row.id,
+          period: body.period,
+          status: "pending",
+          requestedBy: adminUserId(req),
+        })
+        .onConflictDoUpdate({
+          target: [connectorPeriodLocks.connectorRowId, connectorPeriodLocks.period],
+          set: {
+            status: "pending",
+            requestedBy: adminUserId(req),
+            requestedAt: new Date(),
+            completedAt: null,
+            errorMessage: null,
+          },
+        })
+        .returning();
+
+      try {
+        const result = await loaded.conn.closePeriod(
+          { period: body.period, note: body.note },
+          { config: loaded.row.config as Record<string, unknown>, connectorRowId: loaded.row.id, createdBy: adminUserId(req) },
+        );
+        await db
+          .update(connectorPeriodLocks)
+          .set({
+            status: result.status === "closed" ? "closed" : result.status === "already_closed" ? "already_closed" : result.ok ? "pending" : "failed",
+            externalRef: result.externalRef ?? null,
+            message: result.message ?? null,
+            errorMessage: result.ok ? null : (result.message ?? "ukjent feil"),
+            completedAt: new Date(),
+          })
+          .where(eq(connectorPeriodLocks.id, lock.id));
+        res.json({ ok: result.ok, lockId: lock.id, result });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "close-period feilet";
+        await db
+          .update(connectorPeriodLocks)
+          .set({ status: "failed", errorMessage: message, completedAt: new Date() })
+          .where(eq(connectorPeriodLocks.id, lock.id));
+        throw err;
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "close-period feilet";
+      logger.error(TAG, `close-period feilet`, { error: err instanceof Error ? err.message : String(err) });
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // GET /api/admin/accounting/connectors/:id/customer-links
+  app.get("/api/admin/accounting/connectors/:id/customer-links", requireAdmin, async (req, res) => {
+    const loaded = await loadConnectorOr404(req, res);
+    if (!loaded) return;
+    const [stats, unlinked] = await Promise.all([
+      getCustomerLinkStats(loaded.row.id),
+      listUnlinkedCustomers(loaded.row.id, 25),
+    ]);
+    res.json({ stats, unlinked });
+  });
+
+  // GET /api/admin/accounting/connectors/:id/period-locks
+  app.get("/api/admin/accounting/connectors/:id/period-locks", requireAdmin, async (req, res) => {
+    const loaded = await loadConnectorOr404(req, res);
+    if (!loaded) return;
+    const rows = await db
+      .select()
+      .from(connectorPeriodLocks)
+      .where(eq(connectorPeriodLocks.connectorRowId, loaded.row.id))
+      .orderBy(desc(connectorPeriodLocks.requestedAt))
+      .limit(50);
+    res.json({ locks: rows });
+  });
+
+  // GET /api/admin/accounting/connectors/:id/payment-pulls
+  app.get("/api/admin/accounting/connectors/:id/payment-pulls", requireAdmin, async (req, res) => {
+    const loaded = await loadConnectorOr404(req, res);
+    if (!loaded) return;
+    const rows = await db
+      .select()
+      .from(connectorPaymentPulls)
+      .where(eq(connectorPaymentPulls.connectorRowId, loaded.row.id))
+      .orderBy(desc(connectorPaymentPulls.startedAt))
+      .limit(25);
+    res.json({ pulls: rows });
   });
 }
 

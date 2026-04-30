@@ -71,6 +71,22 @@ export async function handleStripeEvent(
       case "checkout.session.completed":
         await onCheckoutSessionCompleted(event.data.object as Stripe.Checkout.Session);
         break;
+      // Task #447 — disputes-pipeline
+      case "charge.dispute.created":
+      case "charge.dispute.updated":
+      case "charge.dispute.funds_withdrawn":
+      case "charge.dispute.funds_reinstated":
+      case "charge.dispute.closed":
+        await onChargeDispute(event.data.object as Stripe.Dispute, frontId);
+        break;
+      // Task #447 — payouts-pipeline
+      case "payout.created":
+      case "payout.updated":
+      case "payout.paid":
+      case "payout.failed":
+      case "payout.canceled":
+        await onPayout(event.data.object as Stripe.Payout, frontId);
+        break;
       default:
         logger.info(TAG, `unhandled ${event.type} (id=${event.id})`);
     }
@@ -330,6 +346,89 @@ function mapStripeSubscriptionStatus(s: Stripe.Subscription.Status): string {
     default:
       return "active";
   }
+}
+
+// Task #447 — dispute-events. Speiler vendor-state inn i provider_disputes.
+async function onChargeDispute(dispute: Stripe.Dispute, frontId: string | null): Promise<void> {
+  const { recordDisputeFromWebhook } = await import("./disputes-service");
+  const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge?.id ?? null;
+  let paymentId: string | null = null;
+  let orderId: string | null = null;
+  if (chargeId) {
+    const [pmt] = await db
+      .select({ id: payments.id, orderId: payments.orderId })
+      .from(payments)
+      .where(and(eq(payments.provider, "stripe"), eq(payments.providerChargeId, chargeId)))
+      .limit(1);
+    if (pmt) {
+      paymentId = pmt.id;
+      orderId = pmt.orderId;
+    }
+  }
+  const dueBy = dispute.evidence_details?.due_by
+    ? new Date(dispute.evidence_details.due_by * 1000)
+    : null;
+  const isClosed = dispute.status === "won" || dispute.status === "lost" || dispute.status === "warning_closed";
+  const statusMap: Record<string, string> = {
+    warning_needs_response: "needs_response",
+    needs_response: "needs_response",
+    warning_under_review: "under_review",
+    under_review: "under_review",
+    won: "won",
+    lost: "lost",
+    warning_closed: "warning_closed",
+  };
+  await recordDisputeFromWebhook({
+    provider: "stripe",
+    frontId,
+    externalId: dispute.id,
+    amount: dispute.amount,
+    currency: (dispute.currency ?? "nok").toUpperCase(),
+    reason: dispute.reason ?? null,
+    status: statusMap[dispute.status] ?? dispute.status,
+    evidenceDueBy: dueBy,
+    openedAt: dispute.created ? new Date(dispute.created * 1000) : null,
+    closedAt: isClosed ? new Date() : null,
+    paymentId,
+    orderId,
+    outcome: dispute.status === "won" ? "won" : dispute.status === "lost" ? "lost" : null,
+    rawPayload: dispute as unknown as Record<string, unknown>,
+  });
+  logger.info(TAG, `dispute upserted ${dispute.id} (${dispute.status})`);
+}
+
+// Task #447 — payout-events. Vi får primært fra hovedrad-status; full
+// linje-nedbryting hentes via daglig pull (BalanceTransactions).
+async function onPayout(payout: Stripe.Payout, frontId: string | null): Promise<void> {
+  const { recordPayoutFromWebhook } = await import("./payouts-service");
+  const arrival = payout.arrival_date
+    ? new Date(payout.arrival_date * 1000).toISOString().slice(0, 10)
+    : null;
+  const period = payout.created
+    ? new Date(payout.created * 1000).toISOString().slice(0, 10)
+    : null;
+  const statusMap: Record<string, string> = {
+    paid: "paid",
+    in_transit: "in_transit",
+    pending: "pending",
+    failed: "failed",
+    canceled: "cancelled",
+  };
+  await recordPayoutFromWebhook({
+    provider: "stripe",
+    frontId,
+    externalId: payout.id,
+    status: statusMap[payout.status] ?? payout.status,
+    grossAmount: payout.amount,
+    feeAmount: 0,
+    netAmount: payout.amount,
+    currency: (payout.currency ?? "nok").toUpperCase(),
+    periodStart: period,
+    periodEnd: period,
+    expectedArrivalDate: arrival,
+    rawPayload: payout as unknown as Record<string, unknown>,
+  });
+  logger.info(TAG, `payout upserted ${payout.id} (${payout.status})`);
 }
 
 async function onCheckoutSessionCompleted(session: Stripe.Checkout.Session): Promise<void> {

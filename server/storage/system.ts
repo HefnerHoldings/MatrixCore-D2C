@@ -18,6 +18,9 @@ import {
   type EmailTemplate, type InsertEmailTemplate, emailTemplates,
   type UserInvite, type InsertUserInvite, userInvites,
   type DiscountCode, type InsertDiscountCode, discountCodes,
+  type EmailEvent, type InsertEmailEvent, emailEvents,
+  type SmsLog, type InsertSmsLog, smsLog,
+  emailOutbox,
 } from "@shared/schema";
 
 export async function getSites(): Promise<Site[]> {
@@ -991,4 +994,328 @@ export async function applyWebhookEventToCommunicationLog(args: {
     .where(eq(communicationLogs.id, row.id))
     .returning();
   return updated ?? row;
+}
+
+// =====================================================================
+// Task #448 — email_events / sms_log helpers.
+// =====================================================================
+
+export async function recordEmailEvent(args: {
+  messageId: string;
+  eventType: string;
+  occurredAt: Date;
+  url?: string | null;
+  userAgent?: string | null;
+  ipAddress?: string | null;
+  rawPayload?: unknown;
+}): Promise<EmailEvent | null> {
+  // Slå opp email_outbox-rad for å speile kind + outbox_id på event-raden,
+  // så aggregering per flow kan kjøre uten join.
+  const [outboxRow] = await db
+    .select({ id: emailOutbox.id, kind: emailOutbox.kind })
+    .from(emailOutbox)
+    .where(eq(emailOutbox.messageId, args.messageId))
+    .limit(1);
+
+  try {
+    const [created] = await db
+      .insert(emailEvents)
+      .values({
+        outboxId: outboxRow?.id ?? null,
+        messageId: args.messageId,
+        kind: outboxRow?.kind ?? null,
+        eventType: args.eventType,
+        occurredAt: args.occurredAt,
+        url: args.url ?? null,
+        userAgent: args.userAgent ?? null,
+        ipAddress: args.ipAddress ?? null,
+        rawPayload: (args.rawPayload as Record<string, unknown> | null) ?? null,
+      })
+      .returning();
+    return created ?? null;
+  } catch (err) {
+    // unique-konflikt på (messageId, eventType, occurredAt) → idempotent.
+    const errStr = String(err);
+    if (errStr.includes("email_events_dedup_uq") || errStr.includes("duplicate key")) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export interface EmailEngagementStats {
+  kind: string;
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  complained: number;
+  openRate: number;
+  clickRate: number;
+}
+
+export async function getEmailEngagementStatsByKind(
+  windowMs: number = 30 * 24 * 60 * 60 * 1000,
+): Promise<EmailEngagementStats[]> {
+  const since = new Date(Date.now() - windowMs);
+  // Antall sendte per kind hentes fra email_outbox (status='sent').
+  const sentRows = await db
+    .select({
+      kind: emailOutbox.kind,
+      sent: count(emailOutbox.id),
+    })
+    .from(emailOutbox)
+    .where(and(eq(emailOutbox.status, "sent"), gte(emailOutbox.sentAt, since)))
+    .groupBy(emailOutbox.kind);
+
+  // Engagement-tellinger per kind: distinct messageId per eventType for å
+  // unngå dobbeltteller ved flere åpninger/klikk på samme melding.
+  const eventRows = await db
+    .select({
+      kind: emailEvents.kind,
+      eventType: emailEvents.eventType,
+      uniqMessages: sql<number>`COUNT(DISTINCT ${emailEvents.messageId})`,
+    })
+    .from(emailEvents)
+    .where(gte(emailEvents.occurredAt, since))
+    .groupBy(emailEvents.kind, emailEvents.eventType);
+
+  const map = new Map<string, EmailEngagementStats>();
+  for (const r of sentRows) {
+    const k = r.kind ?? "(ukjent)";
+    map.set(k, {
+      kind: k,
+      sent: Number(r.sent ?? 0),
+      delivered: 0,
+      opened: 0,
+      clicked: 0,
+      bounced: 0,
+      complained: 0,
+      openRate: 0,
+      clickRate: 0,
+    });
+  }
+  for (const r of eventRows) {
+    const k = r.kind ?? "(ukjent)";
+    if (!map.has(k)) {
+      map.set(k, {
+        kind: k,
+        sent: 0,
+        delivered: 0,
+        opened: 0,
+        clicked: 0,
+        bounced: 0,
+        complained: 0,
+        openRate: 0,
+        clickRate: 0,
+      });
+    }
+    const stat = map.get(k)!;
+    const v = Number(r.uniqMessages ?? 0);
+    if (r.eventType === "delivered") stat.delivered = v;
+    else if (r.eventType === "opened") stat.opened = v;
+    else if (r.eventType === "clicked") stat.clicked = v;
+    else if (r.eventType === "bounced") stat.bounced = v;
+    else if (r.eventType === "complained") stat.complained = v;
+  }
+  for (const stat of map.values()) {
+    const denom = stat.delivered > 0 ? stat.delivered : stat.sent;
+    stat.openRate = denom > 0 ? Math.round((stat.opened / denom) * 1000) / 10 : 0;
+    stat.clickRate = denom > 0 ? Math.round((stat.clicked / denom) * 1000) / 10 : 0;
+  }
+  return Array.from(map.values()).sort((a, b) => b.sent - a.sent);
+}
+
+export async function getEmailEventsForOutbox(
+  outboxId: string,
+): Promise<EmailEvent[]> {
+  return db
+    .select()
+    .from(emailEvents)
+    .where(eq(emailEvents.outboxId, outboxId))
+    .orderBy(emailEvents.occurredAt);
+}
+
+// SMS-log: skrives ved første utsending, oppdateres av Twilio StatusCallback.
+
+export async function upsertSmsLogOnSend(args: {
+  providerSid: string;
+  fromNumber: string | null;
+  toNumber: string;
+  type: string;
+  body: string;
+  initialStatus?: string;
+  segmentCount?: number | null;
+  relatedEntityType?: string | null;
+  relatedEntityId?: string | null;
+}): Promise<SmsLog> {
+  const now = new Date();
+  const [row] = await db
+    .insert(smsLog)
+    .values({
+      providerSid: args.providerSid,
+      fromNumber: args.fromNumber,
+      toNumber: args.toNumber,
+      type: args.type,
+      body: args.body,
+      dlrStatus: args.initialStatus ?? "queued",
+      segmentCount: args.segmentCount ?? null,
+      relatedEntityType: args.relatedEntityType ?? null,
+      relatedEntityId: args.relatedEntityId ?? null,
+      sentAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: smsLog.providerSid,
+      set: {
+        toNumber: args.toNumber,
+        body: args.body,
+        sentAt: now,
+        updatedAt: now,
+      },
+    })
+    .returning();
+  return row;
+}
+
+export async function applyTwilioDlr(args: {
+  providerSid: string;
+  status: string;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  priceAmount?: number | null;
+  priceCurrency?: string | null;
+}): Promise<SmsLog | null> {
+  const now = new Date();
+  const updates: Partial<typeof smsLog.$inferInsert> = {
+    dlrStatus: args.status,
+    updatedAt: now,
+  };
+  if (args.errorCode !== undefined) updates.errorCode = args.errorCode;
+  if (args.errorMessage !== undefined) updates.failedReason = args.errorMessage;
+  if (args.priceAmount !== undefined && args.priceAmount !== null) updates.priceAmount = args.priceAmount;
+  if (args.priceCurrency !== undefined && args.priceCurrency !== null) updates.priceCurrency = args.priceCurrency;
+  if (args.status === "delivered") updates.deliveredAt = now;
+  if (args.status === "failed" || args.status === "undelivered") updates.failedAt = now;
+
+  const [updated] = await db
+    .update(smsLog)
+    .set(updates)
+    .where(eq(smsLog.providerSid, args.providerSid))
+    .returning();
+
+  // Speil status til communication_logs så Markedsføring → SMS-flows viser
+  // samme tall som DLR-tabellen.
+  if (updated) {
+    const newStatus =
+      args.status === "delivered" ? "sent" :
+      args.status === "failed" || args.status === "undelivered" ? "failed" :
+      args.status === "queued" || args.status === "accepted" ? "queued" :
+      "sent";
+    const [logRow] = await db
+      .select()
+      .from(communicationLogs)
+      .where(and(
+        eq(communicationLogs.channel, "sms"),
+        eq(communicationLogs.recipientAddress, updated.toNumber),
+        sql`${communicationLogs.metadata} ->> 'providerSid' = ${args.providerSid}`,
+      ))
+      .limit(1);
+    if (logRow) {
+      await db
+        .update(communicationLogs)
+        .set({
+          status: newStatus,
+          errorMessage: args.errorMessage ?? logRow.errorMessage,
+        })
+        .where(eq(communicationLogs.id, logRow.id));
+    }
+  }
+
+  return updated ?? null;
+}
+
+export interface SmsDlrStats {
+  fromNumber: string;
+  total: number;
+  delivered: number;
+  failed: number;
+  queued: number;
+  deliveryRate: number;
+}
+
+export async function getSmsDlrStatsByNumber(
+  windowMs: number = 30 * 24 * 60 * 60 * 1000,
+): Promise<SmsDlrStats[]> {
+  const since = new Date(Date.now() - windowMs);
+  const rows = await db
+    .select({
+      fromNumber: smsLog.fromNumber,
+      dlrStatus: smsLog.dlrStatus,
+      cnt: count(smsLog.id),
+    })
+    .from(smsLog)
+    .where(gte(smsLog.createdAt, since))
+    .groupBy(smsLog.fromNumber, smsLog.dlrStatus);
+
+  const map = new Map<string, SmsDlrStats>();
+  for (const r of rows) {
+    const k = r.fromNumber ?? "(ukjent)";
+    if (!map.has(k)) {
+      map.set(k, { fromNumber: k, total: 0, delivered: 0, failed: 0, queued: 0, deliveryRate: 0 });
+    }
+    const s = map.get(k)!;
+    const c = Number(r.cnt ?? 0);
+    s.total += c;
+    if (r.dlrStatus === "delivered") s.delivered += c;
+    else if (r.dlrStatus === "failed" || r.dlrStatus === "undelivered") s.failed += c;
+    else if (r.dlrStatus === "queued" || r.dlrStatus === "sending" || r.dlrStatus === "accepted") s.queued += c;
+  }
+  for (const s of map.values()) {
+    s.deliveryRate = s.total > 0 ? Math.round((s.delivered / s.total) * 1000) / 10 : 0;
+  }
+  return Array.from(map.values()).sort((a, b) => b.total - a.total);
+}
+
+export interface SmsDlrFlowStats {
+  type: string;
+  total: number;
+  delivered: number;
+  failed: number;
+  queued: number;
+  deliveryRate: number;
+}
+
+export async function getSmsDlrStatsByFlow(
+  windowMs: number = 30 * 24 * 60 * 60 * 1000,
+): Promise<SmsDlrFlowStats[]> {
+  const since = new Date(Date.now() - windowMs);
+  const rows = await db
+    .select({
+      type: smsLog.type,
+      dlrStatus: smsLog.dlrStatus,
+      cnt: count(smsLog.id),
+    })
+    .from(smsLog)
+    .where(gte(smsLog.createdAt, since))
+    .groupBy(smsLog.type, smsLog.dlrStatus);
+
+  const map = new Map<string, SmsDlrFlowStats>();
+  for (const r of rows) {
+    const k = r.type ?? "(ukjent)";
+    if (!map.has(k)) {
+      map.set(k, { type: k, total: 0, delivered: 0, failed: 0, queued: 0, deliveryRate: 0 });
+    }
+    const s = map.get(k)!;
+    const c = Number(r.cnt ?? 0);
+    s.total += c;
+    if (r.dlrStatus === "delivered") s.delivered += c;
+    else if (r.dlrStatus === "failed" || r.dlrStatus === "undelivered") s.failed += c;
+    else if (r.dlrStatus === "queued" || r.dlrStatus === "sending" || r.dlrStatus === "accepted") s.queued += c;
+  }
+  for (const s of map.values()) {
+    s.deliveryRate = s.total > 0 ? Math.round((s.delivered / s.total) * 1000) / 10 : 0;
+  }
+  return Array.from(map.values()).sort((a, b) => b.total - a.total);
 }

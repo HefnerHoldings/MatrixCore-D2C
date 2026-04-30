@@ -1,8 +1,63 @@
 import { useCallback, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { SakDetaljDrawerOverlay, SakRecord } from "./SakDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { useCommunicationLog, useCommunicationLogStats, formatRelative, type CommunicationLogRow } from "@/hooks/useAdminApi";
+import { useCommunicationLog, useCommunicationLogStats, fetchJson, formatRelative, type CommunicationLogRow } from "@/hooks/useAdminApi";
+
+interface InboxSlaItem {
+  logId: string;
+  type: string;
+  sla: null | {
+    category: string;
+    firstResponseMinutes: number;
+    resolutionMinutes: number;
+    ageMinutes: number;
+    firstResponseRemainingMinutes: number;
+    resolutionRemainingMinutes: number;
+    firstResponseBreached: boolean;
+    resolutionBreached: boolean;
+    escalateOnBreach: boolean;
+  };
+}
+
+function formatSlaMinutes(min: number): string {
+  const abs = Math.abs(min);
+  if (abs < 60) return `${abs} min`;
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  return m === 0 ? `${h}t` : `${h}t ${m}m`;
+}
+
+function SlaPill({ sla }: { sla: NonNullable<InboxSlaItem["sla"]> }) {
+  // Vi viser den SLAen som er nærmest brudd / mest kritisk. Løsnings-SLA
+  // brutt = rød. Første-svar brutt = oransje. Mindre enn 25 % igjen = gul.
+  let tone: "crit" | "warn" | "info" | "neutral" = "neutral";
+  let label = "";
+  let testIdSuffix = "ok";
+  if (sla.resolutionBreached) {
+    tone = "crit";
+    label = `Løsning-brudd ${formatSlaMinutes(-sla.resolutionRemainingMinutes)}`;
+    testIdSuffix = "resolution-breach";
+  } else if (sla.firstResponseBreached) {
+    tone = "crit";
+    label = `Første-svar brutt ${formatSlaMinutes(-sla.firstResponseRemainingMinutes)}`;
+    testIdSuffix = "first-breach";
+  } else {
+    const remaining = Math.min(sla.firstResponseRemainingMinutes, sla.resolutionRemainingMinutes);
+    const total = Math.min(sla.firstResponseMinutes, sla.resolutionMinutes);
+    const ratio = remaining / total;
+    if (ratio < 0.25) tone = "warn";
+    else tone = "info";
+    label = `SLA ${formatSlaMinutes(remaining)} igjen`;
+    testIdSuffix = "ok";
+  }
+  return (
+    <span data-testid={`sla-pill-${sla.category}-${testIdSuffix}`}>
+      <StatusPill tone={tone}>{label}</StatusPill>
+    </span>
+  );
+}
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("innboks");
@@ -100,9 +155,26 @@ export default function KundeserviceInnboks() {
 
   const logsQ = useCommunicationLog({ status: statusFilter, channel: channelFilter, limit: 50 });
   const statsQ = useCommunicationLogStats();
+  // SLA-statusen oppdaterer seg hvert minutt så countdown-pillerne i lista
+  // ikke "fryser". Live-tikker er bevisst ikke gjort i UI fordi serveren
+  // er den autoritative klokken (kategori-SLA + alder-på-sak).
+  const slaStatusQ = useQuery<{ items: InboxSlaItem[]; configured: number }>({
+    queryKey: ["/api/admin/inbox/sla-status"],
+    queryFn: () => fetchJson("/api/admin/inbox/sla-status"),
+    refetchInterval: 60_000,
+  });
 
   const logs = logsQ.data?.logs || [];
   const stats = statsQ.data;
+  const slaByLogId = useMemo(() => {
+    const m = new Map<string, InboxSlaItem>();
+    for (const it of slaStatusQ.data?.items || []) m.set(it.logId, it);
+    return m;
+  }, [slaStatusQ.data]);
+  const slaConfigured = (slaStatusQ.data?.configured ?? 0) > 0;
+  const slaBreachCount = useMemo(() => {
+    return (slaStatusQ.data?.items || []).filter((i) => i.sla?.firstResponseBreached || i.sla?.resolutionBreached).length;
+  }, [slaStatusQ.data]);
 
   const channelCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -254,8 +326,13 @@ export default function KundeserviceInnboks() {
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5 truncate">{sak.preview}</div>
                         {log.errorMessage && <div className="text-[11px] text-rose-600 mt-0.5 truncate">! {log.errorMessage}</div>}
-                        <div className="flex items-center gap-2 mt-1.5">
+                        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                           <StatusPill tone={prioTone[sak.prioritet]}>{sak.prioritet}</StatusPill>
+                          {(() => {
+                            const slaItem = slaByLogId.get(log.id);
+                            if (slaItem?.sla) return <SlaPill sla={slaItem.sla} />;
+                            return null;
+                          })()}
                           <span className="text-[10px] text-slate-400">{sak.ventet}</span>
                         </div>
                       </div>

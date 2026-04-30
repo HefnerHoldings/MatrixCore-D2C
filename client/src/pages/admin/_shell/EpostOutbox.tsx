@@ -11,6 +11,7 @@ import {
   useEmailOutboxStats,
   useRetryCommunicationLog,
   useBulkRetryEmailOutbox,
+  useEmailEngagementByKind,
   type CommunicationLogRow,
 } from "@/hooks/useAdminApi";
 
@@ -76,6 +77,7 @@ export default function EpostOutbox() {
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
   const stats = useEmailOutboxStats(statsWindow);
+  const engagement = useEmailEngagementByKind("30d");
   const list = useCommunicationLog({
     channel: "email",
     status: statusFilter || undefined,
@@ -191,6 +193,58 @@ export default function EpostOutbox() {
           {bulkResult}
         </div>
       )}
+
+      {/* Task #448 — engagement-rapport (åpne/klikk per template-kind) basert
+          på email_events + email_outbox. Hentes fra Resend webhook. */}
+      <Card
+        title="Engasjement per mal — siste 30d"
+        subtitle="Åpne- og klikkrate per template-kind (basert på Resend events)"
+      >
+        {engagement.isLoading ? (
+          <div className="text-sm text-slate-500" data-testid="text-engagement-loading">Henter engasjements-data …</div>
+        ) : engagement.isError ? (
+          <div className="text-sm text-rose-600" data-testid="text-engagement-error">Klarte ikke hente engasjements-data</div>
+        ) : (engagement.data?.rows.length ?? 0) === 0 ? (
+          <div className="text-sm text-slate-500" data-testid="text-engagement-empty">
+            Ingen engasjements-data ennå. Konfigurer Resend webhook for å aktivere åpne-/klikk-sporing.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-[11px] uppercase text-slate-500">
+                <tr>
+                  <th className="text-left py-1.5 pr-3">Mal</th>
+                  <th className="text-right py-1.5 pr-3">Sendt</th>
+                  <th className="text-right py-1.5 pr-3">Levert</th>
+                  <th className="text-right py-1.5 pr-3">Åpnet</th>
+                  <th className="text-right py-1.5 pr-3">Klikket</th>
+                  <th className="text-right py-1.5 pr-3">Bouncer</th>
+                  <th className="text-right py-1.5 pr-3">Åpne-rate</th>
+                  <th className="text-right py-1.5">Klikk-rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {engagement.data!.rows.map((row) => (
+                  <tr
+                    key={row.kind}
+                    className="border-t border-slate-100"
+                    data-testid={`row-engagement-${row.kind}`}
+                  >
+                    <td className="py-1.5 pr-3 font-mono text-xs">{row.kind}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.sent}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.delivered}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.opened}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.clicked}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.bounced}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.openRate.toFixed(1)}%</td>
+                    <td className="py-1.5 text-right">{row.clickRate.toFixed(1)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
 
       <Card
         title="Utboks"

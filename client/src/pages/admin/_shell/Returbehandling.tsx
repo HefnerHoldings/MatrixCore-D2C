@@ -1,6 +1,8 @@
-import { useMemo } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, Sparkline, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
-import { useOrders, useOrderStats, useWithdrawals, formatNok, formatRelative, type OrderRow } from "@/hooks/useAdminApi";
+import { useOrders, useOrderStats, useWithdrawals, formatNok, formatRelative, fetchJson, type OrderRow } from "@/hooks/useAdminApi";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rma");
@@ -35,23 +37,55 @@ function ordreLabel(o: OrderRow): string {
 }
 
 const withdrawalStatusTone: Record<string, "info" | "warn" | "ok" | "neutral" | "crit"> = {
-  pending:  "warn",
-  approved: "info",
-  rejected: "neutral",
-  refunded: "ok",
+  pending:    "warn",
+  approved:   "info",
+  in_transit: "info",
+  received:   "info",
+  rejected:   "neutral",
+  refunded:   "ok",
 };
 
 const withdrawalStatusLabel: Record<string, string> = {
-  pending:  "Mottatt",
-  approved: "Godkjent",
-  rejected: "Avvist",
-  refunded: "Refundert",
+  pending:    "Mottatt",
+  approved:   "Godkjent",
+  in_transit: "På vei",
+  received:   "Mottatt på lager",
+  rejected:   "Avvist",
+  refunded:   "Refundert",
 };
 
 export default function Returbehandling() {
   const ordersQ = useOrders({ limit: 100 });
   const statsQ = useOrderStats(30);
   const withdrawalsQ = useWithdrawals({ limit: 50 });
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [actingId, setActingId] = useState<string | null>(null);
+
+  // Task #449 — admin-handlinger på en angrerett-sak. Treffer
+  // PATCH /api/admin/withdrawals/:id og invaliderer lista.
+  const actionMut = useMutation({
+    mutationFn: async (vars: { id: string; action: "approve" | "reject" | "mark_refunded"; refundAmount?: number; rejectionReason?: string }) => {
+      return fetchJson(`/api/admin/withdrawals/${vars.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: vars.action,
+          refundAmount: vars.refundAmount,
+          rejectionReason: vars.rejectionReason,
+        }),
+      });
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals?limit=50"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals"] });
+      toast({ title: vars.action === "approve" ? "Sak godkjent" : vars.action === "reject" ? "Sak avvist" : "Markert som refundert" });
+      setActingId(null);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Kunne ikke utføre handling", description: err.message, variant: "destructive" });
+      setActingId(null);
+    },
+  });
 
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
@@ -62,6 +96,9 @@ export default function Returbehandling() {
   const pendingWithdrawals = withdrawals.filter((w) => w.withdrawal.status === "pending");
   const refundedWithdrawals = withdrawals.filter((w) => w.withdrawal.status === "refunded");
   const totalRefundedBelop = refundedWithdrawals.reduce((s, w) => s + Number(w.withdrawal.refundAmount || 0), 0);
+  const totalProposedBelop = withdrawals
+    .filter((w) => ["pending", "approved", "in_transit", "received"].includes(w.withdrawal.status))
+    .reduce((s, w) => s + Number(w.withdrawal.proposedRefundAmount || 0), 0);
 
   const cancelled = useMemo(
     () => all.filter((o) => ["cancelled", "refunded", "failed", "fraud_held"].includes(o.status)),
@@ -117,7 +154,7 @@ export default function Returbehandling() {
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="UBEHANDLEDE" value={String(pendingWithdrawals.length)} sub="status: pending" delta={`${withdrawals.length} totalt`} deltaTone="neutral" icon="⏳" />
-        <KpiCard accent={accent} label="GODKJENT" value={String(withdrawals.filter((w) => w.withdrawal.status === "approved").length)} sub="venter på refusjon" delta="—" deltaTone="neutral" icon="✓" />
+        <KpiCard accent={accent} label="ÅPNE SAKER" value={String(withdrawals.filter((w) => ["approved", "in_transit", "received"].includes(w.withdrawal.status)).length)} sub="under behandling" delta={`${formatNok(totalProposedBelop)} kr foreslått`} deltaTone="neutral" icon="◑" />
         <KpiCard accent={accent} label="REFUNDERT" value={String(refundedWithdrawals.length)} sub="ferdig utbetalt" delta={`${formatNok(totalRefundedBelop)} kr`} deltaTone="up" icon="$" />
         <KpiCard accent={accent} label="AVVIST" value={String(withdrawals.filter((w) => w.withdrawal.status === "rejected").length)} sub="status: rejected" delta="—" deltaTone="neutral" icon="×" />
       </div>
@@ -132,31 +169,114 @@ export default function Returbehandling() {
               <tr>
                 <th className="text-left py-2">Mottatt</th>
                 <th className="text-left">Kunde</th>
-                <th className="text-left">Front</th>
                 <th className="text-left">Ordre</th>
-                <th className="text-right">Beløp</th>
+                <th className="text-right">Foreslått</th>
                 <th className="text-left pl-4">Status</th>
+                <th className="text-left">Sporing</th>
                 <th className="text-left">Begrunnelse</th>
-                <th className="text-right">Handling</th>
+                <th className="text-right">Handlinger</th>
               </tr>
             </thead>
             <tbody>
               {withdrawals.slice(0, 30).map(({ withdrawal: w, order, customer, front }) => {
                 const navn = customer ? `${customer.firstName || ""} ${customer.lastName || ""}`.trim() || (customer.email || "—") : (order ? `${order.firstName || ""} ${order.lastName || ""}`.trim() : "—");
-                const belop = w.refundAmount != null ? Number(w.refundAmount) : Number(order?.orderValue || 0);
+                const proposed = w.proposedRefundAmount != null ? Number(w.proposedRefundAmount) : (w.refundAmount != null ? Number(w.refundAmount) : Number(order?.orderValue || 0));
+                const isExpanded = actingId === w.id;
+                const isPending = w.status === "pending";
+                const isApprovedTrack = ["approved", "in_transit", "received"].includes(w.status);
+                const busy = actionMut.isPending && actionMut.variables?.id === w.id;
                 return (
-                  <tr key={w.id} className="border-b border-slate-50 last:border-0" data-testid={`row-withdrawal-${w.id}`}>
-                    <td className="py-2.5 text-[11px] text-slate-500">{formatRelative(w.requestedAt)}</td>
-                    <td className="text-slate-800 text-[13px]">{navn || "—"}</td>
-                    <td className="text-slate-600 text-[12px]">{front?.name || "—"}</td>
-                    <td className="font-mono text-[12px] text-slate-700">{order?.wooOrderId || w.orderId.slice(0, 8)}</td>
-                    <td className="text-right font-semibold tabular-nums">{formatNok(belop)}</td>
-                    <td className="pl-4"><StatusPill tone={withdrawalStatusTone[w.status] || "neutral"}>{withdrawalStatusLabel[w.status] || w.status}</StatusPill></td>
-                    <td className="text-slate-600 text-[12px] max-w-[260px] truncate" title={w.reason || ""}>{w.reason || "—"}</td>
-                    <td className="text-right">
-                      <button className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-behandle-withdrawal-${w.id}`}>Åpne →</button>
-                    </td>
-                  </tr>
+                  <Fragment key={w.id}>
+                    <tr className="border-b border-slate-50 last:border-0" data-testid={`row-withdrawal-${w.id}`}>
+                      <td className="py-2.5 text-[11px] text-slate-500">{formatRelative(w.requestedAt)}</td>
+                      <td className="text-slate-800 text-[13px]">
+                        <div>{navn || "—"}</div>
+                        <div className="text-[10px] text-slate-400">{front?.name || ""}</div>
+                      </td>
+                      <td className="font-mono text-[12px] text-slate-700">{order?.wooOrderId || w.orderId.slice(0, 8)}</td>
+                      <td className="text-right font-semibold tabular-nums" data-testid={`text-proposed-${w.id}`}>{formatNok(proposed)}</td>
+                      <td className="pl-4"><StatusPill tone={withdrawalStatusTone[w.status] || "neutral"}>{withdrawalStatusLabel[w.status] || w.status}</StatusPill></td>
+                      <td className="text-[11px] text-slate-600 font-mono" data-testid={`text-tracking-${w.id}`}>
+                        {w.trackingNumber ? (
+                          <span title={w.carrierState || ""}>{(w.carrier || "PostNord").toUpperCase()} {w.trackingNumber}</span>
+                        ) : "—"}
+                      </td>
+                      <td className="text-slate-600 text-[12px] max-w-[200px] truncate" title={w.reason || ""}>{w.reason || "—"}</td>
+                      <td className="text-right whitespace-nowrap">
+                        <button
+                          onClick={() => setActingId(isExpanded ? null : w.id)}
+                          className={`text-[11px] ${accent.text} font-medium hover:underline`}
+                          data-testid={`btn-behandle-withdrawal-${w.id}`}
+                        >
+                          {isExpanded ? "Lukk" : "Behandle"} →
+                        </button>
+                      </td>
+                    </tr>
+                    {isExpanded && (
+                      <tr className="bg-slate-50/50" data-testid={`row-actions-${w.id}`}>
+                        <td colSpan={8} className="px-3 py-3">
+                          <div className="flex flex-col gap-2 text-[12px]">
+                            <div className="flex flex-wrap gap-x-6 gap-y-1 text-slate-600">
+                              <div><span className="text-slate-400">Foreslått refusjon:</span> <span className="font-semibold tabular-nums">{formatNok(proposed)}</span></div>
+                              {w.lineSelections && (
+                                <div><span className="text-slate-400">Linjer:</span> {w.lineSelections.reduce((s, l) => s + l.quantity, 0)} stk valgt</div>
+                              )}
+                              {w.customerPhotoPath && (
+                                <div>
+                                  <span className="text-slate-400">Bilde-bevis:</span>{" "}
+                                  <a href={w.customerPhotoPath} target="_blank" rel="noreferrer" className={`${accent.text} hover:underline`} data-testid={`link-photo-${w.id}`}>åpne</a>
+                                </div>
+                              )}
+                              {w.receivedAt && (
+                                <div><span className="text-slate-400">Mottatt på lager:</span> {formatRelative(w.receivedAt)}</div>
+                              )}
+                              {w.carrierState && (
+                                <div><span className="text-slate-400">Frakt-status:</span> {w.carrierState}{w.carrierUpdatedAt ? ` (${formatRelative(w.carrierUpdatedAt)})` : ""}</div>
+                              )}
+                            </div>
+                            <div className="flex gap-2 pt-1">
+                              {isPending && (
+                                <>
+                                  <button
+                                    disabled={busy}
+                                    onClick={() => actionMut.mutate({ id: w.id, action: "approve", refundAmount: proposed })}
+                                    className="text-[11px] bg-emerald-600 text-white rounded px-3 py-1.5 hover:bg-emerald-700 disabled:opacity-50"
+                                    data-testid={`btn-approve-${w.id}`}
+                                  >
+                                    {busy ? "…" : "✓ Godkjenn"}
+                                  </button>
+                                  <button
+                                    disabled={busy}
+                                    onClick={() => {
+                                      const reason = window.prompt("Begrunnelse for avslag (sendes til kunde):");
+                                      if (reason) actionMut.mutate({ id: w.id, action: "reject", rejectionReason: reason });
+                                    }}
+                                    className="text-[11px] border border-slate-300 text-slate-700 rounded px-3 py-1.5 hover:bg-slate-100 disabled:opacity-50"
+                                    data-testid={`btn-reject-${w.id}`}
+                                  >
+                                    × Avvis
+                                  </button>
+                                </>
+                              )}
+                              {isApprovedTrack && (
+                                <button
+                                  disabled={busy}
+                                  onClick={() => actionMut.mutate({ id: w.id, action: "mark_refunded", refundAmount: proposed })}
+                                  className="text-[11px] bg-amber-500 text-white rounded px-3 py-1.5 hover:bg-amber-600 disabled:opacity-50"
+                                  data-testid={`btn-mark-refunded-${w.id}`}
+                                >
+                                  {busy ? "…" : "$ Marker som refundert"}
+                                </button>
+                              )}
+                              {(w.status === "refunded" || w.status === "rejected") && (
+                                <span className="text-[11px] text-slate-500 italic">Saken er ferdigbehandlet.</span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>

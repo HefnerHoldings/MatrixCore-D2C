@@ -205,7 +205,7 @@ export const withdrawalRequests = pgTable("withdrawal_requests", {
   customerId: varchar("customer_id"),
   requestedAt: timestamp("requested_at").defaultNow().notNull(),
   reason: text("reason"),
-  // 'pending' | 'approved' | 'rejected' | 'refunded'
+  // 'pending' | 'approved' | 'rejected' | 'refunded' | 'in_transit' | 'received'
   status: text("status").notNull().default("pending"),
   refundedAt: timestamp("refunded_at"),
   refundAmount: integer("refund_amount"), // i øre
@@ -213,6 +213,20 @@ export const withdrawalRequests = pgTable("withdrawal_requests", {
   adminNote: text("admin_note"),
   termsVersionId: varchar("terms_version_id"),
   withdrawalFormDocumentId: varchar("withdrawal_form_document_id"),
+  // Task #449 — selvbetjent retur. Linjevalg: array av { orderItemId, quantity }.
+  lineSelections: jsonb("line_selections").default(sql`'[]'::jsonb`),
+  // URL/sti til opplastet bilde fra kunde (for skadede varer / dokumentasjon).
+  customerPhotoPath: text("customer_photo_path"),
+  // Foreslått refusjon i øre — auto-beregnet fra lineSelections.
+  proposedRefundAmount: integer("proposed_refund_amount"),
+  // Fraktlapp utstedt av PostNord/Bring (id og tracking-nr).
+  shippingLabelId: varchar("shipping_label_id"),
+  shippingLabelUrl: text("shipping_label_url"),
+  trackingNumber: text("tracking_number"),
+  carrier: text("carrier"), // 'postnord' | 'bring' | 'manual'
+  carrierState: text("carrier_state"), // siste statusoppdatering fra fraktselskap
+  carrierUpdatedAt: timestamp("carrier_updated_at"),
+  receivedAt: timestamp("received_at"), // når lager mottok returen
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("withdrawal_requests_order_idx").on(table.orderId),
@@ -337,3 +351,128 @@ export const insertPaymentMatchSchema = createInsertSchema(paymentMatches).omit(
 });
 export type InsertPaymentMatch = z.infer<typeof insertPaymentMatchSchema>;
 export type PaymentMatch = typeof paymentMatches.$inferSelect;
+
+// =====================================================================
+// dsar_requests — Task #449. GDPR Data Subject Access Requests.
+// Type 'export' lar kunden laste ned alt vi har om dem (JSON-eksport).
+// Type 'delete' starter 30 dagers angre-vindu, deretter anonymiseres
+// kunden. Kunder har rett til å trekke tilbake forespørselen i denne
+// perioden. Admin må verifisere identitet før noe slettes.
+// =====================================================================
+export const dsarRequests = pgTable("dsar_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id"),
+  // Snapshot av kontaktdata ved opprettelse — overlever sletting av kunde.
+  email: text("email"),
+  phone: text("phone"),
+  frontId: varchar("front_id"),
+  // 'export' | 'delete'
+  kind: text("kind").notNull(),
+  // 'pending' | 'in_progress' | 'completed' | 'cancelled' | 'rejected'
+  status: text("status").notNull().default("pending"),
+  requestedAt: timestamp("requested_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+  // 30 dagers SLA fra requestedAt for både export og delete.
+  slaDeadline: timestamp("sla_deadline").notNull(),
+  // For delete: når 30-dagers angre-vinduet faktisk passerer (samme som SLA).
+  scheduledDeleteAt: timestamp("scheduled_delete_at"),
+  // For export: peker til ferdig generert JSON i customer_documents.
+  exportDocumentId: varchar("export_document_id"),
+  adminNote: text("admin_note"),
+  rejectReason: text("reject_reason"),
+  // Audit-snapshot av hva som faktisk ble eksportert/slettet.
+  auditPayload: jsonb("audit_payload").default(sql`'{}'::jsonb`),
+  // Hvem som behandlet saken (admin-username eller 'system').
+  processedBy: text("processed_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("dsar_requests_customer_idx").on(table.customerId),
+  index("dsar_requests_status_idx").on(table.status),
+  index("dsar_requests_kind_idx").on(table.kind),
+  index("dsar_requests_sla_idx").on(table.slaDeadline),
+  index("dsar_requests_front_idx").on(table.frontId),
+]);
+
+export const insertDsarRequestSchema = createInsertSchema(dsarRequests).omit({
+  id: true,
+  requestedAt: true,
+  updatedAt: true,
+});
+export type InsertDsarRequest = z.infer<typeof insertDsarRequestSchema>;
+export type DsarRequest = typeof dsarRequests.$inferSelect;
+
+// =====================================================================
+// consent_log — Task #449. Cookie/CMP-samtykke per kunde eller besøkende.
+// Append-only — hver gang brukeren endrer samtykke skrives ny rad.
+// `purposes` er et map kategori → boolean (necessary alltid true).
+// Lagres både per innlogget kunde (customerId) OG per anonym besøkende
+// (visitorHash, en stabil hash av session-cookie + UA).
+// =====================================================================
+export const consentLog = pgTable("consent_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id"),
+  visitorHash: text("visitor_hash"),
+  frontId: varchar("front_id"),
+  // { necessary: true, functional: true, analytics: false, marketing: false }
+  purposes: jsonb("purposes").notNull().default(sql`'{}'::jsonb`),
+  // Versjon av cookie_banner_config som var aktiv da samtykke ble gitt.
+  bannerVersion: integer("banner_version"),
+  // 'banner' | 'preferences_modal' | 'admin_override' | 'api'
+  source: text("source").notNull().default("banner"),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("consent_log_customer_idx").on(table.customerId),
+  index("consent_log_visitor_idx").on(table.visitorHash),
+  index("consent_log_front_idx").on(table.frontId),
+  index("consent_log_created_idx").on(table.createdAt),
+]);
+
+export const insertConsentLogSchema = createInsertSchema(consentLog).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertConsentLog = z.infer<typeof insertConsentLogSchema>;
+export type ConsentLog = typeof consentLog.$inferSelect;
+
+// =====================================================================
+// cookie_banner_config — Task #449. CMP-redaktørens lagringsplass.
+// Én rad per front (NULL frontId = global default som arves). Endringer
+// bumper `version` slik at consent_log kan referere til hvilken banner-
+// versjon kunden faktisk så.
+// =====================================================================
+export const cookieBannerConfig = pgTable("cookie_banner_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"), // NULL = global default
+  version: integer("version").notNull().default(1),
+  isActive: boolean("is_active").notNull().default(true),
+  title: text("title").notNull().default("Vi bruker informasjonskapsler"),
+  bodyMd: text("body_md").notNull().default(""),
+  acceptAllLabel: text("accept_all_label").notNull().default("Godta alle"),
+  rejectAllLabel: text("reject_all_label").notNull().default("Avvis alle"),
+  savePreferencesLabel: text("save_preferences_label").notNull().default("Lagre valg"),
+  preferencesLabel: text("preferences_label").notNull().default("Innstillinger"),
+  // Array av { key, name, description, required, defaultOn, scriptTags? }
+  // Standard: necessary, functional, analytics, marketing.
+  purposes: jsonb("purposes").notNull().default(sql`'[]'::jsonb`),
+  // Plassering av banner: 'bottom' | 'modal' | 'corner'.
+  placement: text("placement").notNull().default("bottom"),
+  // Personvernerklæring-link som vises i banneret.
+  privacyPolicyUrl: text("privacy_policy_url").default("/integritetspolicy"),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("cookie_banner_config_front_idx").on(table.frontId),
+  index("cookie_banner_config_active_idx").on(table.isActive),
+]);
+
+export const insertCookieBannerConfigSchema = createInsertSchema(cookieBannerConfig).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  version: true,
+});
+export type InsertCookieBannerConfig = z.infer<typeof insertCookieBannerConfigSchema>;
+export type CookieBannerConfig = typeof cookieBannerConfig.$inferSelect;

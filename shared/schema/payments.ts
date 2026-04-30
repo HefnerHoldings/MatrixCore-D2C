@@ -10,7 +10,7 @@
 // system-default som alle fronter arver med mindre de har egen rad.
 
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, bigint, boolean, index, uniqueIndex, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, bigint, boolean, index, uniqueIndex, jsonb, date } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -100,3 +100,137 @@ export const insertPaymentSchema = createInsertSchema(payments).omit({
 });
 export type InsertPayment = z.infer<typeof insertPaymentSchema>;
 export type Payment = typeof payments.$inferSelect;
+
+// =====================================================================
+// Task #447 — Finans-avstemming og tviste-innboks
+// =====================================================================
+//
+// `provider_payouts` = én utbetaling fra PSP til vår bankkonto.
+//   - Stripe: én Payout, summen av alle BalanceTransactions i perioden.
+//   - Klarna: én Settlement-rapport.
+//   - Vipps:  én daglig oppgjørsrapport.
+// `payout_lines` = nedbryting per ordre/refusjon innenfor én payout.
+// `provider_disputes` = chargebacks/disputes fra alle 3 leverandører.
+
+export const providerPayouts = pgTable("provider_payouts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  provider: text("provider").notNull(),                 // 'stripe' | 'vipps' | 'klarna'
+  providerAccountId: varchar("provider_account_id"),    // -> payment_providers.id
+  // Vendor-id: Stripe `po_…`, Klarna settlement-id, Vipps daglig-rapport-id
+  externalId: text("external_id").notNull(),
+  // Periode utbetalingen dekker (NB: dato i lokal tidssone for visning)
+  periodStart: date("period_start"),
+  periodEnd: date("period_end"),
+  // Forventet ankomst på bankkonto (Stripe `arrival_date`, Klarna `payout_date`)
+  expectedArrivalDate: date("expected_arrival_date"),
+  status: text("status").notNull().default("pending"),
+  // 'pending' | 'in_transit' | 'paid' | 'failed' | 'cancelled'
+  // Beløp i øre
+  grossAmount: bigint("gross_amount", { mode: "number" }).notNull().default(0),
+  feeAmount: bigint("fee_amount", { mode: "number" }).notNull().default(0),
+  netAmount: bigint("net_amount", { mode: "number" }).notNull().default(0),
+  refundAmount: bigint("refund_amount", { mode: "number" }).notNull().default(0),
+  currency: text("currency").notNull().default("NOK"),
+  txCount: integer("tx_count").notNull().default(0),
+  // bank_matched = vi har funnet en motsvarende rad i bank_transactions
+  bankMatched: boolean("bank_matched").notNull().default(false),
+  bankTransactionId: varchar("bank_transaction_id"),
+  rawPayload: jsonb("raw_payload").default(sql`'{}'::jsonb`),
+  fetchedAt: timestamp("fetched_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("provider_payouts_front_idx").on(table.frontId),
+  index("provider_payouts_provider_idx").on(table.provider),
+  index("provider_payouts_arrival_idx").on(table.expectedArrivalDate),
+  index("provider_payouts_status_idx").on(table.status),
+  uniqueIndex("provider_payouts_provider_external_uq").on(table.provider, table.externalId),
+]);
+
+export const insertProviderPayoutSchema = createInsertSchema(providerPayouts).omit({
+  id: true,
+  fetchedAt: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertProviderPayout = z.infer<typeof insertProviderPayoutSchema>;
+export type ProviderPayout = typeof providerPayouts.$inferSelect;
+
+export const payoutLines = pgTable("payout_lines", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  payoutId: varchar("payout_id").notNull(),
+  // Stripe: balance_transaction.id, Klarna: capture_id, Vipps: transactionId
+  externalId: text("external_id").notNull(),
+  kind: text("kind").notNull(),
+  // 'charge' | 'refund' | 'adjustment' | 'fee' | 'dispute' | 'payout' | 'other'
+  orderId: varchar("order_id"),
+  paymentId: varchar("payment_id"),
+  description: text("description"),
+  grossAmount: bigint("gross_amount", { mode: "number" }).notNull().default(0),
+  feeAmount: bigint("fee_amount", { mode: "number" }).notNull().default(0),
+  netAmount: bigint("net_amount", { mode: "number" }).notNull().default(0),
+  currency: text("currency").notNull().default("NOK"),
+  occurredAt: timestamp("occurred_at"),
+  rawPayload: jsonb("raw_payload").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("payout_lines_payout_idx").on(table.payoutId),
+  index("payout_lines_order_idx").on(table.orderId),
+  index("payout_lines_payment_idx").on(table.paymentId),
+  index("payout_lines_kind_idx").on(table.kind),
+  uniqueIndex("payout_lines_external_uq").on(table.payoutId, table.externalId),
+]);
+
+export const insertPayoutLineSchema = createInsertSchema(payoutLines).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertPayoutLine = z.infer<typeof insertPayoutLineSchema>;
+export type PayoutLine = typeof payoutLines.$inferSelect;
+
+export const providerDisputes = pgTable("provider_disputes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  provider: text("provider").notNull(),                 // 'stripe' | 'vipps' | 'klarna'
+  providerAccountId: varchar("provider_account_id"),
+  // Vendor-id: Stripe `dp_…`, Klarna dispute-id, Vipps refusal-/dispute-id
+  externalId: text("external_id").notNull(),
+  orderId: varchar("order_id"),
+  paymentId: varchar("payment_id"),
+  // Beløp som er disputed (i øre)
+  amount: bigint("amount", { mode: "number" }).notNull(),
+  currency: text("currency").notNull().default("NOK"),
+  reason: text("reason"),                               // f.eks. 'fraudulent', 'product_not_received'
+  // Status mønster speiler Stripe: needs_response → under_review → won/lost/warning_closed
+  status: text("status").notNull().default("needs_response"),
+  // Frist for å levere bevis. NULL hvis disputen er lukket.
+  evidenceDueBy: timestamp("evidence_due_by"),
+  openedAt: timestamp("opened_at"),
+  closedAt: timestamp("closed_at"),
+  // Lokalt utkast / fritekst-respons. submittedEvidence settes når vi har
+  // lastet opp til PSP. Liste av {filename, path, hash, size, uploadedAt}
+  evidenceDraft: jsonb("evidence_draft").default(sql`'{}'::jsonb`),
+  evidenceFiles: jsonb("evidence_files").default(sql`'[]'::jsonb`),
+  submittedAt: timestamp("submitted_at"),
+  submittedBy: varchar("submitted_by"),
+  outcome: text("outcome"),                             // 'won' | 'lost' | null
+  rawPayload: jsonb("raw_payload").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("provider_disputes_front_idx").on(table.frontId),
+  index("provider_disputes_provider_idx").on(table.provider),
+  index("provider_disputes_status_idx").on(table.status),
+  index("provider_disputes_due_idx").on(table.evidenceDueBy),
+  index("provider_disputes_order_idx").on(table.orderId),
+  uniqueIndex("provider_disputes_provider_external_uq").on(table.provider, table.externalId),
+]);
+
+export const insertProviderDisputeSchema = createInsertSchema(providerDisputes).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertProviderDispute = z.infer<typeof insertProviderDisputeSchema>;
+export type ProviderDispute = typeof providerDisputes.$inferSelect;
