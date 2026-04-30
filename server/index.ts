@@ -154,6 +154,14 @@ function gracefulShutdown(signal: string) {
   // Task #481 — registrer alle bro-baserte connectors i base-registry-en.
   bootConnectorRegistry();
 
+  // Task #487 — Idempotent demo-front for storefront-kontrakt-testing.
+  try {
+    const { ensureStorefrontDemoFront } = await import("./seed-storefront-demo");
+    await ensureStorefrontDemoFront();
+  } catch (err) {
+    logger.warn("Boot", "Kunne ikke seede storefront-demo-fronten", { error: String(err) });
+  }
+
   // Aktivér PSP billing-adaptere for abo-fornyelser hvis konfigurert.
   // Vi bruker en composite-adapter som per ordre/subscription velger
   // Vipps eller Stripe basert på siste betaling. Stripe er fallback.

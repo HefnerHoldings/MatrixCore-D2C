@@ -930,3 +930,66 @@ condition true/false, split-vekting, filter pass-through, transform_map,
 transform_aggregate, action error path, cycle-beskyttelse).
 
 **Avhengighet:** `@xyflow/react` (reactflow v12).
+
+---
+
+## Front vs Admin — kontrakt-skille (Apr 30, 2026 — Task #487)
+
+For å skille storefront-fronter (Royal Tan, demo, fremtidige) fra
+admin-plattformen er det etablert et formelt kontrakt-lag som fronter
+skal snakke gjennom — i stedet for direkte mot interne admin-API-er.
+
+**Kontrakten:**
+- `shared/contracts/storefront-v1.ts` — Zod-skjemaer + types for
+  produkter, kategorier, artikler, theme/branding, checkout-draft,
+  ordre-status, kunde-portal, anmeldelser, samtykker og tracking.
+  Eksporterer `STOREFRONT_API_BASE = "/api/storefront/v1"`,
+  `STOREFRONT_ROUTES`-katalog og `ROUTE_FEATURE_GATES`.
+- `server/routes/storefront-v1.ts` — implementasjonen, montert i
+  `server/routes.ts` etter `frontMiddleware`.
+- `packages/storefront-sdk/` — internt npm-paket
+  `@matrixcore/storefront-sdk` med `createStorefrontClient()`. Re-
+  eksporterer alle kontrakt-typer.
+
+**Per-front feature-toggling:**
+- `front_feature_flags`-tabellen (front_id, feature_key, is_enabled) i
+  `shared/schema/fronts.ts`. Katalog: `STOREFRONT_FEATURE_KEYS` /
+  `STOREFRONT_FEATURE_CATALOG` (reviews, articles, customer_portal,
+  loyalty, consent, tracking, checkout_submit).
+- `server/services/front-features.ts` — `isFrontFeatureEnabled()`,
+  `setFrontFeatureFlag()`, `bulkSetFrontFeatureFlags()` med 60s cache.
+- `server/middleware/storefront-feature.ts` — `requireFrontFeature(key)`
+  returnerer **404** + `{ error: "feature_disabled", feature, front,
+  message }` når av (eksplisitt valg, ikke 403/501, slik at fronter ser
+  ruten "ikke finnes").
+- Admin-side `client/src/pages/admin/_shell/FunksjonerPerFront.tsx`
+  («Funksjoner per front» i `MULTI-FRONT`-seksjonen) krysser av/på
+  features per front. Backend: `server/routes/front-features-admin.ts`.
+
+**Mal-skjelett + Royal Tan:**
+- `artifacts/storefront-template/` — ekte Vite/React-skeleton som
+  konsumerer SDK-en. Sider: Home, Product, Category, Checkout, Takk,
+  Portal, Vilkar.
+- `artifacts/storefront-royal-tan/README.md` — dokumenterer at den
+  eksisterende `client/src/`-koden ER Royal Tan-fronten frem til
+  fysisk separasjon (drift markert).
+
+**Demo-front:**
+- `server/seed-storefront-demo.ts` — `ensureStorefrontDemoFront()` som
+  kalles fra `server/index.ts` etter `registerRoutes()`. Idempotent.
+  Slug: `storefront-demo-merke`.
+
+**Arkitektur-dok:** `docs/architecture/14-front-vs-admin.md` —
+ansvarsfordeling, kontrakt-tabell, 5-stegs ny-front-oppskrift,
+toggling, test-strategi, audit-tabell over hva som er flyttet vs.
+fortsatt drift.
+
+**Drift (med vilje, dokumentert):** Vi har IKKE flyttet 100+ public
+sider/endepunkter eller alias-et hele det eksisterende public-API-et.
+Følgende kontrakt-ruter returnerer 501 i v1 inntil videre:
+`POST /checkout/submit`, `/portal/*`, `POST /reviews`, `POST /consent`.
+
+**Tester:** `server/contracts-storefront-v1.test.ts` (Zod-roundtrip,
+katalog-konsistens), `server/routes/storefront-v1.test.ts` (404 ved
+av-feature, 200 ved på), `server/services/front-features.test.ts`
+(katalog + default-fallback). 21/21 grønne.

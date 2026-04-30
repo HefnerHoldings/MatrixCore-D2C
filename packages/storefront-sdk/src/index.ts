@@ -1,0 +1,227 @@
+// @matrixcore/storefront-sdk — Task #487.
+//
+// Tynt HTTP-wrapper rundt kontrakt-laget i `shared/contracts/storefront-v1.ts`.
+// Eier ingen forretningslogikk og ingen UI — bare:
+//   1. baser URL
+//   2. setter `X-Front-Slug` header (front-resolver i admin støtter dette
+//      som fallback til Host-header)
+//   3. håndterer `feature_disabled`-respons deterministisk
+//   4. Zod-validerer responsen i dev-modus
+//
+// Dette er det eneste pakken er — én funksjon, én klient, deg fri til å
+// bruke vanlig `fetch` for alt utenfor kontrakten.
+
+import { z } from "zod";
+import {
+  STOREFRONT_API_BASE,
+  STOREFRONT_ROUTES,
+  productListResponse,
+  product,
+  categoryListResponse,
+  category,
+  articleListResponse,
+  article,
+  theme,
+  frontCapabilities,
+  checkoutDraftRequest,
+  checkoutDraftResponse,
+  checkoutSubmitRequest,
+  checkoutSubmitResponse,
+  orderConfirmationResponse,
+  reviewListResponse,
+  reviewSubmitRequest,
+  consentRequest,
+  trackingEventRequest,
+  cookieBannerConfig,
+  type CheckoutDraftRequest,
+  type CheckoutSubmitRequest,
+  type ReviewSubmitRequest,
+  type ConsentRequest,
+  type TrackingEventRequest,
+  type ErrorResponse,
+} from "../../../shared/contracts/storefront-v1";
+
+export * from "../../../shared/contracts/storefront-v1";
+
+export interface StorefrontClientOptions {
+  /** Origin der admin-API-et lever, f.eks. "https://admin.matrixcore.no". */
+  baseUrl: string;
+  /** Slug for fronten denne klienten snakker på vegne av. */
+  frontSlug: string;
+  /** Ekstra headers (auth osv). */
+  headers?: Record<string, string>;
+  /** Override hvis du må sende egne fetch-options (timeout, signal, …). */
+  fetchImpl?: typeof fetch;
+  /** Sett til false for å skru av Zod-validering i prod (default: NODE_ENV !== "production"). */
+  validate?: boolean;
+}
+
+export class FeatureDisabledError extends Error {
+  readonly feature: string;
+  readonly front: string;
+  constructor(feature: string, front: string, message?: string) {
+    super(message ?? `Funksjon "${feature}" er ikke aktivert for "${front}".`);
+    this.name = "FeatureDisabledError";
+    this.feature = feature;
+    this.front = front;
+  }
+}
+
+export class StorefrontApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: unknown;
+  constructor(status: number, body: ErrorResponse) {
+    super(body.message ?? body.error ?? `HTTP ${status}`);
+    this.name = "StorefrontApiError";
+    this.status = status;
+    this.code = body.error ?? "unknown_error";
+    this.details = body.details;
+  }
+}
+
+export type StorefrontClient = ReturnType<typeof createStorefrontClient>;
+
+export function createStorefrontClient(opts: StorefrontClientOptions) {
+  const fetcher = opts.fetchImpl ?? fetch;
+  const validate =
+    opts.validate ??
+    (typeof process !== "undefined" && process.env?.NODE_ENV !== "production");
+
+  function url(path: string): string {
+    const trimmed = opts.baseUrl.replace(/\/$/, "");
+    return `${trimmed}${STOREFRONT_API_BASE}${path}`;
+  }
+
+  function buildHeaders(extra?: Record<string, string>): Record<string, string> {
+    return {
+      Accept: "application/json",
+      "X-Front-Slug": opts.frontSlug,
+      ...(opts.headers ?? {}),
+      ...(extra ?? {}),
+    };
+  }
+
+  async function readError(res: Response): Promise<ErrorResponse> {
+    try {
+      return (await res.json()) as ErrorResponse;
+    } catch {
+      return { error: "non_json_response", message: res.statusText };
+    }
+  }
+
+  async function request<T>(
+    path: string,
+    init: RequestInit,
+    schema: z.ZodType<T>,
+  ): Promise<T> {
+    const res = await fetcher(url(path), {
+      ...init,
+      headers: buildHeaders(init.headers as Record<string, string> | undefined),
+    });
+    if (!res.ok) {
+      const body = await readError(res);
+      if (res.status === 404 && body.error === "feature_disabled" && body.feature) {
+        throw new FeatureDisabledError(
+          body.feature,
+          body.front ?? opts.frontSlug,
+          body.message,
+        );
+      }
+      throw new StorefrontApiError(res.status, body);
+    }
+    if (res.status === 204) return undefined as T;
+    const json = (await res.json()) as unknown;
+    if (validate) {
+      const parsed = schema.safeParse(json);
+      if (!parsed.success) {
+        throw new StorefrontApiError(res.status, {
+          error: "contract_mismatch",
+          message: "Respons matcher ikke storefront-kontrakt v1",
+          details: parsed.error.issues.slice(0, 3),
+        });
+      }
+      return parsed.data;
+    }
+    return json as T;
+  }
+
+  function get<T>(path: string, schema: z.ZodType<T>): Promise<T> {
+    return request(path, { method: "GET" }, schema);
+  }
+
+  function post<TIn, TOut>(
+    path: string,
+    body: TIn,
+    inSchema: z.ZodType<TIn>,
+    outSchema: z.ZodType<TOut>,
+    extraHeaders?: Record<string, string>,
+  ): Promise<TOut> {
+    const validatedBody = inSchema.parse(body);
+    return request(
+      path,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(extraHeaders ?? {}) },
+        body: JSON.stringify(validatedBody),
+      },
+      outSchema,
+    );
+  }
+
+  return {
+    /** Den underliggende rute-katalogen — nyttig for debugging. */
+    routes: STOREFRONT_ROUTES,
+
+    // ---- Visnings-data ----
+    listProducts: () => get(STOREFRONT_ROUTES.productList.path, productListResponse),
+    getProduct: (slug: string) =>
+      get(STOREFRONT_ROUTES.productBySlug.path.replace(":slug", encodeURIComponent(slug)), product),
+    listCategories: () => get(STOREFRONT_ROUTES.categoryList.path, categoryListResponse),
+    getCategory: (slug: string) =>
+      get(STOREFRONT_ROUTES.categoryBySlug.path.replace(":slug", encodeURIComponent(slug)), category),
+    listArticles: (limit = 50) =>
+      get(`${STOREFRONT_ROUTES.articleList.path}?limit=${limit}`, articleListResponse),
+    getArticle: (slug: string) =>
+      get(STOREFRONT_ROUTES.articleBySlug.path.replace(":slug", encodeURIComponent(slug)), article),
+    getTheme: () => get(STOREFRONT_ROUTES.theme.path, theme),
+    getCapabilities: () => get(STOREFRONT_ROUTES.capabilities.path, frontCapabilities),
+    getCookieBanner: () => get(STOREFRONT_ROUTES.cookieBanner.path, cookieBannerConfig),
+
+    // ---- Checkout / ordre ----
+    createCheckoutDraft: (body: CheckoutDraftRequest, idempotencyKey?: string) =>
+      post(
+        STOREFRONT_ROUTES.checkoutDraft.path,
+        body,
+        checkoutDraftRequest,
+        checkoutDraftResponse,
+        idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      ),
+    submitCheckout: (body: CheckoutSubmitRequest, idempotencyKey?: string) =>
+      post(
+        STOREFRONT_ROUTES.checkoutSubmit.path,
+        body,
+        checkoutSubmitRequest,
+        checkoutSubmitResponse,
+        idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      ),
+    getOrderConfirmation: (orderId: string) =>
+      get(
+        STOREFRONT_ROUTES.orderConfirmation.path.replace(":orderId", encodeURIComponent(orderId)),
+        orderConfirmationResponse,
+      ),
+
+    // ---- Anmeldelser ----
+    listReviews: () => get(STOREFRONT_ROUTES.reviewList.path, reviewListResponse),
+    submitReview: (body: ReviewSubmitRequest) =>
+      post(STOREFRONT_ROUTES.reviewSubmit.path, body, reviewSubmitRequest, z.unknown()),
+
+    // ---- Samtykker ----
+    submitConsent: (body: ConsentRequest) =>
+      post(STOREFRONT_ROUTES.consentSubmit.path, body, consentRequest, z.unknown()),
+
+    // ---- Tracking ----
+    trackEvent: (body: TrackingEventRequest) =>
+      post(STOREFRONT_ROUTES.trackingEvent.path, body, trackingEventRequest, z.unknown()),
+  };
+}

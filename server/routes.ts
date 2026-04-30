@@ -112,6 +112,8 @@ import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
 import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
+import { registerStorefrontV1Routes } from "./routes/storefront-v1";
+import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
 import { frontMiddleware } from "./middleware/front";
 import { tenantRateLimit } from "./middleware/tenant-rate-limit";
 import { ensureDefaultFront } from "./storage/fronts";
@@ -261,6 +263,10 @@ export async function registerRoutes(
   registerSetupRoutes(app);
   registerFrontsRoutes(app);
   registerThemesRoutes(app);
+
+  // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
+  registerStorefrontV1Routes(app);
+  registerFrontFeaturesAdminRoutes(app);
 
   // Engine SDK — drop-in JS for eksterne tenants (Invoyo m.fl.). Serveres
   // fra `public/sdk/v1/*`. Egen mount så CDN-cache + CORS kan settes

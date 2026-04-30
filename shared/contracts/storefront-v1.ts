@@ -1,0 +1,403 @@
+// Task #487 — Storefront-kontrakt v1.
+//
+// Dette er DEN ENESTE måten en storefront-front (Royal Tan, Vita Pura,
+// Nova Dea, OptiSleep, hvilken som helst kunde) snakker med MatrixCORE-
+// admin på. Alt er Zod-typet så både SDK-en og server-routene deler én
+// felles sannhet. Hvis du legger til et nytt felt: gjør det her, så
+// "renner" typen ut til både klient og server.
+//
+// Versjons-kontrakten er `v1`. Brytende endringer skal lage `v2` ved
+// siden av; gamle ruter beholdes så lenge en eneste front fortsatt
+// peker på dem.
+//
+// Reglene:
+//  - Alle ruter ligger under `/api/storefront/v1/*`.
+//  - Alle ruter er per-front: middleware bruker `front-resolver` for å
+//    finne ut hvilken front klienten kaller på vegne av.
+//  - En av-feature returnerer `404 Not Found` med JSON
+//    `{ error: "feature_disabled", feature: "<key>", front: "<slug>" }`,
+//    aldri 500 og aldri en tom 200. Det gjør at SDK-klienten kan ta en
+//    deterministisk avgjørelse om å gjemme UI for den featuren.
+//  - Idempotens: alle POST som lager noe i admin (checkout-draft,
+//    submit, consent) skal akseptere `Idempotency-Key` header. Server
+//    deduper på (frontId, idempotencyKey).
+
+import { z } from "zod";
+import { STOREFRONT_FEATURE_KEYS } from "@shared/schema/fronts";
+
+// ---------------------------------------------------------------------
+// Felles primitiver
+// ---------------------------------------------------------------------
+export const moneyMinor = z.number().int().nonnegative();
+export const isoDate = z.string().datetime({ offset: true }).or(z.string());
+export const slug = z.string().min(1).max(160);
+export const uuid = z.string().min(1);
+
+export const errorResponse = z.object({
+  error: z.string(),
+  message: z.string().optional(),
+  feature: z.enum(STOREFRONT_FEATURE_KEYS as unknown as [string, ...string[]]).optional(),
+  front: slug.optional(),
+  details: z.unknown().optional(),
+});
+export type ErrorResponse = z.infer<typeof errorResponse>;
+
+// ---------------------------------------------------------------------
+// (a) Visnings-data — produkter, kategorier, artikler, tema, frontkort
+// ---------------------------------------------------------------------
+export const product = z.object({
+  id: uuid,
+  slug,
+  name: z.string(),
+  shortDescription: z.string().nullable(),
+  longDescription: z.string().nullable(),
+  priceMinor: moneyMinor,
+  comparePriceMinor: moneyMinor.nullable(),
+  currency: z.string().length(3).default("NOK"),
+  imageUrl: z.string().url().nullable(),
+  imageAlt: z.string().nullable(),
+  inStock: z.boolean(),
+  rating: z.object({
+    average: z.number().min(0).max(5),
+    count: z.number().int().nonnegative(),
+  }).nullable(),
+});
+export type Product = z.infer<typeof product>;
+
+export const productListResponse = z.object({
+  products: z.array(product),
+  total: z.number().int().nonnegative(),
+});
+export type ProductListResponse = z.infer<typeof productListResponse>;
+
+export const category = z.object({
+  id: uuid,
+  slug,
+  name: z.string(),
+  description: z.string().nullable(),
+  parentId: uuid.nullable(),
+  template: z.string().nullable(),
+  ogImage: z.string().nullable(),
+});
+export type Category = z.infer<typeof category>;
+
+export const categoryListResponse = z.object({
+  categories: z.array(category),
+});
+export type CategoryListResponse = z.infer<typeof categoryListResponse>;
+
+export const article = z.object({
+  id: uuid,
+  slug,
+  title: z.string(),
+  excerpt: z.string().nullable(),
+  contentHtml: z.string(),
+  publishedAt: isoDate.nullable(),
+  featuredImageUrl: z.string().nullable(),
+  featuredImageAlt: z.string().nullable(),
+  category: z.object({ slug, name: z.string() }).nullable(),
+});
+export type Article = z.infer<typeof article>;
+
+export const articleSummary = article.pick({
+  id: true, slug: true, title: true, excerpt: true, publishedAt: true,
+  featuredImageUrl: true, featuredImageAlt: true,
+});
+export type ArticleSummary = z.infer<typeof articleSummary>;
+
+export const articleListResponse = z.object({
+  articles: z.array(articleSummary),
+  total: z.number().int().nonnegative(),
+});
+export type ArticleListResponse = z.infer<typeof articleListResponse>;
+
+// Tema for fronten — frontend slår opp logo, farge og typografi her.
+export const theme = z.object({
+  frontId: uuid,
+  frontSlug: slug,
+  frontName: z.string(),
+  primaryColor: z.string().nullable(),
+  logoUrl: z.string().nullable(),
+  faviconUrl: z.string().nullable(),
+  fonts: z.object({
+    heading: z.string(),
+    body: z.string(),
+  }).nullable(),
+  brandingExtra: z.record(z.unknown()).default({}),
+});
+export type Theme = z.infer<typeof theme>;
+
+// "Hvilke features er på for denne fronten" — SDK-en bruker dette til å
+// gjemme UI før den prøver å kalle på et 404-disabled endepunkt.
+export const frontCapabilities = z.object({
+  frontId: uuid,
+  frontSlug: slug,
+  features: z.record(z.boolean()),
+});
+export type FrontCapabilities = z.infer<typeof frontCapabilities>;
+
+// ---------------------------------------------------------------------
+// (b) Checkout / ordre
+// ---------------------------------------------------------------------
+export const cartLine = z.object({
+  productId: uuid,
+  variantId: uuid.nullable().optional(),
+  qty: z.number().int().positive(),
+  // Snapshot brukt på klient — server gjør re-prising.
+  unitPriceMinor: moneyMinor.optional(),
+});
+
+export const customerInput = z.object({
+  email: z.string().email(),
+  firstName: z.string().min(1),
+  lastName: z.string().min(1),
+  phone: z.string().min(4),
+  address: z.string().min(1),
+  zipCode: z.string().min(1),
+  city: z.string().min(1),
+  country: z.string().length(2).default("NO"),
+});
+
+export const utmBundle = z.object({
+  utmSource: z.string().nullable().optional(),
+  utmMedium: z.string().nullable().optional(),
+  utmCampaign: z.string().nullable().optional(),
+  utmTerm: z.string().nullable().optional(),
+  utmContent: z.string().nullable().optional(),
+  referrer: z.string().nullable().optional(),
+  landingPage: z.string().nullable().optional(),
+  gclid: z.string().nullable().optional(),
+  fbclid: z.string().nullable().optional(),
+});
+
+export const checkoutDraftRequest = z.object({
+  lines: z.array(cartLine).min(1),
+  customer: customerInput.partial(),
+  utm: utmBundle.optional(),
+  campaignSlug: slug.nullable().optional(),
+});
+export type CheckoutDraftRequest = z.infer<typeof checkoutDraftRequest>;
+
+export const checkoutDraftResponse = z.object({
+  draftId: uuid,
+  totalMinor: moneyMinor,
+  currency: z.string().length(3).default("NOK"),
+  expiresAt: isoDate,
+});
+export type CheckoutDraftResponse = z.infer<typeof checkoutDraftResponse>;
+
+export const checkoutSubmitRequest = z.object({
+  draftId: uuid.optional(),
+  lines: z.array(cartLine).min(1),
+  customer: customerInput,
+  utm: utmBundle.optional(),
+  campaignSlug: slug.nullable().optional(),
+  acceptedTermsVersionId: uuid.nullable().optional(),
+});
+export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
+
+export const checkoutSubmitResponse = z.object({
+  orderId: uuid,
+  orderNumber: z.string(),
+  status: z.enum(["pending", "fraud_held", "confirmed"]),
+  totalMinor: moneyMinor,
+  currency: z.string().length(3),
+  receiptUrl: z.string().url().nullable().optional(),
+});
+export type CheckoutSubmitResponse = z.infer<typeof checkoutSubmitResponse>;
+
+export const orderConfirmationResponse = z.object({
+  orderId: uuid,
+  orderNumber: z.string(),
+  status: z.string(),
+  totalMinor: moneyMinor,
+  currency: z.string().length(3),
+  customer: z.object({
+    firstName: z.string(),
+    lastName: z.string(),
+    email: z.string(),
+  }),
+  lines: z.array(z.object({
+    productSlug: slug.nullable(),
+    name: z.string(),
+    qty: z.number().int().positive(),
+    unitPriceMinor: moneyMinor,
+  })),
+});
+export type OrderConfirmationResponse = z.infer<typeof orderConfirmationResponse>;
+
+// ---------------------------------------------------------------------
+// (c) Kunde-data / portal
+// ---------------------------------------------------------------------
+export const portalAuthRequest = z.object({
+  channel: z.enum(["sms", "email"]),
+  identifier: z.string().min(3),
+});
+export const portalAuthVerify = z.object({
+  channel: z.enum(["sms", "email"]),
+  identifier: z.string().min(3),
+  code: z.string().min(3).max(8),
+});
+
+export const portalCustomer = z.object({
+  customerId: uuid,
+  email: z.string().email(),
+  firstName: z.string().nullable(),
+  lastName: z.string().nullable(),
+  phone: z.string().nullable(),
+  hasActiveSubscription: z.boolean(),
+});
+export type PortalCustomer = z.infer<typeof portalCustomer>;
+
+// ---------------------------------------------------------------------
+// (d) Anmeldelser
+// ---------------------------------------------------------------------
+export const reviewListItem = z.object({
+  id: uuid,
+  customerName: z.string(),
+  rating: z.number().int().min(1).max(5),
+  title: z.string().nullable(),
+  body: z.string(),
+  isVerifiedBuyer: z.boolean(),
+  publishedAt: isoDate,
+});
+export const reviewListResponse = z.object({
+  reviews: z.array(reviewListItem),
+  total: z.number().int().nonnegative(),
+  averageRating: z.number().min(0).max(5),
+});
+export type ReviewListResponse = z.infer<typeof reviewListResponse>;
+
+export const reviewSubmitRequest = z.object({
+  productId: uuid.optional(),
+  customerName: z.string().min(1),
+  customerEmail: z.string().email(),
+  rating: z.number().int().min(1).max(5),
+  title: z.string().nullable().optional(),
+  body: z.string().min(2),
+  orderToken: z.string().nullable().optional(),
+});
+export type ReviewSubmitRequest = z.infer<typeof reviewSubmitRequest>;
+
+// ---------------------------------------------------------------------
+// (e) Samtykker / GDPR
+// ---------------------------------------------------------------------
+export const consentRequest = z.object({
+  customerId: uuid.nullable().optional(),
+  orderId: uuid.nullable().optional(),
+  termsVersionId: uuid.nullable().optional(),
+  kind: z.enum([
+    "terms",
+    "privacy",
+    "marketing",
+    "subscription_terms",
+    "cookies",
+  ]),
+  granted: z.boolean(),
+});
+export type ConsentRequest = z.infer<typeof consentRequest>;
+
+// ---------------------------------------------------------------------
+// (f) Tracking / pixel-relay
+// ---------------------------------------------------------------------
+export const trackingEventRequest = z.object({
+  eventName: z.string().min(1),
+  eventId: z.string().nullable().optional(),
+  url: z.string().nullable().optional(),
+  customerId: uuid.nullable().optional(),
+  orderId: uuid.nullable().optional(),
+  valueMinor: moneyMinor.nullable().optional(),
+  currency: z.string().length(3).optional(),
+  payload: z.record(z.unknown()).optional(),
+});
+export type TrackingEventRequest = z.infer<typeof trackingEventRequest>;
+
+// ---------------------------------------------------------------------
+// (g) Landing-pages / kampanje-innhold
+// ---------------------------------------------------------------------
+export const landingPage = z.object({
+  slug,
+  title: z.string(),
+  blocks: z.array(z.object({
+    kind: z.string(),
+    props: z.record(z.unknown()),
+    styling: z.record(z.unknown()).optional(),
+  })),
+  seo: z.object({
+    metaTitle: z.string().nullable(),
+    metaDescription: z.string().nullable(),
+    ogImage: z.string().nullable(),
+  }),
+});
+export type LandingPage = z.infer<typeof landingPage>;
+
+// ---------------------------------------------------------------------
+// (h) Cookie-banner / CMP-konfigurasjon
+// ---------------------------------------------------------------------
+export const cookieBannerConfig = z.object({
+  enabled: z.boolean(),
+  position: z.enum(["bottom", "top", "modal"]).default("bottom"),
+  acceptAllLabel: z.string().default("Godta alle"),
+  rejectAllLabel: z.string().default("Avvis"),
+  customizeLabel: z.string().default("Tilpass"),
+  categories: z.array(z.object({
+    key: z.string(),
+    label: z.string(),
+    description: z.string(),
+    required: z.boolean(),
+  })),
+});
+export type CookieBannerConfig = z.infer<typeof cookieBannerConfig>;
+
+// ---------------------------------------------------------------------
+// Rute-katalog — én sannhet for både SDK og server-routes.
+// ---------------------------------------------------------------------
+export const STOREFRONT_API_BASE = "/api/storefront/v1" as const;
+
+export const STOREFRONT_ROUTES = {
+  // Visnings-data (a)
+  productList:        { method: "GET",  path: "/products" },
+  productBySlug:      { method: "GET",  path: "/products/:slug" },
+  categoryList:       { method: "GET",  path: "/categories" },
+  categoryBySlug:     { method: "GET",  path: "/categories/:slug" },
+  articleList:        { method: "GET",  path: "/articles" },
+  articleBySlug:      { method: "GET",  path: "/articles/:slug" },
+  theme:              { method: "GET",  path: "/theme" },
+  capabilities:       { method: "GET",  path: "/capabilities" },
+  landingPage:        { method: "GET",  path: "/landing/:slug" },
+  cookieBanner:       { method: "GET",  path: "/cookie-banner" },
+
+  // Checkout / ordre (b)
+  checkoutDraft:      { method: "POST", path: "/checkout/drafts" },
+  checkoutSubmit:     { method: "POST", path: "/checkout/submit" },
+  orderConfirmation:  { method: "GET",  path: "/orders/:orderId" },
+
+  // Kunde-portal (c)
+  portalAuthRequest:  { method: "POST", path: "/portal/auth/request" },
+  portalAuthVerify:   { method: "POST", path: "/portal/auth/verify" },
+  portalMe:           { method: "GET",  path: "/portal/me" },
+
+  // Anmeldelser (d)
+  reviewList:         { method: "GET",  path: "/reviews" },
+  reviewSubmit:       { method: "POST", path: "/reviews" },
+
+  // Samtykker (e)
+  consentSubmit:      { method: "POST", path: "/consent" },
+
+  // Tracking (f)
+  trackingEvent:      { method: "POST", path: "/tracking/event" },
+} as const;
+
+export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
+
+// Hvilke ruter er gated av hvilke feature-flags. Brukes både av server-
+// middleware og av SDK-en når den bygger `getCapabilities()`-svaret.
+export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> = {
+  portalAuthRequest:  "customer_portal",
+  portalAuthVerify:   "customer_portal",
+  portalMe:           "customer_portal",
+  reviewList:         "reviews",
+  reviewSubmit:       "reviews",
+  cookieBanner:       "cookie_banner",
+  trackingEvent:      "tracking_pixels",
+};

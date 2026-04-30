@@ -696,3 +696,78 @@ export const insertBlockVariantSchema = createInsertSchema(blockVariants).omit({
 });
 export type InsertBlockVariant = z.infer<typeof insertBlockVariantSchema>;
 export type BlockVariant = typeof blockVariants.$inferSelect;
+
+// =====================================================================
+// FRONT_FEATURE_FLAGS — Task #487
+//
+// Per-front av/på-toggling av admin-funksjoner som er eksponert via
+// storefront-kontrakten (`/api/storefront/v1/*`). Forskjellig fra
+// `feature_flags`-tabellen i drift-konsollen som gjør gradvis utrulling
+// med segment + rollout-prosent: dette er et enkelt "skru på/av per front"
+// som kontrollerer hva en ny butikk-front faktisk får servert fra
+// kjernen. Når et flagg er av, returnerer kontrakt-API-et 404 med
+// `feature_disabled` i stedet for 500/200.
+//
+// `featureKey` er en av STOREFRONT_FEATURE_KEYS-konstantene. `isEnabled`
+// med null-rad = arve default (alle features på som default).
+// =====================================================================
+
+export const STOREFRONT_FEATURE_KEYS = [
+  "subscriptions",        // abonnementer + auto-fornyelse
+  "loyalty",              // poeng/rabatt-stiger
+  "reviews",              // produktanmeldelser (les + skriv)
+  "customer_portal",      // /min-side
+  "partner_portal",       // /partner
+  "self_service_refunds", // selvbetjent refusjon i portal
+  "ai_recommendations",   // AI-anbefalinger på produkt-/kategori-sider
+  "exit_intent_chat",     // exit-intent chat-bot på checkout
+  "csat",                 // post-purchase CSAT-skjema
+  "return_portal",        // selvbetjent retur (RMA) i portal
+  "cookie_banner",        // CMP/cookie-banner-API
+  "tracking_pixels",      // server-side tracking + pixel-relay
+] as const;
+
+export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
+
+export interface StorefrontFeatureMeta {
+  key: StorefrontFeatureKey;
+  label: string;
+  description: string;
+  defaultEnabled: boolean;
+}
+
+export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = [
+  { key: "subscriptions",         label: "Abonnementer",        description: "Aktiverer abonnement-API: opprette, fornye, pause og avslutte.", defaultEnabled: true },
+  { key: "loyalty",               label: "Lojalitet",           description: "Poeng, ranger og lojalitets-belønninger.",                       defaultEnabled: false },
+  { key: "reviews",               label: "Anmeldelser",         description: "Lesing og innsending av produktanmeldelser.",                   defaultEnabled: true },
+  { key: "customer_portal",       label: "Kunde-portal",        description: "/min-side selvbetjening (ordrer, faktura, abonnement).",        defaultEnabled: true },
+  { key: "partner_portal",        label: "Partner-portal",      description: "Affiliate-/partner-dashbord.",                                  defaultEnabled: false },
+  { key: "self_service_refunds",  label: "Selvbetjent refusjon",description: "La kunder be om refusjon direkte i portalen.",                  defaultEnabled: false },
+  { key: "ai_recommendations",    label: "AI-anbefalinger",     description: "Personaliserte produkt-/innholds-anbefalinger.",                defaultEnabled: false },
+  { key: "exit_intent_chat",      label: "Exit-intent chat",    description: "Chat-bot som tilbyr hjelp før kunden forlater siden.",          defaultEnabled: false },
+  { key: "csat",                  label: "CSAT-skjema",         description: "Post-purchase tilfredshets-undersøkelse.",                       defaultEnabled: false },
+  { key: "return_portal",         label: "Retur-portal",        description: "Selvbetjent RMA / retur-flyt.",                                  defaultEnabled: false },
+  { key: "cookie_banner",         label: "Cookie-banner",       description: "CMP-konfigurasjon og samtykke-API.",                            defaultEnabled: true },
+  { key: "tracking_pixels",       label: "Tracking-pikseler",    description: "Server-side tracking og pixel-relay (Meta CAPI, GA4 osv.).",    defaultEnabled: true },
+];
+
+export const frontFeatureFlags = pgTable("front_feature_flags", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  featureKey: text("feature_key").notNull(),
+  isEnabled: boolean("is_enabled").notNull().default(true),
+  // Hvem skrudde det av/på sist (admin-bruker-id). Null ved system-default.
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("front_feature_flags_front_key_uq").on(table.frontId, table.featureKey),
+  index("front_feature_flags_front_idx").on(table.frontId),
+  index("front_feature_flags_key_idx").on(table.featureKey),
+]);
+
+export const insertFrontFeatureFlagSchema = createInsertSchema(frontFeatureFlags).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertFrontFeatureFlag = z.infer<typeof insertFrontFeatureFlagSchema>;
+export type FrontFeatureFlag = typeof frontFeatureFlags.$inferSelect;
