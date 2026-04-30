@@ -230,6 +230,21 @@ export default function Abonnementsplaner() {
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
+  // Auto-åpne ny-plan-skjema når URL-en bærer `?nyplan=1` (Abo-motor lenker
+  // hit fra "+ Ny abo-plan"-knappen i header-en). Vi rydder bort flagget fra
+  // adresselinjen etterpå slik at oppdatering/back-knapp ikke gjenåpner.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("nyplan") === "1") {
+      setCreating(true);
+      setSelectedId(null);
+      params.delete("nyplan");
+      const next = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", next);
+    }
+  }, []);
+
   // Hent full detalj når en eksisterende plan er valgt slik at vi alltid
   // jobber med den siste serverversjonen (faser/tiers kan endres elsewhere).
   const detailQ = useSubscriptionPlan(creating ? null : selectedId);
