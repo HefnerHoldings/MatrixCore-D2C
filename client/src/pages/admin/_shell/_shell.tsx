@@ -150,6 +150,9 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "fakturaer", label: "Fakturaer",  icon: <span>¶</span>, active: isActive("fakturaer") },
         { id: "regnskap",  label: "Regnskap",   icon: <span>∑</span>, active: isActive("regnskap") },
         { id: "regnskap-import", label: "Bank-matching", icon: <span>≈</span>, active: isActive("regnskap-import") },
+        // Task #447 — finans-avstemming og tviste-innboks
+        { id: "avstemming", label: "PSP-avstemming", icon: <span>⇌</span>, active: isActive("avstemming") },
+        { id: "tvister",    label: "Tvister",        icon: <span>⚖</span>, active: isActive("tvister") },
         { id: "inkasso",   label: "Inkasso",    icon: <span>!</span>, active: isActive("inkasso") },
         { id: "mva-land",  label: "MVA per land", icon: <span>◌</span>, active: isActive("mva-land") },
       ],

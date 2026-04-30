@@ -51,8 +51,16 @@ export class StripeAdapter implements PaymentProvider {
   readonly mode: PaymentProviderMode;
   private readonly client: Stripe;
   private readonly frontId: string | null;
-  private readonly providerAccountId: string;
+  // Task #447: payouts/disputes-tjenester trenger råtilgang til Stripe-klienten
+  // og payments_providers-id'en. Holder feltene private men eksponerer
+  // les-only accessors slik at adapter-grensa ikke blir lekkende.
+  readonly providerAccountId: string;
   private readonly webhookSecret: string;
+
+  /** Task #447 — eksponerer underliggende Stripe-klient for sync-jobber. */
+  getRawClient(): Stripe {
+    return this.client;
+  }
 
   constructor(deps: StripeAdapterDeps) {
     if (!deps.secretKey || deps.secretKey.length < 8) {

@@ -32,6 +32,7 @@ import { registerPaymentRoutes } from "./routes/payments";
 import { registerAccountingAdminRoutes } from "./routes/accounting-admin";
 import { registerCollectionsAdminRoutes } from "./routes/collections-admin";
 import { registerAccountingReportsRoutes } from "./routes/accounting-reports";
+import { registerFinanceReconciliationRoutes } from "./routes/finance-reconciliation";
 import { registerSubscriptionCampaignRoutes } from "./routes/subscription-campaigns";
 import { registerTrackingRoutes } from "./routes/tracking";
 import { registerAnalyticsRoutes } from "./routes/analytics";
@@ -616,6 +617,7 @@ export async function registerRoutes(
   registerAccountingAdminRoutes(app);
   registerCollectionsAdminRoutes(app);
   registerAccountingReportsRoutes(app);
+  registerFinanceReconciliationRoutes(app);
   app.use(emailTemplateRoutes);
 
   try {

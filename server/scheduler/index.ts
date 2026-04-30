@@ -219,14 +219,16 @@ async function runHourlyTasks(): Promise<void> {
   if (now - lastHourlyRun < ONE_HOUR) return;
 
   try {
+    const { processPayoutSync } = await import("../services/payments/payouts-service");
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
       processCustomerHistorySync(false),
       processInventorySync(),
+      processPayoutSync(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -258,6 +260,7 @@ async function runDailyTasks(): Promise<void> {
     const { runMatchingForAllUnmatched } = await import("../services/billing/payment-matching");
     const { processSignaturePromotion, processSupervisedTraining } = await import("./behavior-jobs");
     const { processAccountingConnectorSync } = await import("./accounting-sync");
+    const { processDisputeSync } = await import("../services/payments/disputes-service");
     const results = await Promise.allSettled([
       processDropoutAnalysis(),
       processAutomatedAudienceSync(),
@@ -269,6 +272,7 @@ async function runDailyTasks(): Promise<void> {
       processSignaturePromotion(),
       processSupervisedTraining(),
       processAccountingConnectorSync(),
+      processDisputeSync(),
     ]);
 
     const tasks = [
@@ -282,6 +286,7 @@ async function runDailyTasks(): Promise<void> {
       "BehaviorSignaturePromotion",
       "BehaviorSupervisedTraining",
       "AccountingConnectorSync",
+      "DisputeSync",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

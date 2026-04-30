@@ -90,6 +90,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #227 (T6) — review-kø, manuell bank-matching, inkasso-oversikt
       review: "ReviewKo",
       "regnskap-import": "BankImportMatching",
+      // Task #447 — finans-avstemming og tviste-innboks
+      avstemming: "Avstemming",
+      tvister: "Tvister",
       inkasso: "InkassoOversikt",
       // Task #225 — checkout-/svindel-/SMS-policy-innstillinger
       "innst": "NettbutikkInnstillinger",
