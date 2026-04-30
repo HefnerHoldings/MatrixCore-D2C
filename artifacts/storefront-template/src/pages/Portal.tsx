@@ -9,12 +9,27 @@ import {
 export default function Portal() {
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
   const [capsError, setCapsError] = useState<string | null>(null);
+  const [forcedDisabled, setForcedDisabled] = useState(false);
   useEffect(() => {
+    let cancelled = false;
     sdk.getCapabilities()
-      .then(setCaps)
-      .catch((e) => setCapsError(String(e)));
+      .then((c) => { if (!cancelled) setCaps(c); })
+      .catch((e) => {
+        if (cancelled) return;
+        if (isFeatureDisabled(e, "customer_portal")) setForcedDisabled(true);
+        else setCapsError(String(e));
+      });
+    return () => { cancelled = true; };
   }, []);
 
+  if (forcedDisabled) {
+    return (
+      <section>
+        <h1>Min side</h1>
+        <FeatureOffBanner feature="customer_portal" />
+      </section>
+    );
+  }
   if (capsError) return <section><h1>Min side</h1><p data-testid="text-portal-error">Klarte ikke å laste fronten ({capsError}).</p></section>;
   if (!caps) return <div data-testid="text-portal-loading">Laster …</div>;
 

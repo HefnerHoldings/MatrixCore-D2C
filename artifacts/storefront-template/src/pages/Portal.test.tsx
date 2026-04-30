@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor, cleanup } from "@testing-library/react";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
+import { FeatureDisabledError } from "@matrixcore/storefront-sdk";
 
 const getCapabilitiesMock = vi.fn();
 
@@ -106,5 +107,48 @@ describe("<Portal /> — disabledMessages-overstyring", () => {
       expect(screen.queryByTestId("banner-customer_portal-disabled")).not.toBeInTheDocument();
       expect(screen.queryByTestId("banner-loyalty-disabled")).not.toBeInTheDocument();
     });
+  });
+
+  it("viser banner-customer_portal-disabled når sdk.getCapabilities kaster FeatureDisabledError('customer_portal')", async () => {
+    getCapabilitiesMock.mockRejectedValue(
+      new FeatureDisabledError("customer_portal", "demo-front", "Av"),
+    );
+
+    renderAt("/min-side");
+
+    expect(
+      await screen.findByTestId("banner-customer_portal-disabled"),
+    ).toBeInTheDocument();
+  });
+
+  it("viser banner også når feilen er et plain object (cross-bundle)", async () => {
+    getCapabilitiesMock.mockRejectedValue({
+      name: "FeatureDisabledError",
+      feature: "customer_portal",
+      front: "demo-front",
+      message: "Av",
+    });
+
+    renderAt("/min-side");
+
+    expect(
+      await screen.findByTestId("banner-customer_portal-disabled"),
+    ).toBeInTheDocument();
+  });
+
+  it("viser ikke customer_portal-banneret når feature_disabled gjelder en annen feature", async () => {
+    getCapabilitiesMock.mockRejectedValue(
+      new FeatureDisabledError("reviews", "demo-front"),
+    );
+
+    renderAt("/min-side");
+
+    await waitFor(() => expect(getCapabilitiesMock).toHaveBeenCalled());
+    expect(
+      await screen.findByTestId("text-portal-error"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("banner-customer_portal-disabled"),
+    ).not.toBeInTheDocument();
   });
 });
