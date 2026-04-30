@@ -118,8 +118,76 @@ import { frontMiddleware } from "./middleware/front";
 import { tenantRateLimit } from "./middleware/tenant-rate-limit";
 import { ensureDefaultFront } from "./storage/fronts";
 
+// Task #539 — Storefront kjører på et eget domene/deployment, så
+// `/api/storefront/v1/*` MÅ tåle cross-origin-requests fra fronten.
+// Vi bygger en deterministisk allow-list som leses av både preflight-
+// håndteringen og den per-request response-CORS-headeren.
+//
+// Konfig:
+//   STOREFRONT_ALLOWED_ORIGINS = "https://royal-tan.no,https://staging.royal-tan.no"
+// I dev (NODE_ENV !== "production") tillater vi i tillegg `*` for å
+// gjøre lokal utvikling smertefri. Cookies / credentials eksponeres
+// IKKE — kontrakten er stateless og bruker `X-Front-Slug` istedenfor
+// session, så vi trenger ikke `Access-Control-Allow-Credentials`.
+const STOREFRONT_PATH_PREFIX = "/api/storefront/v1/";
+const STOREFRONT_PATH_EXACT = "/api/storefront/v1";
+
+function parseStorefrontAllowedOrigins(): string[] {
+  const raw = process.env.STOREFRONT_ALLOWED_ORIGINS || "";
+  return raw.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+function isStorefrontRequest(req: Request): boolean {
+  return req.path === STOREFRONT_PATH_EXACT || req.path.startsWith(STOREFRONT_PATH_PREFIX);
+}
+
+function applyStorefrontCorsHeaders(req: Request, res: Response): void {
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
+  const allowList = parseStorefrontAllowedOrigins();
+  const isDev = process.env.NODE_ENV !== "production";
+
+  let allowOrigin: string | null = null;
+  if (origin && allowList.includes(origin)) {
+    allowOrigin = origin;
+  } else if (isDev && origin) {
+    // Dev-modus: speil enhver Origin slik at lokal Vite-front på
+    // f.eks. http://localhost:5181 kan kalle admin på :5000.
+    allowOrigin = origin;
+  } else if (!origin && allowList.length > 0) {
+    // Server-til-server-kall (ingen Origin-header) — la headeren stå
+    // tom, dette er ikke et CORS-scenario.
+  }
+
+  if (allowOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowOrigin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type,X-Front-Slug,X-Front-Id,Authorization",
+  );
+  res.setHeader("Access-Control-Max-Age", "600");
+}
+
+function storefrontCors(req: Request, res: Response, next: NextFunction) {
+  if (!isStorefrontRequest(req)) return next();
+  applyStorefrontCorsHeaders(req, res);
+  if (req.method === "OPTIONS") {
+    res.status(204).end();
+    return;
+  }
+  next();
+}
+
 function csrfProtection(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  // Task #539 — storefront-kontrakten er CORS-eksponert og stateless;
+  // CSRF-vernet (som er bygget for samme-opprinnelses session-cookies)
+  // er ikke relevant og ville blokkert legitime cross-origin POST-er.
+  if (req.path === STOREFRONT_PATH_EXACT || req.path.startsWith(STOREFRONT_PATH_PREFIX)) {
     return next();
   }
   if (req.path.startsWith('/api/woo/webhook') || req.path.startsWith('/api/webhooks/') || req.path.startsWith('/api/v1/') || req.path.startsWith('/api/auth/magic/') || req.path.startsWith('/v1/')) {
@@ -208,6 +276,11 @@ export async function registerRoutes(
 ): Promise<Server> {
 
   setupAuth(app);
+  // Task #539 — CORS for storefront-kontrakten må monteres FØR
+  // csrfProtection slik at OPTIONS-preflighten avsluttes (204) før den
+  // når noen ruter, og slik at JSON-POST fra fronten ikke blokkeres på
+  // origin-mismatch.
+  app.use(storefrontCors);
   app.use(csrfProtection);
 
   await ensureUsersFrontIdColumn();

@@ -983,8 +983,19 @@ skal snakke gjennom — i stedet for direkte mot interne admin-API-er.
 - **Build-pipeline:** `script/build.ts` bygger nå admin
   (`buildAdmin()` → `dist/public/`) og royal-tan (`buildRoyalTan()` →
   `dist/royal-tan/`) parallelt via `Promise.all([...])` før
-  esbuild-server-buildet. `npm run build` produserer tre artefakter:
-  `dist/public/`, `dist/royal-tan/`, `dist/index.cjs`.
+  esbuild-server-buildet. Etter Task #539 produserer `npm run build`
+  fire artefakter: `dist/public/`, `dist/royal-tan/`,
+  `dist/index.cjs` (admin-Express) og `dist/storefront-royal-tan.cjs`
+  (frittstående Royal Tan-server, ~860 KB) — bygget fra
+  `server/storefront-server-entry.ts` og delt logikk i
+  `server/storefront-server.ts`. Royal Tan-deploymenten kjører:
+  `NODE_ENV=production STOREFRONT_DIST_DIR=./dist/royal-tan node dist/storefront-royal-tan.cjs`.
+  Admin-Express i `server/routes.ts` har en eksplisitt CORS-håndterer
+  for `/api/storefront/v1/*` (allow-list via `STOREFRONT_ALLOWED_ORIGINS`,
+  speilet Origin, dev speiler alt) og hopper CSRF-vernet for samme sti
+  siden kontrakten er stateless og bruker `X-Front-Slug` istedenfor
+  cookies. Se `docs/architecture/14-front-vs-admin.md` §8 for full
+  drift-historie.
 - **Admin-rute-trim:** `client/src/App.tsx` har ingen public-sider
   lenger. Beholdte ruter: `/admin`, `/admin/innlogging`,
   `/admin/p/:component`, `/admin/artikkel/:articleId`,

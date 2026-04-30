@@ -88,6 +88,36 @@ async function buildServer() {
   });
 }
 
+async function buildStorefrontServer() {
+  // Task #539 — egen, minimal Express-prosess som KUN serverer
+  // `dist/royal-tan/`. Bundles separat slik at Royal Tan-deploymenten
+  // ikke trenger admin-koden for å kunne servere statiske filer.
+  console.log("building storefront server (dist/storefront-royal-tan.cjs)...");
+  const pkg = JSON.parse(await readFile("package.json", "utf-8"));
+  const allDeps = [
+    ...Object.keys(pkg.dependencies || {}),
+    ...Object.keys(pkg.devDependencies || {}),
+  ];
+  // Bundle samme allowlist som admin-serveren — fronten trenger bare
+  // express + compression i praksis, men allowlisten gir lik runtime-
+  // overflate.
+  const externals = allDeps.filter((dep) => !allowlist.includes(dep));
+
+  await esbuild({
+    entryPoints: ["server/storefront-server-entry.ts"],
+    platform: "node",
+    bundle: true,
+    format: "cjs",
+    outfile: "dist/storefront-royal-tan.cjs",
+    define: {
+      "process.env.NODE_ENV": '"production"',
+    },
+    minify: true,
+    external: externals,
+    logLevel: "info",
+  });
+}
+
 async function buildAll() {
   await rm("dist", { recursive: true, force: true });
 
@@ -98,7 +128,10 @@ async function buildAll() {
   // feilene.
   await Promise.all([buildAdmin(), buildRoyalTan(), buildPartnerPortal()]);
 
-  await buildServer();
+  // Server-bundlene har ingen avhengigheter til hverandre — bygges parallelt.
+  // - dist/index.cjs            → admin-deploymenten
+  // - dist/storefront-royal-tan.cjs → Royal Tan-deploymenten (Task #539)
+  await Promise.all([buildServer(), buildStorefrontServer()]);
 }
 
 buildAll().catch((err) => {

@@ -1,8 +1,10 @@
-# 14 — Front vs admin (Task #487)
+# 14 — Front vs admin (Task #487 + Task #539)
 
-> Status: kontrakt-laget v1 etablert. Eksisterende public-API beholdes
-> som "legacy" parallelt. Fysisk flytting av fronten ut av `client/src/`
-> er IKKE gjort enda — Royal Tan kjører fortsatt fra hoved-Vite-appen.
+> Status: kontrakt-laget v1 etablert (Task #487). Royal Tan-fronten har
+> en egen Vite-build (`dist/royal-tan/`) og en egen runtime
+> (`dist/storefront-royal-tan.cjs`) som kan deployes uavhengig av
+> admin (Task #539). Eksisterende public-API beholdes som "legacy"
+> parallelt.
 
 ## 1. Hvorfor — to produkter, ikke ett
 
@@ -172,3 +174,101 @@ Audit-rapporten finnes også i commit-meldingen for Task #487.
 > `POST /portal/auth/verify`, `GET /portal/me`, `POST /reviews` og `POST /consent`
 > svarer ekte data. Forwardingsstrategien er dokumentert i
 > `server/routes/storefront-v1.ts` (`callLegacy`-helper).
+
+## 8. Royal Tan kjører som egen deployment (Task #539)
+
+Tidligere serverte admin-prosessen (`server/index.ts`) både admin-shellet
+fra `dist/public/` OG var det eneste som kunne servere fronten. Task #539
+deler dette i to fysisk uavhengige deployments slik at admin-deployer
+ikke kan ta ned kassen, og motsatt.
+
+### 8.1 Hva bygges
+
+`npm run build` produserer nå fire artefakter:
+
+| Artefakt                          | Hva er det                                              | Hvem deployer det |
+| --------------------------------- | ------------------------------------------------------- | ----------------- |
+| `dist/public/`                    | Admin-shellets statiske bundle                          | Admin             |
+| `dist/index.cjs`                  | Admin-Express (alt API + `/api/storefront/v1/*`)        | Admin             |
+| `dist/royal-tan/`                 | Royal Tan-fronten (Vite-build fra `artifacts/storefront-royal-tan/`) | Royal Tan |
+| `dist/storefront-royal-tan.cjs`   | Tynn Express som KUN serverer `dist/royal-tan/`         | Royal Tan         |
+
+De to deployments deler ingen prosess, ingen sessions og ingen
+node_modules — kun TCP/HTTPS via `/api/storefront/v1/*`.
+
+### 8.2 Slik kjøres Royal Tan-deploymenten
+
+```sh
+# Bygg én gang
+npm run build
+
+# Deploy `dist/storefront-royal-tan.cjs` + `dist/royal-tan/` sammen.
+# Start-kommando i deployment-targetet:
+NODE_ENV=production \
+  STOREFRONT_DIST_DIR=./dist/royal-tan \
+  STOREFRONT_ADMIN_BASE_URL=https://admin.matrixcore.no \
+  PORT=8080 \
+  node dist/storefront-royal-tan.cjs
+```
+
+`STOREFRONT_DIST_DIR` er valgfri — fronten leter etter `./royal-tan/`
+ved siden av seg som default. `STOREFRONT_ADMIN_BASE_URL` er informativ
+(rapporteres i `/healthz`); selve admin-URL-en er allerede bundlet inn
+i Royal Tan-bundlen via `VITE_MATRIXCORE_BASE_URL` på build-tid. Hvis
+admin må byttes uten ny build, sett SDK-baseURL via runtime-injeksjon
+i `index.html` i stedet.
+
+`/healthz` returnerer `{ ok, service, distDir, adminBaseUrl, time }` så
+orchestratoren kan helsesjekke uten å ramme statiske filer.
+
+### 8.3 Slik snakker fronten med admin (CORS)
+
+Fronten lever på et annet origin enn admin (f.eks.
+`https://royal-tan.no` ↔ `https://admin.matrixcore.no`). Admin-Express
+har derfor en eksplisitt CORS-håndterer på `/api/storefront/v1/*`:
+
+- Konfigurert via env-variabel på admin-deploymenten:
+  ```
+  STOREFRONT_ALLOWED_ORIGINS=https://royal-tan.no,https://staging.royal-tan.no
+  ```
+  Komma-separert liste over origins som får eksponert
+  `Access-Control-Allow-Origin` (som speil — ikke `*`).
+- OPTIONS-preflight returnerer `204` med
+  `Allow-Methods: GET,POST,OPTIONS` og
+  `Allow-Headers: Content-Type,X-Front-Slug,X-Front-Id,Authorization`.
+- Storefront-kontrakten er stateless og bruker `X-Front-Slug` i stedet
+  for cookies — vi setter derfor IKKE
+  `Access-Control-Allow-Credentials`.
+- CSRF-vernet i `server/routes.ts` har en eksplisitt unntakssti for
+  `/api/storefront/v1/*` — det er bygget for samme-opprinnelses
+  session-cookies og er ikke relevant for kontrakten.
+- I dev (`NODE_ENV !== "production"`) speiles enhver Origin slik at
+  lokal Vite-front på `http://localhost:5181` kan kalle admin på
+  `http://localhost:5000` uten ekstra konfig.
+
+### 8.4 Hva admin fortsatt server statisk
+
+Admin-prosessens `serveStatic` i `server/static.ts` peker fortsatt på
+`dist/public/` — admin-shellet. Den HAR aldri visst om
+`dist/royal-tan/` og det forblir slik. Hele Royal Tan-bundlen
+ekistererer nå utelukkende som artefakt for storefront-deploymenten.
+
+### 8.5 Operasjonelle gevinster
+
+- **Independent rollback.** Royal Tan kan rulles tilbake på domenet sitt
+  uten å røre admin-instansen, og motsatt.
+- **Mindre blast radius.** En migrasjon eller restart i admin gir ikke
+  503 i kassen — kun kortvarig API-feil som SDK-en kan vise tomtilstand
+  for via `FeatureDisabledError`/`StorefrontApiError`.
+- **Raskere kald-start for fronten.** Storefront-bundlen er ~10× mindre
+  enn admin-bundlen og bruker ikke DB/queue ved oppstart.
+- **Klar drift-grense.** Logging og helsesjekk for fronten er
+  `/healthz` på storefront-prosessen, ikke skjult inni admin.
+
+### 8.6 Hva som GJENSTÅR (drift fra Task #539)
+
+| Drift / TODO                                                                | Anbefalt neste-steg                                                |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `dist/royal-tan/`-bundlen leser `VITE_MATRIXCORE_BASE_URL` på build-tid     | Bytt til runtime-injeksjon (window.__MATRIXCORE__) for fleksibel deploy |
+| Replit deployment-targetet i `.replit` peker fortsatt på admin-bundlen      | Plattform-konfig — krever en separat deployment-config-task        |
+| Admin-shell og legacy `client/src/`-fronten serveres fortsatt fra samme bundle | Avhengig av at den «store» fronten fysisk flyttes ut av `client/src/` |
