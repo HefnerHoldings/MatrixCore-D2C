@@ -1037,3 +1037,22 @@ Følgende kontrakt-ruter returnerer 501 i v1 inntil videre:
 katalog-konsistens), `server/routes/storefront-v1.test.ts` (404 ved
 av-feature, 200 ved på), `server/services/front-features.test.ts`
 (katalog + default-fallback). 21/21 grønne.
+
+## Tester (Apr 2026 — task #548)
+**Én samlet kommando for alle testene.** Both backend (`server/**/*.test.ts`,
+node:test via tsx) og storefront-frontens Vitest-suite
+(`artifacts/storefront-template/src/**/*.test.{ts,tsx}` + `packages/
+storefront-sdk/src/**/*.test.ts`) kjøres nå av `scripts/run-tests.sh`
+— altså av `test`-validationen. Det betyr at en vanlig "kjør testene"-
+runde fanger regresjoner i fronten uten at man må huske den separate
+`test-storefront`-validationen.
+
+**Kjør lokalt:**
+- Alt: `bash scripts/run-tests.sh`
+- Bare server-tester: `npx tsx --test $(find server -name '*.test.ts' -not -path '*/node_modules/*')`
+- Bare storefront-front: `cd artifacts/storefront-template && npx vitest run`
+  (eller én fil: `npx vitest run src/pages/Product.test.tsx`)
+- Watch-modus i fronten: `cd artifacts/storefront-template && npx vitest`
+
+`test-storefront`-validationen er beholdt som en raskere snarvei som
+hopper over server-tester når man kun jobber i fronten.
