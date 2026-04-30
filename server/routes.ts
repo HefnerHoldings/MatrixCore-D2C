@@ -227,6 +227,15 @@ export async function registerRoutes(
     logger.error("Fronts", "ensureFrontProvisioningColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #537 — Sørg for at `disabled_message`-kolonnen finnes på
+  // `front_feature_flags`. Idempotent (ADD COLUMN IF NOT EXISTS).
+  try {
+    const { ensureFrontFeatureDisabledMessageColumn } = await import("./services/front-features");
+    await ensureFrontFeatureDisabledMessageColumn();
+  } catch (err: unknown) {
+    logger.error("FrontFeatures", "ensureFrontFeatureDisabledMessageColumn failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Sett opp default-front + backfill av frontId. Idempotent.
   try {
     const result = await ensureDefaultFront();

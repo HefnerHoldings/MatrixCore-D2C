@@ -54,3 +54,24 @@ test("isFrontFeatureEnabled — loyalty default er false", async () => {
   const result = await isFrontFeatureEnabled("front_does_not_exist", "loyalty");
   assert.equal(result, false);
 });
+
+test("getFrontDisabledMessages — uten DB-rader returnerer tom", async () => {
+  const { getFrontDisabledMessages } = await import("./front-features");
+  invalidateFrontFeatureCache();
+  const out = await getFrontDisabledMessages("front_does_not_exist_either");
+  assert.deepEqual(out, {});
+});
+
+test("listFrontFeatures inkluderer disabledMessage-felt på alle rader", async () => {
+  const { listFrontFeatures } = await import("./front-features");
+  invalidateFrontFeatureCache();
+  const rows = await listFrontFeatures("front_does_not_exist_third");
+  assert.equal(rows.length, STOREFRONT_FEATURE_CATALOG.length);
+  for (const r of rows) {
+    // Når raden ikke finnes i DB skal source = "default" og
+    // disabledMessage = null. Begge feltene MÅ være med så typer på
+    // klient/SDK matcher.
+    assert.equal(r.source, "default");
+    assert.equal(r.disabledMessage, null);
+  }
+});

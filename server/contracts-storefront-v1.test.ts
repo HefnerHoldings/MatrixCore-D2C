@@ -86,7 +86,17 @@ test("category, articleSummary, theme, capabilities — minimale roundtrips", ()
     primaryColor: null, logoUrl: null, faviconUrl: null, fonts: null,
     brandingExtra: {},
   });
-  frontCapabilities.parse({ frontId: "f1", frontSlug: "f", features: { reviews: true } });
+  // Task #487 + #537 — frontCapabilities skal kunne parses både uten
+  // og med `disabledMessages`. Default-verdien er tom record.
+  const minimal = frontCapabilities.parse({ frontId: "f1", frontSlug: "f", features: { reviews: true } });
+  assert.deepEqual(minimal.disabledMessages, {});
+  const withMsg = frontCapabilities.parse({
+    frontId: "f1",
+    frontSlug: "f",
+    features: { reviews: false },
+    disabledMessages: { reviews: "Vi samler ikke anmeldelser ennå — kom snart!" },
+  });
+  assert.equal(withMsg.disabledMessages.reviews, "Vi samler ikke anmeldelser ennå — kom snart!");
 });
 
 test("checkoutDraftRequest krever minst én linje", () => {

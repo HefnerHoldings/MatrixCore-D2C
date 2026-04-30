@@ -756,6 +756,9 @@ export const frontFeatureFlags = pgTable("front_feature_flags", {
   frontId: varchar("front_id").notNull(),
   featureKey: text("feature_key").notNull(),
   isEnabled: boolean("is_enabled").notNull().default(true),
+  // Task #537 — Valgfri butikk-spesifikk melding som vises på fronten når
+  // featuren er av, i stedet for default-banneret. Null = vis default-tekst.
+  disabledMessage: text("disabled_message"),
   // Hvem skrudde det av/på sist (admin-bruker-id). Null ved system-default.
   updatedBy: varchar("updated_by"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

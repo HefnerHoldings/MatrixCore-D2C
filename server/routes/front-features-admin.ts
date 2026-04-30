@@ -28,6 +28,9 @@ const bulkUpdateSchema = z.object({
   updates: z.array(z.object({
     key: featureKeyEnum,
     isEnabled: z.boolean().nullable(),
+    // Task #537 — valgfri butikk-tekst som vises på fronten når featuren
+    // er av. Tom streng eller null nullstiller overstyringen.
+    disabledMessage: z.string().max(500).nullable().optional(),
   })),
 });
 

@@ -141,10 +141,16 @@ export type Theme = z.infer<typeof theme>;
 
 // "Hvilke features er på for denne fronten" — SDK-en bruker dette til å
 // gjemme UI før den prøver å kalle på et 404-disabled endepunkt.
+//
+// Task #537: `disabledMessages` lar butikkeier overstyre default-banneret
+// (f.eks. "Anmeldelser er ikke tilgjengelig …") med en mykere variant
+// per feature. Nøkler er feature-keys, verdier er ferdig-formatert tekst.
+// Tomme/ukjente nøkler betyr at fronten skal falle tilbake til default-tekst.
 export const frontCapabilities = z.object({
   frontId: uuid,
   frontSlug: slug,
   features: z.record(z.boolean()),
+  disabledMessages: z.record(z.string()).default({}),
 });
 export type FrontCapabilities = z.infer<typeof frontCapabilities>;
 

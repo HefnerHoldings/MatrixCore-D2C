@@ -29,6 +29,9 @@ interface FeatureRow {
   isEnabled: boolean;
   source: "override" | "default";
   defaultEnabled: boolean;
+  // Task #537 — butikk-spesifikk tekst som vises på fronten når featuren
+  // er av. Null = bruk default-banner.
+  disabledMessage: string | null;
 }
 
 interface FeaturesResponse {
@@ -68,21 +71,36 @@ export default function FunksjonerPerFront() {
 
   // Lokal state per feature-key → valg. Reset når data lastes på nytt.
   const [draft, setDraft] = useState<Record<string, Choice>>({});
+  // Task #537 — egen draft for butikk-meldingen per feature.
+  const [messageDraft, setMessageDraft] = useState<Record<string, string>>({});
   useEffect(() => {
     if (featuresQ.data) {
       const next: Record<string, Choice> = {};
-      for (const r of featuresQ.data.rows) next[r.key] = rowToChoice(r);
+      const nextMsg: Record<string, string> = {};
+      for (const r of featuresQ.data.rows) {
+        next[r.key] = rowToChoice(r);
+        nextMsg[r.key] = r.disabledMessage ?? "";
+      }
       setDraft(next);
+      setMessageDraft(nextMsg);
     }
   }, [featuresQ.data]);
 
   const dirtyKeys = useMemo(() => {
     if (!featuresQ.data) return [] as string[];
-    const original = new Map(featuresQ.data.rows.map((r) => [r.key, rowToChoice(r)] as const));
-    return Object.entries(draft)
-      .filter(([k, v]) => original.get(k) !== v)
-      .map(([k]) => k);
-  }, [draft, featuresQ.data]);
+    const originalChoice = new Map(featuresQ.data.rows.map((r) => [r.key, rowToChoice(r)] as const));
+    const originalMsg = new Map(featuresQ.data.rows.map((r) => [r.key, r.disabledMessage ?? ""] as const));
+    const keys = new Set<string>();
+    for (const [k, v] of Object.entries(draft)) {
+      if (originalChoice.get(k) !== v) keys.add(k);
+    }
+    for (const [k, v] of Object.entries(messageDraft)) {
+      // Bare regn meldings-endringer som "dirty" når featuren er overstyrt
+      // (dvs. ikke "default"); for default-rader skriver vi ikke meldingen.
+      if (draft[k] !== "default" && (originalMsg.get(k) ?? "") !== v) keys.add(k);
+    }
+    return Array.from(keys);
+  }, [draft, messageDraft, featuresQ.data]);
 
   const enabledCount = useMemo(() => {
     return Object.entries(draft).filter(([k, v]) => {
@@ -102,9 +120,13 @@ export default function FunksjonerPerFront() {
       if (!selectedFrontId) throw new Error("Ingen front valgt");
       const updates = dirtyKeys.map((k) => {
         const v = draft[k];
+        // Task #537: send butikk-meldingen sammen med toggle. Når featuren
+        // settes tilbake til "default" sendes ingen melding (raden slettes).
+        const trimmed = (messageDraft[k] ?? "").trim();
         return {
           key: k,
           isEnabled: v === "default" ? null : v === "on",
+          disabledMessage: v === "default" ? null : (trimmed.length === 0 ? null : trimmed),
         };
       });
       const res = await apiRequest("PATCH", `/api/admin/front-features/${selectedFrontId}`, {
@@ -207,13 +229,44 @@ export default function FunksjonerPerFront() {
                 {rows.map((r) => {
                   const cur = draft[r.key] ?? rowToChoice(r);
                   const isDirty = dirtyKeys.includes(r.key);
+                  // Task #537 — meldings-feltet er bare relevant når featuren
+                  // faktisk kan være av (overstyrt). For "default" skjuler vi
+                  // det så admin ikke skriver tekst som aldri vil vises.
+                  const showMessageInput = cur !== "default";
                   return (
                     <tr key={r.key} className={`border-b border-slate-100 ${isDirty ? "bg-amber-50" : ""}`} data-testid={`row-feature-${r.key}`}>
                       <td className="py-2 align-top">
                         <div className="font-mono text-[12px]" data-testid={`text-feature-key-${r.key}`}>{r.key}</div>
                         <div className="text-sm font-semibold text-slate-900">{r.label}</div>
                       </td>
-                      <td className="py-2 align-top text-[12px] text-slate-600 max-w-md">{r.description}</td>
+                      <td className="py-2 align-top text-[12px] text-slate-600 max-w-md">
+                        <div>{r.description}</div>
+                        {showMessageInput && (
+                          <div className="mt-2">
+                            <label
+                              htmlFor={`input-disabled-message-${r.key}`}
+                              className="block text-[11px] text-slate-500 uppercase tracking-wider mb-1"
+                            >
+                              Melding når funksjonen er av (valgfri)
+                            </label>
+                            <input
+                              id={`input-disabled-message-${r.key}`}
+                              type="text"
+                              maxLength={500}
+                              value={messageDraft[r.key] ?? ""}
+                              onChange={(e) =>
+                                setMessageDraft((m) => ({ ...m, [r.key]: e.target.value }))
+                              }
+                              placeholder="F.eks. «Vi samler ikke anmeldelser ennå — kom snart!»"
+                              className="w-full text-[12px] border border-slate-200 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                              data-testid={`input-disabled-message-${r.key}`}
+                            />
+                            <div className="text-[11px] text-slate-400 mt-1">
+                              Vises i fronten i stedet for default-banner. Tom = bruk standardteksten.
+                            </div>
+                          </div>
+                        )}
+                      </td>
                       <td className="py-2 align-top">
                         <StatusPill tone={r.defaultEnabled ? "ok" : "neutral"}>
                           {r.defaultEnabled ? "PÅ" : "AV"}
