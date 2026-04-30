@@ -106,6 +106,27 @@ interface MappingHealthRow {
   } | null;
 }
 
+// Task #532 — oppsummert helse pr. connector (hvilke mappinger som
+// for øyeblikket har en aktiv alarm-rad i `connector_mapping_alerts`).
+interface ConnectorHealthAlert {
+  mappingId: string;
+  sourceEventType: string | null;
+  sourcePath: string | null;
+  targetEvent: string | null;
+  transform: string | null;
+  isActive: boolean | null;
+  hitRate: number;
+  threshold: number;
+  evaluated: number;
+  hits: number;
+  triggeredAt: string;
+}
+interface ConnectorHealthSummary {
+  connectorId: string;
+  alertCount: number;
+  alerts: ConnectorHealthAlert[];
+}
+
 interface InboxItem {
   id: string;
   connectorId: string;
@@ -157,6 +178,21 @@ export function Integrasjoner() {
     queryKey: ["/api/admin/connectors/installed"],
     queryFn: () => api("/api/admin/connectors/installed"),
   });
+
+  // Task #532 — helse-oppsummering pr. connector. Ikonet ved hver rad
+  // baserer seg på antall aktive alarmer her. Refresh hvert 30s slik at
+  // ikonet automatisk slår om til grønt når alarmer ryddes uten at admin
+  // må laste siden på nytt.
+  const healthSummaryQ = useQuery<{ summaries: ConnectorHealthSummary[] }>({
+    queryKey: ["/api/admin/connectors/mappings/health-summary"],
+    queryFn: () => api("/api/admin/connectors/mappings/health-summary"),
+    refetchInterval: 30_000,
+  });
+  const healthByConnector = useMemo(() => {
+    const m = new Map<string, ConnectorHealthSummary>();
+    for (const s of healthSummaryQ.data?.summaries ?? []) m.set(s.connectorId, s);
+    return m;
+  }, [healthSummaryQ.data]);
 
   const installM = useMutation({
     mutationFn: (body: { kind: string; provider: string; displayName: string }) =>
@@ -224,6 +260,8 @@ export function Integrasjoner() {
             installM={installM}
             selectedRow={selectedRow}
             selectedAvailable={selectedAvailable}
+            healthByConnector={healthByConnector}
+            healthError={healthSummaryQ.isError}
           />
         )}
       </div>
@@ -262,11 +300,13 @@ type ConnectorsTabProps = {
   installM: ReturnType<typeof useMutation<unknown, Error, { kind: string; provider: string; displayName: string }>>;
   selectedRow: InstalledConnector | null;
   selectedAvailable: AvailableConnector | null;
+  healthByConnector: Map<string, ConnectorHealthSummary>;
+  healthError: boolean;
 };
 
 function ConnectorsTab({
   grouped, installedQ, availableQ, selectedConnectorId, setSelectedConnectorId,
-  installM, selectedRow, selectedAvailable,
+  installM, selectedRow, selectedAvailable, healthByConnector, healthError,
 }: ConnectorsTabProps) {
   return (
     <>
@@ -282,6 +322,8 @@ function ConnectorsTab({
                 row={row}
                 isSelected={row.id === selectedConnectorId}
                 onSelect={() => setSelectedConnectorId(row.id)}
+                health={healthByConnector.get(row.id) ?? null}
+                healthError={healthError}
               />
             ))}
             {(installedQ.data?.installed ?? []).length === 0 ? (
@@ -332,13 +374,16 @@ function ConnectorsTab({
 // `migrateExistingSecrets` for radens id (Task #506). Audit-loggen på
 // serveren registrerer hvem som klikket knappen.
 // ------------------------------------------------------------------
-function InstalledRow({ row, isSelected, onSelect }: {
+function InstalledRow({ row, isSelected, onSelect, health, healthError }: {
   row: InstalledConnector;
   isSelected: boolean;
   onSelect: () => void;
+  health: ConnectorHealthSummary | null;
+  healthError: boolean;
 }) {
   const qc = useQueryClient();
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [healthOpen, setHealthOpen] = useState(false);
 
   const migrateM = useMutation({
     mutationFn: () => api<{ ok: boolean; report?: MigrationReport; error?: string }>(
@@ -445,10 +490,22 @@ function InstalledRow({ row, isSelected, onSelect }: {
           </>
         ) : null}
 
+        <ConnectorHealthIcon
+          connectorId={row.id}
+          health={health}
+          open={healthOpen}
+          onToggle={() => setHealthOpen((v) => !v)}
+          error={healthError}
+        />
+
         <StatusPill tone={row.status === "active" ? "ok" : row.status === "error" ? "crit" : "warn"}>
           {row.status}
         </StatusPill>
       </div>
+
+      {healthOpen && health && health.alertCount > 0 ? (
+        <ConnectorHealthDetails connectorId={row.id} health={health} />
+      ) : null}
 
       {feedback ? (
         <div
@@ -461,6 +518,150 @@ function InstalledRow({ row, isSelected, onSelect }: {
       ) : null}
     </div>
   );
+}
+
+// ------------------------------------------------------------------
+// Task #532 — Helse-ikon (grønn/gul/rød) for én connector basert på antall
+// aktive alarm-rader fra `connector_mapping_alerts`. Hover gir kort-tekst,
+// klikk åpner detaljblokken under raden med listen over mappinger som er
+// ute av synk.
+// ------------------------------------------------------------------
+function healthTone(alertCount: number): "ok" | "warn" | "crit" {
+  if (alertCount <= 0) return "ok";
+  if (alertCount === 1) return "warn";
+  return "crit";
+}
+
+const HEALTH_TONE_STYLE: Record<"ok" | "warn" | "crit" | "unknown", { bg: string; border: string; fg: string; emoji: string; label: string }> = {
+  ok:      { bg: "#143a2e", border: "#2d5e4a", fg: "#a3e0c7", emoji: "●", label: "Frisk" },
+  warn:    { bg: "#3a2e14", border: "#5e4a2d", fg: "#e0c7a3", emoji: "●", label: "Advarsel" },
+  crit:    { bg: "#3a1414", border: "#5e2d2d", fg: "#e0a3a3", emoji: "●", label: "Kritisk" },
+  unknown: { bg: "#1a1a1a", border: "#3d3d3d", fg: "#a8a8a8", emoji: "?", label: "Ukjent" },
+};
+
+function ConnectorHealthIcon({ connectorId, health, open, onToggle, error }: {
+  connectorId: string;
+  health: ConnectorHealthSummary | null;
+  open: boolean;
+  onToggle: () => void;
+  error: boolean;
+}) {
+  if (error) {
+    const style = HEALTH_TONE_STYLE.unknown;
+    return (
+      <span
+        data-testid={`badge-mapping-health-${connectorId}`}
+        data-health-tone="unknown"
+        title="Klarte ikke å hente helse-status. Prøver igjen automatisk."
+        style={{
+          fontSize: 11, padding: "2px 8px", borderRadius: 10,
+          border: `1px solid ${style.border}`, background: style.bg, color: style.fg,
+          display: "inline-flex", alignItems: "center", gap: 4,
+        }}
+      >{style.emoji} Helse ukjent</span>
+    );
+  }
+  const alertCount = health?.alertCount ?? 0;
+  const tone = healthTone(alertCount);
+  const style = HEALTH_TONE_STYLE[tone];
+
+  const summaryText = alertCount === 0
+    ? "Alle mappinger treffer over terskel."
+    : alertCount === 1
+      ? "1 mapping er ute av synk. Klikk for detaljer."
+      : `${alertCount} mappinger er ute av synk. Klikk for detaljer.`;
+
+  // Når det ikke er alarmer trenger vi ingen klikkbar popover — vis bare
+  // det grønne ikonet med tooltip slik at det ikke skjuler andre kontroller.
+  if (alertCount === 0) {
+    return (
+      <span
+        data-testid={`badge-mapping-health-${connectorId}`}
+        data-health-tone={tone}
+        title={summaryText}
+        style={{
+          fontSize: 11, padding: "2px 8px", borderRadius: 10,
+          border: `1px solid ${style.border}`, background: style.bg, color: style.fg,
+          display: "inline-flex", alignItems: "center", gap: 4,
+        }}
+      >{style.emoji} Helse OK</span>
+    );
+  }
+
+  return (
+    <button
+      data-testid={`button-mapping-health-${connectorId}`}
+      data-health-tone={tone}
+      aria-expanded={open}
+      onClick={(e) => { e.stopPropagation(); onToggle(); }}
+      title={summaryText}
+      style={{
+        fontSize: 11, padding: "2px 8px", borderRadius: 10,
+        border: `1px solid ${style.border}`, background: style.bg, color: style.fg,
+        display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer",
+      }}
+    >{style.emoji} {alertCount} ute av synk{open ? " ▾" : " ▸"}</button>
+  );
+}
+
+function ConnectorHealthDetails({ connectorId, health }: {
+  connectorId: string;
+  health: ConnectorHealthSummary;
+}) {
+  return (
+    <div
+      data-testid={`details-mapping-health-${connectorId}`}
+      style={{
+        padding: "0 12px 10px",
+        display: "grid", gap: 6,
+      }}
+    >
+      <div style={{ fontSize: 11, opacity: 0.75 }}>
+        Disse mapping-reglene treffer under terskelen og må sees over:
+      </div>
+      {health.alerts.map((a) => {
+        const sourceLabel = a.sourcePath ?? "(slettet regel)";
+        const targetLabel = a.targetEvent ?? "(ukjent target)";
+        const eventLabel = a.sourceEventType && a.sourceEventType !== "*"
+          ? a.sourceEventType
+          : "alle events";
+        const triggeredLabel = formatTriggeredAt(a.triggeredAt);
+        return (
+          <div
+            key={a.mappingId}
+            data-testid={`alert-mapping-${a.mappingId}`}
+            style={{
+              padding: "8px 10px", borderRadius: 4,
+              border: "1px solid #5e2d2d", background: "#1a0e0e",
+              display: "grid", gap: 2, fontSize: 12,
+            }}
+          >
+            <div style={{ color: "#e0a3a3" }}>
+              <strong>{sourceLabel}</strong> → <strong>{targetLabel}</strong>
+            </div>
+            <div style={{ opacity: 0.8 }}>
+              Treffrate {(a.hitRate * 100).toFixed(0)}% av {a.evaluated} webhooks
+              {" "}(terskel {(a.threshold * 100).toFixed(0)}%) · event-type: {eventLabel}
+            </div>
+            <div style={{ opacity: 0.6, fontSize: 11 }}>
+              Utløst {triggeredLabel}
+              {a.isActive === false ? " · regel deaktivert" : ""}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function formatTriggeredAt(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return d.toISOString();
+  }
 }
 
 // ------------------------------------------------------------------

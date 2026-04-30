@@ -613,4 +613,77 @@ export function registerAdminConnectorRoutes(app: Express): void {
       res.status(500).json({ ok: false, error: String((err as Error)?.message ?? err) });
     }
   });
+
+  // -------- Task #532: Mapping-helse oppsummert per connector --------
+  // Returnerer ett rad pr. connector som har minst én aktiv alarm. UI-en
+  // bruker dette til å vise rødt/gult helse-ikon ved hver connector i
+  // admin-listen og vise hvilke mapping-regler som er ute av synk i en
+  // tooltip / popover. Når alle alarmer for en connector er ryddet faller
+  // raden ut av summary-en automatisk og UI-en viser grønt.
+  //
+  // Vi joiner mot `webhook_mappings` for å få med menneskelig info om
+  // regelen (sourcePath/targetEvent/eventType) — hvis raden allerede er
+  // slettet (orphan) tas mapping-info fra alert-raden alene.
+  app.get("/api/admin/connectors/mappings/health-summary", requireAdmin, async (_req: Request, res: Response) => {
+    const alerts = await db
+      .select()
+      .from(connectorMappingAlerts)
+      .orderBy(desc(connectorMappingAlerts.triggeredAt));
+
+    const mappingIds = alerts.map((a) => a.mappingId);
+    const mappingRows = mappingIds.length > 0
+      ? await db.select().from(webhookMappings).where(inArray(webhookMappings.id, mappingIds))
+      : [];
+    const mappingById = new Map(mappingRows.map((m) => [m.id, m]));
+
+    const summaries = new Map<string, {
+      connectorId: string;
+      alertCount: number;
+      alerts: Array<{
+        mappingId: string;
+        sourceEventType: string | null;
+        sourcePath: string | null;
+        targetEvent: string | null;
+        transform: string | null;
+        isActive: boolean | null;
+        hitRate: number;
+        threshold: number;
+        evaluated: number;
+        hits: number;
+        triggeredAt: string;
+      }>;
+    }>();
+
+    for (const a of alerts) {
+      const m = mappingById.get(a.mappingId) ?? null;
+      const entry = summaries.get(a.connectorId) ?? {
+        connectorId: a.connectorId,
+        alertCount: 0,
+        alerts: [],
+      };
+      entry.alertCount += 1;
+      entry.alerts.push({
+        mappingId: a.mappingId,
+        sourceEventType: m?.sourceEventType ?? null,
+        sourcePath: m?.sourcePath ?? null,
+        targetEvent: m?.targetEvent ?? null,
+        transform: m?.transform ?? null,
+        isActive: m?.isActive ?? null,
+        // Klient-vennlig float — DB lagrer i basispunkter for stabilitet.
+        hitRate: a.hitRate / 10_000,
+        threshold: a.thresholdBp / 10_000,
+        evaluated: a.evaluated,
+        hits: a.hits,
+        triggeredAt: a.triggeredAt instanceof Date
+          ? a.triggeredAt.toISOString()
+          : String(a.triggeredAt),
+      });
+      summaries.set(a.connectorId, entry);
+    }
+
+    res.json({
+      config: getMonitorConfig(),
+      summaries: Array.from(summaries.values()),
+    });
+  });
 }
