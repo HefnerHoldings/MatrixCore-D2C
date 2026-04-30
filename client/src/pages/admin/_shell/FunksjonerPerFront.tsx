@@ -264,6 +264,11 @@ export default function FunksjonerPerFront() {
                             <div className="text-[11px] text-slate-400 mt-1">
                               Vises i fronten i stedet for default-banner. Tom = bruk standardteksten.
                             </div>
+                            <DisabledMessagePreview
+                              featureKey={r.key}
+                              featureLabel={r.label}
+                              message={messageDraft[r.key] ?? ""}
+                            />
                           </div>
                         )}
                       </td>
@@ -315,5 +320,56 @@ export default function FunksjonerPerFront() {
         </div>
       )}
     </NerveShell>
+  );
+}
+
+// Live forhåndsvisning av butikk-banneret som vises på fronten når
+// featuren er av. Etterligner stilingen til
+// `artifacts/storefront-template/src/components/FeatureOffBanner.tsx` slik
+// at admin ser tilnærmet samme pixel-resultat før de lagrer. Tom input
+// = vis default-fallback (samme tekst som customer faktisk ville sett).
+interface DisabledMessagePreviewProps {
+  featureKey: string;
+  featureLabel: string;
+  message: string;
+}
+
+function DisabledMessagePreview({ featureKey, featureLabel, message }: DisabledMessagePreviewProps) {
+  const trimmed = message.trim();
+  const isUsingDefault = trimmed.length === 0;
+  const title = isUsingDefault
+    ? `${featureLabel} er ikke tilgjengelig på denne butikken.`
+    : trimmed;
+  return (
+    <div className="mt-2" data-testid={`preview-disabled-message-${featureKey}`}>
+      <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+        <span>Forhåndsvisning på fronten</span>
+        {isUsingDefault && (
+          <span
+            className="text-[10px] normal-case tracking-normal text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded"
+            data-testid={`preview-fallback-tag-${featureKey}`}
+          >
+            standardtekst
+          </span>
+        )}
+      </div>
+      <aside
+        role="status"
+        data-testid={`preview-banner-${featureKey}`}
+        style={{
+          border: "1px solid #d9d9d9",
+          background: "#f7f7f5",
+          color: "#444",
+          padding: "0.75rem 1rem",
+          borderRadius: 6,
+          margin: "0.5rem 0",
+        }}
+      >
+        <strong data-testid={`preview-banner-title-${featureKey}`}>{title}</strong>
+        <div style={{ fontSize: "0.9em", opacity: 0.8, marginTop: "0.25rem" }}>
+          Butikken har slått av denne funksjonen.
+        </div>
+      </aside>
+    </div>
   );
 }
