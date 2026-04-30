@@ -450,6 +450,7 @@ function ConnectorDetail({ connector, schema }: { connector: InstalledConnector;
             mappings={mappingsQ.data?.mappings ?? []}
             health={mappingHealthQ.data?.health ?? []}
             totalInbox={mappingHealthQ.data?.totalInbox ?? 0}
+            inbox={inboxQ.data?.inbox ?? []}
           />
         ) : null}
 
@@ -604,11 +605,13 @@ function MappingEditor({
   mappings,
   health,
   totalInbox,
+  inbox,
 }: {
   connectorId: string;
   mappings: WebhookMapping[];
   health: MappingHealthRow[];
   totalInbox: number;
+  inbox: InboxItem[];
 }) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<DraftRule>({ sourceEventType: "*", sourcePath: "$", targetEvent: "", transform: "identity" });
@@ -631,6 +634,22 @@ function MappingEditor({
       setParsedPayload(null);
     }
   }
+
+  function loadInboxItem(item: InboxItem) {
+    const text = JSON.stringify(item.rawPayload, null, 2);
+    applyPayloadText(text);
+    // Sett event-type fra raden om vi har en, ellers tilbakestill til "*"
+    // så vi ikke arver et stale filter fra forrige valg.
+    setEventTypeForTest(item.eventType ?? "*");
+  }
+
+  // Begrens til de 10 nyeste innboks-radene som faktisk har en payload
+  // — admin kan da spille av en ekte hendelse og bygge mappinger mot den
+  // istedenfor å lime inn syntetisk JSON.
+  const recentInbox = useMemo(
+    () => inbox.filter((i) => i.rawPayload !== null && i.rawPayload !== undefined).slice(0, 10),
+    [inbox],
+  );
 
   // Live evaluator: kall backend hver gang sti / payload / transform endres.
   const liveQ = useQuery<{ ok: boolean; raw?: unknown; value?: unknown; error?: string }>({
@@ -690,6 +709,52 @@ function MappingEditor({
   return (
     <div data-testid="section-mapping-editor">
       <h4 style={{ margin: "0 0 8px" }}>Webhook-mappinger (visuell editor)</h4>
+
+      {/* ------ Last fra innboks ------ */}
+      <div
+        data-testid="section-inbox-replay"
+        style={{ padding: 8, background: "#0e1620", border: "1px solid #1f2d3d", borderRadius: 4, marginBottom: 12 }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+          <strong style={{ fontSize: 13 }}>Last fra innboks (siste 10 med payload)</strong>
+          <span style={{ fontSize: 11, opacity: 0.6 }}>
+            Klikk en rad for å laste rå payload + event-type inn i test-feltet
+          </span>
+        </div>
+        {recentInbox.length === 0 ? (
+          <span style={{ fontSize: 12, opacity: 0.6 }} data-testid="text-inbox-empty">
+            Ingen mottatte webhooks ennå — bruk presetene under inntil ekte trafikk kommer inn.
+          </span>
+        ) : (
+          <div style={{ display: "grid", gap: 4 }}>
+            {recentInbox.map((it) => (
+              <button
+                key={it.id}
+                type="button"
+                data-testid={`button-load-inbox-${it.id}`}
+                onClick={() => loadInboxItem(it)}
+                style={{
+                  textAlign: "left", display: "grid",
+                  gridTemplateColumns: "180px 90px 1fr 130px", gap: 8,
+                  padding: "4px 6px", fontSize: 12,
+                  background: "#0a1218", border: "1px solid #1f2d3d", borderRadius: 3,
+                  color: "#cde3ee", cursor: "pointer", fontFamily: "inherit",
+                }}
+                title={`Last payload fra ${it.id}`}
+              >
+                <span style={{ opacity: 0.85 }}>{it.eventType ?? "—"}</span>
+                <span style={{ opacity: 0.7 }}>{it.status}</span>
+                <span style={{ opacity: 0.6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {it.externalEventId ?? it.id}
+                </span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>
+                  {new Date(it.createdAt).toLocaleString("nb-NO")}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* ------ Test-payload ------ */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
