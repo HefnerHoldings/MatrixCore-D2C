@@ -57,6 +57,53 @@ try {
 }
 ```
 
+### Tomt-tilstand i UI med `isFeatureDisabled`
+
+Når admin slår av en funksjon for én front, returnerer kontrakten
+`404 + { error: "feature_disabled", feature: "reviews", front: "royal-tan" }`.
+SDK-en kaster da en `FeatureDisabledError`. I UI er det vanligvis enklere å
+diskriminere på en helper-funksjon enn å gjøre `instanceof`-sjekker — særlig
+i kode som splittes på tvers av bundles eller går gjennom en generisk
+fetch-wrapper:
+
+```tsx
+import { useEffect, useState } from "react";
+import { sdk, isFeatureDisabled, type ReviewListResponse } from "@matrixcore/storefront-sdk";
+
+function Reviews() {
+  const [reviews, setReviews] = useState<ReviewListResponse | "disabled" | null>(null);
+
+  useEffect(() => {
+    sdk.listReviews()
+      .then(setReviews)
+      .catch((err) => {
+        // Snevr inn til akkurat denne featuren — andre 404-er bobler videre.
+        if (isFeatureDisabled(err, "reviews")) {
+          setReviews("disabled");
+        } else {
+          throw err;
+        }
+      });
+  }, []);
+
+  if (reviews === "disabled") {
+    // Vis et tomt-tilstands-banner i stedet for en feil. Da skjønner kunden
+    // at det ikke er noe galt med butikken — bare at funksjonen er av.
+    return (
+      <aside role="status">
+        <strong>Anmeldelser er ikke tilgjengelig på denne butikken.</strong>
+      </aside>
+    );
+  }
+
+  if (!reviews) return <p>Laster …</p>;
+  return <ul>{reviews.reviews.map((r) => <li key={r.id}>{r.body}</li>)}</ul>;
+}
+```
+
+Du kan også kalle `isFeatureDisabled(err)` uten andre argument hvis du vil
+fange enhver deaktivert funksjon i samme catch-blokk.
+
 ## Kontrakt
 
 Pakken re-eksporterer alt fra `shared/contracts/storefront-v1.ts`. Det er

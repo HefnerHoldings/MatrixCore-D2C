@@ -67,6 +67,34 @@ export class FeatureDisabledError extends Error {
   }
 }
 
+/**
+ * Diskriminator for catch-blokker i UI: returnerer true når feilen kommer
+ * fra at admin har skrudd av en funksjon for fronten (404 +
+ * `feature_disabled`). UI-en kan da vise et tomt-tilstands-banner i stedet
+ * for en generell feilmelding.
+ *
+ * Bruker name-sjekk i tillegg til `instanceof` slik at det fungerer
+ * deterministisk også om SDK-en bundles flere ganger (ulike klasse-
+ * identiteter på tvers av bundle-grenser).
+ *
+ * Valgfritt `feature`-argument lar deg snevre inn til én konkret feature,
+ * f.eks. `isFeatureDisabled(err, "reviews")`.
+ */
+export function isFeatureDisabled(
+  error: unknown,
+  feature?: string,
+): error is FeatureDisabledError {
+  const isMatch =
+    error instanceof FeatureDisabledError ||
+    (typeof error === "object" &&
+      error !== null &&
+      (error as { name?: unknown }).name === "FeatureDisabledError" &&
+      typeof (error as { feature?: unknown }).feature === "string");
+  if (!isMatch) return false;
+  if (feature && (error as FeatureDisabledError).feature !== feature) return false;
+  return true;
+}
+
 export class StorefrontApiError extends Error {
   readonly status: number;
   readonly code: string;
