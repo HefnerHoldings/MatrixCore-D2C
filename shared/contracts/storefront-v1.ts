@@ -23,7 +23,19 @@
 //    deduper på (frontId, idempotencyKey).
 
 import { z } from "zod";
-import { STOREFRONT_FEATURE_KEYS } from "@shared/schema/fronts";
+import {
+  STOREFRONT_FEATURE_KEYS,
+  STOREFRONT_FEATURE_CATALOG,
+  type StorefrontFeatureKey,
+  type StorefrontFeatureMeta,
+} from "@shared/schema/fronts";
+
+export {
+  STOREFRONT_FEATURE_KEYS,
+  STOREFRONT_FEATURE_CATALOG,
+  type StorefrontFeatureKey,
+  type StorefrontFeatureMeta,
+};
 
 // ---------------------------------------------------------------------
 // Felles primitiver

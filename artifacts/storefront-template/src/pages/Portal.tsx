@@ -1,27 +1,41 @@
 import { useEffect, useState } from "react";
 import { sdk } from "@/lib/sdk";
-import { FeatureDisabledError, type FrontCapabilities } from "@matrixcore/storefront-sdk";
+import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import {
+  isFeatureDisabled,
+  type FrontCapabilities,
+} from "@matrixcore/storefront-sdk";
 
 export default function Portal() {
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
-  const [disabled, setDisabled] = useState(false);
+  const [capsError, setCapsError] = useState<string | null>(null);
   useEffect(() => {
     sdk.getCapabilities()
-      .then((c) => {
-        setCaps(c);
-        if (!c.features.customer_portal) setDisabled(true);
-      })
-      .catch(() => setDisabled(true));
+      .then(setCaps)
+      .catch((e) => setCapsError(String(e)));
   }, []);
-  if (disabled) {
-    return <section><h1>Min side</h1><p>Kunde-portalen er ikke aktivert for denne fronten.</p></section>;
-  }
-  if (!caps) return <div>Laster …</div>;
+
+  if (capsError) return <section><h1>Min side</h1><p data-testid="text-portal-error">Klarte ikke å laste fronten ({capsError}).</p></section>;
+  if (!caps) return <div data-testid="text-portal-loading">Laster …</div>;
+
+  const portalEnabled = caps.features.customer_portal !== false;
+  const loyaltyEnabled = caps.features.loyalty !== false;
+
   return (
     <section>
       <h1>Min side</h1>
-      <p>Logg inn med mobilnummer eller e-post:</p>
-      <PortalAuthForm />
+      {!portalEnabled && <FeatureOffBanner feature="customer_portal" />}
+      {portalEnabled && (
+        <>
+          <p>Logg inn med mobilnummer eller e-post:</p>
+          <PortalAuthForm />
+        </>
+      )}
+
+      <h2>Mine poeng</h2>
+      {loyaltyEnabled
+        ? <p data-testid="text-loyalty-placeholder"><em>Lojalitets-saldo og ranger vises her når du er innlogget.</em></p>
+        : <FeatureOffBanner feature="loyalty" />}
     </section>
   );
 }
@@ -30,11 +44,11 @@ function PortalAuthForm() {
   const [identifier, setIdentifier] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [disabled, setDisabled] = useState(false);
   async function send() {
     setBusy(true);
     setMsg(null);
     try {
-      await sdk.routes && (await import("@matrixcore/storefront-sdk"));
       // SDK-en har ikke portal-metoder fordi /portal/* er 501 i v1 ennå.
       // Bruker fetch direkte mot legacy som fallback i template:
       const res = await fetch("/api/customer-portal/auth-request", {
@@ -42,24 +56,39 @@ function PortalAuthForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ identifier }),
       });
+      if (res.status === 404) {
+        // Legacy svarer også med {error:"feature_disabled"} for konsistens.
+        try {
+          const body = await res.json();
+          if (body?.error === "feature_disabled") {
+            setDisabled(true);
+            return;
+          }
+        } catch { /* fall through */ }
+      }
       setMsg(res.ok ? "Sjekk innboksen din." : "Kunne ikke sende kode.");
     } catch (e) {
-      if (e instanceof FeatureDisabledError) setMsg("Funksjonen er deaktivert.");
-      else setMsg(String(e));
+      if (isFeatureDisabled(e, "customer_portal")) {
+        setDisabled(true);
+      } else {
+        setMsg(String(e));
+      }
     } finally {
       setBusy(false);
     }
   }
+  if (disabled) return <FeatureOffBanner feature="customer_portal" />;
   return (
     <form onSubmit={(e) => { e.preventDefault(); send(); }}>
       <input
         type="text"
+        data-testid="input-portal-identifier"
         value={identifier}
         onChange={(e) => setIdentifier(e.target.value)}
         placeholder="Mobilnummer eller e-post"
       />
-      <button type="submit" disabled={busy || identifier.length < 3}>Send kode</button>
-      {msg && <p>{msg}</p>}
+      <button type="submit" data-testid="button-portal-send-code" disabled={busy || identifier.length < 3}>Send kode</button>
+      {msg && <p data-testid="text-portal-msg">{msg}</p>}
     </form>
   );
 }
