@@ -356,6 +356,31 @@ export function registerAdminConnectorRoutes(app: Express): void {
     res.json({ inbox: rows });
   });
 
+  // Task #490 — global inbox-liste på tvers av connectors med valgfri filter
+  // på connectorId og status. Brukes av admin-fanen "Webhook-innboks".
+  const ALLOWED_INBOX_STATUS = new Set(["pending", "processing", "processed", "failed", "dead"]);
+  app.get("/api/admin/connectors/inbox", requireAdmin, async (req, res: Response) => {
+    const connectorId = typeof req.query.connectorId === "string" && req.query.connectorId
+      ? req.query.connectorId
+      : null;
+    const status = typeof req.query.status === "string" && ALLOWED_INBOX_STATUS.has(req.query.status)
+      ? req.query.status
+      : null;
+    const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 500);
+
+    const conds = [];
+    if (connectorId) conds.push(eq(webhookInbox.connectorId, connectorId));
+    if (status) conds.push(eq(webhookInbox.status, status));
+
+    const query = db.select().from(webhookInbox)
+      .orderBy(desc(webhookInbox.createdAt))
+      .limit(limit);
+    const rows = conds.length > 0
+      ? await query.where(conds.length === 1 ? conds[0] : and(...conds))
+      : await query;
+    res.json({ inbox: rows });
+  });
+
   app.post("/api/admin/connectors/inbox/:inboxId/replay", requireAdmin, async (req: Request, res: Response) => {
     const result = await replayInboxItem(req.params.inboxId, userId(req));
     res.json(result);
