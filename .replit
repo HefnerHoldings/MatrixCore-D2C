@@ -50,6 +50,10 @@ args = "Start application"
 task = "workflow.run"
 args = "test"
 
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "test-storefront"
+
 [[workflows.workflow]]
 name = "Start application"
 author = "agent"
@@ -66,6 +70,17 @@ author = "agent"
 [[workflows.workflow.tasks]]
 task = "shell.exec"
 args = "bash scripts/run-tests.sh"
+
+[workflows.workflow.metadata]
+isValidation = true
+
+[[workflows.workflow]]
+name = "test-storefront"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "cd artifacts/storefront-template && npx vitest run"
 
 [workflows.workflow.metadata]
 isValidation = true
