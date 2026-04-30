@@ -232,3 +232,121 @@ export const insertAccountingExportSchema = createInsertSchema(accountingExports
 });
 export type InsertAccountingExport = z.infer<typeof insertAccountingExportSchema>;
 export type AccountingExport = typeof accountingExports.$inferSelect;
+
+// =====================================================================
+// connector_customer_links — toveis kunde-mapping (Task #455).
+// Én rad per kunde + konnektor med eksternt ID. Brukes både ved push
+// (vi vet hvilket eksternt ID som tilhører kunden) og pull (vi unngår
+// duplikater når Tripletex/Fiken pusher tilbake til oss).
+// =====================================================================
+export const connectorCustomerLinks = pgTable("connector_customer_links", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  connectorRowId: varchar("connector_row_id").notNull(),
+  customerId: varchar("customer_id").notNull(),
+  externalId: text("external_id").notNull(),
+  // 'to_remote' = sist pushet av oss; 'from_remote' = sist pullet inn.
+  lastSyncDirection: text("last_sync_direction").notNull().default("to_remote"),
+  lastSyncAt: timestamp("last_sync_at").defaultNow().notNull(),
+  // Snapshot av siste payload — brukes for konflikt-deteksjon (siste-vinner).
+  payload: jsonb("payload").default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("connector_customer_links_uq").on(table.connectorRowId, table.customerId),
+  uniqueIndex("connector_customer_links_external_uq").on(table.connectorRowId, table.externalId),
+  index("connector_customer_links_customer_idx").on(table.customerId),
+]);
+
+export const insertConnectorCustomerLinkSchema = createInsertSchema(connectorCustomerLinks).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertConnectorCustomerLink = z.infer<typeof insertConnectorCustomerLinkSchema>;
+export type ConnectorCustomerLink = typeof connectorCustomerLinks.$inferSelect;
+
+// =====================================================================
+// connector_period_locks — admin-trigger for å lukke en regnskaps-
+// periode i eksternt system (Tripletex `accountingPeriod/{id}/close`).
+// Audit-rad per (connector, periode). Task #455.
+// =====================================================================
+export const connectorPeriodLocks = pgTable("connector_period_locks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  connectorRowId: varchar("connector_row_id").notNull(),
+  period: text("period").notNull(),                   // 'YYYY-MM'
+  status: text("status").notNull().default("pending"), // pending|closed|already_closed|failed
+  externalRef: text("external_ref"),
+  message: text("message"),
+  errorMessage: text("error_message"),
+  requestedBy: text("requested_by"),
+  requestedAt: timestamp("requested_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  uniqueIndex("connector_period_locks_uq").on(table.connectorRowId, table.period),
+  index("connector_period_locks_status_idx").on(table.status),
+]);
+
+export const insertConnectorPeriodLockSchema = createInsertSchema(connectorPeriodLocks).omit({
+  id: true,
+  requestedAt: true,
+});
+export type InsertConnectorPeriodLock = z.infer<typeof insertConnectorPeriodLockSchema>;
+export type ConnectorPeriodLock = typeof connectorPeriodLocks.$inferSelect;
+
+// =====================================================================
+// connector_payment_pulls — audit per pull-jobb (manuell trigger eller
+// scheduler). Brukes både for sporbarhet og som cursor for neste pull.
+// Task #455.
+// =====================================================================
+export const connectorPaymentPulls = pgTable("connector_payment_pulls", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  connectorRowId: varchar("connector_row_id").notNull(),
+  since: date("since").notNull(),
+  until: date("until"),
+  fetchedCount: integer("fetched_count").default(0),
+  matchedCount: integer("matched_count").default(0),
+  bankImportId: varchar("bank_import_id"),            // referanse til opprettet bank_imports-rad
+  status: text("status").notNull().default("running"), // running|success|failed
+  errorMessage: text("error_message"),
+  triggeredBy: text("triggered_by").default("system"), // 'system' | admin-username
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("connector_payment_pulls_connector_idx").on(table.connectorRowId),
+  index("connector_payment_pulls_status_idx").on(table.status),
+  index("connector_payment_pulls_started_idx").on(table.startedAt),
+]);
+
+export const insertConnectorPaymentPullSchema = createInsertSchema(connectorPaymentPulls).omit({
+  id: true,
+  startedAt: true,
+});
+export type InsertConnectorPaymentPull = z.infer<typeof insertConnectorPaymentPullSchema>;
+export type ConnectorPaymentPull = typeof connectorPaymentPulls.$inferSelect;
+
+// =====================================================================
+// connector_invoice_vouchers — eksplisitt mapping mellom lokal faktura
+// og ekstern voucher-/bilags-ID i regnskapssystemet. Settes når en
+// per-faktura push (eller manuell mapping fra admin) lykkes, og brukes
+// av PDF-attach-flyten for å hekte vedlegget på riktig bilag i stedet
+// for siste periode-push. Task #455.
+// =====================================================================
+export const connectorInvoiceVouchers = pgTable("connector_invoice_vouchers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  connectorRowId: varchar("connector_row_id").notNull(),
+  invoiceId: varchar("invoice_id").notNull(),
+  externalVoucherRef: text("external_voucher_ref").notNull(),
+  source: text("source").notNull().default("push"), // 'push' | 'manual' | 'import'
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("connector_invoice_vouchers_uq").on(table.connectorRowId, table.invoiceId),
+  index("connector_invoice_vouchers_invoice_idx").on(table.invoiceId),
+]);
+
+export const insertConnectorInvoiceVoucherSchema = createInsertSchema(connectorInvoiceVouchers).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertConnectorInvoiceVoucher = z.infer<typeof insertConnectorInvoiceVoucherSchema>;
+export type ConnectorInvoiceVoucher = typeof connectorInvoiceVouchers.$inferSelect;

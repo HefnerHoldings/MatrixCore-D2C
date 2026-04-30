@@ -257,6 +257,7 @@ async function runDailyTasks(): Promise<void> {
     const { runInkassoTick } = await import("../services/billing/inkasso");
     const { runMatchingForAllUnmatched } = await import("../services/billing/payment-matching");
     const { processSignaturePromotion, processSupervisedTraining } = await import("./behavior-jobs");
+    const { processAccountingConnectorSync } = await import("./accounting-sync");
     const results = await Promise.allSettled([
       processDropoutAnalysis(),
       processAutomatedAudienceSync(),
@@ -267,6 +268,7 @@ async function runDailyTasks(): Promise<void> {
       runInkassoTick(),
       processSignaturePromotion(),
       processSupervisedTraining(),
+      processAccountingConnectorSync(),
     ]);
 
     const tasks = [
@@ -279,6 +281,7 @@ async function runDailyTasks(): Promise<void> {
       "InkassoTick",
       "BehaviorSignaturePromotion",
       "BehaviorSupervisedTraining",
+      "AccountingConnectorSync",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

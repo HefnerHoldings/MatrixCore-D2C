@@ -11,7 +11,7 @@ const accent = ACCENTS.violet;
 interface ConfigField {
   key: string;
   label: string;
-  type: "text" | "password" | "select" | "boolean";
+  type: "text" | "password" | "select" | "boolean" | "json";
   required: boolean;
   helpText?: string;
   options?: Array<{ value: string; label: string }>;
@@ -78,8 +78,31 @@ export default function RegnskapsKonnektor() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pushPeriod, setPushPeriod] = useState<string>(defaultPeriod());
+  const [actionResult, setActionResult] = useState<{ id: string; text: string } | null>(null);
 
   useEffect(() => { void loadAll(); }, []);
+
+  async function runConnectorAction(id: string, path: string, body: Record<string, unknown>, key: string) {
+    setBusy(`${key}-${id}`);
+    setError(null);
+    setActionResult(null);
+    try {
+      const res = await fetch(`/api/admin/accounting/connectors/${id}/${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+      setActionResult({ id, text: JSON.stringify(json, null, 2) });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Handling feilet");
+    } finally {
+      setBusy(null);
+      void loadAll();
+    }
+  }
 
   async function loadAll() {
     try {
@@ -183,7 +206,7 @@ export default function RegnskapsKonnektor() {
       <div className="grid grid-cols-12 gap-4">
         {/* Installerte */}
         <div className="col-span-7 space-y-4">
-          <Card title="Installerte konnektorer" accent={accent}>
+          <Card title="Installerte konnektorer">
             {installed.length === 0 && (
               <div className="text-sm text-slate-500" data-testid="text-no-installed">
                 Ingen konnektorer installert enda. Velg en fra katalogen til høyre.
@@ -253,13 +276,40 @@ export default function RegnskapsKonnektor() {
                         data-testid={`btn-push-customers-${c.id}`}
                       >Push kundespesifikasjoner</button>
                     </div>
+                    {/* Toveis-sync-handlinger (Task #455) */}
+                    <div className="mt-2 flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        disabled={busy !== null}
+                        onClick={() => void runConnectorAction(c.id, "pull-payments", {}, "pull")}
+                        className="text-[11px] px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
+                        data-testid={`btn-pull-payments-${c.id}`}
+                      >{busy === `pull-${c.id}` ? "..." : "Pull betalinger"}</button>
+                      <button
+                        disabled={busy !== null}
+                        onClick={() => void runConnectorAction(c.id, "sync-customers", { direction: "both" }, "sync")}
+                        className="text-[11px] px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
+                        data-testid={`btn-sync-customers-${c.id}`}
+                      >{busy === `sync-${c.id}` ? "..." : "Sync kunder (toveis)"}</button>
+                      <button
+                        disabled={busy !== null}
+                        onClick={() => void runConnectorAction(c.id, "close-period", { period: pushPeriod }, "close")}
+                        className="text-[11px] px-2.5 py-1 rounded border border-amber-300 text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+                        data-testid={`btn-close-period-${c.id}`}
+                      >{busy === `close-${c.id}` ? "..." : `Lukk periode ${pushPeriod}`}</button>
+                    </div>
+                    {actionResult?.id === c.id && (
+                      <pre
+                        className="mt-2 text-[11px] bg-slate-50 border border-slate-200 rounded p-2 overflow-auto max-h-40 font-mono"
+                        data-testid={`text-action-result-${c.id}`}
+                      >{actionResult.text}</pre>
+                    )}
                   </div>
                 );
               })}
             </div>
           </Card>
 
-          <Card title="Eksport-historikk (audit-logg)" accent={accent}>
+          <Card title="Eksport-historikk (audit-logg)">
             <div className="space-y-1">
               <div className="grid grid-cols-12 text-[11px] uppercase tracking-wider text-slate-500 px-2 py-1 border-b border-slate-200">
                 <div className="col-span-3">Type</div>
@@ -296,7 +346,7 @@ export default function RegnskapsKonnektor() {
 
         {/* Tilgjengelige */}
         <div className="col-span-5">
-          <Card title="Tilgjengelige konnektorer" accent={accent}>
+          <Card title="Tilgjengelige konnektorer">
             <div className="space-y-2">
               {available.map((a) => (
                 <div key={a.id} className="border border-slate-200 rounded p-3" data-testid={`card-available-${a.id}`}>
@@ -411,6 +461,24 @@ function ConnectorForm({
                 </label>
               );
             }
+            if (field.type === "json") {
+              return (
+                <div key={field.key}>
+                  <label className="text-[11px] uppercase tracking-wider text-slate-500">
+                    {field.label}{field.required && <span className="text-red-500"> *</span>}
+                  </label>
+                  <textarea
+                    rows={5}
+                    value={typeof v === "string" ? v : v ? JSON.stringify(v, null, 2) : ""}
+                    onChange={(e) => setConfigField(field.key, e.target.value)}
+                    placeholder='{ "3000": "3000", "1500": "1500" }'
+                    className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 text-[12px] font-mono"
+                    data-testid={`input-config-${field.key}`}
+                  />
+                  {field.helpText && <div className="text-[11px] text-slate-500 mt-1">{field.helpText}</div>}
+                </div>
+              );
+            }
             if (field.type === "select" && field.options) {
               return (
                 <div key={field.key}>
@@ -465,6 +533,24 @@ function ConnectorForm({
               data-testid="input-auto-export"
             />
             <span>Auto-eksport ved periodelukking</span>
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={Boolean(values.config.autoAttachInvoicePdf)}
+              onChange={(e) => setConfigField("autoAttachInvoicePdf", e.target.checked)}
+              data-testid="input-auto-attach-pdf"
+            />
+            <span>Last opp faktura-PDF automatisk som vedlegg</span>
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={Boolean(values.config.autoSync)}
+              onChange={(e) => setConfigField("autoSync", e.target.checked)}
+              data-testid="input-auto-sync"
+            />
+            <span>Aktiver daglig auto-synk (betalinger + kunder)</span>
           </label>
         </div>
         <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">

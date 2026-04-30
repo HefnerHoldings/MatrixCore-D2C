@@ -238,6 +238,20 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
       archivedAt: new Date(),
       updatedAt: new Date(),
     }).where(eq(invoiceExtra.invoiceId, invoiceRow.id));
+
+    // Best-effort: last opp PDF som vedlegg på ekstern voucher i regnskaps-
+    // systemet hvis admin har skrudd på autoAttachInvoicePdf på konnektoren.
+    // Aldri kast — feil her skal ikke stoppe faktura-utstedelse. Task #455.
+    try {
+      const { attachInvoicePdfToActiveConnectors } = await import("../accounting/connector-attach");
+      void attachInvoicePdfToActiveConnectors({
+        invoiceId: invoiceRow.id,
+        invoiceNumber: seq.number,
+        pdf,
+      }).catch((e) => logger.warn(TAG, `Connector PDF attach failed: ${String(e)}`));
+    } catch (e: unknown) {
+      logger.warn(TAG, `Connector attach module load failed: ${String(e)}`);
+    }
   } catch (err: unknown) {
     logger.error(TAG, "PDF/archive failed — voiding invoice (sequence preserved)", {
       orderId, invoiceNumber: seq.number, error: String(err),
