@@ -48,6 +48,13 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "regnskap-rapport": "RegnskapsRapport",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
+      // Drift-konsoll (Task #454)
+      "feature-flags":     "FeatureFlags",
+      "status-incidenter": "StatusIncidenter",
+      jobber:              "Jobber",
+      backup:              "Backup",
+      "innboks-makroer":   "InnboksMakroer",
+      kunnskapsbase:       "Kunnskapsbase",
     },
   },
   nettbutikk: {

@@ -412,6 +412,17 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       ],
     },
     {
+      label: "DRIFT-KONSOLL",
+      items: [
+        { id: "feature-flags",     label: "Feature flags",     icon: <span>◐</span>, active: isActive("feature-flags") },
+        { id: "status-incidenter", label: "Status & hendelser", icon: <span>◉</span>, active: isActive("status-incidenter") },
+        { id: "jobber",            label: "Jobber",             icon: <span>↻</span>, active: isActive("jobber") },
+        { id: "backup",            label: "Backup",             icon: <span>▤</span>, active: isActive("backup") },
+        { id: "innboks-makroer",   label: "Innboks-makroer/SLA", icon: <span>≡</span>, active: isActive("innboks-makroer") },
+        { id: "kunnskapsbase",     label: "Kunnskapsbase",      icon: <span>✎</span>, active: isActive("kunnskapsbase") },
+      ],
+    },
+    {
       label: "MULTI-FRONT",
       items: [
         { id: "setup",     label: "Setup-wizard",        icon: <span>◐</span>, active: isActive("setup") },

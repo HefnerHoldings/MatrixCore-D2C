@@ -582,3 +582,72 @@ fortsatt klikke "Lagre endringer" for å persiste.
 
 **Auth:** Begge endepunktene bruker `requireAdmin + requireSection("system")
 + requireEditPermission` — samme nivå som `PUT /api/admin/site-settings`.
+
+### Drift-konsoll (Apr 30, 2026 — task #454)
+
+Ny seksjon "Drift-konsoll" i matrixCORE-huben med 6 sider for daglig drift:
+
+- **Feature flags** (`/admin/matrixcore/feature-flags`) — globale, front-
+  scopede og segment-scopede regler med rollout-prosent. `isEnabled()` på
+  serveren bruker FNV-1a hash av `(key|subjectId)` for deterministisk
+  splitting og cacher 30 sek. Test-eval-widget validerer en regel mot et
+  subject-id direkte fra UI.
+- **Status & hendelser** (`/admin/matrixcore/status-incidenter`) — admin
+  styrer komponenter (web, ordre, betaling …) og åpner hendelser med
+  oppdaterings-tråd. "Marker som løst" setter komponentene tilbake til
+  operational og lukker hendelsen.
+- **Jobber** (`/admin/matrixcore/jobber`) — manuell trigger av 9
+  scheduler-jobber (full pipeline, RFM, lager, regnskap-eksport, leads-
+  sync, content-pipe, source-health, driftsko-alerts, customer-intel).
+  Live-status med varighet, output og feilmelding. Pollerer hvert 5–15.
+  sek mens admin er på siden.
+- **Backup** (`/admin/matrixcore/backup`) — CSV-eksport av ordre, kunder
+  og regnskap. Lagrer innholdet i `backup_jobs.content` og roterer slik
+  at vi beholder de 30 nyeste per type. Advarsel-banner hvis siste
+  backup er > 24 t gammel.
+- **Innboks-makroer & SLA** (`/admin/matrixcore/innboks-makroer`) —
+  svar-templater (med hurtigtast og bruk-teller) + frist-konfig per
+  kategori (første-respons + full løsning, eskaler ved brudd).
+  Inkluderer CSAT-stats siste 30 dager.
+- **Kunnskapsbase** (`/admin/matrixcore/kunnskapsbase`) — markdown-
+  artikler agent og AI-assistent slår opp i, med tags, søk og
+  bruks-teller.
+
+**Public /status** (`client/src/pages/StatusPage.tsx`) er en stand-alone
+side ute av admin-shell som viser samlet status, komponent-status,
+aktive hendelser og 14-dagers historikk. Pollerer `/api/status` hvert
+30. sek. Endepunktet returnerer kun publiserbare felt.
+
+**Innboks-runtime-integrasjoner** (Apr 30, 2026 — del av #454):
+- **SLA-countdown i innboks**: Kundeservice-innboksen viser live
+  countdown-pille per sak (`/api/admin/inbox/sla-status`, oppdateres
+  hvert 60. sek). Server beregner alder vs `firstResponseMinutes` /
+  `resolutionMinutes` for sakens kategori og markerer brudd.
+- **Inbox SLA-monitor-jobb** (`server/services/inbox-sla-monitor.ts`)
+  registrert i drift-job-registry som `inbox.sla-monitor`. Skanner
+  åpne saker mot SLA-konfig og logger brudd; eskalerer ved
+  `escalateOnBreach=true` på løsnings-SLA. Synlig under Drift →
+  Jobber.
+- **Lukk-sak + auto-CSAT** (`POST /api/admin/inbox/cases/:logId/close`):
+  "Marker som løst" i SakDetaljDrawer setter
+  `communication_logs.status = 'resolved'` og returnerer en
+  HMAC-signert CSAT-URL (`/csat/<token>`) som agenten kan kopiere
+  til kunden.
+- **CSAT-token-sikring**: `/api/csat/submit` krever nå et
+  HMAC-signert token (SESSION_SECRET, 14 dagers TTL) bundet til
+  `ticketRef`. Idempotent på `ticketRef`. `/api/csat/verify` lar
+  CSAT-siden sjekke gyldighet før skjemaet vises. Public CSAT-side:
+  `client/src/pages/CsatSubmitPage.tsx` rute `/csat/:token`.
+- **AI-assistent + KB**: SakDetaljDrawer henter topp-3 matchende
+  artikler fra `/api/admin/kb/search?q=...` basert på siste
+  kunde-melding og viser dem under AI-utkast-boksen som
+  "Foreslåtte artikler". Server inkrementerer `usageCount` per
+  treff slik at drift kan se hvilke artikler som faktisk hjelper.
+
+**Schema** (`shared/schema/drift-konsoll.ts`): 11 tabeller —
+`feature_flags`, `status_components`, `incidents`, `incident_updates`,
+`drift_jobs`, `drift_job_runs`, `backup_jobs`, `inbox_macros`,
+`inbox_sla_configs`, `csat_responses`, `kb_articles`. Alle ny-jobber
+registreres i `server/services/drift-job-registry.ts` med lazy
+`await import()` slik at scheduler-treet ikke lastes ekstra ganger.
+

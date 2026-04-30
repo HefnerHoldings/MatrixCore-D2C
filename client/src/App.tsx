@@ -23,6 +23,8 @@ const Logos = lazy(() => import("@/pages/logos"));
 const ArticlePage = lazy(() => import("@/pages/article"));
 const CategoryPage = lazy(() => import("@/pages/category"));
 const VilkarPage = lazy(() => import("@/pages/vilkar"));
+const StatusPage = lazy(() => import("@/pages/StatusPage"));
+const CsatSubmitPage = lazy(() => import("@/pages/CsatSubmitPage"));
 const IntegritetspolicyPage = lazy(() => import("@/pages/integritetspolicy"));
 const AngrerettReturPage = lazy(() => import("@/pages/angrerett-retur"));
 const TeknologiPage = lazy(() => import("@/pages/teknologi"));
@@ -350,6 +352,8 @@ function Router() {
         <Route path="/bestill" component={BestillPage} />
         <Route path="/takk" component={TakkPage} />
         <Route path="/vilkar" component={VilkarPage} />
+        <Route path="/status" component={StatusPage} />
+        <Route path="/csat/:token" component={CsatSubmitPage} />
         <Route path="/integritetspolicy" component={IntegritetspolicyPage} />
         <Route path="/angrerett-retur" component={AngrerettReturPage} />
         <Route path="/retarget" component={RetargetPage} />

@@ -11,3 +11,4 @@ export * from "./schema/accounting";
 export * from "./schema/checkout";
 export * from "./schema/behavioral";
 export * from "./schema/admin-modules";
+export * from "./schema/drift-konsoll";
