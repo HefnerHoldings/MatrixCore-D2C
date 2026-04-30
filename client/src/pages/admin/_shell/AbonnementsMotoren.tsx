@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "wouter";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import { ChurnRisikoDetaljDrawerOverlay, ChurnRisikoRecord } from "./ChurnRisikoDetaljDrawer";
 import { AbonnementDetaljDrawer } from "@/components/admin/AbonnementDetaljDrawer";
@@ -242,6 +243,101 @@ function StateRow({ children, testId }: { children: React.ReactNode; testId: str
   return (
     <tr><td colSpan={7} className="py-6 text-center text-[12px] text-slate-500" data-testid={testId}>{children}</td></tr>
   );
+}
+
+// CSV-eskaping iht. RFC 4180 — wrapp i hermetegn hvis verdien inneholder
+// komma, semikolon, linjeskift eller hermetegn. UTF-8 BOM legges til ved
+// blob-bygging slik at Excel åpner Bokmål-tegn riktig.
+function csvEscape(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const s = String(value);
+  if (/[",\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+// Eksporterer hele det filtrerte resultatet på tvers av paginering.
+// Backend tillater inntil 100 rader per kall, så vi pager til vi har dekket
+// `total` med en hard sikkerhetsgrense på 50 000 rader.
+async function exportSubscriptionsCsv(filters: {
+  status?: string;
+  planId?: string;
+  search?: string;
+  nextWindow?: InternalSubscriptionNextWindow;
+  planFilterIds: string[]; // klient-side multi-plan-filter
+}): Promise<{ rows: number; truncated: boolean }> {
+  const PAGE = 100;
+  const HARD_CAP = 50_000;
+  const allRows: InternalSubscriptionRow[] = [];
+  let offset = 0;
+  let total = Number.POSITIVE_INFINITY;
+  let truncated = false;
+  while (offset < total && allRows.length < HARD_CAP) {
+    const remaining = HARD_CAP - allRows.length;
+    const want = Math.min(PAGE, remaining);
+    const qs = new URLSearchParams();
+    if (filters.status) qs.set("status", filters.status);
+    if (filters.planId) qs.set("planId", filters.planId);
+    if (filters.search) qs.set("search", filters.search);
+    if (filters.nextWindow) qs.set("nextWindow", filters.nextWindow);
+    qs.set("limit", String(want));
+    qs.set("offset", String(offset));
+    const res = await fetch(`/api/admin/internal-subscriptions?${qs.toString()}`, { credentials: "include" });
+    if (!res.ok) throw new Error(`Eksport feilet: ${res.status}`);
+    const data = (await res.json()) as { rows: InternalSubscriptionRow[]; total: number };
+    total = data.total;
+    if (!data.rows || data.rows.length === 0) break;
+    allRows.push(...data.rows);
+    offset += data.rows.length;
+    if (allRows.length >= HARD_CAP && offset < total) {
+      truncated = true;
+      break;
+    }
+  }
+  // Klient-side multi-plan-filter (samme som listen viser).
+  const planSet = filters.planFilterIds.length > 1 ? new Set(filters.planFilterIds) : null;
+  const filteredRows = planSet ? allRows.filter((r) => r.planId && planSet.has(r.planId)) : allRows;
+
+  const headers = [
+    "abo_id", "status", "kunde_navn", "epost", "telefon",
+    "plan_id", "engine", "rfm_segment", "clv",
+    "neste_fornying", "belop", "syklus",
+    "totalt_fornyinger", "kanselleres_ved_periode_slutt", "kansellert_dato",
+    "start_dato", "opprettet", "oppdatert",
+  ];
+  const lines = [headers.join(",")];
+  for (const r of filteredRows) {
+    lines.push([
+      r.id,
+      r.status,
+      [r.firstName, r.lastName].filter(Boolean).join(" "),
+      r.email ?? "",
+      r.phone ?? "",
+      r.planId ?? "",
+      r.engine,
+      r.rfmSegment ?? "",
+      r.clv ?? "",
+      r.nextBillingAt ?? "",
+      r.recurringAmount ?? "",
+      r.billingPeriod ?? "",
+      r.totalRenewals ?? 0,
+      r.cancelAtPeriodEnd ? "ja" : "nei",
+      r.cancelledDate ?? "",
+      r.startDate ?? "",
+      r.createdAt ?? "",
+      r.updatedAt ?? "",
+    ].map(csvEscape).join(","));
+  }
+  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  const today = new Date().toISOString().slice(0, 10);
+  a.download = `abonnementer-${today}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  return { rows: filteredRows.length, truncated };
 }
 
 function AlleAbonnementerSeksjon({
@@ -900,10 +996,42 @@ function FornyelsesKontrollSeksjon() {
 }
 
 export default function AbonnementsMotoren() {
+  const { toast } = useToast();
+  const [, setLocation] = useLocation();
+  const [isExporting, setIsExporting] = useState(false);
+  // Atomic in-flight-lås — `isExporting` (state) er asynkron mellom render og
+  // commit, så et ekstra ref-flagg garanterer at to raske klikk ikke starter
+  // dobbel eksport selv om disabled-attributtet ikke har rukket å oppdatere.
+  const exportInFlightRef = useRef(false);
   const subStatsQ = useSubscriptionStats();
   const customerStatsQ = useCustomerStats();
   const revenueQ = useMonthlyRevenue(12);
   const atRiskQ = useAtRiskSubscriptions(10);
+
+  // Eksporterer hele abonnement-listen (alle statuser, alle planer) som CSV.
+  // Listen i `AlleAbonnementerSeksjon` har sine egne klient-side-filtre, men
+  // header-knappen er ment som "full eksport" på tvers — det er det brukeren
+  // typisk vil ha til regnskap/analyse.
+  const handleExport = useCallback(async () => {
+    if (exportInFlightRef.current) return;
+    exportInFlightRef.current = true;
+    setIsExporting(true);
+    try {
+      const result = await exportSubscriptionsCsv({ planFilterIds: [] });
+      toast({
+        title: "Eksport ferdig",
+        description: result.truncated
+          ? `${result.rows} rader lastet ned (avkortet ved 50 000-grensen).`
+          : `${result.rows} rader lastet ned.`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Ukjent feil";
+      toast({ title: "Eksport feilet", description: message, variant: "destructive" });
+    } finally {
+      exportInFlightRef.current = false;
+      setIsExporting(false);
+    }
+  }, [toast]);
 
   const churnRows = useMemo(() => (atRiskQ.data || []).map((s) => subToChurn(s)), [atRiskQ.data]);
 
@@ -949,8 +1077,23 @@ export default function AbonnementsMotoren() {
       accent={accent}
       headerActions={
         <>
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-export">↧ Eksporter</button>
-          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new-plan">+ Ny abo-plan</button>
+          <button
+            type="button"
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-60 disabled:cursor-not-allowed"
+            data-testid="btn-export"
+            disabled={isExporting}
+            onClick={handleExport}
+          >
+            {isExporting ? "Eksporterer…" : "↧ Eksporter"}
+          </button>
+          <button
+            type="button"
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
+            data-testid="btn-new-plan"
+            onClick={() => setLocation("/admin/nettbutikk/abo-planer?nyplan=1")}
+          >
+            + Ny abo-plan
+          </button>
         </>
       }
     >
