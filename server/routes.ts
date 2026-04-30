@@ -100,6 +100,7 @@ import { registerCreativeIntelligenceRoutes } from "./routes/creative-intelligen
 import { registerCampaignPageRoutes } from "./routes/campaign-pages";
 import { registerAutopilotRoutes } from "./routes/autopilot";
 import { registerAutomationSuggestionRoutes } from "./routes/automation-suggestions";
+import { registerWorkflowRoutes } from "./routes/workflows";
 import { registerScheduleRunRoutes } from "./routes/schedule-runs";
 import { registerDriftskoAlertRoutes } from "./routes/driftsko-alerts";
 import { registerContentExperimentRoutes } from "./routes/content-experiments";
@@ -632,6 +633,7 @@ export async function registerRoutes(
   registerCampaignPageRoutes(app);
   registerAutopilotRoutes(app);
   registerAutomationSuggestionRoutes(app);
+  registerWorkflowRoutes(app);
   registerScheduleRunRoutes(app);
   registerDriftskoAlertRoutes(app);
   registerContentExperimentRoutes(app);

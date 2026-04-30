@@ -1238,3 +1238,107 @@ export const insertGa4MetricSchema = createInsertSchema(ga4Metrics).omit({
 });
 export type InsertGa4Metric = z.infer<typeof insertGa4MetricSchema>;
 export type Ga4Metric = typeof ga4Metrics.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #484 — Visuell workflow-builder (iPaaS-motor).
+//
+// `workflows` holder den aktive grafen (siste lagrede versjon). Hver
+// gang admin trykker «Lagre» i bygger-en bumper vi `version` og kopierer
+// grafen til `workflow_versions`. Vi støtter foreløpig kun siste-versjon-
+// aktiv (rollback til vilkårlig versjon ligger i out-of-scope per task).
+//
+// `workflow_runs` logger én rad per kjøring (test eller produksjon),
+// `workflow_node_runs` én rad per node-kjøring i en run for full
+// drilldown av in/out, varighet og feilmelding.
+// ---------------------------------------------------------------------
+export const workflows = pgTable("workflows", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  name: text("name").notNull(),
+  description: text("description"),
+  version: integer("version").notNull().default(1),
+  isActive: boolean("is_active").notNull().default(false),
+  // Hele node-graf-en: { nodes: [...], edges: [...] }.
+  graph: jsonb("graph").notNull().$type<{
+    nodes: Array<{
+      id: string;
+      type: string;
+      position: { x: number; y: number };
+      data: Record<string, unknown>;
+    }>;
+    edges: Array<{
+      id: string;
+      source: string;
+      target: string;
+      sourceHandle?: string | null;
+      label?: string | null;
+    }>;
+  }>(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("workflows_front_idx").on(table.frontId),
+  index("workflows_active_idx").on(table.isActive),
+]);
+
+export const insertWorkflowSchema = createInsertSchema(workflows).omit({
+  id: true,
+  version: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertWorkflow = z.infer<typeof insertWorkflowSchema>;
+export type Workflow = typeof workflows.$inferSelect;
+
+export const workflowVersions = pgTable("workflow_versions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  workflowId: varchar("workflow_id").references(() => workflows.id, { onDelete: "cascade" }).notNull(),
+  version: integer("version").notNull(),
+  graph: jsonb("graph").notNull(),
+  publishedAt: timestamp("published_at").defaultNow().notNull(),
+  publishedBy: varchar("published_by"),
+}, (table) => [
+  uniqueIndex("workflow_versions_uq").on(table.workflowId, table.version),
+]);
+export type WorkflowVersion = typeof workflowVersions.$inferSelect;
+
+export const WORKFLOW_RUN_STATUS = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
+export type WorkflowRunStatus = typeof WORKFLOW_RUN_STATUS[number];
+
+export const workflowRuns = pgTable("workflow_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  workflowId: varchar("workflow_id").references(() => workflows.id, { onDelete: "cascade" }).notNull(),
+  workflowVersion: integer("workflow_version").notNull(),
+  status: text("status").notNull().default("queued"),
+  // 'webhook' | 'schedule' | 'manual' | 'test'
+  triggerSource: text("trigger_source").notNull(),
+  triggerPayload: jsonb("trigger_payload"),
+  durationMs: integer("duration_ms"),
+  errorMessage: text("error_message"),
+  // Antall noder utført (success + failed) — rask kolonne for liste-visning.
+  nodeCount: integer("node_count").notNull().default(0),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  finishedAt: timestamp("finished_at"),
+}, (table) => [
+  index("workflow_runs_workflow_idx").on(table.workflowId, table.startedAt),
+  index("workflow_runs_status_idx").on(table.status),
+]);
+export type WorkflowRun = typeof workflowRuns.$inferSelect;
+
+export const workflowNodeRuns = pgTable("workflow_node_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  runId: varchar("run_id").references(() => workflowRuns.id, { onDelete: "cascade" }).notNull(),
+  nodeId: text("node_id").notNull(),
+  nodeType: text("node_type").notNull(),
+  nodeLabel: text("node_label"),
+  status: text("status").notNull(), // succeeded | failed | skipped
+  input: jsonb("input"),
+  output: jsonb("output"),
+  durationMs: integer("duration_ms"),
+  error: text("error"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+}, (table) => [
+  index("workflow_node_runs_run_idx").on(table.runId),
+  index("workflow_node_runs_status_idx").on(table.status),
+]);
+export type WorkflowNodeRun = typeof workflowNodeRuns.$inferSelect;

@@ -71,6 +71,46 @@ export interface VerifyContext {
   secrets: Record<string, string>;
 }
 
+/**
+ * Task #484 — én utførbar operasjon en connector eksponerer for
+ * workflow-byggeren. Hver action vises som en valgbar node i workflow-
+ * editorens node-bibliotek (gruppert per connector). Når motoren kjører
+ * noden, kalles `run(ctx, input)` med ferdig-resolved input fra forrige
+ * node og returnert verdi mates videre i grafen.
+ */
+export interface ConnectorActionField {
+  key: string;
+  label: string;
+  type: "text" | "number" | "boolean" | "select" | "json";
+  required?: boolean;
+  options?: ConnectorFieldOption[];
+  helpText?: string;
+}
+
+export interface ConnectorAction {
+  /** Stabil nøkkel innen connectoren. F.eks. 'create_customer'. */
+  key: string;
+  label: string;
+  description: string;
+  /** Felter som vises i node-konfig-panelet. */
+  inputFields: ConnectorActionField[];
+  /**
+   * Eksempel-output for test-kjør-modus + drift-konsollens preview.
+   * Workflow-engine bruker dette i dry-run når det ikke er installert
+   * connector eller admin har valgt "ikke kall live API".
+   */
+  sampleOutput?: Record<string, unknown>;
+  /**
+   * Faktisk handling. Returner et plain JSON-vennlig objekt.
+   * Kastes en feil her havner den i workflow_node_runs.error +
+   * en rad i drift-køen (admin-notification).
+   */
+  run?(
+    ctx: ConnectorContext,
+    input: Record<string, unknown>,
+  ): Promise<Record<string, unknown>>;
+}
+
 export interface BaseConnector {
   readonly kind: ConnectorKind;
   readonly provider: string;            // unik registry-key, f.eks. 'tripletex'
@@ -84,6 +124,12 @@ export interface BaseConnector {
   readonly supportsWebhooks: boolean;
   /** Når true: testConnection-knapp vises i UI. */
   readonly supportsTest: boolean;
+  /**
+   * Task #484 — utførbare actions (workflow-builder leser denne katalogen
+   * for å vise tilgjengelige action-noder). Tom liste = connectoren
+   * eksponerer ingen workflow-actions ennå.
+   */
+  readonly actions?: ConnectorAction[];
 
   /** Kalles når admin lagrer konfig + secrets og trykker "test". */
   testConnection(ctx: ConnectorContext): Promise<ConnectorTestResult>;

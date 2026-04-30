@@ -880,3 +880,53 @@ VAPID viser PushFlows en gul banner og test-send-knappen er disabled.
 
 **Avgrenset:** Bid-AI, native iOS/Android-push og
 Snapchat/Pinterest/LinkedIn er ikke implementert (out-of-scope for #452).
+
+### Visuell workflow-builder — iPaaS-motor (Apr 30, 2026 — task #484)
+
+`MatrixCore → Workflows` er et visuelt iPaaS-motor-bygger-verktøy som lar
+admin koble sammen triggere, connector-actions, betingelser, A/B-splitter,
+filtre og transformeringer i en node-graf — uten kode.
+
+**Tre nye admin-sider:**
+- `client/src/pages/admin/_shell/Workflows.tsx` — liste over alle workflows,
+  med versjon, aktiv/pauset-status og «Ny workflow»-knapp.
+- `client/src/pages/admin/_shell/WorkflowBygger.tsx` — selve byggeren.
+  Tre-kolonne layout: node-bibliotek (venstre) · `@xyflow/react`-canvas
+  (midten) · inspektør / test-run-output (høyre). Lagre/Test-kjør/Aktiver-
+  knapper i topp-baren. Test-kjør viser per-node input/output og varighet.
+- `client/src/pages/admin/_shell/WorkflowKjoringer.tsx` — kjøre-historikk
+  (siste 100 på tvers av alle workflows) med drilldown-drawer som viser
+  per-node input/output/feilmelding.
+
+**Routing/nav:** Tre nye `matrixcore`-slugs (`workflows`, `workflows-bygger`,
+`workflows-kjoringer`) i `_routes.ts`. Sidebar-entry «Workflows» under
+VERKTØY i `matrixcoreNav` (`_shell.tsx`).
+
+**Backend:**
+- `server/services/workflow-engine/{types,engine}.ts` — graf-walker som
+  støtter `trigger`, `action`, `condition`, `split`, `filter`,
+  `transform_map`, `transform_enrich`, `transform_aggregate`. Dry-run
+  bruker sample-output i stedet for å kalle live `action.run()`. Cycle-
+  beskyttelse via visited-set + `MAX_NODES_PER_RUN=200`.
+- `server/services/connectors/base-connector.ts` — `ConnectorAction`-
+  interface (key/label/inputFields/run/sampleOutput) + valgfri
+  `actions: ConnectorAction[]` på `BaseConnector`. Helpers
+  `listConnectorActions()` / `getConnectorAction()` i `registry.ts`.
+- `server/routes/workflows.ts` — CRUD + `/activate`/`/pause`/`/test-run`/
+  `/trigger`/`/runs`/`/workflow-actions`-katalog. Failing real-runs
+  oppretter admin-notifikasjon med driftsko-lenke til run-drilldown.
+
+**Persistens (4 nye tabeller i `shared/schema/system.ts`):**
+- `workflows` — siste-versjon-aktiv (navn, beskrivelse, graf, versjon,
+  isActive, frontId).
+- `workflow_versions` — append-only kopi av grafen ved hvert lagre.
+- `workflow_runs` — én rad per kjøring (test/manual/webhook/schedule),
+  med trigger-payload, status, varighet og feilmelding.
+- `workflow_node_runs` — én rad per node-kjøring i en run, med
+  input/output/varighet/feil for drilldown.
+
+**Tester:** `server/services/workflow-engine/engine.test.ts` (11 tester:
+condition true/false, split-vekting, filter pass-through, transform_map,
+transform_aggregate, action error path, cycle-beskyttelse).
+
+**Avhengighet:** `@xyflow/react` (reactflow v12).

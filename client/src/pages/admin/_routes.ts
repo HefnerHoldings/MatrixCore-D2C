@@ -50,6 +50,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "regnskap-rapport": "RegnskapsRapport",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
+      // Task #484 — Visuell workflow-builder (iPaaS-motor)
+      workflows:             "Workflows",
+      "workflows-bygger":    "WorkflowBygger",
+      "workflows-kjoringer": "WorkflowKjoringer",
       // Drift-konsoll (Task #454)
       "feature-flags":     "FeatureFlags",
       "status-incidenter": "StatusIncidenter",

@@ -426,6 +426,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "rapport",           label: "Rapport-bygger",      icon: <span>≡</span>, active: isActive("rapport") },
         { id: "regnskap-rapport",  label: "Regnskaps-rapporter", icon: <span>∑</span>, active: isActive("regnskap-rapport") },
         { id: "auto",              label: "Automatiseringer",    icon: <span>↻</span>, active: isActive("auto") },
+        { id: "workflows",         label: "Workflows",           icon: <span>⌘</span>, active: isActive("workflows") || isActive("workflows-bygger") || isActive("workflows-kjoringer") },
       ],
     },
     {

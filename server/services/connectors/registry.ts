@@ -2,7 +2,7 @@
 // BaseConnector-implementasjoner. Connectors registrerer seg ved boot
 // (se `boot.ts`).
 
-import type { BaseConnector, ConnectorKind } from "./base-connector";
+import type { BaseConnector, ConnectorAction, ConnectorKind } from "./base-connector";
 
 const REGISTRY = new Map<string, BaseConnector>();
 
@@ -48,4 +48,42 @@ export function listConnectorMetadata(filter?: { kind?: ConnectorKind }): Array<
 
 export function clearRegistryForTests(): void {
   REGISTRY.clear();
+}
+
+/**
+ * Task #484 — flat liste av alle action-noder fra alle registrerte
+ * connectors. Workflow-builderen viser denne listen i node-bibliotek-
+ * sidepanelet.
+ */
+export interface ConnectorActionDescriptor {
+  connectorKind: ConnectorKind;
+  connectorProvider: string;
+  connectorDisplayName: string;
+  action: ConnectorAction;
+}
+
+export function listConnectorActions(): ConnectorActionDescriptor[] {
+  const out: ConnectorActionDescriptor[] = [];
+  for (const c of REGISTRY.values()) {
+    if (!c.actions || c.actions.length === 0) continue;
+    for (const action of c.actions) {
+      out.push({
+        connectorKind: c.kind,
+        connectorProvider: c.provider,
+        connectorDisplayName: c.displayName,
+        action,
+      });
+    }
+  }
+  return out;
+}
+
+export function getConnectorAction(
+  kind: ConnectorKind,
+  provider: string,
+  actionKey: string,
+): ConnectorAction | null {
+  const c = getConnector(kind, provider);
+  if (!c?.actions) return null;
+  return c.actions.find((a) => a.key === actionKey) ?? null;
 }
