@@ -62,6 +62,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
     pages: {
       puls: "EcomKommandoSentral",
       ordre: "Ordre",
+      // Task #451 — salgsmotor
+      tilbud: "Tilbud",
+      prislister: "Prislister",
+      "mva-land": "MvaLand",
       ref: "Refusjoner",
       svindel: "SvindelSenter",
       rabatt: "Rabatter",

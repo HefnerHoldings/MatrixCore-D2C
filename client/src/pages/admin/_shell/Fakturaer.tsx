@@ -54,6 +54,10 @@ export default function Fakturaer() {
   const [rows, setRows] = useState<InvoiceRow[]>([]);
   const [restkontroll, setRestkontroll] = useState<RestkontrollRow[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("");
+  // Task #451 — B2B + EU-OSS-filter
+  const [b2bOnly, setB2bOnly] = useState(false);
+  const [ossOnly, setOssOnly] = useState(false);
+  const [kindFilter, setKindFilter] = useState<string>("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [issuing, setIssuing] = useState(false);
@@ -68,6 +72,9 @@ export default function Fakturaer() {
       const params = new URLSearchParams();
       if (statusFilter) params.set("status", statusFilter);
       if (search) params.set("q", search);
+      if (kindFilter) params.set("kind", kindFilter);
+      if (b2bOnly) params.set("b2b", "true");
+      if (ossOnly) params.set("oss", "true");
       params.set("limit", "200");
       const [r1, r2] = await Promise.all([
         fetch(`/api/admin/billing/invoices?${params}`, { credentials: "include" }),
@@ -84,7 +91,7 @@ export default function Fakturaer() {
     } finally { setLoading(false); }
   };
 
-  useEffect(() => { void load(); }, [statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(); }, [statusFilter, kindFilter, b2bOnly, ossOnly]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stats = useMemo(() => {
     const totalIssued = rows.filter((r) => r.invoice.status !== "draft" && r.invoice.status !== "cancelled").length;
@@ -172,7 +179,7 @@ export default function Fakturaer() {
       </Card>
 
       <Card title="Fakturaer" subtitle={loading ? "Laster…" : `${rows.length} rader`} className="mb-4">
-        <div className="flex gap-2 mb-3">
+        <div className="flex flex-wrap gap-2 mb-3 items-center">
           <select
             data-testid="select-status-filter"
             value={statusFilter}
@@ -186,6 +193,27 @@ export default function Fakturaer() {
             <option value="credited">Kreditert</option>
             <option value="cancelled">Void</option>
           </select>
+          <select
+            data-testid="select-kind-filter"
+            value={kindFilter}
+            onChange={(e) => setKindFilter(e.target.value)}
+            className="px-2 py-1 border border-slate-200 rounded text-sm"
+          >
+            <option value="">Alle typer</option>
+            <option value="standard">Standard (online)</option>
+            <option value="manual">Manuell</option>
+            <option value="renewal">Fornyelse</option>
+          </select>
+          <button
+            data-testid="chip-filter-b2b"
+            onClick={() => setB2bOnly((v) => !v)}
+            className={`text-[11px] px-2 py-0.5 rounded-full border ${b2bOnly ? "bg-blue-50 text-blue-700 border-transparent" : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+          >B2B</button>
+          <button
+            data-testid="chip-filter-eu-oss"
+            onClick={() => setOssOnly((v) => !v)}
+            className={`text-[11px] px-2 py-0.5 rounded-full border ${ossOnly ? "bg-blue-50 text-blue-700 border-transparent" : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+          >EU-OSS</button>
           <input
             data-testid="input-search"
             placeholder="Søk i fakturanummer"

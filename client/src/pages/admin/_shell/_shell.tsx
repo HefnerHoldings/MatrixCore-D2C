@@ -110,6 +110,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       label: "SALG",
       items: [
         { id: "ordre",    label: "Ordre",              icon: <span>$</span>, active: isActive("ordre") },
+        { id: "tilbud",   label: "Tilbud / Drafts",    icon: <span>✎</span>, active: isActive("tilbud") },
+        { id: "prislister", label: "Prislister (B2B)", icon: <span>≡</span>, active: isActive("prislister") },
         { id: "abo",      label: "Abonnementer",       icon: <span>↻</span>, active: isActive("abo") },
         { id: "abo-kampanjer", label: "Abo-kampanjer", icon: <span>◎</span>, active: isActive("abo-kampanjer") },
         { id: "abo-planer",    label: "Abo-planer",    icon: <span>≣</span>, active: isActive("abo-planer") },
@@ -149,6 +151,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "regnskap",  label: "Regnskap",   icon: <span>∑</span>, active: isActive("regnskap") },
         { id: "regnskap-import", label: "Bank-matching", icon: <span>≈</span>, active: isActive("regnskap-import") },
         { id: "inkasso",   label: "Inkasso",    icon: <span>!</span>, active: isActive("inkasso") },
+        { id: "mva-land",  label: "MVA per land", icon: <span>◌</span>, active: isActive("mva-land") },
       ],
     },
     {

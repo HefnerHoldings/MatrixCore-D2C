@@ -35,6 +35,12 @@ export interface InvoicePdfInput {
     sum: number; // øre
   }>;
   order?: Pick<Order, "id" | "wooOrderId">;
+  // Task #451 — B2B + OSS/IOSS-felt
+  customerOrgNumber?: string | null;
+  customerCompanyName?: string | null;
+  ossScheme?: string | null;
+  vatTreatment?: string | null;
+  dueDays?: number | null;
 }
 
 function fmtNok(ore: number): string {
@@ -99,13 +105,26 @@ export async function generateInvoicePdf(input: InvoicePdfInput): Promise<Buffer
       doc.fontSize(10).font("Helvetica-Bold").text("Faktureres til:", 50, 195);
       doc.font("Helvetica").fontSize(10);
       const customerLines = [
-        input.customer.name,
+        input.customerCompanyName ?? input.customer.name,
+        input.customerCompanyName && input.customer.name !== input.customerCompanyName ? `Att: ${input.customer.name}` : null,
         input.customer.address,
         [input.customer.zipCode, input.customer.city].filter(Boolean).join(" "),
         input.customer.country && input.customer.country !== "NO" ? input.customer.country : null,
+        input.customerOrgNumber ? `Org.nr: ${input.customerOrgNumber}` : null,
         input.customer.email,
       ].filter(Boolean) as string[];
       doc.text(customerLines.join("\n"), 50, 210);
+
+      // OSS/IOSS-merking (EU-salg)
+      if (input.ossScheme && input.ossScheme !== "none") {
+        const tag = input.ossScheme.toUpperCase();
+        const note = input.vatTreatment === "exempt"
+          ? `Salg uten MVA — omvendt avgiftsplikt (${tag})`
+          : `MVA beregnet etter mottakerland (${tag}-ordningen)`;
+        doc.font("Helvetica-Oblique").fontSize(8).fillColor("#555555")
+          .text(note, 50, 280, { width: 320 });
+        doc.fillColor("#000000");
+      }
 
       // Linjer-tabell
       const tableTop = 300;

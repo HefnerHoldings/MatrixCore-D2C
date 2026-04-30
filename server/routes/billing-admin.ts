@@ -41,6 +41,10 @@ export function registerBillingAdminRoutes(app: Express): void {
       const frontIdQuery = req.query.frontId as string | undefined;
       const search = req.query.q as string | undefined;
       const limit = Math.min(parseInt((req.query.limit as string) ?? "100", 10), 500);
+      // Task #451 — filter på invoices.kind + EU-OSS-merking
+      const kindFilter = (req.query.kind as string | undefined)?.split(",").filter(Boolean);
+      const ossOnly = req.query.oss === "true" || req.query.oss === "1";
+      const b2bOnly = req.query.b2b === "true" || req.query.b2b === "1";
 
       // Task #332: tving frontId-filter til admin-brukerens front hvis
       // hen er bundet (ikke superadmin uten frontId).
@@ -58,6 +62,15 @@ export function registerBillingAdminRoutes(app: Express): void {
       if (status && status.length > 0) conds.push(inArray(invoices.status, status));
       if (effectiveFrontId) conds.push(eq(invoices.frontId, effectiveFrontId));
       if (search) conds.push(sql`${invoices.invoiceNumber} ILIKE ${`%${search}%`}`);
+      if (kindFilter && kindFilter.length > 0) {
+        conds.push(inArray(invoices.kind, kindFilter));
+      }
+      if (ossOnly) {
+        conds.push(sql`${invoices.ossScheme} IS NOT NULL AND ${invoices.ossScheme} <> 'none'`);
+      }
+      if (b2bOnly) {
+        conds.push(sql`${invoices.customerType} = 'b2b'`);
+      }
       const rows = await db.select({
         invoice: invoices,
         extra: invoiceExtra,

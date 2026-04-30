@@ -3625,6 +3625,9 @@ export interface AdminOrderRow {
   primaryProductSlug: string | null;
   primarySku: string | null;
   items: AdminOrderItemSummary[];
+  /** Task #451 — orders.kind (online/manual/draft/b2b). */
+  kind: string;
+  countryCode: string | null;
 }
 
 export interface AdminOrdersResult {
@@ -3644,6 +3647,8 @@ export interface UseOrdersListParams {
   sortDir?: "asc" | "desc";
   status?: string[];
   source?: string[];
+  /** Task #451 — orders.kind filter (online/manual/draft/b2b). */
+  kind?: string[];
   campaign?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -3667,6 +3672,9 @@ export function buildOrdersListQuery(p: UseOrdersListParams): string {
   }
   if (p.source && p.source.length > 0) {
     for (const s of p.source) params.append("source", s);
+  }
+  if (p.kind && p.kind.length > 0) {
+    for (const k of p.kind) params.append("kind", k);
   }
   if (p.campaign) params.set("campaign", p.campaign);
   if (p.dateFrom) params.set("dateFrom", p.dateFrom);

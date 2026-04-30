@@ -45,6 +45,24 @@ export const customers = pgTable("customers", {
   // fra invoice_ledger ved hver checkout.
   creditStatus: text("credit_status").default("ok"),
   creditCheckedAt: timestamp("credit_checked_at"),
+  // Task #451 — Salgsmotor (B2B / MVA per land).
+  // 'b2c' (default) | 'b2b'. B2B-kunder kan ha org.nr og lengre betalings-
+  // frist. Brukes til prisliste-oppslag og faktura-håndtering.
+  customerType: text("customer_type").notNull().default("b2c"),
+  // Firmanavn brukes i stedet for first/last på faktura når customerType='b2b'.
+  companyName: text("company_name"),
+  // Org.nr (uten formattering, kun siffer). Validert i route-laget.
+  orgNumber: text("org_number"),
+  // Default forfall i dager (B2B: 14/30/60). Brukes som dueDays-snapshot
+  // ved utstedelse hvis satt — ellers globalt default (14).
+  defaultDueDays: integer("default_due_days"),
+  // Kobling til prisliste (lat — backend foretrekker priceListAssignments-
+  // tabellen, men dette feltet brukes for raskere admin-UI).
+  priceListId: varchar("price_list_id"),
+  // Kunden er fritatt for MVA (NGO, eksport-håndtering).
+  vatExempt: boolean("vat_exempt").notNull().default(false),
+  // ISO 3166-1 alpha-2 (NO, SE, DK, DE, …). Brukes til OSS/IOSS-håndtering.
+  countryCode: text("country_code").default("NO"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -52,6 +70,9 @@ export const customers = pgTable("customers", {
   index("customers_fraud_score_idx").on(table.fraudScore),
   index("customers_rfm_segment_idx").on(table.rfmSegment),
   index("customers_sub_status_idx").on(table.subscriptionStatus),
+  index("customers_type_idx").on(table.customerType),
+  index("customers_orgnr_idx").on(table.orgNumber),
+  index("customers_country_idx").on(table.countryCode),
 ]);
 
 export const insertCustomerSchema = createInsertSchema(customers).omit({
@@ -443,9 +464,34 @@ export const orders = pgTable("orders", {
   // pakken), 'email' (sendes ved shipped), 'portal_only' (henter på min-side).
   deliveryMethod: text("delivery_method").default("portal_only"),
   withdrawalDeadline: timestamp("withdrawal_deadline"),
+  // Task #451 — salgsmotor.
+  // 'online' (default — fra checkout/woo) | 'manual' (admin opprettet)
+  // | 'draft' (konvertert fra sales_offers) | 'b2b' (B2B-ordre — kan
+  // overlappe med manual/draft, brukes som filter-dimensjon).
+  kind: text("kind").notNull().default("online"),
+  // Snapshot av land for OSS/IOSS-håndtering. Default = NO.
+  countryCode: text("country_code").default("NO"),
+  // Snapshot MVA-sats (% i hele tall) brukt på denne ordren. Null = bruk
+  // standard ved utstedelse.
+  vatRateOverride: integer("vat_rate_override"),
+  // OSS/IOSS-skjema valgt på ordre-tidspunktet (snapshot på faktura).
+  ossScheme: text("oss_scheme"),
+  // Org.nr-snapshot ved B2B-manuell ordre (kan også hentes fra customer).
+  orgNumber: text("org_number"),
+  // Lenke tilbake til opprinnelig salgs-tilbud, hvis ordren kommer fra et.
+  salesOfferId: varchar("sales_offer_id"),
+  // Hvilken admin opprettet ordren manuelt (audit, brukes på kvittering).
+  createdByAdmin: varchar("created_by_admin"),
+  // Internt notat fra admin — vises på faktura-PDF som intern referanse.
+  internalNote: text("internal_note"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
+  index("orders_kind_idx").on(table.kind),
+  index("orders_country_idx").on(table.countryCode),
+  index("orders_oss_idx").on(table.ossScheme),
+  index("orders_orgnr_idx").on(table.orgNumber),
+  index("orders_sales_offer_idx").on(table.salesOfferId),
   index("orders_front_idx").on(table.frontId),
   index("orders_payment_status_idx").on(table.paymentStatus),
   index("orders_status_idx").on(table.status),

@@ -187,6 +187,7 @@ function readFiltersFromUrl(): UseOrdersListParams & { page: number } {
     sortDir,
     status: sp.getAll("status").length > 0 ? sp.getAll("status") : undefined,
     source: sp.getAll("source").length > 0 ? sp.getAll("source") : undefined,
+    kind: sp.getAll("kind").length > 0 ? sp.getAll("kind") : undefined,
     campaign: sp.get("campaign") ?? undefined,
     dateFrom: sp.get("dateFrom") ?? undefined,
     dateTo: sp.get("dateTo") ?? undefined,
@@ -206,6 +207,7 @@ function writeFiltersToUrl(state: { page: number } & UseOrdersListParams) {
   if (state.search) sp.set("search", state.search);
   for (const s of state.status ?? []) sp.append("status", s);
   for (const s of state.source ?? []) sp.append("source", s);
+  for (const k of state.kind ?? []) sp.append("kind", k);
   if (state.campaign) sp.set("campaign", state.campaign);
   if (state.dateFrom) sp.set("dateFrom", state.dateFrom);
   if (state.dateTo) sp.set("dateTo", state.dateTo);
@@ -322,6 +324,8 @@ export default function Ordre() {
   const [sortDir, setSortDir] = useState<"asc" | "desc">(initial.sortDir ?? "desc");
   const [statusFilter, setStatusFilter] = useState<string[]>(initial.status ?? []);
   const [sourceFilter, setSourceFilter] = useState<string[]>(initial.source ?? []);
+  // Task #451 — orders.kind (online/manual/draft/b2b).
+  const [kindFilter, setKindFilter] = useState<string[]>(initial.kind ?? []);
   const [campaign, setCampaign] = useState<string>(initial.campaign ?? "");
   const [dateFrom, setDateFrom] = useState<string>(initial.dateFrom ?? "");
   const [dateTo, setDateTo] = useState<string>(initial.dateTo ?? "");
@@ -354,6 +358,7 @@ export default function Ordre() {
     sortDir,
     status: statusFilter.length > 0 ? statusFilter : undefined,
     source: sourceFilter.length > 0 ? sourceFilter : undefined,
+    kind: kindFilter.length > 0 ? kindFilter : undefined,
     campaign: campaign || undefined,
     dateFrom: dateFrom || undefined,
     dateTo: dateTo || undefined,
@@ -361,7 +366,7 @@ export default function Ordre() {
     customerType: customerType || undefined,
     isRenewal,
     hasSubscription,
-  }), [pageSize, page, search, sortBy, sortDir, statusFilter, sourceFilter, campaign, dateFrom, dateTo, sku, customerType, isRenewal, hasSubscription]);
+  }), [pageSize, page, search, sortBy, sortDir, statusFilter, sourceFilter, kindFilter, campaign, dateFrom, dateTo, sku, customerType, isRenewal, hasSubscription]);
 
   // URL-sync uten å gjøre full navigasjon.
   useEffect(() => {
@@ -430,6 +435,7 @@ export default function Ordre() {
     setSortDir("desc");
     setStatusFilter([]);
     setSourceFilter([]);
+    setKindFilter([]);
     setCampaign("");
     setDateFrom("");
     setDateTo("");
@@ -442,6 +448,7 @@ export default function Ordre() {
 
   const activeFilterCount = (statusFilter.length > 0 ? 1 : 0)
     + (sourceFilter.length > 0 ? 1 : 0)
+    + (kindFilter.length > 0 ? 1 : 0)
     + (campaign ? 1 : 0)
     + (dateFrom ? 1 : 0) + (dateTo ? 1 : 0)
     + (sku ? 1 : 0)
@@ -550,6 +557,21 @@ export default function Ordre() {
                 className={`text-[11px] px-2 py-0.5 rounded-full border ${sourceFilter.includes(s.value) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
                 data-testid={`chip-source-${s.value}`}
               >{s.label}</button>
+            ))}
+            <span className="mx-2 h-3 w-px bg-slate-200" />
+            <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Type:</div>
+            {([
+              { v: "online", l: "Online" },
+              { v: "manual", l: "Manuell" },
+              { v: "draft", l: "Draft" },
+              { v: "b2b", l: "B2B" },
+            ] as const).map((k) => (
+              <button
+                key={k.v}
+                onClick={() => { setKindFilter((c) => toggleArr(c, k.v)); setPage(1); }}
+                className={`text-[11px] px-2 py-0.5 rounded-full border ${kindFilter.includes(k.v) ? `${accent.soft} ${accent.text} border-transparent` : "border-slate-200 text-slate-500 hover:bg-slate-50"}`}
+                data-testid={`chip-kind-${k.v}`}
+              >{k.l}</button>
             ))}
             <span className="mx-2 h-3 w-px bg-slate-200" />
             <div className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Kunde:</div>

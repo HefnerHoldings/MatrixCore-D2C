@@ -338,6 +338,26 @@ export const invoices = pgTable("invoices", {
   pdfUrl: text("pdf_url"),
   ehfReference: text("ehf_reference"),
   notes: text("notes"),
+  // Task #451 — salgsmotor / B2B / OSS.
+  // Snapshot av land (ISO-2). Brukes i regnskaps-rapporter pr. land.
+  countryCode: text("country_code").default("NO"),
+  // Snapshot av MVA-sats brukt på fakturaen (i hele tall %). Null = blandet
+  // (se invoice_extra.vat_breakdown for detaljer).
+  vatRate: integer("vat_rate"),
+  // Snapshot OSS/IOSS-skjema ('oss', 'ioss', null). Brukes for kvartalsvis
+  // EU-rapportering (mva-melding for OSS/IOSS).
+  ossScheme: text("oss_scheme"),
+  // Org.nr-snapshot (B2B-fakturering). Vises på PDF.
+  customerOrgNumber: text("customer_org_number"),
+  // Snapshot av antall dager til forfall (14/30/60). Brukes av
+  // inkasso-pipeline for korrekt påminnelses-skjema.
+  dueDays: integer("due_days"),
+  // 'b2c' (default) | 'b2b' — speilet fra customerType.
+  customerType: text("customer_type").default("b2c"),
+  // 'standard' | 'oss' | 'ioss' | 'reverse_charge' | 'exempt'
+  vatTreatment: text("vat_treatment").default("standard"),
+  // Manuell faktura (admin opprettet) eller fra ordre.
+  kind: text("kind").default("standard"), // 'standard' | 'manual' | 'credit'
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -346,6 +366,10 @@ export const invoices = pgTable("invoices", {
   index("invoices_front_idx").on(table.frontId),
   index("invoices_status_idx").on(table.status),
   index("invoices_due_idx").on(table.dueAt),
+  index("invoices_country_idx").on(table.countryCode),
+  index("invoices_oss_idx").on(table.ossScheme),
+  index("invoices_orgnr_idx").on(table.customerOrgNumber),
+  index("invoices_customer_type_idx").on(table.customerType),
 ]);
 
 export const insertInvoiceSchema = createInsertSchema(invoices).omit({
