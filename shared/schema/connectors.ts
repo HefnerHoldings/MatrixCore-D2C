@@ -195,3 +195,29 @@ export const connectorAuditLog = pgTable("connector_audit_log", {
 ]);
 
 export type ConnectorAuditLog = typeof connectorAuditLog.$inferSelect;
+
+// =====================================================================
+// connector_mapping_alerts — Task #513. Sporer hvilke mapping-regler som
+// for øyeblikket er i alarm-status (hitRate under terskel). Brukes til
+// de-duplisering: så lenge en rad finnes for en mappingId varsler vi
+// IKKE igjen, og raden slettes først når regelen er friskmeldt
+// (recovery — egen "friskmeldt"-melding sendes da).
+// =====================================================================
+export const connectorMappingAlerts = pgTable("connector_mapping_alerts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  mappingId: varchar("mapping_id").notNull(),     // -> webhook_mappings.id
+  connectorId: varchar("connector_id").notNull(), // -> connectors_installed.id (for raske listinger)
+  // Snapshot av den siste vurderingen som utløste alarmen.
+  hitRate: integer("hit_rate").notNull(),         // i basispunkter (0-10000) for stabilitet
+  evaluated: integer("evaluated").notNull(),
+  hits: integer("hits").notNull(),
+  thresholdBp: integer("threshold_bp").notNull(), // terskelen som var aktiv da alarm ble utløst
+  // Sist gang alarmen ble utløst — alarm de-dupes til mappingen er friskmeldt
+  // (raden slettes), så denne kolonnen gir kun audit-info.
+  triggeredAt: timestamp("triggered_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("connector_mapping_alerts_mapping_uq").on(table.mappingId),
+  index("connector_mapping_alerts_connector_idx").on(table.connectorId),
+]);
+
+export type ConnectorMappingAlert = typeof connectorMappingAlerts.$inferSelect;

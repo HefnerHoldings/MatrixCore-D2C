@@ -25,6 +25,7 @@ import {
   webhookMappings,
   webhookInbox,
   connectorAuditLog,
+  connectorMappingAlerts,
   insertConnectorInstalledSchema,
   insertWebhookMappingSchema,
 } from "@shared/schema/connectors";
@@ -37,6 +38,7 @@ import { connectorSecrets } from "@shared/schema/connectors";
 import { recordAudit } from "../services/connectors/audit";
 import { replayInboxItem } from "../services/connectors/webhook-runner";
 import { migrateExistingSecrets } from "../services/connectors/migrate-existing-secrets";
+import { runMappingHealthMonitor, getMonitorConfig } from "../services/connectors/mapping-health-monitor";
 import type { BaseConnector } from "../services/connectors/base-connector";
 import { inArray } from "drizzle-orm";
 import {
@@ -577,5 +579,38 @@ export function registerAdminConnectorRoutes(app: Express): void {
     const rows = await db.select().from(connectorAuditLog).where(eq(connectorAuditLog.connectorId, req.params.id))
       .orderBy(desc(connectorAuditLog.createdAt)).limit(200);
     res.json({ audit: rows });
+  });
+
+  // -------- Task #513: Mapping-helse-monitor --------
+  // GET: returnerer aktuelle alarm-rader (dvs. mappinger som overvåkeren har
+  // klassifisert som "ute av synk") sammen med gjeldende konfig så drift kan
+  // se terskler i UI.
+  app.get("/api/admin/connectors/mappings/health-alerts", requireAdmin, async (_req: Request, res: Response) => {
+    const alerts = await db
+      .select()
+      .from(connectorMappingAlerts)
+      .orderBy(desc(connectorMappingAlerts.triggeredAt));
+    res.json({
+      config: getMonitorConfig(),
+      alerts: alerts.map((a) => ({
+        ...a,
+        // Klient-vennlig float — DB lagrer i basispunkter for stabilitet.
+        hitRate: a.hitRate / 10_000,
+        threshold: a.thresholdBp / 10_000,
+      })),
+    });
+  });
+
+  // POST: tving en kjøring av monitoren utenfor det periodiske intervallet.
+  // Brukes av drift-konsollet for å verifisere oppsett uten å vente på
+  // neste tikk.
+  app.post("/api/admin/connectors/mappings/health-alerts/run", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const summary = await runMappingHealthMonitor();
+      res.json({ ok: true, summary });
+    } catch (err) {
+      logger.error(TAG, "manuell mapping-helse-skann feilet", { error: String(err) });
+      res.status(500).json({ ok: false, error: String((err as Error)?.message ?? err) });
+    }
   });
 }

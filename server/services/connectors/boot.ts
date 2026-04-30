@@ -11,6 +11,7 @@ import { logger } from "../../logger";
 import { listConnectors } from "./registry";
 import { processRetryQueue } from "./webhook-runner";
 import { migrateExistingSecrets } from "./migrate-existing-secrets";
+import { runMappingHealthMonitor } from "./mapping-health-monitor";
 
 const TAG = "ConnectorBoot";
 
@@ -19,7 +20,13 @@ const TAG = "ConnectorBoot";
 // til 25 rader (default i processRetryQueue).
 const RETRY_INTERVAL_MS = 30_000;
 
+// Task #513 — mapping-helse skannes sjeldnere fordi det er en betydelig
+// tyngre evaluator-løkke (per-mapping × per-inbox-rad), og fordi varslene
+// uansett er "frem-i-tid"-orienterte snarere enn realtids-recovery.
+const MAPPING_HEALTH_INTERVAL_MS = 5 * 60 * 1000;
+
 let retryTimer: NodeJS.Timeout | null = null;
+let mappingHealthTimer: NodeJS.Timeout | null = null;
 let migrationStarted = false;
 
 export function bootConnectorRegistry(): void {
@@ -67,11 +74,29 @@ export function bootConnectorRegistry(): void {
     if (typeof retryTimer.unref === "function") retryTimer.unref();
     logger.info(TAG, `webhook-retry-kø startet (intervall ${RETRY_INTERVAL_MS}ms)`);
   }
+
+  // Task #513 — mapping-helse-monitor: skanner alle aktive mappinger og
+  // sender admin-varsel når en regels treffrate faller under terskelen
+  // (default 50%). De-dupes via `connector_mapping_alerts` så samme
+  // alarm ikke gjentas før helsen forbedres.
+  if (mappingHealthTimer === null && process.env.NODE_ENV !== "test") {
+    mappingHealthTimer = setInterval(() => {
+      runMappingHealthMonitor().catch((err) => {
+        logger.warn(TAG, "mapping-helse-monitor feilet", { error: String(err) });
+      });
+    }, MAPPING_HEALTH_INTERVAL_MS);
+    if (typeof mappingHealthTimer.unref === "function") mappingHealthTimer.unref();
+    logger.info(TAG, `mapping-helse-monitor startet (intervall ${MAPPING_HEALTH_INTERVAL_MS}ms)`);
+  }
 }
 
 export function stopConnectorRetryQueueForTests(): void {
   if (retryTimer) {
     clearInterval(retryTimer);
     retryTimer = null;
+  }
+  if (mappingHealthTimer) {
+    clearInterval(mappingHealthTimer);
+    mappingHealthTimer = null;
   }
 }

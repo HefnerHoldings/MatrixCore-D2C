@@ -1,0 +1,354 @@
+// Task #513 — Mapping-helse-monitor.
+//
+// Periodisk jobb som vurderer hver aktiv webhook-mapping mot de siste
+// N webhook-postene i `webhook_inbox` og sender et internt admin-varsel
+// når regelens treffrate faller under en konfigurerbar terskel. Bygger
+// på samme evaluator-logikk som `GET /api/admin/connectors/:id/mappings/health`
+// (Task #495), men kjører i bakgrunnen så drift fanger problemet uten å
+// måtte åpne UI-et.
+//
+// Designvalg:
+//   - **Sample-vindu:** siste 100 webhook-poster pr. connector. Match-filtrering
+//     på `sourceEventType` gjør at en `*`-regel og en spesifikk-event-regel
+//     vurderes på relevant subset hver for seg.
+//   - **Minimum sample:** vi venter til en regel har blitt evaluert mot
+//     minst MIN_EVALUATED webhooks før vi vurderer å varsle. Ellers ville
+//     en regel som tilfeldigvis bommet på sin første webhook utløse alarm.
+//   - **De-dup:** `connector_mapping_alerts` har én rad pr. `mappingId` så
+//     lenge regelen er i alarmtilstand. Ny alarm sendes IKKE før raden
+//     fjernes — og raden fjernes når hitRate krysser tilbake over
+//     terskelen (med en liten "recovery"-buffer for å unngå flapping).
+//   - **Recovery-varsel:** når en regel friskner sender vi et eget
+//     "friskmeldt"-varsel slik at drift vet at problemet er løst.
+//   - **Konfigurerbart:** terskel og minimum-sample kan styres via
+//     env-variabler uten kodeendring.
+
+import { db } from "../../db";
+import { and, eq, desc, inArray } from "drizzle-orm";
+import {
+  connectorsInstalled,
+  webhookInbox,
+  webhookMappings,
+  connectorMappingAlerts,
+} from "@shared/schema/connectors";
+import { adminNotifications } from "@shared/schema/system";
+import { extractValue, applyTransform, type Transform } from "./mapping-evaluator";
+import { recordAudit } from "./audit";
+import { logger } from "../../logger";
+
+const TAG = "MappingHealthMonitor";
+
+const SAMPLE_WINDOW = 100;
+
+function envFloat(key: string, fallback: number, min = 0, max = 1): number {
+  const raw = process.env[key];
+  if (!raw) return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function envInt(key: string, fallback: number, min = 1, max = 10_000): number {
+  const raw = process.env[key];
+  if (!raw) return fallback;
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+export interface MonitorConfig {
+  /** Terskel for hitRate (0..1). Faller en regel under denne sender vi alarm. */
+  threshold: number;
+  /** Buffer over terskel som kreves for "friskmelding". Hindrer flapping. */
+  recoveryBuffer: number;
+  /** Minimum antall evaluerte webhooks før vi vurderer å varsle. */
+  minEvaluated: number;
+}
+
+export function getMonitorConfig(): MonitorConfig {
+  const threshold = envFloat("CONNECTOR_MAPPING_HEALTH_THRESHOLD", 0.5);
+  const minEvaluated = envInt("CONNECTOR_MAPPING_HEALTH_MIN_SAMPLES", 20, 1, SAMPLE_WINDOW);
+  // Default 5 prosentpoengs hysterese: alarm < 50%, frisk >= 55%.
+  const recoveryBuffer = envFloat("CONNECTOR_MAPPING_HEALTH_RECOVERY_BUFFER", 0.05);
+  return { threshold, minEvaluated, recoveryBuffer };
+}
+
+interface MappingHealth {
+  mappingId: string;
+  connectorId: string;
+  connectorLabel: string;
+  sourceEventType: string;
+  targetEvent: string;
+  evaluated: number;
+  hits: number;
+  hitRate: number; // 0..1, uavhengig av evaluated > 0 (settes til 1 ved 0 for å ignorere)
+}
+
+/** Hjelpefunksjon: kalkulér helse for én mapping mot en gitt inbox-batch. */
+function evaluateMapping(
+  mapping: { id: string; connectorId: string; sourceEventType: string; sourcePath: string; targetEvent: string; transform: string },
+  connectorLabel: string,
+  inbox: Array<{ id: string; eventType: string | null; rawPayload: unknown }>,
+): MappingHealth {
+  let evaluated = 0;
+  let hits = 0;
+  for (const item of inbox) {
+    if (mapping.sourceEventType !== "*" && mapping.sourceEventType !== item.eventType) continue;
+    evaluated++;
+    try {
+      const raw = extractValue(item.rawPayload, mapping.sourcePath);
+      const value = applyTransform(raw, mapping.transform as Transform);
+      if (value !== undefined && value !== null) hits++;
+    } catch {
+      // Telles som miss — feil i evaluator betyr at regelen ikke kan
+      // produsere en verdi for denne payloaden.
+    }
+  }
+  const hitRate = evaluated > 0 ? hits / evaluated : 1;
+  return {
+    mappingId: mapping.id,
+    connectorId: mapping.connectorId,
+    connectorLabel,
+    sourceEventType: mapping.sourceEventType,
+    targetEvent: mapping.targetEvent,
+    evaluated,
+    hits,
+    hitRate,
+  };
+}
+
+export interface MonitorRunSummary {
+  scannedConnectors: number;
+  scannedMappings: number;
+  newAlerts: number;
+  recoveries: number;
+  stillAlerting: number;
+  config: MonitorConfig;
+}
+
+/** Skann alle aktive connectors og send alarm/friskmelding der det trengs. */
+export async function runMappingHealthMonitor(): Promise<MonitorRunSummary> {
+  const config = getMonitorConfig();
+  const summary: MonitorRunSummary = {
+    scannedConnectors: 0,
+    scannedMappings: 0,
+    newAlerts: 0,
+    recoveries: 0,
+    stillAlerting: 0,
+    config,
+  };
+
+  const connectors = await db
+    .select({
+      id: connectorsInstalled.id,
+      provider: connectorsInstalled.provider,
+      kind: connectorsInstalled.kind,
+      displayName: connectorsInstalled.displayName,
+      status: connectorsInstalled.status,
+    })
+    .from(connectorsInstalled)
+    .where(eq(connectorsInstalled.status, "active"));
+
+  summary.scannedConnectors = connectors.length;
+
+  for (const connector of connectors) {
+    try {
+      await scanConnector(connector, config, summary);
+    } catch (err) {
+      logger.warn(TAG, "scan av connector feilet", {
+        connectorId: connector.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  return summary;
+}
+
+async function scanConnector(
+  connector: { id: string; provider: string; kind: string; displayName: string | null; status: string },
+  config: MonitorConfig,
+  summary: MonitorRunSummary,
+): Promise<void> {
+  const connectorLabel = connector.displayName?.trim() ? connector.displayName : `${connector.kind}/${connector.provider}`;
+
+  const mappings = await db
+    .select()
+    .from(webhookMappings)
+    .where(and(
+      eq(webhookMappings.connectorId, connector.id),
+      eq(webhookMappings.isActive, true),
+    ));
+
+  if (mappings.length === 0) {
+    // Hvis det ikke finnes aktive mappinger lenger, rydd vekk evt. alarm-rader
+    // så vi ikke beholder utdaterte alarmer for slettede regler.
+    await db.delete(connectorMappingAlerts).where(eq(connectorMappingAlerts.connectorId, connector.id));
+    return;
+  }
+
+  const inbox = await db
+    .select({ id: webhookInbox.id, eventType: webhookInbox.eventType, rawPayload: webhookInbox.rawPayload })
+    .from(webhookInbox)
+    .where(eq(webhookInbox.connectorId, connector.id))
+    .orderBy(desc(webhookInbox.createdAt))
+    .limit(SAMPLE_WINDOW);
+
+  if (inbox.length === 0) return; // Ingen webhook-historikk å vurdere mot.
+
+  // Pre-last gjeldende alarm-state for connectoren slik at vi kan
+  // sammenligne uten å spørre DB pr. mapping.
+  const activeAlerts = await db
+    .select()
+    .from(connectorMappingAlerts)
+    .where(eq(connectorMappingAlerts.connectorId, connector.id));
+  const alertMap = new Map(activeAlerts.map((a) => [a.mappingId, a]));
+
+  // Rydd alarmer for mappinger som er deaktivert/slettet — ellers ville
+  // de blitt hengende som "uløste" alarmer for alltid.
+  const activeMappingIds = new Set(mappings.map((m) => m.id));
+  const orphanAlerts = activeAlerts.filter((a) => !activeMappingIds.has(a.mappingId));
+  if (orphanAlerts.length > 0) {
+    await db.delete(connectorMappingAlerts).where(
+      inArray(connectorMappingAlerts.mappingId, orphanAlerts.map((a) => a.mappingId)),
+    );
+  }
+
+  for (const m of mappings) {
+    summary.scannedMappings++;
+    const health = evaluateMapping(m, connectorLabel, inbox);
+    const existingAlert = alertMap.get(m.id) ?? null;
+    const recoveryThreshold = Math.min(1, config.threshold + config.recoveryBuffer);
+
+    // Vi krever et minimum av evaluerte poster for *både* alarm og
+    // friskmelding — ellers risikerer vi å friskmelde noe som bare
+    // mangler nylige observasjoner (data-tørke).
+    if (health.evaluated < config.minEvaluated) continue;
+
+    const isUnhealthy = health.hitRate < config.threshold;
+    const isHealthy = health.hitRate >= recoveryThreshold;
+
+    if (isUnhealthy && !existingAlert) {
+      await sendAlertNotification(connector, m, health, config);
+      await db.insert(connectorMappingAlerts).values({
+        mappingId: m.id,
+        connectorId: connector.id,
+        hitRate: Math.round(health.hitRate * 10_000),
+        evaluated: health.evaluated,
+        hits: health.hits,
+        thresholdBp: Math.round(config.threshold * 10_000),
+      }).onConflictDoNothing({ target: connectorMappingAlerts.mappingId });
+      summary.newAlerts++;
+      continue;
+    }
+
+    if (isUnhealthy && existingAlert) {
+      summary.stillAlerting++;
+      continue;
+    }
+
+    if (isHealthy && existingAlert) {
+      await sendRecoveryNotification(connector, m, health, existingAlert.thresholdBp);
+      await db.delete(connectorMappingAlerts).where(eq(connectorMappingAlerts.mappingId, m.id));
+      summary.recoveries++;
+    }
+  }
+}
+
+function formatPercent(value: number): string {
+  return `${(value * 100).toFixed(0)}%`;
+}
+
+async function sendAlertNotification(
+  connector: { id: string; kind: string; provider: string; displayName: string | null },
+  mapping: { id: string; sourceEventType: string; sourcePath: string; targetEvent: string },
+  health: MappingHealth,
+  config: MonitorConfig,
+): Promise<void> {
+  const title = `Mapping ute av synk: ${health.connectorLabel}`;
+  const message = [
+    `Regelen som mapper "${mapping.sourcePath}" → "${mapping.targetEvent}" treffer kun ${formatPercent(health.hitRate)} `
+      + `av siste ${health.evaluated} webhooks (${health.hits}/${health.evaluated}).`,
+    `Terskelen er ${formatPercent(config.threshold)}.`,
+    `Sjekk om leverandøren har endret payload-struktur, eller juster mapping-regelen.`,
+  ].join(" ");
+
+  try {
+    await db.insert(adminNotifications).values({
+      type: "connector_mapping_health",
+      title,
+      message,
+      link: `/admin/_shell/koblinger?connector=${connector.id}&tab=mappings`,
+    });
+  } catch (err) {
+    logger.warn(TAG, "createAdminNotification feilet", { mappingId: mapping.id, error: String(err) });
+  }
+
+  await recordAudit({
+    connectorId: connector.id,
+    action: "mapping_updated",
+    details: {
+      reason: "mapping_health_alert",
+      mappingId: mapping.id,
+      sourceEventType: mapping.sourceEventType,
+      sourcePath: mapping.sourcePath,
+      targetEvent: mapping.targetEvent,
+      hitRate: health.hitRate,
+      evaluated: health.evaluated,
+      hits: health.hits,
+      threshold: config.threshold,
+    },
+  });
+
+  logger.warn(TAG, "mapping under terskel — alarm sendt", {
+    connectorId: connector.id,
+    mappingId: mapping.id,
+    hitRate: health.hitRate,
+    threshold: config.threshold,
+  });
+}
+
+async function sendRecoveryNotification(
+  connector: { id: string; kind: string; provider: string; displayName: string | null },
+  mapping: { id: string; sourceEventType: string; sourcePath: string; targetEvent: string },
+  health: MappingHealth,
+  previousThresholdBp: number,
+): Promise<void> {
+  const title = `Mapping friskmeldt: ${health.connectorLabel}`;
+  const message = [
+    `Regelen "${mapping.sourcePath}" → "${mapping.targetEvent}" treffer nå ${formatPercent(health.hitRate)} `
+      + `av siste ${health.evaluated} webhooks (${health.hits}/${health.evaluated}).`,
+    `Tidligere alarm med terskel ${formatPercent(previousThresholdBp / 10_000)} er fjernet.`,
+  ].join(" ");
+
+  try {
+    await db.insert(adminNotifications).values({
+      type: "connector_mapping_health",
+      title,
+      message,
+      link: `/admin/_shell/koblinger?connector=${connector.id}&tab=mappings`,
+    });
+  } catch (err) {
+    logger.warn(TAG, "createAdminNotification (recovery) feilet", { mappingId: mapping.id, error: String(err) });
+  }
+
+  await recordAudit({
+    connectorId: connector.id,
+    action: "mapping_updated",
+    details: {
+      reason: "mapping_health_recovered",
+      mappingId: mapping.id,
+      sourcePath: mapping.sourcePath,
+      targetEvent: mapping.targetEvent,
+      hitRate: health.hitRate,
+      evaluated: health.evaluated,
+      hits: health.hits,
+    },
+  });
+
+  logger.info(TAG, "mapping friskmeldt", {
+    connectorId: connector.id,
+    mappingId: mapping.id,
+    hitRate: health.hitRate,
+  });
+}
