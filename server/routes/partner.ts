@@ -1250,4 +1250,49 @@ export function registerPartnerRoutes(app: Express) {
       res.status(500).json({ error: "Kunne ikke oppdatere forespørsel" });
     }
   });
+
+  // ---------- Partner-portal: kommisjon- og utbetalings-speil (Task #453) ----------
+  // Speiler det admin ser i Marked → Affiliates, men avgrenset til partneren
+  // som er logget inn. Dataen er read-only her — endringer skjer admin-side.
+  app.get("/api/partner/commissions/summary", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = (req as any).partner.id as string;
+      const months = Number.parseInt(String(req.query.months ?? "6"), 10);
+      const { summarizeForPartner } = await import("../services/affiliate-commission-service");
+      const summary = await summarizeForPartner(partnerId, Number.isFinite(months) ? months : 6);
+      res.json({ rows: summary });
+    } catch (err) {
+      console.error("[Partner] commissions summary error:", err);
+      res.status(500).json({ error: "Kunne ikke hente kommisjons-oversikt" });
+    }
+  });
+
+  app.get("/api/partner/commissions", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = (req as any).partner.id as string;
+      const { listCommissions } = await import("../services/affiliate-commission-service");
+      const rows = await listCommissions({
+        partnerId,
+        period: (req.query.period as string) || undefined,
+        status: (req.query.status as string) || undefined,
+        limit: Number.parseInt((req.query.limit as string) || "100", 10),
+      });
+      res.json({ rows });
+    } catch (err) {
+      console.error("[Partner] commissions list error:", err);
+      res.status(500).json({ error: "Kunne ikke hente kommisjoner" });
+    }
+  });
+
+  app.get("/api/partner/payouts", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = (req as any).partner.id as string;
+      const { listPayouts } = await import("../services/affiliate-commission-service");
+      const rows = await listPayouts({ partnerId });
+      res.json({ rows });
+    } catch (err) {
+      console.error("[Partner] payouts list error:", err);
+      res.status(500).json({ error: "Kunne ikke hente utbetalinger" });
+    }
+  });
 }

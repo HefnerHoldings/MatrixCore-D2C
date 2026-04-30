@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, ACCENTS, useNerveNavSelect, useEscClose } from "./_shell";
 import { MedlemDetaljDrawerOverlay, MedlemRecord } from "./MedlemDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
@@ -9,6 +9,7 @@ import {
   useLoyaltyPrograms, useLoyaltyRewards, adminModulesApi,
   customerName, customerInitials, formatNok, formatRelative,
   type CustomerRow, type LoyaltyProgramRow, type LoyaltyRewardRow,
+  type LoyaltyTierConfigRow,
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
@@ -626,6 +627,8 @@ export default function Lojalitetsprogram() {
         </Card>
       </div>
 
+      <TierConfigCard programId={activeProgramId} accent={accent} />
+
       <Card title="Omsetnings-trend som proxy for poeng-aktivitet" subtitle="Siste 12 mnd (kNOK)" className="col-span-12">
         {revenueQ.isLoading && <StateNote testId="state-rev-loading">Henter omsetning…</StateNote>}
         {revenueQ.isError && <StateNote testId="state-rev-error" tone="warn">Feil: {(revenueQ.error as Error).message}</StateNote>}
@@ -636,5 +639,190 @@ export default function Lojalitetsprogram() {
     <NyttProgramDrawer open={openProgramDrawer} onClose={() => setOpenProgramDrawer(false)} onSaved={refreshAll} />
     <NyBelonningDrawer open={openRewardDrawer} onClose={() => setOpenRewardDrawer(false)} onSaved={refreshAll} programId={activeProgramId} />
     </>
+  );
+}
+
+// Task #453 — Tier-stigen-editor (Bronze→Silver→Gold→VIP) per program. Brukes
+// av earn-engine til å beregne nivå + multiplikator ved poeng-tildeling.
+function TierConfigCard({ programId, accent }: { programId: string | null; accent: typeof ACCENTS[keyof typeof ACCENTS] }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const tiersQ = useQuery({
+    queryKey: ["/api/admin/loyalty/tier-configs", programId],
+    queryFn: () => adminModulesApi.loyaltyTierConfigs(programId ?? undefined),
+    enabled: !!programId,
+  });
+  const tiers = tiersQ.data?.rows ?? [];
+  const refresh = () => qc.invalidateQueries({ queryKey: ["/api/admin/loyalty/tier-configs", programId] });
+
+  const create = useMutation({
+    mutationFn: (body: Record<string, unknown>) => adminModulesApi.createLoyaltyTierConfig({ programId, ...body }),
+    onSuccess: () => { toast({ title: "Tier opprettet" }); refresh(); },
+    onError: (e: Error) => toast({ title: "Kunne ikke opprette", description: e.message, variant: "destructive" }),
+  });
+  const update = useMutation({
+    mutationFn: (args: { id: string; body: Record<string, unknown> }) =>
+      adminModulesApi.updateLoyaltyTierConfig(args.id, args.body),
+    onSuccess: () => { toast({ title: "Tier oppdatert" }); refresh(); },
+    onError: (e: Error) => toast({ title: "Kunne ikke oppdatere", description: e.message, variant: "destructive" }),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => adminModulesApi.deleteLoyaltyTierConfig(id),
+    onSuccess: () => { toast({ title: "Tier slettet" }); refresh(); },
+    onError: (e: Error) => toast({ title: "Kunne ikke slette", description: e.message, variant: "destructive" }),
+  });
+
+  const [draftName, setDraftName] = useState("");
+  const [draftPoints, setDraftPoints] = useState(0);
+  const [draftMultiplier, setDraftMultiplier] = useState(10000);
+
+  if (!programId) {
+    return (
+      <Card title="Tier-stige (Bronze → VIP)" subtitle="Velg eller opprett et program først">
+        <StateNote testId="state-tier-noprog">Tier-stigen styrer hvor mange poeng som kreves for hvert nivå og hvilken multiplikator som gjelder for poeng-opptjening på det nivået.</StateNote>
+      </Card>
+    );
+  }
+
+  return (
+    <Card
+      title="Tier-stige (Bronze → VIP)"
+      subtitle={`${tiers.length} nivåer · poeng-terskler og multiplikatorer`}
+     
+    >
+      {tiersQ.isLoading && <StateNote testId="state-tier-loading">Henter nivåer…</StateNote>}
+      {tiers.length > 0 && (
+        <div className="overflow-x-auto mb-4">
+          <table className="min-w-full text-sm">
+            <thead className="text-[11px] uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="text-left py-2">Sekvens</th>
+                <th className="text-left">Navn</th>
+                <th className="text-right">Poeng-terskel</th>
+                <th className="text-right">Multiplikator (bps)</th>
+                <th className="text-left pl-2">Badge</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {tiers.map((t: LoyaltyTierConfigRow) => (
+                <TierRow key={t.id} tier={t} onSave={(body) => update.mutate({ id: t.id, body })} onDelete={() => remove.mutate(t.id)} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="border-t border-slate-100 pt-4">
+        <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-2">Nytt nivå</div>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <input
+            placeholder="Navn (f.eks. Gold)"
+            value={draftName}
+            onChange={(e) => setDraftName(e.target.value)}
+            className="text-sm border border-slate-200 rounded-md px-3 py-2"
+            data-testid="input-tier-name"
+          />
+          <input
+            type="number"
+            min={0}
+            placeholder="Poeng-terskel"
+            value={draftPoints}
+            onChange={(e) => setDraftPoints(Number.parseInt(e.target.value, 10) || 0)}
+            className="text-sm border border-slate-200 rounded-md px-3 py-2"
+            data-testid="input-tier-points"
+          />
+          <input
+            type="number"
+            min={0}
+            placeholder="Multiplikator (10000 = 1×)"
+            value={draftMultiplier}
+            onChange={(e) => setDraftMultiplier(Number.parseInt(e.target.value, 10) || 0)}
+            className="text-sm border border-slate-200 rounded-md px-3 py-2"
+            data-testid="input-tier-multiplier"
+          />
+          <button
+            type="button"
+            disabled={create.isPending || !draftName.trim()}
+            onClick={() => {
+              create.mutate({
+                name: draftName.trim(),
+                pointsRequired: draftPoints,
+                rewardMultiplierBps: draftMultiplier,
+                sequence: tiers.length + 1,
+              });
+              setDraftName("");
+              setDraftPoints(0);
+              setDraftMultiplier(10000);
+            }}
+            className={`text-sm ${accent.bg} text-white px-3 py-2 rounded-md disabled:opacity-50`}
+            data-testid="button-add-tier"
+          >Legg til nivå</button>
+        </div>
+        <p className="text-[11px] text-slate-500 mt-2">Multiplikator i basispoeng: 10000 = 1×, 12500 = 1,25×, 15000 = 1,5×.</p>
+      </div>
+    </Card>
+  );
+}
+
+function TierRow({ tier, onSave, onDelete }: { tier: LoyaltyTierConfigRow; onSave: (b: Record<string, unknown>) => void; onDelete: () => void }) {
+  const [points, setPoints] = useState(tier.pointsRequired);
+  const [mult, setMult] = useState(tier.rewardMultiplierBps);
+  const [name, setName] = useState(tier.name);
+  const dirty = points !== tier.pointsRequired || mult !== tier.rewardMultiplierBps || name !== tier.name;
+  return (
+    <tr className="border-b border-slate-50 last:border-0" data-testid={`row-tier-${tier.id}`}>
+      <td className="py-2 text-xs text-slate-500">#{tier.sequence}</td>
+      <td className="py-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="text-sm border border-slate-200 rounded px-2 py-1 w-28"
+          data-testid={`input-tier-name-${tier.id}`}
+        />
+      </td>
+      <td className="py-2 text-right">
+        <input
+          type="number"
+          min={0}
+          value={points}
+          onChange={(e) => setPoints(Number.parseInt(e.target.value, 10) || 0)}
+          className="text-sm border border-slate-200 rounded px-2 py-1 w-28 text-right"
+          data-testid={`input-tier-points-${tier.id}`}
+        />
+      </td>
+      <td className="py-2 text-right">
+        <input
+          type="number"
+          min={0}
+          value={mult}
+          onChange={(e) => setMult(Number.parseInt(e.target.value, 10) || 0)}
+          className="text-sm border border-slate-200 rounded px-2 py-1 w-28 text-right"
+          data-testid={`input-tier-mult-${tier.id}`}
+        />
+      </td>
+      <td className="pl-2">
+        <span
+          className="inline-block w-3 h-3 rounded-full"
+          style={{ background: tier.badgeColor ?? "#94a3b8" }}
+          data-testid={`badge-tier-${tier.id}`}
+        />
+      </td>
+      <td className="text-right space-x-2">
+        <button
+          type="button"
+          disabled={!dirty}
+          onClick={() => onSave({ name, pointsRequired: points, rewardMultiplierBps: mult })}
+          className="text-[11px] text-emerald-700 disabled:text-slate-300 hover:underline"
+          data-testid={`button-save-tier-${tier.id}`}
+        >Lagre</button>
+        <button
+          type="button"
+          onClick={onDelete}
+          className="text-[11px] text-rose-600 hover:underline"
+          data-testid={`button-delete-tier-${tier.id}`}
+        >Slett</button>
+      </td>
+    </tr>
   );
 }

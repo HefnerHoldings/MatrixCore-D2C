@@ -2746,6 +2746,16 @@ async function patchJson<T>(url: string, body: unknown): Promise<T> {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
   return res.json() as Promise<T>;
 }
+async function putJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
+  return res.json() as Promise<T>;
+}
 async function deleteRequest(url: string): Promise<void> {
   const res = await fetch(url, { method: "DELETE", credentials: "include" });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${await res.text().catch(() => "")}`);
@@ -2766,6 +2776,35 @@ export const adminModulesApi = {
   createLoyaltyReward: (body: Record<string, unknown>) => postJson<LoyaltyRewardRow>("/api/admin/loyalty/rewards", body),
   updateLoyaltyReward: (id: string, body: Record<string, unknown>) => patchJson<LoyaltyRewardRow>(`/api/admin/loyalty/rewards/${id}`, body),
   deleteLoyaltyReward: (id: string) => deleteRequest(`/api/admin/loyalty/rewards/${id}`),
+
+  // Task #453 — tier-configs (poeng-stigen) per program.
+  loyaltyTierConfigs: (programId?: string) =>
+    fetchJson<{ rows: LoyaltyTierConfigRow[] }>(`/api/admin/loyalty/tier-configs${programId ? `?programId=${programId}` : ""}`),
+  createLoyaltyTierConfig: (body: Record<string, unknown>) => postJson<LoyaltyTierConfigRow>("/api/admin/loyalty/tier-configs", body),
+  updateLoyaltyTierConfig: (id: string, body: Record<string, unknown>) => patchJson<LoyaltyTierConfigRow>(`/api/admin/loyalty/tier-configs/${id}`, body),
+  deleteLoyaltyTierConfig: (id: string) => deleteRequest(`/api/admin/loyalty/tier-configs/${id}`),
+
+  // Task #453 — affiliate admin.
+  affiliatePartners: () => fetchJson<{ rows: AffiliatePartnerWithConfig[] }>("/api/admin/affiliates/partners"),
+  updateAffiliateConfig: (partnerId: string, body: Record<string, unknown>) =>
+    putJson<AffiliatePartnerConfigRow>(`/api/admin/affiliates/configs/${partnerId}`, body),
+  affiliateCommissions: (q: { partnerId?: string; period?: string; status?: string; limit?: number } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.partnerId) sp.set("partnerId", q.partnerId);
+    if (q.period) sp.set("period", q.period);
+    if (q.status) sp.set("status", q.status);
+    if (q.limit) sp.set("limit", String(q.limit));
+    return fetchJson<{ rows: AffiliateCommissionRow[] }>(`/api/admin/affiliates/commissions${sp.toString() ? `?${sp}` : ""}`);
+  },
+  affiliatePayouts: (q: { partnerId?: string; status?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.partnerId) sp.set("partnerId", q.partnerId);
+    if (q.status) sp.set("status", q.status);
+    return fetchJson<{ rows: AffiliatePayoutRow[] }>(`/api/admin/affiliates/payouts${sp.toString() ? `?${sp}` : ""}`);
+  },
+  createAffiliatePayout: (body: { partnerId: string; period: string; invoiceNumber?: string; notes?: string }) =>
+    postJson<{ payout: AffiliatePayoutRow; included: number }>("/api/admin/affiliates/payouts", body),
+  updateAffiliatePayout: (id: string, body: Record<string, unknown>) => patchJson<AffiliatePayoutRow>(`/api/admin/affiliates/payouts/${id}`, body),
 
   // Content pipelines
   contentPipelines: (q: { page?: number; search?: string } = {}) => {
@@ -2841,6 +2880,49 @@ export interface LoyaltyProgramRow {
 export interface LoyaltyRewardRow {
   id: string; programId: string; name: string; kind: string;
   pointsCost: number; valueText: string | null; isActive: boolean; createdAt: string;
+}
+
+// Task #453 — admin-side row-typer for tier-stigen + affiliate-modulen.
+export interface LoyaltyTierConfigRow {
+  id: string; programId: string; name: string; sequence: number;
+  pointsRequired: number; rewardMultiplierBps: number; perksJson: Record<string, unknown> | null;
+  badgeColor: string | null; createdAt: string; updatedAt: string;
+}
+export interface AffiliatePartnerConfigRow {
+  id: string; partnerId: string;
+  commissionRateBps: number; payoutKind: "company" | "individual" | "external";
+  payoutMethod: string;
+  recipientName: string | null; orgNumber: string | null; personalNumber: string | null;
+  bankAccount: string | null; iban: string | null;
+  notes: string | null; createdAt: string; updatedAt: string;
+}
+export interface AffiliatePartnerWithConfig {
+  id: string; name: string; email: string | null; isActive: boolean | null;
+  utmSources: string[] | null;
+  config: AffiliatePartnerConfigRow | null;
+}
+export interface AffiliateCommissionRow {
+  id: string; partnerId: string; orderId: string;
+  baseAmountOre: number; commissionAmountOre: number; rateBps: number;
+  status: "open" | "included" | "paid" | "void";
+  payoutId: string | null; periodYearMonth: string;
+  notes: string | null; createdAt: string;
+  partnerName: string | null;
+  orderTotalAmount: number | null;
+  orderCreatedAt: string | null;
+}
+export interface AffiliatePayoutRow {
+  id: string; partnerId: string; periodYearMonth: string;
+  amountOre: number; commissionCount: number;
+  status: "draft" | "pending" | "paid" | "void";
+  payoutKind: "company" | "individual" | "external";
+  recipientName: string | null; orgNumber: string | null; personalNumber: string | null;
+  bankAccount: string | null; iban: string | null;
+  invoiceNumber: string | null;
+  notes: string | null;
+  scheduledAt: string | null; paidAt: string | null;
+  createdAt: string; updatedAt: string;
+  partnerName?: string | null;
 }
 export interface ContentPipelineRow {
   id: string; frontId: string | null; name: string; trigger: string;

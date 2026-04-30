@@ -136,6 +136,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       rapport: "RapportBygger",
       // Task #395 — E-post-utboks (queue/bounce/retry).
       utboks: "EpostOutbox",
+      // Task #453 — affiliate-administrasjon (kommisjoner, utbetalinger).
+      affiliates: "Affiliates",
     },
   },
   koblinger: {

@@ -256,6 +256,14 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
         { id: "mal",      label: "Mal-bibliotek",          icon: <span>▤</span>, active: isActive("mal") },
       ],
     },
+    {
+      // Task #453 — affiliate-portalen lever som en del av marked-huben
+      // siden den deler partner/utm-attribuering med kampanje-flyten.
+      label: "PARTNER",
+      items: [
+        { id: "affiliates", label: "Affiliates",           icon: <span>$</span>, active: isActive("affiliates") },
+      ],
+    },
   ];
 }
 

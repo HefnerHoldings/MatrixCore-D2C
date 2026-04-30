@@ -7,10 +7,25 @@ import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import {
+  listCommissions as listAffiliateCommissions,
+  listPayouts as listAffiliatePayouts,
+  createPayoutForPeriod as createAffiliatePayout,
+  markPayout as markAffiliatePayout,
+  ensurePartnerConfig as ensureAffiliateConfig,
+} from "../services/affiliate-commission-service";
+import {
   loyaltyPrograms,
   loyaltyRewards,
+  loyaltyTierConfigs,
+  affiliateCommissions,
+  affiliatePartnerConfigs,
+  affiliatePayouts,
+  partners,
   insertLoyaltyProgramSchema,
   insertLoyaltyRewardSchema,
+  insertLoyaltyTierConfigSchema,
+  insertAffiliatePartnerConfigSchema,
+  insertAffiliatePayoutSchema,
   contentPipelines,
   insertContentPipelineSchema,
   smsFlows,
@@ -143,6 +158,152 @@ export function registerAdminModulesRoutes(app: Express): void {
       await db.delete(loyaltyRewards).where(eq(loyaltyRewards.id, req.params.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE loyalty/rewards", err); }
+  });
+
+  // -----------------------------------------------------------------
+  // 1b. LOJALITETS-TIER-KONFIG (Task #453) — poeng-baserte nivåer per
+  // program. Adskilt fra `loyalty_tiers` i orders.ts som er bundet til
+  // abonnementsplaner og teller fornyelses-sykluser.
+  // -----------------------------------------------------------------
+  app.get("/api/admin/loyalty/tier-configs", requireAdmin, async (req, res) => {
+    try {
+      const programId = (req.query.programId as string) || undefined;
+      const cond = programId ? eq(loyaltyTierConfigs.programId, programId) : undefined;
+      const rows = await db
+        .select()
+        .from(loyaltyTierConfigs)
+        .where(cond)
+        .orderBy(loyaltyTierConfigs.programId, loyaltyTierConfigs.sequence);
+      res.json({ rows });
+    } catch (err) { fail(res, "GET loyalty/tier-configs", err); }
+  });
+
+  app.post("/api/admin/loyalty/tier-configs", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertLoyaltyTierConfigSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(loyaltyTierConfigs).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST loyalty/tier-configs", err); }
+  });
+
+  app.patch("/api/admin/loyalty/tier-configs/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertLoyaltyTierConfigSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db
+        .update(loyaltyTierConfigs)
+        .set({ ...parsed.data, updatedAt: new Date() })
+        .where(eq(loyaltyTierConfigs.id, req.params.id))
+        .returning();
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json(row);
+    } catch (err) { fail(res, "PATCH loyalty/tier-configs", err); }
+  });
+
+  app.delete("/api/admin/loyalty/tier-configs/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(loyaltyTierConfigs).where(eq(loyaltyTierConfigs.id, req.params.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE loyalty/tier-configs", err); }
+  });
+
+  // -----------------------------------------------------------------
+  // 1c. AFFILIATES (Task #453) — admin → marked → affiliates: kommisjon
+  // per partner per periode + utbetalings-flyt med fakturagrunnlag.
+  // -----------------------------------------------------------------
+
+  app.get("/api/admin/affiliates/partners", requireAdmin, async (_req, res) => {
+    try {
+      const rows = await db
+        .select({ id: partners.id, name: partners.name, email: partners.email, isActive: partners.isActive, utmSources: partners.utmSources })
+        .from(partners)
+        .orderBy(partners.name);
+      // Hent eller initialiser config for hver partner — gir front-endet en
+      // "always-defined" rad å redigere mot.
+      const configs = await db.select().from(affiliatePartnerConfigs);
+      const configByPartner = new Map(configs.map((c) => [c.partnerId, c]));
+      res.json({
+        rows: rows.map((p) => ({
+          ...p,
+          config: configByPartner.get(p.id) ?? null,
+        })),
+      });
+    } catch (err) { fail(res, "GET affiliates/partners", err); }
+  });
+
+  app.put("/api/admin/affiliates/configs/:partnerId", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertAffiliatePartnerConfigSchema.partial().safeParse({ ...req.body, partnerId: req.params.partnerId });
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const existing = await ensureAffiliateConfig(req.params.partnerId);
+      const [row] = await db
+        .update(affiliatePartnerConfigs)
+        .set({ ...parsed.data, partnerId: req.params.partnerId, updatedAt: new Date() })
+        .where(eq(affiliatePartnerConfigs.id, existing.id))
+        .returning();
+      res.json(row);
+    } catch (err) { fail(res, "PUT affiliates/configs", err); }
+  });
+
+  app.get("/api/admin/affiliates/commissions", requireAdmin, async (req, res) => {
+    try {
+      const rows = await listAffiliateCommissions({
+        partnerId: (req.query.partnerId as string) || undefined,
+        period: (req.query.period as string) || undefined,
+        status: (req.query.status as string) || undefined,
+        limit: Number.parseInt((req.query.limit as string) || "200", 10),
+      });
+      res.json({ rows });
+    } catch (err) { fail(res, "GET affiliates/commissions", err); }
+  });
+
+  app.get("/api/admin/affiliates/payouts", requireAdmin, async (req, res) => {
+    try {
+      const rows = await listAffiliatePayouts({
+        partnerId: (req.query.partnerId as string) || undefined,
+        status: (req.query.status as string) || undefined,
+      });
+      res.json({ rows });
+    } catch (err) { fail(res, "GET affiliates/payouts", err); }
+  });
+
+  app.post("/api/admin/affiliates/payouts", requireAdmin, async (req, res) => {
+    try {
+      const partnerId = String(req.body.partnerId ?? "");
+      const period = String(req.body.period ?? "");
+      if (!partnerId || !/^\d{4}-\d{2}$/.test(period)) {
+        return res.status(400).json({ error: "partnerId og period (YYYY-MM) er påkrevd" });
+      }
+      const result = await createAffiliatePayout({
+        partnerId,
+        period,
+        invoiceNumber: req.body.invoiceNumber ?? null,
+        notes: req.body.notes ?? null,
+      });
+      if (!result.payout) {
+        return res.status(409).json({ error: "Ingen åpne kommisjoner i denne perioden", included: 0 });
+      }
+      res.status(201).json(result);
+    } catch (err) { fail(res, "POST affiliates/payouts", err); }
+  });
+
+  app.patch("/api/admin/affiliates/payouts/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertAffiliatePayoutSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const updated = await markAffiliatePayout({
+        payoutId: req.params.id,
+        status: (parsed.data.status ?? "draft") as any,
+        invoiceNumber: parsed.data.invoiceNumber ?? undefined,
+        recipientName: parsed.data.recipientName ?? undefined,
+        orgNumber: parsed.data.orgNumber ?? undefined,
+        personalNumber: parsed.data.personalNumber ?? undefined,
+        bankAccount: parsed.data.bankAccount ?? undefined,
+        notes: parsed.data.notes ?? undefined,
+      });
+      res.json(updated);
+    } catch (err) { fail(res, "PATCH affiliates/payouts", err); }
   });
 
   // =================================================================

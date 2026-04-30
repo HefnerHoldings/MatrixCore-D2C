@@ -290,3 +290,205 @@ export const insertSnippetDefinitionSchema = createInsertSchema(snippetDefinitio
 });
 export type InsertSnippetDefinition = z.infer<typeof insertSnippetDefinitionSchema>;
 export type SnippetDefinition = typeof snippetDefinitions.$inferSelect;
+
+// =====================================================================
+// Task #453 — Lojalitet og partner-vekst (poeng, tier, refer-a-friend)
+// =====================================================================
+//
+// Utvider lojalitets-modulen fra Task #337 (programs + rewards + balances)
+// med fire nye dimensjoner:
+//   - tier-konfigurasjon (poeng-baserte nivåer per program)
+//   - poeng-ledger (audit-trail på all opptjening og innløsning)
+//   - referrals (verv-en-venn med personlig kode)
+//   - affiliate-kommisjoner + utbetalinger (partner-portal-speil)
+//
+// Alle tabellene er lese-trygge for eksisterende data: vi rører ikke
+// `loyalty_programs`, `loyalty_rewards` eller `loyalty_member_balances`.
+
+// 1. Tier-konfigurasjon — global poeng-stige per program. Adskilt fra
+//    `loyalty_tiers` i `orders.ts` som er bundet til en abonnementsplan
+//    og teller fornyelses-sykluser; dette teller akkumulerte poeng.
+export const loyaltyTierConfigs = pgTable("loyalty_tier_configs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  programId: varchar("program_id").notNull(),
+  sequence: integer("sequence").notNull(),
+  name: text("name").notNull(),
+  threshold: integer("threshold").notNull().default(0),
+  discountMode: text("discount_mode").notNull().default("percent"),
+  discountValue: integer("discount_value").notNull().default(0),
+  perkText: text("perk_text"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("loyalty_tier_configs_program_idx").on(table.programId, table.sequence),
+]);
+
+export const LOYALTY_TIER_DISCOUNT_MODES = ["percent", "fixed_ore", "free_shipping"] as const;
+export const insertLoyaltyTierConfigSchema = createInsertSchema(loyaltyTierConfigs, {
+  name: z.string().min(1, "Navn må fylles ut").max(80),
+  discountMode: z.enum(LOYALTY_TIER_DISCOUNT_MODES),
+  threshold: z.number().int().min(0),
+  sequence: z.number().int().min(0),
+  discountValue: z.number().int().min(0),
+}).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertLoyaltyTierConfig = z.infer<typeof insertLoyaltyTierConfigSchema>;
+export type LoyaltyTierConfig = typeof loyaltyTierConfigs.$inferSelect;
+
+// 2. Poeng-ledger — én rad per opptjenings/innløsnings-event. Vi behandler
+//    `loyalty_member_balances.pointsBalance` som denormalisert snapshot for
+//    rask oppslag, men ledger er sannhets-kilden.
+export const LOYALTY_POINT_EVENT_KINDS = [
+  "purchase",
+  "review",
+  "referral_signup",
+  "referral_completed",
+  "redeem",
+  "manual_adjust",
+  "expire",
+] as const;
+export const loyaltyPointsLedger = pgTable("loyalty_points_ledger", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  programId: varchar("program_id").notNull(),
+  customerId: varchar("customer_id").notNull(),
+  eventKind: text("event_kind").notNull(),
+  points: integer("points").notNull(),
+  balanceAfter: integer("balance_after").notNull(),
+  orderId: varchar("order_id"),
+  referralId: varchar("referral_id"),
+  rewardId: varchar("reward_id"),
+  note: text("note"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("loyalty_points_customer_idx").on(table.customerId, table.createdAt),
+  index("loyalty_points_program_idx").on(table.programId, table.createdAt),
+  index("loyalty_points_order_idx").on(table.orderId),
+]);
+
+export const insertLoyaltyPointsLedgerSchema = createInsertSchema(loyaltyPointsLedger, {
+  eventKind: z.enum(LOYALTY_POINT_EVENT_KINDS),
+  points: z.number().int(),
+  balanceAfter: z.number().int().min(0),
+}).omit({ id: true, createdAt: true });
+export type InsertLoyaltyPointsLedger = z.infer<typeof insertLoyaltyPointsLedgerSchema>;
+export type LoyaltyPointsLedger = typeof loyaltyPointsLedger.$inferSelect;
+
+// 3. Verv-en-venn — referrer får en personlig kode. Når referee gjør sin
+//    første ordre konverterer vi referralen og deler ut "dobbel belønning"
+//    (poeng til begge parter).
+export const REFERRAL_STATUSES = ["pending", "converted", "expired", "blocked"] as const;
+export const referrals = pgTable("referrals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  referrerCustomerId: varchar("referrer_customer_id").notNull(),
+  code: text("code").notNull().unique(),
+  refereeCustomerId: varchar("referee_customer_id"),
+  refereePhone: text("referee_phone"),
+  refereeEmail: text("referee_email"),
+  status: text("status").notNull().default("pending"),
+  rewardPointsReferrer: integer("reward_points_referrer").notNull().default(0),
+  rewardPointsReferee: integer("reward_points_referee").notNull().default(0),
+  convertedOrderId: varchar("converted_order_id"),
+  convertedAt: timestamp("converted_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("referrals_referrer_idx").on(table.referrerCustomerId),
+  index("referrals_status_idx").on(table.status),
+  index("referrals_code_idx").on(table.code),
+]);
+
+export const insertReferralSchema = createInsertSchema(referrals, {
+  status: z.enum(REFERRAL_STATUSES),
+  code: z.string().min(4).max(32),
+}).omit({ id: true, createdAt: true });
+export type InsertReferral = z.infer<typeof insertReferralSchema>;
+export type Referral = typeof referrals.$inferSelect;
+
+// 4. Affiliate-konfigurasjon per partner — kommisjonsrate, fakturadata,
+//    utbetalingsdag. Adskilt fra `partners`-tabellen så vi ikke trenger å
+//    migrere den.
+export const affiliatePartnerConfigs = pgTable("affiliate_partner_configs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  partnerId: varchar("partner_id").notNull().unique(),
+  commissionRateBps: integer("commission_rate_bps").notNull().default(1000),
+  orgNumber: text("org_number"),
+  personalNumber: text("personal_number"),
+  recipientName: text("recipient_name"),
+  bankAccount: text("bank_account"),
+  payoutDayOfMonth: integer("payout_day_of_month").notNull().default(15),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("affiliate_partner_configs_partner_idx").on(table.partnerId),
+]);
+
+export const insertAffiliatePartnerConfigSchema = createInsertSchema(affiliatePartnerConfigs, {
+  commissionRateBps: z.number().int().min(0).max(10000),
+  payoutDayOfMonth: z.number().int().min(1).max(28),
+}).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertAffiliatePartnerConfig = z.infer<typeof insertAffiliatePartnerConfigSchema>;
+export type AffiliatePartnerConfig = typeof affiliatePartnerConfigs.$inferSelect;
+
+// 5. Affiliate-kommisjoner — én rad per ordre-attribusjon til en partner.
+export const AFFILIATE_COMMISSION_STATUSES = ["pending", "approved", "included", "paid", "void"] as const;
+export const affiliateCommissions = pgTable("affiliate_commissions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  partnerId: varchar("partner_id").notNull(),
+  orderId: varchar("order_id").notNull(),
+  baseAmountOre: integer("base_amount_ore").notNull(),
+  commissionRateBps: integer("commission_rate_bps").notNull(),
+  commissionAmountOre: integer("commission_amount_ore").notNull(),
+  status: text("status").notNull().default("pending"),
+  periodYearMonth: text("period_year_month").notNull(),
+  payoutId: varchar("payout_id"),
+  utmSource: text("utm_source"),
+  note: text("note"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("affiliate_commissions_partner_period_idx").on(table.partnerId, table.periodYearMonth),
+  index("affiliate_commissions_order_idx").on(table.orderId),
+  index("affiliate_commissions_payout_idx").on(table.payoutId),
+  index("affiliate_commissions_status_idx").on(table.status),
+]);
+
+export const insertAffiliateCommissionSchema = createInsertSchema(affiliateCommissions, {
+  status: z.enum(AFFILIATE_COMMISSION_STATUSES),
+  periodYearMonth: z.string().regex(/^\d{4}-\d{2}$/, "Periode må være YYYY-MM"),
+}).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertAffiliateCommission = z.infer<typeof insertAffiliateCommissionSchema>;
+export type AffiliateCommission = typeof affiliateCommissions.$inferSelect;
+
+// 6. Affiliate-utbetalinger — én rad per partner per periode, med
+//    fakturagrunnlag (org.nr/personnr/fakturanr) og status-flow.
+export const AFFILIATE_PAYOUT_STATUSES = ["draft", "issued", "paid", "void"] as const;
+export const affiliatePayouts = pgTable("affiliate_payouts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  partnerId: varchar("partner_id").notNull(),
+  periodYearMonth: text("period_year_month").notNull(),
+  periodStart: timestamp("period_start").notNull(),
+  periodEnd: timestamp("period_end").notNull(),
+  totalAmountOre: integer("total_amount_ore").notNull().default(0),
+  commissionCount: integer("commission_count").notNull().default(0),
+  status: text("status").notNull().default("draft"),
+  recipientName: text("recipient_name"),
+  orgNumber: text("org_number"),
+  personalNumber: text("personal_number"),
+  bankAccount: text("bank_account"),
+  invoiceNumber: text("invoice_number"),
+  invoiceIssuedAt: timestamp("invoice_issued_at"),
+  paidAt: timestamp("paid_at"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("affiliate_payouts_partner_period_idx").on(table.partnerId, table.periodYearMonth),
+  index("affiliate_payouts_status_idx").on(table.status),
+]);
+
+export const insertAffiliatePayoutSchema = createInsertSchema(affiliatePayouts, {
+  status: z.enum(AFFILIATE_PAYOUT_STATUSES),
+  periodYearMonth: z.string().regex(/^\d{4}-\d{2}$/, "Periode må være YYYY-MM"),
+}).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertAffiliatePayout = z.infer<typeof insertAffiliatePayoutSchema>;
+export type AffiliatePayout = typeof affiliatePayouts.$inferSelect;

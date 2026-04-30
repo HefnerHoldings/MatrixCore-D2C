@@ -8,14 +8,19 @@ import {
   CheckCircle,
   ChevronDown,
   ClipboardList,
+  Copy,
+  Gift,
   Home,
   LogOut,
   MapPin,
   Pause,
   Play,
   Settings,
+  Share2,
   ShieldCheck,
   SkipForward,
+  Sparkles,
+  Star,
   XCircle,
   AlertCircle,
 } from "lucide-react";
@@ -436,6 +441,8 @@ function PortalShell({ children, customer, onLogout }: {
   const navItems = [
     { path: "/min-side", label: "Oversikt", icon: Home },
     { path: "/min-side/bestillinger", label: "Bestillinger", icon: ClipboardList },
+    { path: "/min-side/lojalitet", label: "Lojalitet", icon: Sparkles },
+    { path: "/min-side/verv", label: "Verv en venn", icon: Gift },
     { path: "/min-side/adresse", label: "Adresse", icon: MapPin },
   ];
 
@@ -1088,6 +1095,374 @@ function OrdersView() {
   );
 }
 
+// ---------- Lojalitet & Verv (Task #453) ----------
+// Begge bruker `requireCustomerSession`-baserte endepunkter på serveren —
+// alt vises read-only utenom innløsing av belønning og kopier-lenke.
+
+interface LoyaltyResponse {
+  balance: number;
+  lifetimePoints: number;
+  currentTier: { name: string; perksJson?: unknown } | null;
+  nextTier: { name: string; pointsRequired: number } | null;
+  pointsToNextTier: number | null;
+  ladder: Array<{ id: string; name: string; pointsRequired: number; sequence: number }>;
+  history: Array<{
+    id: string;
+    eventKind: string;
+    points: number;
+    balanceAfter: number;
+    note: string | null;
+    createdAt: string;
+  }>;
+  rewards: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    pointsCost: number;
+    valueText: string | null;
+    canRedeem: boolean;
+  }>;
+}
+
+const EVENT_LABELS: Record<string, string> = {
+  purchase: "Kjøp",
+  review: "Anmeldelse",
+  referral_bonus_referrer: "Verving — bonus til deg",
+  referral_bonus_referee: "Velkomstbonus (vervet)",
+  redemption: "Innløst belønning",
+  manual_adjustment: "Justering",
+  expiration: "Utløpt",
+};
+
+function LoyaltyView() {
+  const { data, isLoading, refetch } = useQuery<LoyaltyResponse>({
+    queryKey: ["/api/customer-portal/loyalty"],
+    queryFn: async () => {
+      const res = await fetch("/api/customer-portal/loyalty", { credentials: "include" });
+      if (!res.ok) throw new Error("Kunne ikke laste lojalitets-data");
+      return res.json();
+    },
+  });
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const redeem = useMutation({
+    mutationFn: async (rewardId: string) => {
+      const res = await fetch("/api/customer-portal/loyalty/redeem", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ rewardId }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Innløsing feilet");
+      return json;
+    },
+    onSuccess: (json) => {
+      setFeedback(`Innløst: ${json.rewardName}. Saldo: ${json.balanceAfter} poeng.`);
+      setError(null);
+      refetch();
+    },
+    onError: (err: Error) => {
+      setError(err.message);
+      setFeedback(null);
+    },
+  });
+
+  if (isLoading || !data) {
+    return <div className="text-center text-stone-500 py-12 text-sm" data-testid="text-loyalty-loading">Laster...</div>;
+  }
+
+  const tierName = data.currentTier?.name ?? "Ingen tier ennå";
+  const nextTier = data.nextTier;
+  const progressPct = nextTier && nextTier.pointsRequired > 0
+    ? Math.min(100, Math.round((data.balance / nextTier.pointsRequired) * 100))
+    : 100;
+
+  return (
+    <div className="space-y-6">
+      <h2 className="text-sm font-medium text-stone-500 uppercase tracking-wider">Lojalitet</h2>
+
+      <Card className="border-stone-200 bg-gradient-to-br from-amber-50 to-stone-50" data-testid="card-loyalty-summary">
+        <CardContent className="p-6">
+          <div className="flex items-baseline justify-between mb-4">
+            <div>
+              <p className="text-xs uppercase tracking-wider text-stone-500">Poengsaldo</p>
+              <p className="text-3xl font-medium text-stone-900" style={{ fontFamily: "Georgia, serif" }} data-testid="text-loyalty-balance">
+                {data.balance.toLocaleString("nb-NO")}
+              </p>
+              <p className="text-xs text-stone-500 mt-1" data-testid="text-loyalty-lifetime">
+                Totalt opptjent: {data.lifetimePoints.toLocaleString("nb-NO")} poeng
+              </p>
+            </div>
+            <Badge className="bg-[#D4AF37] hover:bg-[#B8962E] text-black border-0" data-testid="badge-loyalty-tier">
+              <Star className="w-3 h-3 mr-1" />{tierName}
+            </Badge>
+          </div>
+          {nextTier && (
+            <div data-testid="text-loyalty-next-tier">
+              <div className="flex items-center justify-between text-xs text-stone-600 mb-1.5">
+                <span>Neste: {nextTier.name}</span>
+                <span>{data.pointsToNextTier?.toLocaleString("nb-NO")} poeng igjen</span>
+              </div>
+              <div className="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#D4AF37] transition-all"
+                  style={{ width: `${progressPct}%` }}
+                  data-testid="bar-loyalty-progress"
+                />
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {data.ladder.length > 0 && (
+        <section>
+          <h3 className="text-xs font-medium text-stone-500 uppercase tracking-wider mb-2">Tier-stigen</h3>
+          <Card className="border-stone-200">
+            <CardContent className="p-4 space-y-2">
+              {data.ladder.map((t) => {
+                const reached = data.lifetimePoints >= t.pointsRequired;
+                return (
+                  <div key={t.id} className="flex items-center justify-between text-sm" data-testid={`row-tier-${t.id}`}>
+                    <span className={reached ? "text-stone-900 font-medium" : "text-stone-500"}>
+                      {reached && <CheckCircle className="inline w-4 h-4 mr-1 text-emerald-600" />}
+                      {t.name}
+                    </span>
+                    <span className="text-xs text-stone-500">{t.pointsRequired.toLocaleString("nb-NO")} poeng</span>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+        </section>
+      )}
+
+      <section>
+        <h3 className="text-xs font-medium text-stone-500 uppercase tracking-wider mb-2">Belønninger</h3>
+        {feedback && (
+          <div className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md p-3 mb-3" data-testid="text-loyalty-feedback">
+            {feedback}
+          </div>
+        )}
+        {error && (
+          <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md p-3 mb-3" data-testid="text-loyalty-error">
+            {error}
+          </div>
+        )}
+        {data.rewards.length === 0 ? (
+          <Card className="border-stone-200">
+            <CardContent className="p-6 text-center text-stone-500 text-sm" data-testid="text-no-rewards">
+              Ingen belønninger tilgjengelig akkurat nå.
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-2">
+            {data.rewards.map((r) => (
+              <Card key={r.id} className="border-stone-200" data-testid={`card-reward-${r.id}`}>
+                <CardContent className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-stone-900" data-testid={`text-reward-name-${r.id}`}>{r.name}</p>
+                    {r.valueText && <p className="text-xs text-stone-500 mt-0.5">{r.valueText}</p>}
+                    <p className="text-xs text-stone-500 mt-0.5">{r.pointsCost.toLocaleString("nb-NO")} poeng</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={!r.canRedeem || redeem.isPending}
+                    onClick={() => redeem.mutate(r.id)}
+                    className="bg-[#D4AF37] hover:bg-[#B8962E] text-black disabled:bg-stone-200 disabled:text-stone-400"
+                    data-testid={`button-redeem-${r.id}`}
+                  >
+                    {r.canRedeem ? "Innløs" : "Ikke nok poeng"}
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h3 className="text-xs font-medium text-stone-500 uppercase tracking-wider mb-2">Poeng-historikk</h3>
+        <Card className="border-stone-200">
+          <CardContent className="p-0">
+            {data.history.length === 0 ? (
+              <p className="p-6 text-center text-stone-500 text-sm" data-testid="text-no-history">Ingen poeng-bevegelser ennå.</p>
+            ) : (
+              <ul className="divide-y divide-stone-100">
+                {data.history.map((h) => (
+                  <li key={h.id} className="px-4 py-3 flex items-center justify-between text-sm" data-testid={`row-history-${h.id}`}>
+                    <div>
+                      <p className="text-stone-900">{EVENT_LABELS[h.eventKind] ?? h.eventKind}</p>
+                      <p className="text-xs text-stone-500">{formatNoDate(h.createdAt)}{h.note ? ` — ${h.note}` : ""}</p>
+                    </div>
+                    <span className={`text-sm font-medium ${h.points >= 0 ? "text-emerald-700" : "text-red-700"}`} data-testid={`text-history-points-${h.id}`}>
+                      {h.points >= 0 ? "+" : ""}{h.points.toLocaleString("nb-NO")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+    </div>
+  );
+}
+
+interface ReferralsResponse {
+  code: string;
+  link: string;
+  rewardPerConversion: number;
+  refereeBonus: number;
+  convertedCount: number;
+  totalRewardEarned: number;
+  history: Array<{
+    id: string;
+    status: string;
+    refereePhone: string | null;
+    refereeEmail: string | null;
+    rewardPoints: number;
+    convertedAt: string | null;
+    createdAt: string;
+  }>;
+}
+
+const REFERRAL_STATUS_LABEL: Record<string, string> = {
+  pending: "Venter",
+  converted: "Konvertert",
+  expired: "Utløpt",
+  blocked: "Blokkert",
+};
+
+function ReferralsView() {
+  const { data, isLoading } = useQuery<ReferralsResponse>({
+    queryKey: ["/api/customer-portal/referrals"],
+    queryFn: async () => {
+      const res = await fetch("/api/customer-portal/referrals", { credentials: "include" });
+      if (!res.ok) throw new Error("Kunne ikke laste verve-data");
+      return res.json();
+    },
+  });
+  const [copied, setCopied] = useState(false);
+
+  if (isLoading || !data) {
+    return <div className="text-center text-stone-500 py-12 text-sm" data-testid="text-referrals-loading">Laster...</div>;
+  }
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(data.link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignorer — brukeren kan kopiere manuelt fra inputfeltet.
+    }
+  };
+  const shareNative = async () => {
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: "betakaroten.plus — få 200 poeng",
+          text: `Bruk koden ${data.code} og få ${data.refereeBonus} velkomstpoeng på betakaroten.plus`,
+          url: data.link,
+        });
+      } catch {
+        // Bruker avbrøt — ingen handling.
+      }
+    } else {
+      copyLink();
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <h2 className="text-sm font-medium text-stone-500 uppercase tracking-wider">Verv en venn</h2>
+
+      <Card className="border-stone-200 bg-gradient-to-br from-emerald-50 to-stone-50" data-testid="card-referral-hero">
+        <CardContent className="p-6">
+          <div className="flex items-center gap-3 mb-3">
+            <Gift className="w-5 h-5 text-[#B8962E]" />
+            <p className="text-sm text-stone-700">
+              Få <strong>{data.rewardPerConversion} poeng</strong> for hver venn som bestiller — vennen får <strong>{data.refereeBonus} poeng</strong> i velkomstgave.
+            </p>
+          </div>
+          <div className="space-y-3">
+            <div>
+              <Label className="text-xs text-stone-500">Din verve-kode</Label>
+              <p className="text-2xl font-mono tracking-widest text-stone-900 mt-1" data-testid="text-referral-code">{data.code}</p>
+            </div>
+            <div>
+              <Label className="text-xs text-stone-500">Din verve-lenke</Label>
+              <div className="flex gap-2 mt-1">
+                <Input value={data.link} readOnly className="font-mono text-xs" data-testid="input-referral-link" />
+                <Button onClick={copyLink} size="sm" variant="outline" className="shrink-0" data-testid="button-copy-link">
+                  <Copy className="w-4 h-4 mr-1" />{copied ? "Kopiert" : "Kopier"}
+                </Button>
+                <Button onClick={shareNative} size="sm" className="bg-[#D4AF37] hover:bg-[#B8962E] text-black shrink-0" data-testid="button-share-link">
+                  <Share2 className="w-4 h-4 mr-1" />Del
+                </Button>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-2 gap-3">
+        <Card className="border-stone-200">
+          <CardContent className="p-4">
+            <p className="text-xs uppercase tracking-wider text-stone-500">Konverteringer</p>
+            <p className="text-2xl font-medium text-stone-900 mt-1" data-testid="text-referral-converted-count">{data.convertedCount}</p>
+          </CardContent>
+        </Card>
+        <Card className="border-stone-200">
+          <CardContent className="p-4">
+            <p className="text-xs uppercase tracking-wider text-stone-500">Totalt opptjent</p>
+            <p className="text-2xl font-medium text-stone-900 mt-1" data-testid="text-referral-total-points">
+              {data.totalRewardEarned.toLocaleString("nb-NO")}
+            </p>
+            <p className="text-xs text-stone-500">poeng</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <section>
+        <h3 className="text-xs font-medium text-stone-500 uppercase tracking-wider mb-2">Verve-historikk</h3>
+        <Card className="border-stone-200">
+          <CardContent className="p-0">
+            {data.history.length === 0 ? (
+              <p className="p-6 text-center text-stone-500 text-sm" data-testid="text-no-referrals">
+                Ingen vervinger ennå. Del lenken din for å komme i gang.
+              </p>
+            ) : (
+              <ul className="divide-y divide-stone-100">
+                {data.history.map((r) => (
+                  <li key={r.id} className="px-4 py-3 flex items-center justify-between text-sm" data-testid={`row-referral-${r.id}`}>
+                    <div>
+                      <p className="text-stone-900">
+                        {r.refereePhone || r.refereeEmail || "Ny venn"}
+                      </p>
+                      <p className="text-xs text-stone-500">
+                        {REFERRAL_STATUS_LABEL[r.status] ?? r.status}
+                        {r.convertedAt ? ` — ${formatNoDate(r.convertedAt)}` : ` — registrert ${formatNoDate(r.createdAt)}`}
+                      </p>
+                    </div>
+                    {r.status === "converted" && (
+                      <span className="text-sm font-medium text-emerald-700" data-testid={`text-referral-points-${r.id}`}>
+                        +{r.rewardPoints}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+    </div>
+  );
+}
+
 // ---------- Address ----------
 
 function AddressView({ customer }: { customer: PortalCustomer }) {
@@ -1374,6 +1749,8 @@ export default function MinSideApp() {
       <Switch>
         <Route path="/min-side" component={() => <Dashboard data={data} />} />
         <Route path="/min-side/bestillinger" component={() => <OrdersView />} />
+        <Route path="/min-side/lojalitet" component={() => <LoyaltyView />} />
+        <Route path="/min-side/verv" component={() => <ReferralsView />} />
         <Route path="/min-side/adresse" component={() => <AddressView customer={data.customer} />} />
         <Route path="/min-side/oppsigelse/:id">
           {(params) => <CancelView subscriptionId={params.id} data={data} />}

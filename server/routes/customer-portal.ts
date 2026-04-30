@@ -8,11 +8,14 @@ import {
   orderItems,
   subscriptionPlans,
   loyaltyTiers,
+  loyaltyRewards as loyaltyRewardsTable,
 } from "@shared/schema";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import * as portalStorage from "../storage/customer-portal";
 import * as subActions from "../services/subscription-actions";
 import * as subStorage from "../storage/subscriptions";
+import * as loyaltySvc from "../services/loyalty-service";
+import * as referralSvc from "../services/referral-service";
 import {
   formatNorwegianPhone,
   sendLoginCodeSMS,
@@ -1266,6 +1269,113 @@ export function registerCustomerPortalRoutes(app: Express) {
         city: parsed.data.city,
       },
     });
+  });
+
+  // ---------- Lojalitet & Verv-en-venn (Task #453) ----------
+  // Disse rutene speiler poeng-saldo, tier-progresjon, opptjenings-historikk
+  // og personlig verve-lenke til kunden. Re-bruker session-guarden.
+
+  app.get("/api/customer-portal/loyalty", requireCustomerSession, async (req, res) => {
+    try {
+      const snapshot = await loyaltySvc.getCustomerSnapshot(req.session.customerId!);
+      const ledger = await loyaltySvc.getLedger(req.session.customerId!, 50);
+      // Plukk de aktive belønningene knyttet til programmet så front-endet
+      // kan vise "innløsbart nå" basert på saldoen.
+      const rewards = snapshot.programId
+        ? await db
+            .select()
+            .from(loyaltyRewardsTable)
+            .where(
+              and(
+                eq(loyaltyRewardsTable.programId, snapshot.programId),
+                eq(loyaltyRewardsTable.isActive, true),
+              ),
+            )
+            .orderBy(loyaltyRewardsTable.pointsCost)
+        : [];
+      res.json({
+        balance: snapshot.pointsBalance,
+        lifetimePoints: snapshot.lifetimePoints,
+        currentTier: snapshot.tier,
+        nextTier: snapshot.nextTier,
+        pointsToNextTier: snapshot.pointsToNextTier,
+        ladder: snapshot.ladder,
+        history: ledger.map((l) => ({
+          id: l.id,
+          eventKind: l.eventKind,
+          points: l.points,
+          balanceAfter: l.balanceAfter,
+          orderId: l.orderId,
+          referralId: l.referralId,
+          note: l.note,
+          createdAt: l.createdAt,
+        })),
+        rewards: rewards.map((r) => ({
+          id: r.id,
+          name: r.name,
+          kind: r.kind,
+          pointsCost: r.pointsCost,
+          valueText: r.valueText,
+          canRedeem: snapshot.pointsBalance >= r.pointsCost,
+        })),
+      });
+    } catch (err) {
+      logger.error("CustomerPortal", `loyalty fetch failed: ${(err as Error).message}`);
+      res.status(500).json({ error: "Kunne ikke hente lojalitets-data" });
+    }
+  });
+
+  app.post("/api/customer-portal/loyalty/redeem", requireCustomerSession, async (req, res) => {
+    try {
+      const rewardId = String(req.body.rewardId ?? "").trim();
+      if (!rewardId) return res.status(400).json({ error: "rewardId må sendes med" });
+      const result = await loyaltySvc.redeemReward({ customerId: req.session.customerId!, rewardId });
+      res.json({
+        success: true,
+        rewardName: result.rewardName,
+        valueText: result.valueText,
+        pointsSpent: result.pointsCost,
+        balanceAfter: result.balanceAfter,
+      });
+    } catch (err) {
+      if (err instanceof loyaltySvc.InsufficientPointsError) {
+        return res.status(400).json({ error: err.message, required: err.required, available: err.available });
+      }
+      logger.error("CustomerPortal", `loyalty redeem failed: ${(err as Error).message}`);
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.get("/api/customer-portal/referrals", requireCustomerSession, async (req, res) => {
+    try {
+      const customerId = req.session.customerId!;
+      const { code } = await referralSvc.getOrCreateReferralCode(customerId);
+      const list = await referralSvc.listReferralsForCustomer(customerId);
+      const origin = req.headers.origin || `https://${req.headers.host}`;
+      const link = `${origin}/?ref=${encodeURIComponent(code)}`;
+      const converted = list.filter((r) => r.status === "converted");
+      const totalRewardEarned = converted.reduce((s, r) => s + r.rewardPointsReferrer, 0);
+      res.json({
+        code,
+        link,
+        rewardPerConversion: referralSvc.REFERRAL_REWARD_REFERRER_DEFAULT,
+        refereeBonus: referralSvc.REFERRAL_REWARD_REFEREE_DEFAULT,
+        convertedCount: converted.length,
+        totalRewardEarned,
+        history: list.map((r) => ({
+          id: r.id,
+          status: r.status,
+          refereePhone: r.refereePhone,
+          refereeEmail: r.refereeEmail,
+          rewardPoints: r.rewardPointsReferrer,
+          convertedAt: r.convertedAt,
+          createdAt: r.createdAt,
+        })),
+      });
+    } catch (err) {
+      logger.error("CustomerPortal", `referrals fetch failed: ${(err as Error).message}`);
+      res.status(500).json({ error: "Kunne ikke hente verve-data" });
+    }
   });
 }
 
