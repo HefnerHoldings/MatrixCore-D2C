@@ -118,6 +118,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       art: "Artikler",
       sider: "Sider",
       lp: "LandingsBygger",
+      // Task #482 — Tema- og blokk-system per front
+      tema: "Tema",
+      blokker: "BlokkBibliotek",
       prod: "Artikler",
       media: "Mediebibliotek",
       ko: "Artikler",

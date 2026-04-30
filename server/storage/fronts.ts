@@ -14,6 +14,10 @@ import {
   paymentMethods, type PaymentMethod, type InsertPaymentMethod,
   invoices, type Invoice, type InsertInvoice,
   emailOutbox, type EmailOutbox, type InsertEmailOutbox,
+  themes, type Theme, type InsertTheme,
+  frontThemeOverrides, type FrontThemeOverride, type InsertFrontThemeOverride,
+  blockDefinitions, type BlockDefinition, type InsertBlockDefinition,
+  blockVariants, type BlockVariant, type InsertBlockVariant,
   SYSTEM_SETTING_KEYS,
 } from "@shared/schema";
 
@@ -395,4 +399,149 @@ export async function backfillFrontUsersForExistingAdmins(): Promise<{ inserted:
   // Marker som ferdig — heretter kreves manuell handling for nye tildelinger.
   await setSystemSetting("front_users_backfill_done_at", new Date().toISOString());
   return { inserted, skipped: false };
+}
+
+// =====================================================================
+// THEMES & BLOCKS — Task #482
+// =====================================================================
+
+// ----- themes -----
+export async function getThemes(): Promise<Theme[]> {
+  return db.select().from(themes).orderBy(desc(themes.kind), themes.name);
+}
+
+export async function getThemeById(id: string): Promise<Theme | undefined> {
+  const [row] = await db.select().from(themes).where(eq(themes.id, id));
+  return row;
+}
+
+export async function getThemeBySlug(slug: string): Promise<Theme | undefined> {
+  const [row] = await db.select().from(themes).where(eq(themes.slug, slug));
+  return row;
+}
+
+export async function createTheme(data: InsertTheme): Promise<Theme> {
+  const [row] = await db.insert(themes).values(data).returning();
+  return row;
+}
+
+export async function updateTheme(id: string, data: Partial<InsertTheme>): Promise<Theme | undefined> {
+  const [row] = await db.update(themes)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(themes.id, id))
+    .returning();
+  return row;
+}
+
+export async function deleteTheme(id: string): Promise<boolean> {
+  const existing = await getThemeById(id);
+  if (!existing) return false;
+  if (existing.kind === "built_in") return false;
+  await db.delete(themes).where(eq(themes.id, id));
+  return true;
+}
+
+// ----- front_theme_overrides -----
+export async function getFrontThemeOverrides(): Promise<FrontThemeOverride[]> {
+  return db.select().from(frontThemeOverrides);
+}
+
+export async function getFrontThemeOverrideByFrontId(frontId: string): Promise<FrontThemeOverride | undefined> {
+  const [row] = await db.select().from(frontThemeOverrides).where(eq(frontThemeOverrides.frontId, frontId));
+  return row;
+}
+
+export async function upsertFrontThemeOverride(data: InsertFrontThemeOverride): Promise<FrontThemeOverride> {
+  const [row] = await db.insert(frontThemeOverrides)
+    .values(data)
+    .onConflictDoUpdate({
+      target: frontThemeOverrides.frontId,
+      set: {
+        themeId: data.themeId,
+        overrides: data.overrides ?? {},
+        blockOverrides: data.blockOverrides ?? {},
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+  return row;
+}
+
+export async function deleteFrontThemeOverride(frontId: string): Promise<boolean> {
+  const existing = await getFrontThemeOverrideByFrontId(frontId);
+  if (!existing) return false;
+  await db.delete(frontThemeOverrides).where(eq(frontThemeOverrides.frontId, frontId));
+  return true;
+}
+
+// ----- block_definitions -----
+export async function getBlockDefinitions(opts?: { activeOnly?: boolean }): Promise<BlockDefinition[]> {
+  const rows = await db.select().from(blockDefinitions).orderBy(desc(blockDefinitions.isCore), blockDefinitions.label);
+  if (opts?.activeOnly) return rows.filter((r) => r.isActive);
+  return rows;
+}
+
+export async function getBlockDefinitionById(id: string): Promise<BlockDefinition | undefined> {
+  const [row] = await db.select().from(blockDefinitions).where(eq(blockDefinitions.id, id));
+  return row;
+}
+
+export async function getBlockDefinitionByKind(kind: string): Promise<BlockDefinition | undefined> {
+  // Henter høyeste versjon for en gitt kind.
+  const rows = await db.select().from(blockDefinitions).where(eq(blockDefinitions.kind, kind)).orderBy(desc(blockDefinitions.version));
+  return rows[0];
+}
+
+export async function createBlockDefinition(data: InsertBlockDefinition): Promise<BlockDefinition> {
+  const [row] = await db.insert(blockDefinitions).values(data).returning();
+  return row;
+}
+
+export async function updateBlockDefinition(id: string, data: Partial<InsertBlockDefinition>): Promise<BlockDefinition | undefined> {
+  const [row] = await db.update(blockDefinitions)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(blockDefinitions.id, id))
+    .returning();
+  return row;
+}
+
+export async function deleteBlockDefinition(id: string): Promise<boolean> {
+  const existing = await getBlockDefinitionById(id);
+  if (!existing) return false;
+  if (existing.isCore) return false;
+  await db.delete(blockDefinitions).where(eq(blockDefinitions.id, id));
+  return true;
+}
+
+// ----- block_variants -----
+export async function getBlockVariants(opts?: { baseBlockId?: string }): Promise<BlockVariant[]> {
+  if (opts?.baseBlockId) {
+    return db.select().from(blockVariants).where(eq(blockVariants.baseBlockId, opts.baseBlockId)).orderBy(blockVariants.name);
+  }
+  return db.select().from(blockVariants).orderBy(blockVariants.name);
+}
+
+export async function getBlockVariantById(id: string): Promise<BlockVariant | undefined> {
+  const [row] = await db.select().from(blockVariants).where(eq(blockVariants.id, id));
+  return row;
+}
+
+export async function createBlockVariant(data: InsertBlockVariant): Promise<BlockVariant> {
+  const [row] = await db.insert(blockVariants).values(data).returning();
+  return row;
+}
+
+export async function updateBlockVariant(id: string, data: Partial<InsertBlockVariant>): Promise<BlockVariant | undefined> {
+  const [row] = await db.update(blockVariants)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(blockVariants.id, id))
+    .returning();
+  return row;
+}
+
+export async function deleteBlockVariant(id: string): Promise<boolean> {
+  const existing = await getBlockVariantById(id);
+  if (!existing) return false;
+  await db.delete(blockVariants).where(eq(blockVariants.id, id));
+  return true;
 }

@@ -203,6 +203,9 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "art",      label: "Artikler",            icon: <span>≡</span>, active: isActive("art") },
         { id: "sider",    label: "Sider",               icon: <span>▤</span>, active: isActive("sider") },
         { id: "lp",       label: "Landingsside-bygger", icon: <span>▦</span>, active: isActive("lp") },
+        // Task #482 — Tema- og blokk-system per front
+        { id: "tema",     label: "Tema",                icon: <span>◐</span>, active: isActive("tema") },
+        { id: "blokker",  label: "Blokk-bibliotek",     icon: <span>◫</span>, active: isActive("blokker") },
         { id: "prod",     label: "Produkt-tekster",     icon: <span>▣</span>, active: isActive("prod") },
         { id: "media",    label: "Mediebibliotek",      icon: <span>◧</span>, active: isActive("media") },
       ],

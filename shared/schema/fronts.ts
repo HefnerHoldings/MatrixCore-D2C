@@ -474,3 +474,178 @@ export const insertFrontUserSchema = createInsertSchema(frontUsers).omit({
 });
 export type InsertFrontUser = z.infer<typeof insertFrontUserSchema>;
 export type FrontUser = typeof frontUsers.$inferSelect;
+
+// =====================================================================
+// THEME- OG BLOKK-SYSTEM PER FRONT — Task #482
+//
+// `themes` lagrer gjenbrukbare tema-templater (built_in eller custom). Hver
+// front kan velge ett aktivt tema og overstyre enkeltverdier per front via
+// `front_theme_overrides`. Block-biblioteket er flyttet ut av React-koden
+// til `block_definitions` så nye blokk-typer kan legges til uten release;
+// admin kan lage egne `block_variants` med justerte standardverdier.
+// =====================================================================
+
+export const THEME_KINDS = ["built_in", "custom"] as const;
+export type ThemeKind = typeof THEME_KINDS[number];
+
+// Strukturert form av et tema. JSONB i DB, men typed for TS-konsumenter.
+export interface ThemeDefinition {
+  fonts: {
+    heading: string;     // CSS font-family stack
+    body: string;
+    scale: number;       // 0.875 - 1.25, multiplier på base-font
+  };
+  colors: {
+    primary: string;     // Hex
+    secondary: string;
+    accent: string;
+    background: string;
+    surface: string;
+    text: string;
+    muted: string;
+    border: string;
+  };
+  radius: {
+    sm: number;          // px
+    md: number;
+    lg: number;
+  };
+  shadows: {
+    card: string;        // CSS box-shadow value
+    button: string;
+  };
+  buttons: {
+    style: "rounded" | "pill" | "square";
+    weight: "regular" | "medium" | "bold";
+  };
+  hero: {
+    style: "fullbleed" | "split" | "minimal" | "magazine";
+    overlay: number;     // 0-100, % bg overlay opacity
+  };
+}
+
+export const themes = pgTable("themes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  description: text("description"),
+  kind: text("kind").notNull().default("custom"),  // ThemeKind
+  // Strukturert ThemeDefinition-objekt (se interface over).
+  definition: jsonb("definition").notNull().default(sql`'{}'::jsonb`),
+  previewImageUrl: text("preview_image_url"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("themes_kind_idx").on(table.kind),
+  index("themes_slug_idx").on(table.slug),
+]);
+
+export const insertThemeSchema = createInsertSchema(themes).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertTheme = z.infer<typeof insertThemeSchema>;
+export type Theme = typeof themes.$inferSelect;
+
+// front_theme_overrides — kobling front ↔ tema + per-front overstyringer.
+// `overrides` har samme form som ThemeDefinition men alle felt er valgfrie
+// (deep-merge på frontend). `blockOverrides` er et map { blockKind →
+// { defaultProps?, defaultStyling? } } så samme blokk kan se annerledes ut
+// per front uten å lage en hel ny variant.
+export const frontThemeOverrides = pgTable("front_theme_overrides", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  themeId: varchar("theme_id").notNull(),
+  overrides: jsonb("overrides").notNull().default(sql`'{}'::jsonb`),
+  blockOverrides: jsonb("block_overrides").notNull().default(sql`'{}'::jsonb`),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("front_theme_overrides_front_uq").on(table.frontId),
+  index("front_theme_overrides_theme_idx").on(table.themeId),
+]);
+
+export const insertFrontThemeOverrideSchema = createInsertSchema(frontThemeOverrides).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertFrontThemeOverride = z.infer<typeof insertFrontThemeOverrideSchema>;
+export type FrontThemeOverride = typeof frontThemeOverrides.$inferSelect;
+
+// block_definitions — katalog over blokk-typer. Tilsvarer Gutenberg sitt
+// register_block_type. Hardkodet bibliotek i LandingsBygger er seedet
+// herfra ved oppstart.
+export interface BlockFieldSpec {
+  key: string;
+  label: string;
+  type: "text" | "textarea" | "url" | "color" | "image" | "select" | "number" | "boolean";
+  options?: string[];      // for "select"
+  default?: unknown;
+}
+
+export interface BlockDefaultStyling {
+  background?: string;
+  textColor?: string;
+  paddingY?: number;
+  paddingX?: number;
+  align?: "left" | "center" | "right";
+}
+
+export const blockDefinitions = pgTable("block_definitions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Stabil kind-nøkkel ("hero", "split", "carou", …). LandingsBygger og
+  // resten av kodebasen refererer til denne — IKKE id.
+  kind: text("kind").notNull(),
+  version: integer("version").notNull().default(1),
+  label: text("label").notNull(),
+  icon: text("icon").notNull().default("◧"),
+  description: text("description").notNull().default(""),
+  // BlockFieldSpec[] — hvilke felter blokken eksponerer i editor-panelet.
+  schema: jsonb("schema").notNull().default(sql`'[]'::jsonb`),
+  // BlockDefaultStyling — default farge/padding/etc.
+  defaultStyling: jsonb("default_styling").notNull().default(sql`'{}'::jsonb`),
+  // Default-verdier for hver field-key (key → value).
+  defaultProps: jsonb("default_props").notNull().default(sql`'{}'::jsonb`),
+  // Core-blokker leveres med koden og kan ikke slettes (kun deaktiveres).
+  isCore: boolean("is_core").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("block_definitions_kind_version_uq").on(table.kind, table.version),
+  index("block_definitions_kind_idx").on(table.kind),
+  index("block_definitions_active_idx").on(table.isActive),
+]);
+
+export const insertBlockDefinitionSchema = createInsertSchema(blockDefinitions).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertBlockDefinition = z.infer<typeof insertBlockDefinitionSchema>;
+export type BlockDefinition = typeof blockDefinitions.$inferSelect;
+
+// block_variants — kopi av en eksisterende blokk-definisjon med justerte
+// standardverdier. Vises i bygge-biblioteket sammen med base-blokken.
+export const blockVariants = pgTable("block_variants", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  baseBlockId: varchar("base_block_id").notNull(),
+  name: text("name").notNull(),
+  description: text("description"),
+  // Partial<{ defaultProps, defaultStyling }>.
+  overrides: jsonb("overrides").notNull().default(sql`'{}'::jsonb`),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("block_variants_base_idx").on(table.baseBlockId),
+  index("block_variants_active_idx").on(table.isActive),
+]);
+
+export const insertBlockVariantSchema = createInsertSchema(blockVariants).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertBlockVariant = z.infer<typeof insertBlockVariantSchema>;
+export type BlockVariant = typeof blockVariants.$inferSelect;

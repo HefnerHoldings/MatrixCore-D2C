@@ -109,6 +109,7 @@ import { registerCommunicationLogRoutes } from "./routes/communication-log";
 import emailTemplateRoutes from "./routes/email-templates";
 import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
+import { registerThemesRoutes } from "./routes/themes";
 import { frontMiddleware } from "./middleware/front";
 import { ensureDefaultFront } from "./storage/fronts";
 
@@ -240,6 +241,7 @@ export async function registerRoutes(
   // Setup-wizard + multi-front CRUD.
   registerSetupRoutes(app);
   registerFrontsRoutes(app);
+  registerThemesRoutes(app);
 
   // Engine SDK — drop-in JS for eksterne tenants (Invoyo m.fl.). Serveres
   // fra `public/sdk/v1/*`. Egen mount så CDN-cache + CORS kan settes

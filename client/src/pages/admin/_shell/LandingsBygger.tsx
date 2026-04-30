@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav, useNerveNavSelect } from "./_shell";
-import { useCampaignPages, formatRelative, type CampaignPage } from "@/hooks/useAdminApi";
+import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPage } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
 
@@ -23,18 +23,9 @@ function statusInfo(s: string): { label: string; tone: "ok" | "warn" | "crit" | 
 }
 
 
-type Block = { id: string; navn: string; ikon: string; beskrivelse: string };
-
-const bibliotek: Block[] = [
-  { id: "hero",   navn: "Topp-banner",   ikon: "◧", beskrivelse: "Stor tittel + bilde + CTA" },
-  { id: "split",  navn: "Bilde + tekst", ikon: "▤", beskrivelse: "To-kolonne med media" },
-  { id: "carou",  navn: "Karusell",      ikon: "▦", beskrivelse: "Bilde-galleri" },
-  { id: "quiz",   navn: "Quiz",          ikon: "◇", beskrivelse: "Spørsmål → produktforslag" },
-  { id: "test",   navn: "Vitnesbyrd",    ikon: "★", beskrivelse: "Sitater fra kunder" },
-  { id: "faq",    navn: "Vanlige spørsmål", ikon: "≡", beskrivelse: "Spørsmål og svar i accordion" },
-  { id: "pris",   navn: "Pris",          ikon: "$", beskrivelse: "Pakker og pris-bokser" },
-  { id: "cta",    navn: "CTA",           ikon: "→", beskrivelse: "Avsluttende handling" },
-];
+// Task #482 — Blokk-bibliotek leses nå fra DB (block_definitions),
+// ikke som en hardkodet konstant. Definisjoner administreres i
+// «Innhold → Blokk-bibliotek»-siden.
 
 type CanvasBlock = { id: string; navn: string; ikon: string; preview: string; aktiv?: boolean };
 
@@ -50,6 +41,8 @@ export default function LandingsBygger() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "innhold");
   const pagesQ = useCampaignPages();
+  const blocksQ = useBlockDefinitions({ activeOnly: true });
+  const bibliotek = useMemo(() => blocksQ.data ?? [], [blocksQ.data]);
   const all = useMemo(() => pagesQ.data ?? [], [pagesQ.data]);
   const drafts = useMemo(() => {
     return [...all]
@@ -173,22 +166,29 @@ export default function LandingsBygger() {
 
       <div className="grid grid-cols-12 gap-4">
         <Card title="Blokk-bibliotek" subtitle="Dra inn på kanvas" className="col-span-3">
-          <ul className="space-y-1.5">
-            {bibliotek.map((b) => (
-              <li
-                key={b.id}
-                className="flex items-start gap-2 px-2 py-2 rounded border border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-grab transition"
-                data-testid={`block-library-${b.id}`}
-              >
-                <span className="text-slate-400 text-[12px] font-mono pt-0.5 select-none" aria-hidden="true">≡</span>
-                <div className="w-7 h-7 rounded bg-slate-100 grid place-items-center text-slate-600 text-[14px] shrink-0">{b.ikon}</div>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[12px] font-semibold text-slate-800 leading-tight">{b.navn}</div>
-                  <div className="text-[10px] text-slate-500 leading-tight mt-0.5">{b.beskrivelse}</div>
-                </div>
-              </li>
-            ))}
-          </ul>
+          {blocksQ.isLoading && <StateNote testId="state-blocks-loading">Henter blokk-typer…</StateNote>}
+          {blocksQ.isError && <StateNote testId="state-blocks-error">Kunne ikke hente blokk-typer.</StateNote>}
+          {blocksQ.isSuccess && bibliotek.length === 0 && (
+            <StateNote testId="state-blocks-empty">Ingen blokk-typer aktivert. Aktiver dem under «Blokk-bibliotek».</StateNote>
+          )}
+          {blocksQ.isSuccess && bibliotek.length > 0 && (
+            <ul className="space-y-1.5">
+              {bibliotek.map((b) => (
+                <li
+                  key={b.id}
+                  className="flex items-start gap-2 px-2 py-2 rounded border border-slate-200 hover:border-slate-300 hover:bg-slate-50 cursor-grab transition"
+                  data-testid={`block-library-${b.kind}`}
+                >
+                  <span className="text-slate-400 text-[12px] font-mono pt-0.5 select-none" aria-hidden="true">≡</span>
+                  <div className="w-7 h-7 rounded bg-slate-100 grid place-items-center text-slate-600 text-[14px] shrink-0">{b.icon}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[12px] font-semibold text-slate-800 leading-tight">{b.label}</div>
+                    <div className="text-[10px] text-slate-500 leading-tight mt-0.5">{b.description}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
 
         <Card
