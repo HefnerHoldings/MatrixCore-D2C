@@ -13,6 +13,7 @@
 //   - PATCH  /api/admin/connectors/mappings/:mappingId
 //   - DELETE /api/admin/connectors/mappings/:mappingId
 //   - GET    /api/admin/connectors/:id/inbox
+//   - GET    /api/admin/connectors/inbox/:inboxId
 //   - POST   /api/admin/connectors/inbox/:inboxId/replay
 //   - GET    /api/admin/connectors/:id/audit
 
@@ -473,6 +474,20 @@ export function registerAdminConnectorRoutes(app: Express): void {
       ? await query.where(conds.length === 1 ? conds[0] : and(...conds))
       : await query;
     res.json({ inbox: rows });
+  });
+
+  // Task #514 — full payload-detalj for én inbox-rad. Brukes av admin-UI
+  // når en mapping-helse-merkelapp åpnes for å vise hele payloaden (uten
+  // 600-tegns avkortning) slik at admin kan navigere JSON-treet og
+  // velge ny sourcePath direkte.
+  app.get("/api/admin/connectors/inbox/:inboxId", requireAdmin, async (req: Request, res: Response) => {
+    const [row] = await db
+      .select()
+      .from(webhookInbox)
+      .where(eq(webhookInbox.id, req.params.inboxId))
+      .limit(1);
+    if (!row) return res.status(404).json({ ok: false, error: "not_found" });
+    res.json({ inbox: row });
   });
 
   app.post("/api/admin/connectors/inbox/:inboxId/replay", requireAdmin, async (req: Request, res: Response) => {
