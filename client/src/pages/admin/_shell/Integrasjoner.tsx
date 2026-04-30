@@ -63,6 +63,22 @@ interface WebhookMapping {
   isActive: boolean;
 }
 
+// Task #495 — produksjons-helse for én mapping mot siste 100 webhooks.
+interface MappingHealthRow {
+  mappingId: string;
+  evaluated: number;          // antall innbokser hvor regelens event-type matchet
+  hits: number;               // antall som ga en non-null/undefined verdi
+  hitRate: number | null;     // hits/evaluated, eller null når evaluated=0
+  failureExample: {
+    inboxId: string;
+    eventType: string | null;
+    createdAt: string;
+    reason: "undefined" | "error";
+    errorMessage?: string;
+    payloadPreview: string;
+  } | null;
+}
+
 interface InboxItem {
   id: string;
   connectorId: string;
@@ -313,6 +329,12 @@ function ConnectorDetail({ connector, schema }: { connector: InstalledConnector;
     queryKey: [`/api/admin/connectors/${connector.id}/mappings`],
     queryFn: () => api(`/api/admin/connectors/${connector.id}/mappings`),
   });
+  const mappingHealthQ = useQuery<{ totalInbox: number; health: MappingHealthRow[] }>({
+    queryKey: [`/api/admin/connectors/${connector.id}/mappings/health`],
+    queryFn: () => api(`/api/admin/connectors/${connector.id}/mappings/health`),
+    // Drift-tall — refresh hvert 30s slik at admin ser nye webhooks "live".
+    refetchInterval: 30_000,
+  });
   const inboxQ = useQuery<{ inbox: InboxItem[] }>({
     queryKey: [`/api/admin/connectors/${connector.id}/inbox`],
     queryFn: () => api(`/api/admin/connectors/${connector.id}/inbox`),
@@ -423,7 +445,12 @@ function ConnectorDetail({ connector, schema }: { connector: InstalledConnector;
 
         {/* Mapping-editor (kun for connectors med webhooks) */}
         {schema.supportsWebhooks ? (
-          <MappingEditor connectorId={connector.id} mappings={mappingsQ.data?.mappings ?? []} />
+          <MappingEditor
+            connectorId={connector.id}
+            mappings={mappingsQ.data?.mappings ?? []}
+            health={mappingHealthQ.data?.health ?? []}
+            totalInbox={mappingHealthQ.data?.totalInbox ?? 0}
+          />
         ) : null}
 
         {/* Inbox */}
@@ -572,7 +599,17 @@ function pathSegmentForKey(key: string): string {
   return `["${key.replace(/"/g, '\\"')}"]`;
 }
 
-function MappingEditor({ connectorId, mappings }: { connectorId: string; mappings: WebhookMapping[] }) {
+function MappingEditor({
+  connectorId,
+  mappings,
+  health,
+  totalInbox,
+}: {
+  connectorId: string;
+  mappings: WebhookMapping[];
+  health: MappingHealthRow[];
+  totalInbox: number;
+}) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<DraftRule>({ sourceEventType: "*", sourcePath: "$", targetEvent: "", transform: "identity" });
   const [payloadText, setPayloadText] = useState<string>(SAMPLE_PAYLOADS[0].value);
@@ -726,21 +763,28 @@ function MappingEditor({ connectorId, mappings }: { connectorId: string; mapping
       </div>
 
       {/* ------ Lagrede mappinger ------ */}
-      <strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>
-        Lagrede mappinger ({mappings.length})
-      </strong>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
+        <strong style={{ fontSize: 13 }}>
+          Lagrede mappinger ({mappings.length})
+        </strong>
+        <span data-testid="text-mapping-health-summary" style={{ fontSize: 11, opacity: 0.7 }}>
+          Drift-helse basert på siste {totalInbox} webhook{totalInbox === 1 ? "" : "s"}
+        </span>
+      </div>
       <div style={{ display: "grid", gap: 4, marginBottom: 12 }}>
         {mappings.length === 0 ? (
           <span style={{ opacity: 0.6, fontSize: 12 }}>Ingen mappinger lagret ennå.</span>
         ) : null}
         {mappings.map((m) => {
           const report = testReport?.perRule.find((r) => r.id === m.id);
+          const h = health.find((row) => row.mappingId === m.id);
           return (
-            <div key={m.id} data-testid={`row-mapping-${m.id}`} style={{ display: "grid", gridTemplateColumns: "180px 1fr 1fr 120px 1fr auto", gap: 8, fontSize: 12, padding: 6, background: "#0e1620", borderRadius: 4, alignItems: "center" }}>
+            <div key={m.id} data-testid={`row-mapping-${m.id}`} style={{ display: "grid", gridTemplateColumns: "180px 1fr 1fr 110px 140px 1fr auto", gap: 8, fontSize: 12, padding: 6, background: "#0e1620", borderRadius: 4, alignItems: "center" }}>
               <span>{m.sourceEventType}</span>
               <code>{m.sourcePath}</code>
               <code>→ {m.targetEvent}</code>
               <span>{m.transform}</span>
+              <MappingHealthBadge mappingId={m.id} health={h} />
               <span data-testid={`text-mapping-result-${m.id}`} style={{ fontFamily: "monospace", fontSize: 11, color: report?.error ? "#ef9c9c" : report?.skipped ? "#c0c0a0" : "#7be07b" }}>
                 {report?.error ? `feil: ${report.error}` : report?.skipped ? `skip: ${report.reason}` : report ? formatValue(report.value) : ""}
               </span>
@@ -792,6 +836,86 @@ function MappingEditor({ connectorId, mappings }: { connectorId: string; mapping
         </div>
       ) : null}
     </div>
+  );
+}
+
+// Task #495 — Drift-helse-merkelapp pr. mapping. Viser hits/total + prosent
+// og fargelegger basert på terskler. Tooltip (title-attribute) gir et
+// klipp av en payload hvor regelen feilet.
+function MappingHealthBadge({
+  mappingId,
+  health,
+}: {
+  mappingId: string;
+  health: MappingHealthRow | undefined;
+}) {
+  const baseStyle: CSSProperties = {
+    fontSize: 11,
+    fontFamily: "monospace",
+    padding: "2px 6px",
+    borderRadius: 3,
+    border: "1px solid",
+    cursor: "help",
+    whiteSpace: "nowrap",
+    textAlign: "center",
+  };
+  if (!health) {
+    return (
+      <span
+        data-testid={`text-mapping-health-${mappingId}`}
+        style={{ ...baseStyle, color: "#7d8a96", borderColor: "#1f2d3d", background: "#0a1218" }}
+        title="Drift-helse lastes…"
+      >
+        …
+      </span>
+    );
+  }
+  if (health.evaluated === 0) {
+    return (
+      <span
+        data-testid={`text-mapping-health-${mappingId}`}
+        style={{ ...baseStyle, color: "#9bb0c0", borderColor: "#2d3d4f", background: "#101820" }}
+        title="Ingen webhooks med matchende event-type i utvalget — ikke nok data til å vurdere drift-helse."
+      >
+        ingen data
+      </span>
+    );
+  }
+  const pct = Math.round((health.hitRate ?? 0) * 100);
+  const isWarn = pct < 50;
+  const isPerfect = pct === 100;
+  const color = isWarn ? "#ef9c9c" : isPerfect ? "#7be07b" : "#e0c97b";
+  const border = isWarn ? "#5e2d2d" : isPerfect ? "#2d5e3a" : "#5e4f2d";
+  const bg = isWarn ? "#3a1414" : isPerfect ? "#10241a" : "#2a2210";
+
+  // Bygg tooltip — mest verdifullt: et eksempel på en payload som feilet,
+  // slik at admin raskt ser hvorfor regelen ikke matcher.
+  const tooltipParts: string[] = [
+    `${health.hits} av ${health.evaluated} webhooks ga en verdi (${pct}%).`,
+  ];
+  if (isWarn) tooltipParts.push("⚠ Under 50% — sjekk om sourcePath er ute av synk med leverandørens payload.");
+  if (health.failureExample) {
+    const fe = health.failureExample;
+    tooltipParts.push("");
+    tooltipParts.push(`Eksempel på webhook som feilet (${fe.createdAt}):`);
+    if (fe.eventType) tooltipParts.push(`  event-type: ${fe.eventType}`);
+    tooltipParts.push(
+      fe.reason === "error"
+        ? `  feil: ${fe.errorMessage ?? "ukjent"}`
+        : "  regelen returnerte undefined for denne payloaden",
+    );
+    tooltipParts.push(`  payload: ${fe.payloadPreview}`);
+  }
+
+  return (
+    <span
+      data-testid={`text-mapping-health-${mappingId}`}
+      data-warn={isWarn ? "true" : "false"}
+      style={{ ...baseStyle, color, borderColor: border, background: bg }}
+      title={tooltipParts.join("\n")}
+    >
+      {isWarn ? "⚠ " : ""}{pct}% ({health.hits}/{health.evaluated})
+    </span>
   );
 }
 

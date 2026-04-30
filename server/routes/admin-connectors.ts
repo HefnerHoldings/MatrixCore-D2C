@@ -361,6 +361,88 @@ export function registerAdminConnectorRoutes(app: Express): void {
     res.json({ ok: true, result, perRule });
   });
 
+  // -------- Mapping-health: per-regel treffrate mot siste 100 webhooks --------
+  // Task #495 — Drift-helse for mappinger. For hver lagret regel rapporterer
+  // vi hvor mange av de siste innkomne webhooks (filtrert på regelens
+  // sourceEventType) som faktisk ga en verdi via extractValue/applyTransform,
+  // og leverer et eksempel på en payload hvor regelen feilet/returnerte
+  // undefined. Brukes av admin-UI til å flagge mappinger som er ute av
+  // synk med leverandørens payload-struktur.
+  app.get("/api/admin/connectors/:id/mappings/health", requireAdmin, async (req: Request, res: Response) => {
+    const connectorId = req.params.id;
+    const mappings = await db
+      .select()
+      .from(webhookMappings)
+      .where(eq(webhookMappings.connectorId, connectorId));
+    const inboxItems = await db
+      .select()
+      .from(webhookInbox)
+      .where(eq(webhookInbox.connectorId, connectorId))
+      .orderBy(desc(webhookInbox.createdAt))
+      .limit(100);
+
+    const PAYLOAD_PREVIEW_MAX = 600;
+
+    const health = mappings.map((m) => {
+      let evaluated = 0;
+      let hits = 0;
+      let failureExample: {
+        inboxId: string;
+        eventType: string | null;
+        createdAt: string;
+        reason: "undefined" | "error";
+        errorMessage?: string;
+        payloadPreview: string;
+      } | null = null;
+
+      for (const item of inboxItems) {
+        // Hvis regelen er bundet til en spesifikk event-type, hopp over
+        // inbox-poster som ikke matcher — slike teller verken som hit eller miss.
+        if (m.sourceEventType !== "*" && m.sourceEventType !== item.eventType) continue;
+        evaluated++;
+        let success = false;
+        let reason: "undefined" | "error" = "undefined";
+        let errorMessage: string | undefined;
+        try {
+          const raw = extractValue(item.rawPayload, m.sourcePath);
+          const value = applyTransform(raw, m.transform as Transform);
+          if (value !== undefined && value !== null) {
+            success = true;
+          }
+        } catch (err) {
+          reason = "error";
+          errorMessage = String((err as Error)?.message ?? err);
+        }
+        if (success) {
+          hits++;
+        } else if (!failureExample) {
+          const payloadStr = JSON.stringify(item.rawPayload);
+          failureExample = {
+            inboxId: item.id,
+            eventType: item.eventType,
+            createdAt: item.createdAt instanceof Date ? item.createdAt.toISOString() : String(item.createdAt),
+            reason,
+            errorMessage,
+            payloadPreview:
+              payloadStr.length > PAYLOAD_PREVIEW_MAX
+                ? payloadStr.slice(0, PAYLOAD_PREVIEW_MAX) + "…"
+                : payloadStr,
+          };
+        }
+      }
+
+      return {
+        mappingId: m.id,
+        evaluated,
+        hits,
+        hitRate: evaluated > 0 ? hits / evaluated : null,
+        failureExample,
+      };
+    });
+
+    res.json({ totalInbox: inboxItems.length, health });
+  });
+
   // -------- Inbox / replay --------
   app.get("/api/admin/connectors/:id/inbox", requireAdmin, async (req, res: Response) => {
     const rows = await db.select().from(webhookInbox).where(eq(webhookInbox.connectorId, req.params.id))
