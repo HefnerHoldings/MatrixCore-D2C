@@ -7,6 +7,7 @@ export * from "./schema/intelligence";
 export * from "./schema/fronts";
 export * from "./schema/payments";
 export * from "./schema/billing";
+export * from "./schema/tenant-billing";
 export * from "./schema/accounting";
 export * from "./schema/checkout";
 export * from "./schema/behavioral";

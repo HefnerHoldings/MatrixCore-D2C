@@ -46,6 +46,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       fronts: "Fronts",
       // Task #480 — Network-admin (super-admin oversikt over alle fronter)
       network: "NetworkAdmin",
+      // Task #486 — SaaS-økonomi: tenant-fakturering, ressursforbruk, rate-limit
+      "plattform-fakturering": "PlattformFakturering",
       // Regnskaps-rapporter (Task #228)
       "regnskap-rapport": "RegnskapsRapport",
       // Driftskø — operativ kø av jobber (Task #429)

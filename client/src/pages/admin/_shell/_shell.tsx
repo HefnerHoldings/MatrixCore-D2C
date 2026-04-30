@@ -463,9 +463,11 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
     {
       label: "MULTI-FRONT",
       items: [
-        { id: "setup",     label: "Setup-wizard",        icon: <span>◐</span>, active: isActive("setup") },
-        { id: "fronts",    label: "Fronter",             icon: <span>◧</span>, active: isActive("fronts") },
-        { id: "network",   label: "Nettverk-admin",      icon: <span>◑</span>, active: isActive("network") },
+        { id: "setup",                 label: "Setup-wizard",         icon: <span>◐</span>, active: isActive("setup") },
+        { id: "fronts",                label: "Fronter",              icon: <span>◧</span>, active: isActive("fronts") },
+        { id: "network",               label: "Nettverk-admin",       icon: <span>◑</span>, active: isActive("network") },
+        // Task #486 — SaaS-økonomi: plattform-fakturering, kvoter, rate-limit
+        { id: "plattform-fakturering", label: "Plattform-fakturering", icon: <span>$</span>, active: isActive("plattform-fakturering") },
       ],
     },
     {

@@ -25,6 +25,9 @@ interface LogAndSendOptions {
   relatedEntityType?: string;
   relatedEntityId?: string;
   metadata?: Record<string, unknown>;
+  // Task #486 — front-id for tenant-billing-måling. Best-effort: hvis null
+  // (system-mail uten kjent front), telles ikke på noen kvote.
+  frontId?: string | null;
 }
 
 async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<void> {
@@ -53,6 +56,13 @@ async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<v
       relatedEntityId: options.relatedEntityId || null,
       metadata: metaWithId,
     });
+    // Task #486 — tenant-billing-måling (best-effort, kaster aldri).
+    if (options.frontId) {
+      try {
+        const { recordUsage } = await import("./services/tenant-billing/meters");
+        await recordUsage(options.frontId, "emails", 1);
+      } catch { /* ignore */ }
+    }
   } catch (error) {
     await logCommunication({
       channel: "email",
@@ -564,6 +574,8 @@ export async function sendGenericEmail(params: {
   relatedEntityType?: string;
   relatedEntityId?: string;
   metadata?: Record<string, unknown>;
+  // Task #486 — front-id for tenant-billing-måling.
+  frontId?: string | null;
 }): Promise<{ ok: boolean; error?: string }> {
   try {
     const { client, fromEmail } = await getResendClient();
@@ -579,6 +591,7 @@ export async function sendGenericEmail(params: {
       relatedEntityType: params.relatedEntityType,
       relatedEntityId: params.relatedEntityId,
       metadata: params.metadata,
+      frontId: params.frontId ?? null,
     });
     return { ok: true };
   } catch (error) {

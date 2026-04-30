@@ -25,6 +25,8 @@ async function sendTwilioMessageWithLog(args: {
   type: string;
   relatedEntityType?: string | null;
   relatedEntityId?: string | null;
+  // Task #486 — front-id for tenant-billing-måling. Best-effort.
+  frontId?: string | null;
 }): Promise<{ sid: string; status: string }> {
   const { storage } = await import("./storage");
   const callbackUrl = getTwilioStatusCallbackUrl();
@@ -48,6 +50,15 @@ async function sendTwilioMessageWithLog(args: {
     });
   } catch (err) {
     console.error("[SMS] sms_log insert failed:", err);
+  }
+  // Task #486 — meter SMS-bruk per front. Tell antall segmenter (fakturert
+  // per segment, ikke per melding). Best-effort.
+  if (args.frontId) {
+    try {
+      const segs = msg.numSegments ? Number(msg.numSegments) : 1;
+      const { recordUsage } = await import("./services/tenant-billing/meters");
+      await recordUsage(args.frontId, "sms", segs > 0 ? segs : 1);
+    } catch { /* ignore */ }
   }
   return { sid: msg.sid, status: msg.status ?? "queued" };
 }
@@ -122,13 +133,15 @@ export async function sendGenericSms(params: {
   type?: string;
   relatedEntityType?: string;
   relatedEntityId?: string;
+  // Task #486 — front-id for tenant-billing-måling.
+  frontId?: string | null;
 }): Promise<{ ok: boolean; error?: string }> {
   try {
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();
     if (!fromNumber) return { ok: false, error: "Twilio from-number ikke konfigurert" };
     const toFormatted = formatNorwegianPhone(params.to);
-    await client.messages.create({ body: params.body, from: fromNumber, to: toFormatted });
+    const sent = await client.messages.create({ body: params.body, from: fromNumber, to: toFormatted });
     await logSms({
       type: params.type ?? "marketing_generic",
       recipientAddress: toFormatted,
@@ -139,6 +152,13 @@ export async function sendGenericSms(params: {
       relatedEntityType: params.relatedEntityType,
       relatedEntityId: params.relatedEntityId,
     });
+    if (params.frontId) {
+      try {
+        const segs = sent?.numSegments ? Number(sent.numSegments) : 1;
+        const { recordUsage } = await import("./services/tenant-billing/meters");
+        await recordUsage(params.frontId, "sms", segs > 0 ? segs : 1);
+      } catch { /* ignore */ }
+    }
     return { ok: true };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);

@@ -111,7 +111,9 @@ import emailTemplateRoutes from "./routes/email-templates";
 import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
 import { registerThemesRoutes } from "./routes/themes";
+import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { frontMiddleware } from "./middleware/front";
+import { tenantRateLimit } from "./middleware/tenant-rate-limit";
 import { ensureDefaultFront } from "./storage/fronts";
 
 function csrfProtection(req: Request, res: Response, next: NextFunction) {
@@ -249,6 +251,11 @@ export async function registerRoutes(
 
   // Per-request front-resolver. Setter `req.front`. Må komme før routes.
   app.use(frontMiddleware);
+
+  // Task #486 — per-front rate-limit (token-bucket / 60s) på admin-API.
+  // Returnerer 429 + Retry-After. Hopper over for superadmin (ingen frontId
+  // i session) og uautentiserte forespørsler.
+  app.use("/api/admin", tenantRateLimit);
 
   // Setup-wizard + multi-front CRUD.
   registerSetupRoutes(app);
@@ -654,6 +661,8 @@ export async function registerRoutes(
   register3PLRoutes(app);
   registerBillingAdminRoutes(app);
   registerWithdrawalsAdminRoutes(app);
+  // Task #486 — SaaS-økonomi: tenant-fakturering + per-front rate-limit.
+  registerTenantBillingRoutes(app);
   // Task #449 — GDPR/DSAR-køens admin-API + CMP-redaktørens admin/public-API.
   const { registerDsarAdminRoutes } = await import("./routes/dsar-admin");
   registerDsarAdminRoutes(app);

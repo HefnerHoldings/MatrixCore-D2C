@@ -157,6 +157,9 @@ export interface CallAIOptions {
   system?: string;
   temperature?: number;
   forceProvider?: AIProvider;
+  // Task #486 — front-id for tenant-billing-måling. Best-effort: hvis null,
+  // telles ikke på noen kvote (system-bruk uten kjent front).
+  frontId?: string | null;
 }
 
 export interface CallAIResult {
@@ -215,18 +218,34 @@ async function callOpenAI(options: CallAIOptions): Promise<CallAIResult> {
   };
 }
 
+async function meterAiUsage(frontId: string | null | undefined, result: CallAIResult): Promise<void> {
+  // Task #486 — best-effort tenant-billing-måling for AI-tokens.
+  if (!frontId) return;
+  try {
+    const total = (result.inputTokens || 0) + (result.outputTokens || 0);
+    if (total <= 0) return;
+    const { recordUsage } = await import("./services/tenant-billing/meters");
+    await recordUsage(frontId, "ai_tokens", total);
+  } catch { /* ignore */ }
+}
+
 export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
   if (options.forceProvider === "openai") {
-    return callOpenAI(options);
+    const r = await callOpenAI(options);
+    await meterAiUsage(options.frontId, r);
+    return r;
   }
   if (options.forceProvider === "anthropic") {
-    return callAnthropic(options);
+    const r = await callAnthropic(options);
+    await meterAiUsage(options.frontId, r);
+    return r;
   }
 
   if (state.activeProvider === "anthropic" && state.anthropicAvailable) {
     try {
       const result = await callAnthropic(options);
       resetOnSuccess();
+      await meterAiUsage(options.frontId, result);
       return result;
     } catch (error) {
       logger.warn("AIProvider", "Anthropic call failed, attempting fallback", {
@@ -239,6 +258,7 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
         try {
           const retryResult = await callAnthropic(options);
           resetOnSuccess();
+          await meterAiUsage(options.frontId, retryResult);
           return retryResult;
         } catch (retryError) {
           logger.warn("AIProvider", "Anthropic retry failed, falling back to OpenAI", {
@@ -250,6 +270,7 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
       try {
         const fallbackResult = await callOpenAI(options);
         logger.info("AIProvider", "OpenAI fallback succeeded");
+        await meterAiUsage(options.frontId, fallbackResult);
         return fallbackResult;
       } catch (openaiError) {
         logger.error("AIProvider", "OpenAI fallback also failed", {
@@ -264,6 +285,7 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
 
   try {
     const result = await callOpenAI(options);
+    await meterAiUsage(options.frontId, result);
     return result;
   } catch (openaiError) {
     logger.error("AIProvider", "OpenAI call failed (primary)", {
@@ -274,6 +296,7 @@ export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
       try {
         const result = await callAnthropic(options);
         resetOnSuccess();
+        await meterAiUsage(options.frontId, result);
         return result;
       } catch (anthropicError) {
         logger.error("AIProvider", "Anthropic recovery attempt also failed", {
