@@ -125,6 +125,7 @@ export default function MarkedsPlassen() {
       headerActions={
         <>
           <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-budget">$ Budsjett-modus</button>
+          <button onClick={goto("kryss")} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-cross-channel">⇄ Send på flere kanaler</button>
           <button onClick={() => setShowAbTest(true)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-new-abtest">+ Ny A/B-test</button>
           <button onClick={() => setShowWizard(true)} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-new">+ Lansér kampanje</button>
         </>

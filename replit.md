@@ -774,3 +774,84 @@ seeder default `oslo-3pl` warehouse. Memoiseres som promise.
 **Ikke i scope:** auto-reorder/EDI mot leverandør, bin-locations, og
 leverandør-portal-login. Disse kan legges til senere — skjemaet har
 allerede slack-felt (notes, status enums) som understøtter utvidelse.
+
+### Ad-orkestrering — Marked-hub (Apr 30, 2026 — Task #452)
+
+Marked-huben har fått en samlet "ad-orkestrerings-pakke" som binder
+sammen ekstern kampanje-publisering, drag-and-drop flow-bygger, push
+som ny kanal og kryss-kanal-utsendelser.
+
+**Nye DB-tabeller** (`shared/schema/marketing.ts`):
+- `marketing_flows` — versjonert flow-definisjon (jsonb), kanaler (text[]),
+  trigger-type, isActive, lastRunAt.
+- `push_subscriptions` — endpoint + p256dh/auth, valgfri kunde-kobling.
+- `marketing_publish_log` — audit av publiseringsforsøk per
+  campaignId × platform (meta/google/tiktok) med externalId og budsjett.
+- `cross_channel_sends` — push/e-post/SMS-utsendelse mot et segment med
+  prioritert kanal-fallback og channelStats jsonb.
+
+**Backend** (`server/routes/marketing-orchestration.ts`, wired etter
+`registerAdminModulesRoutes` i `server/routes.ts`):
+- `GET/POST/PATCH/DELETE /api/admin/marketing/flows` (+ single GET).
+- `POST /api/admin/marketing/flows/:id/run` — kjører e-post/SMS/push-noder
+  i flow-definisjonen mot mottakerne (manuell trigger).
+- `POST /api/admin/marketing/campaigns/:id/publish` — kaller faktisk
+  Meta Marketing API (`graph.facebook.com/v19.0/act_*/campaigns`) og
+  TikTok Business API (`/open_api/v1.3/campaign/create/`). Google Ads
+  markeres `queued` siden den krever developer-token + OAuth-refresh
+  (egen oppgave #471). Hvert utfall logges i `marketing_publish_log`
+  med faktisk HTTP-svar i `payload.response`.
+- `POST /api/admin/marketing/campaigns/:id/budget` — slår opp siste
+  externalId per platform fra publish-loggen og kaller Meta
+  (`daily_budget` i øre) eller TikTok (`/campaign/update/`) for å
+  endre budsjettet på platformen i sanntid.
+- `GET /api/admin/marketing/campaigns/:id/publish-log`.
+- `POST /api/admin/marketing/push/subscribe` (kunde, ingen admin-auth).
+- `GET /api/admin/marketing/push/status` — VAPID-status + abonnement-tall.
+- `POST /api/admin/marketing/push/test` — sender via `web-push`-pakken.
+- `POST /api/admin/marketing/cross-channel/preview` — reach per kanal
+  basert på valgt segment.
+- `GET/POST /api/admin/marketing/cross-channel` — `send` itererer
+  over hver mottaker og prøver kanaler i prioritets-rekkefølge
+  (push→email→sms eller egendefinert). Første kanal hvor mottakeren
+  har kontaktinfo (push-subscription / email / phone) wins; resten
+  hoppes over for den mottakeren. `channelStats` teller sent/failed/
+  skipped pr kanal og `totalReached` teller unike mottakere.
+
+Generiske send-helpers ble eksportert fra `server/email.ts`
+(`sendGenericEmail`) og `server/sms.ts` (`sendGenericSms`) slik at
+orkestrering kan sende vilkårlig HTML/tekst uten template-lookup.
+Alle utgående meldinger logges i `communication_logs` med
+type=`marketing_cross_channel` (eller `marketing_generic`).
+
+**Frontend:**
+- `client/public/sw.js` — service worker for `push`/`notificationclick`.
+- `client/src/lib/pushClient.ts` — subscribe/unsubscribe-helper, henter
+  VAPID public-key fra `VITE_VAPID_PUBLIC_KEY` eller fallback til
+  `/api/admin/marketing/push/status`.
+- `client/src/hooks/useAdminApi.ts` — nye hooks `useMarketingFlows`,
+  `useMarketingFlow`, `useMarketingPushStatus`, `useCrossChannelSends`,
+  `useCampaignPublishLog`, samt `adminModulesApi`-metoder.
+- `EpostFlowBygger.tsx` — generell drag-and-drop flow-canvas med
+  blokker: Trigger, Vent, Betingelse, E-post, SMS, Push, Splitt, Slutt.
+- `KampanjeDetaljDrawer.tsx` — Publiser til Meta/Google/TikTok-knapper,
+  budsjett-slider med debounced PATCH og publiserings-logg.
+- `PushFlows.tsx` — VAPID-status-banner, KPI, flows med kanal=push,
+  "Send test-push"-knapp.
+- `CrossChannel.tsx` + `CrossChannelWizard.tsx` — fire-trinns wizard
+  (segment → meldinger → kanal-prioritet → forhåndsvisning + send).
+
+**Routing & nav:**
+- `_routes.ts` marked.pages: `epost-bygger`, `push`, `kryss`.
+- `_shell.tsx` markedNav: gruppen "E-POST & SMS" omdøpt til
+  "MELDINGER" og utvidet med "Push-flows" og "Kryss-kanal".
+- "Send på flere kanaler"-knapp i header på `MarkedsPlassen`.
+
+**Hemmeligheter:** `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+`VAPID_SUBJECT` (mailto:) brukes server-side for web-push. Frontend
+leser `VITE_VAPID_PUBLIC_KEY` ved build, eller faller tilbake til
+status-endepunktet ved runtime hvis env-var mangler. Uten konfigurert
+VAPID viser PushFlows en gul banner og test-send-knappen er disabled.
+
+**Avgrenset:** Bid-AI, native iOS/Android-push og
+Snapchat/Pinterest/LinkedIn er ikke implementert (out-of-scope for #452).

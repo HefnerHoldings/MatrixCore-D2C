@@ -113,6 +113,39 @@ async function getFromNumber() {
   return phoneNumber;
 }
 
+// Task #452 — generisk SMS-send for cross-channel og marketing-flows.
+// Returnerer ok/feil. `body` brukes uten template-rendering.
+export async function sendGenericSms(params: {
+  to: string;
+  body: string;
+  recipientName?: string;
+  type?: string;
+  relatedEntityType?: string;
+  relatedEntityId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const client = await getTwilioClient();
+    const fromNumber = await getFromNumber();
+    if (!fromNumber) return { ok: false, error: "Twilio from-number ikke konfigurert" };
+    const toFormatted = formatNorwegianPhone(params.to);
+    await client.messages.create({ body: params.body, from: fromNumber, to: toFormatted });
+    await logSms({
+      type: params.type ?? "marketing_generic",
+      recipientAddress: toFormatted,
+      recipientName: params.recipientName,
+      senderAddress: fromNumber,
+      textContent: params.body,
+      status: "sent",
+      relatedEntityType: params.relatedEntityType,
+      relatedEntityId: params.relatedEntityId,
+    });
+    return { ok: true };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return { ok: false, error: msg };
+  }
+}
+
 export function formatNorwegianPhone(phone: string): string {
   let cleaned = phone.replace(/\s+/g, '').replace(/[^+\d]/g, '');
   if (cleaned.startsWith('00')) cleaned = '+' + cleaned.slice(2);

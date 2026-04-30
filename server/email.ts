@@ -551,6 +551,42 @@ export async function sendUserInviteEmail(params: {
   }
 }
 
+// Task #452 — generisk send for cross-channel og marketing-flows.
+// Bruker rå HTML/tekst uten template-lookup. Returnerer ok/feil slik at
+// orkestreringslag kan telle suksess pr kanal.
+export async function sendGenericEmail(params: {
+  to: string;
+  subject: string;
+  html?: string;
+  text?: string;
+  recipientName?: string;
+  type?: string;
+  relatedEntityType?: string;
+  relatedEntityId?: string;
+  metadata?: Record<string, unknown>;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    const from = fromEmail || 'MatrixCORE <noreply@betakaroten.plus>';
+    const html = params.html ?? `<p>${escapeHtml(params.text ?? "")}</p>`;
+    await logAndSend(client, {
+      type: params.type ?? "marketing_generic",
+      to: params.to,
+      from,
+      subject: params.subject,
+      html,
+      recipientName: params.recipientName,
+      relatedEntityType: params.relatedEntityType,
+      relatedEntityId: params.relatedEntityId,
+      metadata: params.metadata,
+    });
+    return { ok: true };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return { ok: false, error: msg };
+  }
+}
+
 // Task #437 — generisk admin-varsel for driftskø-overvåker. Bruker rå HTML
 // (ingen template-lookup) siden alarmene har deterministisk markup bygget i
 // notifications/driftsko-alerts.ts.

@@ -265,10 +265,12 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
       ],
     },
     {
-      label: "E-POST & SMS",
+      label: "MELDINGER",
       items: [
         { id: "epost",    label: "E-post-flows",           icon: <span>✉</span>, active: isActive("epost") },
         { id: "sms",      label: "SMS-flows",              icon: <span>◇</span>, active: isActive("sms") },
+        { id: "push",     label: "Push-flows",             icon: <span>✦</span>, active: isActive("push") },
+        { id: "kryss",    label: "Kryss-kanal",            icon: <span>⇄</span>, active: isActive("kryss") },
         { id: "utboks",   label: "Utboks",                 icon: <span>⇆</span>, active: isActive("utboks") },
         { id: "mal",      label: "Mal-bibliotek",          icon: <span>▤</span>, active: isActive("mal") },
       ],

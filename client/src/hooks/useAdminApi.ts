@@ -2959,7 +2959,140 @@ export const adminModulesApi = {
   createSnippet: (body: Record<string, unknown>) => postJson<SnippetRow>("/api/admin/snippets", body),
   updateSnippet: (id: string, body: Record<string, unknown>) => patchJson<SnippetRow>(`/api/admin/snippets/${id}`, body),
   deleteSnippet: (id: string) => deleteRequest(`/api/admin/snippets/${id}`),
+
+  // Task #452 — Marketing orchestration: flows, push, publisering, cross-channel.
+  marketingFlows: (q: { search?: string; channel?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.search) sp.set("search", q.search);
+    if (q.channel) sp.set("channel", q.channel);
+    return fetchJson<{ rows: MarketingFlowRow[]; total: number }>(`/api/admin/marketing/flows${sp.toString() ? `?${sp}` : ""}`);
+  },
+  marketingFlow: (id: string) => fetchJson<MarketingFlowRow>(`/api/admin/marketing/flows/${id}`),
+  createMarketingFlow: (body: Record<string, unknown>) => postJson<MarketingFlowRow>("/api/admin/marketing/flows", body),
+  updateMarketingFlow: (id: string, body: Record<string, unknown>) => patchJson<MarketingFlowRow>(`/api/admin/marketing/flows/${id}`, body),
+  deleteMarketingFlow: (id: string) => deleteRequest(`/api/admin/marketing/flows/${id}`),
+
+  publishCampaign: (id: string, body: { platforms: string[]; budget?: number; notes?: string }) =>
+    postJson<{ campaignId: string; platforms: string[]; results: MarketingPublishResult[] }>(`/api/admin/marketing/campaigns/${id}/publish`, body),
+  updateCampaignBudget: (id: string, body: { platform?: string; budget: number }) =>
+    postJson<{ campaignId: string; budget: number; results: MarketingPublishResult[] }>(`/api/admin/marketing/campaigns/${id}/budget`, body),
+  campaignPublishLog: (id: string) =>
+    fetchJson<{ rows: MarketingPublishLogRow[] }>(`/api/admin/marketing/campaigns/${id}/publish-log`),
+
+  marketingPushStatus: () =>
+    fetchJson<{ configured: boolean; reason: string | null; publicKey: string | null; activeSubscribers: number }>("/api/admin/marketing/push/status"),
+  sendTestPush: (body: { title: string; body: string; url?: string; endpoint?: string }) =>
+    postJson<{ sent: boolean; endpoint: string }>("/api/admin/marketing/push/test", body),
+
+  crossChannelSends: () => fetchJson<{ rows: CrossChannelSendRow[] }>("/api/admin/marketing/cross-channel"),
+  previewCrossChannel: (body: { audienceSegmentId?: string | null; priority: string[] }) =>
+    postJson<CrossChannelPreview>("/api/admin/marketing/cross-channel/preview", body),
+  sendCrossChannel: (body: Record<string, unknown>) => postJson<CrossChannelSendRow>("/api/admin/marketing/cross-channel/send", body),
 };
+
+export interface MarketingFlowRow {
+  id: string;
+  frontId: string | null;
+  name: string;
+  description: string | null;
+  channels: string[];
+  trigger: string;
+  triggerConfig: Record<string, unknown> | null;
+  definition: { nodes: Array<Record<string, unknown>>; edges?: Array<Record<string, unknown>> };
+  version: number;
+  status: string;
+  isActive: boolean;
+  lastRunAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketingPublishResult {
+  status: string;
+  externalId: string | null;
+  summary: string;
+  error: string | null;
+}
+
+export interface MarketingPublishLogRow {
+  id: string;
+  campaignId: string;
+  platform: string;
+  action: string;
+  status: string;
+  externalId: string | null;
+  requestedBudget: number | null;
+  payload: Record<string, unknown>;
+  responseSummary: string | null;
+  error: string | null;
+  initiatedBy: string | null;
+  createdAt: string;
+}
+
+export interface CrossChannelSendRow {
+  id: string;
+  frontId: string | null;
+  name: string;
+  audienceSegmentId: string | null;
+  message: { push?: { title: string; body: string; url?: string }; email?: { subject: string; html?: string; text?: string }; sms?: { body: string } };
+  priority: string[];
+  status: string;
+  totalReached: number | null;
+  channelStats: Record<string, unknown> | null;
+  initiatedBy: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  updatedAt: string;
+}
+
+export interface CrossChannelPreview {
+  audienceSize: number;
+  reach: { push: number; email: number; sms: number };
+  fanout: { push: number; email: number; sms: number };
+  unreached: number;
+}
+
+export function useMarketingFlows(q: { search?: string; channel?: string } = {}) {
+  return useQuery({
+    queryKey: ["marketing-flows", q],
+    queryFn: () => adminModulesApi.marketingFlows(q),
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useMarketingFlow(id: string | null | undefined) {
+  return useQuery({
+    queryKey: ["marketing-flow", id],
+    queryFn: () => adminModulesApi.marketingFlow(id as string),
+    enabled: !!id,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useMarketingPushStatus() {
+  return useQuery({
+    queryKey: ["marketing-push-status"],
+    queryFn: () => adminModulesApi.marketingPushStatus(),
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useCrossChannelSends() {
+  return useQuery({
+    queryKey: ["marketing-cross-channel"],
+    queryFn: () => adminModulesApi.crossChannelSends(),
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useCampaignPublishLog(id: string | null | undefined) {
+  return useQuery({
+    queryKey: ["campaign-publish-log", id],
+    queryFn: () => adminModulesApi.campaignPublishLog(id as string),
+    enabled: !!id,
+    refetchOnWindowFocus: false,
+  });
+}
 
 export interface LoyaltyProgramRow {
   id: string; frontId: string | null; name: string; description: string | null;

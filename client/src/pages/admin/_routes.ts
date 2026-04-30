@@ -149,6 +149,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       kalender: "Publiseringsplan",
       epost: "EpostFlows",
       sms: "SmsFlows",
+      // Task #452 — flow-bygger åpnes for redigering ved ?id=…
+      "epost-bygger": "EpostFlowBygger",
+      // Task #452 — Push-kanal (web push + PWA).
+      push: "PushFlows",
+      // Task #452 — Cross-channel-utsendelser (push + e-post + SMS).
+      kryss: "CrossChannel",
       mal: "MalBibliotek",
       rapport: "RapportBygger",
       // Task #395 — E-post-utboks (queue/bounce/retry).

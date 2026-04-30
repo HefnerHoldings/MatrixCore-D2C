@@ -1137,3 +1137,129 @@ export const insertCreativeFeedbackSchema = createInsertSchema(creativeFeedback)
 export type InsertCreativeFeedback = z.infer<typeof insertCreativeFeedbackSchema>;
 export type CreativeFeedback = typeof creativeFeedback.$inferSelect;
 export type CampaignArticleLink = typeof campaignArticleLinks.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #452 — Ad-orkestrering: marketing flows, push subscriptions,
+// publish-log og cross-channel-utsendelser.
+// ---------------------------------------------------------------------
+
+// Versjonert flow-definisjon for visuell flow-builder. `definition`
+// inneholder hele canvas-en (noder + kanter) som JSON. Hver lagring som
+// skifter fra utkast til aktiv øker `version` med 1.
+export const marketingFlows = pgTable("marketing_flows", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  name: text("name").notNull(),
+  description: text("description"),
+  trigger: text("trigger").notNull().default("manual"),
+  channels: text("channels").array().notNull().default(sql`'{email}'::text[]`),
+  definition: jsonb("definition").notNull().default(sql`'{"nodes":[],"edges":[]}'::jsonb`),
+  version: integer("version").notNull().default(1),
+  status: text("status").notNull().default("draft"),
+  isActive: boolean("is_active").notNull().default(false),
+  lastRunAt: timestamp("last_run_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("marketing_flows_front_idx").on(table.frontId),
+  index("marketing_flows_status_idx").on(table.status),
+]);
+
+export const insertMarketingFlowSchema = createInsertSchema(marketingFlows).omit({
+  id: true,
+  version: true,
+  lastRunAt: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertMarketingFlow = z.infer<typeof insertMarketingFlowSchema>;
+export type MarketingFlow = typeof marketingFlows.$inferSelect;
+
+// Web push / PWA push subscriptions per nettleser. `customerId` settes
+// hvis abonnenten er innlogget, ellers null (anonymous device).
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id"),
+  endpoint: text("endpoint").notNull(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  userAgent: text("user_agent"),
+  topics: text("topics").array().default(sql`'{}'::text[]`),
+  isActive: boolean("is_active").notNull().default(true),
+  lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("push_subscriptions_endpoint_uniq").on(table.endpoint),
+  index("push_subscriptions_customer_idx").on(table.customerId),
+  index("push_subscriptions_active_idx").on(table.isActive),
+]);
+
+export const insertPushSubscriptionSchema = createInsertSchema(pushSubscriptions).omit({
+  id: true,
+  lastSeenAt: true,
+  createdAt: true,
+});
+export type InsertPushSubscription = z.infer<typeof insertPushSubscriptionSchema>;
+export type PushSubscription = typeof pushSubscriptions.$inferSelect;
+
+// Audit-logg for "Publiser til Meta/Google/TikTok"-handlinger og
+// budsjett-justeringer som er sendt til ad-plattformene.
+export const marketingPublishLog = pgTable("marketing_publish_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  campaignId: varchar("campaign_id").notNull(),
+  platform: text("platform").notNull(),
+  action: text("action").notNull(),
+  status: text("status").notNull().default("pending"),
+  externalId: text("external_id"),
+  requestedBudget: integer("requested_budget"),
+  payload: jsonb("payload"),
+  responseSummary: text("response_summary"),
+  error: text("error"),
+  initiatedBy: varchar("initiated_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("marketing_publish_log_campaign_idx").on(table.campaignId),
+  index("marketing_publish_log_platform_idx").on(table.platform),
+  index("marketing_publish_log_created_idx").on(table.createdAt),
+]);
+
+export const insertMarketingPublishLogSchema = createInsertSchema(marketingPublishLog).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertMarketingPublishLog = z.infer<typeof insertMarketingPublishLogSchema>;
+export type MarketingPublishLog = typeof marketingPublishLog.$inferSelect;
+
+// Cross-channel-send: én melding fanned ut på e-post + SMS + push
+// basert på prefererte kanal pr. mottaker.
+export const crossChannelSends = pgTable("cross_channel_sends", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  name: text("name").notNull(),
+  audienceSegmentId: varchar("audience_segment_id"),
+  message: jsonb("message").notNull(),
+  priority: text("priority").array().notNull().default(sql`'{push,email,sms}'::text[]`),
+  status: text("status").notNull().default("draft"),
+  totalReached: integer("total_reached").default(0),
+  channelStats: jsonb("channel_stats").default(sql`'{}'::jsonb`),
+  scheduledAt: timestamp("scheduled_at"),
+  sentAt: timestamp("sent_at"),
+  initiatedBy: varchar("initiated_by"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("cross_channel_sends_front_idx").on(table.frontId),
+  index("cross_channel_sends_status_idx").on(table.status),
+  index("cross_channel_sends_created_idx").on(table.createdAt),
+]);
+
+export const insertCrossChannelSendSchema = createInsertSchema(crossChannelSends).omit({
+  id: true,
+  totalReached: true,
+  channelStats: true,
+  sentAt: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertCrossChannelSend = z.infer<typeof insertCrossChannelSendSchema>;
+export type CrossChannelSend = typeof crossChannelSends.$inferSelect;

@@ -1,7 +1,8 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useEscClose, StatusPill, Sparkline } from "./_shell";
 import { getKampanjeDrawerData } from "./drawerData";
-import { useAdminTeam } from "@/hooks/useAdminApi";
+import { adminModulesApi, useAdminTeam, useCampaignPublishLog, type MarketingPublishResult } from "@/hooks/useAdminApi";
+import { useToast } from "@/hooks/use-toast";
 
 function FadedParent() {
   return (
@@ -26,7 +27,16 @@ export type KampanjeRecord = {
   statusLabel?: string;
   roas?: string;
   spend?: string;
+  // Task #452: faktisk kampanje-ID hvis den finnes (dvs. kobling mot adCampaigns).
+  campaignId?: string;
+  budget?: number;
 };
+
+const PUBLISH_PLATFORMS: Array<{ id: "meta" | "google" | "tiktok"; label: string }> = [
+  { id: "meta", label: "Meta" },
+  { id: "google", label: "Google" },
+  { id: "tiktok", label: "TikTok" },
+];
 
 const standardRecord: KampanjeRecord = {
   kode: "SOMMER2026",
@@ -50,6 +60,65 @@ export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () =
   const data = getKampanjeDrawerData(r, eiere);
   const status = r.status ?? "ok";
   const statusLabel = r.statusLabel ?? (status === "ok" ? "Aktiv" : status === "warn" ? "Slitt" : "Pauset");
+
+  // ---------- Task #452: Publiser + budsjett-slider ----------
+  const { toast } = useToast();
+  const campaignId = r.campaignId ?? null;
+  const initialBudget = r.budget ?? 1500;
+  const [budget, setBudget] = useState<number>(initialBudget);
+  const [publishing, setPublishing] = useState<string | null>(null);
+  const [lastResults, setLastResults] = useState<MarketingPublishResult[]>([]);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const publishLog = useCampaignPublishLog(campaignId);
+
+  useEffect(() => {
+    setBudget(initialBudget);
+  }, [initialBudget]);
+
+  function scheduleBudgetUpdate(newBudget: number) {
+    setBudget(newBudget);
+    if (!campaignId) return;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(async () => {
+      try {
+        await adminModulesApi.updateCampaignBudget(campaignId, { budget: newBudget });
+        toast({ title: "Budsjett oppdatert", description: `Nytt dagsbudsjett: kr ${newBudget}` });
+        publishLog.refetch();
+      } catch (err) {
+        toast({
+          title: "Budsjett-oppdatering feilet",
+          description: err instanceof Error ? err.message : String(err),
+          variant: "destructive",
+        });
+      }
+    }, 600);
+  }
+
+  async function publish(platform: "meta" | "google" | "tiktok") {
+    if (!campaignId) {
+      toast({
+        title: "Mangler kampanje-ID",
+        description: "Denne raden er en lokal mockup uten DB-kobling.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setPublishing(platform);
+    try {
+      const res = await adminModulesApi.publishCampaign(campaignId, { platforms: [platform], budget });
+      setLastResults(res.results);
+      toast({ title: `Publisert til ${platform}`, description: res.results[0]?.summary ?? "" });
+      publishLog.refetch();
+    } catch (err) {
+      toast({
+        title: "Publisering feilet",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    } finally {
+      setPublishing(null);
+    }
+  }
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-kampanje-detalj">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-kampanje-detalj" />
@@ -178,6 +247,70 @@ export function KampanjeDetaljDrawerOverlay({ onClose, record }: { onClose: () =
                 </li>
               ))}
             </ul>
+          </section>
+
+          {/* Task #452 — Publiser-knapper + budsjett-slider + siste publisering */}
+          <section className="rounded-md border border-slate-200 p-3 space-y-3" data-testid="section-publiser">
+            <div className="flex items-center justify-between">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">Publiser til ad-plattform</div>
+              {!campaignId && (
+                <span className="text-[10px] text-amber-600">Mockup-kampanje — handlinger er deaktivert</span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {PUBLISH_PLATFORMS.map((p) => (
+                <button
+                  key={p.id}
+                  disabled={!campaignId || publishing === p.id}
+                  onClick={() => publish(p.id)}
+                  className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+                  data-testid={`btn-publiser-${p.id}`}
+                >
+                  {publishing === p.id ? `Publiserer …` : `Publiser til ${p.label}`}
+                </button>
+              ))}
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-1">
+                <span className="tracking-wider text-slate-500 uppercase">Dagsbudsjett</span>
+                <span className="tabular-nums font-semibold text-slate-800" data-testid="text-budget-value">
+                  kr {budget.toLocaleString("nb-NO")}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={100}
+                max={20000}
+                step={100}
+                value={budget}
+                onChange={(e) => scheduleBudgetUpdate(Number(e.target.value))}
+                disabled={!campaignId}
+                className="w-full accent-pink-600"
+                data-testid="slider-budget"
+              />
+              <div className="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                <span>kr 100</span><span>kr 20 000</span>
+              </div>
+            </div>
+
+            {(lastResults.length > 0 || (publishLog.data?.rows.length ?? 0) > 0) && (
+              <div className="border-t border-slate-100 pt-2">
+                <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Siste publiseringer</div>
+                <ul className="space-y-1 text-[11px]">
+                  {(publishLog.data?.rows ?? []).slice(0, 5).map((row) => (
+                    <li key={row.id} className="flex items-center justify-between" data-testid={`row-publish-${row.id}`}>
+                      <span className="text-slate-700 truncate">
+                        {row.platform} · {row.action} · {row.status}
+                      </span>
+                      <span className="text-slate-400 tabular-nums shrink-0 ml-2">
+                        {new Date(row.createdAt).toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" })}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         </div>
 
