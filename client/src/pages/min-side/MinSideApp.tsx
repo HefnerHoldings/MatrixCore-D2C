@@ -23,6 +23,11 @@ import {
   Star,
   XCircle,
   AlertCircle,
+  PackageOpen,
+  Database,
+  Download,
+  Trash2,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -444,6 +449,9 @@ function PortalShell({ children, customer, onLogout }: {
     { path: "/min-side/lojalitet", label: "Lojalitet", icon: Sparkles },
     { path: "/min-side/verv", label: "Verv en venn", icon: Gift },
     { path: "/min-side/adresse", label: "Adresse", icon: MapPin },
+    // Task #449 — Selv-betjent retur og GDPR-portal.
+    { path: "/min-side/retur", label: "Returer", icon: PackageOpen },
+    { path: "/min-side/mine-data", label: "Mine data", icon: Database },
   ];
 
   return (
@@ -1689,6 +1697,481 @@ function CancelView({ subscriptionId, data }: { subscriptionId: string; data: Me
   );
 }
 
+// ---------- Returns (Task #449) ----------
+
+interface PortalReturnLine { lineNo?: number; productName?: string; quantity?: number; reason?: string }
+interface PortalReturn {
+  id: string;
+  orderId: string;
+  status: string;
+  reason: string | null;
+  refundAmount: string | number | null;
+  proposedRefundAmount: string | number | null;
+  trackingNumber: string | null;
+  carrier: string | null;
+  carrierState: string | null;
+  shippingLabelUrl: string | null;
+  receivedAt: string | null;
+  requestedAt: string;
+  resolvedAt: string | null;
+  lineSelections: PortalReturnLine[] | null;
+}
+interface EligibleOrderItem { id: string; productName: string; quantity: number; unitPrice: number; sku: string | null }
+interface EligibleOrder {
+  id: string;
+  wooOrderId: number | null;
+  createdAt: string;
+  orderValue: string | number;
+  productName?: string | null;
+  items: EligibleOrderItem[];
+}
+interface PortalReturnsResponse {
+  returns: PortalReturn[];
+  eligibleOrders: EligibleOrder[];
+}
+
+const returnStatusLabel: Record<string, string> = {
+  pending: "Mottatt",
+  approved: "Godkjent — etikett sendt",
+  in_transit: "På vei til lager",
+  received: "Mottatt på lager",
+  refunded: "Refundert",
+  rejected: "Avvist",
+  cancelled: "Avbrutt",
+};
+function returnStatusColor(s: string): string {
+  if (s === "refunded" || s === "received") return "text-emerald-700 bg-emerald-50 border-emerald-200";
+  if (s === "rejected" || s === "cancelled") return "text-stone-600 bg-stone-100 border-stone-200";
+  if (s === "in_transit" || s === "approved") return "text-amber-800 bg-amber-50 border-amber-200";
+  return "text-stone-700 bg-stone-50 border-stone-200";
+}
+
+function ReturnsView() {
+  const { toast } = useToast();
+  const { data, isLoading } = useQuery<PortalReturnsResponse>({
+    queryKey: ["/api/customer-portal/returns"],
+    queryFn: async () => {
+      const res = await fetch("/api/customer-portal/returns", { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load returns: ${res.status}`);
+      return res.json();
+    },
+  });
+
+  const [showForm, setShowForm] = useState(false);
+  const [orderId, setOrderId] = useState("");
+  const [reason, setReason] = useState("");
+  // Per-linje valgt kvantum (orderItemId → antall). 0 = ikke valgt.
+  const [lineQty, setLineQty] = useState<Record<string, number>>({});
+  // Task #449 — bilde-bevis (defekt). Object-storage path satt etter
+  // vellykket signed-URL upload. Vi sender pathen med på POST /returns.
+  const [photoPath, setPhotoPath] = useState<string | null>(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+
+  // Når kunden velger annen ordre, nullstill linjevalg.
+  useEffect(() => { setLineQty({}); setPhotoPath(null); }, [orderId]);
+
+  // Last opp bilde via signed PUT-URL — to-trinns flyt: hent URL, PUT fil.
+  async function uploadPhoto(file: File) {
+    setPhotoUploading(true);
+    try {
+      const r = await fetch("/api/customer-portal/uploads/return-photo", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: file.name, contentType: file.type, size: file.size }),
+      });
+      if (!r.ok) throw new Error(`Kunne ikke starte opplasting: ${r.status}`);
+      const { uploadURL, objectPath } = await r.json() as { uploadURL: string; objectPath: string };
+      const put = await fetch(uploadURL, { method: "PUT", body: file, headers: { "Content-Type": file.type } });
+      if (!put.ok) throw new Error(`Opplasting feilet: ${put.status}`);
+      setPhotoPath(objectPath);
+      toast({ title: "Bilde lastet opp", description: "Vi vedlegger det automatisk i retur-saken." });
+    } catch (err) {
+      toast({ title: "Kunne ikke laste opp bilde", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
+  const submitMut = useMutation({
+    mutationFn: async () => {
+      const lineSelections = Object.entries(lineQty)
+        .filter(([, q]) => q > 0)
+        .map(([orderItemId, quantity]) => ({ orderItemId, quantity }));
+      if (lineSelections.length === 0) throw new Error("Du må velge minst én vare å returnere");
+      const res = await fetch("/api/customer-portal/returns", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId, reason, lineSelections, customerPhotoPath: photoPath ?? undefined }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customer-portal/returns"] });
+      toast({ title: "Retur opprettet", description: "Du får en e-post med retur-etiketten innen kort tid." });
+      setShowForm(false);
+      setOrderId("");
+      setReason("");
+      setLineQty({});
+      setPhotoPath(null);
+    },
+    onError: (err: Error) => toast({ title: "Kunne ikke opprette retur", description: err.message, variant: "destructive" }),
+  });
+
+  if (isLoading) {
+    return <div className="text-center text-stone-500 py-12 text-sm" data-testid="text-returns-loading">Laster…</div>;
+  }
+  const returns = data?.returns ?? [];
+  const eligible = data?.eligibleOrders ?? [];
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-medium text-stone-500 uppercase tracking-wider">Returer</h2>
+        {!showForm && eligible.length > 0 && (
+          <Button size="sm" onClick={() => setShowForm(true)} className="bg-[#D4AF37] hover:bg-[#C9A632] text-white" data-testid="button-new-return">
+            + Ny retur
+          </Button>
+        )}
+      </div>
+
+      {showForm && (
+        <Card className="border-stone-200" data-testid="card-return-form">
+          <CardHeader>
+            <CardTitle className="text-base">Opprett retur</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div>
+              <Label htmlFor="ret-order" className="text-xs text-stone-600">Velg ordre</Label>
+              <select id="ret-order" value={orderId} onChange={(e) => setOrderId(e.target.value)} className="mt-1 w-full border border-stone-200 rounded px-2 py-2 text-sm" data-testid="select-return-order">
+                <option value="">— Velg —</option>
+                {eligible.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.wooOrderId ? `#${o.wooOrderId}` : o.id.slice(0, 8)} · {o.productName ?? "Royal Tan"} · {formatNoDate(o.createdAt)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {orderId && (
+              <div>
+                <Label className="text-xs text-stone-600">Velg varer å returnere</Label>
+                <div className="mt-1 border border-stone-200 rounded divide-y divide-stone-100">
+                  {(eligible.find((o) => o.id === orderId)?.items ?? []).length === 0 && (
+                    <div className="p-3 text-xs text-stone-500" data-testid="text-no-items">
+                      Vi finner ingen varelinjer på denne ordren. Kontakt kundeservice.
+                    </div>
+                  )}
+                  {(eligible.find((o) => o.id === orderId)?.items ?? []).map((it) => {
+                    const q = lineQty[it.id] ?? 0;
+                    return (
+                      <div key={it.id} className="flex items-center justify-between gap-3 p-3" data-testid={`row-item-${it.id}`}>
+                        <div className="min-w-0">
+                          <p className="text-sm text-stone-900 truncate" data-testid={`text-item-name-${it.id}`}>{it.productName}</p>
+                          <p className="text-[11px] text-stone-500">Kjøpt: {it.quantity} stk · {formatPrice(it.unitPrice)}/stk</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Label htmlFor={`qty-${it.id}`} className="text-[11px] text-stone-500">Returner</Label>
+                          <Input
+                            id={`qty-${it.id}`}
+                            type="number"
+                            min={0}
+                            max={it.quantity}
+                            value={q}
+                            onChange={(e) => setLineQty((m) => ({ ...m, [it.id]: Math.max(0, Math.min(it.quantity, parseInt(e.target.value || "0", 10))) }))}
+                            className="w-16 text-sm"
+                            data-testid={`input-item-qty-${it.id}`}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <Label htmlFor="ret-reason" className="text-xs text-stone-600">Grunn for retur</Label>
+              <Textarea id="ret-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Beskriv kort hvorfor du ønsker å returnere…" className="mt-1" data-testid="input-return-reason" />
+            </div>
+            <div>
+              <Label htmlFor="ret-photo" className="text-xs text-stone-600">Bilde av varen (valgfritt — anbefales ved defekt)</Label>
+              <div className="mt-1 flex items-center gap-2">
+                <Input
+                  id="ret-photo"
+                  type="file"
+                  accept="image/*"
+                  disabled={photoUploading}
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPhoto(f); }}
+                  className="text-sm file:mr-2 file:py-1 file:px-2 file:text-xs file:rounded file:border-0 file:bg-stone-100"
+                  data-testid="input-return-photo"
+                />
+                {photoUploading && <span className="text-[11px] text-stone-500" data-testid="text-photo-uploading">Laster opp…</span>}
+                {photoPath && !photoUploading && (
+                  <span className="text-[11px] text-emerald-700 inline-flex items-center gap-1" data-testid="text-photo-ok">✓ Vedlagt</span>
+                )}
+              </div>
+            </div>
+            <div className="text-[12px] text-stone-500 bg-stone-50 border border-stone-200 rounded p-2">
+              Vi sender deg en gratis PostNord-etikett på e-post. Pengene refunderes når pakken er mottatt på lager.
+            </div>
+            <div className="flex gap-2">
+              <Button
+                onClick={() => submitMut.mutate()}
+                disabled={!orderId || !reason || submitMut.isPending || Object.values(lineQty).every((q) => q <= 0)}
+                className="bg-[#D4AF37] hover:bg-[#C9A632] text-white"
+                data-testid="button-submit-return"
+              >
+                {submitMut.isPending ? "Sender…" : "Send inn retur"}
+              </Button>
+              <Button variant="outline" onClick={() => setShowForm(false)} data-testid="button-cancel-return">Avbryt</Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {!showForm && eligible.length === 0 && returns.length === 0 && (
+        <Card className="border-stone-200">
+          <CardContent className="p-6 text-center text-stone-500 text-sm" data-testid="text-no-returns">
+            Du har ingen ordre som er kvalifisert for retur ennå.
+          </CardContent>
+        </Card>
+      )}
+
+      {returns.map((r) => (
+        <Card key={r.id} className="border-stone-200" data-testid={`card-return-${r.id}`}>
+          <CardContent className="p-4 space-y-2">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium text-stone-900" data-testid={`text-return-status-${r.id}`}>
+                  {returnStatusLabel[r.status] ?? r.status}
+                </p>
+                <p className="text-xs text-stone-500" data-testid={`text-return-date-${r.id}`}>
+                  Opprettet {formatNoDate(r.requestedAt)}
+                </p>
+              </div>
+              <span className={cn("text-[11px] px-2 py-1 rounded border", returnStatusColor(r.status))}>
+                {r.status}
+              </span>
+            </div>
+            {r.reason && (
+              <p className="text-[12px] text-stone-600 italic" data-testid={`text-return-reason-${r.id}`}>"{r.reason}"</p>
+            )}
+            {r.proposedRefundAmount != null && (
+              <p className="text-xs text-stone-700" data-testid={`text-return-amount-${r.id}`}>
+                Foreslått refusjon: {formatPrice(r.proposedRefundAmount)}
+              </p>
+            )}
+            {r.shippingLabelUrl && (
+              <a href={r.shippingLabelUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-[#D4AF37] hover:underline" data-testid={`link-return-label-${r.id}`}>
+                <Download className="w-3 h-3" /> Last ned retur-etikett
+              </a>
+            )}
+            {r.trackingNumber && (
+              <p className="text-[11px] text-stone-500 font-mono" data-testid={`text-return-tracking-${r.id}`}>
+                Sporing: {r.carrier ?? "PostNord"} {r.trackingNumber}
+                {r.carrierState ? ` · ${r.carrierState}` : ""}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+// ---------- Mine data / GDPR (Task #449) ----------
+
+interface DsarRequest {
+  id: string;
+  kind: "export" | "delete";
+  status: "pending" | "in_progress" | "completed" | "cancelled" | "rejected";
+  requestedAt: string;
+  completedAt: string | null;
+  slaDeadline: string;
+  exportDocumentId: string | null;
+  rejectReason: string | null;
+}
+
+const dsarStatusLabel: Record<string, string> = {
+  pending: "Mottatt",
+  in_progress: "Under arbeid",
+  completed: "Ferdig",
+  cancelled: "Trukket tilbake",
+  rejected: "Avvist",
+};
+
+function MineDataView() {
+  const { toast } = useToast();
+  const { data, isLoading } = useQuery<{ requests: DsarRequest[] }>({
+    queryKey: ["/api/customer-portal/dsar"],
+    queryFn: async () => {
+      const res = await fetch("/api/customer-portal/dsar", { credentials: "include" });
+      if (!res.ok) throw new Error(`Failed to load DSAR: ${res.status}`);
+      return res.json();
+    },
+  });
+
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const requestMut = useMutation({
+    mutationFn: async (kind: "export" | "delete") => {
+      const res = await fetch("/api/customer-portal/dsar", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: (_d, kind) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customer-portal/dsar"] });
+      toast({
+        title: kind === "delete" ? "Slette-forespørsel mottatt" : "Eksport-forespørsel mottatt",
+        description: "Vi behandler den innen 30 dager og varsler deg på e-post når den er klar.",
+      });
+      setConfirmDelete(false);
+    },
+    onError: (err: Error) => toast({ title: "Feilet", description: err.message, variant: "destructive" }),
+  });
+
+  const cancelMut = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch(`/api/customer-portal/dsar/${id}`, { method: "DELETE", credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/customer-portal/dsar"] });
+      toast({ title: "Forespørsel trukket tilbake" });
+    },
+  });
+
+  if (isLoading) {
+    return <div className="text-center text-stone-500 py-12 text-sm" data-testid="text-dsar-loading">Laster…</div>;
+  }
+  const requests = data?.requests ?? [];
+  const pendingDelete = requests.find((r) => r.kind === "delete" && (r.status === "pending" || r.status === "in_progress"));
+  const pendingExport = requests.find((r) => r.kind === "export" && (r.status === "pending" || r.status === "in_progress"));
+
+  return (
+    <div className="space-y-3">
+      <h2 className="text-sm font-medium text-stone-500 uppercase tracking-wider">Mine data</h2>
+
+      <Card className="border-stone-200">
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#D4AF37]" /> Personvern og GDPR
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm text-stone-700">
+          <p>
+            Etter personvernforordningen (GDPR) har du rett til å laste ned alle data vi har lagret om deg, og rett til å bli slettet. Vi behandler forespørsler innen 30 dager og varsler deg på e-post når de er klare.
+          </p>
+
+          <div className="border border-stone-200 rounded p-3 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-medium text-stone-900 flex items-center gap-1.5"><Download className="w-4 h-4" /> Last ned mine data</p>
+                <p className="text-xs text-stone-500 mt-0.5">JSON-fil med kontoinformasjon, ordre, kommunikasjon og samtykker.</p>
+              </div>
+              <Button
+                onClick={() => requestMut.mutate("export")}
+                disabled={!!pendingExport || requestMut.isPending}
+                className="bg-stone-900 hover:bg-stone-800 text-white"
+                size="sm"
+                data-testid="button-request-export"
+              >
+                {pendingExport ? "Under arbeid" : "Be om eksport"}
+              </Button>
+            </div>
+          </div>
+
+          <div className="border border-red-200 rounded p-3 space-y-2 bg-red-50/30">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-medium text-stone-900 flex items-center gap-1.5"><Trash2 className="w-4 h-4 text-red-600" /> Slett kontoen min</p>
+                <p className="text-xs text-stone-600 mt-0.5">All persondata anonymiseres. Aktive abonnementer må sies opp først.</p>
+              </div>
+              {!confirmDelete ? (
+                <Button
+                  onClick={() => setConfirmDelete(true)}
+                  disabled={!!pendingDelete}
+                  variant="outline"
+                  size="sm"
+                  className="border-red-300 text-red-700 hover:bg-red-50"
+                  data-testid="button-request-delete"
+                >
+                  {pendingDelete ? "Under arbeid" : "Be om sletting"}
+                </Button>
+              ) : (
+                <div className="flex gap-2">
+                  <Button onClick={() => requestMut.mutate("delete")} disabled={requestMut.isPending} size="sm" className="bg-red-600 hover:bg-red-700 text-white" data-testid="button-confirm-delete">
+                    Bekreft
+                  </Button>
+                  <Button onClick={() => setConfirmDelete(false)} variant="outline" size="sm" data-testid="button-cancel-delete">Avbryt</Button>
+                </div>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {requests.length > 0 && (
+        <Card className="border-stone-200">
+          <CardHeader>
+            <CardTitle className="text-base">Mine forespørsler</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {requests.map((r) => {
+              const left = Math.ceil((new Date(r.slaDeadline).getTime() - Date.now()) / 86400000);
+              return (
+                <div key={r.id} className="border border-stone-200 rounded p-3 flex items-center justify-between gap-3" data-testid={`row-dsar-${r.id}`}>
+                  <div>
+                    <p className="text-sm font-medium text-stone-900">
+                      {r.kind === "delete" ? "Sletting" : "Eksport"} — {dsarStatusLabel[r.status] ?? r.status}
+                    </p>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Opprettet {formatNoDate(r.requestedAt)}
+                      {(r.status === "pending" || r.status === "in_progress") && left > 0 && ` · ${left} dager igjen`}
+                      {r.completedAt && ` · ferdigstilt ${formatNoDate(r.completedAt)}`}
+                    </p>
+                    {r.rejectReason && <p className="text-xs text-red-600 mt-1">{r.rejectReason}</p>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {r.kind === "export" && r.status === "completed" && r.exportDocumentId && (
+                      <a
+                        href={`/api/customer-portal/dsar/${r.id}/download`}
+                        className="text-xs text-[#D4AF37] hover:underline inline-flex items-center gap-1"
+                        data-testid={`link-dsar-download-${r.id}`}
+                      >
+                        <Download className="w-3 h-3" /> Last ned
+                      </a>
+                    )}
+                    {(r.status === "pending" || r.status === "in_progress") && (
+                      <Button
+                        onClick={() => cancelMut.mutate(r.id)}
+                        variant="ghost"
+                        size="sm"
+                        className="text-xs text-stone-600 hover:text-red-700"
+                        data-testid={`button-cancel-dsar-${r.id}`}
+                      >
+                        Trekk tilbake
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 // ---------- Top-level app ----------
 
 export default function MinSideApp() {
@@ -1752,6 +2235,8 @@ export default function MinSideApp() {
         <Route path="/min-side/lojalitet" component={() => <LoyaltyView />} />
         <Route path="/min-side/verv" component={() => <ReferralsView />} />
         <Route path="/min-side/adresse" component={() => <AddressView customer={data.customer} />} />
+        <Route path="/min-side/retur" component={() => <ReturnsView />} />
+        <Route path="/min-side/mine-data" component={() => <MineDataView />} />
         <Route path="/min-side/oppsigelse/:id">
           {(params) => <CancelView subscriptionId={params.id} data={data} />}
         </Route>

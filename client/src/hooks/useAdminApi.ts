@@ -2501,10 +2501,20 @@ export interface WithdrawalRow {
     frontId: string | null;
     requestedAt: string;
     reason: string | null;
-    status: "pending" | "approved" | "rejected" | "refunded";
+    status: "pending" | "approved" | "in_transit" | "received" | "rejected" | "refunded";
     refundedAt: string | null;
     refundAmount: number | null;
     adminNote: string | null;
+    // Task #449 — utvidede felter fra retur-portalen.
+    proposedRefundAmount: number | null;
+    customerPhotoPath: string | null;
+    shippingLabelId: string | null;
+    trackingNumber: string | null;
+    carrier: string | null;
+    carrierState: string | null;
+    carrierUpdatedAt: string | null;
+    receivedAt: string | null;
+    lineSelections: Array<{ orderItemId: string; quantity: number }> | null;
   };
   order: {
     id: string;

@@ -223,6 +223,13 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "abtest",   label: "A/B-test-oppsetter",  icon: <span>◐</span>, active: isActive("abtest") },
       ],
     },
+    {
+      label: "PERSONVERN",
+      items: [
+        // Task #449 — CMP-redaktør for cookie-banner og samtykke-kategorier.
+        { id: "cmp",      label: "Cookie-banner",       icon: <span>◔</span>, active: isActive("cmp") },
+      ],
+    },
   ];
 }
 
@@ -423,6 +430,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "ai-pol",    label: "AI-policies",         icon: <span>◇</span>, active: isActive("ai-pol") },
         { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
+        // Task #449 — DSAR-kø (eksport/sletting med 30-dagers SLA).
+        { id: "gdpr",      label: "GDPR-saker",          icon: <span>!</span>, active: isActive("gdpr") },
       ],
     },
     {

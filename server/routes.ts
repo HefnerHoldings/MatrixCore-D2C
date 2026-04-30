@@ -612,6 +612,13 @@ export async function registerRoutes(
   register3PLRoutes(app);
   registerBillingAdminRoutes(app);
   registerWithdrawalsAdminRoutes(app);
+  // Task #449 — GDPR/DSAR-køens admin-API + CMP-redaktørens admin/public-API.
+  const { registerDsarAdminRoutes } = await import("./routes/dsar-admin");
+  registerDsarAdminRoutes(app);
+  const { registerCookieBannerRoutes } = await import("./routes/cookie-banner");
+  registerCookieBannerRoutes(app);
+  const { registerShippingWebhookRoutes } = await import("./routes/shipping-webhooks");
+  registerShippingWebhookRoutes(app);
   registerResendWebhookRoutes(app);
   registerPaymentRoutes(app);
   registerAccountingAdminRoutes(app);

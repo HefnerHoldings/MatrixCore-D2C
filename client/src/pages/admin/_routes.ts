@@ -55,6 +55,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       backup:              "Backup",
       "innboks-makroer":   "InnboksMakroer",
       kunnskapsbase:       "Kunnskapsbase",
+      // Task #449 — GDPR-saker (DSAR) kø
+      gdpr: "GdprSaker",
     },
   },
   nettbutikk: {
@@ -122,6 +124,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // fra Artikler-listen og som canonical mål for "Ny artikkel"-handlingen
       // i kommando-paletten (PALETTE_ACTION_FALLBACK).
       editor: "ArtikkelEditorFullskjerm",
+      // Task #449 — CMP-redaktør (Cookie-banner)
+      cmp: "CookieBannerEditor",
     },
   },
   marked: {
