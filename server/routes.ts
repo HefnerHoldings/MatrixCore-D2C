@@ -44,6 +44,7 @@ import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
 import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
+import { registerAdminMeRoutes } from "./routes/admin-me";
 import { registerAdminDiscountCodeRoutes } from "./routes/admin-discount-codes";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
 import { registerReviewRoutes } from "./routes/reviews";
@@ -213,6 +214,22 @@ export async function registerRoutes(
     logger.info("Fronts", `Default front ready: ${result.frontId}${result.created ? " (created)" : ""}`);
   } catch (err: unknown) {
     logger.error("Fronts", "ensureDefaultFront failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #480 — EN-GANG backfill av front_users for eksisterende admin/superadmin.
+  // Beskyttet av system_settings-flagg (`front_users_backfill_done_at`) slik at
+  // re-oppstart ikke kan eskalere senere opprettede viewer/editor/marketer
+  // til "owner". Se `backfillFrontUsersForExistingAdmins` for sikkerhetsdetaljer.
+  try {
+    const frontsStore = await import("./storage/fronts");
+    const { inserted, skipped } = await frontsStore.backfillFrontUsersForExistingAdmins();
+    if (skipped) {
+      logger.info("FrontUsers", "Backfill allerede kjørt — hopper over (en-gang-migrasjon)");
+    } else if (inserted > 0) {
+      logger.info("FrontUsers", `Backfilled ${inserted} admin↔front-tildelinger (en-gang)`);
+    }
+  } catch (err: unknown) {
+    logger.error("FrontUsers", "backfillFrontUsersForExistingAdmins failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Per-request front-resolver. Setter `req.front`. Må komme før routes.
@@ -538,6 +555,7 @@ export async function registerRoutes(
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
   app.get("/api/admin/me", getAdminMe);
+  registerAdminMeRoutes(app);
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);

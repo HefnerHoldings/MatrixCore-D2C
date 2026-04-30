@@ -310,3 +310,89 @@ export async function ensureDefaultFront(): Promise<{ frontId: string; created: 
 
   return { frontId: front.id, created };
 }
+
+// ----- front_users (Task #480: per-front rolle-tilordning) -----
+import { frontUsers, type FrontUser, type InsertFrontUser } from "@shared/schema";
+import { users } from "@shared/schema";
+
+export async function listFrontUsersByUser(userId: string): Promise<FrontUser[]> {
+  return db.select().from(frontUsers).where(eq(frontUsers.userId, userId));
+}
+
+export async function listFrontUsersByFront(frontId: string): Promise<FrontUser[]> {
+  return db.select().from(frontUsers).where(eq(frontUsers.frontId, frontId));
+}
+
+export async function listAllFrontUsers(): Promise<FrontUser[]> {
+  return db.select().from(frontUsers);
+}
+
+export async function getFrontUser(userId: string, frontId: string): Promise<FrontUser | undefined> {
+  const [row] = await db.select().from(frontUsers)
+    .where(and(eq(frontUsers.userId, userId), eq(frontUsers.frontId, frontId)))
+    .limit(1);
+  return row;
+}
+
+export async function grantFrontAccess(data: InsertFrontUser): Promise<FrontUser> {
+  const [row] = await db.insert(frontUsers)
+    .values(data)
+    .onConflictDoUpdate({
+      target: [frontUsers.userId, frontUsers.frontId],
+      set: { role: data.role, customLabel: data.customLabel ?? null, grantedBy: data.grantedBy ?? null },
+    })
+    .returning();
+  return row;
+}
+
+export async function revokeFrontAccess(userId: string, frontId: string): Promise<boolean> {
+  const result = await db.delete(frontUsers)
+    .where(and(eq(frontUsers.userId, userId), eq(frontUsers.frontId, frontId)));
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function userHasFrontAccess(userId: string, frontId: string): Promise<boolean> {
+  const [row] = await db.select({ id: frontUsers.id }).from(frontUsers)
+    .where(and(eq(frontUsers.userId, userId), eq(frontUsers.frontId, frontId)))
+    .limit(1);
+  return !!row;
+}
+
+// Backfill: gi eksisterende admin/superadmin-brukere "owner"-rolle på alle
+// fronter. Kjøres som EN-GANG-migrasjon (sett system_settings-flagg når ferdig
+// så vi aldri oppgraderer fremtidige roller utilsiktet).
+//
+// Sikkerhetshensyn (Task #480 code-review):
+// - Begrenset til admin/superadmin (IKKE viewer/editor/marketer — disse skal
+//   ha eksplisitte per-front-tildelinger fra invites for å unngå
+//   privilegie-eskalering på senere oppstart).
+// - `onConflictDoNothing` forhindrer at eksisterende ikke-owner-grants
+//   oppgraderes til owner.
+// - Idempotent flagg i system_settings (`front_users_backfill_done_at`)
+//   hindrer re-kjøring etter første vellykket gjennomgang.
+export async function backfillFrontUsersForExistingAdmins(): Promise<{ inserted: number; skipped: boolean }> {
+  // Allerede kjørt? Hopp over for å unngå utilsiktede privilegie-endringer.
+  const flag = await getSystemSetting<string>("front_users_backfill_done_at");
+  if (flag) return { inserted: 0, skipped: true };
+
+  const allFronts = await db.select({ id: fronts.id }).from(fronts);
+  if (allFronts.length === 0) return { inserted: 0, skipped: false };
+
+  // KUN admin/superadmin — andre roller får per-front-tildeling via invites.
+  const adminUsers = await db.select({ id: users.id, role: users.role })
+    .from(users)
+    .where(and(eq(users.active, true), sql`${users.role} IN ('admin','superadmin')`));
+  let inserted = 0;
+  for (const u of adminUsers) {
+    for (const f of allFronts) {
+      const result = await db.insert(frontUsers)
+        .values({ userId: u.id, frontId: f.id, role: "owner", grantedBy: null })
+        .onConflictDoNothing({ target: [frontUsers.userId, frontUsers.frontId] })
+        .returning({ id: frontUsers.id });
+      if (result.length > 0) inserted++;
+    }
+  }
+  // Marker som ferdig — heretter kreves manuell handling for nye tildelinger.
+  await setSystemSetting("front_users_backfill_done_at", new Date().toISOString());
+  return { inserted, skipped: false };
+}

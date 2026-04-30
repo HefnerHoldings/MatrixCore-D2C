@@ -112,10 +112,41 @@ export interface FrontResolveInput {
   subdomain?: string | null;
   headerFrontId?: string | null;
   headerFrontSlug?: string | null;
+  // Task #480 — sesjons-valgt aktiv front fra site-switcher i top-bar.
+  sessionFrontId?: string | null;
+  // Task #480 — i admin-kontekst (admin-shell + /api/admin/*) skal sesjons-
+  // valget vinne over host-mapping. Dette er nødvendig for at site-switcher
+  // skal kunne bytte effektiv `req.front` selv når admin-domenet mapper til
+  // en bestemt front. På kunde-vendte ruter beholder vi host > session
+  // (så fronten kunden besøker bestemmer datakontekst).
+  adminContext?: boolean;
+}
+
+// Pure helper for testing — returnerer hvilken kilde-rekkefølge resolveren
+// vil prøve, gitt input. Speiler logikken i resolveFrontFromRequest, slik
+// at vi kan unit-teste host-vs-session-presedensen uten å treffe DB.
+export type FrontResolutionStep =
+  | "headerFrontId"
+  | "headerFrontSlug"
+  | "sessionFrontId"
+  | "host"
+  | "subdomain"
+  | "default";
+export function pickFrontResolutionOrder(input: FrontResolveInput): FrontResolutionStep[] {
+  const order: FrontResolutionStep[] = [];
+  if (input.headerFrontId) order.push("headerFrontId");
+  if (input.headerFrontSlug) order.push("headerFrontSlug");
+  // Admin-kontekst: session før host. Ellers: host først, session som fallback.
+  if (input.adminContext && input.sessionFrontId) order.push("sessionFrontId");
+  if (input.host) order.push("host");
+  if (input.subdomain) order.push("subdomain");
+  if (!input.adminContext && input.sessionFrontId) order.push("sessionFrontId");
+  order.push("default");
+  return order;
 }
 
 export async function resolveFrontFromRequest(input: FrontResolveInput): Promise<FrontContext | null> {
-  // Prioritet: eksplisitt header-id > header-slug > host-match > default
+  // Eksplisitt header-id/slug vinner alltid (per-request override).
   if (input.headerFrontId) {
     const byId = await resolveFrontById(input.headerFrontId);
     if (byId) return byId;
@@ -124,6 +155,11 @@ export async function resolveFrontFromRequest(input: FrontResolveInput): Promise
     const bySlug = await resolveFrontBySlug(input.headerFrontSlug);
     if (bySlug) return bySlug;
   }
+  // Admin-kontekst: prøv session før host, så switcher-valget gjelder.
+  if (input.adminContext && input.sessionFrontId) {
+    const bySession = await resolveFrontById(input.sessionFrontId);
+    if (bySession) return bySession;
+  }
   if (input.host) {
     const byHost = await resolveFrontByDomain(input.host);
     if (byHost) return byHost;
@@ -131,6 +167,11 @@ export async function resolveFrontFromRequest(input: FrontResolveInput): Promise
   if (input.subdomain) {
     const bySub = await resolveFrontBySlug(input.subdomain);
     if (bySub) return bySub;
+  }
+  // Fall tilbake til sesjons-front (kunde-rute eller hvis host ikke matchet).
+  if (input.sessionFrontId) {
+    const bySession = await resolveFrontById(input.sessionFrontId);
+    if (bySession) return bySession;
   }
   return resolveDefaultFront();
 }

@@ -256,6 +256,31 @@ Hele `shared/schema/*` og prod-DB-en ble reconciled i én pass: 17 manglende tab
 
 **Verifisert sluttilstand:** `npm run db:push -- --force` kjører til ferdig uten interaktive prompter og uten endringer (ingen diff). Ingen "column X does not exist"/"relation Y does not exist" i app-loggene. Et lite hjelpe-skript `scripts/db-push-noninteractive.sh` driver `db:push --force` via `script(1)`-pty hvis fremtidig schema-drift skulle gjøre at TUI-en igjen ber om rename-bekreftelse — det velger alltid "+ create column" (default highlighted) for rename-prompter og "No, add the constraint without truncating" for unique-constraint-prompter, så det er trygt å bruke i automatisering. Hvis du faktisk vil rename en kolonne (ikke bare add+drop), bruk `npm run db:push` interaktivt direkte.
 
+### Site-switcher + Network-admin (Apr 30, 2026 — task #480)
+Multi-front platform-admin: en bruker kan ha forskjellig rolle per front, super-admin får network-oversikt.
+
+**Ny tabell (`shared/schema/fronts.ts`):** `front_users` (`userId`, `frontId`, `role` enum owner/editor/viewer/custom, `customLabel`, `grantedAt`, `grantedBy` + unik `(user_id, front_id)`-index). Backfill ved oppstart (`backfillFrontUsersForExistingAdmins` i `server/storage/fronts.ts`) gir alle aktive admin-brukere `owner`-rolle på alle eksisterende fronter — idempotent via `ON CONFLICT DO NOTHING`.
+
+**Endret tabell:** `user_invites.front_roles` (jsonb, nullable) lagrer `[{frontId, role, customLabel?}]` så invitasjoner kan konfigureres med per-front-tilganger som påføres ved aksept.
+
+**Backend (`server/routes/admin-me.ts`):**
+- `GET /api/admin/me/fronts` — fronter brukeren har tilgang til (alle aktive for super-admin), m/ rolle og `activeFrontId` fra sesjonen.
+- `POST /api/admin/me/active-front` — bytter aktiv front i sesjonen etter tilgangs-sjekk via `userCanAccessFront`.
+- `GET /api/admin/network/fronts` (super-admin) — KPIer (ordre/omsetning siste 30d via `orders.orderValue`, totalt antall kunder, antall admins), helse-status (computeFrontHealth: `down` hvis inaktiv, `warn` uten admin eller uten innlogging siste 14 dager, ellers `ok`), sist-innlogget per front.
+- `GET/POST/DELETE /api/admin/network/fronts/:frontId/users` — front_users-administrasjon (super-admin).
+- `getAdminMe` i `server/auth.ts` returnerer nå `req.session.frontId` (tidligere hardkodet null).
+
+**Invite-utvidelse (`server/routes/admin-invites.ts`):** `POST /api/admin/invites` aksepterer valgfritt `frontRoles: [{frontId, role, customLabel?}]`. Ved aksept (`POST /api/auth/invites/:token/accept`) påføres rollene via `grantFrontAccess`.
+
+**Frontend:**
+- `client/src/pages/admin/_shell/_shell.tsx` — site-switcher i top-bar henter ekte fronter fra `/api/admin/me/fronts` (mock fallback hvis tom). `switchActiveFront()` POSTer til `/api/admin/me/active-front` og invaliderer queries. Footer "Ny front"/"Administrer" lenker til `/admin/matrixcore/fronts` og `/admin/matrixcore/network`. Ny nav-item `network` under `MULTI-FRONT`-gruppen.
+- `client/src/pages/admin/_shell/NetworkAdmin.tsx` (ny) — super-admin-side med KPI-kort + tabell (Front | Helse | Ordre 30d | Omsetning 30d | Kunder | Admins | Sist innlogget). Viser "Kun for super-admin" for andre roller.
+- `client/src/pages/admin/_shell/InviterMedlemModal.tsx` — ny seksjon "Front-tilgang (valgfritt)" med dropdown per front (Eier/Redaktør/Lese/Tilpasset eller "Ingen tilgang").
+
+**Tester (`server/routes/admin-me.test.ts`):** 7 unit-tester for `computeFrontHealth` som dekker hele regel-matrisen (down/warn/ok), inkludert grenseverdier.
+
+**Drift:** `front_users` og `user_invites.front_roles` opprettet via direkte SQL (`ALTER TABLE … ADD COLUMN IF NOT EXISTS`) siden `npm run db:push` blokkerer på interaktiv prompt for urelaterte tabeller (cross_channel_sends rename). Schema-filen er kanonisk.
+
 ### Multi-front-fundament + Setup-wizard (Apr 29, 2026 — task #222)
 T1 av ordre-arkitekturen: bygget grunnlaget for at matrixcore-hub kan drive flere kunde-vendte fronter (vita-pura, royal-tan, winter-glow, …) fra én admin med én kunde-graf. Se `docs/architecture/00-overview.md` og `01-multi-front.md` for fullt bilde, `02-data-model.md` for skjema-detaljene, `08-fraud-cross-front.md` for *hvorfor* `customers` ikke får `front_id`.
 

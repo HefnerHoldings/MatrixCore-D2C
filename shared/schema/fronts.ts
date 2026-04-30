@@ -441,3 +441,36 @@ export const insertEmailOutboxSchema = createInsertSchema(emailOutbox).omit({
 });
 export type InsertEmailOutbox = z.infer<typeof insertEmailOutboxSchema>;
 export type EmailOutbox = typeof emailOutbox.$inferSelect;
+
+// =====================================================================
+// front_users — Task #480: Per-front rolle-tilordning. Én rad = én
+// (bruker, front)-tilgang med rolle. Superadmin (users.role === "superadmin")
+// trenger ingen rad — har implisitt tilgang til alle fronter.
+// Roller: "owner" (Eier), "editor" (Redaktør), "viewer" (Leser),
+// "custom" (Tilpasset — fri-tekst i `customLabel`).
+// =====================================================================
+export const FRONT_USER_ROLES = ["owner", "editor", "viewer", "custom"] as const;
+export type FrontUserRole = typeof FRONT_USER_ROLES[number];
+
+export const frontUsers = pgTable("front_users", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  frontId: varchar("front_id").notNull(),
+  role: text("role").notNull().default("owner"),
+  // Fri-tekst rolle-etikett når role === "custom" (vises i UI istedenfor
+  // den faste rollen). Null for standard-roller.
+  customLabel: text("custom_label"),
+  grantedAt: timestamp("granted_at").defaultNow().notNull(),
+  grantedBy: varchar("granted_by"),
+}, (table) => [
+  uniqueIndex("front_users_user_front_uq").on(table.userId, table.frontId),
+  index("front_users_user_idx").on(table.userId),
+  index("front_users_front_idx").on(table.frontId),
+]);
+
+export const insertFrontUserSchema = createInsertSchema(frontUsers).omit({
+  id: true,
+  grantedAt: true,
+});
+export type InsertFrontUser = z.infer<typeof insertFrontUserSchema>;
+export type FrontUser = typeof frontUsers.$inferSelect;

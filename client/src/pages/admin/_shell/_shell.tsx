@@ -3,6 +3,7 @@ import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 import HjelpTour from "./_HjelpTour";
 import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 // Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
@@ -456,6 +457,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "setup",     label: "Setup-wizard",        icon: <span>◐</span>, active: isActive("setup") },
         { id: "fronts",    label: "Fronter",             icon: <span>◧</span>, active: isActive("fronts") },
+        { id: "network",   label: "Nettverk-admin",      icon: <span>◑</span>, active: isActive("network") },
       ],
     },
     {
@@ -521,15 +523,10 @@ export const HUBS: { key: HubKey; label: string; color: string }[] = [
 ];
 
 type PropertyKind = "shop" | "landing" | "brand";
-type WorkspaceKey =
-  | "royal-tan"
-  | "nordic-glow"
-  | "solskinn-beauty"
-  | "stellar-tan-demo"
-  | "lp-sommer-2026"
-  | "lp-vip-klubb"
-  | "lp-ng-black-week"
-  | "brand-royal-tan";
+// Task #480: WorkspaceKey er nå en plain `string` (front.id) — fronter
+// kommer fra /api/admin/me/fronts. Mock-listen lenger ned er kun fallback
+// før API har svart.
+type WorkspaceKey = string;
 
 type Property = {
   key: WorkspaceKey;
@@ -552,6 +549,8 @@ type Property = {
   metricValue: string;
   /** Publish status of the property itself (not the admin env). */
   status: "live" | "draft" | "paused";
+  /** Task #480 — logo fra fronts.logo_url. Når satt brukes denne i avataren. */
+  logoUrl?: string | null;
 };
 
 const WORKSPACES: Property[] = [
@@ -738,7 +737,95 @@ export function NerveShell({
   const [enabledSources, setEnabledSources] = useState<Set<string>>(new Set(SOURCES.map((s) => s.key)));
   const [sourceQuery, setSourceQuery] = useState("");
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
-  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceKey>("royal-tan");
+
+  // Task #480 — site-switcher henter ekte fronter via /api/admin/me/fronts.
+  // Hver rad mappes til Property-formen den eksisterende dropdown-en bruker
+  // (kind defaultes til "shop" siden vi ikke skiller på dette i schema enda).
+  const queryClient = useQueryClient();
+  type ApiFront = {
+    id: string;
+    slug: string;
+    name: string;
+    domain: string | null;
+    primaryColor: string | null;
+    logoUrl: string | null;
+    isDefault: boolean | null;
+    role: "owner" | "editor" | "viewer" | "custom";
+    customLabel: string | null;
+  };
+  type ApiFrontsResponse = { activeFrontId: string | null; fronts: ApiFront[] };
+  const { data: frontsData } = useQuery<ApiFrontsResponse>({
+    queryKey: ["/api/admin/me/fronts"],
+    staleTime: 30_000,
+  });
+  const FRONT_ROLE_LABEL: Record<string, string> = {
+    owner: "Eier",
+    editor: "Redaktør",
+    viewer: "Leser",
+    custom: "Tilpasset",
+  };
+  const apiWorkspaces = useMemo<Property[]>(() => {
+    const list = frontsData?.fronts ?? [];
+    if (list.length === 0) return [];
+    return list.map((f, i) => {
+      const initials = (f.name.match(/\b[A-ZÆØÅ]/g) || [f.name[0] ?? "?"]).join("").slice(0, 3).toUpperCase();
+      const color = f.primaryColor || ["#D4AF37","#3B82F6","#EC4899","#8B5CF6","#10B981","#A855F7","#F59E0B","#6366F1"][i % 8];
+      return {
+        key: f.id,
+        kind: "shop" as PropertyKind,
+        initials,
+        name: f.name,
+        org: f.domain || f.slug,
+        role: f.role === "custom" && f.customLabel ? f.customLabel : (FRONT_ROLE_LABEL[f.role] ?? f.role),
+        members: f.isDefault ? "Standard-front" : "—",
+        color,
+        defaultEnv: "PROD" as const,
+        domain: f.domain || `${f.slug}.example.com`,
+        platform: "Matrixcore",
+        platformMark: "M",
+        platformColor: "#6366F1",
+        metricLabel: f.isDefault ? "standard" : "front",
+        metricValue: f.slug,
+        status: "live" as const,
+        logoUrl: f.logoUrl ?? null,
+      };
+    });
+  }, [frontsData]);
+
+  // Bruk ekte fronter når de er lastet, ellers mock for å unngå tom UI.
+  const effectiveWorkspaces: Property[] = apiWorkspaces.length > 0 ? apiWorkspaces : WORKSPACES;
+  const initialActive: WorkspaceKey = (frontsData?.activeFrontId ?? frontsData?.fronts[0]?.id ?? "royal-tan") as WorkspaceKey;
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceKey>(initialActive);
+  // Synk inn aktiv front fra API når den endrer seg (f.eks. ved første last).
+  useEffect(() => {
+    const next = frontsData?.activeFrontId ?? frontsData?.fronts[0]?.id;
+    if (next && next !== activeWorkspace) setActiveWorkspace(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frontsData?.activeFrontId, frontsData?.fronts.length]);
+
+  // Bytt aktiv front: POST + invalider alle admin-spørringer.
+  async function switchActiveFront(frontId: string) {
+    setActiveWorkspace(frontId);
+    setWorkspaceOpen(false);
+    if (apiWorkspaces.length === 0) return; // mock-modus, ingen API-call
+    try {
+      const res = await fetch("/api/admin/me/active-front", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ frontId }),
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast({ title: "Kunne ikke bytte front", description: err.error ?? "Ukjent feil", variant: "destructive" });
+        return;
+      }
+      // Tving alle admin-data til å re-hente med ny aktiv front.
+      queryClient.invalidateQueries();
+    } catch (err) {
+      toast({ title: "Kunne ikke bytte front", description: String(err), variant: "destructive" });
+    }
+  }
   const [workspaceQuery, setWorkspaceQuery] = useState("");
   const [workspaceFilter, setWorkspaceFilter] = useState<"all" | PropertyKind>("all");
   // Per-property uploaded image overrides. When a key is absent, the property
@@ -769,7 +856,11 @@ export function NerveShell({
     }
   };
 
-  const getPropertyIcon = (w: Property): string => customIcons[w.key] ?? DEFAULT_META_ICONS[w.key];
+  // Task #480: Front-spesifikk logo (logo_url) tar prioritet over user-uploaded
+  // override og generert default. Dette gjør at site-switcher viser ekte
+  // brand-thumbnails per front så snart de er konfigurert.
+  const getPropertyIcon = (w: Property): string =>
+    w.logoUrl || customIcons[w.key] || DEFAULT_META_ICONS[w.key] || synthesizeMetaIcon(w);
   const hasCustomIcon = (w: Property): boolean => customIcons[w.key] !== undefined;
 
   const triggerIconUpload = (key: WorkspaceKey) => {
@@ -824,7 +915,7 @@ export function NerveShell({
   const paletteTriggerRef = useRef<HTMLElement | null>(null);
 
   const env = ENVS.find((e) => e.key === activeEnv) || ENVS[0];
-  const workspace = WORKSPACES.find((w) => w.key === activeWorkspace) || WORKSPACES[0];
+  const workspace = effectiveWorkspaces.find((w) => w.key === activeWorkspace) || effectiveWorkspaces[0];
   const enabledCount = enabledSources.size;
 
   const filteredSources = SOURCES.filter((s) =>
@@ -832,16 +923,16 @@ export function NerveShell({
   );
 
   // Property-switcher filter pipeline — kind-tab + free-text search across name/domain/org.
-  const filteredProperties = WORKSPACES.filter((w) => {
+  const filteredProperties = effectiveWorkspaces.filter((w) => {
     if (workspaceFilter !== "all" && w.kind !== workspaceFilter) return false;
     if (!workspaceQuery) return true;
     const q = workspaceQuery.toLowerCase();
     return (w.name + " " + w.domain + " " + w.org).toLowerCase().includes(q);
   });
   const kindCounts: Record<PropertyKind, number> = {
-    shop:    WORKSPACES.filter((w) => w.kind === "shop").length,
-    landing: WORKSPACES.filter((w) => w.kind === "landing").length,
-    brand:   WORKSPACES.filter((w) => w.kind === "brand").length,
+    shop:    effectiveWorkspaces.filter((w) => w.kind === "shop").length,
+    landing: effectiveWorkspaces.filter((w) => w.kind === "landing").length,
+    brand:   effectiveWorkspaces.filter((w) => w.kind === "brand").length,
   };
 
   // Flat palette list filtered by query
@@ -1025,7 +1116,7 @@ export function NerveShell({
                   </div>
                   <div className="text-[10px] font-mono tabular-nums text-zinc-400">
                     <span className="text-white font-semibold">{filteredProperties.length}</span>
-                    <span className="text-zinc-600"> / {WORKSPACES.length}</span>
+                    <span className="text-zinc-600"> / {effectiveWorkspaces.length}</span>
                   </div>
                 </div>
                 <div className="relative">
@@ -1045,7 +1136,7 @@ export function NerveShell({
               {/* Filter tabs — kind */}
               <div className="flex items-center gap-1 px-2 py-2 border-b border-white/5 overflow-x-auto">
                 {([
-                  { k: "all" as const,     label: "Alle",          n: WORKSPACES.length },
+                  { k: "all" as const,     label: "Alle",          n: effectiveWorkspaces.length },
                   { k: "shop" as const,    label: "Nettbutikker",  n: kindCounts.shop },
                   { k: "landing" as const, label: "Landingssider", n: kindCounts.landing },
                   { k: "brand" as const,   label: "Merkevare",     n: kindCounts.brand },
@@ -1105,14 +1196,12 @@ export function NerveShell({
                               // Property selection does not change the active env —
                               // env is a separate, intentional choice (avoids silently
                               // moving a STAGING/DEV session into PROD on switch).
-                              setActiveWorkspace(w.key);
-                              setWorkspaceOpen(false);
+                              switchActiveFront(w.key);
                             }}
                             onKeyDown={(e) => {
                               if (e.key === "Enter" || e.key === " ") {
                                 e.preventDefault();
-                                setActiveWorkspace(w.key);
-                                setWorkspaceOpen(false);
+                                switchActiveFront(w.key);
                               }
                             }}
                             className="w-full text-left px-3 py-2.5 transition flex items-center gap-3 hover:bg-white/[0.04] group cursor-pointer focus:outline-none focus:bg-white/[0.05]"
@@ -1230,18 +1319,27 @@ export function NerveShell({
                 })}
               </div>
 
-              {/* Footer — add new + manage */}
+              {/* Footer — add new + manage. Task #480: lenker til Matrixcore-
+                  hubens fronts-side og det nye Network-admin-panelet. */}
               <div className="border-t border-white/5 px-2 py-2 flex items-center gap-1">
                 <button
                   type="button"
+                  onClick={() => {
+                    setWorkspaceOpen(false);
+                    if (typeof window !== "undefined") window.location.href = "/admin/matrixcore/fronts";
+                  }}
                   className="flex-1 flex items-center gap-2 px-2.5 py-1.5 rounded text-[11px] text-zinc-200 hover:bg-white/[0.06] transition text-left"
                   data-testid="btn-workspace-new"
                 >
                   <span className="w-5 h-5 rounded grid place-items-center text-zinc-300" style={{ background: "rgba(255,255,255,0.06)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.10)" }} aria-hidden="true">+</span>
-                  Legg til ny side eller butikk
+                  Ny front
                 </button>
                 <button
                   type="button"
+                  onClick={() => {
+                    setWorkspaceOpen(false);
+                    if (typeof window !== "undefined") window.location.href = "/admin/matrixcore/network";
+                  }}
                   className="px-2.5 py-1.5 rounded text-[10px] font-mono tracking-wider uppercase text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06] transition"
                   data-testid="btn-workspace-manage"
                 >

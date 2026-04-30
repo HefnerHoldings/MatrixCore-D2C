@@ -990,6 +990,9 @@ export const userInvites = pgTable("user_invites", {
   acceptedByUserId: varchar("accepted_by_user_id"),
   revokedAt: timestamp("revoked_at"),
   emailSentAt: timestamp("email_sent_at"),
+  // Task #480 — per-front rolle-tildelinger som påføres ved aksept.
+  // Format: [{ frontId: string, role: "owner"|"editor"|"viewer"|"custom", customLabel?: string }]
+  frontRoles: jsonb("front_roles"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("user_invites_email_idx").on(table.email),

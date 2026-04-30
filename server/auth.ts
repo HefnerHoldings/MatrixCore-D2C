@@ -284,10 +284,9 @@ export async function getAdminMe(req: Request, res: Response) {
       initials: deriveInitials(user.displayName, user.email),
       role: user.role,
       roleLabel: ROLE_LABELS[user.role] || user.role,
-      // `frontId` reserved for multi-front fundament (Task #222). The users-
-      // tabellen har ingen frontId-kolonne enda, så vi returnerer null inntil
-      // bruker-↔-front-mapping blir implementert.
-      frontId: null as string | null,
+      // Aktiv front i sesjonen. Switching skjer via
+      // POST /api/admin/me/active-front (Task #480).
+      frontId: req.session.frontId ?? null,
     });
   } catch (error) {
     logger.error("Auth", "Failed to load admin profile", {

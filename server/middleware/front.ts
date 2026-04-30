@@ -39,15 +39,41 @@ export async function frontMiddleware(req: Request, _res: Response, next: NextFu
     return next();
   }
   try {
-    const headerFrontId = (req.headers["x-front-id"] as string | undefined) ?? null;
-    const headerFrontSlug = (req.headers["x-front-slug"] as string | undefined) ?? null;
     const host = req.headers.host ?? null;
     const subdomain = extractSubdomain(host ?? undefined);
+    // Task #480 — admin-brukerens valgte aktive front (site-switcher) får
+    // forrang over default-fallback, men ikke over eksplisitte
+    // header-/host-hint fra kunde-vendte fronter.
+    const sessionFrontId = req.session?.frontId ?? null;
+    // Admin-kontekst (admin-shell + /api/admin/*): la session-valget fra
+    // site-switcher overstyre host-mapping. Dette er nødvendig for at
+    // /api/admin/* skal endre `req.front` etter POST /api/admin/me/active-front
+    // selv når admin-domenet mapper til en bestemt front.
+    const adminContext =
+      req.path.startsWith("/api/admin/") || req.path.startsWith("/admin");
+
+    // Sikkerhet (Task #480 code-review): `x-front-id`/`x-front-slug`-headerne
+    // er ment for server-til-server-kall. På admin-trafikk må vi IKKE la en
+    // vanlig admin overstyre konteksten via egendefinerte headere — kun
+    // super-admin (som uansett har global tilgang) får bruke dem.
+    // Dette er defense-in-depth: per-front-access-control sjekkes også på
+    // rute-nivå, men her stenger vi bruddflaten i selve resolveren.
+    const userRole = (req.user as { role?: string } | undefined)?.role;
+    const allowHeaderOverride = !adminContext || userRole === "superadmin";
+    const headerFrontId = allowHeaderOverride
+      ? ((req.headers["x-front-id"] as string | undefined) ?? null)
+      : null;
+    const headerFrontSlug = allowHeaderOverride
+      ? ((req.headers["x-front-slug"] as string | undefined) ?? null)
+      : null;
+
     const ctx = await resolveFrontFromRequest({
       host,
       subdomain,
       headerFrontId,
       headerFrontSlug,
+      sessionFrontId,
+      adminContext,
     });
     req.front = ctx;
   } catch (err) {
