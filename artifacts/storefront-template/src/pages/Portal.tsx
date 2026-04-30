@@ -21,26 +21,33 @@ export default function Portal() {
   const portalEnabled = caps.features.customer_portal !== false;
   const loyaltyEnabled = caps.features.loyalty !== false;
 
+  // Task #551 — bruk butikkens egen disabled-melding hvis admin har satt en,
+  // ellers default-banner. Trim for å beskytte mot tomme-streng-overrides.
+  const portalCustomMessage = caps.disabledMessages?.customer_portal?.trim() || undefined;
+  const loyaltyCustomMessage = caps.disabledMessages?.loyalty?.trim() || undefined;
+
   return (
     <section>
       <h1>Min side</h1>
-      {!portalEnabled && <FeatureOffBanner feature="customer_portal" />}
+      {!portalEnabled && (
+        <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />
+      )}
       {portalEnabled && (
         <>
           <p>Logg inn med mobilnummer eller e-post:</p>
-          <PortalAuthForm />
+          <PortalAuthForm portalCustomMessage={portalCustomMessage} />
         </>
       )}
 
       <h2>Mine poeng</h2>
       {loyaltyEnabled
         ? <p data-testid="text-loyalty-placeholder"><em>Lojalitets-saldo og ranger vises her når du er innlogget.</em></p>
-        : <FeatureOffBanner feature="loyalty" />}
+        : <FeatureOffBanner feature="loyalty" title={loyaltyCustomMessage} />}
     </section>
   );
 }
 
-function PortalAuthForm() {
+function PortalAuthForm({ portalCustomMessage }: { portalCustomMessage?: string }) {
   const [identifier, setIdentifier] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -77,7 +84,7 @@ function PortalAuthForm() {
       setBusy(false);
     }
   }
-  if (disabled) return <FeatureOffBanner feature="customer_portal" />;
+  if (disabled) return <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />;
   return (
     <form onSubmit={(e) => { e.preventDefault(); send(); }}>
       <input
