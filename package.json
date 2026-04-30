@@ -87,6 +87,7 @@
     "@uppy/dashboard": "^5.1.0",
     "@uppy/react": "^5.1.1",
     "@xyflow/react": "^12.10.2",
+    "acme-client": "^5.4.0",
     "archiver": "^7.0.1",
     "axios": "^1.15.0",
     "bcryptjs": "^3.0.3",

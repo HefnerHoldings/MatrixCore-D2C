@@ -126,25 +126,47 @@ export async function verifyDomainDns(domain: string): Promise<DomainVerificatio
   };
 }
 
-// Stub: registrer SSL-utstedelse for et domene. Vi:
+// SSL-utstedelse for et domene. Vi:
 //  1. Setter sslStatus = "verifying" på fronten
 //  2. Pusher en jobb-entry i system_settings.ssl_issuance_queue (jsonb-array)
-// En ekte ACME-klient (Let's Encrypt) plukker opp køen i et senere task.
-const SSL_QUEUE_KEY = "ssl_issuance_queue";
+// `ssl-issuance-worker.ts` plukker køen opp via scheduleren / drift-konsoll
+// og snakker mot Let's Encrypt (ACME) for selve utstedelsen.
+export const SSL_QUEUE_KEY = "ssl_issuance_queue";
+
+// Status på en queue-entry mens den lever i system_settings.ssl_issuance_queue.
+//  - queued     : ligger og venter på neste plukk
+//  - processing : worker har den nå (krasj-trygg flag)
+//  - failed     : siste forsøk feilet, men entry beholdes til den når MAX_ATTEMPTS
+export type SslQueueEntryStatus = "queued" | "processing" | "failed";
 
 export interface SslIssuanceQueueEntry {
   frontId: string;
   domain: string;
   kind: "front" | "admin";
   enqueuedAt: string;
+  // Bookkeeping fra worker. Nye felt — gamle entries (uten dem) tolkes
+  // som status="queued", attempts=0.
+  attempts?: number;
+  status?: SslQueueEntryStatus;
+  lastAttemptAt?: string;
+  lastError?: string;
 }
 
-export async function enqueueSslIssuance(input: SslIssuanceQueueEntry): Promise<void> {
+export async function enqueueSslIssuance(
+  input: Omit<SslIssuanceQueueEntry, "attempts" | "status" | "lastAttemptAt" | "lastError">,
+): Promise<void> {
   const existing = await getSystemSetting<SslIssuanceQueueEntry[]>(SSL_QUEUE_KEY);
   const queue: SslIssuanceQueueEntry[] = Array.isArray(existing) ? existing : [];
-  // De-dupe på (frontId, domain, kind).
-  const filtered = queue.filter((q) => !(q.frontId === input.frontId && q.domain === input.domain && q.kind === input.kind));
-  filtered.push(input);
+  // De-dupe på (frontId, domain, kind) — re-enqueue nullstiller bookkeeping.
+  const filtered = queue.filter(
+    (q) => !(q.frontId === input.frontId && q.domain === input.domain && q.kind === input.kind),
+  );
+  const fresh: SslIssuanceQueueEntry = {
+    ...input,
+    attempts: 0,
+    status: "queued",
+  };
+  filtered.push(fresh);
   await setSystemSetting(SSL_QUEUE_KEY, filtered);
   await setFrontSslStatus(input.frontId, "verifying");
   logger.info("FrontProvisioning", `SSL-utstedelse satt i kø for ${input.domain}`, { frontId: input.frontId });
@@ -153,4 +175,8 @@ export async function enqueueSslIssuance(input: SslIssuanceQueueEntry): Promise<
 export async function getSslIssuanceQueue(): Promise<SslIssuanceQueueEntry[]> {
   const existing = await getSystemSetting<SslIssuanceQueueEntry[]>(SSL_QUEUE_KEY);
   return Array.isArray(existing) ? existing : [];
+}
+
+export async function setSslIssuanceQueue(queue: SslIssuanceQueueEntry[]): Promise<void> {
+  await setSystemSetting(SSL_QUEUE_KEY, queue);
 }

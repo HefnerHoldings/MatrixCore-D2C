@@ -31,6 +31,37 @@ export function registerFrontsRoutes(app: Express): void {
     res.json({ domain, expected: expectedRecordsFor(domain) });
   }));
 
+  // Task #515 — SSL-utstedelseskø (drift-overvåkning + manuell trigger).
+  // GET /api/admin/fronts/ssl-queue   — list aktive jobber + sertifikat-oversikt.
+  // POST /api/admin/fronts/ssl-queue/process — kjør worker manuelt (samme som
+  // scheduleren gjør automatisk hvert 5. min). MERK: må stå FØR `/:id`-rutene
+  // for å unngå at "ssl-queue" tolkes som en :id-parameter.
+  app.get("/api/admin/fronts/ssl-queue", requireAdmin, asyncHandler(async (_req, res) => {
+    const { getSslIssuanceQueue } = await import("../services/front-provisioning");
+    const { getSavedCertificates } = await import("../services/ssl-issuance-worker");
+    const [queue, certs] = await Promise.all([getSslIssuanceQueue(), getSavedCertificates()]);
+    const acmeConfigured = Boolean((process.env.ACME_CONTACT_EMAIL ?? "").trim());
+    res.json({
+      queue,
+      certificates: Object.entries(certs).map(([domain, c]) => ({
+        domain,
+        frontId: c.frontId,
+        kind: c.kind,
+        issuedAt: c.issuedAt,
+        expiresAt: c.expiresAt,
+      })),
+      acmeConfigured,
+    });
+  }));
+
+  app.post("/api/admin/fronts/ssl-queue/process", requireAdmin, asyncHandler(async (req, res) => {
+    const { processSslIssuanceQueue } = await import("../services/ssl-issuance-worker");
+    const batchSizeRaw = (req.body as { batchSize?: number } | undefined)?.batchSize;
+    const batchSize = typeof batchSizeRaw === "number" && batchSizeRaw > 0 ? batchSizeRaw : undefined;
+    const result = await processSslIssuanceQueue(batchSize !== undefined ? { batchSize } : {});
+    res.json(result);
+  }));
+
   app.get("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
     const front = await store.getFrontById(req.params.id);
     if (!front) return res.status(404).json({ error: "Front ikke funnet" });

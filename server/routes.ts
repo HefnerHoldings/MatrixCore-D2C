@@ -323,6 +323,22 @@ export async function registerRoutes(
     }));
   }
 
+  // Task #515 — HTTP-01 ACME-challenge respons. Let's Encrypt forventer at
+  // dette responderer på http://<domain>/.well-known/acme-challenge/<token>
+  // med key authorization for tokenet. Ruten er offentlig (ingen auth), og
+  // svarer 404 hvis tokenet ikke gjenkjennes — slik at andre /.well-known/-
+  // ruter ikke fanges opp.
+  app.get("/.well-known/acme-challenge/:token", asyncHandler(async (req, res) => {
+    const { getAcmeChallengeResponse } = await import("./services/ssl-issuance-worker");
+    const token = String(req.params.token ?? "");
+    const keyAuthorization = getAcmeChallengeResponse(token);
+    if (!keyAuthorization) {
+      return res.status(404).type("text/plain").send("Not found");
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.type("text/plain").send(keyAuthorization);
+  }));
+
   app.get("/robots.txt", asyncHandler(async (_req, res) => {
     const cached = getCachedSitemap('robots.txt');
     if (cached) {
