@@ -6,15 +6,29 @@ import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
 import * as store from "../storage/fronts";
 import { invalidateFrontCache } from "../services/front-resolver";
+import { verifyDomainDns, enqueueSslIssuance, expectedRecordsFor, isValidHostname } from "../services/front-provisioning";
+import { buildBrandKitStream } from "../services/brand-kit-export";
+import { logger } from "../logger";
 import {
   insertFrontSchema, insertCompanyProfileSchema, insertTrackingProfileSchema,
   insertEmailSenderProfileSchema, insertPaymentMethodSchema, insertTermsVersionSchema,
+  FRONT_PROVISIONING_STEPS,
 } from "@shared/schema";
 
 export function registerFrontsRoutes(app: Express): void {
   // ----- fronter -----
   app.get("/api/admin/fronts", requireAdmin, asyncHandler(async (_req, res) => {
     res.json(await store.getFronts());
+  }));
+
+  // MERK: må stå FØR /api/admin/fronts/:id for å unngå at "dns-records" blir
+  // tolket som en :id-parameter (Task #483).
+  app.get("/api/admin/fronts/dns-records", requireAdmin, asyncHandler(async (req, res) => {
+    const domain = typeof req.query.domain === "string" ? req.query.domain.trim().toLowerCase() : "";
+    if (!isValidHostname(domain)) {
+      return res.status(400).json({ error: "Ugyldig domenenavn" });
+    }
+    res.json({ domain, expected: expectedRecordsFor(domain) });
   }));
 
   app.get("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
@@ -50,6 +64,140 @@ export function registerFrontsRoutes(app: Express): void {
     if (!ok) return res.status(400).json({ error: "Kan ikke slette default-fronten" });
     invalidateFrontCache(req.params.id);
     res.json({ ok: true });
+  }));
+
+  // ============================================================
+  // Task #483 — Front-provisjonering
+  // ============================================================
+
+  // Liste over hvilke steg som finnes i wizarden + per-front status.
+  app.get("/api/admin/fronts/:id/provisioning", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    const progress = (front.provisioningProgress ?? {}) as Record<string, { done?: boolean; skipped?: boolean }>;
+    const steps = FRONT_PROVISIONING_STEPS.map((s) => ({
+      id: s.id,
+      label: s.label,
+      required: s.required,
+      done: Boolean(progress[s.id]?.done),
+      skipped: Boolean(progress[s.id]?.skipped),
+    }));
+    const completedCount = steps.filter((s) => s.done || s.skipped).length;
+    res.json({
+      frontId: front.id,
+      steps,
+      completedCount,
+      totalCount: steps.length,
+      isComplete: completedCount === steps.length,
+      whiteLabelConfig: front.whiteLabelConfig ?? {},
+    });
+  }));
+
+  // Patch én eller flere steg-status. Body: { steps: { stepId: { done?, skipped?, data? } } }
+  const patchProvisioningSchema = z.object({
+    steps: z.record(
+      z.object({
+        done: z.boolean().optional(),
+        skipped: z.boolean().optional(),
+        data: z.record(z.unknown()).optional(),
+      }),
+    ),
+  });
+  app.patch("/api/admin/fronts/:id/provisioning", requireAdmin, asyncHandler(async (req, res) => {
+    const parsed = patchProvisioningSchema.parse(req.body);
+    const stamped: Record<string, unknown> = {};
+    for (const [stepId, entry] of Object.entries(parsed.steps)) {
+      stamped[stepId] = {
+        done: entry.done ?? false,
+        skipped: entry.skipped ?? false,
+        completedAt: entry.done || entry.skipped ? new Date().toISOString() : undefined,
+        data: entry.data,
+      };
+    }
+    const front = await store.patchFrontProvisioning(req.params.id, stamped);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    invalidateFrontCache(req.params.id);
+    res.json(front);
+  }));
+
+  // Hvit-merket admin-config (delvis merge).
+  const whiteLabelSchema = z.object({
+    adminLogoUrl: z.string().url().nullable().optional(),
+    adminPrimaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+    adminFaviconUrl: z.string().url().nullable().optional(),
+    adminTagline: z.string().max(120).nullable().optional(),
+  });
+  app.patch("/api/admin/fronts/:id/white-label", requireAdmin, asyncHandler(async (req, res) => {
+    const parsed = whiteLabelSchema.parse(req.body);
+    const front = await store.patchFrontWhiteLabel(req.params.id, parsed);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    invalidateFrontCache(req.params.id);
+    res.json(front);
+  }));
+
+  // Verifiser DNS for et domene knyttet til en front. Body: { domain, kind: "front" | "admin" }
+  const verifyDomainSchema = z.object({
+    domain: z.string().min(3).max(253),
+    kind: z.enum(["front", "admin"]).default("front"),
+  });
+  app.post("/api/admin/fronts/:id/domain/verify", requireAdmin, asyncHandler(async (req, res) => {
+    const parsed = verifyDomainSchema.parse(req.body);
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    const result = await verifyDomainDns(parsed.domain);
+
+    // Hvis verifisert, lagre domenet på fronten i passende kolonne.
+    if (result.status === "verified") {
+      const update = parsed.kind === "admin"
+        ? { customAdminDomain: parsed.domain }
+        : { domain: parsed.domain };
+      await store.updateFront(req.params.id, update);
+      invalidateFrontCache(req.params.id);
+    }
+
+    res.json(result);
+  }));
+
+  // Be om SSL-sertifikat for et verifisert domene. Stub: legger i kø.
+  const sslRequestSchema = z.object({
+    domain: z.string().min(3).max(253),
+    kind: z.enum(["front", "admin"]).default("front"),
+  });
+  app.post("/api/admin/fronts/:id/domain/ssl-request", requireAdmin, asyncHandler(async (req, res) => {
+    const parsed = sslRequestSchema.parse(req.body);
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    await enqueueSslIssuance({
+      frontId: front.id,
+      domain: parsed.domain,
+      kind: parsed.kind,
+      enqueuedAt: new Date().toISOString(),
+    });
+    const updated = await store.getFrontById(front.id);
+    res.json({ ok: true, sslStatus: updated?.sslStatus ?? "verifying" });
+  }));
+
+  // Last ned brand-kit ZIP for en front.
+  app.get("/api/admin/fronts/:id/brand-kit", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    let company = null;
+    if (front.companyProfileId) {
+      const profiles = await store.getCompanyProfiles();
+      company = profiles.find((p) => p.id === front.companyProfileId) ?? null;
+    }
+    try {
+      const { stream, filename } = await buildBrandKitStream({ front, company });
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      stream.pipe(res);
+    } catch (err: unknown) {
+      logger.error("BrandKit", "Failed to build brand-kit ZIP", {
+        frontId: front.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      if (!res.headersSent) res.status(500).json({ error: "Kunne ikke bygge brand-kit" });
+    }
   }));
 
   // ----- firma-profiler -----

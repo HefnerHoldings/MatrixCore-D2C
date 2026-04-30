@@ -94,13 +94,60 @@ export const fronts = pgTable("fronts", {
   defaultCheckoutType: text("default_checkout_type").default("standard"),
   isDefault: boolean("is_default").default(false),
   isActive: boolean("is_active").default(true),
+  // Task #483 — Front-provisjonering.
+  // Eget admin-domene (admin.kunde.no) for hvit-merket admin.
+  customAdminDomain: text("custom_admin_domain"),
+  // SSL-status: "pending" | "verifying" | "active" | "failed".
+  sslStatus: text("ssl_status").default("pending"),
+  // Når sertifikatet utløper (Let's Encrypt = 90 dager).
+  sslCertExpiresAt: timestamp("ssl_cert_expires_at"),
+  // Steg-status fra setup-wizard. Form: { stepId: { done, skipped, completedAt, data? } }
+  provisioningProgress: jsonb("provisioning_progress").default(sql`'{}'::jsonb`),
+  // Hvit-merket admin-konfigurasjon: { adminLogoUrl, adminPrimaryColor, adminFaviconUrl, ... }
+  whiteLabelConfig: jsonb("white_label_config").default(sql`'{}'::jsonb`),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("fronts_slug_idx").on(table.slug),
   index("fronts_domain_idx").on(table.domain),
   index("fronts_active_idx").on(table.isActive),
+  index("fronts_admin_domain_idx").on(table.customAdminDomain),
 ]);
+
+// Task #483 — SSL-status enum (lese-side; kolonnen er en text-kolonne for
+// fleksibilitet, men kode må bruke disse konstantene).
+export const FRONT_SSL_STATUSES = ["pending", "verifying", "active", "failed"] as const;
+export type FrontSslStatus = typeof FRONT_SSL_STATUSES[number];
+
+// Task #483 — Provisjonerings-stegene. ID-er er stabile kontrakter —
+// `provisioningProgress`-jsonb indekseres på dem.
+export const FRONT_PROVISIONING_STEPS = [
+  { id: "company",    label: "Firma",                required: true },
+  { id: "domain",     label: "Domene",               required: false },
+  { id: "design",     label: "Design",               required: false },
+  { id: "payments",   label: "Betalinger",           required: false },
+  { id: "mail",       label: "Mail / SMS",           required: false },
+  { id: "accounting", label: "Kobling til regnskap", required: false },
+] as const;
+export type FrontProvisioningStepId = typeof FRONT_PROVISIONING_STEPS[number]["id"];
+
+// Hvert steg lagrer { done, skipped, completedAt, data } i jsonb.
+export interface FrontProvisioningStepEntry {
+  done: boolean;
+  skipped: boolean;
+  completedAt?: string;
+  data?: Record<string, unknown>;
+}
+export type FrontProvisioningProgress = Partial<Record<FrontProvisioningStepId, FrontProvisioningStepEntry>>;
+
+// Hvit-merket admin-config (alle felt valgfri).
+export interface FrontWhiteLabelConfig {
+  adminLogoUrl?: string | null;
+  adminPrimaryColor?: string | null;
+  adminFaviconUrl?: string | null;
+  // Eventuell egen tagline som vises i admin-shell.
+  adminTagline?: string | null;
+}
 
 export const insertFrontSchema = createInsertSchema(fronts).omit({
   id: true,

@@ -112,6 +112,73 @@ export async function setDefaultFront(id: string): Promise<Front | undefined> {
   return getFrontById(id);
 }
 
+// Task #483 — Sørg for at Task #483-kolonnene finnes på `fronts`. Idempotent
+// (bruker IF NOT EXISTS). Kalles ved oppstart fra `registerRoutes`.
+export async function ensureFrontProvisioningColumns(): Promise<void> {
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS custom_admin_domain TEXT`);
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS ssl_status TEXT DEFAULT 'pending'`);
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS ssl_cert_expires_at TIMESTAMP`);
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS provisioning_progress JSONB DEFAULT '{}'::jsonb`);
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS white_label_config JSONB DEFAULT '{}'::jsonb`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS fronts_admin_domain_idx ON fronts (custom_admin_domain)`);
+}
+
+// Task #483 — Patch provisjonerings-progress for én front. Merger inn de nye
+// stegene over eksisterende (én SQL-operasjon med jsonb_set er overkill når
+// vi uansett må lese for å vite hva som ligger der).
+export async function patchFrontProvisioning(
+  id: string,
+  steps: Record<string, unknown>,
+): Promise<Front | undefined> {
+  const existing = await getFrontById(id);
+  if (!existing) return undefined;
+  const merged = {
+    ...((existing.provisioningProgress as Record<string, unknown> | null) ?? {}),
+    ...steps,
+  };
+  const [row] = await db.update(fronts)
+    .set({ provisioningProgress: merged, updatedAt: new Date() })
+    .where(eq(fronts.id, id))
+    .returning();
+  return row;
+}
+
+// Task #483 — Patch hvit-merket admin-config for én front (delvis merge).
+export async function patchFrontWhiteLabel(
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<Front | undefined> {
+  const existing = await getFrontById(id);
+  if (!existing) return undefined;
+  const merged = {
+    ...((existing.whiteLabelConfig as Record<string, unknown> | null) ?? {}),
+    ...patch,
+  };
+  const [row] = await db.update(fronts)
+    .set({ whiteLabelConfig: merged, updatedAt: new Date() })
+    .where(eq(fronts.id, id))
+    .returning();
+  return row;
+}
+
+// Task #483 — Sett SSL-status og evt. utløpsdato.
+export async function setFrontSslStatus(
+  id: string,
+  status: string,
+  expiresAt?: Date | null,
+): Promise<Front | undefined> {
+  const update: Record<string, unknown> = {
+    sslStatus: status,
+    updatedAt: new Date(),
+  };
+  if (expiresAt !== undefined) update.sslCertExpiresAt = expiresAt;
+  const [row] = await db.update(fronts)
+    .set(update)
+    .where(eq(fronts.id, id))
+    .returning();
+  return row;
+}
+
 // ----- company_profiles -----
 export async function getCompanyProfiles(): Promise<CompanyProfile[]> {
   return db.select().from(companyProfiles).orderBy(desc(companyProfiles.isDefault), companyProfiles.name);

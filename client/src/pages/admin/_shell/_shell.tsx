@@ -1,6 +1,7 @@
 import { ChangeEvent, ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 import HjelpTour from "./_HjelpTour";
+import FrontProvisioningWizard from "./FrontProvisioningWizard";
 import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -744,6 +745,21 @@ export function NerveShell({
   const [enabledSources, setEnabledSources] = useState<Set<string>>(new Set(SOURCES.map((s) => s.key)));
   const [sourceQuery, setSourceQuery] = useState("");
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  // Task #483 — front-provisjonerings-wizard. Åpnes fra "+ Ny front" i
+  // site-switcheren og fra Fronts-siden via en custom event.
+  const [frontWizardOpen, setFrontWizardOpen] = useState(false);
+  const [frontWizardResumeId, setFrontWizardResumeId] = useState<string | null>(null);
+  useEffect(() => {
+    function onOpen(e: Event) {
+      const detail = (e as CustomEvent<{ frontId?: string | null }>).detail ?? {};
+      setFrontWizardResumeId(detail.frontId ?? null);
+      setFrontWizardOpen(true);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("matrixcore:open-front-wizard", onOpen as EventListener);
+      return () => window.removeEventListener("matrixcore:open-front-wizard", onOpen as EventListener);
+    }
+  }, []);
 
   // Task #480 — site-switcher henter ekte fronter via /api/admin/me/fronts.
   // Hver rad mappes til Property-formen den eksisterende dropdown-en bruker
@@ -1333,7 +1349,8 @@ export function NerveShell({
                   type="button"
                   onClick={() => {
                     setWorkspaceOpen(false);
-                    if (typeof window !== "undefined") window.location.href = "/admin/matrixcore/fronts";
+                    setFrontWizardResumeId(null);
+                    setFrontWizardOpen(true);
                   }}
                   className="flex-1 flex items-center gap-2 px-2.5 py-1.5 rounded text-[11px] text-zinc-200 hover:bg-white/[0.06] transition text-left"
                   data-testid="btn-workspace-new"
@@ -2153,6 +2170,16 @@ export function NerveShell({
       )}
 
       {hjelpAapen && <HjelpTour onClose={lukkHjelp} />}
+
+      {/* Task #483 — front-provisjonerings-wizard. Renderes som overlay
+          (z-200) så den ligger over alt annet. Lukker via knapp eller etter
+          fullføring. */}
+      {frontWizardOpen && (
+        <FrontProvisioningWizard
+          initialFrontId={frontWizardResumeId}
+          onClose={() => { setFrontWizardOpen(false); setFrontWizardResumeId(null); }}
+        />
+      )}
     </div>
   );
 }

@@ -212,6 +212,17 @@ export async function registerRoutes(
   await ensureRetryCountColumn();
   await ensurePerformanceIndexes();
 
+  // Task #483 — Sørg for at provisjonerings-kolonner finnes på `fronts` FØR vi
+  // kjører ensureDefaultFront / front-resolver, ellers feiler select på rader som
+  // refererer kolonnene i shared/schema.
+  try {
+    const frontsStore = await import("./storage/fronts");
+    await frontsStore.ensureFrontProvisioningColumns();
+    logger.info("Fronts", "Provisioning columns verified");
+  } catch (err: unknown) {
+    logger.error("Fronts", "ensureFrontProvisioningColumns failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Sett opp default-front + backfill av frontId. Idempotent.
   try {
     const result = await ensureDefaultFront();
