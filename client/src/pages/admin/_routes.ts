@@ -74,6 +74,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       gavekort: "Gavekort",
       prod: "Produkter",
       lager: "Lager",
+      // Task #450 — innkjøps-ordrer mot leverandør.
+      innkjop: "Innkjopsordrer",
+      // Task #450 — Excel-basert bulk-pris-import med diff-preview.
+      "pris-import": "PrisImport",
+      // Task #450 — bundle/kit-administrasjon.
+      bundles: "Bundles",
       anm: "Anmeldelser",
       kunder: "KundeVerkstedet",
       abo: "AbonnementsMotoren",

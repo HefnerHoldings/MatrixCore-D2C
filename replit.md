@@ -715,3 +715,62 @@ webhook bruker eksisterende `RESEND_WEBHOOK_SECRET`.
   på `orderId`. `trackSubscribe` og `trackInitiateCheckout` bruker
   deterministisk id når stabilt entitets-id (subscriptionId/cartId) er
   tilgjengelig. Sikrer dedup mot pixel-side events og trygg retry.
+
+## Task #450 — Lager-utvidelser (Apr 2026)
+
+**Mål:** Utvide lagerfunksjonen utover ren WooCommerce-speiling.
+Multi-warehouse, bundles/kit, innkjøps-ordrer (PO), bulk-pris-import via
+Excel og audit-logg for lager-justeringer.
+
+**Skjema** (`shared/schema/inventory-ext.ts`):
+- `warehouses` + `stock_per_warehouse` (UPSERT-key: SKU+warehouse)
+- `stock_transfers` + `stock_transfer_items` (draft → in_transit → received)
+- `bundles` + `bundle_components` (bundle-SKU eksperderes til komponenter
+  ved decrement/restore)
+- `purchase_orders` + `purchase_order_lines` + `po_receipts` (delvis-mottak
+  støttes; receipts oppdaterer lager)
+- `stock_adjustments` (audit-logg: order/transfer/po_receipt/manual + reason)
+- `bulk_price_imports` (preview/applied/cancelled — diff lagres som JSONB)
+- Ny kolonne `product_inventory.price_ore` (kilden for bulk-pris-flyten)
+
+**Tabell-bootstrap:** `server/services/inventory-ext-ensure.ts` kjører
+CREATE TABLE IF NOT EXISTS + ALTER TABLE ADD COLUMN ved registrering og
+seeder default `oslo-3pl` warehouse. Memoiseres som promise.
+
+**Backend** (`server/routes/inventory-v2.ts`):
+- Warehouses: CRUD + `/api/admin/inventory/by-warehouse` matrise
+- Adjustments: POST/GET (audit-logg)
+- Transfers: list/create/PATCH (ship/receive/cancel) — ship trekker fra
+  fra-lokasjon, receive øker til-lokasjon, alle bevegelser logges via
+  `applyStockMovement` (UPSERT + speil til product_inventory + adjustments)
+- Bundles: CRUD med komponent-array
+- Purchase orders: list/create/PATCH (send/cancel) + `/pdf` (PDFKit-basert
+  innkjøps-PDF) + `/receipts` POST (delvis mottak oppdaterer lager)
+- Bulk-pris: `/export` (XLSX med SKU + Pris (kr)), `/preview` (multer
+  upload, parser xlsx/csv, beregner diff mot product_inventory.price_ore),
+  `/apply` (oppdaterer i transaksjon + audit-rad), `/history`
+
+**Inventory-service** (`server/services/inventory-service.ts`):
+- `expandBundlesInAggregate` — pure helper som ekspanderer bundle-SKU-er til
+  komponent-SKU-er gitt en bundle-map. Brukes av både decrement og restore.
+- `loadBundlesForSkus` — slår opp bundle-tabellene; returnerer tom map hvis
+  tabellen ikke eksisterer (try/catch) — så eksisterende ordreflyt forblir
+  no-op-safe selv før første schema-bootstrap.
+- 4 nye node:test-tester dekker: bundle expand, ingen-match, restore-veien,
+  og blanding av bundle + vanlig SKU i én ordre.
+
+**Frontend:**
+- Nye sider auto-loaded via `import.meta.glob("./_shell/*.tsx")`:
+  - `Innkjopsordrer.tsx` — liste, ny-PO-overlay (multi-line), motta-overlay,
+    PDF-link, send/avbryt-handlinger
+  - `Bundles.tsx` — liste + opprett/rediger-overlay
+  - `PrisImport.tsx` — last-ned-mal, opplasting, diff-tabell (gammel vs ny
+    pris med farget delta), aktivér-knapp, historikk
+- `Lager.tsx` utvidet med "Lager pr. lokasjon"-matrise og
+  "Lager-overføringer"-tabell + Ny overføring-overlay (NyTransferOverlay).
+- Sidebar: lagt til "innkjop", "bundles", "pris-import" under
+  Nettbutikk → KATALOG (`HUB_ROUTES.nettbutikk.pages` + `nettbutikkNav()`).
+
+**Ikke i scope:** auto-reorder/EDI mot leverandør, bin-locations, og
+leverandør-portal-login. Disse kan legges til senere — skjemaet har
+allerede slack-felt (notes, status enums) som understøtter utvidelse.

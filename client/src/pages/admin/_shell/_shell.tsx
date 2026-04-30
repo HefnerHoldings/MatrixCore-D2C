@@ -126,6 +126,10 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       items: [
         { id: "prod",     label: "Produkter",          icon: <span>▣</span>, active: isActive("prod") },
         { id: "lager",    label: "Lager",              icon: <span>▦</span>, active: isActive("lager") },
+        // Task #450 — innkjøp + bundles + bulk-pris.
+        { id: "innkjop",  label: "Innkjøps-ordrer",    icon: <span>⊞</span>, active: isActive("innkjop") },
+        { id: "bundles",  label: "Bundles & kit",      icon: <span>◇</span>, active: isActive("bundles") },
+        { id: "pris-import", label: "Pris-import",     icon: <span>↧</span>, active: isActive("pris-import") },
         { id: "anm",      label: "Anmeldelser",        icon: <span>★</span>, active: isActive("anm") },
       ],
     },

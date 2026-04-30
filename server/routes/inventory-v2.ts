@@ -1,0 +1,1075 @@
+// Task #450 — Lager-utvidelser API.
+//
+// Eksponerer admin-endepunkter for:
+//   - Warehouses (lokasjoner)
+//   - Lager per warehouse (multi-lokasjon-syn)
+//   - Stock transfers (overføringer mellom lokasjoner)
+//   - Bundles (kit-produkter)
+//   - Purchase orders + receipts (innkjøp + mottak som oppdaterer lager)
+//   - Bulk-pris import (Excel/CSV) med diff-preview
+//   - Stock adjustments audit logg
+//
+// Alle endepunkter er bak `requireAdmin`. Skjema-bootstrap skjer via
+// `ensureInventoryExtTables()` ved første kall — så denne ruteren er
+// trygg å mounte uavhengig av drizzle-push-historikk.
+
+import type { Express, Request, Response } from "express";
+import { db } from "../db";
+import { sql, eq, desc, and, inArray } from "drizzle-orm";
+import multer from "multer";
+import * as XLSX from "xlsx";
+import {
+  validatePOReceiptLines,
+  canTransitionPO,
+  canTransitionTransfer,
+  findInsufficientStock,
+  type POStatus,
+  type TransferStatus,
+} from "../services/inventory-service";
+import PDFDocument from "pdfkit";
+import { z } from "zod";
+import { requireAdmin } from "../auth";
+import { logger } from "../logger";
+import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
+import {
+  warehouses,
+  stockPerWarehouse,
+  stockTransfers,
+  stockTransferItems,
+  bundles,
+  bundleComponents,
+  purchaseOrders,
+  purchaseOrderLines,
+  poReceipts,
+  stockAdjustments,
+  bulkPriceImports,
+  productInventory,
+} from "@shared/schema";
+
+const TAG = "InventoryV2";
+
+// ---------------------------------------------------------------------------
+// Hjelpere
+// ---------------------------------------------------------------------------
+
+function adminUser(req: Request): string {
+  const u = (req as Request & { user?: { username?: string; email?: string } }).user;
+  return u?.username ?? u?.email ?? "admin";
+}
+
+async function withSchema<T>(fn: () => Promise<T>): Promise<T> {
+  await ensureInventoryExtTables();
+  return fn();
+}
+
+function makeReference(prefix: string): string {
+  // Lesbar referanse for transfers/PO. Format: PREFIX-YYMMDD-XXXX.
+  const d = new Date();
+  const yy = d.getFullYear().toString().slice(-2);
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const rand = Math.floor(Math.random() * 10000).toString().padStart(4, "0");
+  return `${prefix}-${yy}${mm}${dd}-${rand}`;
+}
+
+// ---------------------------------------------------------------------------
+// Zod-skjema for input-validering
+// ---------------------------------------------------------------------------
+
+const warehouseInput = z.object({
+  code: z.string().min(1).max(64),
+  name: z.string().min(1).max(200),
+  type: z.string().optional(),
+  address: z.string().nullish(),
+  city: z.string().nullish(),
+  zipCode: z.string().nullish(),
+  country: z.string().nullish(),
+  isDefault: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  notes: z.string().nullish(),
+});
+
+const transferInput = z.object({
+  fromWarehouseId: z.string().min(1),
+  toWarehouseId: z.string().min(1),
+  notes: z.string().nullish(),
+  items: z.array(z.object({
+    sku: z.string().min(1),
+    quantity: z.number().int().positive(),
+  })).min(1),
+});
+
+const bundleInput = z.object({
+  bundleSku: z.string().min(1).max(120),
+  name: z.string().min(1).max(200),
+  description: z.string().nullish(),
+  status: z.enum(["active", "inactive"]).optional(),
+  priceOre: z.number().int().nullish(),
+  components: z.array(z.object({
+    componentSku: z.string().min(1),
+    quantity: z.number().int().positive(),
+  })).min(1),
+});
+
+const purchaseOrderInput = z.object({
+  supplierName: z.string().min(1).max(200),
+  supplierEmail: z.string().email().nullish().or(z.literal("")),
+  supplierContact: z.string().nullish(),
+  warehouseId: z.string().nullish(),
+  expectedDelivery: z.string().nullish(), // ISO date
+  notes: z.string().nullish(),
+  currency: z.string().default("NOK").optional(),
+  lines: z.array(z.object({
+    sku: z.string().min(1),
+    productName: z.string().min(1),
+    quantity: z.number().int().positive(),
+    unitPriceOre: z.number().int().nonnegative(),
+  })).min(1),
+});
+
+const receiptInput = z.object({
+  warehouseId: z.string().nullish(),
+  notes: z.string().nullish(),
+  lines: z.array(z.object({
+    lineId: z.string().min(1),
+    sku: z.string().min(1),
+    quantity: z.number().int().positive(),
+  })).min(1),
+});
+
+// ---------------------------------------------------------------------------
+// Routes
+// ---------------------------------------------------------------------------
+
+export function registerInventoryV2Routes(app: Express) {
+  // Bootstrap én gang ved oppstart så første request ikke betaler latens.
+  ensureInventoryExtTables().catch((err) => {
+    logger.error(TAG, "tabell-bootstrap feilet ved oppstart", { err: String(err) });
+  });
+
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+
+  // -------------------------------------------------------------------------
+  // Warehouses
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/warehouses", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const rows = await db.select().from(warehouses).orderBy(desc(warehouses.isDefault), warehouses.name);
+      res.json({ warehouses: rows });
+    } catch (err) {
+      logger.error(TAG, "list warehouses failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente lokasjoner" });
+    }
+  });
+
+  app.post("/api/admin/warehouses", requireAdmin, async (req, res) => {
+    try {
+      const body = warehouseInput.parse(req.body);
+      await ensureInventoryExtTables();
+      // Hvis isDefault=true skal alle andre defaultes til false (én default).
+      if (body.isDefault) {
+        await db.update(warehouses).set({ isDefault: false });
+      }
+      const [created] = await db.insert(warehouses).values({
+        code: body.code,
+        name: body.name,
+        type: body.type ?? "internal",
+        address: body.address ?? null,
+        city: body.city ?? null,
+        zipCode: body.zipCode ?? null,
+        country: body.country ?? "NO",
+        isDefault: body.isDefault ?? false,
+        isActive: body.isActive ?? true,
+        notes: body.notes ?? null,
+      }).returning();
+      res.status(201).json(created);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "create warehouse failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke opprette lokasjon" });
+    }
+  });
+
+  app.patch("/api/admin/warehouses/:id", requireAdmin, async (req, res) => {
+    try {
+      const partial = warehouseInput.partial().parse(req.body);
+      await ensureInventoryExtTables();
+      if (partial.isDefault === true) {
+        await db.update(warehouses).set({ isDefault: false });
+      }
+      const [updated] = await db.update(warehouses)
+        .set({
+          ...partial,
+          updatedAt: new Date(),
+        })
+        .where(eq(warehouses.id, req.params.id))
+        .returning();
+      if (!updated) {
+        res.status(404).json({ error: "Lokasjon ikke funnet" });
+        return;
+      }
+      res.json(updated);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "update warehouse failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke oppdatere lokasjon" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Lager per warehouse
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/inventory/by-warehouse", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      // Returner matrise: rader = SKU (fra product_inventory), kolonner = warehouses.
+      // Stock_per_warehouse kan være tom i nye miljøer; vi bygger matrisen
+      // serverside slik at frontend kun trenger å rendere.
+      const wh = await db.select().from(warehouses).orderBy(desc(warehouses.isDefault), warehouses.name);
+      const inv = await db.select({
+        sku: productInventory.sku,
+        productName: productInventory.productName,
+        totalStock: productInventory.stockQuantity,
+        priceOre: productInventory.priceOre,
+        threshold: productInventory.lowStockThreshold,
+      }).from(productInventory).orderBy(productInventory.productName);
+
+      const allocations = await db.select().from(stockPerWarehouse);
+      const allocBy: Record<string, Record<string, { quantity: number; reserved: number }>> = {};
+      for (const a of allocations) {
+        allocBy[a.sku] ??= {};
+        allocBy[a.sku][a.warehouseId] = { quantity: a.quantity, reserved: a.reserved };
+      }
+
+      res.json({
+        warehouses: wh,
+        rows: inv.map((r) => ({
+          sku: r.sku,
+          productName: r.productName,
+          totalStock: r.totalStock,
+          priceOre: r.priceOre,
+          threshold: r.threshold,
+          perWarehouse: wh.map((w) => ({
+            warehouseId: w.id,
+            warehouseCode: w.code,
+            quantity: allocBy[r.sku]?.[w.id]?.quantity ?? 0,
+            reserved: allocBy[r.sku]?.[w.id]?.reserved ?? 0,
+          })),
+        })),
+      });
+    } catch (err) {
+      logger.error(TAG, "by-warehouse failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke bygge lager-matrise" });
+    }
+  });
+
+  // Manuell justering — logges i stock_adjustments + oppdaterer
+  // stock_per_warehouse (og holder product_inventory som sum-speil
+  // implicitly via separate justering).
+  app.post("/api/admin/inventory/adjustments", requireAdmin, async (req, res) => {
+    try {
+      const body = z.object({
+        warehouseId: z.string().nullish(),
+        sku: z.string().min(1),
+        delta: z.number().int(),
+        reason: z.string().min(1),
+        reference: z.string().nullish(),
+        notes: z.string().nullish(),
+      }).parse(req.body);
+      await ensureInventoryExtTables();
+      await applyStockMovement({
+        warehouseId: body.warehouseId ?? null,
+        sku: body.sku,
+        delta: body.delta,
+        reason: body.reason,
+        reference: body.reference ?? null,
+        notes: body.notes ?? null,
+        performedBy: adminUser(req),
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "adjustment failed", { err: String(err) });
+      res.status(500).json({ error: "Justering feilet" });
+    }
+  });
+
+  app.get("/api/admin/inventory/adjustments", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const limit = Math.min(Number(req.query.limit) || 100, 500);
+      const rows = await db.select().from(stockAdjustments)
+        .orderBy(desc(stockAdjustments.createdAt))
+        .limit(limit);
+      res.json({ adjustments: rows });
+    } catch (err) {
+      logger.error(TAG, "list adjustments failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente audit-logg" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Stock transfers
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/inventory/transfers", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const transfers = await db.select().from(stockTransfers).orderBy(desc(stockTransfers.createdAt)).limit(200);
+      const ids = transfers.map((t) => t.id);
+      const items = ids.length
+        ? await db.select().from(stockTransferItems).where(inArray(stockTransferItems.transferId, ids))
+        : [];
+      const byTransfer: Record<string, typeof items> = {};
+      for (const it of items) {
+        (byTransfer[it.transferId] ??= []).push(it);
+      }
+      res.json({
+        transfers: transfers.map((t) => ({ ...t, items: byTransfer[t.id] ?? [] })),
+      });
+    } catch (err) {
+      logger.error(TAG, "list transfers failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente overføringer" });
+    }
+  });
+
+  app.post("/api/admin/inventory/transfers", requireAdmin, async (req, res) => {
+    try {
+      const body = transferInput.parse(req.body);
+      if (body.fromWarehouseId === body.toWarehouseId) {
+        res.status(400).json({ error: "Fra- og til-lokasjon må være ulike" });
+        return;
+      }
+      await ensureInventoryExtTables();
+      const reference = makeReference("TR");
+      const [transfer] = await db.insert(stockTransfers).values({
+        reference,
+        fromWarehouseId: body.fromWarehouseId,
+        toWarehouseId: body.toWarehouseId,
+        status: "draft",
+        notes: body.notes ?? null,
+        createdBy: adminUser(req),
+      }).returning();
+      const itemsRows = await db.insert(stockTransferItems).values(
+        body.items.map((it) => ({
+          transferId: transfer.id,
+          sku: it.sku,
+          quantity: it.quantity,
+        })),
+      ).returning();
+      res.status(201).json({ transfer, items: itemsRows });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "create transfer failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke opprette overføring" });
+    }
+  });
+
+  // PATCH endrer status. ship → trekker fra "from", receive → legger til "to".
+  app.patch("/api/admin/inventory/transfers/:id", requireAdmin, async (req, res) => {
+    try {
+      const body = z.object({
+        action: z.enum(["ship", "receive", "cancel"]),
+      }).parse(req.body);
+      await ensureInventoryExtTables();
+      const [transfer] = await db.select().from(stockTransfers).where(eq(stockTransfers.id, req.params.id)).limit(1);
+      if (!transfer) {
+        res.status(404).json({ error: "Overføring ikke funnet" });
+        return;
+      }
+      const items = await db.select().from(stockTransferItems).where(eq(stockTransferItems.transferId, transfer.id));
+
+      if (!canTransitionTransfer(transfer.status as TransferStatus, body.action)) {
+        res.status(409).json({ error: `Kan ikke '${body.action}' overføring med status '${transfer.status}'` });
+        return;
+      }
+
+      if (body.action === "ship") {
+        // Stock-conservation: valider at fra-lokasjon har dekning for *alle*
+        // linjer FØR vi gjør noen bevegelse. applyStockMovement bruker
+        // GREATEST(0, ...) som ellers ville klampet uten varsel og laget
+        // fantom-stock på mottak.
+        const availableMap = new Map<string, number>();
+        for (const it of items) {
+          if (availableMap.has(it.sku)) continue;
+          availableMap.set(it.sku, await getAvailableStock(transfer.fromWarehouseId, it.sku));
+        }
+        const insufficient = findInsufficientStock(items, availableMap);
+        if (insufficient.length > 0) {
+          res.status(409).json({
+            error: "Utilstrekkelig lager på fra-lokasjon",
+            insufficient,
+          });
+          return;
+        }
+        // Atomisk: alle utgående bevegelser + status-endring i én tx, så
+        // partial failure ikke etterlater status og stock i ulike tilstander.
+        await db.transaction(async (tx) => {
+          for (const it of items) {
+            await applyStockMovement({
+              warehouseId: transfer.fromWarehouseId,
+              sku: it.sku,
+              delta: -it.quantity,
+              reason: "transfer_out",
+              reference: transfer.reference,
+              notes: null,
+              performedBy: adminUser(req),
+            }, tx);
+          }
+          await tx.update(stockTransfers)
+            .set({ status: "in_transit", shippedAt: new Date(), updatedAt: new Date() })
+            .where(eq(stockTransfers.id, transfer.id));
+        });
+      } else if (body.action === "receive") {
+        // Bruk lagrede linje-mengder (det som faktisk ble shipet) — aldri
+        // klient-input ved mottak. Atomisk i én tx.
+        await db.transaction(async (tx) => {
+          for (const it of items) {
+            await applyStockMovement({
+              warehouseId: transfer.toWarehouseId,
+              sku: it.sku,
+              delta: it.quantity,
+              reason: "transfer_in",
+              reference: transfer.reference,
+              notes: null,
+              performedBy: adminUser(req),
+            }, tx);
+            await tx.update(stockTransferItems)
+              .set({ receivedQuantity: it.quantity })
+              .where(eq(stockTransferItems.id, it.id));
+          }
+          await tx.update(stockTransfers)
+            .set({ status: "received", receivedAt: new Date(), updatedAt: new Date() })
+            .where(eq(stockTransfers.id, transfer.id));
+        });
+      } else {
+        // cancel — hvis overføringen er in_transit må vi reversere
+        // bevegelsen tilbake til fra-lokasjon for å bevare
+        // stock-conservation. canTransitionTransfer har allerede sperret
+        // cancel fra received/cancelled. Atomisk i én tx.
+        await db.transaction(async (tx) => {
+          if (transfer.status === "in_transit") {
+            for (const it of items) {
+              await applyStockMovement({
+                warehouseId: transfer.fromWarehouseId,
+                sku: it.sku,
+                delta: it.quantity,
+                reason: "transfer_cancel_reverse",
+                reference: transfer.reference,
+                notes: null,
+                performedBy: adminUser(req),
+              }, tx);
+            }
+          }
+          await tx.update(stockTransfers)
+            .set({ status: "cancelled", updatedAt: new Date() })
+            .where(eq(stockTransfers.id, transfer.id));
+        });
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "transfer action failed", { err: String(err) });
+      res.status(500).json({ error: "Operasjon feilet" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Bundles
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/bundles", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const all = await db.select().from(bundles).orderBy(bundles.name);
+      const ids = all.map((b) => b.id);
+      const components = ids.length
+        ? await db.select().from(bundleComponents).where(inArray(bundleComponents.bundleId, ids))
+        : [];
+      const byBundle: Record<string, typeof components> = {};
+      for (const c of components) (byBundle[c.bundleId] ??= []).push(c);
+      res.json({
+        bundles: all.map((b) => ({ ...b, components: byBundle[b.id] ?? [] })),
+      });
+    } catch (err) {
+      logger.error(TAG, "list bundles failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente bundles" });
+    }
+  });
+
+  app.post("/api/admin/bundles", requireAdmin, async (req, res) => {
+    try {
+      const body = bundleInput.parse(req.body);
+      await ensureInventoryExtTables();
+      const [created] = await db.insert(bundles).values({
+        bundleSku: body.bundleSku,
+        name: body.name,
+        description: body.description ?? null,
+        status: body.status ?? "active",
+        priceOre: body.priceOre ?? null,
+      }).returning();
+      const components = await db.insert(bundleComponents).values(
+        body.components.map((c) => ({
+          bundleId: created.id,
+          componentSku: c.componentSku,
+          quantity: c.quantity,
+        })),
+      ).returning();
+      res.status(201).json({ ...created, components });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "create bundle failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke opprette bundle" });
+    }
+  });
+
+  app.patch("/api/admin/bundles/:id", requireAdmin, async (req, res) => {
+    try {
+      const body = bundleInput.partial().parse(req.body);
+      await ensureInventoryExtTables();
+      const updates: Record<string, unknown> = { updatedAt: new Date() };
+      if (body.name !== undefined) updates.name = body.name;
+      if (body.bundleSku !== undefined) updates.bundleSku = body.bundleSku;
+      if (body.description !== undefined) updates.description = body.description;
+      if (body.status !== undefined) updates.status = body.status;
+      if (body.priceOre !== undefined) updates.priceOre = body.priceOre;
+      const [updated] = await db.update(bundles).set(updates).where(eq(bundles.id, req.params.id)).returning();
+      if (!updated) {
+        res.status(404).json({ error: "Bundle ikke funnet" });
+        return;
+      }
+      if (body.components) {
+        await db.delete(bundleComponents).where(eq(bundleComponents.bundleId, updated.id));
+        if (body.components.length > 0) {
+          await db.insert(bundleComponents).values(
+            body.components.map((c) => ({
+              bundleId: updated.id,
+              componentSku: c.componentSku,
+              quantity: c.quantity,
+            })),
+          );
+        }
+      }
+      res.json(updated);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "update bundle failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke oppdatere bundle" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Purchase orders
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/purchase-orders", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const orders = await db.select().from(purchaseOrders).orderBy(desc(purchaseOrders.createdAt)).limit(200);
+      const ids = orders.map((o) => o.id);
+      const lines = ids.length
+        ? await db.select().from(purchaseOrderLines).where(inArray(purchaseOrderLines.purchaseOrderId, ids))
+        : [];
+      const receipts = ids.length
+        ? await db.select().from(poReceipts).where(inArray(poReceipts.purchaseOrderId, ids))
+        : [];
+      const linesBy: Record<string, typeof lines> = {};
+      for (const l of lines) (linesBy[l.purchaseOrderId] ??= []).push(l);
+      const receiptsBy: Record<string, typeof receipts> = {};
+      for (const r of receipts) (receiptsBy[r.purchaseOrderId] ??= []).push(r);
+      res.json({
+        purchaseOrders: orders.map((o) => ({
+          ...o,
+          lines: linesBy[o.id] ?? [],
+          receipts: receiptsBy[o.id] ?? [],
+        })),
+      });
+    } catch (err) {
+      logger.error(TAG, "list PO failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente innkjøpsordrer" });
+    }
+  });
+
+  app.post("/api/admin/purchase-orders", requireAdmin, async (req, res) => {
+    try {
+      const body = purchaseOrderInput.parse(req.body);
+      await ensureInventoryExtTables();
+      const totalOre = body.lines.reduce((sum, l) => sum + l.quantity * l.unitPriceOre, 0);
+      const poNumber = makeReference("PO");
+      const [created] = await db.insert(purchaseOrders).values({
+        poNumber,
+        supplierName: body.supplierName,
+        supplierEmail: body.supplierEmail || null,
+        supplierContact: body.supplierContact ?? null,
+        warehouseId: body.warehouseId ?? null,
+        status: "draft",
+        expectedDelivery: body.expectedDelivery ? new Date(body.expectedDelivery) : null,
+        totalOre,
+        currency: body.currency ?? "NOK",
+        notes: body.notes ?? null,
+        createdBy: adminUser(req),
+      }).returning();
+      const lines = await db.insert(purchaseOrderLines).values(
+        body.lines.map((l) => ({
+          purchaseOrderId: created.id,
+          sku: l.sku,
+          productName: l.productName,
+          quantity: l.quantity,
+          unitPriceOre: l.unitPriceOre,
+        })),
+      ).returning();
+      res.status(201).json({ ...created, lines });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "create PO failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke opprette innkjøpsordre" });
+    }
+  });
+
+  app.patch("/api/admin/purchase-orders/:id", requireAdmin, async (req, res) => {
+    try {
+      const body = z.object({
+        action: z.enum(["send", "cancel"]).optional(),
+        notes: z.string().nullish(),
+      }).parse(req.body);
+      await ensureInventoryExtTables();
+      // Hent eksisterende PO først for å validere lifecycle-overganger.
+      const [existing] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, req.params.id)).limit(1);
+      if (!existing) {
+        res.status(404).json({ error: "Innkjøpsordre ikke funnet" });
+        return;
+      }
+      const updates: Record<string, unknown> = { updatedAt: new Date() };
+      if (body.notes !== undefined) updates.notes = body.notes;
+      if (body.action) {
+        if (!canTransitionPO(existing.status as POStatus, body.action)) {
+          res.status(409).json({ error: `Kan ikke '${body.action}' PO med status '${existing.status}'` });
+          return;
+        }
+        if (body.action === "send") {
+          updates.status = "sent";
+          updates.sentAt = new Date();
+        } else if (body.action === "cancel") {
+          updates.status = "cancelled";
+          updates.closedAt = new Date();
+        }
+      }
+      const [updated] = await db.update(purchaseOrders).set(updates).where(eq(purchaseOrders.id, req.params.id)).returning();
+      if (!updated) {
+        res.status(404).json({ error: "Innkjøpsordre ikke funnet" });
+        return;
+      }
+      res.json(updated);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "update PO failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke oppdatere innkjøpsordre" });
+    }
+  });
+
+  // PDF for PO — sendt til leverandør.
+  app.get("/api/admin/purchase-orders/:id/pdf", requireAdmin, async (req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const [po] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, req.params.id)).limit(1);
+      if (!po) {
+        res.status(404).json({ error: "Ikke funnet" });
+        return;
+      }
+      const lines = await db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.purchaseOrderId, po.id));
+
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `attachment; filename="${po.poNumber}.pdf"`);
+
+      const doc = new PDFDocument({ size: "A4", margin: 50 });
+      doc.pipe(res);
+      doc.fontSize(20).text("Innkjøpsordre", { align: "left" });
+      doc.moveDown();
+      doc.fontSize(12).text(`PO-nr: ${po.poNumber}`);
+      doc.text(`Leverandør: ${po.supplierName}`);
+      if (po.supplierEmail) doc.text(`E-post: ${po.supplierEmail}`);
+      if (po.expectedDelivery) doc.text(`Forventet levering: ${new Date(po.expectedDelivery).toLocaleDateString("nb-NO")}`);
+      doc.text(`Status: ${po.status}`);
+      doc.moveDown();
+
+      doc.fontSize(11).text("Linjer:", { underline: true });
+      doc.moveDown(0.5);
+      for (const l of lines) {
+        const sumOre = l.quantity * l.unitPriceOre;
+        doc.text(`${l.sku}  —  ${l.productName}`);
+        doc.text(`  Antall: ${l.quantity}   Pris/stk: ${(l.unitPriceOre / 100).toFixed(2)} kr   Sum: ${(sumOre / 100).toFixed(2)} kr`);
+        doc.moveDown(0.3);
+      }
+      doc.moveDown();
+      doc.fontSize(13).text(`Totalt: ${(po.totalOre / 100).toFixed(2)} ${po.currency}`, { align: "right" });
+      if (po.notes) {
+        doc.moveDown();
+        doc.fontSize(10).text(`Notater: ${po.notes}`);
+      }
+      doc.end();
+    } catch (err) {
+      logger.error(TAG, "PDF generation failed", { err: String(err) });
+      if (!res.headersSent) res.status(500).json({ error: "PDF feilet" });
+    }
+  });
+
+  // Mottak — oppdaterer received_quantity, lagrer receipt-rad og kjører
+  // applyStockMovement med reason='po_receipt' for hver linje.
+  app.post("/api/admin/purchase-orders/:id/receipts", requireAdmin, async (req, res) => {
+    try {
+      const body = receiptInput.parse(req.body);
+      await ensureInventoryExtTables();
+      const [po] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, req.params.id)).limit(1);
+      if (!po) {
+        res.status(404).json({ error: "Ikke funnet" });
+        return;
+      }
+      if (!canTransitionPO(po.status as POStatus, "receive")) {
+        res.status(409).json({ error: `Kan ikke motta på PO med status '${po.status}'` });
+        return;
+      }
+      const targetWarehouse = body.warehouseId ?? po.warehouseId ?? null;
+
+      // Last alle linjer fra DB og bygg en betrodd map. validatePOReceiptLines
+      // avviser hvis lineId ikke tilhører denne PO-en, hvis sku ikke matcher,
+      // eller hvis mengden overstiger (quantity − receivedQuantity).
+      const dbLines = await db.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.purchaseOrderId, po.id));
+      const validation = validatePOReceiptLines(dbLines, body.lines);
+      if (!validation.ok) {
+        res.status(400).json({ error: `Mottak avvist: ${validation.reason}` });
+        return;
+      }
+      const nonZero = validation.lines.filter((v) => v.quantity > 0);
+      if (nonZero.length === 0) {
+        res.status(400).json({ error: "Ingen linjer med positiv mengde å motta" });
+        return;
+      }
+
+      // Atomisk: receipt + linje-oppdateringer + stock-bevegelser + status
+      // i én tx, så et midt-i-løpet-feil ikke etterlater receivedQuantity
+      // ute av sync med stock_per_warehouse.
+      const { receipt, newStatus } = await db.transaction(async (tx) => {
+        const [created] = await tx.insert(poReceipts).values({
+          purchaseOrderId: po.id,
+          receivedBy: adminUser(req),
+          warehouseId: targetWarehouse,
+          notes: body.notes ?? null,
+          lines: nonZero,
+        }).returning();
+
+        for (const l of nonZero) {
+          await tx.update(purchaseOrderLines)
+            .set({ receivedQuantity: sql`${purchaseOrderLines.receivedQuantity} + ${l.quantity}` })
+            .where(eq(purchaseOrderLines.id, l.lineId));
+          await applyStockMovement({
+            warehouseId: targetWarehouse,
+            sku: l.sku,
+            delta: l.quantity,
+            reason: "po_receipt",
+            reference: po.poNumber,
+            notes: null,
+            performedBy: adminUser(req),
+          }, tx);
+        }
+
+        // Sjekk om alle linjer fullt mottatt → status='received', ellers
+        // 'partially_received'. Les fra tx så vi ser de nye verdiene.
+        const allLines = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.purchaseOrderId, po.id));
+        const fullyReceived = allLines.every((l) => l.receivedQuantity >= l.quantity);
+        const partiallyReceived = allLines.some((l) => l.receivedQuantity > 0);
+        const next = fullyReceived ? "received" : partiallyReceived ? "partially_received" : po.status;
+        await tx.update(purchaseOrders).set({
+          status: next,
+          closedAt: fullyReceived ? new Date() : po.closedAt,
+          updatedAt: new Date(),
+        }).where(eq(purchaseOrders.id, po.id));
+
+        return { receipt: created, newStatus: next };
+      });
+
+      res.status(201).json({ receipt, status: newStatus });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "receipt failed", { err: String(err) });
+      res.status(500).json({ error: "Mottak feilet" });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Bulk-pris import
+  // -------------------------------------------------------------------------
+
+  app.get("/api/admin/inventory/bulk-price/export", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const rows = await db.select({
+        sku: productInventory.sku,
+        productName: productInventory.productName,
+        priceOre: productInventory.priceOre,
+        stock: productInventory.stockQuantity,
+      }).from(productInventory).orderBy(productInventory.productName);
+
+      const data = rows.map((r) => ({
+        SKU: r.sku,
+        Produktnavn: r.productName,
+        "Pris (kr)": r.priceOre != null ? Number((r.priceOre / 100).toFixed(2)) : "",
+        "Lager": r.stock,
+      }));
+      const ws = XLSX.utils.json_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Priser");
+      const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", `attachment; filename="priser-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+      res.send(buf);
+    } catch (err) {
+      logger.error(TAG, "bulk-price export failed", { err: String(err) });
+      res.status(500).json({ error: "Eksport feilet" });
+    }
+  });
+
+  app.post("/api/admin/inventory/bulk-price/preview", requireAdmin, upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        res.status(400).json({ error: "Mangler fil" });
+        return;
+      }
+      await ensureInventoryExtTables();
+      const wb = XLSX.read(req.file.buffer, { type: "buffer" });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const parsed = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
+
+      // Forventede kolonner: SKU + "Pris (kr)" (samme som eksport-format).
+      // Vi godtar også "pris", "price", "price_ore" som alias.
+      const inventoryRows = await db.select({
+        sku: productInventory.sku,
+        productName: productInventory.productName,
+        priceOre: productInventory.priceOre,
+      }).from(productInventory);
+      const invBySku = new Map(inventoryRows.map((r) => [r.sku, r]));
+
+      const diff: Array<{ sku: string; productName: string | null; oldPriceOre: number | null; newPriceOre: number | null }> = [];
+      let rowsTotal = 0;
+      let rowsChanged = 0;
+
+      for (const row of parsed) {
+        rowsTotal += 1;
+        const sku = String(row.SKU ?? row.sku ?? "").trim();
+        if (!sku) continue;
+        const priceCell = row["Pris (kr)"] ?? row.pris ?? row.price ?? row.price_kr;
+        const priceOreCell = row.price_ore ?? row.priceOre;
+        let newPriceOre: number | null = null;
+        if (priceOreCell != null && priceOreCell !== "") {
+          newPriceOre = Math.round(Number(priceOreCell));
+        } else if (priceCell != null && priceCell !== "") {
+          const parsedNum = Number(String(priceCell).replace(",", "."));
+          if (Number.isFinite(parsedNum)) newPriceOre = Math.round(parsedNum * 100);
+        }
+        if (newPriceOre == null || !Number.isFinite(newPriceOre)) continue;
+
+        const existing = invBySku.get(sku);
+        const oldPriceOre = existing?.priceOre ?? null;
+        if (oldPriceOre !== newPriceOre) {
+          rowsChanged += 1;
+          diff.push({
+            sku,
+            productName: existing?.productName ?? null,
+            oldPriceOre,
+            newPriceOre,
+          });
+        }
+      }
+
+      const [created] = await db.insert(bulkPriceImports).values({
+        filename: req.file.originalname ?? null,
+        status: "preview",
+        rowsTotal,
+        rowsChanged,
+        rowsApplied: 0,
+        diff,
+        createdBy: adminUser(req),
+      }).returning();
+
+      res.json({ id: created.id, rowsTotal, rowsChanged, diff });
+    } catch (err) {
+      logger.error(TAG, "bulk-price preview failed", { err: String(err) });
+      res.status(500).json({ error: "Preview feilet" });
+    }
+  });
+
+  app.post("/api/admin/inventory/bulk-price/apply", requireAdmin, async (req, res) => {
+    try {
+      const body = z.object({ id: z.string().min(1) }).parse(req.body);
+      await ensureInventoryExtTables();
+      const [imp] = await db.select().from(bulkPriceImports).where(eq(bulkPriceImports.id, body.id)).limit(1);
+      if (!imp) {
+        res.status(404).json({ error: "Ikke funnet" });
+        return;
+      }
+      if (imp.status !== "preview") {
+        res.status(400).json({ error: `Kan ikke kjøre — status er '${imp.status}'` });
+        return;
+      }
+
+      let applied = 0;
+      for (const d of imp.diff) {
+        if (d.newPriceOre == null) continue;
+        const result = await db.update(productInventory)
+          .set({ priceOre: d.newPriceOre, updatedAt: new Date() })
+          .where(eq(productInventory.sku, d.sku))
+          .returning({ id: productInventory.id });
+        if (result.length > 0) applied += 1;
+      }
+
+      await db.update(bulkPriceImports).set({
+        status: "applied",
+        rowsApplied: applied,
+        appliedAt: new Date(),
+      }).where(eq(bulkPriceImports.id, imp.id));
+
+      res.json({ ok: true, applied });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: "Ugyldig input", details: err.issues });
+        return;
+      }
+      logger.error(TAG, "bulk-price apply failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke aktivere prisene" });
+    }
+  });
+
+  app.get("/api/admin/inventory/bulk-price/history", requireAdmin, async (_req, res) => {
+    try {
+      await ensureInventoryExtTables();
+      const rows = await db.select().from(bulkPriceImports)
+        .orderBy(desc(bulkPriceImports.createdAt))
+        .limit(50);
+      res.json({ imports: rows });
+    } catch (err) {
+      logger.error(TAG, "bulk-price history failed", { err: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente historikk" });
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Stock-movement helper
+// ---------------------------------------------------------------------------
+//
+// Bokfører én bevegelse: oppdaterer stock_per_warehouse (UPSERT med
+// GREATEST(0, ...)), justerer product_inventory.stock_quantity som
+// summerings-speil, og logger i stock_adjustments. Brukt av:
+//   - PO receipts (delta > 0)
+//   - Stock transfers (delta -= ut, += inn)
+//   - Manuelle justeringer
+//
+// Felles vei garanterer at audit-loggen alltid ser hver bevegelse, og
+// at multi-lokasjons-summen alltid er konsistent med totalen.
+
+interface StockMovementInput {
+  warehouseId: string | null;
+  sku: string;
+  delta: number;
+  reason: string;
+  reference: string | null;
+  notes: string | null;
+  performedBy: string;
+}
+
+// Aksepterer enten global `db` eller en transaksjons-`tx` så kallere kan
+// bokføre flere bevegelser + status-oppdateringer atomisk.
+type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function applyStockMovement(
+  input: StockMovementInput,
+  executor: DbExecutor = db,
+): Promise<void> {
+  const { warehouseId, sku, delta, reason, reference, notes, performedBy } = input;
+
+  if (warehouseId) {
+    // UPSERT på stock_per_warehouse. Hvis ny rad → quantity = max(0, delta).
+    // Hvis eksisterende → quantity = max(0, gammel + delta).
+    await executor.execute(sql`
+      INSERT INTO stock_per_warehouse (warehouse_id, sku, quantity, reserved, updated_at)
+      VALUES (${warehouseId}, ${sku}, GREATEST(0, ${delta}), 0, NOW())
+      ON CONFLICT (warehouse_id, sku)
+      DO UPDATE SET
+        quantity = GREATEST(0, stock_per_warehouse.quantity + ${delta}),
+        updated_at = NOW()
+    `);
+  }
+
+  // Speil totalen i product_inventory så lager-alerts og decrement-flyten
+  // alltid har riktig sum. Vi rører kun rader der manage_stock=true så
+  // digitale produkter ikke påvirkes.
+  await executor.execute(sql`
+    UPDATE product_inventory
+    SET stock_quantity = GREATEST(0, stock_quantity + ${delta}),
+        stock_status = CASE
+          WHEN GREATEST(0, stock_quantity + ${delta}) = 0 THEN 'outofstock'
+          ELSE 'instock'
+        END,
+        updated_at = NOW()
+    WHERE sku = ${sku} AND manage_stock = true
+  `);
+
+  await executor.insert(stockAdjustments).values({
+    warehouseId,
+    sku,
+    delta,
+    reason,
+    reference,
+    notes,
+    performedBy,
+  });
+}
+
+// Slår opp aktuell tilgjengelig (quantity − reserved) for én SKU på en
+// gitt lokasjon. Returnerer 0 hvis ingen rad finnes ennå. Brukes til å
+// validere at vi ikke shipper mer enn vi har — kritisk for å bevare
+// stock-conservation invarianten ved overføringer.
+async function getAvailableStock(warehouseId: string, sku: string): Promise<number> {
+  const rows = await db.execute<{ available: number }>(sql`
+    SELECT GREATEST(0, COALESCE(quantity, 0) - COALESCE(reserved, 0)) AS available
+    FROM stock_per_warehouse
+    WHERE warehouse_id = ${warehouseId} AND sku = ${sku}
+    LIMIT 1
+  `);
+  const r = (rows as { rows?: Array<{ available: number | string }> }).rows ?? [];
+  if (r.length === 0) return 0;
+  const a = r[0].available;
+  return typeof a === "number" ? a : Number(a) || 0;
+}
