@@ -1,6 +1,7 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
 import { rm, readFile } from "fs/promises";
+import path from "path";
 
 // server deps to bundle to reduce openat(2) syscalls
 // which helps cold start times
@@ -32,12 +33,24 @@ const allowlist = [
   "zod-validation-error",
 ];
 
-async function buildAll() {
-  await rm("dist", { recursive: true, force: true });
-
-  console.log("building client...");
+async function buildAdmin() {
+  console.log("building admin client (dist/public)...");
   await viteBuild();
+}
 
+async function buildRoyalTan() {
+  console.log("building royal-tan storefront (dist/royal-tan)...");
+  // Egen Vite-app med eget config-fil. Bygger til dist/royal-tan og er
+  // 100% uavhengig av admin-bundlen — eneste delte avhengighet er
+  // `@matrixcore/storefront-sdk` + `shared/contracts/storefront-v1.ts`.
+  const royalTanRoot = path.resolve("artifacts/storefront-royal-tan");
+  await viteBuild({
+    configFile: path.join(royalTanRoot, "vite.config.ts"),
+    root: royalTanRoot,
+  });
+}
+
+async function buildServer() {
   console.log("building server...");
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));
   const allDeps = [
@@ -59,6 +72,19 @@ async function buildAll() {
     external: externals,
     logLevel: "info",
   });
+}
+
+async function buildAll() {
+  await rm("dist", { recursive: true, force: true });
+
+  // Bygg de to klient-artefaktene parallelt — admin og royal-tan deler
+  // ingen Vite-config og ingen entry-points lenger, så de kan rulles
+  // samtidig. Hvis royal-tan feiler skal det IKKE blokkere admin-buildet
+  // (royal-tan deployes separat), men under `npm run build` vil vi se
+  // begge feilene.
+  await Promise.all([buildAdmin(), buildRoyalTan()]);
+
+  await buildServer();
 }
 
 buildAll().catch((err) => {

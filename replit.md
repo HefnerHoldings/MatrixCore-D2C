@@ -970,9 +970,42 @@ skal snakke gjennom — i stedet for direkte mot interne admin-API-er.
 - `artifacts/storefront-template/` — ekte Vite/React-skeleton som
   konsumerer SDK-en. Sider: Home, Product, Category, Checkout, Takk,
   Portal, Vilkar.
-- `artifacts/storefront-royal-tan/README.md` — dokumenterer at den
-  eksisterende `client/src/`-koden ER Royal Tan-fronten frem til
-  fysisk separasjon (drift markert).
+- `artifacts/storefront-royal-tan/` — **fysisk separert (Apr 30, 2026 —
+  Task #528):** egen Vite-app med eget `package.json`, `vite.config.ts`,
+  `tsconfig.json`, `index.html` og `src/` (main, App, lib/sdk, theme,
+  pages/). 15 SDK-drevne sider implementert: Home, SlikFungererDet,
+  Virkestoffer, Teknologi, Bestill, Takk, Vilkar, Integritetspolicy,
+  AngrerettRetur, Blogg, Article, Category, MinSide, Anmeldelse,
+  NotFound. Ingen `/api/*`-fetch — kun `sdk.*`. Vite-config aliasser
+  `react`/`react-dom`/`wouter`/`zod`/`@shared` mot repo-rotens
+  `node_modules` så man slipper egen `npm install` i dev. Bygger til
+  `dist/royal-tan/` (~390 KB vs admin-bundlens 6.6 MB).
+- **Build-pipeline:** `script/build.ts` bygger nå admin
+  (`buildAdmin()` → `dist/public/`) og royal-tan (`buildRoyalTan()` →
+  `dist/royal-tan/`) parallelt via `Promise.all([...])` før
+  esbuild-server-buildet. `npm run build` produserer tre artefakter:
+  `dist/public/`, `dist/royal-tan/`, `dist/index.cjs`.
+- **Admin-rute-trim:** `client/src/App.tsx` har ingen public-sider
+  lenger. Beholdte ruter: `/admin`, `/admin/innlogging`,
+  `/admin/p/:component`, `/admin/artikkel/:articleId`,
+  `/admin/fraud/*`, `/admin/blueprint/:planItemId`, `/admin/:hub`,
+  `/admin/:hub/:page`, pluss staff-/token-ruter (`/status`,
+  `/csat/:token`, `/rapport/:token`, `/accept-invite/:token`) og
+  partner-portalen (`/portal/*`). Ny `MovedToStorefront`-fallback (410-
+  stilt melding) håndterer alle public-baner i dev så ingen lenker
+  knekker stille. `VisitorScoreProvider`/`ExitIntentChat` fjernet fra
+  admin-shellet siden de bare trengtes på public-fronten.
+- **Fysisk slettet fra `client/src/pages/`:** home, blogg, article,
+  artikkel, bestill, takk, vilkar, integritetspolicy, angrerett-retur,
+  virkestoffer, teknologi, slik-fungerer-det, maksimal-opptak,
+  retarget, erfaringer, videoomtale, vilkar-produktomtaler, support,
+  anmeldelse, historier, story-lene, case-study, logos, category,
+  kategori, hele `customer-facade/`, `min-side/`, `portal/`, samt
+  `landing/{FilmPage,FilmPage-overlays,FilmPage-scenes,FilmPage-sections,
+  NaturligGlodPage,SolklarPage,TilbudPage,VGArtikelPage,VGVideoPage,
+  VitenskapPage}`. Beholdt: `landing/DynamicCampaignPage.tsx` (admin
+  Studio sin `CampaignPagePreview` importerer den), `partner/` (egen
+  brukergruppe, separat oppgave senere), staff-/token-rutene over.
 
 **Demo-front:**
 - `server/seed-storefront-demo.ts` — `ensureStorefrontDemoFront()` som

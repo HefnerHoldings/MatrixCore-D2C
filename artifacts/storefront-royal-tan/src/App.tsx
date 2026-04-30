@@ -1,0 +1,74 @@
+import { Route, Switch, Link } from "wouter";
+import { Suspense, lazy } from "react";
+
+const Home = lazy(() => import("./pages/Home"));
+const SlikFungererDet = lazy(() => import("./pages/SlikFungererDet"));
+const Virkestoffer = lazy(() => import("./pages/Virkestoffer"));
+const Teknologi = lazy(() => import("./pages/Teknologi"));
+const Bestill = lazy(() => import("./pages/Bestill"));
+const Takk = lazy(() => import("./pages/Takk"));
+const Vilkar = lazy(() => import("./pages/Vilkar"));
+const Integritetspolicy = lazy(() => import("./pages/Integritetspolicy"));
+const AngrerettRetur = lazy(() => import("./pages/AngrerettRetur"));
+const Blogg = lazy(() => import("./pages/Blogg"));
+const Article = lazy(() => import("./pages/Article"));
+const Category = lazy(() => import("./pages/Category"));
+const MinSide = lazy(() => import("./pages/MinSide"));
+const Anmeldelse = lazy(() => import("./pages/Anmeldelse"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+
+function PageLoader() {
+  return <div className="rt-card" style={{ textAlign: "center" }}>Laster …</div>;
+}
+
+export default function App() {
+  return (
+    <div className="rt-shell">
+      <header className="rt-header">
+        <Link href="/" className="rt-brand">ROYAL TAN</Link>
+        <nav className="rt-nav">
+          <Link href="/slik-fungerer-det">Slik fungerer det</Link>
+          <Link href="/virkestoffer">Virkestoffer</Link>
+          <Link href="/teknologi">Teknologi</Link>
+          <Link href="/blogg">Blogg</Link>
+          <Link href="/min-side">Min side</Link>
+          <Link href="/bestill" className="rt-button" style={{ padding: "8px 16px", fontSize: "0.85rem" }}>Bestill</Link>
+        </nav>
+      </header>
+
+      <main>
+        <Suspense fallback={<PageLoader />}>
+          <Switch>
+            <Route path="/" component={Home} />
+            <Route path="/slik-fungerer-det" component={SlikFungererDet} />
+            <Route path="/virkestoffer" component={Virkestoffer} />
+            <Route path="/teknologi" component={Teknologi} />
+            <Route path="/bestill" component={Bestill} />
+            <Route path="/takk/:orderId" component={Takk} />
+            <Route path="/takk" component={Takk} />
+            <Route path="/vilkar" component={Vilkar} />
+            <Route path="/integritetspolicy" component={Integritetspolicy} />
+            <Route path="/angrerett-retur" component={AngrerettRetur} />
+            <Route path="/blogg" component={Blogg} />
+            <Route path="/blogg/:slug" component={Article} />
+            <Route path="/artikkel/:slug" component={Article} />
+            <Route path="/kategori/:slug" component={Category} />
+            <Route path="/min-side/:rest*" component={MinSide} />
+            <Route path="/min-side" component={MinSide} />
+            <Route path="/anmeldelse/:token" component={Anmeldelse} />
+            <Route component={NotFound} />
+          </Switch>
+        </Suspense>
+      </main>
+
+      <footer className="rt-footer">
+        <div>© {new Date().getFullYear()} Royal Tan</div>
+        <nav style={{ display: "flex", gap: 16 }}>
+          <Link href="/vilkar">Vilkår</Link>
+          <Link href="/integritetspolicy">Personvern</Link>
+          <Link href="/angrerett-retur">Angrerett &amp; retur</Link>
+        </nav>
+      </footer>
+    </div>
+  );
+}
