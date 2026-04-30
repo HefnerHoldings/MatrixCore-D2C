@@ -1,6 +1,7 @@
 import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav, useNerveHubSelect, useNerveNavSelect } from "./_shell";
 import type { HubKey } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import PulseToppen from "./_PulseToppen";
 import {
   formatNok,
   formatRelative,
@@ -342,6 +343,8 @@ export default function MatrixCorePanel() {
           onRetry={refetchAll}
         />
       )}
+
+      <PulseToppen />
 
       <div>
         <div className="flex items-center justify-between mb-3">
