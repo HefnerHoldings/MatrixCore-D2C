@@ -33,9 +33,12 @@ import { listConnectorMetadata, getConnector } from "../services/connectors/regi
 import { listActions } from "../services/connectors/action-catalog";
 import type { ConnectorKind } from "../services/connectors/base-connector";
 import { setSecret, deleteSecret, listSecretsForConnector, getSecrets, deleteAllSecretsFor } from "../services/connectors/secret-store";
+import { connectorSecrets } from "@shared/schema/connectors";
 import { recordAudit } from "../services/connectors/audit";
 import { replayInboxItem } from "../services/connectors/webhook-runner";
+import { migrateExistingSecrets } from "../services/connectors/migrate-existing-secrets";
 import type { BaseConnector } from "../services/connectors/base-connector";
+import { inArray } from "drizzle-orm";
 import {
   extractValue,
   applyTransform,
@@ -71,9 +74,50 @@ export function registerAdminConnectorRoutes(app: Express): void {
   });
 
   // -------- Installerte rader --------
+  // Task #506: hver rad får et `vault`-objekt som forteller UI-en om
+  // alle påkrevde hemmeligheter ligger i den krypterte SecretStore-en
+  // (`connector_secrets`) eller om de fortsatt mangler / leses fra
+  // legacy-config. Brukes av "Hvelv"-merket og "Migrer nå"-knappen.
   app.get("/api/admin/connectors/installed", requireAdmin, async (_req, res: Response) => {
     const rows = await db.select().from(connectorsInstalled).orderBy(desc(connectorsInstalled.createdAt));
-    res.json({ installed: rows });
+
+    // Hent alle eksisterende secret-nøkler for samtlige rader i ett kall
+    // — unngår N spørringer for liste-visningen.
+    const ids = rows.map((r) => r.id);
+    const secretRows = ids.length > 0
+      ? await db.select({ connectorId: connectorSecrets.connectorId, key: connectorSecrets.key })
+          .from(connectorSecrets)
+          .where(inArray(connectorSecrets.connectorId, ids))
+      : [];
+    const secretsByConnector = new Map<string, Set<string>>();
+    for (const s of secretRows) {
+      const set = secretsByConnector.get(s.connectorId) ?? new Set<string>();
+      set.add(s.key);
+      secretsByConnector.set(s.connectorId, set);
+    }
+
+    const enriched = rows.map((row) => {
+      const def = getConnector(row.kind as BaseConnector["kind"], row.provider);
+      const requiredSecretKeys = (def?.requiredConfigFields ?? [])
+        .filter((f) => f.isSecret)
+        .map((f) => f.key);
+      const present = secretsByConnector.get(row.id) ?? new Set<string>();
+      const vaultedKeys = requiredSecretKeys.filter((k) => present.has(k));
+      const missingKeys = requiredSecretKeys.filter((k) => !present.has(k));
+      // allInVault = ingen påkrevde secrets, ELLER alle ligger i hvelvet.
+      const allInVault = requiredSecretKeys.length === 0 || missingKeys.length === 0;
+      return {
+        ...row,
+        vault: {
+          allInVault,
+          requiredKeys: requiredSecretKeys,
+          vaultedKeys,
+          missingKeys,
+        },
+      };
+    });
+
+    res.json({ installed: enriched });
   });
 
   // -------- Installer ny --------
@@ -207,6 +251,39 @@ export function registerAdminConnectorRoutes(app: Express): void {
     await deleteSecret(req.params.id, req.params.key);
     await recordAudit({ connectorId: req.params.id, action: "secret_deleted", actorUserId: userId(req), details: { key: req.params.key } });
     res.json({ ok: true });
+  });
+
+  // -------- Per-rad secret-migrering --------
+  // Task #506. Trigger `migrateExistingSecrets({ rowId })` for én connector
+  // og audit-logg hvem som trigget det. Idempotent — kan kjøres flere
+  // ganger uten skade.
+  app.post("/api/admin/connectors/:id/migrate-secrets", requireAdmin, async (req: Request, res: Response) => {
+    const id = req.params.id;
+    try {
+      const report = await migrateExistingSecrets({ rowId: id });
+      await recordAudit({
+        connectorId: id,
+        action: "secrets_migrated",
+        actorUserId: userId(req),
+        details: {
+          scannedRows: report.scannedRows,
+          migrated: report.migratedFields,
+          already: report.alreadyMigratedFields,
+          empty: report.emptyFields,
+          failed: report.failedFields,
+          // Lagre per-felt-status (uten verdier) så audit-loggen viser
+          // nøyaktig hvilke nøkler som ble håndtert.
+          fields: report.details.map((d) => ({
+            table: d.table, key: d.storeKey, status: d.status,
+          })),
+        },
+      });
+      res.json({ ok: true, report });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error(TAG, "migrate-secrets failed", { connectorId: id, error: msg });
+      res.status(500).json({ ok: false, error: msg });
+    }
   });
 
   // -------- Test connection --------

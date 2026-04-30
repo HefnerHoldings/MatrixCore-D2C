@@ -19,9 +19,10 @@ import express from "express";
 import type { NextFunction, Request, Response } from "express";
 
 import { db } from "../db";
-import { connectorsInstalled, connectorAuditLog } from "@shared/schema/connectors";
+import { connectorsInstalled, connectorAuditLog, connectorSecrets } from "@shared/schema/connectors";
+import { accountingConnectors } from "@shared/schema/accounting";
 import { registerConnector, clearRegistryForTests } from "../services/connectors/registry";
-import { _resetCachedKeyForTests } from "../services/connectors/secret-store";
+import { _resetCachedKeyForTests, setSecret, getSecret } from "../services/connectors/secret-store";
 import { registerAdminConnectorRoutes } from "./admin-connectors";
 
 const HAS_DB = !!process.env.DATABASE_URL;
@@ -194,6 +195,165 @@ describe("admin-connectors PATCH: audit-log lekker ikke hemmeligheter", { skip: 
     } finally {
       await db.delete(connectorAuditLog).where(eq(connectorAuditLog.connectorId, installedRow.id));
       await db.delete(connectorsInstalled).where(eq(connectorsInstalled.id, installedRow.id));
+    }
+  });
+});
+
+// =====================================================================
+// Task #506 — GET /installed har `vault`-status og POST /:id/migrate-secrets
+// trigger migrering med audit-spor.
+// =====================================================================
+async function getJson(app: express.Express, path: string): Promise<{ status: number; body: unknown }> {
+  return new Promise((resolve) => {
+    const server = app.listen(0, () => {
+      const port = (server.address() as { port: number }).port;
+      const req = http.request(
+        { host: "127.0.0.1", port, path, method: "GET" },
+        (res: import("http").IncomingMessage) => {
+          let buf = "";
+          res.on("data", (c: Buffer) => (buf += c.toString("utf8")));
+          res.on("end", () => {
+            server.close();
+            try { resolve({ status: res.statusCode ?? 0, body: JSON.parse(buf) }); }
+            catch { resolve({ status: res.statusCode ?? 0, body: buf }); }
+          });
+        },
+      );
+      req.end();
+    });
+  });
+}
+
+describe("admin-connectors vault-status og per-rad migrering (Task #506)", { skip: SKIP }, () => {
+  let installedId = "";
+
+  before(async () => {
+    delete process.env.CONNECTOR_MASTER_KEY;
+    if (process.env.NODE_ENV === "production") process.env.NODE_ENV = "test";
+    _resetCachedKeyForTests();
+    clearRegistryForTests();
+    // Stub-connector med to påkrevde secret-felter.
+    registerConnector({
+      kind: "data",
+      provider: "vault-status-stub",
+      displayName: "Vault-status-stub",
+      description: "Stub for vault-status-test",
+      requiredConfigFields: [
+        { key: "endpoint", label: "Endpoint", type: "text", required: true },
+        { key: "api_key", label: "API key", type: "secret", required: true, isSecret: true },
+        { key: "shared_secret", label: "Shared secret", type: "secret", required: true, isSecret: true },
+      ],
+      supportsWebhooks: false,
+      supportsTest: false,
+      async testConnection() { return { ok: true }; },
+    });
+    const [row] = await db.insert(connectorsInstalled).values({
+      kind: "data",
+      provider: "vault-status-stub",
+      displayName: "Vault-status-installasjon",
+      status: "inactive",
+      config: { endpoint: "https://example.test" },
+    }).returning();
+    installedId = row.id;
+  });
+
+  after(async () => {
+    if (!installedId) return;
+    await db.delete(connectorSecrets).where(eq(connectorSecrets.connectorId, installedId));
+    await db.delete(connectorAuditLog).where(eq(connectorAuditLog.connectorId, installedId));
+    await db.delete(connectorsInstalled).where(eq(connectorsInstalled.id, installedId));
+  });
+
+  it("GET /installed: rapporterer allInVault=false når secrets mangler, =true når begge er satt", async () => {
+    const app = makeApp();
+    // Ingen secrets i hvelvet ennå — allInVault skal være false.
+    const r1 = await getJson(app, "/api/admin/connectors/installed");
+    assert.equal(r1.status, 200);
+    const list1 = (r1.body as { installed: Array<{ id: string; vault: { allInVault: boolean; missingKeys: string[]; vaultedKeys: string[] } }> }).installed;
+    const our1 = list1.find((i) => i.id === installedId);
+    assert.ok(our1, "vår test-rad skal være med i listen");
+    assert.equal(our1!.vault.allInVault, false, "ingen secrets ennå → allInVault=false");
+    assert.deepEqual(our1!.vault.missingKeys.sort(), ["api_key", "shared_secret"]);
+    assert.deepEqual(our1!.vault.vaultedKeys, []);
+
+    // Legg én secret — fortsatt ikke alle.
+    await setSecret(installedId, "api_key", "sk_test_abc");
+    const r2 = await getJson(app, "/api/admin/connectors/installed");
+    const list2 = (r2.body as { installed: Array<{ id: string; vault: { allInVault: boolean; missingKeys: string[]; vaultedKeys: string[] } }> }).installed;
+    const our2 = list2.find((i) => i.id === installedId)!;
+    assert.equal(our2.vault.allInVault, false);
+    assert.deepEqual(our2.vault.vaultedKeys, ["api_key"]);
+    assert.deepEqual(our2.vault.missingKeys, ["shared_secret"]);
+
+    // Legg den siste — nå skal alle ligge i hvelvet.
+    await setSecret(installedId, "shared_secret", "shsec_xyz");
+    const r3 = await getJson(app, "/api/admin/connectors/installed");
+    const list3 = (r3.body as { installed: Array<{ id: string; vault: { allInVault: boolean; missingKeys: string[]; vaultedKeys: string[] } }> }).installed;
+    const our3 = list3.find((i) => i.id === installedId)!;
+    assert.equal(our3.vault.allInVault, true);
+    assert.deepEqual(our3.vault.missingKeys, []);
+  });
+
+  it("POST /:id/migrate-secrets: skriver audit-rad med actorUserId selv uten legacy-data", async () => {
+    const app = makeApp();
+    // Slett audit-rader fra forrige test først.
+    await db.delete(connectorAuditLog).where(eq(connectorAuditLog.connectorId, installedId));
+
+    const res = await postJson(app, "POST", `/api/admin/connectors/${installedId}/migrate-secrets`, {});
+    assert.equal(res.status, 200);
+    const body = res.body as { ok: boolean; report: { scannedRows: number; failedFields: number } };
+    assert.equal(body.ok, true);
+    assert.equal(body.report.scannedRows, 0, "ingen legacy-rader for denne id-en");
+    assert.equal(body.report.failedFields, 0);
+
+    const audits = await db.select().from(connectorAuditLog)
+      .where(eq(connectorAuditLog.connectorId, installedId))
+      .orderBy(desc(connectorAuditLog.createdAt));
+    const last = audits[0];
+    assert.equal(last.action, "secrets_migrated", "audit-action skal være secrets_migrated");
+    assert.equal(last.actorUserId, "test-admin", "actorUserId fra session skal være lagret");
+    const details = (last.details as Record<string, unknown>) ?? {};
+    assert.equal(details.scannedRows, 0);
+  });
+
+  it("POST /:id/migrate-secrets: migrerer faktisk legacy accounting-rad inn i hvelvet", async () => {
+    // For å teste happy-path: sett opp en legacy accounting-rad og kjør
+    // migrate-secrets mot den id-en. Vi gjenbruker tripletex-connectoren
+    // siden den er registrert i prod-registry-en.
+    const [legacy] = await db.insert(accountingConnectors).values({
+      connectorId: "tripletex",
+      displayName: "Test Tripletex (route-test)",
+      config: {
+        consumerToken: "ct_route_test_001",
+        employeeToken: "et_route_test_001",
+        companyId: "999",
+      },
+    }).returning();
+
+    try {
+      const app = makeApp();
+      const res = await postJson(app, "POST", `/api/admin/connectors/${legacy.id}/migrate-secrets`, {});
+      assert.equal(res.status, 200);
+      const body = res.body as { ok: boolean; report: { scannedRows: number; migratedFields: number } };
+      assert.equal(body.ok, true);
+      assert.ok(body.report.scannedRows >= 1);
+      assert.ok(body.report.migratedFields >= 1, "minst én secret skal være migrert");
+
+      // Secret er flyttet inn i hvelvet — vi kan lese den ut igjen.
+      const ct = await getSecret(legacy.id, "consumerToken");
+      assert.equal(ct, "ct_route_test_001");
+
+      // Audit-rad er skrevet med actorUserId=test-admin.
+      const audits = await db.select().from(connectorAuditLog)
+        .where(eq(connectorAuditLog.connectorId, legacy.id))
+        .orderBy(desc(connectorAuditLog.createdAt));
+      const migratedAudit = audits.find((a) => a.action === "secrets_migrated");
+      assert.ok(migratedAudit, "secrets_migrated audit-rad skal eksistere");
+      assert.equal(migratedAudit!.actorUserId, "test-admin");
+    } finally {
+      await db.delete(connectorSecrets).where(eq(connectorSecrets.connectorId, legacy.id));
+      await db.delete(connectorAuditLog).where(eq(connectorAuditLog.connectorId, legacy.id));
+      await db.delete(accountingConnectors).where(eq(accountingConnectors.id, legacy.id));
     }
   });
 });

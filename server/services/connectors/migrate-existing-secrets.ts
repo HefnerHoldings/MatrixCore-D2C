@@ -241,21 +241,33 @@ async function migratePaymentRow(row: {
 }
 
 /** Hovedinngang. Idempotent — kan kjøres mange ganger uten skade.
- *  Returnerer en rapport som boot-kallet kan logge. */
-export async function migrateExistingSecrets(): Promise<MigrationReport> {
+ *  Returnerer en rapport som boot-kallet kan logge.
+ *
+ *  `opts.rowId` (Task #506) begrenser kjøringen til én legacy-rad. Vi
+ *  slår opp i begge legacy-tabellene (accounting_connectors og
+ *  payment_providers) på samme id — id-rommet er separat så maks én
+ *  match. Brukes av per-rad "Migrer nå"-knappen i Integrasjoner-UI-en. */
+export async function migrateExistingSecrets(opts: { rowId?: string } = {}): Promise<MigrationReport> {
   const startedAt = new Date();
-  logger.info(TAG, "starter migrering av eksisterende API-nøkler");
+  if (opts.rowId) {
+    logger.info(TAG, "starter migrering for én rad", { rowId: opts.rowId });
+  } else {
+    logger.info(TAG, "starter migrering av eksisterende API-nøkler");
+  }
 
   const allResults: MigrationFieldResult[] = [];
   let scannedRows = 0;
 
   // Accounting-rader
   try {
-    const rows = await db.select({
+    const baseQuery = db.select({
       id: accountingConnectors.id,
       connectorId: accountingConnectors.connectorId,
       config: accountingConnectors.config,
     }).from(accountingConnectors);
+    const rows = opts.rowId
+      ? await baseQuery.where(eq(accountingConnectors.id, opts.rowId))
+      : await baseQuery;
     scannedRows += rows.length;
     for (const row of rows) {
       try {
@@ -276,13 +288,16 @@ export async function migrateExistingSecrets(): Promise<MigrationReport> {
 
   // Payment-rader
   try {
-    const rows = await db.select({
+    const baseQuery = db.select({
       id: paymentProviders.id,
       provider: paymentProviders.provider,
       secretKey: paymentProviders.secretKey,
       webhookSecret: paymentProviders.webhookSecret,
       config: paymentProviders.config,
     }).from(paymentProviders);
+    const rows = opts.rowId
+      ? await baseQuery.where(eq(paymentProviders.id, opts.rowId))
+      : await baseQuery;
     scannedRows += rows.length;
     for (const row of rows) {
       try {

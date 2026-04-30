@@ -19,7 +19,8 @@ export type AuditAction =
   | "mapping_deleted"
   | "webhook_received"
   | "webhook_replayed"
-  | "webhook_dead_lettered";
+  | "webhook_dead_lettered"
+  | "secrets_migrated";
 
 export async function recordAudit(args: {
   connectorId: string | null;
