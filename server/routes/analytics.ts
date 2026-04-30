@@ -669,4 +669,82 @@ export function registerAnalyticsRoutes(app: Express) {
       res.status(500).json({ error: error.message });
     }
   });
+
+  // Task #448 — Topp-sider fra gsc_metrics (fyller "ekte" Search Console-data
+  // i SeoRadar). Aggregerer siste 7 dager og returnerer topp 10 etter klikk.
+  app.get("/api/admin/gsc-metrics/top-pages", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 7, 1, 90);
+      const { db } = await import("../db");
+      const { gscMetrics } = await import("@shared/schema");
+      const { sql } = await import("drizzle-orm");
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      const rows = await db
+        .select({
+          pageUrl: gscMetrics.pageUrl,
+          clicks: sql<number>`SUM(${gscMetrics.clicks})`,
+          impressions: sql<number>`SUM(${gscMetrics.impressions})`,
+          position: sql<number>`AVG(${gscMetrics.position})`,
+        })
+        .from(gscMetrics)
+        .where(sql`${gscMetrics.date} >= ${since}`)
+        .groupBy(gscMetrics.pageUrl)
+        .orderBy(sql`SUM(${gscMetrics.clicks}) DESC`)
+        .limit(10);
+      res.json({
+        days,
+        rows: rows.map((r) => ({
+          pageUrl: r.pageUrl,
+          clicks: Number(r.clicks ?? 0),
+          impressions: Number(r.impressions ?? 0),
+          ctr: Number(r.impressions ?? 0) > 0 ? Math.round((Number(r.clicks ?? 0) / Number(r.impressions ?? 1)) * 1000) / 10 : 0,
+          position: Math.round(Number(r.position ?? 0) * 10) / 10,
+        })),
+      });
+    } catch (error: any) {
+      console.error("GSC top pages error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // Task #448 — Kanal-fordeling fra ga4_metrics for RapportBygger.
+  // Aggregerer sesjoner over de siste N dagene per dimensjonsverdi.
+  app.get("/api/admin/ga4-metrics/by-channel", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 7, 1, 90);
+      const dimension = String(req.query.dimension ?? "sessionDefaultChannelGroup");
+      const { db } = await import("../db");
+      const { ga4Metrics } = await import("@shared/schema");
+      const { sql, eq, and, gte } = await import("drizzle-orm");
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      const rows = await db
+        .select({
+          dimensionValue: ga4Metrics.dimensionValue,
+          sessions: sql<number>`SUM(${ga4Metrics.sessions})`,
+          users: sql<number>`SUM(${ga4Metrics.users})`,
+          pageViews: sql<number>`SUM(${ga4Metrics.pageViews})`,
+          conversions: sql<number>`SUM(${ga4Metrics.conversions})`,
+          revenue: sql<number>`SUM(${ga4Metrics.revenue})`,
+        })
+        .from(ga4Metrics)
+        .where(and(eq(ga4Metrics.dimension, dimension), gte(ga4Metrics.date, since)))
+        .groupBy(ga4Metrics.dimensionValue)
+        .orderBy(sql`SUM(${ga4Metrics.sessions}) DESC`);
+      res.json({
+        days,
+        dimension,
+        rows: rows.map((r) => ({
+          dimensionValue: r.dimensionValue,
+          sessions: Number(r.sessions ?? 0),
+          users: Number(r.users ?? 0),
+          pageViews: Number(r.pageViews ?? 0),
+          conversions: Number(r.conversions ?? 0),
+          revenue: Number(r.revenue ?? 0),
+        })),
+      });
+    } catch (error: any) {
+      console.error("GA4 by-channel error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
 }

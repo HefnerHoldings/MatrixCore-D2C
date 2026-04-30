@@ -28,6 +28,7 @@ import { register3PLRoutes } from "./routes/threepl";
 import { registerBillingAdminRoutes } from "./routes/billing-admin";
 import { registerWithdrawalsAdminRoutes } from "./routes/withdrawals-admin";
 import { registerResendWebhookRoutes } from "./routes/webhooks-resend";
+import { registerTwilioWebhookRoutes } from "./routes/webhooks-twilio";
 import { registerPaymentRoutes } from "./routes/payments";
 import { registerAccountingAdminRoutes } from "./routes/accounting-admin";
 import { registerCollectionsAdminRoutes } from "./routes/collections-admin";
@@ -620,6 +621,7 @@ export async function registerRoutes(
   const { registerShippingWebhookRoutes } = await import("./routes/shipping-webhooks");
   registerShippingWebhookRoutes(app);
   registerResendWebhookRoutes(app);
+  registerTwilioWebhookRoutes(app);
   registerPaymentRoutes(app);
   registerAccountingAdminRoutes(app);
   registerCollectionsAdminRoutes(app);

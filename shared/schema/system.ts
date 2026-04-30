@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, json, jsonb, real, serial } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, json, jsonb, real, serial, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { orders } from "./orders";
@@ -1096,3 +1096,142 @@ export const insertJobQueueSchema = createInsertSchema(jobQueue).omit({
 });
 export type InsertJobQueue = z.infer<typeof insertJobQueueSchema>;
 export type JobQueue = typeof jobQueue.$inferSelect;
+
+// =====================================================================
+// Task #448 — Marketing-engagement-data inn (Resend/Twilio/GSC/GA4/Meta CAPI).
+// =====================================================================
+
+// email_events — én rad per Resend-event (delivered/opened/clicked/bounced/
+// complained/delivery_delayed). Lenker tilbake til email_outbox via messageId
+// så Utboks kan vise åpne-/klikk-rate per kind/template.
+export const emailEvents = pgTable("email_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  outboxId: varchar("outbox_id"),
+  messageId: text("message_id").notNull(),
+  // Speilet fra email_outbox.kind så aggregering per flow/template går uten join.
+  kind: text("kind"),
+  // 'sent' | 'delivered' | 'opened' | 'clicked' | 'bounced' | 'complained' | 'delivery_delayed'
+  eventType: text("event_type").notNull(),
+  occurredAt: timestamp("occurred_at").notNull(),
+  // For email.clicked — hvilken lenke ble klikket.
+  url: text("url"),
+  userAgent: text("user_agent"),
+  ipAddress: text("ip_address"),
+  rawPayload: jsonb("raw_payload"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("email_events_message_idx").on(table.messageId),
+  index("email_events_outbox_idx").on(table.outboxId),
+  index("email_events_kind_event_idx").on(table.kind, table.eventType),
+  index("email_events_occurred_idx").on(table.occurredAt),
+  // Resend kan resende samme event ved retry — dedup på (messageId, event, ts).
+  uniqueIndex("email_events_dedup_uq").on(table.messageId, table.eventType, table.occurredAt),
+]);
+
+export const insertEmailEventSchema = createInsertSchema(emailEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertEmailEvent = z.infer<typeof insertEmailEventSchema>;
+export type EmailEvent = typeof emailEvents.$inferSelect;
+
+// sms_log — én rad per Twilio-MessageSid med DLR-status. Skrives ved
+// utsending med dlrStatus='queued', oppdateres av StatusCallback med
+// delivered/failed-info. communicationLogs holder fortsatt fritt-format-
+// loggen, men sms_log er den autoritative DLR-kilden for SMS-flows-rapporten.
+export const smsLog = pgTable("sms_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  providerSid: text("provider_sid").notNull().unique(),
+  fromNumber: text("from_number"),
+  toNumber: text("to_number").notNull(),
+  // Speilet fra communicationLogs.type — driver per-flow-aggregering.
+  type: text("type"),
+  body: text("body"),
+  // 'queued' | 'sending' | 'sent' | 'delivered' | 'undelivered' | 'failed'
+  dlrStatus: text("dlr_status").notNull().default("queued"),
+  errorCode: text("error_code"),
+  failedReason: text("failed_reason"),
+  segmentCount: integer("segment_count"),
+  priceAmount: real("price_amount"),
+  priceCurrency: text("price_currency"),
+  sentAt: timestamp("sent_at"),
+  deliveredAt: timestamp("delivered_at"),
+  failedAt: timestamp("failed_at"),
+  relatedEntityType: text("related_entity_type"),
+  relatedEntityId: text("related_entity_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("sms_log_to_idx").on(table.toNumber),
+  index("sms_log_from_idx").on(table.fromNumber),
+  index("sms_log_status_idx").on(table.dlrStatus),
+  index("sms_log_created_idx").on(table.createdAt),
+  index("sms_log_type_idx").on(table.type),
+]);
+
+export const insertSmsLogSchema = createInsertSchema(smsLog).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertSmsLog = z.infer<typeof insertSmsLogSchema>;
+export type SmsLog = typeof smsLog.$inferSelect;
+
+// gsc_metrics — daglig GSC-pull per side (+ valgfri query). Når pageUrl
+// matcher en publisert artikkel sin URL, fylles articleId så SEO-radar
+// kan vise CTR/posisjon per artikkel uten å hente live fra Google.
+export const gscMetrics = pgTable("gsc_metrics", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  date: timestamp("date").notNull(),
+  articleId: varchar("article_id"),
+  pageUrl: text("page_url").notNull(),
+  query: text("query"),
+  clicks: integer("clicks").notNull().default(0),
+  impressions: integer("impressions").notNull().default(0),
+  ctr: real("ctr").notNull().default(0),
+  position: real("position").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("gsc_metrics_date_idx").on(table.date),
+  index("gsc_metrics_article_idx").on(table.articleId),
+  index("gsc_metrics_page_idx").on(table.pageUrl),
+  uniqueIndex("gsc_metrics_dedup_uq").on(table.date, table.pageUrl, table.query),
+]);
+
+export const insertGscMetricSchema = createInsertSchema(gscMetrics).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertGscMetric = z.infer<typeof insertGscMetricSchema>;
+export type GscMetric = typeof gscMetrics.$inferSelect;
+
+// ga4_metrics — daglig GA4-pull per dimensjon (channel|page|source|device).
+// Brukes av Rapport-bygger for å sammenligne kanaler/sider over tid uten
+// å spørre GA4 live for hver rapport. Total-tall fra ga4_daily_cache er
+// rask oppslag på dashbord; ga4_metrics gir bredere drilldown.
+export const ga4Metrics = pgTable("ga4_metrics", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  propertyId: text("property_id").notNull(),
+  date: timestamp("date").notNull(),
+  // 'channel' | 'page' | 'source' | 'device' | 'country'
+  dimension: text("dimension").notNull(),
+  dimensionValue: text("dimension_value").notNull(),
+  sessions: integer("sessions").notNull().default(0),
+  users: integer("users").notNull().default(0),
+  pageViews: integer("page_views").notNull().default(0),
+  conversions: integer("conversions").notNull().default(0),
+  revenue: real("revenue").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ga4_metrics_property_date_idx").on(table.propertyId, table.date),
+  index("ga4_metrics_dimension_idx").on(table.dimension, table.dimensionValue),
+  uniqueIndex("ga4_metrics_dedup_uq")
+    .on(table.propertyId, table.date, table.dimension, table.dimensionValue),
+]);
+
+export const insertGa4MetricSchema = createInsertSchema(ga4Metrics).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertGa4Metric = z.infer<typeof insertGa4MetricSchema>;
+export type Ga4Metric = typeof ga4Metrics.$inferSelect;

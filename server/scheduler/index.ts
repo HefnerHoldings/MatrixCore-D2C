@@ -2,13 +2,13 @@ import { storage } from "../storage";
 import { logger } from "../logger";
 import { processAutoPipeline, processContentPlanAutoGeneration, recoverStuckItems } from "./content-pipeline";
 import { processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing } from "./content-generation";
-import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
+import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync, processGscPageMetricsSync, processGa4ChannelMetricsSync, processResendBackupPull } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests, processInventorySync, processExpiredCheckouts } from "./ecommerce-jobs";
 import { processScheduledRuns } from "./scheduled-runs";
 
 export { processAutoPipeline } from "./content-pipeline";
-export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
+export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync, processGscPageMetricsSync, processGa4ChannelMetricsSync } from "./analytics-jobs";
 export { processAdSync, processAdmarketSync } from "./marketing-jobs";
 export { processContentRefresh, processPerformanceMemory, runScheduleNow } from "./content-generation";
 
@@ -384,6 +384,11 @@ export async function runScheduler(): Promise<void> {
     await processRankTracking();
     await processGSCSync();
     await processGA4Sync();
+    // Task #448 — engagement-data: side-/kanal-pull til gsc_metrics + ga4_metrics
+    // og daglig backup-pull av Resend-events for å fange opp tapte webhooks.
+    await processGscPageMetricsSync();
+    await processGa4ChannelMetricsSync();
+    await processResendBackupPull();
     await processTrackedKeywordSync();
     await processAutoTuning();
     await processPerformanceMemory();

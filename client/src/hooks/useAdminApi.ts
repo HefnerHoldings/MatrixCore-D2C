@@ -2248,6 +2248,84 @@ export function useEmailOutboxStats(window: "1h" | "24h" | "7d" | "30d" = "24h")
   });
 }
 
+// Task #448 — engagement-rapport per template-kind (open/click-rate fra Resend).
+export interface EmailEngagementRow {
+  kind: string;
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  complained: number;
+  openRate: number;
+  clickRate: number;
+}
+
+export function useEmailEngagementByKind(window: "7d" | "30d" = "30d") {
+  const url = `/api/admin/email-engagement/by-kind?window=${window}`;
+  return useQuery<{ window: string; rows: EmailEngagementRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+// Task #448 — DLR-status per Twilio-flyt for SMS-flows-siden.
+export interface SmsDlrFlowRow {
+  type: string;
+  total: number;
+  delivered: number;
+  failed: number;
+  queued: number;
+  deliveryRate: number;
+}
+
+export function useSmsDlrByFlow(window: "7d" | "30d" = "30d") {
+  const url = `/api/admin/sms-dlr/by-flow?window=${window}`;
+  return useQuery<{ window: string; rows: SmsDlrFlowRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 60_000,
+  });
+}
+
+// Task #448 — topp-sider fra gsc_metrics for SeoRadar.
+export interface GscTopPageRow {
+  pageUrl: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+}
+
+export function useGscTopPages(days = 7) {
+  const url = `/api/admin/gsc-metrics/top-pages?days=${days}`;
+  return useQuery<{ days: number; rows: GscTopPageRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 5 * 60_000,
+  });
+}
+
+// Task #448 — kanal-fordeling fra ga4_metrics for RapportBygger.
+export interface Ga4ChannelRow {
+  dimensionValue: string;
+  sessions: number;
+  users: number;
+  pageViews: number;
+  conversions: number;
+  revenue: number;
+}
+
+export function useGa4ByChannel(days = 7, dimension: string = "sessionDefaultChannelGroup") {
+  const url = `/api/admin/ga4-metrics/by-channel?days=${days}&dimension=${dimension}`;
+  return useQuery<{ days: number; dimension: string; rows: Ga4ChannelRow[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson(url),
+    refetchInterval: 5 * 60_000,
+  });
+}
+
 export interface RetryResponse {
   ok: boolean;
   status: "sent" | "failed";

@@ -234,6 +234,30 @@ export function generateEventId(): string {
   return `${Date.now()}_${crypto.randomBytes(8).toString('hex')}`;
 }
 
+// Task #448 — deterministisk event_id for server-side CAPI-events. Brukes
+// for å dedupe mot pixel + tåle nettverksforsøk uten å rapportere dobbelt.
+// Inputen bør være et stabilt entitets-id (orderId/cartId/sessionId).
+export function deterministicEventId(args: {
+  eventName: string;
+  entityId: string;
+  // Tidsbøtte i sekunder for events som mangler entity-id (f.eks. PageView).
+  // Standard 60s gir nok rom for nettverksforsøk.
+  bucketSeconds?: number;
+  // Valgfri "salt" — vi bruker pixel-ID hvis tilgjengelig så ulike pixler
+  // ikke deler event_id.
+  salt?: string;
+}): string {
+  const bucket = args.bucketSeconds ?? 60;
+  const tsBucket = Math.floor(Date.now() / 1000 / bucket);
+  const salt = args.salt ?? process.env.META_PIXEL_ID ?? "";
+  const hash = crypto
+    .createHash("sha256")
+    .update(`${args.eventName}|${args.entityId}|${tsBucket}|${salt}`)
+    .digest("hex")
+    .slice(0, 24);
+  return `${args.eventName.toLowerCase()}_${args.entityId}_${hash}`;
+}
+
 export async function trackViewContent(
   url: string,
   userData: UserData,
@@ -257,9 +281,14 @@ export async function trackInitiateCheckout(
   url: string,
   userData: UserData,
   value?: number,
-  eventId?: string
+  eventId?: string,
+  // Task #448 — Stabilt entitets-id (cartId/sessionId) gir deterministisk
+  // event_id som dedupes mot pixel-side InitiateCheckout.
+  entityId?: string
 ): Promise<{ success: boolean; eventId: string }> {
-  const id = eventId || generateEventId();
+  const id = eventId || (entityId
+    ? deterministicEventId({ eventName: "InitiateCheckout", entityId })
+    : generateEventId());
   const result = await sendAndLogFacebookEvent({
     eventName: 'InitiateCheckout',
     eventTime: Math.floor(Date.now() / 1000),
@@ -296,7 +325,11 @@ export async function trackSubscribe(
   subscriptionId?: string,
   eventId?: string
 ): Promise<{ success: boolean; eventId: string }> {
-  const id = eventId || generateEventId();
+  // Task #448 — bruk deterministisk event_id når subscriptionId finnes,
+  // slik at retries og pixel-side Subscribe-event dedupes mot samme id.
+  const id = eventId || (subscriptionId
+    ? deterministicEventId({ eventName: "Subscribe", entityId: subscriptionId })
+    : generateEventId());
   const result = await sendAndLogFacebookEvent({
     eventName: 'Subscribe',
     eventTime: Math.floor(Date.now() / 1000),
@@ -317,7 +350,10 @@ export async function trackPurchase(
   eventId?: string,
   utmData?: { utmSource?: string; utmMedium?: string; utmCampaign?: string; utmTerm?: string; utmContent?: string }
 ): Promise<{ success: boolean; eventId: string }> {
-  const id = eventId || generateEventId();
+  // Task #448 — Purchase får deterministisk event_id basert på orderId.
+  // Det sikrer at server-CAPI og pixel-side Purchase dedupes mot samme id,
+  // og at retries (jobb-kø, manuell re-send) ikke rapporterer dobbelt.
+  const id = eventId || deterministicEventId({ eventName: "Purchase", entityId: orderId });
   const result = await sendAndLogFacebookEvent({
     eventName: 'Purchase',
     eventTime: Math.floor(Date.now() / 1000),

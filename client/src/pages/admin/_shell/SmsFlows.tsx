@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, markedNav } from "./_shell";
-import { useSmsFlows, useTwilioStatus, adminModulesApi, type SmsFlowRow } from "@/hooks/useAdminApi";
+import { useSmsFlows, useTwilioStatus, useSmsDlrByFlow, adminModulesApi, type SmsFlowRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.pink;
 
@@ -74,6 +74,7 @@ export default function SmsFlows() {
   const [search, setSearch] = useState("");
   const flowsQ = useSmsFlows({ page, search });
   const twilioQ = useTwilioStatus();
+  const dlrQ = useSmsDlrByFlow("30d");
   const flows = flowsQ.data?.rows ?? [];
   const total = flowsQ.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 25));
@@ -180,6 +181,56 @@ export default function SmsFlows() {
               </div>
             </div>
           </>
+        )}
+      </Card>
+
+      {/* Task #448 — Twilio DLR-rapport per flyt-type (siste 30d) basert på sms_log
+          + StatusCallback. Viser leveringsrate så vi raskt ser hvilke maler som
+          rammes av carrier-filtrering eller ugyldige numre. */}
+      <Card title="Leveringsstatus per flyt — siste 30d" subtitle="Hentet fra Twilio StatusCallback (DLR)">
+        {dlrQ.isLoading ? (
+          <StateNote testId="state-dlr-loading">Henter DLR-data…</StateNote>
+        ) : dlrQ.isError ? (
+          <StateNote testId="state-dlr-error" tone="warn">Klarte ikke hente DLR-data</StateNote>
+        ) : (dlrQ.data?.rows.length ?? 0) === 0 ? (
+          <StateNote testId="state-dlr-empty">
+            Ingen leveringsstatus ennå. StatusCallback-URL aktiveres når TWILIO_STATUS_CALLBACK_URL eller PUBLIC_BASE_URL er satt.
+          </StateNote>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-[11px] uppercase text-slate-500">
+                <tr>
+                  <th className="text-left py-1.5 pr-3">Flyt</th>
+                  <th className="text-right py-1.5 pr-3">Totalt</th>
+                  <th className="text-right py-1.5 pr-3">Levert</th>
+                  <th className="text-right py-1.5 pr-3">Feilet</th>
+                  <th className="text-right py-1.5 pr-3">I kø</th>
+                  <th className="text-right py-1.5">Leveringsrate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dlrQ.data!.rows.map((row) => (
+                  <tr
+                    key={row.type}
+                    className="border-t border-slate-100"
+                    data-testid={`row-dlr-${row.type}`}
+                  >
+                    <td className="py-1.5 pr-3 font-mono text-xs">{row.type}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.total}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.delivered}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.failed}</td>
+                    <td className="py-1.5 pr-3 text-right">{row.queued}</td>
+                    <td className="py-1.5 text-right">
+                      <span className={row.deliveryRate >= 95 ? "text-emerald-600" : row.deliveryRate >= 80 ? "text-amber-600" : "text-rose-600"}>
+                        {row.deliveryRate.toFixed(1)}%
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
 

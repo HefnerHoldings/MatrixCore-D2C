@@ -22,6 +22,10 @@ interface ResendWebhookEvent {
   created_at?: string;
   data?: {
     email_id?: string;
+    // Resend ekspanderer click-events med URL og useragent. Fanges opp i
+    // email_events.url / userAgent for klikk-rate-rapport per lenke.
+    click?: { link?: string; ipAddress?: string; userAgent?: string; timestamp?: string } | null;
+    open?: { ipAddress?: string; userAgent?: string; timestamp?: string } | null;
     [key: string]: unknown;
   };
 }
@@ -99,28 +103,59 @@ export function registerResendWebhookRoutes(app: Express): void {
         }
         const occurredAt = payload.created_at ? new Date(payload.created_at) : new Date();
 
-        // Resend events: email.delivered, email.bounced, email.complained,
-        // email.delivery_delayed, email.opened, email.clicked, email.sent.
+        // Resend events: email.sent, email.delivered, email.bounced,
+        // email.complained, email.delivery_delayed, email.opened, email.clicked.
         // Task #395 — vi behandler nå også email.delivery_delayed for å
         // oppdatere kommunikasjons-loggen med 'queued' + nextRetryAt.
-        let webhookKind: "delivered" | "bounced" | "complained" | "delivery_delayed" | null = null;
-        if (eventType === "email.delivered") webhookKind = "delivered";
-        else if (eventType === "email.bounced") webhookKind = "bounced";
-        else if (eventType === "email.complained") webhookKind = "complained";
-        else if (eventType === "email.delivery_delayed") webhookKind = "delivery_delayed";
+        // Task #448 — vi tar nå også imot email.opened og email.clicked, og
+        // skriver alle event-typer til email_events for å bygge åpne-/klikk-
+        // rapport per template.
+        const TYPE_MAP: Record<string, "sent" | "delivered" | "opened" | "clicked" | "bounced" | "complained" | "delivery_delayed"> = {
+          "email.sent": "sent",
+          "email.delivered": "delivered",
+          "email.opened": "opened",
+          "email.clicked": "clicked",
+          "email.bounced": "bounced",
+          "email.complained": "complained",
+          "email.delivery_delayed": "delivery_delayed",
+        };
+        const eventKind = TYPE_MAP[eventType] ?? null;
 
-        if (!webhookKind) {
+        if (!eventKind) {
           // Andre event-typer logges men gir ikke status-update.
           res.json({ ok: true, ignored: eventType });
           return;
         }
 
-        // email_outbox-row (Task #224) støtter ikke delivery_delayed —
-        // hopp over den der, men oppdater alltid communication_logs.
+        // Task #448 — granulær timeline. Skrives uavhengig av om vi finner
+        // outbox-rad — slik kan vi bygge engagement-rapport per template
+        // selv for messageIds som ikke ble sporet via dispatcher.
+        try {
+          await storage.recordEmailEvent({
+            messageId,
+            eventType: eventKind,
+            occurredAt,
+            url: payload.data?.click?.link ?? null,
+            userAgent:
+              payload.data?.click?.userAgent ??
+              payload.data?.open?.userAgent ??
+              null,
+            ipAddress:
+              payload.data?.click?.ipAddress ??
+              payload.data?.open?.ipAddress ??
+              null,
+            rawPayload: payload.data,
+          });
+        } catch (err: unknown) {
+          logger.warn(TAG, "email_events insert failed", { messageId, error: String(err) });
+        }
+
+        // email_outbox-statusspor støtter delivered/bounced/complained.
+        // opened/clicked/sent er rene engagement-events (logges i email_events).
         let outboxResult: { orderId: string | null; kind: string | null } = { orderId: null, kind: null };
-        if (webhookKind !== "delivery_delayed") {
+        if (eventKind === "delivered" || eventKind === "bounced" || eventKind === "complained") {
           outboxResult = await recordWebhookEvent({
-            type: webhookKind,
+            type: eventKind,
             messageId,
             occurredAt,
           });
@@ -128,26 +163,28 @@ export function registerResendWebhookRoutes(app: Express): void {
 
         // Task #395 — speil status til communication_logs så Markedsføring →
         // Utboks viser samme tall som drift-API-et og fraud-engine.
-        try {
-          await storage.applyWebhookEventToCommunicationLog({
-            messageId,
-            type: webhookKind,
-            occurredAt,
-          });
-        } catch (err: unknown) {
-          logger.warn(TAG, "communication_logs sync failed", { messageId, error: String(err) });
+        if (eventKind === "delivered" || eventKind === "bounced" || eventKind === "complained" || eventKind === "delivery_delayed") {
+          try {
+            await storage.applyWebhookEventToCommunicationLog({
+              messageId,
+              type: eventKind,
+              occurredAt,
+            });
+          } catch (err: unknown) {
+            logger.warn(TAG, "communication_logs sync failed", { messageId, error: String(err) });
+          }
         }
 
         // Signaler fraud-engine ved bounce/complaint på ordre-bundne mailer.
-        if (outboxResult.orderId && (webhookKind === "bounced" || webhookKind === "complained")) {
+        if (outboxResult.orderId && (eventKind === "bounced" || eventKind === "complained")) {
           await recordBounceSignal({
             orderId: outboxResult.orderId,
             kind: outboxResult.kind ?? "unknown",
-            bounceType: webhookKind,
+            bounceType: eventKind,
           });
         }
 
-        res.json({ ok: true, type: webhookKind, messageId, orderId: outboxResult.orderId });
+        res.json({ ok: true, type: eventKind, messageId, orderId: outboxResult.orderId });
       } catch (err: unknown) {
         logger.error(TAG, "webhook handler failed", { error: String(err) });
         res.status(500).json({ error: "internal_error" });

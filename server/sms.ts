@@ -3,6 +3,55 @@ import twilio from 'twilio';
 // Twilio integration - connection:conn_twilio
 let connectionSettings: any;
 
+// Task #448 — Twilio StatusCallback URL. Settes som env-overstyring i drift,
+// faller tilbake til PUBLIC_BASE_URL/BASE_URL (samme avtale som webhooks-resend).
+function getTwilioStatusCallbackUrl(): string | undefined {
+  const explicit = process.env.TWILIO_STATUS_CALLBACK_URL;
+  if (explicit) return explicit;
+  const base = process.env.PUBLIC_BASE_URL || process.env.BASE_URL;
+  if (!base) return undefined;
+  return `${base.replace(/\/+$/, "")}/api/webhooks/twilio-dlr`;
+}
+
+// Task #448 — felles wrapper rundt twilio messages.create. Legger på
+// statusCallback for DLR-mottak (webhooks-twilio.ts) og skriver en rad i
+// sms_log med providerSid + initial status. Returnerer Twilio-message-objektet
+// slik at kalleren kan logge sid/segments hvis ønsket.
+async function sendTwilioMessageWithLog(args: {
+  client: ReturnType<typeof twilio>;
+  body: string;
+  from: string;
+  to: string;
+  type: string;
+  relatedEntityType?: string | null;
+  relatedEntityId?: string | null;
+}): Promise<{ sid: string; status: string }> {
+  const { storage } = await import("./storage");
+  const callbackUrl = getTwilioStatusCallbackUrl();
+  const msg = await args.client.messages.create({
+    body: args.body,
+    from: args.from,
+    to: args.to,
+    ...(callbackUrl ? { statusCallback: callbackUrl } : {}),
+  });
+  try {
+    await storage.upsertSmsLogOnSend({
+      providerSid: msg.sid,
+      fromNumber: args.from,
+      toNumber: args.to,
+      type: args.type,
+      body: args.body,
+      initialStatus: msg.status ?? "queued",
+      segmentCount: msg.numSegments ? Number(msg.numSegments) : null,
+      relatedEntityType: args.relatedEntityType ?? null,
+      relatedEntityId: args.relatedEntityId ?? null,
+    });
+  } catch (err) {
+    console.error("[SMS] sms_log insert failed:", err);
+  }
+  return { sid: msg.sid, status: msg.status ?? "queued" };
+}
+
 async function getCredentials() {
   const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
   const xReplitToken = process.env.REPL_IDENTITY 
@@ -41,6 +90,24 @@ async function getTwilioClient() {
   return twilio(apiKey, apiKeySecret, { accountSid });
 }
 
+// Task #448 — auth-token brukes til X-Twilio-Signature-verifisering på
+// StatusCallback (DLR). Vi henter fra samme connector som SMS-utsending,
+// med env-fallback. Returnerer null hvis ingen er konfigurert — kalleren
+// må fail-close.
+export async function getTwilioAuthToken(): Promise<string | null> {
+  try {
+    await getCredentials();
+    const fromConnector = (connectionSettings as any)?.settings?.auth_token;
+    if (typeof fromConnector === "string" && fromConnector.length > 0) {
+      return fromConnector;
+    }
+  } catch {
+    // Connector ikke koblet — fortsett til env-fallback.
+  }
+  const fromEnv = process.env.TWILIO_AUTH_TOKEN;
+  return typeof fromEnv === "string" && fromEnv.length > 0 ? fromEnv : null;
+}
+
 async function getFromNumber() {
   const { phoneNumber } = await getCredentials();
   return phoneNumber;
@@ -56,7 +123,7 @@ export function formatNorwegianPhone(phone: string): string {
   return cleaned;
 }
 
-async function logSms(data: { type: string; recipientAddress: string; recipientName?: string; senderAddress: string; textContent: string; status: string; errorMessage?: string; relatedEntityType?: string; relatedEntityId?: string }): Promise<void> {
+async function logSms(data: { type: string; recipientAddress: string; recipientName?: string; senderAddress: string; textContent: string; status: string; errorMessage?: string; relatedEntityType?: string; relatedEntityId?: string; metadata?: Record<string, unknown> | null }): Promise<void> {
   try {
     const { storage } = await import('./storage');
     await storage.createCommunicationLog({
@@ -71,7 +138,7 @@ async function logSms(data: { type: string; recipientAddress: string; recipientN
       errorMessage: data.errorMessage || null,
       relatedEntityType: data.relatedEntityType || null,
       relatedEntityId: data.relatedEntityId || null,
-      metadata: null,
+      metadata: data.metadata ?? null,
     });
   } catch (err) {
     console.error('[CommLog] Failed to log SMS:', err);
@@ -85,8 +152,12 @@ export async function sendLoginCodeSMS(phone: string, code: string): Promise<boo
   try {
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();
-    await client.messages.create({ body, from: fromNumber, to: toNumber });
-    await logSms({ type: "customer_portal_login_code", recipientAddress: toNumber, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "customer_portal" });
+    const sent = await sendTwilioMessageWithLog({
+      client, body, from: fromNumber, to: toNumber,
+      type: "customer_portal_login_code",
+      relatedEntityType: "customer_portal",
+    });
+    await logSms({ type: "customer_portal_login_code", recipientAddress: toNumber, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "customer_portal", metadata: { providerSid: sent.sid } });
     console.log(`[SMS] Login code sent to ${toNumber}`);
     return true;
   } catch (error) {
@@ -103,8 +174,13 @@ export async function sendOrderConfirmationSMS(phone: string, firstName: string,
   try {
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();
-    await client.messages.create({ body, from: fromNumber, to: toNumber });
-    await logSms({ type: "order_confirmation_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "order", relatedEntityId: orderNumber });
+    const sent = await sendTwilioMessageWithLog({
+      client, body, from: fromNumber, to: toNumber,
+      type: "order_confirmation_sms",
+      relatedEntityType: "order",
+      relatedEntityId: orderNumber,
+    });
+    await logSms({ type: "order_confirmation_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "order", relatedEntityId: orderNumber, metadata: { providerSid: sent.sid } });
     return true;
   } catch (error) {
     await logSms({ type: "order_confirmation_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: "unknown", textContent: body, status: "failed", errorMessage: error instanceof Error ? error.message : String(error), relatedEntityType: "order", relatedEntityId: orderNumber });
@@ -118,8 +194,12 @@ export async function sendCustomerPortalActionSMS(phone: string, message: string
   try {
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();
-    await client.messages.create({ body: message, from: fromNumber, to: toNumber });
-    await logSms({ type, recipientAddress: toNumber, senderAddress: fromNumber, textContent: message, status: "sent", relatedEntityType: "customer_portal" });
+    const sent = await sendTwilioMessageWithLog({
+      client, body: message, from: fromNumber, to: toNumber,
+      type,
+      relatedEntityType: "customer_portal",
+    });
+    await logSms({ type, recipientAddress: toNumber, senderAddress: fromNumber, textContent: message, status: "sent", relatedEntityType: "customer_portal", metadata: { providerSid: sent.sid } });
     return true;
   } catch (error) {
     await logSms({ type, recipientAddress: toNumber, senderAddress: "unknown", textContent: message, status: "failed", errorMessage: error instanceof Error ? error.message : String(error), relatedEntityType: "customer_portal" });
@@ -135,8 +215,12 @@ export async function sendAbandonedCartSMS(phone: string, firstName: string, rec
     const toNumber = formatNorwegianPhone(phone);
     const body = `Hei ${firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '')}! Din Royal Tan-bestilling venter. Fullfør her: ${recoveryUrl}`;
     
-    await client.messages.create({ body, from: fromNumber, to: toNumber });
-    await logSms({ type: "abandoned_cart_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "abandoned_cart" });
+    const sent = await sendTwilioMessageWithLog({
+      client, body, from: fromNumber, to: toNumber,
+      type: "abandoned_cart_sms",
+      relatedEntityType: "abandoned_cart",
+    });
+    await logSms({ type: "abandoned_cart_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "abandoned_cart", metadata: { providerSid: sent.sid } });
     console.log(`[SMS] Abandoned cart SMS sent to ${toNumber}`);
     return true;
   } catch (error) {
@@ -161,7 +245,11 @@ export async function sendDriftskoAlertSms(
   try {
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();
-    await client.messages.create({ body, from: fromNumber, to: toNumber });
+    const sent = await sendTwilioMessageWithLog({
+      client, body, from: fromNumber, to: toNumber,
+      type,
+      relatedEntityType: "driftsko_alert",
+    });
     await logSms({
       type,
       recipientAddress: toNumber,
@@ -169,6 +257,7 @@ export async function sendDriftskoAlertSms(
       textContent: body,
       status: "sent",
       relatedEntityType: "driftsko_alert",
+      metadata: { providerSid: sent.sid },
     });
     return true;
   } catch (error) {

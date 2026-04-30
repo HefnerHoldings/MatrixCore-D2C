@@ -572,3 +572,87 @@ export async function getIndexingStatus(urls: string[]): Promise<{
 
   return results;
 }
+
+// =====================================================================
+// Task #448 — daglig page-metric-pull til gsc_metrics. Knytter rader til
+// articles ved å matche slug-en mot URL-en GSC returnerer. Idempotent
+// pga. unique-index på (date, page_url, COALESCE(query, '')).
+// =====================================================================
+
+export async function syncGscPageMetrics(args: {
+  daysBack?: number;
+} = {}): Promise<{ synced: number; matchedArticles: number; errors: string[] }> {
+  const errors: string[] = [];
+  let synced = 0;
+  let matchedArticles = 0;
+
+  if (!isGSCConfigured()) {
+    return { synced: 0, matchedArticles: 0, errors: ["GSC ikke konfigurert"] };
+  }
+
+  // GSC-data har 2-3 dagers etterslep. Standard er å hente i går's data.
+  const daysBack = Math.max(1, args.daysBack ?? 1);
+  const target = new Date();
+  target.setUTCDate(target.getUTCDate() - daysBack);
+  // Task #448 — normaliser til dag-grense (00:00 UTC) før insert. Unique-
+  // nøkkelen er (date, pageUrl, query) — uten dag-normalisering kan re-kjøring
+  // av jobben på en ny tid produsere "duplikater" for logisk samme dag.
+  target.setUTCHours(0, 0, 0, 0);
+  const dateStr = target.toISOString().slice(0, 10);
+
+  try {
+    const { db } = await import("./db");
+    const { gscMetrics } = await import("@shared/schema");
+    const { articles } = await import("@shared/schema");
+
+    // Bygg slug→articleId-oppslag én gang.
+    const allArticles = await db
+      .select({ id: articles.id, slug: articles.slug })
+      .from(articles);
+    const slugToId = new Map<string, string>();
+    for (const a of allArticles) slugToId.set(a.slug, a.id);
+
+    const result = await fetchSearchPerformanceByQueryAndPage(dateStr, dateStr, 5000);
+    for (const row of result.rows ?? []) {
+      const query = row.keys?.[0] ?? "";
+      const pageUrl = row.keys?.[1] ?? "";
+      if (!pageUrl) continue;
+
+      // Match artikkel via siste segment av URL-en (slug).
+      let articleId: string | null = null;
+      try {
+        const u = new URL(pageUrl);
+        const lastSeg = u.pathname.replace(/\/+$/, "").split("/").pop() ?? "";
+        if (lastSeg && slugToId.has(lastSeg)) {
+          articleId = slugToId.get(lastSeg) ?? null;
+          matchedArticles += 1;
+        }
+      } catch {
+        // ugyldig URL — ignorer
+      }
+
+      try {
+        await db
+          .insert(gscMetrics)
+          .values({
+            date: target,
+            articleId,
+            pageUrl,
+            query,
+            clicks: Number(row.clicks ?? 0),
+            impressions: Number(row.impressions ?? 0),
+            ctr: Number(row.ctr ?? 0),
+            position: Number(row.position ?? 0),
+          })
+          .onConflictDoNothing();
+        synced += 1;
+      } catch (err) {
+        errors.push(`row insert ${pageUrl}: ${String(err)}`);
+      }
+    }
+  } catch (err) {
+    errors.push(`gsc fetch: ${String(err)}`);
+  }
+
+  return { synced, matchedArticles, errors };
+}

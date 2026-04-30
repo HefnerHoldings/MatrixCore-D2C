@@ -651,3 +651,67 @@ aktive hendelser og 14-dagers historikk. Pollerer `/api/status` hvert
 registreres i `server/services/drift-job-registry.ts` med lazy
 `await import()` slik at scheduler-treet ikke lastes ekstra ganger.
 
+### Marketing-engasjement-data (Apr 30, 2026 — task #448)
+
+Mål: pull engasjement-data fra Resend, Twilio, Google Search Console, GA4
+og Meta CAPI inn i admin-modulene.
+
+**Tabeller (shared/schema/system.ts, opprettet via DDL):**
+- `email_events` — Resend webhook-events (sent/delivered/opened/clicked/
+  bounced/complained), unik på `(provider, eventId)`. Brukes i Utboks for
+  å vise åpning/klikk per `kind`.
+- `sms_log` — Twilio DLR-spor med queued/sent/delivered/failed-tellere.
+  Skrives ved utsending (`sendTwilioMessageWithLog`) og oppdateres av
+  `applyTwilioDlr`. Speilet til `communication_logs` ved DLR-status.
+- `gsc_metrics` — daglig pull pr. (date, pageUrl, query) med klikk,
+  visninger, CTR og posisjon. Joines mot `articles` via slug = siste
+  URL-segment.
+- `ga4_metrics` — daglig pull pr. (date, dimension, dimensionValue) med
+  sesjoner, brukere, sidevisninger, konverteringer, omsetning.
+  Default-dimensjon: `sessionDefaultChannelGroup`.
+
+**Webhooks:**
+- `POST /api/webhooks/resend` — utvidet til å håndtere alle event-typer
+  og skrive til `email_events`.
+- `POST /api/webhooks/twilio-dlr` — ny rute med `X-Twilio-Signature`-
+  verifisering. Oppdaterer `sms_log` + speiler status til
+  `communication_logs` via `metadata->>'providerSid'`.
+
+**Scheduler-jobber (server/scheduler/analytics-jobs.ts):**
+- `processGscPageMetricsSync` — daglig GSC-pull, kalt fra hovedplanlegger.
+- `processGa4ChannelMetricsSync` — daglig GA4-pull med konfigurerbar
+  dimensjon.
+
+**Meta CAPI:** `deterministicEventId(eventName, entityId, ts, bucketSec)`
+i `server/facebook.ts` produserer stabil event-id
+(`sha256(eventName|entityId|tsBucket|salt)`, salt = `META_PIXEL_ID`,
+default bucket 60s) for dedup mot Meta Pixel.
+
+**Eksponering i admin-UI:**
+- `EpostOutbox.tsx` — kort med åpnings-/klikkrate per `kind`
+  (`/api/admin/email-engagement/by-kind`).
+- `SmsFlows.tsx` — DLR-leveringsrate per flow
+  (`/api/admin/sms-dlr/by-flow`); også per nummer
+  (`/api/admin/sms-dlr/by-number`).
+- `SeoRadar.tsx` — topp-sider fra `gsc_metrics` siste 7 dager
+  (`/api/admin/gsc-metrics/top-pages`).
+- `RapportBygger.tsx` — kanal-fordeling fra `ga4_metrics` siste 7 dager
+  (`/api/admin/ga4-metrics/by-channel`).
+
+**Env-konfig:** `TWILIO_STATUS_CALLBACK_URL` (override), ellers
+`PUBLIC_BASE_URL`/`BASE_URL` + `/api/webhooks/twilio-dlr`. Resend
+webhook bruker eksisterende `RESEND_WEBHOOK_SECRET`.
+
+**Sikkerhet & robusthet (oppdatert):**
+- Twilio DLR-ruten er **fail-closed**: hvis verken connector-`auth_token` eller
+  `TWILIO_AUTH_TOKEN` er konfigurert returnerer `/api/webhooks/twilio-dlr` 503
+  i stedet for å akseptere usignerte requester. Auth-token hentes via
+  `getTwilioAuthToken()` i `server/sms.ts` (samme connector som SMS-utsending).
+- Resend backup-pull (`processResendBackupPull`) kjøres daglig i hovedplanlegger
+  og reconcilier `last_event` fra `resend.emails.get(id)` for siste 48t med
+  sendte e-post. `email.ts` lagrer nå `providerMessageId` i
+  `communication_logs.metadata` så reconciliation kan finne meldingene.
+- Meta CAPI: `trackPurchase` bruker nå alltid deterministisk event_id basert
+  på `orderId`. `trackSubscribe` og `trackInitiateCheckout` bruker
+  deterministisk id når stabilt entitets-id (subscriptionId/cartId) er
+  tilgjengelig. Sikrer dedup mot pixel-side events og trygg retry.

@@ -246,6 +246,207 @@ export async function processAutoTuning(): Promise<void> {
 }
 
 let lastGA4SyncDate: string | null = null;
+let lastGscPageMetricsDate: string | null = null;
+let lastGa4ChannelMetricsDate: string | null = null;
+
+// Task #448 — daglig pull av side-/query-nivå GSC-data til gsc_metrics.
+// Kjøres separat fra processGSCSync (som bygger keyword_rankings) for å
+// holde de to datakildene uavhengige.
+export async function processGscPageMetricsSync(): Promise<void> {
+  try {
+    const now = new Date();
+    const todayStr = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Oslo" });
+    if (lastGscPageMetricsDate === todayStr) return;
+
+    const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+    if (norwayHour < 5 || norwayHour > 9) return;
+
+    const { isGSCConfigured, syncGscPageMetrics } = await import("../google-search-console");
+    if (!isGSCConfigured()) return;
+
+    const { adPlatformConnections } = await import("@shared/schema");
+    const conn = await db.select().from(adPlatformConnections)
+      .where(eq(adPlatformConnections.platform, "google_search_console"))
+      .limit(1);
+    if (conn.length === 0 || conn[0].status !== "connected") return;
+
+    console.log("[Scheduler] Starter daglig GSC page-metric-pull …");
+    const result = await syncGscPageMetrics({ daysBack: 2 });
+    lastGscPageMetricsDate = todayStr;
+    console.log(`[Scheduler] GSC page metrics: ${result.synced} rader, ${result.matchedArticles} koblet til artikkel, ${result.errors.length} feil`);
+  } catch (error) {
+    console.error("[Scheduler] GSC page metrics error:", error);
+  }
+}
+
+// Task #448 — daglig backup-pull fra Resend Emails-API. Webhooks er primær,
+// men hvis vi mister en webhook (nettverksbrudd, retry-bug) reconciler vi
+// status fra Resend selv. Vi henter recente sendte e-post (siste 48t) som
+// har provider=resend + providerMessageId, kaller resend.emails.get(id) og
+// inserter `last_event` idempotent i email_events.
+let lastResendBackupPullDate: string | null = null;
+
+export async function processResendBackupPull(): Promise<void> {
+  try {
+    const now = new Date();
+    const todayStr = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Oslo" });
+    if (lastResendBackupPullDate === todayStr) return;
+
+    const norwayHour = parseInt(
+      now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }),
+    );
+    if (norwayHour < 4 || norwayHour > 8) return;
+
+    // Hent Resend-klient via samme connector som utsending.
+    let client: any;
+    try {
+      const emailMod = await import("../email");
+      // getResendClient er ikke eksportert — bruk samme connector-flow.
+      const { Resend } = await import("resend");
+      const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
+      const xReplitToken = process.env.REPL_IDENTITY
+        ? "repl " + process.env.REPL_IDENTITY
+        : process.env.WEB_REPL_RENEWAL
+          ? "depl " + process.env.WEB_REPL_RENEWAL
+          : null;
+      if (!hostname || !xReplitToken) {
+        console.log("[Scheduler] Resend backup pull: ingen connector-token, hopper over");
+        return;
+      }
+      const data = await fetch(
+        `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=resend`,
+        { headers: { Accept: "application/json", "X-Replit-Token": xReplitToken } },
+      ).then((r) => r.json());
+      const apiKey = data?.items?.[0]?.settings?.api_key;
+      if (!apiKey) {
+        console.log("[Scheduler] Resend backup pull: ingen API-nøkkel, hopper over");
+        return;
+      }
+      client = new Resend(apiKey);
+      void emailMod;
+    } catch (err) {
+      console.error("[Scheduler] Resend backup pull: kunne ikke hente client:", err);
+      return;
+    }
+
+    // Finn alle e-post sendt siste 48 timer som har providerMessageId.
+    const { communicationLogs } = await import("@shared/schema");
+    const cutoff = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const rows = await db
+      .select({
+        id: communicationLogs.id,
+        metadata: communicationLogs.metadata,
+        createdAt: communicationLogs.createdAt,
+      })
+      .from(communicationLogs)
+      .where(
+        and(
+          eq(communicationLogs.channel, "email"),
+          eq(communicationLogs.status, "sent"),
+          gte(communicationLogs.createdAt, cutoff),
+        ),
+      )
+      .limit(500);
+
+    let reconciled = 0;
+    let inserted = 0;
+    let errors = 0;
+    let mirrored = 0;
+    const { recordEmailEvent } = await import("../storage/system");
+
+    // Task #448 — kanonisk event_type-mapping fra Resend `last_event` til de
+    // bare verdiene webhook-flyten + getEmailEngagementStatsByKind bruker.
+    // Resend støtter også 'failed', 'queued', 'scheduled', 'canceled' — vi
+    // mapper bare de som teller i engagement-rapport. Andre hoppes over.
+    const RESEND_LAST_EVENT_MAP: Record<string, string | null> = {
+      sent: "sent",
+      delivered: "delivered",
+      opened: "opened",
+      clicked: "clicked",
+      bounced: "bounced",
+      complained: "complained",
+      delivery_delayed: "delivery_delayed",
+      failed: "bounced",
+      queued: null,
+      scheduled: null,
+      canceled: null,
+    };
+
+    for (const row of rows) {
+      const meta = (row.metadata ?? {}) as Record<string, unknown>;
+      const providerMessageId = typeof meta.providerMessageId === "string" ? meta.providerMessageId : null;
+      if (!providerMessageId || meta.provider !== "resend") continue;
+      try {
+        const resp = await client.emails.get(providerMessageId);
+        const lastEvent = resp?.data?.last_event as string | undefined;
+        if (!lastEvent) continue;
+        const eventType = RESEND_LAST_EVENT_MAP[lastEvent] ?? null;
+        if (!eventType) continue;
+        // Sett occurredAt til "nå" som bucket — recordEmailEvent dedupes på
+        // (messageId, eventType, occurredAt) på sekund-nivå, og webhook-
+        // flyten vil normalt ha satt event-tid mer presist allerede.
+        const created = await recordEmailEvent({
+          messageId: providerMessageId,
+          eventType,
+          occurredAt: new Date(),
+          rawPayload: { source: "backup-pull", lastEvent },
+        });
+        reconciled += 1;
+        if (created) inserted += 1;
+
+        // Task #448 — speile terminale states til communication_logs.status,
+        // slik at utboks-statusen i admin også reflekterer den manglede
+        // webhook-en. Bare oppdater hvis status faktisk endrer seg.
+        if (created && (eventType === "delivered" || eventType === "bounced" || eventType === "complained")) {
+          try {
+            const targetStatus = eventType === "delivered" ? "sent" : "bouncing";
+            const { communicationLogs: cl } = await import("@shared/schema");
+            await db
+              .update(cl)
+              .set({ status: targetStatus, sentAt: eventType === "delivered" ? new Date() : undefined })
+              .where(eq(cl.id, row.id));
+            mirrored += 1;
+          } catch {
+            // mirror-feil skal ikke stoppe reconciliation.
+          }
+        }
+      } catch (err) {
+        errors += 1;
+      }
+    }
+
+    lastResendBackupPullDate = todayStr;
+    console.log(
+      `[Scheduler] Resend backup pull: sjekket=${rows.length} reconciled=${reconciled} insert=${inserted} mirror=${mirrored} feil=${errors}`,
+    );
+  } catch (error) {
+    console.error("[Scheduler] Resend backup pull error:", error);
+  }
+}
+
+// Task #448 — daglig pull av kanal/medium-fordeling fra GA4 til ga4_metrics.
+export async function processGa4ChannelMetricsSync(): Promise<void> {
+  try {
+    const now = new Date();
+    const todayStr = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Oslo" });
+    if (lastGa4ChannelMetricsDate === todayStr) return;
+
+    const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+    if (norwayHour < 6 || norwayHour > 9) return;
+
+    const { isGA4Configured, syncGa4ChannelMetrics, getSelectedPropertyId } = await import("../google-analytics");
+    if (!isGA4Configured()) return;
+    const propertyId = await getSelectedPropertyId();
+    if (!propertyId) return;
+
+    console.log("[Scheduler] Starter daglig GA4 kanal-metric-pull …");
+    const result = await syncGa4ChannelMetrics({ daysBack: 1 });
+    lastGa4ChannelMetricsDate = todayStr;
+    console.log(`[Scheduler] GA4 channel metrics: ${result.synced} rader, ${result.errors.length} feil`);
+  } catch (error) {
+    console.error("[Scheduler] GA4 channel metrics error:", error);
+  }
+}
 
 export async function processGA4Sync(): Promise<void> {
   try {
