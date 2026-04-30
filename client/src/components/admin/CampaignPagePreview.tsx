@@ -1,12 +1,3 @@
-import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useRoute } from "wouter";
-import { SEOHead } from "@/components/SEOHead";
-import { useUtmCapture } from "@/hooks/useUtmCapture";
-import { useSubscriptionOffer } from "@/hooks/useSubscriptionOffer";
-import { trackCTA } from "@/hooks/useEnhancedTracking";
-import { Header } from "@/components/landing/Header";
-import { Footer } from "@/components/landing/Footer";
 import { Star, Check, ChevronDown, Quote, FlaskConical, Shield, Clock, Zap, Award, ArrowRight, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { CampaignPage, CampaignPageSection } from "@shared/schema";
@@ -15,6 +6,10 @@ function safeUrl(url: unknown): string {
   const s = typeof url === "string" ? url.trim() : "/bestill";
   if (s.startsWith("/") || s.startsWith("https://") || s.startsWith("http://")) return s;
   return "/bestill";
+}
+
+function scrollToOrder() {
+  document.getElementById("order-section")?.scrollIntoView({ behavior: "smooth" });
 }
 
 function HeroSection({ content }: { content: Record<string, unknown> }) {
@@ -41,7 +36,7 @@ function HeroSection({ content }: { content: Record<string, unknown> }) {
         {content.ctaText && (
           <Button
             size="lg"
-            onClick={() => { trackCTA("campaign_hero_cta"); document.getElementById("order-section")?.scrollIntoView({ behavior: "smooth" }); }}
+            onClick={scrollToOrder}
             className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-10 py-4 text-lg rounded-full shadow-lg"
             data-testid="button-hero-cta"
           >
@@ -145,7 +140,7 @@ function CtaBlockSection({ content }: { content: Record<string, unknown> }) {
         )}
         <Button
           size="lg"
-          onClick={() => { trackCTA("campaign_cta_block"); window.open(safeUrl(content.ctaUrl), "_self"); }}
+          onClick={() => window.open(safeUrl(content.ctaUrl), "_blank", "noopener,noreferrer")}
           className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-10 py-4 text-lg rounded-full"
           data-testid="button-cta-block"
         >
@@ -283,7 +278,7 @@ function SubtleCtaSection({ content }: { content: Record<string, unknown> }) {
       <h3 className="text-lg font-serif font-bold text-[#1C1C1C] mb-2">{content.heading as string}</h3>
       {content.price && <p className="text-2xl font-bold text-[#D4AF37] mb-3">{content.price as string}</p>}
       <Button
-        onClick={() => { trackCTA("campaign_subtle_cta"); window.open(safeUrl(content.ctaUrl), "_self"); }}
+        onClick={() => window.open(safeUrl(content.ctaUrl), "_blank", "noopener,noreferrer")}
         className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-8 py-3 rounded-full"
         data-testid="button-subtle-cta"
       >
@@ -309,7 +304,7 @@ function ArticleCtaSection({ content }: { content: Record<string, unknown> }) {
         </ul>
       )}
       <Button
-        onClick={() => { trackCTA("campaign_article_cta"); window.open(safeUrl(content.ctaUrl), "_self"); }}
+        onClick={() => window.open(safeUrl(content.ctaUrl), "_blank", "noopener,noreferrer")}
         className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-8 py-3 rounded-full w-full"
         data-testid="button-article-cta"
       >
@@ -471,7 +466,7 @@ function ReviewCtaSection({ content }: { content: Record<string, unknown> }) {
         {content.verdict && <p className="text-[#D4AF37] font-medium mb-4">{content.verdict as string}</p>}
         {content.price && <p className="text-3xl font-bold text-white mb-6">{content.price as string}</p>}
         <Button
-          onClick={() => { trackCTA("campaign_review_cta"); window.open(safeUrl(content.ctaUrl), "_self"); }}
+          onClick={() => window.open(safeUrl(content.ctaUrl), "_blank", "noopener,noreferrer")}
           className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-10 py-4 text-lg rounded-full"
           data-testid="button-review-cta"
         >
@@ -554,64 +549,4 @@ const LAYOUT_MAP: Record<string, React.ComponentType<{ page: CampaignPage }>> = 
 export function CampaignPagePreview({ page }: { page: CampaignPage }) {
   const Layout = LAYOUT_MAP[page.pageType] || ConversionLpLayout;
   return <Layout page={page} />;
-}
-
-export default function DynamicCampaignPage() {
-  useUtmCapture();
-  const [, params] = useRoute("/lp/:slug");
-  const slug = params?.slug;
-  // Pre-resolve any subscription offer matching this landing page so the
-  // shared OrderSection (used in most LP layouts) and react-query consumers
-  // hit a warm cache. Result is intentionally unused here — it's wired into
-  // OrderSection / bestill via the same hook key.
-  useSubscriptionOffer();
-
-  const { data: page, isLoading, error } = useQuery<CampaignPage>({
-    queryKey: ["campaign-page", slug],
-    queryFn: async () => {
-      const res = await fetch(`/api/lp/${slug}`);
-      if (!res.ok) throw new Error("Page not found");
-      return res.json();
-    },
-    enabled: !!slug,
-    staleTime: 60_000,
-  });
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-white flex items-center justify-center">
-        <div className="text-center">
-          <div className="w-10 h-10 border-2 border-[#D4AF37] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-stone-400 text-sm">Laster side...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error || !page) {
-    return (
-      <div className="min-h-screen bg-white flex items-center justify-center">
-        <div className="text-center p-8">
-          <h1 className="text-2xl font-serif text-[#1C1C1C] mb-2">Siden ble ikke funnet</h1>
-          <p className="text-stone-500">Kampanjesiden du leter etter eksisterer ikke eller er ikke publisert.</p>
-        </div>
-      </div>
-    );
-  }
-
-  const Layout = LAYOUT_MAP[page.pageType] || ConversionLpLayout;
-
-  return (
-    <>
-      {page.seoMeta && (
-        <SEOHead
-          title={page.seoMeta.title}
-          description={page.seoMeta.description}
-          canonicalPath={`/lp/${page.slug}`}
-          noIndex={page.seoMeta.noIndex}
-        />
-      )}
-      <Layout page={page} />
-    </>
-  );
 }
