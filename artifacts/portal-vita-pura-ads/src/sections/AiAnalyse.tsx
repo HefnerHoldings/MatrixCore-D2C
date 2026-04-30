@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { queryClient } from "@/lib/queryClient";
+import { queryClient } from "../lib/queryClient";
 import {
   Brain, RefreshCw, TrendingUp, TrendingDown, Minus,
   CheckCircle, AlertTriangle, XCircle, Lightbulb,
@@ -68,7 +68,7 @@ function RecommendationBadge({ text }: { text: string }) {
   );
 }
 
-import { formatKr } from "@/lib/admin-utils";
+import { formatKr } from "../lib/format";
 
 function fmt(n: number): string { return (n || 0).toLocaleString("nb-NO"); }
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient } from "@/lib/queryClient";
+import { queryClient } from "../lib/queryClient";
 import {
   ChevronRight, Check, Image, Type, Globe, Wand2, Copy, ExternalLink
 } from "lucide-react";

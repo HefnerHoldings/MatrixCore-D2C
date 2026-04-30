@@ -33,7 +33,7 @@ interface LandingPage { id: string; url: string; label: string; }
 
 type View = "list" | "campaign" | "adset";
 
-import { formatKr } from "@/lib/admin-utils";
+import { formatKr } from "../lib/format";
 
 function fmt(n: number): string { return (n || 0).toLocaleString("nb-NO"); }
 

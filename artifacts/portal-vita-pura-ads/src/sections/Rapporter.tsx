@@ -5,7 +5,7 @@ import {
   TrendingUp, Target, BarChart3, Layers, ArrowRight
 } from "lucide-react";
 import type { PartnerInfo } from "../PartnerPortal";
-import { AutopilotReport } from "@/components/partner/AutopilotReport";
+import { AutopilotReport } from "../components/AutopilotReport";
 
 interface OverviewData {
   visitors: number; uniqueVisitors: number; pageViews: number;
@@ -28,7 +28,7 @@ interface AdSetRef { id: string; name: string; campaignId: string; }
 
 type Period = "7" | "30" | "90";
 
-import { formatKr } from "@/lib/admin-utils";
+import { formatKr } from "../lib/format";
 
 function fmt(n: number): string { return (n || 0).toLocaleString("nb-NO"); }
 

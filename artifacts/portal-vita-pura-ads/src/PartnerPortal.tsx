@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { queryClient } from "@/lib/queryClient";
+import { queryClient } from "./lib/queryClient";
 import {
   LogIn, LogOut, LayoutDashboard, Megaphone, PlusCircle,
   Link2, FileBarChart, Brain, Menu, X, ChevronRight, Image, FileText
@@ -32,16 +32,19 @@ interface PartnerSession {
 
 type Section = "oversikt" | "kampanjer" | "ads-builder" | "url-builder" | "rapporter" | "ai-analyse" | "assets" | "ytelsesanalyse" | "kampanjesider";
 
+// Standalone portal-app — bor på egen subdomene, så stiene starter på
+// rot. (Tidligere lå portalen montert under `/partner/*` inni admin-
+// shellet; etter Task #541 er det shellet borte.)
 const SECTION_PATHS: Record<Section, string> = {
-  "oversikt": "/partner",
-  "kampanjer": "/partner/kampanjer",
-  "ads-builder": "/partner/ads-builder",
-  "url-builder": "/partner/url-builder",
-  "rapporter": "/partner/rapporter",
-  "ai-analyse": "/partner/ai-analyse",
-  "assets": "/partner/assets",
-  "ytelsesanalyse": "/partner/ytelsesanalyse",
-  "kampanjesider": "/partner/kampanjesider",
+  "oversikt": "/",
+  "kampanjer": "/kampanjer",
+  "ads-builder": "/ads-builder",
+  "url-builder": "/url-builder",
+  "rapporter": "/rapporter",
+  "ai-analyse": "/ai-analyse",
+  "assets": "/assets",
+  "ytelsesanalyse": "/ytelsesanalyse",
+  "kampanjesider": "/kampanjesider",
 };
 
 const NAV_ITEMS: { id: Section; label: string; icon: typeof LayoutDashboard; writeOnly?: boolean }[] = [
@@ -57,14 +60,14 @@ const NAV_ITEMS: { id: Section; label: string; icon: typeof LayoutDashboard; wri
 ];
 
 function resolveSection(pathname: string): Section {
-  if (pathname.startsWith("/partner/kampanjer") && !pathname.startsWith("/partner/kampanjesider")) return "kampanjer";
-  if (pathname.startsWith("/partner/kampanjesider")) return "kampanjesider";
-  if (pathname.startsWith("/partner/ads-builder")) return "ads-builder";
-  if (pathname.startsWith("/partner/assets")) return "assets";
-  if (pathname.startsWith("/partner/url-builder")) return "url-builder";
-  if (pathname.startsWith("/partner/rapporter")) return "rapporter";
-  if (pathname.startsWith("/partner/ytelsesanalyse")) return "ytelsesanalyse";
-  if (pathname.startsWith("/partner/ai-analyse")) return "ai-analyse";
+  if (pathname.startsWith("/kampanjesider")) return "kampanjesider";
+  if (pathname.startsWith("/kampanjer")) return "kampanjer";
+  if (pathname.startsWith("/ads-builder")) return "ads-builder";
+  if (pathname.startsWith("/assets")) return "assets";
+  if (pathname.startsWith("/url-builder")) return "url-builder";
+  if (pathname.startsWith("/rapporter")) return "rapporter";
+  if (pathname.startsWith("/ytelsesanalyse")) return "ytelsesanalyse";
+  if (pathname.startsWith("/ai-analyse")) return "ai-analyse";
   return "oversikt";
 }
 

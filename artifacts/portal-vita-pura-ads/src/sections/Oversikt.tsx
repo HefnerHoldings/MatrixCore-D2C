@@ -25,7 +25,7 @@ interface CampaignSummary {
 
 type Period = "7" | "30" | "90" | "custom";
 
-import { formatKr } from "@/lib/admin-utils";
+import { formatKr } from "../lib/format";
 
 function fmt(n: number): string { return n.toLocaleString("nb-NO"); }
 

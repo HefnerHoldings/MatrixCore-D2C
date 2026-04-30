@@ -50,6 +50,20 @@ async function buildRoyalTan() {
   });
 }
 
+async function buildPartnerPortal() {
+  console.log("building vita-pura ads portal (dist/portal-vita-pura-ads)...");
+  // Task #541 — partner-portalen ut av admin-bundlen. Egen Vite-app for
+  // ad-partnere (ekstern brukergruppe), bygger til
+  // `dist/portal-vita-pura-ads/` og deployes på egen subdomene. Snakker
+  // med admin-API-et via `/api/partner/*`. Ingen avhengighet til admin-
+  // shellet.
+  const partnerRoot = path.resolve("artifacts/portal-vita-pura-ads");
+  await viteBuild({
+    configFile: path.join(partnerRoot, "vite.config.ts"),
+    root: partnerRoot,
+  });
+}
+
 async function buildServer() {
   console.log("building server...");
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));
@@ -77,12 +91,12 @@ async function buildServer() {
 async function buildAll() {
   await rm("dist", { recursive: true, force: true });
 
-  // Bygg de to klient-artefaktene parallelt — admin og royal-tan deler
-  // ingen Vite-config og ingen entry-points lenger, så de kan rulles
-  // samtidig. Hvis royal-tan feiler skal det IKKE blokkere admin-buildet
-  // (royal-tan deployes separat), men under `npm run build` vil vi se
-  // begge feilene.
-  await Promise.all([buildAdmin(), buildRoyalTan()]);
+  // Bygg klient-artefaktene parallelt — admin, royal-tan og partner-
+  // portalen deler ingen Vite-config og ingen entry-points lenger, så de
+  // kan rulles samtidig. Hvis én feiler skal det IKKE blokkere de andre
+  // (de deployes separat), men under `npm run build` vil vi se alle
+  // feilene.
+  await Promise.all([buildAdmin(), buildRoyalTan(), buildPartnerPortal()]);
 
   await buildServer();
 }
