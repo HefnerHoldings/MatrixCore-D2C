@@ -48,8 +48,12 @@ function buildAccountingConnector(impl: ReturnType<typeof listAvailableConnector
     async testConnection(ctx: ConnectorContext): Promise<ConnectorTestResult> {
       const real = getAccountingConnector(impl.id);
       if (!real) return { ok: false, message: `Ukjent regnskaps-connector: ${impl.id}` };
-      // Slå sammen klartekst-secrets med config så testConnection får alt på ett sted —
-      // det matcher hvordan eksisterende kjernekode allerede leser config[key].
+      // Slå sammen klartekst-secrets med config så testConnection får alt på ett sted.
+      // Task #488: les SecretStore som primær kilde, men fall tilbake til
+      // `ctx.config[key]` (klartekst-feltet i legacy-rader som ennå ikke
+      // er migrert). `{ ...ctx.config, ...secrets }` gir oss akkurat det:
+      // SecretStore overstyrer, men en config-verdi er fallback når
+      // SecretStore er tom for nøkkelen.
       const secretKeys = fields.filter((f) => f.isSecret).map((f) => f.key);
       const secrets = await getSecrets(ctx.connectorId, secretKeys);
       const merged = { ...ctx.config, ...secrets };

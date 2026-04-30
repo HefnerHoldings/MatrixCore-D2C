@@ -26,6 +26,7 @@ import {
   type ConnectorCustomerLink,
 } from "@shared/schema";
 import { getConnector } from "./connectors/registry";
+import { resolveAccountingConnectorConfig } from "./resolve-config";
 import type { CustomerExport, RemoteCustomer, SyncCustomerResult } from "./connectors/types";
 import { logger } from "../../logger";
 
@@ -131,7 +132,9 @@ export async function pushCustomersToConnector(args: {
   const linkByCustomer = new Map(existingLinks.map((l) => [l.customerId, l]));
 
   const summary: PushSyncSummary = { attempted: 0, created: 0, updated: 0, failed: 0, errors: [] };
-  const ctx = { config: row.config, connectorRowId: row.id, createdBy: args.triggeredBy ?? null };
+  // SecretStore-rehydrert config (Task #488).
+  const resolvedConfig = await resolveAccountingConnectorConfig(row);
+  const ctx = { config: resolvedConfig, connectorRowId: row.id, createdBy: args.triggeredBy ?? null };
 
   for (const c of customerRows) {
     summary.attempted++;
@@ -194,7 +197,9 @@ export async function pullCustomersFromConnector(args: {
     return { attempted: 0, created: 0, linkedExisting: 0, updated: 0, skippedConflict: 0, failed: 0 };
   }
 
-  const ctx = { config: row.config, connectorRowId: row.id, createdBy: args.triggeredBy ?? null };
+  // SecretStore-rehydrert config (Task #488).
+  const resolvedConfig = await resolveAccountingConnectorConfig(row);
+  const ctx = { config: resolvedConfig, connectorRowId: row.id, createdBy: args.triggeredBy ?? null };
   const fetchResult = await conn.fetchCustomers({ since: args.since }, ctx);
   if (!fetchResult.ok) {
     throw new Error(fetchResult.errorMessage ?? "fetchCustomers feilet");

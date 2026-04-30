@@ -24,6 +24,7 @@ import {
 import { buildSaftXml } from "../services/accounting/saft";
 import { storeExportArtifact, fetchArtifact, recordExport } from "../services/accounting/export-storage";
 import { getConnector, listAvailableConnectors } from "../services/accounting/connectors/registry";
+import { resolveAccountingConnectorConfig } from "../services/accounting/resolve-config";
 import { pullPaymentsFromConnector } from "../services/accounting/payment-pull";
 import {
   pushCustomersToConnector,
@@ -314,7 +315,8 @@ export function registerAccountingReportsRoutes(app: Express): void {
     const conn = getConnector(row.connectorId);
     if (!conn) return res.status(400).json({ error: `Konnektor-impl mangler for ${row.connectorId}` });
     try {
-      const result = await conn.testConnection({ config: row.config as Record<string, unknown>, connectorRowId: row.id, createdBy: adminUserId(req) });
+      const resolvedConfig = await resolveAccountingConnectorConfig(row);
+      const result = await conn.testConnection({ config: resolvedConfig, connectorRowId: row.id, createdBy: adminUserId(req) });
       await db.update(accountingConnectors).set({
         lastTestAt: new Date(),
         lastTestOk: result.ok,
@@ -348,12 +350,13 @@ export function registerAccountingReportsRoutes(app: Express): void {
 
     try {
       let pushResult;
+      const resolvedConfig = await resolveAccountingConnectorConfig(row);
       if (body.kind === "journal") {
         const report = await buildPeriodCloseReport(body.period);
-        pushResult = await conn.pushJournal(report, { config: row.config as Record<string, unknown>, connectorRowId: row.id, createdBy: adminUserId(req) });
+        pushResult = await conn.pushJournal(report, { config: resolvedConfig, connectorRowId: row.id, createdBy: adminUserId(req) });
       } else {
         const list = await loadCustomersForPeriod(body.period);
-        pushResult = await conn.pushCustomers(list, { config: row.config as Record<string, unknown>, connectorRowId: row.id, createdBy: adminUserId(req) });
+        pushResult = await conn.pushCustomers(list, { config: resolvedConfig, connectorRowId: row.id, createdBy: adminUserId(req) });
       }
 
       const exportRow = await recordExport({

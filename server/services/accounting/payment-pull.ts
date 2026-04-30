@@ -24,6 +24,7 @@ import {
   connectorPaymentPulls,
 } from "@shared/schema";
 import { getConnector } from "./connectors/registry";
+import { resolveAccountingConnectorConfig } from "./resolve-config";
 import { runMatchingForImport } from "../billing/payment-matching";
 import { logger } from "../../logger";
 
@@ -54,7 +55,9 @@ export async function pullPaymentsFromConnector(args: {
   }
 
   const ctx = {
-    config: (row.config as Record<string, unknown>) ?? {},
+    // SecretStore-rehydrert config (Task #488) — etter migreringen
+    // ligger tokens kun i hvelven, ikke i `accounting_connectors.config`.
+    config: await resolveAccountingConnectorConfig(row),
     connectorRowId: row.id,
     createdBy: args.triggeredBy ?? null,
   };

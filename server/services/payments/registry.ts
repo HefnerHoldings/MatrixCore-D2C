@@ -22,6 +22,7 @@ import {
   PaymentProviderError,
 } from "./payment-provider";
 import { logger } from "../../logger";
+import { getSecrets } from "../connectors/secret-store";
 
 const TAG = "PaymentProviderRegistry";
 
@@ -50,6 +51,28 @@ export function clearProviderCache(frontId?: string | null, provider?: string): 
   }
 }
 
+/** Task #488 — Slå sammen klartekst-secrets fra SecretStore inn i en
+ *  payment_providers-rad. SecretStore er kilde-på-sannhet etter at
+ *  migreringen har kjørt; legacy-kolonnene `secretKey`/`webhookSecret`
+ *  brukes som fallback under overgangsperioden. Provider-spesifikke
+ *  config-secrets (Vipps `subscriptionKey`) merges også inn i `config`-
+ *  objektet slik at de eksisterende konsumentene under leser samme sti
+ *  som før. */
+async function mergeRowWithSecretStore(
+  row: typeof paymentProviders.$inferSelect,
+): Promise<{ secretKey: string | null; webhookSecret: string | null; config: Record<string, unknown> }> {
+  const baseConfig: Record<string, unknown> = (row.config as Record<string, unknown> | null) ?? {};
+  const wantedKeys = ["secret_key", "webhook_secret", "subscriptionKey"];
+  const stored = await getSecrets(row.id, wantedKeys);
+  const mergedConfig = { ...baseConfig };
+  if (stored.subscriptionKey) mergedConfig.subscriptionKey = stored.subscriptionKey;
+  return {
+    secretKey: stored.secret_key ?? row.secretKey ?? null,
+    webhookSecret: stored.webhook_secret ?? row.webhookSecret ?? null,
+    config: mergedConfig,
+  };
+}
+
 async function loadConfig(frontId: string | null, provider: string): Promise<ResolvedConfig | null> {
   // 1) front-spesifikk rad
   if (frontId) {
@@ -62,14 +85,15 @@ async function loadConfig(frontId: string | null, provider: string): Promise<Res
     ).limit(1);
     if (rows[0]) {
       const r = rows[0];
-      if (r.secretKey && r.webhookSecret) {
+      const merged = await mergeRowWithSecretStore(r);
+      if (merged.secretKey && merged.webhookSecret) {
         return {
           providerAccountId: r.id,
           mode: (r.mode as PaymentProviderMode) ?? "test",
           publishableKey: r.publishableKey ?? null,
-          secretKey: r.secretKey,
-          webhookSecret: r.webhookSecret,
-          config: (r.config as Record<string, unknown> | null) ?? {},
+          secretKey: merged.secretKey,
+          webhookSecret: merged.webhookSecret,
+          config: merged.config,
           frontId,
         };
       }
@@ -86,14 +110,15 @@ async function loadConfig(frontId: string | null, provider: string): Promise<Res
   ).limit(1);
   if (defaults[0]) {
     const r = defaults[0];
-    if (r.secretKey && r.webhookSecret) {
+    const merged = await mergeRowWithSecretStore(r);
+    if (merged.secretKey && merged.webhookSecret) {
       return {
         providerAccountId: r.id,
         mode: (r.mode as PaymentProviderMode) ?? "test",
         publishableKey: r.publishableKey ?? null,
-        secretKey: r.secretKey,
-        webhookSecret: r.webhookSecret,
-        config: (r.config as Record<string, unknown> | null) ?? {},
+        secretKey: merged.secretKey,
+        webhookSecret: merged.webhookSecret,
+        config: merged.config,
         frontId: null,
       };
     }

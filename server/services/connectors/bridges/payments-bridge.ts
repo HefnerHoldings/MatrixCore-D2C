@@ -85,7 +85,15 @@ function buildPaymentConnector(spec: PaymentBridgeSpec): BaseConnector {
         .map((f) => f.key);
       const secretKeys = spec.fields.filter((f) => f.isSecret && f.required).map((f) => f.key);
       const secrets = await getSecrets(ctx.connectorId, secretKeys);
-      const missingSecrets = secretKeys.filter((k) => !secrets[k]);
+      // Task #488: legacy-fallback. Hvis SecretStore er tom for en
+      // påkrevd nøkkel — typisk fordi raden ennå ikke er migrert fra
+      // payment_providers — godta verdien fra ctx.config slik at admin
+      // ikke får falske "missing"-feil under overgangsperioden.
+      const missingSecrets = secretKeys.filter((k) => {
+        if (secrets[k]) return false;
+        const fallback = ctx.config[k];
+        return !(typeof fallback === "string" && fallback.length > 0);
+      });
       const missing = [...missingConfig, ...missingSecrets];
       if (missing.length > 0) {
         return { ok: false, message: `Mangler felt: ${missing.join(", ")}` };
