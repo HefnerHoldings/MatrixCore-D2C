@@ -159,10 +159,16 @@ gjort i denne første runden, slik at du kan plukke det opp senere:
 | Drift / TODO                                                                              | Begrunnelse                                                              | Anbefalt neste-steg                                                |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
 | `client/src/` (Royal Tan-fronten) er ikke fysisk flyttet ut                                | 100+ sider, dypt integrert; flytt vil kreve en egen multi-dag-oppgave    | Lag `artifacts/storefront-royal-tan/` som faktisk Vite-app i T2    |
-| Eksisterende public-endepunkter (`/api/articles`, `/api/order/create` …) er IKKE deprecated | Royal Tan bruker dem fortsatt direkte — alias ville bare flytte risiko   | Når Royal Tan er flyttet, send 410 Gone på de gamle stiene         |
-| `POST /checkout/submit` returnerer 501                                                     | Selve order-skapelsen ligger fortsatt bak `/api/order/create`            | Flytt logikken hit + behold legacy-endepunkt som en tynn proxy     |
-| `POST /reviews`, `POST /consent` returnerer 501                                            | Samme grunn — kontrakten er reservert, men legacy-endepunktene er aktive | Flytt inn én-og-én etter hvert som legacy-bruken kartlegges        |
+| Eksisterende public-endepunkter (`/api/articles`, `/api/categories`, `/api/cookie-banner`, `/api/order/create`, `/api/reviews`) er **deprecated** (Task #527). De svarer fortsatt 200, men setter `Deprecation: true` + `Sunset` + `Link: rel="successor-version"` og logger throttlet warning per (ip, path). | Royal Tan bruker dem fortsatt direkte — vi varsler i stedet for å bryte | Når Royal Tan er migrert til SDK-en, send 410 Gone på de gamle stiene |
 | `/api/storefront/v1/products`-ruten returnerer tom liste                                   | Det finnes ingen "publisert produkt-katalog" i admin (kun intelligence)  | Definer "katalog"-tabellen og fyll på i en senere task             |
 | Admin-skjermer for tracking-events fra v1-ruten                                            | Vi godtar event nå (204), men lagrer dem ikke                            | Pek inn i `fb_event_logs` eller dedikert `tracking_events`-tabell  |
+| `POST /checkout/submit` (v1) er en tynn proxy over `/api/order/create`                     | Forwarder via internt re-dispatch så vi gjenbruker fraud/session/Woo-pipelinen | Når legacy fjernes, flytt selve order-handler-funksjonen hit       |
+| `POST /portal/auth/request`, `/portal/auth/verify`, `GET /portal/me`, `POST /reviews` (v1) forwarder til legacy | Samme begrunnelse — gjenbruker eksisterende session/rate-limit/SMS-pipeline | Konsolider når legacy-endepunktene fjernes                          |
 
 Audit-rapporten finnes også i commit-meldingen for Task #487.
+
+> **Task #527-oppdatering (#527):** Alle `501 not_implemented_in_v1`-skall i
+> kontrakten er nå borte. `POST /checkout/submit`, `POST /portal/auth/request`,
+> `POST /portal/auth/verify`, `GET /portal/me`, `POST /reviews` og `POST /consent`
+> svarer ekte data. Forwardingsstrategien er dokumentert i
+> `server/routes/storefront-v1.ts` (`callLegacy`-helper).

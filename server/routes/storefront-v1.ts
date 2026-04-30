@@ -17,7 +17,13 @@
 
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
-import * as storage from "../storage";
+import crypto from "crypto";
+// Vi importerer singleton-instansen, ikke `* as storage` — sistnevnte
+// gir kun namespace-eksportene (klassen), ikke selve metodene som er
+// klasse-felter på `DatabaseStorage`-instansen.
+import { storage } from "../storage";
+import { db } from "../db";
+import { consentLog } from "@shared/schema";
 import { logger } from "../logger";
 import { requireFrontFeature } from "../middleware/storefront-feature";
 import {
@@ -41,6 +47,9 @@ import {
   consentRequest,
   trackingEventRequest,
   cookieBannerConfig,
+  portalAuthRequest as portalAuthRequestSchema,
+  portalAuthVerify as portalAuthVerifySchema,
+  portalCustomer as portalCustomerSchema,
   type ErrorResponse,
 } from "@shared/contracts/storefront-v1";
 import { listFrontFeatures } from "../services/front-features";
@@ -137,6 +146,119 @@ function mapCategory(c: AnyCategory) {
     template: c.template ?? null,
     ogImage: c.ogImage ?? null,
   };
+}
+
+// ---------------------------------------------------------------------
+// Internal forwarding — Task #527
+// ---------------------------------------------------------------------
+//
+// `callLegacy` re-dispatcher en innkommende request gjennom samme
+// express-app, men mot et legacy-endepunkt og med en ny body. Vi fanger
+// responsen i et fake `Response`-objekt, returnerer den og lar v1-handler
+// transformere/relay-e til den ekte responsen.
+//
+// Dette lar oss gjenbruke 100 % av legacy-logikken (rate-limit, fraud,
+// session-håndtering) uten å duplisere store handler-funksjoner. Alle
+// app-level middleware (body-parser, frontMiddleware, session) er
+// idempotent, så et "andre pass" er trygt.
+
+interface LegacyResponse {
+  status: number;
+  body: unknown;
+  headers: Record<string, string>;
+}
+
+function buildFakeResponse(): { res: Response; done: Promise<LegacyResponse> } {
+  let status = 200;
+  let resolved = false;
+  let resolveFn!: (r: LegacyResponse) => void;
+  const done = new Promise<LegacyResponse>((resolve) => { resolveFn = resolve; });
+  const headers: Record<string, string> = {};
+  const finish = (body: unknown): void => {
+    if (resolved) return;
+    resolved = true;
+    resolveFn({ status, body, headers });
+  };
+  const fake: Record<string, unknown> = {};
+  const noop = () => fake;
+  Object.assign(fake, {
+    get statusCode() { return status; },
+    set statusCode(v: number) { status = v; },
+    get headersSent() { return resolved; },
+    locals: {},
+    status(code: number) { status = code; return fake; },
+    sendStatus(code: number) { status = code; finish(null); return fake; },
+    json(body: unknown) { finish(body); return fake; },
+    send(body: unknown) { finish(body); return fake; },
+    end(body?: unknown) { finish(body ?? null); return fake; },
+    setHeader(k: string, v: string) { headers[k.toLowerCase()] = String(v); return fake; },
+    getHeader(k: string) { return headers[k.toLowerCase()]; },
+    removeHeader(k: string) { delete headers[k.toLowerCase()]; return fake; },
+    set(k: string | Record<string, string>, v?: string) {
+      if (typeof k === "object") {
+        for (const [kk, vv] of Object.entries(k)) headers[kk.toLowerCase()] = String(vv);
+      } else if (v !== undefined) {
+        headers[k.toLowerCase()] = String(v);
+      }
+      return fake;
+    },
+    header(k: string, v?: string) {
+      if (v !== undefined) headers[k.toLowerCase()] = String(v);
+      return fake;
+    },
+    get(k: string) { return headers[k.toLowerCase()]; },
+    type: noop,
+    vary: noop,
+    cookie: noop,
+    clearCookie: noop,
+    append: noop,
+    links: noop,
+    location: noop,
+    redirect(url: string) { status = 302; headers.location = url; finish(null); return fake; },
+    on: noop,
+    once: noop,
+    off: noop,
+    addListener: noop,
+    removeListener: noop,
+    emit: () => false,
+    writeHead(code: number) { status = code; return fake; },
+    write: () => true,
+    flushHeaders: noop,
+  });
+  return { res: fake as unknown as Response, done };
+}
+
+async function callLegacy(
+  app: Express,
+  req: Request,
+  opts: { url: string; method?: string; body?: unknown },
+): Promise<LegacyResponse> {
+  const { res: fakeRes, done } = buildFakeResponse();
+  // Mutér i stedet for å konstruere en ny Request. Vi MÅ beholde
+  // session, cookies, headers og connection — alt trengs av legacy-
+  // handlers (særlig portal/auth som regenererer session, og
+  // /api/order/create som leser x-forwarded-for).
+  req.url = opts.url;
+  req.originalUrl = opts.url;
+  if (opts.method) req.method = opts.method.toUpperCase();
+  if (opts.body !== undefined) req.body = opts.body;
+  try {
+    (app as unknown as (req: Request, res: Response, next?: (err?: unknown) => void) => void)(
+      req,
+      fakeRes,
+      (err?: unknown) => {
+        if (err) {
+          (fakeRes as { json: (b: unknown) => unknown }).json({
+            error: "internal_forward_failed",
+            message: String(err),
+          });
+        }
+      },
+    );
+  } catch (err) {
+    return { status: 500, body: { error: "internal_forward_threw", message: String(err) }, headers: {} };
+  }
+  return done;
 }
 
 // ---------------------------------------------------------------------
@@ -315,16 +437,87 @@ export function registerStorefrontV1Routes(app: Express): void {
   app.post(`${base}/checkout/submit`, async (req, res) => {
     const parsed = checkoutSubmitRequest.safeParse(req.body);
     if (!parsed.success) return badRequest(res, "Ugyldig checkout-submit", parsed.error.issues);
-    // V1-skall: peker klient mot legacy /api/order/create. Det er trygt
-    // å forwarde her fordi datamodellen til create-endepunktet allerede
-    // matcher det vi mottar. Vi gjør det IKKE som en redirect — vi gir
-    // en deterministisk feilmelding så SDK-forbruker forstår at submit
-    // ikke er fullt implementert i v1.
-    res.status(501).json({
-      error: "not_implemented_in_v1",
-      message: "Bruk /api/order/create midlertidig — submit-skallet er reservert i kontrakten, men selve order-skapelsen ligger fortsatt bak legacy-endepunktet.",
-      legacyEndpoint: "/api/order/create",
-      legacyPayload: parsed.data,
+    // Task #527 — kall legacy /api/order/create internt med den oversatte
+    // body-en. Vi får tilbake `{ localOrderId, fraudHeld, status, ... }`
+    // og slår opp ordren i etterkant for å fylle ut kontrakt-feltene
+    // (orderNumber, totalMinor, currency).
+    const v = parsed.data;
+    const legacyBody = {
+      firstName: v.customer.firstName,
+      lastName: v.customer.lastName,
+      address: v.customer.address,
+      zipCode: v.customer.zipCode,
+      city: v.customer.city,
+      email: v.customer.email,
+      phone: v.customer.phone,
+      // Subscription-hint — campaignSlug i v1 mapper til
+      // subscriptionCampaignSlug i legacy. Vi sender begge formene
+      // (`planSlug`, `subscriptionCampaignSlug`) for å la
+      // resolveOfferForRequest matche riktig kampanje.
+      planSlug: v.campaignSlug ?? undefined,
+      subscriptionCampaignSlug: v.campaignSlug ?? null,
+      subscriptionCampaignLandingPage: v.utm?.landingPage ?? null,
+      // UTM/tracking-felter leses av legacy-handleren direkte fra req.body.
+      utmSource: v.utm?.utmSource ?? null,
+      utmMedium: v.utm?.utmMedium ?? null,
+      utmCampaign: v.utm?.utmCampaign ?? null,
+      utmTerm: v.utm?.utmTerm ?? null,
+      utmContent: v.utm?.utmContent ?? null,
+      referrer: v.utm?.referrer ?? null,
+      landingPage: v.utm?.landingPage ?? null,
+      gclid: v.utm?.gclid ?? null,
+      fbclid: v.utm?.fbclid ?? null,
+    };
+
+    const legacy = await callLegacy(app, req, {
+      url: "/api/order/create",
+      method: "POST",
+      body: legacyBody,
+    });
+
+    if (legacy.status >= 400 || !legacy.body || typeof legacy.body !== "object") {
+      const body = (legacy.body && typeof legacy.body === "object")
+        ? legacy.body as Record<string, unknown>
+        : { error: "checkout_failed" };
+      return res.status(legacy.status >= 400 ? legacy.status : 500).json(body);
+    }
+
+    const lb = legacy.body as {
+      success?: boolean;
+      localOrderId?: string;
+      fraudHeld?: boolean;
+      status?: string;
+      subscriptionId?: string | null;
+    };
+    if (!lb.localOrderId) {
+      logger.error("StorefrontV1", "checkout/submit: legacy returnerte ingen localOrderId", { body: lb });
+      return res.status(500).json({ error: "internal_error", message: "Order id mangler i legacy-respons" });
+    }
+
+    // Slå opp ordren for total + nummer. Hvis oppslag feiler bruker vi
+    // 0/uuid som siste fallback for å ikke bryte SDK-en.
+    let orderNumber = lb.localOrderId;
+    let totalMinor = 0;
+    try {
+      const order = await storage.getOrderById(lb.localOrderId);
+      if (order) {
+        orderNumber = order.wooOrderId ?? order.id;
+        totalMinor = Math.round(Number(order.orderValue ?? 0) * 100);
+      }
+    } catch (err) {
+      logger.warn("StorefrontV1", "checkout/submit: ordre-oppslag feilet", { error: String(err) });
+    }
+
+    const v1Status: "pending" | "fraud_held" | "confirmed" =
+      lb.fraudHeld ? "fraud_held" : "pending";
+
+    ok(res, checkoutSubmitResponse, {
+      orderId: lb.localOrderId,
+      orderNumber,
+      status: v1Status,
+      totalMinor,
+      currency: "NOK",
+      receiptUrl: null,
     });
   });
 
@@ -337,12 +530,15 @@ export function registerStorefrontV1Routes(app: Express): void {
         orderId: order.id,
         orderNumber: order.wooOrderId ?? order.id,
         status: order.status ?? "pending",
-        totalMinor: Math.round(Number(order.totalAmount ?? 0) * 100),
+        // `orderValue` ligger i HELE kroner i orders-tabellen — gang
+        // opp til øre for kontrakten (`totalMinor`). Pre-#527-versjonen
+        // refererte `order.totalAmount` som ikke finnes på schemaet.
+        totalMinor: Math.round(Number(order.orderValue ?? 0) * 100),
         currency: "NOK",
         customer: {
-          firstName: order.customerFirstName ?? "",
-          lastName: order.customerLastName ?? "",
-          email: order.customerEmail ?? "",
+          firstName: order.firstName ?? "",
+          lastName: order.lastName ?? "",
+          email: order.email ?? "",
         },
         lines: items.map((it) => ({
           productSlug: null,
@@ -365,33 +561,80 @@ export function registerStorefrontV1Routes(app: Express): void {
   app.post(
     `${base}/portal/auth/request`,
     requireFrontFeature("customer_portal"),
-    async (_req, res) => {
-      res.status(501).json({
-        error: "not_implemented_in_v1",
-        message: "Kontrakten er reservert; legacy /api/customer-portal/auth-request er fortsatt aktiv.",
-        legacyEndpoint: "/api/customer-portal/auth-request",
+    async (req, res) => {
+      const parsed = portalAuthRequestSchema.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig auth-request", parsed.error.issues);
+      // Task #527 — videresend til legacy. Legacy aksepterer enten
+      // `{ phone }` eller `{ email }`; v1 bruker { channel, identifier }.
+      const legacyBody = parsed.data.channel === "sms"
+        ? { phone: parsed.data.identifier }
+        : { email: parsed.data.identifier };
+      const legacy = await callLegacy(app, req, {
+        url: "/api/customer-portal/auth/request-code",
+        method: "POST",
+        body: legacyBody,
       });
+      res.status(legacy.status).json(legacy.body ?? { ok: true });
     },
   );
 
   app.post(
     `${base}/portal/auth/verify`,
     requireFrontFeature("customer_portal"),
-    async (_req, res) => {
-      res.status(501).json({
-        error: "not_implemented_in_v1",
-        legacyEndpoint: "/api/customer-portal/auth-verify",
+    async (req, res) => {
+      const parsed = portalAuthVerifySchema.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig auth-verify", parsed.error.issues);
+      const legacyBody = parsed.data.channel === "sms"
+        ? { phone: parsed.data.identifier, code: parsed.data.code }
+        : { email: parsed.data.identifier, code: parsed.data.code };
+      const legacy = await callLegacy(app, req, {
+        url: "/api/customer-portal/auth/verify-code",
+        method: "POST",
+        body: legacyBody,
       });
+      // Legacy setter session.customerId på den ekte req-en — det er
+      // bevart fordi vi forwarder samme req-objektet videre. Vi sender
+      // bare body-en gjennom for SDK-en.
+      res.status(legacy.status).json(legacy.body ?? { ok: true });
     },
   );
 
   app.get(
     `${base}/portal/me`,
     requireFrontFeature("customer_portal"),
-    async (_req, res) => {
-      res.status(501).json({
-        error: "not_implemented_in_v1",
-        legacyEndpoint: "/api/customer-portal/me",
+    async (req, res) => {
+      // Vi forwarder for å gjenbruke session-sjekk + auto-logout-logikk
+      // i legacy. Etterpå transformerer vi til den minimale `portalCustomer`-
+      // shapen kontrakten lover.
+      const legacy = await callLegacy(app, req, {
+        url: "/api/customer-portal/me",
+        method: "GET",
+      });
+      if (legacy.status >= 400) {
+        return res.status(legacy.status).json(legacy.body ?? { error: "portal_me_failed" });
+      }
+      const lb = (legacy.body && typeof legacy.body === "object")
+        ? legacy.body as {
+            customer?: {
+              id?: string;
+              email?: string | null;
+              firstName?: string | null;
+              lastName?: string | null;
+              phone?: string | null;
+            };
+            subscriptions?: Array<{ status?: string | null }>;
+          }
+        : {};
+      const customer = lb.customer ?? {};
+      const hasActive = Array.isArray(lb.subscriptions)
+        && lb.subscriptions.some((s) => (s?.status ?? "").toLowerCase() === "active");
+      ok(res, portalCustomerSchema, {
+        customerId: customer.id ?? "",
+        email: customer.email ?? "",
+        firstName: customer.firstName ?? null,
+        lastName: customer.lastName ?? null,
+        phone: customer.phone ?? null,
+        hasActiveSubscription: hasActive,
       });
     },
   );
@@ -420,10 +663,26 @@ export function registerStorefrontV1Routes(app: Express): void {
     async (req, res) => {
       const parsed = reviewSubmitRequest.safeParse(req.body);
       if (!parsed.success) return badRequest(res, "Ugyldig anmeldelse", parsed.error.issues);
-      res.status(501).json({
-        error: "not_implemented_in_v1",
-        legacyEndpoint: "/api/reviews",
+      // Task #527 — videresend til legacy /api/reviews. Oversettelsen
+      // er enkel: customerName→name, customerEmail→email, body→content,
+      // orderToken→reviewToken. Resten (rating, title, productId)
+      // navngis likt.
+      const v = parsed.data;
+      const legacyBody = {
+        name: v.customerName,
+        email: v.customerEmail,
+        rating: v.rating,
+        title: v.title ?? "",
+        content: v.body,
+        productId: v.productId ?? null,
+        reviewToken: v.orderToken ?? undefined,
+      };
+      const legacy = await callLegacy(app, req, {
+        url: "/api/reviews",
+        method: "POST",
+        body: legacyBody,
       });
+      res.status(legacy.status).json(legacy.body ?? { ok: true });
     },
   );
 
@@ -434,10 +693,37 @@ export function registerStorefrontV1Routes(app: Express): void {
   app.post(`${base}/consent`, async (req, res) => {
     const parsed = consentRequest.safeParse(req.body);
     if (!parsed.success) return badRequest(res, "Ugyldig samtykke", parsed.error.issues);
-    res.status(501).json({
-      error: "not_implemented_in_v1",
-      legacyEndpoint: "/api/consent",
-    });
+    // Task #527 — vi skriver direkte til consent_log i stedet for å
+    // forwarde, fordi v1-kontrakten har en finkornet shape (kind +
+    // granted, per-kind) mens legacy-banneret skriver et helt purposes-
+    // map. Direkteskriving er enklere og bevarer kontraktens semantikk
+    // én-til-én. Vi setter `source = "api"` så admin-rapporter kan
+    // skille SDK-skrevne samtykker fra banner-klikk.
+    const v = parsed.data;
+    const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+      ?? crypto
+        .createHash("sha256")
+        .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
+        .digest("hex")
+        .slice(0, 32);
+    const ip = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim()
+      ?? req.ip
+      ?? null;
+    try {
+      const [row] = await db.insert(consentLog).values({
+        customerId: v.customerId ?? null,
+        visitorHash,
+        frontId: req.front?.front?.id ?? null,
+        purposes: { [v.kind]: v.granted },
+        source: "api",
+        ip,
+        userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
+      }).returning();
+      res.status(201).json({ id: row?.id ?? null, kind: v.kind, granted: v.granted });
+    } catch (err) {
+      logger.error("StorefrontV1", "consent: insert feilet", { error: String(err) });
+      res.status(500).json({ error: "consent_persist_failed" });
+    }
   });
 
   // -----------------------------------------------------------------
