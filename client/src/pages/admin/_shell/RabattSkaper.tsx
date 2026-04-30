@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEscClose } from "./_shell";
+import { useEscClose, ACCENTS } from "./_shell";
 import type { DiscountCodeRow } from "@/hooks/useAdminApi";
+
+const accent = ACCENTS.blue;
 
 const typer: Array<{ id: "percentage" | "fixed_amount" | "free_shipping"; label: string }> = [
   { id: "percentage",    label: "% rabatt" },
@@ -188,7 +190,7 @@ export function RabattSkaperOverlay({
                   value={state.code}
                   onChange={(e) => update("code", e.target.value.toUpperCase())}
                   placeholder="VELKOMST20"
-                  className="flex-1 text-sm font-mono border border-slate-200 rounded-md px-3 py-2 uppercase tracking-wider focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  className="flex-1 text-sm font-mono border border-slate-200 rounded-md px-3 py-2 uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
                   data-testid="input-kode"
                 />
                 <button
@@ -221,10 +223,10 @@ export function RabattSkaperOverlay({
                     <label
                       key={t.id}
                       onClick={() => update("discountType", t.id)}
-                      className={`flex items-center gap-2 border rounded-md px-3 py-2 cursor-pointer text-[12px] ${active ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:bg-slate-50"}`}
+                      className={`flex items-center gap-2 border rounded-md px-3 py-2 cursor-pointer text-[12px] transition-colors ${active ? "border-blue-500 bg-blue-50 text-blue-900" : "border-slate-200 hover:bg-slate-50"}`}
                       data-testid={`radio-type-${t.id}`}
                     >
-                      <span className={`w-3 h-3 rounded-full border ${active ? "bg-slate-900 border-slate-900" : "border-slate-300"}`} />
+                      <span className={`w-3 h-3 rounded-full border ${active ? "bg-blue-600 border-blue-600" : "border-slate-300"}`} />
                       {t.label}
                     </label>
                   );
@@ -392,7 +394,8 @@ export function RabattSkaperOverlay({
               type="button"
               onClick={handleSubmit}
               disabled={saveMutation.isPending}
-              className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
+              className="text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-md px-3 py-1.5 transition-colors disabled:opacity-50 disabled:hover:bg-blue-600"
+              style={{ boxShadow: `0 1px 0 rgba(0,0,0,0.04), 0 4px 14px -6px ${accent.hex}80` }}
               data-testid="btn-opprett-rabatt"
             >{saveMutation.isPending ? "Lagrer …" : (isEdit ? "Lagre endringer" : "Opprett kode")}</button>
           </div>
