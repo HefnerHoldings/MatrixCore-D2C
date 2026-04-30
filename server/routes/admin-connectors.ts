@@ -33,6 +33,13 @@ import { setSecret, deleteSecret, listSecretsForConnector, getSecrets, deleteAll
 import { recordAudit } from "../services/connectors/audit";
 import { replayInboxItem } from "../services/connectors/webhook-runner";
 import type { BaseConnector } from "../services/connectors/base-connector";
+import {
+  extractValue,
+  applyTransform,
+  applyMappings,
+  type Transform,
+  type MappingRule,
+} from "../services/connectors/mapping-evaluator";
 import { z } from "zod";
 import { logger } from "../logger";
 
@@ -251,6 +258,95 @@ export function registerAdminConnectorRoutes(app: Express): void {
     if (!row) return res.status(404).json({ ok: false });
     await recordAudit({ connectorId: row.connectorId, action: "mapping_deleted", actorUserId: userId(req), details: { mappingId: row.id } });
     res.json({ ok: true });
+  });
+
+  // -------- Mapping-editor: live evaluator --------
+  // Brukes av admin-UI når admin bygger en mapping mot en test-payload —
+  // returnerer rå- og transformert verdi for én sti, eller en lesbar feil.
+  const TRANSFORM_VALUES = ["identity", "uppercase", "lowercase", "trim", "to_int", "to_bool", "iso_date"] as const;
+  const evaluatePathSchema = z.object({
+    payload: z.unknown(),
+    path: z.string().min(1),
+    transform: z.enum(TRANSFORM_VALUES).optional(),
+  });
+  app.post("/api/admin/connectors/mappings/evaluate-path", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = evaluatePathSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
+    try {
+      const raw = extractValue(parsed.data.payload, parsed.data.path);
+      const value = parsed.data.transform ? applyTransform(raw, parsed.data.transform) : raw;
+      res.json({ ok: true, raw, value });
+    } catch (err) {
+      res.json({ ok: false, error: String((err as Error)?.message ?? err) });
+    }
+  });
+
+  // -------- Mapping-editor: kjør hele settet mot test-payload --------
+  // Brukes til å validere et helt mapping-sett: returnerer både det
+  // sammenslåtte event-objektet (det dispatcher ville fått) og en
+  // per-regel-rapport med rå/verdi/feil/skip-status.
+  const testAllSchema = z.object({
+    payload: z.unknown(),
+    eventType: z.string().optional(),
+    draftRules: z
+      .array(
+        z.object({
+          sourceEventType: z.string(),
+          sourcePath: z.string(),
+          targetEvent: z.string(),
+          transform: z.enum(TRANSFORM_VALUES),
+        }),
+      )
+      .optional(),
+  });
+  app.post("/api/admin/connectors/:id/mappings/test", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = testAllSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
+    const stored = await db
+      .select()
+      .from(webhookMappings)
+      .where(and(eq(webhookMappings.connectorId, req.params.id), eq(webhookMappings.isActive, true)));
+    const incomingEvent = parsed.data.eventType ?? "*";
+    const storedRules: Array<MappingRule & { id?: string; source: "stored" | "draft" }> = stored.map((r) => ({
+      id: r.id,
+      sourceEventType: r.sourceEventType,
+      sourcePath: r.sourcePath,
+      targetEvent: r.targetEvent,
+      transform: r.transform as Transform,
+      source: "stored",
+    }));
+    const draftRules: Array<MappingRule & { id?: string; source: "stored" | "draft" }> = (parsed.data.draftRules ?? []).map((r) => ({
+      sourceEventType: r.sourceEventType,
+      sourcePath: r.sourcePath,
+      targetEvent: r.targetEvent,
+      transform: r.transform as Transform,
+      source: "draft",
+    }));
+    const all = [...storedRules, ...draftRules];
+
+    const perRule = all.map((rule) => {
+      const base = {
+        id: rule.id,
+        source: rule.source,
+        sourceEventType: rule.sourceEventType,
+        sourcePath: rule.sourcePath,
+        targetEvent: rule.targetEvent,
+        transform: rule.transform,
+      };
+      if (rule.sourceEventType !== "*" && rule.sourceEventType !== incomingEvent) {
+        return { ...base, skipped: true, reason: `event-type matcher ikke (${incomingEvent})` };
+      }
+      try {
+        const raw = extractValue(parsed.data.payload, rule.sourcePath);
+        const value = applyTransform(raw, rule.transform);
+        return { ...base, raw, value };
+      } catch (err) {
+        return { ...base, error: String((err as Error)?.message ?? err) };
+      }
+    });
+
+    const result = applyMappings(parsed.data.payload, incomingEvent, all);
+    res.json({ ok: true, result, perRule });
   });
 
   // -------- Inbox / replay --------
