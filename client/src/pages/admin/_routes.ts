@@ -70,7 +70,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       innboks: "KundeserviceInnboks",
       rma: "Returbehandling",
       loyal: "Lojalitetsprogram",
-      rapport: "RapportBygger",
+      // Dedikert salgs-rapport-side for nettbutikker (erstatter generisk
+      // rapport-bygger her). Bygger-en er fortsatt tilgjengelig via
+      // matrixcore-huben for tilpassede rapporter på tvers av hubs.
+      rapport: "NettbutikkRapport",
       fakturaer: "Fakturaer",
       regnskap: "Regnskap",
       // Task #227 (T6) — review-kø, manuell bank-matching, inkasso-oversikt
