@@ -85,6 +85,8 @@ import { registerPortalRoutes } from "./routes/portal";
 import { registerPartnerRoutes } from "./routes/partner";
 import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerAdminServicesRoutes } from "./routes/admin-services";
+import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
+import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
 import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchestration";
@@ -611,6 +613,8 @@ export async function registerRoutes(
   setupCustomerPortalSession(app);
   registerCustomerPortalRoutes(app);
   registerAdminServicesRoutes(app);
+  registerAdminConnectorRoutes(app);
+  registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);
   registerDriftKonsollRoutes(app);
   registerMarketingOrchestrationRoutes(app);

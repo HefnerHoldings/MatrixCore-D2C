@@ -1,0 +1,274 @@
+// Task #481 — Admin-routes for connector-fundamentet:
+//   - GET    /api/admin/connectors/available
+//   - GET    /api/admin/connectors/installed
+//   - POST   /api/admin/connectors/install
+//   - PATCH  /api/admin/connectors/:id
+//   - DELETE /api/admin/connectors/:id
+//   - GET    /api/admin/connectors/:id/secrets
+//   - PUT    /api/admin/connectors/:id/secrets/:key
+//   - DELETE /api/admin/connectors/:id/secrets/:key
+//   - POST   /api/admin/connectors/:id/test
+//   - GET    /api/admin/connectors/:id/mappings
+//   - POST   /api/admin/connectors/:id/mappings
+//   - PATCH  /api/admin/connectors/mappings/:mappingId
+//   - DELETE /api/admin/connectors/mappings/:mappingId
+//   - GET    /api/admin/connectors/:id/inbox
+//   - POST   /api/admin/connectors/inbox/:inboxId/replay
+//   - GET    /api/admin/connectors/:id/audit
+
+import type { Express, Request, Response } from "express";
+import { db } from "../db";
+import { eq, and, desc } from "drizzle-orm";
+import {
+  connectorsInstalled,
+  webhookMappings,
+  webhookInbox,
+  connectorAuditLog,
+  insertConnectorInstalledSchema,
+  insertWebhookMappingSchema,
+} from "@shared/schema/connectors";
+import { requireAdmin } from "../auth";
+import { listConnectorMetadata, getConnector } from "../services/connectors/registry";
+import { setSecret, deleteSecret, listSecretsForConnector, getSecrets, deleteAllSecretsFor } from "../services/connectors/secret-store";
+import { recordAudit } from "../services/connectors/audit";
+import { replayInboxItem } from "../services/connectors/webhook-runner";
+import type { BaseConnector } from "../services/connectors/base-connector";
+import { z } from "zod";
+import { logger } from "../logger";
+
+const TAG = "AdminConnectors";
+
+function userId(req: Request): string | null {
+  // Hent fra session — auth-middleware setter req.user.
+  const u = (req as Request & { user?: { id?: string } }).user;
+  return u?.id ?? null;
+}
+
+export function registerAdminConnectorRoutes(app: Express): void {
+  // -------- Tilgjengelige (registrerte) connectors --------
+  app.get("/api/admin/connectors/available", requireAdmin, async (_req, res: Response) => {
+    res.json({ connectors: listConnectorMetadata() });
+  });
+
+  // -------- Installerte rader --------
+  app.get("/api/admin/connectors/installed", requireAdmin, async (_req, res: Response) => {
+    const rows = await db.select().from(connectorsInstalled).orderBy(desc(connectorsInstalled.createdAt));
+    res.json({ installed: rows });
+  });
+
+  // -------- Installer ny --------
+  const installSchema = insertConnectorInstalledSchema;
+  app.post("/api/admin/connectors/install", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = installSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
+    const { kind, provider } = parsed.data;
+    const connector = getConnector(kind as BaseConnector["kind"], provider);
+    if (!connector) return res.status(400).json({ ok: false, error: `ukjent connector ${kind}/${provider}` });
+
+    // Sikkerhet: aldri tillat at felter merket isSecret havner i `config`
+    // ved install — samme regel som PATCH-ruten håndhever. Hemmeligheter
+    // skal ALLTID skrives via SecretStore (PUT /secrets/:key), aldri som
+    // klartekst i connectors_installed.config.
+    const installPayload: Record<string, unknown> = { ...parsed.data };
+    const strippedSecretKeys: string[] = [];
+    const incomingConfig = installPayload.config;
+    if (incomingConfig && typeof incomingConfig === "object") {
+      const secretKeys = new Set(
+        connector.requiredConfigFields.filter((f) => f.isSecret).map((f) => f.key),
+      );
+      const stripped: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(incomingConfig as Record<string, unknown>)) {
+        if (secretKeys.has(k)) { strippedSecretKeys.push(k); continue; }
+        stripped[k] = v;
+      }
+      installPayload.config = stripped;
+      if (strippedSecretKeys.length > 0) {
+        logger.warn(TAG, "stripped secret-felt fra config-INSTALL", {
+          kind, provider, keys: strippedSecretKeys,
+        });
+      }
+    }
+
+    try {
+      const [row] = await db.insert(connectorsInstalled).values(installPayload as typeof parsed.data).returning();
+      const auditDetails: Record<string, unknown> = { provider, kind };
+      if (strippedSecretKeys.length > 0) auditDetails.strippedSecretKeys = strippedSecretKeys;
+      await recordAudit({ connectorId: row.id, action: "installed", actorUserId: userId(req), details: auditDetails });
+      res.status(201).json({ connector: row });
+    } catch (err: unknown) {
+      logger.error(TAG, "install failed", { error: String(err) });
+      res.status(409).json({ ok: false, error: "kunne ikke installere (allerede aktivert?)" });
+    }
+  });
+
+  // -------- Oppdater config --------
+  const patchSchema = z.object({
+    displayName: z.string().nullable().optional(),
+    status: z.enum(["inactive", "active", "error", "pending_test"]).optional(),
+    config: z.record(z.unknown()).optional(),
+  });
+  app.patch("/api/admin/connectors/:id", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = patchSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
+
+    // Sikkerhet: aldri tillat at felter merket isSecret havner i `config`
+    // (de hører hjemme i den krypterte SecretStore via PUT
+    // /api/admin/connectors/:id/secrets/:key). Vi stripper dem her uansett
+    // hva klienten sender, og logger forsøket.
+    let cleanedConfig = parsed.data.config;
+    const strippedSecretKeys: string[] = [];
+    if (cleanedConfig && typeof cleanedConfig === "object") {
+      const [existing] = await db.select().from(connectorsInstalled)
+        .where(eq(connectorsInstalled.id, req.params.id)).limit(1);
+      if (!existing) return res.status(404).json({ ok: false });
+      const connector = getConnector(existing.kind as BaseConnector["kind"], existing.provider);
+      const secretKeys = new Set(
+        (connector?.requiredConfigFields ?? []).filter((f) => f.isSecret).map((f) => f.key),
+      );
+      const stripped: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(cleanedConfig)) {
+        if (secretKeys.has(k)) { strippedSecretKeys.push(k); continue; }
+        stripped[k] = v;
+      }
+      cleanedConfig = stripped;
+      if (strippedSecretKeys.length > 0) {
+        logger.warn(TAG, "stripped secret-felt fra config-PATCH", {
+          connectorId: req.params.id, keys: strippedSecretKeys,
+        });
+      }
+    }
+
+    const updateData = { ...parsed.data, ...(cleanedConfig !== undefined ? { config: cleanedConfig } : {}), updatedAt: new Date() };
+    const [row] = await db.update(connectorsInstalled).set(updateData)
+      .where(eq(connectorsInstalled.id, req.params.id)).returning();
+    if (!row) return res.status(404).json({ ok: false });
+
+    // Sikkerhet: lagre kun sanitisert metadata i audit-log — ALDRI rå
+    // config-verdier (kan inneholde sensitiv informasjon klienten har
+    // sendt selv om feltet ikke er merket isSecret).
+    const auditDetails: Record<string, unknown> = {};
+    if (parsed.data.displayName !== undefined) auditDetails.displayName = parsed.data.displayName;
+    if (parsed.data.status !== undefined) auditDetails.status = parsed.data.status;
+    if (cleanedConfig !== undefined) auditDetails.changedConfigKeys = Object.keys(cleanedConfig);
+    if (strippedSecretKeys.length > 0) auditDetails.strippedSecretKeys = strippedSecretKeys;
+    await recordAudit({
+      connectorId: row.id, action: "updated", actorUserId: userId(req),
+      details: auditDetails,
+    });
+    res.json({ connector: row });
+  });
+
+  // -------- Avinstaller --------
+  app.delete("/api/admin/connectors/:id", requireAdmin, async (req: Request, res: Response) => {
+    const id = req.params.id;
+    await deleteAllSecretsFor(id);
+    const [row] = await db.delete(connectorsInstalled).where(eq(connectorsInstalled.id, id)).returning();
+    if (!row) return res.status(404).json({ ok: false });
+    await recordAudit({ connectorId: id, action: "uninstalled", actorUserId: userId(req) });
+    res.json({ ok: true });
+  });
+
+  // -------- Secrets --------
+  app.get("/api/admin/connectors/:id/secrets", requireAdmin, async (req, res: Response) => {
+    const list = await listSecretsForConnector(req.params.id);
+    res.json({ secrets: list });
+  });
+
+  const secretSchema = z.object({ value: z.string().min(1) });
+  app.put("/api/admin/connectors/:id/secrets/:key", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = secretSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ ok: false });
+    await setSecret(req.params.id, req.params.key, parsed.data.value);
+    await recordAudit({ connectorId: req.params.id, action: "secret_set", actorUserId: userId(req), details: { key: req.params.key } });
+    res.json({ ok: true });
+  });
+
+  app.delete("/api/admin/connectors/:id/secrets/:key", requireAdmin, async (req: Request, res: Response) => {
+    await deleteSecret(req.params.id, req.params.key);
+    await recordAudit({ connectorId: req.params.id, action: "secret_deleted", actorUserId: userId(req), details: { key: req.params.key } });
+    res.json({ ok: true });
+  });
+
+  // -------- Test connection --------
+  app.post("/api/admin/connectors/:id/test", requireAdmin, async (req: Request, res: Response) => {
+    const id = req.params.id;
+    const [row] = await db.select().from(connectorsInstalled).where(eq(connectorsInstalled.id, id)).limit(1);
+    if (!row) return res.status(404).json({ ok: false });
+    const connector = getConnector(row.kind as BaseConnector["kind"], row.provider);
+    if (!connector) return res.status(400).json({ ok: false, error: "connector ikke registrert" });
+    const secretKeys = connector.requiredConfigFields.filter((f) => f.isSecret).map((f) => f.key);
+    const secrets = await getSecrets(id, secretKeys);
+    const result = await connector.testConnection({
+      connectorId: id,
+      frontId: row.frontId,
+      config: (row.config as Record<string, unknown>) ?? {},
+      secrets,
+    });
+    await db.update(connectorsInstalled).set({
+      lastTestAt: new Date(),
+      lastTestOk: result.ok,
+      lastTestMessage: result.message,
+      status: result.ok ? "active" : "error",
+      updatedAt: new Date(),
+    }).where(eq(connectorsInstalled.id, id));
+    await recordAudit({ connectorId: id, action: "tested", actorUserId: userId(req), details: { ok: result.ok } });
+    res.json(result);
+  });
+
+  // -------- Mappings --------
+  app.get("/api/admin/connectors/:id/mappings", requireAdmin, async (req, res: Response) => {
+    const rows = await db.select().from(webhookMappings).where(eq(webhookMappings.connectorId, req.params.id));
+    res.json({ mappings: rows });
+  });
+
+  app.post("/api/admin/connectors/:id/mappings", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = insertWebhookMappingSchema.safeParse({ ...req.body, connectorId: req.params.id });
+    if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
+    const [row] = await db.insert(webhookMappings).values(parsed.data).returning();
+    await recordAudit({ connectorId: req.params.id, action: "mapping_created", actorUserId: userId(req), details: { mappingId: row.id } });
+    res.status(201).json({ mapping: row });
+  });
+
+  const mappingPatchSchema = z.object({
+    sourceEventType: z.string().optional(),
+    sourcePath: z.string().optional(),
+    targetEvent: z.string().optional(),
+    transform: z.string().optional(),
+    isActive: z.boolean().optional(),
+  });
+  app.patch("/api/admin/connectors/mappings/:mappingId", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = mappingPatchSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ ok: false });
+    const [row] = await db.update(webhookMappings).set({ ...parsed.data, updatedAt: new Date() })
+      .where(eq(webhookMappings.id, req.params.mappingId)).returning();
+    if (!row) return res.status(404).json({ ok: false });
+    await recordAudit({ connectorId: row.connectorId, action: "mapping_updated", actorUserId: userId(req), details: parsed.data });
+    res.json({ mapping: row });
+  });
+
+  app.delete("/api/admin/connectors/mappings/:mappingId", requireAdmin, async (req: Request, res: Response) => {
+    const [row] = await db.delete(webhookMappings).where(eq(webhookMappings.id, req.params.mappingId)).returning();
+    if (!row) return res.status(404).json({ ok: false });
+    await recordAudit({ connectorId: row.connectorId, action: "mapping_deleted", actorUserId: userId(req), details: { mappingId: row.id } });
+    res.json({ ok: true });
+  });
+
+  // -------- Inbox / replay --------
+  app.get("/api/admin/connectors/:id/inbox", requireAdmin, async (req, res: Response) => {
+    const rows = await db.select().from(webhookInbox).where(eq(webhookInbox.connectorId, req.params.id))
+      .orderBy(desc(webhookInbox.createdAt)).limit(100);
+    res.json({ inbox: rows });
+  });
+
+  app.post("/api/admin/connectors/inbox/:inboxId/replay", requireAdmin, async (req: Request, res: Response) => {
+    const result = await replayInboxItem(req.params.inboxId, userId(req));
+    res.json(result);
+  });
+
+  // -------- Audit --------
+  app.get("/api/admin/connectors/:id/audit", requireAdmin, async (req, res: Response) => {
+    const rows = await db.select().from(connectorAuditLog).where(eq(connectorAuditLog.connectorId, req.params.id))
+      .orderBy(desc(connectorAuditLog.createdAt)).limit(200);
+    res.json({ audit: rows });
+  });
+}

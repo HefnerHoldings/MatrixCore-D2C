@@ -1,5 +1,6 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
+import { bootConnectorRegistry } from "./services/connectors/boot";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import compression from "compression";
@@ -149,6 +150,9 @@ function gracefulShutdown(signal: string) {
 
 (async () => {
   await registerRoutes(httpServer, app);
+
+  // Task #481 — registrer alle bro-baserte connectors i base-registry-en.
+  bootConnectorRegistry();
 
   // Aktivér PSP billing-adaptere for abo-fornyelser hvis konfigurert.
   // Vi bruker en composite-adapter som per ordre/subscription velger

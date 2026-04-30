@@ -200,6 +200,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #391 — admin-UI for engine-tenants (nøkkelrotasjon, rate-
       // limit, allowed-origins, scoring-vekter).
       "engine-tenants": "EngineTenants",
+      // Task #481 — universelt connector-fundament (BaseConnector +
+      // SecretStore + webhook-ingestor + mapping-editor).
+      integrasjoner: "Integrasjoner",
     },
   },
 };

@@ -331,6 +331,9 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
         // Task #391 — admin-UI for behavioral-engine-tenants (Invoyo,
         // matrixCORE, kommende partnere). Nøkkelrotasjon + scoring-konfig.
         { id: "engine-tenants", label: "Engine-tenants", icon: <span>⚙</span>, active: isActive("engine-tenants") },
+        // Task #481 — universelt connector-fundament: SecretStore + webhook-
+        // ingestor + visuell mapping-editor + form-generert konfig pr. provider.
+        { id: "integrasjoner", label: "Integrasjoner", icon: <span>⚛</span>, active: isActive("integrasjoner") },
       ],
     },
     {
