@@ -14,7 +14,7 @@
 //
 // Når alle steg er fullført eller hoppet over, aktiveres fronten.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
@@ -448,6 +448,26 @@ function CompanyStep(props: {
   );
 }
 
+// Backoff-skjema for DNS-polling. DNS-propagering tar typisk 5–30 min, så vi
+// starter tett og slakker av; alle verdier i ms.
+const DNS_POLL_DELAYS_MS = [5_000, 10_000, 15_000, 20_000, 30_000, 30_000, 60_000, 60_000, 60_000];
+
+interface VerifyResult {
+  status: "verified" | "failed" | "pending";
+  domain?: string;
+  expected: Array<{ type: string; value: string; host?: string }>;
+  reason?: string;
+  found?: { cname?: string[]; a?: string[] };
+}
+
+interface PollState {
+  kind: "front" | "admin";
+  domain: string;
+  attempt: number;     // 0-indeksert antall sjekker fullført
+  nonce: number;       // bumpes for å trigge effekt på nytt
+  startedAt: number;   // Date.now() — for elapsed-visning
+}
+
 function DomainStep(props: {
   front: FrontRow;
   saving: boolean;
@@ -460,28 +480,136 @@ function DomainStep(props: {
   // "Be om SSL"-knappen ber om sertifikat for riktig domene.
   const [verifiedKind, setVerifiedKind] = useState<"front" | "admin" | null>(null);
   const [verifiedDomain, setVerifiedDomain] = useState<string | null>(null);
-  const [verifyResult, setVerifyResult] = useState<{ status: string; expected: Array<{ type: string; value: string }>; reason?: string; found?: { cname?: string[]; a?: string[] } } | null>(null);
+  const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
   const [busy, setBusy] = useState<"verify" | "ssl" | null>(null);
 
-  const verify = async (which: "front" | "admin") => {
-    setBusy("verify");
-    try {
-      const target = which === "admin" ? adminDomain.trim() : domain.trim();
-      if (!target) return;
-      const res = await apiRequest("POST", `/api/admin/fronts/${front.id}/domain/verify`, { domain: target, kind: which });
-      const json = await res.json();
-      setVerifyResult(json);
-      if (json?.status === "verified") {
-        setVerifiedKind(which);
-        setVerifiedDomain(target);
-      } else {
-        setVerifiedKind(null);
-        setVerifiedDomain(null);
-      }
-    } finally {
-      setBusy(null);
+  // Live polling-state. Når satt → effekten under fyrer av en POST og scheduler
+  // neste runde med eksponentiell backoff. null = ingen aktiv polling.
+  const [poll, setPoll] = useState<PollState | null>(null);
+  const [nextRunAt, setNextRunAt] = useState<number | null>(null);
+  const timerRef = useRef<number | null>(null);
+  // For å re-rendere countdown ("neste sjekk om Xs"). Tikker hvert sekund så
+  // lenge polling er aktiv.
+  const [, setTicker] = useState(0);
+
+  const stopPolling = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
     }
+    setPoll(null);
+    setNextRunAt(null);
+    // Viktig: nullstill busy også. Den pågående POSTen kan fortsatt være "in
+    // flight" — effektens cleanup setter `cancelled = true` og finally-blokken
+    // hopper derfor over `setBusy(null)` for å unngå å rote til UI etter
+    // unmount. Når brukeren manuelt stopper polling vil det føre til at
+    // verifiser-knappene blir hengende disabled inntil komponenten remountes.
+    // Ved å nullstille busy her unngår vi den deadlocken.
+    setBusy(null);
+  }, []);
+
+  // Rydd opp ved unmount (når brukeren forlater Domene-steget).
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Sekund-ticker for countdown-tekst — kun aktiv mens vi poller.
+  useEffect(() => {
+    if (!poll || nextRunAt === null) return;
+    const id = window.setInterval(() => setTicker((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [poll, nextRunAt]);
+
+  // Hovedeffekten: hver gang `poll` (eller .nonce) endres, kjører vi én
+  // DNS-sjekk og scheduler neste hvis vi ikke ble verifisert.
+  useEffect(() => {
+    if (!poll) return;
+    let cancelled = false;
+    setBusy("verify");
+    setNextRunAt(null);
+
+    (async () => {
+      try {
+        const res = await apiRequest(
+          "POST",
+          `/api/admin/fronts/${front.id}/domain/verify`,
+          { domain: poll.domain, kind: poll.kind },
+        );
+        const json = (await res.json()) as VerifyResult;
+        if (cancelled) return;
+        setVerifyResult(json);
+        if (json?.status === "verified") {
+          setVerifiedKind(poll.kind);
+          setVerifiedDomain(poll.domain);
+          setPoll(null);
+          setNextRunAt(null);
+          return;
+        }
+        // Ikke verifisert ennå — schedule neste runde.
+        const idx = Math.min(poll.attempt, DNS_POLL_DELAYS_MS.length - 1);
+        const delay = DNS_POLL_DELAYS_MS[idx];
+        setNextRunAt(Date.now() + delay);
+        timerRef.current = window.setTimeout(() => {
+          if (cancelled) return;
+          setPoll((p) =>
+            p ? { ...p, attempt: p.attempt + 1, nonce: p.nonce + 1 } : p,
+          );
+        }, delay);
+      } catch (err) {
+        if (cancelled) return;
+        // Hvis kallet feiler hardt (nettverk/etc) — vis som feilet, men la
+        // brukeren manuelt re-verifisere. Ikke schedule auto-retry, for da
+        // kan vi havne i loop ved 500/timeout.
+        setVerifyResult({
+          status: "failed",
+          expected: [],
+          reason: err instanceof Error ? err.message : "Ukjent feil under DNS-sjekk",
+        });
+        setPoll(null);
+        setNextRunAt(null);
+      } finally {
+        if (!cancelled) setBusy(null);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [poll, front.id]);
+
+  // Start (eller restart) DNS-polling for et domene.
+  const startVerify = (which: "front" | "admin") => {
+    const target = which === "admin" ? adminDomain.trim() : domain.trim();
+    if (!target) return;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setVerifiedKind(null);
+    setVerifiedDomain(null);
+    setVerifyResult(null);
+    setPoll({ kind: which, domain: target, attempt: 0, nonce: 0, startedAt: Date.now() });
   };
+
+  // Manuell "verifiser nå" — hopp over backoff-ventetiden.
+  const verifyNow = () => {
+    if (!poll) return;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setPoll((p) => (p ? { ...p, nonce: p.nonce + 1 } : p));
+  };
+
   const requestSsl = async () => {
     if (!verifiedKind || !verifiedDomain) return;
     setBusy("ssl");
@@ -495,11 +623,42 @@ function DomainStep(props: {
     }
   };
 
+  // Avled status-badge: når polling er aktiv har vi alltid "Venter på DNS",
+  // ellers reflekterer vi siste verifyResult.
+  const badge: { tone: "pending" | "verified" | "failed" | "neutral"; label: string; sublabel?: string } = (() => {
+    if (poll) {
+      const elapsedSec = Math.floor((Date.now() - poll.startedAt) / 1000);
+      const countdown = nextRunAt ? Math.max(0, Math.ceil((nextRunAt - Date.now()) / 1000)) : null;
+      const sub = busy === "verify"
+        ? `Sjekker ${poll.domain} …`
+        : countdown !== null
+          ? `Neste sjekk om ${countdown}s · ${elapsedSec}s siden start`
+          : `Venter på neste sjekk · ${elapsedSec}s siden start`;
+      return { tone: "pending", label: "Venter på DNS", sublabel: sub };
+    }
+    if (!verifyResult) return { tone: "neutral", label: "Ikke verifisert" };
+    if (verifyResult.status === "verified") {
+      return { tone: "verified", label: "Verifisert", sublabel: verifiedDomain ?? undefined };
+    }
+    if (verifyResult.status === "pending") {
+      return { tone: "pending", label: "Venter på DNS", sublabel: verifyResult.reason };
+    }
+    return { tone: "failed", label: "Feil — sjekk records", sublabel: verifyResult.reason };
+  })();
+
+  const badgeClass =
+    badge.tone === "verified" ? "bg-emerald-50 border-emerald-200 text-emerald-800" :
+    badge.tone === "pending"  ? "bg-amber-50 border-amber-200 text-amber-800" :
+    badge.tone === "failed"   ? "bg-red-50 border-red-200 text-red-800" :
+    "bg-slate-50 border-slate-200 text-slate-600";
+
   return (
     <div className="space-y-4">
       <p className="text-[12px] text-slate-500">
         Kunde-domenet er nettsiden brukerne dine treffer. Admin-domenet er valgfritt og lar deg
         gi en hvit-merket admin-URL (f.eks. <code>admin.dittfirma.no</code>).
+        Etter at du har lagt inn CNAME/A-recorden hos domene-leverandøren, sjekker vi automatisk
+        med jevne mellomrom (5–60 sekunder) til DNS er ferdig propagert.
       </p>
 
       <Field label="Kunde-domene (front)">
@@ -512,10 +671,10 @@ function DomainStep(props: {
             className="flex-1 rounded border border-slate-200 px-3 py-2 text-sm font-mono"
             data-testid="input-front-domain"
           />
-          <button type="button" onClick={() => verify("front")} disabled={!domain.trim() || busy !== null}
+          <button type="button" onClick={() => startVerify("front")} disabled={!domain.trim() || busy !== null}
             className="text-[12px] bg-slate-800 text-white rounded px-3 hover:bg-slate-900 disabled:opacity-40"
             data-testid="btn-verify-domain">
-            Verifiser DNS
+            {poll?.kind === "front" ? "Polling …" : "Verifiser DNS"}
           </button>
         </div>
       </Field>
@@ -530,36 +689,73 @@ function DomainStep(props: {
             className="flex-1 rounded border border-slate-200 px-3 py-2 text-sm font-mono"
             data-testid="input-admin-domain"
           />
-          <button type="button" onClick={() => verify("admin")} disabled={!adminDomain.trim() || busy !== null}
+          <button type="button" onClick={() => startVerify("admin")} disabled={!adminDomain.trim() || busy !== null}
             className="text-[12px] bg-slate-800 text-white rounded px-3 hover:bg-slate-900 disabled:opacity-40"
             data-testid="btn-verify-admin-domain">
-            Verifiser DNS
+            {poll?.kind === "admin" ? "Polling …" : "Verifiser DNS"}
           </button>
         </div>
       </Field>
 
-      {verifyResult && (
-        <div
-          className={`text-[12px] rounded p-3 border ${
-            verifyResult.status === "verified" ? "bg-emerald-50 border-emerald-200 text-emerald-800" :
-            verifyResult.status === "pending" ? "bg-amber-50 border-amber-200 text-amber-800" :
-            "bg-red-50 border-red-200 text-red-800"
-          }`}
-          data-testid="text-verify-result"
-        >
-          <div className="font-semibold">
-            {verifyResult.status === "verified" ? "Verifisert ✓" :
-             verifyResult.status === "pending" ? "Venter — ikke konfigurert til å verifisere" :
-             "Feilet"}
+      {/* Live status-badge — vises så snart vi har startet en sjekk. */}
+      {(poll || verifyResult) && (
+        <div className={`text-[12px] rounded p-3 border ${badgeClass}`} data-testid="text-verify-result">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2">
+              <span
+                className={`inline-flex h-2.5 w-2.5 mt-1 rounded-full ${
+                  badge.tone === "verified" ? "bg-emerald-500" :
+                  badge.tone === "pending"  ? "bg-amber-500 animate-pulse" :
+                  badge.tone === "failed"   ? "bg-red-500" :
+                  "bg-slate-400"
+                }`}
+                aria-hidden
+                data-testid={`status-dns-${badge.tone}`}
+              />
+              <div>
+                <div className="font-semibold" data-testid="text-dns-status-label">
+                  {badge.label}{badge.tone === "verified" ? " ✓" : ""}
+                </div>
+                {badge.sublabel && (
+                  <div className="mt-0.5 opacity-80" data-testid="text-dns-status-sublabel">
+                    {badge.sublabel}
+                  </div>
+                )}
+              </div>
+            </div>
+            {poll && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={verifyNow}
+                  disabled={busy === "verify"}
+                  className="text-[11px] bg-amber-700 text-white rounded px-2 py-1 hover:bg-amber-800 disabled:opacity-40"
+                  data-testid="btn-verify-now"
+                >
+                  Verifiser nå
+                </button>
+                <button
+                  type="button"
+                  onClick={stopPolling}
+                  className="text-[11px] bg-white border border-amber-300 text-amber-800 rounded px-2 py-1 hover:bg-amber-100"
+                  data-testid="btn-stop-polling"
+                >
+                  Stopp polling
+                </button>
+              </div>
+            )}
           </div>
-          {verifyResult.reason && <div className="mt-1">{verifyResult.reason}</div>}
-          {verifyResult.expected.length > 0 && (
+
+          {verifyResult?.expected && verifyResult.expected.length > 0 && (
             <div className="mt-2">
               <div className="text-[11px] uppercase tracking-wider opacity-70">Forventede DNS-poster</div>
-              <pre className="mt-1 text-[11px] font-mono">{verifyResult.expected.map((e) => `${e.type}  →  ${e.value}`).join("\n")}</pre>
+              <pre className="mt-1 text-[11px] font-mono whitespace-pre-wrap">
+                {verifyResult.expected.map((e) => `${e.type}  →  ${e.value}`).join("\n")}
+              </pre>
             </div>
           )}
-          {verifyResult.status === "verified" && verifiedKind && verifiedDomain && (
+
+          {!poll && verifyResult?.status === "verified" && verifiedKind && verifiedDomain && (
             <button
               type="button"
               onClick={requestSsl}
@@ -576,8 +772,8 @@ function DomainStep(props: {
       <StepFooter
         canSkip
         disabled={saving}
-        onSkip={() => onSave({ domain, adminDomain }, true)}
-        onContinue={() => onSave({ domain, adminDomain, verifyResult }, false)}
+        onSkip={() => { stopPolling(); onSave({ domain, adminDomain }, true); }}
+        onContinue={() => { stopPolling(); onSave({ domain, adminDomain, verifyResult }, false); }}
       />
     </div>
   );
