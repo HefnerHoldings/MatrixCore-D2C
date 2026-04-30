@@ -6,6 +6,7 @@
 
 import { registerAccountingBridges } from "./bridges/accounting-bridge";
 import { registerPaymentBridges } from "./bridges/payments-bridge";
+import { registerRoundOneProviders } from "./providers";
 import { logger } from "../../logger";
 import { listConnectors } from "./registry";
 import { processRetryQueue } from "./webhook-runner";
@@ -22,6 +23,7 @@ let retryTimer: NodeJS.Timeout | null = null;
 export function bootConnectorRegistry(): void {
   registerAccountingBridges();
   registerPaymentBridges();
+  registerRoundOneProviders();
   logger.info(TAG, `registrert ${listConnectors().length} connectors i base-registry`);
 
   // Start retry-kø én gang per prosess. Hopp over i tester (NODE_ENV=test)

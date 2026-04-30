@@ -29,6 +29,8 @@ import {
 } from "@shared/schema/connectors";
 import { requireAdmin } from "../auth";
 import { listConnectorMetadata, getConnector } from "../services/connectors/registry";
+import { listActions } from "../services/connectors/action-catalog";
+import type { ConnectorKind } from "../services/connectors/base-connector";
 import { setSecret, deleteSecret, listSecretsForConnector, getSecrets, deleteAllSecretsFor } from "../services/connectors/secret-store";
 import { recordAudit } from "../services/connectors/audit";
 import { replayInboxItem } from "../services/connectors/webhook-runner";
@@ -55,6 +57,16 @@ export function registerAdminConnectorRoutes(app: Express): void {
   // -------- Tilgjengelige (registrerte) connectors --------
   app.get("/api/admin/connectors/available", requireAdmin, async (_req, res: Response) => {
     res.json({ connectors: listConnectorMetadata() });
+  });
+
+  // -------- Action-katalog (workflow-builder leser denne) --------
+  // Filterer valgfritt på ?kind= eller ?provider=. Brukes av workflow-
+  // builder-en for å vise tilgjengelige step-noder og av admin-UI for
+  // å vise hvilke handlinger en installert connector kan utføre.
+  app.get("/api/admin/connectors/actions", requireAdmin, async (req: Request, res: Response) => {
+    const kind = typeof req.query.kind === "string" ? (req.query.kind as ConnectorKind) : undefined;
+    const provider = typeof req.query.provider === "string" ? req.query.provider : undefined;
+    res.json({ actions: listActions({ kind, provider }) });
   });
 
   // -------- Installerte rader --------
