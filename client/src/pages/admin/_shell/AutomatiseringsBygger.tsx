@@ -275,6 +275,12 @@ type DragGuides = {
 const VERTICAL_EDGE_ORDER: VerticalGuideEdge[] = ["V", "M", "H"];
 const HORIZONTAL_EDGE_ORDER: HorizontalGuideEdge[] = ["T", "M", "B"];
 
+// Task #693 — Retning for resize. 4 hjørner + 4 kanter, akkurat som
+// Figma/Miro. Kant-retninger flytter kun én side; hjørne-retninger
+// flytter to. Strengen brukes både som lookup ("e" inkluderer "e",
+// "ne" inkluderer både "n" og "e") og som data-attribut/test-id.
+type ResizeDir = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
 function computeDragGuides(dragged: CanvasNode, others: CanvasNode[]): DragGuides {
   // Task #688 + #689 — Sporer hvilken kant av den dratte noden som låste
   // seg mot hver hjelpelinje (V/M/H eller T/M/B), og bruker per-node
@@ -332,24 +338,43 @@ function computeDragGuides(dragged: CanvasNode, others: CanvasNode[]): DragGuide
 }
 
 // Task #689 — Hjelpelinjer mens en node resizes. I motsetning til
-// computeDragGuides (som flytter hele bbox-en) holder vi venstre/topp-
-// kanten fast og lar høyre/midt/bunn være "justerbar". Vi viser derfor
-// kun guides der den justerbare kanten ligger nær en nabos kant/midte —
-// venstre/topp-kanten beveger seg ikke og er ikke interessant her.
+// computeDragGuides (som flytter hele bbox-en) er det bare én eller to
+// kanter som faktisk beveger seg under en resize. Vi viser derfor kun
+// guides for de kantene som er aktive — fastlåste kanter er ikke
+// interessante.
+// Task #693 — Tar nå en `dir`-parameter slik at resize fra alle åtte
+// håndtak (4 hjørner + 4 kanter) får riktige hjelpelinjer:
+//   - hasE → høyre-kant + midt-X bidrar
+//   - hasW → venstre-kant + midt-X bidrar
+//   - hasS → bunn-kant + midt-Y bidrar
+//   - hasN → topp-kant + midt-Y bidrar
+// `resized` er den live-oppdaterte noden, så resized.x/y/w/h reflekterer
+// allerede den pågående resizen.
 // Task #688 — Returnerer samme strukturerte form som computeDragGuides
-// slik at badgene viser hvilken kant (M/H eller M/B) som faktisk traff.
-function computeResizeGuides(resized: CanvasNode, others: CanvasNode[]): DragGuides {
+// slik at badgene viser hvilken kant (V/M/H eller T/M/B) som faktisk
+// traff. Vi bygger candidate-lister dynamisk basert på `dir` slik at en
+// kant som ikke er aktiv (f.eks. V når vi kun resizer fra E) ikke kan
+// vises som en guide.
+function computeResizeGuides(
+  resized: CanvasNode,
+  others: CanvasNode[],
+  dir: ResizeDir,
+): DragGuides {
   const vertMap = new Map<number, Set<VerticalGuideEdge>>();
   const horzMap = new Map<number, Set<HorizontalGuideEdge>>();
   const w = nodeW(resized), h = nodeH(resized);
-  const resizeXs: { edge: VerticalGuideEdge; value: number }[] = [
-    { edge: "M", value: resized.x + w / 2 },
-    { edge: "H", value: resized.x + w },
-  ];
-  const resizeYs: { edge: HorizontalGuideEdge; value: number }[] = [
-    { edge: "M", value: resized.y + h / 2 },
-    { edge: "B", value: resized.y + h },
-  ];
+  const hasE = dir.includes("e");
+  const hasW = dir.includes("w");
+  const hasS = dir.includes("s");
+  const hasN = dir.includes("n");
+  const resizeXs: { edge: VerticalGuideEdge; value: number }[] = [];
+  if (hasW) resizeXs.push({ edge: "V", value: resized.x });
+  if (hasE || hasW) resizeXs.push({ edge: "M", value: resized.x + w / 2 });
+  if (hasE) resizeXs.push({ edge: "H", value: resized.x + w });
+  const resizeYs: { edge: HorizontalGuideEdge; value: number }[] = [];
+  if (hasN) resizeYs.push({ edge: "T", value: resized.y });
+  if (hasS || hasN) resizeYs.push({ edge: "M", value: resized.y + h / 2 });
+  if (hasS) resizeYs.push({ edge: "B", value: resized.y + h });
   for (const o of others) {
     if (o.id === resized.id) continue;
     const ow = nodeW(o), oh = nodeH(o);
@@ -441,59 +466,171 @@ function snapDragPosition(
   };
 }
 
-// Task #689 — Snap for resize. Venstre/topp-kanten er fast (resized.x/y),
-// kun bredde og høyde justeres. Vi prøver å snappe høyre kant + midt-x
-// til naboers venstre/midt/høyre, og bunn-kant + midt-y til naboers
-// topp/midt/bunn — innenfor samme GUIDE_TOLERANCE som drag-snap. Faller
-// tilbake til 24px-grid hvis ingen guide treffer. Klemmer mot
-// MIN_NODE_W/MIN_NODE_H slik at noden aldri kollapser.
+// Task #689 — Snap for resize. Faller tilbake til 24px-grid hvis ingen
+// guide treffer, og klemmer alltid mot MIN_NODE_W/MIN_NODE_H slik at
+// noden aldri kollapser.
+// Task #693 — Generalisert til alle åtte retninger. Tar nå hele bbox-en
+// (rawX/Y/W/H) og en `dir` som forteller hvilke kanter som beveger seg.
+// For hver bevegelig akse genererer vi snap-kandidater både for kanten
+// og midten — der midten må kompensere for at det er motsatt fastlåste
+// kant som er anker:
+//   - hasE+!hasW: venstre er anker (rawX), høyre + midt-X flyttes
+//   - hasW+!hasE: høyre er anker (rawX+rawW), venstre + midt-X flyttes
+//   - tilsvarende for N/S
+// Hvis snap-kandidaten ville krasjet under min-størrelse, eller skubbet
+// venstre/topp-anker negativt, avviser vi den og lar grid-fallback +
+// post-clamp håndtere det. Output er { x, y, w, h } siden venstre/topp-
+// ankeret kan ha flyttet seg (W/N/NW/NE/SW-retninger).
 function snapResizeSize(
+  rawX: number,
+  rawY: number,
   rawW: number,
   rawH: number,
+  dir: ResizeDir,
   resized: CanvasNode,
   others: CanvasNode[],
-): { w: number; h: number } {
-  const left = resized.x;
-  const top = resized.y;
-  // Hver kandidat har en `value` (faktisk pixel-koordinat for kanten)
-  // og en omregner som gir tilbake bredden/høyden hvis vi snapper til
-  // ox/oy. For midt-aksen: midt = left + w/2, så w = (target - left) * 2.
-  const wCandidates: Array<{ value: number; widthIfSnapped: (target: number) => number }> = [
-    { value: left + rawW, widthIfSnapped: (t) => t - left },
-    { value: left + rawW / 2, widthIfSnapped: (t) => (t - left) * 2 },
-  ];
-  const hCandidates: Array<{ value: number; heightIfSnapped: (target: number) => number }> = [
-    { value: top + rawH, heightIfSnapped: (t) => t - top },
-    { value: top + rawH / 2, heightIfSnapped: (t) => (t - top) * 2 },
-  ];
-  let bestW: { dist: number; w: number } | null = null;
-  let bestH: { dist: number; h: number } | null = null;
+): { x: number; y: number; w: number; h: number } {
+  const hasE = dir.includes("e");
+  const hasW = dir.includes("w");
+  const hasS = dir.includes("s");
+  const hasN = dir.includes("n");
+  // Fastlåste kanter — disse beveger seg ikke under denne resizen, og
+  // skal beholde sin nøyaktige verdi etter både snap og clamp. Avledet
+  // av rawX/Y/W/H som ennå har samme verdi som start.x/y/w/h på den
+  // ikke-bevegelige siden (pointer-move-handleren rører bare den siden
+  // som matcher dir).
+  const fixedLeft = hasW ? null : rawX;
+  const fixedRight = hasE ? null : rawX + rawW;
+  const fixedTop = hasN ? null : rawY;
+  const fixedBottom = hasS ? null : rawY + rawH;
+
+  type XCand = { value: number; apply: (t: number) => { x: number; w: number } };
+  type YCand = { value: number; apply: (t: number) => { y: number; h: number } };
+  const xCandidates: XCand[] = [];
+  const yCandidates: YCand[] = [];
+  if (hasE) {
+    const fx = rawX;
+    xCandidates.push({ value: rawX + rawW, apply: (t) => ({ x: fx, w: t - fx }) });
+    xCandidates.push({ value: rawX + rawW / 2, apply: (t) => ({ x: fx, w: (t - fx) * 2 }) });
+  }
+  if (hasW) {
+    const fr = rawX + rawW;
+    xCandidates.push({ value: rawX, apply: (t) => ({ x: t, w: fr - t }) });
+    // midX = (newX + fr) / 2 = t  →  newX = 2t - fr
+    xCandidates.push({
+      value: rawX + rawW / 2,
+      apply: (t) => {
+        const newX = 2 * t - fr;
+        return { x: newX, w: fr - newX };
+      },
+    });
+  }
+  if (hasS) {
+    const fy = rawY;
+    yCandidates.push({ value: rawY + rawH, apply: (t) => ({ y: fy, h: t - fy }) });
+    yCandidates.push({ value: rawY + rawH / 2, apply: (t) => ({ y: fy, h: (t - fy) * 2 }) });
+  }
+  if (hasN) {
+    const fb = rawY + rawH;
+    yCandidates.push({ value: rawY, apply: (t) => ({ y: t, h: fb - t }) });
+    yCandidates.push({
+      value: rawY + rawH / 2,
+      apply: (t) => {
+        const newY = 2 * t - fb;
+        return { y: newY, h: fb - newY };
+      },
+    });
+  }
+  let bestX: { dist: number; x: number; w: number } | null = null;
+  let bestY: { dist: number; y: number; h: number } | null = null;
   for (const o of others) {
     if (o.id === resized.id) continue;
     const ow = nodeW(o), oh = nodeH(o);
     const oXs = [o.x, o.x + ow / 2, o.x + ow];
     const oYs = [o.y, o.y + oh / 2, o.y + oh];
-    for (const c of wCandidates) for (const ox of oXs) {
+    for (const c of xCandidates) for (const ox of oXs) {
       const dist = Math.abs(c.value - ox);
       if (dist > GUIDE_TOLERANCE) continue;
-      const w = c.widthIfSnapped(ox);
-      // Avvis snap-mål som ville gått under min-størrelsen — ellers ville
-      // en nabo-kant til venstre for resized.x kollapset noden til 0/neg.
-      if (w < MIN_NODE_W) continue;
-      if (!bestW || dist < bestW.dist) bestW = { dist, w };
+      const r = c.apply(ox);
+      if (r.w < MIN_NODE_W) continue;
+      if (r.x < 0) continue;
+      if (!bestX || dist < bestX.dist) bestX = { dist, ...r };
     }
-    for (const c of hCandidates) for (const oy of oYs) {
+    for (const c of yCandidates) for (const oy of oYs) {
       const dist = Math.abs(c.value - oy);
       if (dist > GUIDE_TOLERANCE) continue;
-      const h = c.heightIfSnapped(oy);
-      if (h < MIN_NODE_H) continue;
-      if (!bestH || dist < bestH.dist) bestH = { dist, h };
+      const r = c.apply(oy);
+      if (r.h < MIN_NODE_H) continue;
+      if (r.y < 0) continue;
+      if (!bestY || dist < bestY.dist) bestY = { dist, ...r };
     }
   }
-  return {
-    w: Math.max(MIN_NODE_W, bestW ? bestW.w : snapToGrid(rawW)),
-    h: Math.max(MIN_NODE_H, bestH ? bestH.h : snapToGrid(rawH)),
-  };
+
+  // Bestem x/w. Hvis snap traff: bruk det. Ellers grid-snap den/de
+  // bevegelige kantene og hold den fastlåste kanten eksakt.
+  let resX = rawX;
+  let resW = rawW;
+  if (bestX) {
+    resX = bestX.x;
+    resW = bestX.w;
+  } else if (hasE && !hasW) {
+    const right = snapToGrid(rawX + rawW);
+    resX = rawX;
+    resW = right - rawX;
+  } else if (hasW && !hasE) {
+    const right = fixedRight!;
+    const left = snapToGrid(rawX);
+    resX = left;
+    resW = right - left;
+  }
+  // Min-størrelse + canvas-clamp, alltid med fastlåst anker bevart.
+  if (resW < MIN_NODE_W) {
+    if (hasW && !hasE) {
+      resX = (fixedRight ?? rawX + rawW) - MIN_NODE_W;
+    }
+    resW = MIN_NODE_W;
+  }
+  if (resX < 0) {
+    if (hasW && fixedRight !== null) {
+      resW = Math.max(MIN_NODE_W, fixedRight - 0);
+    }
+    resX = 0;
+  }
+  if (fixedLeft !== null) resX = fixedLeft;
+  if (fixedRight !== null && !hasW) resW = fixedRight - resX;
+
+  // Tilsvarende for y/h.
+  let resY = rawY;
+  let resH = rawH;
+  if (bestY) {
+    resY = bestY.y;
+    resH = bestY.h;
+  } else if (hasS && !hasN) {
+    const bottom = snapToGrid(rawY + rawH);
+    resY = rawY;
+    resH = bottom - rawY;
+  } else if (hasN && !hasS) {
+    const bottom = fixedBottom!;
+    const top = snapToGrid(rawY);
+    resY = top;
+    resH = bottom - top;
+  }
+  if (resH < MIN_NODE_H) {
+    if (hasN && !hasS) {
+      resY = (fixedBottom ?? rawY + rawH) - MIN_NODE_H;
+    }
+    resH = MIN_NODE_H;
+  }
+  if (resY < 0) {
+    if (hasN && fixedBottom !== null) {
+      resH = Math.max(MIN_NODE_H, fixedBottom - 0);
+    }
+    resY = 0;
+  }
+  if (fixedTop !== null) resY = fixedTop;
+  if (fixedBottom !== null && !hasN) resH = fixedBottom - resY;
+
+  return { x: resX, y: resY, w: resW, h: resH };
 }
 
 function newId(): string {
@@ -652,7 +789,19 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // start-størrelse, slik at vi kan beregne ny w/h og rulle tilbake hvis
   // resultatet overlapper en nabo.
   const [resizeId, setResizeId] = useState<string | null>(null);
-  const resizeStartRef = useRef<{ id: string; w: number; h: number; pointerX: number; pointerY: number } | null>(null);
+  // Task #693 — Husker også start-x/y og hvilken retning resizen kom fra,
+  // slik at pointer-move-handleren kan beregne riktig delta for venstre/
+  // topp-anker (ikke bare bredde/høyde) og kjøre snap mot riktig kant.
+  const resizeStartRef = useRef<{
+    id: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    pointerX: number;
+    pointerY: number;
+    dir: ResizeDir;
+  } | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   // Task #657 — Kjørings-logg-fane. Per-flow runs leses via samme
   // /api/admin/automation/runs-endepunkt (limit=50, referenceId=flow.id).
@@ -784,7 +933,10 @@ function FlowEditor({ flow, onClose, onSaved }: {
     if (resizeId) {
       const r = nodes.find((n) => n.id === resizeId);
       if (!r) return null;
-      return computeResizeGuides(r, nodes);
+      // Task #693 — Bruker faktisk retning fra resizeStartRef slik at vi
+      // kun viser hjelpelinjer for kanter som faktisk er i bevegelse.
+      const dir = resizeStartRef.current?.dir ?? "se";
+      return computeResizeGuides(r, nodes, dir);
     }
     if (!dragId) return null;
     const dragged = nodes.find((n) => n.id === dragId);
@@ -971,10 +1123,24 @@ function FlowEditor({ flow, onClose, onSaved }: {
       const start = resizeStartRef.current;
       const target = nodes.find((n) => n.id === resizeId);
       if (!start || !target) return;
-      const rawW = start.w + (e.clientX - start.pointerX) / zoom;
-      const rawH = start.h + (e.clientY - start.pointerY) / zoom;
-      const { w, h } = snapResizeSize(rawW, rawH, target, nodes);
-      updateNode(resizeId, { w, h });
+      // Task #693 — Beregn ny bbox fra start-tilstand basert på retning.
+      // For W-/N-kanter flytter venstre/topp-anker SAMTIDIG som
+      // bredde/høyde reduseres, slik at høyre/bunn-kanten holder seg
+      // fast. dx/dy deles på zoom (task #671) så pekerhastigheten matcher
+      // world-space.
+      const dx = (e.clientX - start.pointerX) / zoom;
+      const dy = (e.clientY - start.pointerY) / zoom;
+      const dir = start.dir;
+      let rawX = start.x;
+      let rawY = start.y;
+      let rawW = start.w;
+      let rawH = start.h;
+      if (dir.includes("e")) rawW = start.w + dx;
+      if (dir.includes("w")) { rawX = start.x + dx; rawW = start.w - dx; }
+      if (dir.includes("s")) rawH = start.h + dy;
+      if (dir.includes("n")) { rawY = start.y + dy; rawH = start.h - dy; }
+      const { x, y, w, h } = snapResizeSize(rawX, rawY, rawW, rawH, dir, target, nodes);
+      updateNode(resizeId, { x, y, w, h });
       return;
     }
     if (!dragId) return;
@@ -1002,17 +1168,22 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // tar pointer-capture på handle-elementet selv. dragStartNodesRef
   // gjenbrukes som undo-snapshot — én entry per resize-operasjon, slik
   // som drag — så Ctrl+Z ruller størrelsen tilbake.
-  function onPointerDownResize(e: React.PointerEvent, n: CanvasNode) {
+  // Task #693 — `dir` velger hvilke kanter som er aktive. Lagrer også
+  // start-x/y slik at venstre/topp-anker kan flyttes for W/N-retninger.
+  function onPointerDownResize(e: React.PointerEvent, n: CanvasNode, dir: ResizeDir) {
     e.stopPropagation();
     e.preventDefault();
     setResizeId(n.id);
     setSelectedId(n.id);
     resizeStartRef.current = {
       id: n.id,
+      x: n.x,
+      y: n.y,
       w: nodeW(n),
       h: nodeH(n),
       pointerX: e.clientX,
       pointerY: e.clientY,
+      dir,
     };
     dragStartNodesRef.current = snapshotNodes(nodes);
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -1052,6 +1223,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
     // en nabo, ruller vi størrelsen tilbake til start-w/h fra
     // resizeStartRef. Vi gjør IKKE auto-bump-til-ledig-celle her — for
     // resize gir det mening kun å beholde brukerens venstre/topp-anker.
+    // Task #693 — Rollbacker også x/y siden W/N-retninger flytter
+    // venstre/topp-anker; ellers ville et avvist resize-resultat etterlatt
+    // noden flyttet uten å være endret i størrelse.
     if (resizeId) {
       const start = resizeStartRef.current;
       const target = resolvedNodes.find((n) => n.id === resizeId);
@@ -1060,7 +1234,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
         : false;
       if (target && overlaps && start && start.id === resizeId) {
         resolvedNodes = resolvedNodes.map((n) =>
-          n.id === resizeId ? { ...n, w: start.w, h: start.h } : n,
+          n.id === resizeId ? { ...n, x: start.x, y: start.y, w: start.w, h: start.h } : n,
         );
         setNodes(resolvedNodes);
         flashBump("resize-rolledback");
@@ -1624,18 +1798,58 @@ function FlowEditor({ flow, onClose, onSaved }: {
                     <button onClick={(e) => { e.stopPropagation(); removeNode(n.id); }} className="text-rose-600 hover:underline" data-testid={`btn-flow-delete-node-${n.id}`}>slett</button>
                   </div>
                 </div>
-                {/* Task #689 — Resize-handle nederst-til-høyre. data-no-drag
-                    hindrer at onPointerDownNode starter en parallell drag;
-                    onPointerDownResize stopper også propagation eksplisitt. */}
-                <div
-                  data-no-drag
-                  onPointerDown={(e) => onPointerDownResize(e, n)}
-                  onClick={(e) => e.stopPropagation()}
-                  className={`absolute bottom-0 right-0 w-3.5 h-3.5 ${isResizing ? "bg-cyan-500" : "bg-slate-300 hover:bg-slate-500"}`}
-                  style={{ cursor: "nwse-resize", borderTopLeftRadius: 4, borderBottomRightRadius: 6 }}
-                  title="Dra for å endre størrelse"
-                  data-testid={`flow-resize-handle-${n.id}`}
-                />
+                {/* Task #689 — Resize-handles for å justere bbox.
+                    Task #693 — Utvidet fra ett hjørne (SE) til alle åtte
+                    håndtak: 4 hjørner (NW/NE/SE/SW) og 4 kanter
+                    (N/S/E/W). Kant-håndtakene er tynne strips langs
+                    kanten (mellom hjørnene), hjørne-håndtakene er små
+                    kvadrater i hjørnene. Begge har data-no-drag slik at
+                    onPointerDownNode ikke starter en parallell drag, og
+                    onPointerDownResize stopper propagation eksplisitt.
+                    Cursor-en matcher Figma/Miro: ns/ew for kanter,
+                    nwse/nesw for hjørner. */}
+                {(["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const).map((d) => {
+                  const isCorner = d.length === 2;
+                  const handleColor = isResizing
+                    ? "bg-cyan-500"
+                    : isCorner
+                      ? "bg-slate-300 hover:bg-slate-500"
+                      // Kant-håndtak er nesten usynlige inntil hover for å
+                      // ikke konkurrere med node-rammen.
+                      : "bg-transparent hover:bg-cyan-300/60";
+                  const cursor =
+                    d === "n" || d === "s" ? "ns-resize" :
+                    d === "e" || d === "w" ? "ew-resize" :
+                    d === "ne" || d === "sw" ? "nesw-resize" :
+                    "nwse-resize";
+                  // Posisjonering. Kant-håndtak går mellom hjørnene
+                  // (insets på ~10px) slik at hjørne-håndtakene er klikk-
+                  // bare uten å overlappe. Hjørne-håndtak er 12x12 i hver
+                  // ende. Tall i px slik at de ikke skalerer med innhold.
+                  const CORNER = 12;
+                  const EDGE = 6;
+                  const style: React.CSSProperties = { cursor };
+                  if (d === "nw") { Object.assign(style, { top: 0, left: 0, width: CORNER, height: CORNER, borderTopLeftRadius: 6 }); }
+                  else if (d === "ne") { Object.assign(style, { top: 0, right: 0, width: CORNER, height: CORNER, borderTopRightRadius: 6 }); }
+                  else if (d === "sw") { Object.assign(style, { bottom: 0, left: 0, width: CORNER, height: CORNER, borderBottomLeftRadius: 6 }); }
+                  else if (d === "se") { Object.assign(style, { bottom: 0, right: 0, width: CORNER, height: CORNER, borderBottomRightRadius: 6 }); }
+                  else if (d === "n") { Object.assign(style, { top: -EDGE / 2, left: CORNER, right: CORNER, height: EDGE }); }
+                  else if (d === "s") { Object.assign(style, { bottom: -EDGE / 2, left: CORNER, right: CORNER, height: EDGE }); }
+                  else if (d === "w") { Object.assign(style, { left: -EDGE / 2, top: CORNER, bottom: CORNER, width: EDGE }); }
+                  else if (d === "e") { Object.assign(style, { right: -EDGE / 2, top: CORNER, bottom: CORNER, width: EDGE }); }
+                  return (
+                    <div
+                      key={d}
+                      data-no-drag
+                      onPointerDown={(e) => onPointerDownResize(e, n, d)}
+                      onClick={(e) => e.stopPropagation()}
+                      className={`absolute ${handleColor}`}
+                      style={style}
+                      title="Dra for å endre størrelse"
+                      data-testid={`flow-resize-handle-${n.id}-${d}`}
+                    />
+                  );
+                })}
               </div>
             );
           })}
