@@ -90,6 +90,20 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     "annonse-dna": { kind: "hubPage", hub: "matrixcore", page: "annonse-dna" },
     network: { kind: "hubPage", hub: "matrixcore", page: "network" },
     "plattform-fakturering": { kind: "hubPage", hub: "matrixcore", page: "plattform-fakturering" },
+    // Task #730 — sidebar-lenker som tidligere ikke navigerte. Sidene er
+    // alle registrert i HUB_ROUTES.matrixcore.pages — bare bridge-mappingen
+    // manglet, så klikk i sidebaren havnet i tomrommet.
+    "regnskap-rapport": { kind: "hubPage", hub: "matrixcore", page: "regnskap-rapport" },
+    autobygger: { kind: "hubPage", hub: "matrixcore", page: "autobygger" },
+    workflows: { kind: "hubPage", hub: "matrixcore", page: "workflows" },
+    gdpr: { kind: "hubPage", hub: "matrixcore", page: "gdpr" },
+    backup: { kind: "hubPage", hub: "matrixcore", page: "backup" },
+    "innboks-makroer": { kind: "hubPage", hub: "matrixcore", page: "innboks-makroer" },
+    kunnskapsbase: { kind: "hubPage", hub: "matrixcore", page: "kunnskapsbase" },
+    setup: { kind: "hubPage", hub: "matrixcore", page: "setup" },
+    fronts: { kind: "hubPage", hub: "matrixcore", page: "fronts" },
+    temaer: { kind: "hubPage", hub: "matrixcore", page: "temaer" },
+    "funksjoner-per-front": { kind: "hubPage", hub: "matrixcore", page: "funksjoner-per-front" },
   },
   nettbutikk: {
     puls: { kind: "hub", hub: "nettbutikk" },
@@ -123,6 +137,16 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     // Task #301 — adferdsmotor (også eksponert via /admin/fraud/*-aliasene).
     "fraud-profiles": { kind: "hubPage", hub: "nettbutikk", page: "fraud-profiles" },
     "fraud-signatures": { kind: "hubPage", hub: "nettbutikk", page: "fraud-signatures" },
+    // Task #730 — sidebar-lenker som tidligere ikke navigerte. Sidene finnes
+    // alle i HUB_ROUTES.nettbutikk.pages — manglet bare bridge-mapping.
+    tilbud: { kind: "hubPage", hub: "nettbutikk", page: "tilbud" },
+    prislister: { kind: "hubPage", hub: "nettbutikk", page: "prislister" },
+    innkjop: { kind: "hubPage", hub: "nettbutikk", page: "innkjop" },
+    bundles: { kind: "hubPage", hub: "nettbutikk", page: "bundles" },
+    "pris-import": { kind: "hubPage", hub: "nettbutikk", page: "pris-import" },
+    avstemming: { kind: "hubPage", hub: "nettbutikk", page: "avstemming" },
+    tvister: { kind: "hubPage", hub: "nettbutikk", page: "tvister" },
+    "mva-land": { kind: "hubPage", hub: "nettbutikk", page: "mva-land" },
   },
   innhold: {
     studio: { kind: "hub", hub: "innhold" },
@@ -142,6 +166,11 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     radar: { kind: "hubPage", hub: "innhold", page: "radar" },
     kalender: { kind: "hubPage", hub: "innhold", page: "kalender" },
     abtest: { kind: "hubPage", hub: "innhold", page: "abtest" },
+    // Task #730 — sidebar-lenker som tidligere ikke navigerte.
+    tema: { kind: "hubPage", hub: "innhold", page: "tema" },
+    blokker: { kind: "hubPage", hub: "innhold", page: "blokker" },
+    kvalitet: { kind: "hubPage", hub: "innhold", page: "kvalitet" },
+    cmp: { kind: "hubPage", hub: "innhold", page: "cmp" },
   },
   marked: {
     plass: { kind: "hub", hub: "marked" },
@@ -161,6 +190,12 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     epost: { kind: "hubPage", hub: "marked", page: "epost" },
     sms: { kind: "hubPage", hub: "marked", page: "sms" },
     mal: { kind: "hubPage", hub: "marked", page: "mal" },
+    // Task #730 — sidebar-lenker som tidligere ikke navigerte.
+    "studio-ko": { kind: "hubPage", hub: "marked", page: "studio-ko" },
+    push: { kind: "hubPage", hub: "marked", page: "push" },
+    kryss: { kind: "hubPage", hub: "marked", page: "kryss" },
+    utboks: { kind: "hubPage", hub: "marked", page: "utboks" },
+    affiliates: { kind: "hubPage", hub: "marked", page: "affiliates" },
   },
   koblinger: {
     // Alle interne nav-id-er navigerer til /admin/koblinger/<page> som rendrer
@@ -189,6 +224,15 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     // Task #260 — Webhook-replay-side. 3-segments-rute
     // /admin/koblinger/betalinger/replay rendrer WebhookReplay.
     "betalinger/replay": { kind: "hubPage", hub: "koblinger", page: "betalinger/replay" },
+    // Task #730 — sidebar-lenker som tidligere ikke navigerte.
+    // Regnskaps-system-konnektor (Task #228) og betalingsleverandør-sider
+    // (Task #226/#229) er standalone-sider, ikke embedded tabs i KoblingerHub.
+    regnskap: { kind: "hubPage", hub: "koblinger", page: "regnskap" },
+    stripe: { kind: "hubPage", hub: "koblinger", page: "stripe" },
+    vipps: { kind: "hubPage", hub: "koblinger", page: "vipps" },
+    klarna: { kind: "hubPage", hub: "koblinger", page: "klarna" },
+    "engine-tenants": { kind: "hubPage", hub: "koblinger", page: "engine-tenants" },
+    integrasjoner: { kind: "hubPage", hub: "koblinger", page: "integrasjoner" },
   },
 };
 
