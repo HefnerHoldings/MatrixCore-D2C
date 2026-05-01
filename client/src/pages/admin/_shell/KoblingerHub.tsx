@@ -6,6 +6,8 @@ import { WebhooksPanel } from "./Webhooks";
 import { ApiNoklerPanel } from "./ApiNokler";
 import { SyncLoggPanel } from "./SyncLogg";
 import { WooConnectionPanel } from "@/components/admin/WooConnectionPanel";
+import FrontProvisioningWizard from "./FrontProvisioningWizard";
+import { NyKoblingDialog, TestAlleDialog } from "./KoblingerActions";
 import {
   AdminSiteRow,
   adminModulesApi,
@@ -162,6 +164,33 @@ function KoblingerHubInner() {
   const [location, setLocation] = useLocation();
   const [activeTab, setActiveTab] = useState<KoblingerTab>(() => tabFromPath(location));
   const parentNavSelect = useNerveNavSelect();
+  const qc = useQueryClient();
+
+  // Dialog-tilstand for header-knappene
+  const [nyKoblingOpen, setNyKoblingOpen] = useState(false);
+  const [testAlleOpen, setTestAlleOpen] = useState(false);
+  const [frontWizardOpen, setFrontWizardOpen] = useState(false);
+
+  // Hent samme data som OversiktPane bruker — React Query cacher resultatet,
+  // så dette gir ingen ekstra fetch når OversiktPane allerede er montert.
+  // Vi trenger listen for å vite hvilke kilder som faktisk kan testes.
+  const sitesQ = useAdminSites();
+  const connQ = useMarketingConnections();
+
+  const testbareKilder = useMemo(() => {
+    const kilder: { id: string; navn: string }[] = [];
+    for (const s of sitesQ.data ?? []) {
+      if (s.isActive === false) continue;
+      kilder.push({ id: `site-${s.id}`, navn: s.displayName ?? s.name });
+    }
+    for (const c of connQ.data ?? []) {
+      // Hopp over koblinger som ikke er etablert ennå — å teste en
+      // "disconnected"-rad er garantert feil og oppblåser feiltallet.
+      if (c.status === "disconnected" || c.status === null) continue;
+      kilder.push({ id: `conn-${c.id}`, navn: `${c.platform}-kobling` });
+    }
+    return kilder.sort((a, b) => a.navn.localeCompare(b.navn, "nb"));
+  }, [sitesQ.data, connQ.data]);
 
   // Hold tab i sync når brukeren navigerer fram/tilbake i nettleseren eller
   // klikker en sidebar-lenke som endrer URL-en.
@@ -188,6 +217,18 @@ function KoblingerHubInner() {
 
   const titles = TAB_TITLES[activeTab];
 
+  // Når brukeren velger "WooCommerce-tilkobling" i Ny-kobling-dialogen:
+  // rull til oversikten der WooConnectionPanel ligger øverst på siden.
+  // Panelet har sin egen "Koble til"-knapp som åpner dets interne wizard.
+  function handleOpenWooPanel() {
+    if (activeTab !== "oversikt") {
+      setActiveTab("oversikt");
+      setLocation("/admin/koblinger");
+    }
+    // Vent til oversikten er rendret før vi scroller.
+    setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
+  }
+
   return (
     <NerveNavSelectProvider value={handleNavSelect}>
       <NerveShell
@@ -202,8 +243,23 @@ function KoblingerHubInner() {
         liveLabel="ALLE SYNKER"
         headerActions={
           <>
-            <button className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider" data-testid="btn-test-syncer">⟳ TEST ALLE SYNCER</button>
-            <button className="px-3 py-1.5 text-xs text-white rounded-md font-mono tracking-wider" style={{ background: accent.hex }} data-testid="btn-ny-kobling">+ NY KOBLING</button>
+            <button
+              type="button"
+              onClick={() => setTestAlleOpen(true)}
+              className="px-3 py-1.5 text-xs border border-slate-300 rounded-md hover:bg-slate-50 font-mono tracking-wider"
+              data-testid="btn-test-syncer"
+            >
+              ⟳ TEST ALLE SYNCER
+            </button>
+            <button
+              type="button"
+              onClick={() => setNyKoblingOpen(true)}
+              className="px-3 py-1.5 text-xs text-white rounded-md font-mono tracking-wider"
+              style={{ background: accent.hex }}
+              data-testid="btn-ny-kobling"
+            >
+              + NY KOBLING
+            </button>
           </>
         }
       >
@@ -213,6 +269,32 @@ function KoblingerHubInner() {
         {activeTab === "apinokler" && <ApiNoklerPanel embedded />}
         {activeTab === "synclog" && <SyncLoggPanel embedded />}
       </NerveShell>
+
+      {nyKoblingOpen && (
+        <NyKoblingDialog
+          onClose={() => setNyKoblingOpen(false)}
+          onOpenFrontWizard={() => setFrontWizardOpen(true)}
+          onOpenWooPanel={handleOpenWooPanel}
+        />
+      )}
+
+      {testAlleOpen && (
+        <TestAlleDialog
+          onClose={() => setTestAlleOpen(false)}
+          kilder={testbareKilder}
+        />
+      )}
+
+      {frontWizardOpen && (
+        <FrontProvisioningWizard
+          onClose={() => setFrontWizardOpen(false)}
+          onCreated={async () => {
+            // Når en ny front er opprettet, refresh kilde-listen så den dukker
+            // opp i oversikten og kan testes.
+            await qc.invalidateQueries({ queryKey: ["/api/admin/sites"] });
+          }}
+        />
+      )}
     </NerveNavSelectProvider>
   );
 }
