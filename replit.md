@@ -996,6 +996,15 @@ skal snakke gjennom — i stedet for direkte mot interne admin-API-er.
 - Admin-side `client/src/pages/admin/_shell/FunksjonerPerFront.tsx`
   («Funksjoner per front» i `MULTI-FRONT`-seksjonen) krysser av/på
   features per front. Backend: `server/routes/front-features-admin.ts`.
+- **Audit-strøm (Task #708):** `front_feature_flag_events`-tabellen
+  (front_id, feature_key, from_value, to_value, disabled_message,
+  actor_id, created_at) skriver én rad per faktiske toggle-endring i
+  `setFrontFeaturesBulk`. `listFrontFeatureEvents(frontId, limit=5)`
+  + `GET /api/admin/front-features/:frontId/events` eksponerer de
+  siste endringene med oppslått `actorLabel` (displayName/username/
+  «System»). UI viser dem i et utvidbart panel under «Aktiver-
+  veiviser». Tabellen opprettes idempotent via
+  `ensureFrontFeatureDisabledMessageColumn` ved oppstart.
 
 **Mal-skjelett + Royal Tan:**
 - `artifacts/storefront-template/` — ekte Vite/React-skeleton som

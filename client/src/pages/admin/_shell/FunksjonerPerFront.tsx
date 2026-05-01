@@ -201,6 +201,24 @@ interface FeaturesResponse {
   rows: FeatureRow[];
 }
 
+// Task #708 — Audit-event som beskriver én toggle-endring.
+type EventValue = "on" | "off" | "default";
+interface FeatureEvent {
+  id: string;
+  featureKey: string;
+  featureLabel: string;
+  fromValue: EventValue;
+  toValue: EventValue;
+  disabledMessage: string | null;
+  actorId: string | null;
+  actorLabel: string;
+  createdAt: string;
+}
+interface EventsResponse {
+  front: { id: string; slug: string; name: string };
+  events: FeatureEvent[];
+}
+
 type Choice = "default" | "on" | "off";
 
 function rowToChoice(r: FeatureRow): Choice {
@@ -249,6 +267,18 @@ export default function FunksjonerPerFront() {
   // null = lukket. Når key er satt slår vi opp katalog-meta + per-front-
   // status i `coverageByKey` under.
   const [rolloutKey, setRolloutKey] = useState<string | null>(null);
+
+  // Task #708 — siste 5 toggle-endringer for valgt front. Vises i et
+  // utvidbart panel under «Aktiver-veiviser» slik at admin kan svare på
+  // «hvem skrudde av lojalitet i forrige uke?».
+  const eventsQ = useQuery({
+    queryKey: ["/api/admin/front-features/events", selectedFrontId],
+    queryFn: () =>
+      fetchJson<EventsResponse>(
+        `/api/admin/front-features/${selectedFrontId}/events?limit=5`,
+      ),
+    enabled: !!selectedFrontId,
+  });
 
   // Lokal state per feature-key → valg. Reset når data lastes på nytt.
   const [draft, setDraft] = useState<Record<string, Choice>>({});
@@ -317,10 +347,16 @@ export default function FunksjonerPerFront() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/front-features", selectedFrontId] });
+      // Task #708 — re-hent audit-logg slik at de nye eventene vises i
+      // panelet med én gang admin har lagret.
+      qc.invalidateQueries({ queryKey: ["/api/admin/front-features/events", selectedFrontId] });
     },
   });
 
   const rows = featuresQ.data?.rows ?? [];
+  const events = eventsQ.data?.events ?? [];
+  // Task #708 — historikk-panel er kollapset til admin trenger det.
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   // Task #707 — bygg coverage-map per feature-key.
   // For hver katalog-rad samler vi hvilke fronter som har featuren *på*
@@ -444,6 +480,90 @@ export default function FunksjonerPerFront() {
             <li className="flex gap-2"><span className="text-cyan-600">②</span><span>Sjekk «Krever for å skru på»-teksten og åpne innstillingsflaten hvis noe mangler.</span></li>
             <li className="flex gap-2"><span className="text-cyan-600">③</span><span>Sett bryteren på «På» og lagre. Bruk testlenken for å se effekten på fronten.</span></li>
           </ul>
+          {/* Task #708 — Utvidbart panel med de siste 5 toggle-endringene
+              for valgt front, slik at admin kan svare på «hvem skrudde av
+              lojalitet i forrige uke?» uten å lete i logger. */}
+          <div className="mt-4 border-t border-slate-200 pt-3">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((o) => !o)}
+              className="flex items-center gap-2 text-[12px] font-semibold text-slate-700 hover:text-slate-900"
+              data-testid="button-toggle-history"
+              aria-expanded={historyOpen}
+            >
+              <span aria-hidden>{historyOpen ? "▾" : "▸"}</span>
+              Siste endringer{selectedFrontId ? ` (${events.length})` : ""}
+              <span className="text-[11px] font-normal text-slate-500">
+                — hvem skrudde funksjoner av/på, og når
+              </span>
+            </button>
+            {historyOpen && (
+              <div className="mt-2" data-testid="panel-history">
+                {!selectedFrontId && (
+                  <div className="text-[12px] text-slate-500" data-testid="text-history-no-selection">
+                    Velg en front for å se historikken.
+                  </div>
+                )}
+                {selectedFrontId && eventsQ.isLoading && (
+                  <div className="text-[12px] text-slate-500" data-testid="text-history-loading">
+                    Henter historikk …
+                  </div>
+                )}
+                {selectedFrontId && eventsQ.isError && (
+                  <ErrorBanner detail={describeError(eventsQ.error)} />
+                )}
+                {selectedFrontId && !eventsQ.isLoading && events.length === 0 && (
+                  <div className="text-[12px] text-slate-500" data-testid="text-history-empty">
+                    Ingen toggle-endringer er logget for denne fronten ennå.
+                    Endringer du gjør og lagrer her vises i listen.
+                  </div>
+                )}
+                {events.length > 0 && (
+                  <ul className="space-y-2" data-testid="list-history">
+                    {events.map((e) => (
+                      <li
+                        key={e.id}
+                        className="flex items-start justify-between gap-3 text-[12px] bg-slate-50 border border-slate-200 rounded-md px-3 py-2"
+                        data-testid={`history-event-${e.id}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800">
+                            {e.featureLabel}{" "}
+                            <span className="font-mono text-[11px] text-slate-400">
+                              {e.featureKey}
+                            </span>
+                          </div>
+                          <div className="text-slate-600 mt-0.5">
+                            <EventValuePill value={e.fromValue} />
+                            <span className="mx-1 text-slate-400">→</span>
+                            <EventValuePill value={e.toValue} />
+                            <span className="ml-2 text-slate-500">
+                              av <span className="font-medium text-slate-700" data-testid={`history-actor-${e.id}`}>{e.actorLabel}</span>
+                            </span>
+                          </div>
+                          {e.disabledMessage && (
+                            <div
+                              className="mt-1 text-[11px] text-slate-500 italic"
+                              data-testid={`history-message-${e.id}`}
+                            >
+                              «{e.disabledMessage}»
+                            </div>
+                          )}
+                        </div>
+                        <div
+                          className="text-[11px] text-slate-500 shrink-0 tabular-nums"
+                          title={new Date(e.createdAt).toISOString()}
+                          data-testid={`history-time-${e.id}`}
+                        >
+                          {formatEventTime(e.createdAt)}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
         </Card>
       </div>
       <div className="grid grid-cols-12 gap-4">
@@ -1076,4 +1196,47 @@ function DisabledMessagePreview({ featureKey, featureLabel, message }: DisabledM
       </aside>
     </div>
   );
+}
+
+// Task #708 — Visuell pille for tristate-verdi i historikk-panelet.
+// Holder samme farge-vokabular som hoved-bryteren (emerald=på, rose=av,
+// slate=default) så admin kan tolke loggen i ett blikk.
+function EventValuePill({ value }: { value: EventValue }) {
+  const map: Record<EventValue, { label: string; cls: string }> = {
+    on: { label: "På", cls: "bg-emerald-100 text-emerald-800 border-emerald-200" },
+    off: { label: "Av", cls: "bg-rose-100 text-rose-800 border-rose-200" },
+    default: { label: "Default", cls: "bg-slate-100 text-slate-700 border-slate-200" },
+  };
+  const m = map[value];
+  return (
+    <span
+      className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[11px] font-medium ${m.cls}`}
+      data-testid={`event-value-${value}`}
+    >
+      {m.label}
+    </span>
+  );
+}
+
+// Task #708 — Relativ tid for ferske endringer ("for 12 minutter siden")
+// med fall-back til lokal dato/tid for eldre rader. Holder UI tett uten
+// å skjule det presise tidspunktet (vises i `title`-attributtet).
+function formatEventTime(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return iso;
+  const diffMs = Date.now() - then;
+  const diffMin = Math.round(diffMs / 60_000);
+  if (diffMin < 1) return "nå nettopp";
+  if (diffMin < 60) return `for ${diffMin} min siden`;
+  const diffH = Math.round(diffMin / 60);
+  if (diffH < 24) return `for ${diffH} t siden`;
+  const diffD = Math.round(diffH / 24);
+  if (diffD < 7) return `for ${diffD} d siden`;
+  return new Date(iso).toLocaleString("nb-NO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
