@@ -6,6 +6,25 @@
 -- their canonical shape so the schema and database stay in sync, following the
 -- same idempotent pattern as `0003_blueprints_and_visual_engine.sql`.
 
+-- shared/schema/system.ts :: emailTemplates
+-- Created here so that `drizzle-kit migrate` can apply the chain on a fresh
+-- DB. The table was previously introduced via `db:push` only, leaving the
+-- RENAME CONSTRAINT below referring to a missing relation.
+CREATE TABLE IF NOT EXISTS "email_templates" (
+  "id" varchar PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+  "type" text NOT NULL,
+  "name" text NOT NULL,
+  "subject" text NOT NULL,
+  "html_content" text NOT NULL,
+  "design_json" jsonb,
+  "variables" text[] DEFAULT '{}'::text[],
+  "is_active" boolean DEFAULT true,
+  "updated_at" timestamp DEFAULT now() NOT NULL,
+  "created_at" timestamp DEFAULT now() NOT NULL,
+  CONSTRAINT "email_templates_type_key" UNIQUE("type")
+);
+CREATE INDEX IF NOT EXISTS "email_templates_type_idx" ON "email_templates" ("type");
+
 -- shared/schema/content.ts :: imageVariants
 CREATE TABLE IF NOT EXISTS "image_variants" (
   "id" varchar PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,

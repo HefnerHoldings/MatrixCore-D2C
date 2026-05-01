@@ -1076,3 +1076,32 @@ for éngangs øre/kroner-data-korreksjon.
 **Migrasjons-journal komplett.** `migrations/meta/_journal.json` lister
 nå alle migrasjoner 0000–0011, inkludert `0011_orders_invoicing_columns`
 som tidligere bare lå som SQL-fil uten journal-spor.
+
+**Snapshot-kjede komplett (Task #606).** `migrations/meta/0003_snapshot.json`
+til og med `0011_snapshot.json` er nå skrevet med gyldig `id`/`prevId`-kjede
+og speiler skjemaet etter hver SQL-migrasjon. `migrations/0000_organic_blob.sql`
+ble også gjenskapt fra `0000_snapshot.json` (filen manglet helt fra repoet).
+**Verifisert sluttilstand:** `npx drizzle-kit migrate` applyer alle 12
+migrasjonene rent på en frisk Postgres (alle radene havner i
+`drizzle.__drizzle_migrations`, inkl. `email_templates` og `consent_log`),
+og er dermed en fungerende reserve-kanal ved siden av primær-kanalen
+`npm run db:push`. `npx drizzle-kit check` er grønn.
+
+To tabeller var historisk skapt via `db:push` og refererte fra senere
+SQL-migrasjoner uten å ha en `CREATE TABLE` i kjeden — `email_templates`
+(referert av 0004 sin `RENAME CONSTRAINT`) og `consent_log` (referert av
+0010 sin `ALTER TABLE`). Begge er nå opprettet idempotent (`IF NOT EXISTS`)
+øverst i hhv. `0004_sync_remaining_schema_tables.sql` og
+`0010_consent_log_is_current.sql` slik at SQL-kjeden er selvforsynt for
+fresh-DB-applisering. På eksisterende DB-er (som bruker `db:push` som
+primær-kanal) er disse `CREATE TABLE`-ene no-ops siden tabellene allerede
+finnes.
+
+Hjelpe-skriptet `scripts/build_snapshots.mjs` bygger snapshotene fra bunnen
+mot en flyktig lokal Postgres: det bruker `generateMigration` for å regenerere
+0000-SQL fra eksisterende snapshot, applyer 0000–0011 i rekkefølge, og kaller
+`pgPushIntrospect` (auto-patchet inn som offentlig eksport i
+`node_modules/drizzle-kit/api.js` ved hver kjøring siden drizzle-kit 0.31.x
+skjuler symbolet) for å introspektere mellomtilstandene. Skriptet er
+resumable — hopper over allerede skrevne snapshot-filer og gjenbruker
+eksisterende `id`-er.
