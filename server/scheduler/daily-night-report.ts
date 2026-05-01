@@ -139,21 +139,31 @@ async function aggregateForFront(
     articleRows = rows;
   }
 
-  // Ad-studio render-jobber. video_render_jobs har ingen frontId og
-  // ad_campaigns har heller ingen front_id-kolonne ennå (Task #222 har ikke
-  // backfillet kampanje-tabellen). Inntil tabellen får front_id rapporterer
-  // vi kun på default-fronten for ikke å dobbel-telle på partner-fronter.
+  // Ad-studio render-jobber per front. Task #717 la til front_id på
+  // ad_campaigns; video_render_jobs arver via campaign_id-koblingen.
+  // Kampanjer uten front_id (gamle rader / null) tilskrives default-fronten
+  // for ikke å bli usynlige. Render-jobber uten campaign_id tilskrives også
+  // default-fronten siden det ikke finnes annen attribusjon.
   let adCounts: AdJobCounts = { total: 0, ok: 0, failed: 0, campaigns: [] };
-  if (isDefaultFront) {
+  {
     const rows = await db.execute(sql`
-      SELECT v.status AS status, v.campaign_id AS campaign_id
+      SELECT v.status AS status,
+             v.campaign_id AS campaign_id,
+             c.front_id AS campaign_front_id
       FROM video_render_jobs v
+      LEFT JOIN ad_campaigns c ON c.id = v.campaign_id
       WHERE v.created_at >= ${windowStart} AND v.created_at <= ${windowEnd}
     `);
-    type AdRow = { status: string; campaign_id: string | null };
+    type AdRow = { status: string; campaign_id: string | null; campaign_front_id: string | null };
     const list = rows.rows as AdRow[];
     const campaignBuckets = new Map<string, { failed: number; total: number }>();
     for (const r of list) {
+      // Effektiv front: kampanjens front_id, eller default-fronten når null.
+      const effectiveFront = r.campaign_front_id ?? (isDefaultFront ? frontId : null);
+      // Render-jobber uten kampanje-kobling regnes som default-front også.
+      const orphanGoesToDefault = r.campaign_id === null && isDefaultFront;
+      const belongsToThisFront = effectiveFront === frontId || orphanGoesToDefault;
+      if (!belongsToThisFront) continue;
       adCounts.total++;
       if (r.status === "failed" || r.status === "error") adCounts.failed++;
       else if (r.status === "completed" || r.status === "ok" || r.status === "succeeded") adCounts.ok++;
@@ -293,15 +303,18 @@ async function aggregateForFront(
     }
   }
 
-  // 4) Lav lager: stock_per_warehouse har ikke frontId, så vi rapporterer
-  //    kun på default-front for å unngå dobbel-rapportering. Aggregerer på
-  //    SKU-nivå (kolonnenavn i tabellen) — produkt-id ligger ikke her.
-  if (isDefaultFront) {
+  // 4) Lav lager: aggreges per front via warehouses.front_id (Task #717).
+  //    Lager på warehouses uten front_id arves til default-fronten for å
+  //    være bakoverkompatibelt. Aggregerer på SKU-nivå.
+  {
     const lowStock = await db.execute(sql`
-      SELECT sku, SUM(quantity)::int AS qty
-      FROM stock_per_warehouse
-      GROUP BY sku
-      HAVING SUM(quantity) <= 5
+      SELECT s.sku AS sku, SUM(s.quantity)::int AS qty
+      FROM stock_per_warehouse s
+      JOIN warehouses w ON w.id = s.warehouse_id
+      WHERE (w.front_id = ${frontId})
+         OR (w.front_id IS NULL AND ${isDefaultFront})
+      GROUP BY s.sku
+      HAVING SUM(s.quantity) <= 5
       LIMIT 10
     `);
     type LowStockRow = { sku: string; qty: number };
@@ -664,21 +677,50 @@ export async function processDailyNightReport(): Promise<NightReportResult> {
       //
       // Tenant-isolasjon: portal_users har ikke direkte kobling til fronts
       // (frontUsers er for admin-users). Tilgangen er via portalUserModules
-      // → ad_campaigns, men ad_campaigns mangler front_id (se follow-up #717).
-      // Inntil koblingen finnes, sender vi konservativt:
-      //   - Default-front: alle subscribers (alle data tilskrives default).
-      //   - Partner-fronter: ingen subscribers — kun admin-mottaker.
-      // Dette hindrer at en partner får tilsendt en annen partners rapport.
-      if (front.isDefault === true) {
-        for (const sub of subscribers) {
-          const opts: RenderOptions = {
-            modules: sub.modules,
-            campaignIds: sub.campaignIds,
-            hasUnscopedCampaigns: sub.hasUnscopedCampaigns,
-          };
-          const r = renderEmail(report, opts);
-          recipients.push({ email: sub.email, subject: r.subject, html: r.html });
+      // → ad_campaigns. Task #717 la til front_id på ad_campaigns slik at vi
+      // nå kan splitte konkret per front:
+      //   - Default-front: alle subscribers får rapporten. Per-mottaker
+      //     kampanje-filter (filterAdJobsForRecipient) bevarer gammel adferd
+      //     for de som har spesifikke kampanje-grants.
+      //   - Partner-front: kun subscribers med minst én kampanje-grant som
+      //     faktisk peker på en kampanje med matching front_id mottar
+      //     rapporten. "Unscoped" subscribers (uten kampanje-id på modulen)
+      //     regnes som admin-bredde og sender kun til default-fronten for å
+      //     hindre at en partner får tilsendt en annen partners data.
+      const frontCampaignRows = await db.execute(sql`
+        SELECT id FROM ad_campaigns WHERE front_id = ${front.id}
+      `);
+      const frontCampaignIds = new Set(
+        (frontCampaignRows.rows as Array<{ id: string }>).map((r) => r.id),
+      );
+
+      for (const sub of subscribers) {
+        let include = false;
+        let scopedCampaignIds: Set<string> = sub.campaignIds;
+        if (front.isDefault === true) {
+          include = true;
+        } else {
+          // Partner-front: krev minst én kampanje-grant på akkurat denne fronten.
+          const intersection = new Set<string>();
+          for (const cid of sub.campaignIds) {
+            if (frontCampaignIds.has(cid)) intersection.add(cid);
+          }
+          if (intersection.size > 0) {
+            include = true;
+            scopedCampaignIds = intersection;
+          }
         }
+        if (!include) continue;
+
+        const opts: RenderOptions = {
+          modules: sub.modules,
+          campaignIds: scopedCampaignIds,
+          // På partner-fronter skal "unscoped" ikke bety "se alt" — vi
+          // begrenser bestandig til de kampanjene vi nettopp matchet.
+          hasUnscopedCampaigns: front.isDefault === true ? sub.hasUnscopedCampaigns : false,
+        };
+        const r = renderEmail(report, opts);
+        recipients.push({ email: sub.email, subject: r.subject, html: r.html });
       }
 
       // Send.

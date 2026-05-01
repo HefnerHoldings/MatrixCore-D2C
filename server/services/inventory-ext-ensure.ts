@@ -32,6 +32,24 @@ export async function ensureInventoryExtTables(): Promise<void> {
       `);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS warehouses_active_idx ON warehouses (is_active)`);
 
+      // Task #717 — Front-tilhørighet for lager (idempotent ALTER + FK).
+      await db.execute(sql`ALTER TABLE warehouses ADD COLUMN IF NOT EXISTS front_id VARCHAR`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS warehouses_front_idx ON warehouses (front_id)`);
+      await db.execute(sql`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints
+            WHERE table_name = 'warehouses'
+              AND constraint_name = 'warehouses_front_id_fronts_id_fk'
+          ) THEN
+            ALTER TABLE warehouses
+              ADD CONSTRAINT warehouses_front_id_fronts_id_fk
+              FOREIGN KEY (front_id) REFERENCES fronts(id) ON DELETE SET NULL;
+          END IF;
+        END$$;
+      `);
+
       // Seed default warehouse hvis ingen finnes — gir lager-vyen et
       // sted å vise tall fra dag én uten admin-konfigurasjon.
       await db.execute(sql`
