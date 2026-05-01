@@ -378,7 +378,14 @@ export function injectWidget(html: string, s: WidgetSuggestion): string {
 }
 
 /** Auto-injiserer alle høy-konfidens forslag, returnerer oppdatert HTML +
- *  forslagslisten med `injected` oppdatert. */
+ *  forslagslisten med `injected` oppdatert.
+ *
+ *  Hopper alltid over forslag der widget-typen allerede finnes i HTML-en
+ *  — dette dobler som forsvar-i-dybden hvis et kallested skulle komme til
+ *  å mate inn forslag som ikke ble forhåndsfiltrert via `recommendWidgets`
+ *  (som normalt allerede dropper duplikat-typer). Forslagene markeres med
+ *  `injected: false` slik at frontend kan vise dem som "Allerede til
+ *  stede" hvis ønskelig. */
 export function autoInjectHighConfidence(
   html: string,
   suggestions: WidgetSuggestion[],
@@ -386,6 +393,10 @@ export function autoInjectHighConfidence(
 ): { html: string; suggestions: WidgetSuggestion[] } {
   let updatedHtml = html;
   const updated: WidgetSuggestion[] = [];
+  // Snapshot eksisterende widget-typer ÉN gang før vi starter å sette inn —
+  // ellers ville en widget vi nettopp injiserte blokkert et annet forslag
+  // av samme type i samme runde (lite sannsynlig, men deterministisk).
+  const alreadyPresent = findExistingWidgetTypes(html);
   // Sorter i posisjonsrekkefølge så vi setter inn fra slutten av dokumentet
   // — slik forskyves ikke posisjoner i suggesions vi ennå ikke har behandlet.
   const ordered = [...suggestions].sort((a, b) => {
@@ -399,6 +410,12 @@ export function autoInjectHighConfidence(
   });
   const now = new Date().toISOString();
   for (const s of ordered) {
+    if (alreadyPresent.has(s.widgetType)) {
+      // Allerede til stede — hopp over for å unngå duplikat selv om
+      // forslaget overstiger konfidens-terskelen.
+      updated.push({ ...s, injected: false });
+      continue;
+    }
     if (s.confidence >= threshold) {
       updatedHtml = injectWidget(updatedHtml, s);
       updated.push({ ...s, injected: true, injectedAt: now });

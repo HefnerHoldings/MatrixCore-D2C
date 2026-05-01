@@ -22,6 +22,47 @@ const SEGMENT_CHARS = 800;
 const DEFAULT_PROMPT_THRESHOLD = 0.85;
 const DEFAULT_ARTICLE_THRESHOLD = 0.82;
 
+// ---------------------------------------------------------------------------
+// Task #640 — test-sømmer
+// ---------------------------------------------------------------------------
+// Novelty-motoren har to tunge eksterne avhengigheter: OpenAI-embeddings
+// (`getEmbedding`) og Postgres-spørringer (`db.select(...)` mot
+// `prompt_embeddings`/`article_embeddings`/`article_blueprints`/`articles`).
+// For å kunne enhetsteste terskel-logikken (green/yellow/red ved 0.85/0.82)
+// uten å booting opp DB eller OpenAI, eksponerer vi en liten override-
+// registry. Defaultverdien er tomt objekt, slik at produksjonen er uendret.
+// Tester fyller inn én eller flere felter via `__setNoveltyTestOverrides`
+// og rydder opp med `__resetNoveltyTestOverrides` i `t.afterEach`.
+export interface NoveltyTestOverrides {
+  getEmbedding?: (text: string) => Promise<number[] | null>;
+  loadRecentPromptEmbeddings?: (excludeBlueprintId: string) => Promise<Array<{
+    id: string; blueprintId: string; embedding: number[] | null;
+  }>>;
+  loadBlueprintTitleMap?: (
+    blueprintIds: string[],
+  ) => Promise<Map<string, { title: string; slug: string | null }>>;
+  persistPromptEmbedding?: (args: {
+    blueprintId: string; promptText: string; embedding: number[];
+  }) => Promise<void>;
+  loadRecentArticleEmbeddings?: (excludeArticleId: string) => Promise<Array<{
+    id: string; articleId: string; kind: string; embedding: number[] | null;
+  }>>;
+  loadArticleTitleMap?: (
+    articleIds: string[],
+  ) => Promise<Map<string, { title: string; slug: string | null }>>;
+  loadThresholds?: () => Promise<{ prompt: number; article: number }>;
+}
+
+let __overrides: NoveltyTestOverrides = {};
+
+export function __setNoveltyTestOverrides(o: NoveltyTestOverrides): void {
+  __overrides = { ...__overrides, ...o };
+}
+
+export function __resetNoveltyTestOverrides(): void {
+  __overrides = {};
+}
+
 function statusFor(score: number, redThreshold: number): NoveltyStatus {
   const yellow = redThreshold - 0.07;
   if (score >= redThreshold) return "red";
@@ -111,40 +152,47 @@ export async function computePromptNovelty(
   promptText: string,
 ): Promise<NoveltyReport | null> {
   if (!promptText || promptText.length < 10) return null;
-  const embedding = await getEmbedding(promptText);
+  const embedding = await (__overrides.getEmbedding ?? getEmbedding)(promptText);
   if (!embedding) return null;
 
-  const { prompt: redThreshold } = await getThresholds();
+  const { prompt: redThreshold } = await (__overrides.loadThresholds ?? getThresholds)();
 
-  const recent = await db
-    .select({
-      id: promptEmbeddings.id,
-      blueprintId: promptEmbeddings.blueprintId,
-      embedding: promptEmbeddings.embedding,
-    })
-    .from(promptEmbeddings)
-    .where(ne(promptEmbeddings.blueprintId, blueprintId))
-    .orderBy(desc(promptEmbeddings.createdAt))
-    .limit(RECENT_PROMPT_LIMIT);
+  const recent = __overrides.loadRecentPromptEmbeddings
+    ? await __overrides.loadRecentPromptEmbeddings(blueprintId)
+    : await db
+        .select({
+          id: promptEmbeddings.id,
+          blueprintId: promptEmbeddings.blueprintId,
+          embedding: promptEmbeddings.embedding,
+        })
+        .from(promptEmbeddings)
+        .where(ne(promptEmbeddings.blueprintId, blueprintId))
+        .orderBy(desc(promptEmbeddings.createdAt))
+        .limit(RECENT_PROMPT_LIMIT);
 
   const blueprintIds = Array.from(new Set(recent.map((r) => r.blueprintId)));
-  const titleMap = new Map<string, { title: string; slug: string | null }>();
-  if (blueprintIds.length) {
-    // Slå opp blueprint + tilhørende publisert artikkel-slug i én join, slik at
-    // wizard-lenken peker på den faktiske artikkelens slug (ikke article-id).
-    const bps = await db.select({
-      id: articleBlueprints.id,
-      angleTitle: articleBlueprints.angleTitle,
-      primaryKeyword: articleBlueprints.primaryKeyword,
-      articleSlug: articles.slug,
-    })
-      .from(articleBlueprints)
-      .leftJoin(articles, eq(articles.id, articleBlueprints.articleId));
-    for (const b of bps) {
-      titleMap.set(b.id, {
-        title: b.angleTitle || b.primaryKeyword || "Tidligere blueprint",
-        slug: b.articleSlug ?? null,
-      });
+  let titleMap: Map<string, { title: string; slug: string | null }>;
+  if (__overrides.loadBlueprintTitleMap) {
+    titleMap = await __overrides.loadBlueprintTitleMap(blueprintIds);
+  } else {
+    titleMap = new Map<string, { title: string; slug: string | null }>();
+    if (blueprintIds.length) {
+      // Slå opp blueprint + tilhørende publisert artikkel-slug i én join, slik at
+      // wizard-lenken peker på den faktiske artikkelens slug (ikke article-id).
+      const bps = await db.select({
+        id: articleBlueprints.id,
+        angleTitle: articleBlueprints.angleTitle,
+        primaryKeyword: articleBlueprints.primaryKeyword,
+        articleSlug: articles.slug,
+      })
+        .from(articleBlueprints)
+        .leftJoin(articles, eq(articles.id, articleBlueprints.articleId));
+      for (const b of bps) {
+        titleMap.set(b.id, {
+          title: b.angleTitle || b.primaryKeyword || "Tidligere blueprint",
+          slug: b.articleSlug ?? null,
+        });
+      }
     }
   }
 
@@ -168,11 +216,15 @@ export async function computePromptNovelty(
 
   // Persist embedding for fremtidige sammenlikninger
   try {
-    await db.insert(promptEmbeddings).values({
-      blueprintId,
-      promptText,
-      embedding,
-    });
+    if (__overrides.persistPromptEmbedding) {
+      await __overrides.persistPromptEmbedding({ blueprintId, promptText, embedding });
+    } else {
+      await db.insert(promptEmbeddings).values({
+        blueprintId,
+        promptText,
+        embedding,
+      });
+    }
   } catch (err) {
     logger.warn("Novelty", "Persist prompt embedding failed", { error: String(err), blueprintId });
   }
@@ -212,36 +264,44 @@ export async function computeArticleNovelty(
   const introText = extractIntro(contentHtml);
   const conclusionText = extractConclusion(contentHtml);
 
+  const embedFn = __overrides.getEmbedding ?? getEmbedding;
   const [fullEmb, introEmb, conclEmb] = await Promise.all([
-    getEmbedding(fullText),
-    getEmbedding(introText),
-    getEmbedding(conclusionText),
+    embedFn(fullText),
+    embedFn(introText),
+    embedFn(conclusionText),
   ]);
   if (!fullEmb) return null;
 
-  const { article: redThreshold } = await getThresholds();
+  const { article: redThreshold } = await (__overrides.loadThresholds ?? getThresholds)();
 
-  const recent = await db
-    .select({
-      id: articleEmbeddings.id,
-      articleId: articleEmbeddings.articleId,
-      kind: articleEmbeddings.kind,
-      embedding: articleEmbeddings.embedding,
-    })
-    .from(articleEmbeddings)
-    .where(and(
-      ne(articleEmbeddings.articleId, articleId),
-    ))
-    .orderBy(desc(articleEmbeddings.createdAt))
-    .limit(RECENT_ARTICLE_LIMIT);
+  const recent = __overrides.loadRecentArticleEmbeddings
+    ? await __overrides.loadRecentArticleEmbeddings(articleId)
+    : await db
+        .select({
+          id: articleEmbeddings.id,
+          articleId: articleEmbeddings.articleId,
+          kind: articleEmbeddings.kind,
+          embedding: articleEmbeddings.embedding,
+        })
+        .from(articleEmbeddings)
+        .where(and(
+          ne(articleEmbeddings.articleId, articleId),
+        ))
+        .orderBy(desc(articleEmbeddings.createdAt))
+        .limit(RECENT_ARTICLE_LIMIT);
 
   const articleIds = Array.from(new Set(recent.map((r) => r.articleId)));
-  const titleMap = new Map<string, { title: string; slug: string | null }>();
-  if (articleIds.length) {
-    const arts = await db.select({
-      id: articles.id, title: articles.title, slug: articles.slug,
-    }).from(articles);
-    for (const a of arts) titleMap.set(a.id, { title: a.title || "Tidligere artikkel", slug: a.slug });
+  let titleMap: Map<string, { title: string; slug: string | null }>;
+  if (__overrides.loadArticleTitleMap) {
+    titleMap = await __overrides.loadArticleTitleMap(articleIds);
+  } else {
+    titleMap = new Map<string, { title: string; slug: string | null }>();
+    if (articleIds.length) {
+      const arts = await db.select({
+        id: articles.id, title: articles.title, slug: articles.slug,
+      }).from(articles);
+      for (const a of arts) titleMap.set(a.id, { title: a.title || "Tidligere artikkel", slug: a.slug });
+    }
   }
 
   const sims: NoveltyNeighbor[] = [];
