@@ -438,12 +438,22 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "fakt-abo",   label: "Faktura & abonnement", icon: <span>$</span>, active: isActive("fakt-abo") },
         { id: "sso",        label: "SSO & MFA",           icon: <span>✓</span>, active: isActive("sso") },
         { id: "team",       label: "Team & roller",       icon: <span>◐</span>, active: isActive("team") },
-        // Task #607 — Brandbook synliggjort som nav-item under ORG (åpner BrandbookPage).
-        { id: "brandbook",  label: "Brandbook",           icon: <span>◈</span>, active: isActive("brandbook") },
         // Task #607 — Network-admin og Plattform-fakturering flyttet hit fra
         // MULTI-FRONT, og gjemt bak superadmin-rolle-sjekk i NerveShell.
         { id: "network",               label: "Network-admin",        icon: <span>◑</span>, active: isActive("network"), requiresSuperAdmin: true },
         { id: "plattform-fakturering", label: "Plattform-fakturering", icon: <span>$</span>, active: isActive("plattform-fakturering"), requiresSuperAdmin: true },
+      ],
+    },
+    {
+      // Task #609 — Samlet "Merkevare-kontekst"-seksjon. Tre flater som
+      // styrer all AI-genering: Brandbook (visuell + verbal merkevare),
+      // AI-stemme (Kaptein system-prompt-overrides) og Annonse-DNA
+      // (kreativ-DNA-katalog som driver ad-generering).
+      label: "MERKEVARE",
+      items: [
+        { id: "brandbook",   label: "Brandbook",     icon: <span>◈</span>, active: isActive("brandbook") },
+        { id: "ai-stemme",   label: "AI-stemme",     icon: <span>◇</span>, active: isActive("ai-stemme") },
+        { id: "annonse-dna", label: "Annonse-DNA",   icon: <span>※</span>, active: isActive("annonse-dna") },
       ],
     },
     {

@@ -1133,3 +1133,27 @@ under `requireAdmin`. Klient-hooks (`useAiPulseToday`,
 `marketing_knowledge_base` (kategori `ai_pulse`) for fremtidig
 lærings­sløyfe. Fall-back: hvis LLM feiler, brukes regelmotorens egen
 formulering og raden flagges med `llmFallbackUsed=true`.
+
+## Samlet Merkevare-kontekst-flate (Mai 2026 — task #609)
+Tre admin-systemer som styrer AI-output er samlet i én ny "MERKEVARE"-
+seksjon under MatrixCore-sidemenyen, med tre undersider:
+
+- **Brandbook** (`/admin/matrixcore/brandbook`) — eksisterende
+  `BrandbookPage`-komponent flyttet fra ORGANISASJON til den nye seksjonen.
+- **AI-stemme** (`/admin/matrixcore/ai-stemme`) — ny side som overstyrer
+  Kaptein system-prompten via `system_settings.kaptein_voice_override`.
+  Tre felter: `rolePersona`, `brandVoice`, `additionalGuidelines` (Zod-
+  validert, maks 2000 tegn pr. felt). `buildSystemPrompt` i
+  `server/kaptein-context.ts` smelter overstyringer inn etter base-prompten;
+  uten overstyringer er oppførselen identisk med før. GET/PUT-endepunkter
+  ligger på `/api/admin/kaptein/voice-config` (krever admin-sesjon).
+- **Annonse-DNA** (`/admin/matrixcore/annonse-dna`) — gjenbruker den
+  eksisterende `CreativeDnaSection` (eksportert fra `KreativIntelligensTab.tsx`,
+  fortsatt nås under Marked-hub-en) for å vise creative-DNA-katalogen i
+  Merkevare-konteksten.
+
+Alle tre flater renderer felles forklarings-banner og krysslenker fra
+`client/src/pages/admin/_shell/_MerkevareKontekst.tsx`, slik at brukeren
+ser hvordan de tre systemene henger sammen og kan hoppe direkte mellom
+dem. Datamodellene er ikke slått sammen — flata er rent organisatorisk +
+en ny system_settings-nøkkel for AI-stemme-overstyringer.

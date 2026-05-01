@@ -67,10 +67,14 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       kunnskapsbase:       "Kunnskapsbase",
       // Task #449 — GDPR-saker (DSAR) kø
       gdpr: "GdprSaker",
-      // Task #607 — Brandbook synlig som nav-item under MatrixCore → ORG.
-      // Wrapper i _shell/Brandbook.tsx pakker BrandbookPage-komponenten i
-      // standard NerveShell.
+      // Task #607 — Brandbook synlig som nav-item under MatrixCore.
+      // Task #609 — Flyttet til ny "MERKEVARE"-seksjon, sammen med to
+      // søsken-flater (AI-stemme og Annonse-DNA) som samles i én kontekst-
+      // flate. Wrapperne i `_shell/` pakker hver av sidene i NerveShell og
+      // legger på felles forklarings-banner + krysslenker.
       brandbook: "Brandbook",
+      "ai-stemme": "AiStemme",
+      "annonse-dna": "AnnonseDna",
     },
   },
   nettbutikk: {

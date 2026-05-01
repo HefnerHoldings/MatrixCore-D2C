@@ -78,6 +78,11 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     // ruter til kanoniske hub-sider. Synlighet styres i `_shell.tsx` via
     // `requiresSuperAdmin`-filter; navBridge gir bare URL-mapping.
     brandbook: { kind: "hubPage", hub: "matrixcore", page: "brandbook" },
+    // Task #609 — Merkevare-seksjon: AI-stemme + Annonse-DNA er de andre to
+    // flatene under MERKEVARE (Brandbook over). Hver er en hub-page i
+    // MatrixCore slik at sidebar-klikk router korrekt.
+    "ai-stemme": { kind: "hubPage", hub: "matrixcore", page: "ai-stemme" },
+    "annonse-dna": { kind: "hubPage", hub: "matrixcore", page: "annonse-dna" },
     network: { kind: "hubPage", hub: "matrixcore", page: "network" },
     "plattform-fakturering": { kind: "hubPage", hub: "matrixcore", page: "plattform-fakturering" },
   },
