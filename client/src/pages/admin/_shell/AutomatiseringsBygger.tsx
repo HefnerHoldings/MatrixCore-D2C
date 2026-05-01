@@ -139,6 +139,68 @@ type CanvasNode = {
 // følger bare den grenen som matcher evalueringsresultatet.
 type CanvasEdge = { from: string; to: string; branch?: "true" | "false" };
 
+// Task #694 — Områder/grupper. Et område er et navngitt, fargekodet
+// rektangel som visuelt kan omslutte flere noder. Når område-headeren
+// dras, flyttes alle noder hvis bbox ligger inni området ved drag-start
+// sammen med rektangelet (delta-flytting). Resize bruker samme
+// snap-til-nabo + hjelpelinjer som enkelt-noder. Områdene lagres på
+// `automation_flows.settings.areas` (separate fra nodes/edges) slik at
+// runner-en — som kun leser nodes/edges + type/kind/config — ignorerer
+// dem helt. Engine-feltet «settings» eksisterer allerede i schema og
+// passerer rett gjennom PATCH-endepunktet via insertAutomationFlowSchema.
+type CanvasArea = {
+  id: string;
+  name: string;
+  color: string;   // hex: "#06b6d4" osv. Headeren bruker den rene fargen,
+                    // kroppen får en alpha-tonet versjon (areaBodyBg).
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+// Min-størrelser holder navn lesbart og garanterer plass til minst én
+// node + headeren. Tall valgt som multipler av GRID_SIZE (24) slik at
+// resize alltid lander på grid uten ekstra justeringer.
+const MIN_AREA_W = 240;       // 10 * GRID_SIZE
+const MIN_AREA_H = 168;       // 7  * GRID_SIZE — header (28) + node (92) + luft
+const DEFAULT_AREA_W = 384;   // 16 * GRID_SIZE — komfortabel for 1–2 nodebredder
+const DEFAULT_AREA_H = 240;   // 10 * GRID_SIZE — passer to NODE_H + header
+const AREA_HEADER_H = 28;     // høyden på drag-handle-stripen øverst i området
+
+// En liten, kuratert palett — admin slipper å slite med fargevalg, og
+// likhet mellom områder blir tydelig (samme farge = samme «tema»).
+const AREA_COLORS: Array<{ value: string; label: string }> = [
+  { value: "#06b6d4", label: "Cyan" },
+  { value: "#10b981", label: "Grønn" },
+  { value: "#a855f7", label: "Lilla" },
+  { value: "#f59e0b", label: "Gul" },
+  { value: "#ef4444", label: "Rød" },
+  { value: "#64748b", label: "Skifer" },
+];
+const DEFAULT_AREA_COLOR = AREA_COLORS[0].value;
+
+// Bbox-containment med 0-toleranse — noden må ligge HELT inni området
+// for å regnes som medlem ved område-drag. Bevisst strengt: en node som
+// stikker ut blir ikke med, slik at admin enkelt kan «trekke ut» en
+// node ved å flytte den litt over kanten før område-dragen.
+function nodeIsInsideArea(n: CanvasNode, a: CanvasArea): boolean {
+  return n.x >= a.x
+      && n.y >= a.y
+      && n.x + nodeW(n) <= a.x + a.w
+      && n.y + nodeH(n) <= a.y + a.h;
+}
+
+// Hex-farge → rgba med ~10 % alpha for kropp-bakgrunnen. Holder området
+// tydelig synlig uten å maskere noder eller edge-stilene under.
+function areaBodyBg(hex: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return "rgba(148,163,184,0.10)";
+  const num = parseInt(m[1], 16);
+  const r = (num >> 16) & 0xff, g = (num >> 8) & 0xff, b = num & 0xff;
+  return `rgba(${r}, ${g}, ${b}, 0.10)`;
+}
+
 const ACTION_PALETTE: Array<{ kind: string; label: string; icon: string; hint: string }> = [
   { kind: "send_email", label: "Send e-post", icon: "✉", hint: "Resend-integrasjon" },
   { kind: "send_sms",   label: "Send SMS",    icon: "✆", hint: "Twilio-integrasjon" },
@@ -165,6 +227,12 @@ const MIN_NODE_H = 72;   // 3 * GRID_SIZE
 // og nye resizede noder.
 function nodeW(n: { w?: number }): number { return n.w ?? NODE_W; }
 function nodeH(n: { h?: number }): number { return n.h ?? NODE_H; }
+
+// Task #694 — Generisk «rektangel» som dekker både CanvasNode og
+// CanvasArea i snap-/guide-helperne. id er obligatorisk slik at vi
+// kan ekskludere det dratte/resizede objektet fra naboliste-iterasjon
+// uten å sammenligne på objektreferanse.
+type SnapRect = { id: string; x: number; y: number; w?: number; h?: number };
 // Task #658 — Snap-til-rutenett. Matcher background-size:24px_24px på
 // canvas-en, så noder klikker visuelt mot bakgrunnen og JSON-en holdes ren
 // (heltall på 24-grid i stedet for vilkårlige musekoordinater).
@@ -281,11 +349,13 @@ const HORIZONTAL_EDGE_ORDER: HorizontalGuideEdge[] = ["T", "M", "B"];
 // "ne" inkluderer både "n" og "e") og som data-attribut/test-id.
 type ResizeDir = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
-function computeDragGuides(dragged: CanvasNode, others: CanvasNode[]): DragGuides {
+function computeDragGuides(dragged: SnapRect, others: SnapRect[]): DragGuides {
   // Task #688 + #689 — Sporer hvilken kant av den dratte noden som låste
   // seg mot hver hjelpelinje (V/M/H eller T/M/B), og bruker per-node
   // størrelse via nodeW/nodeH slik at resizable noder også gir korrekte
   // guides langs sine egne kanter.
+  // Task #694 — Tar nå generisk SnapRect slik at både noder og områder
+  // kan beregnes mot hverandre med samme helper.
   const vertMap = new Map<number, Set<VerticalGuideEdge>>();
   const horzMap = new Map<number, Set<HorizontalGuideEdge>>();
   const dw = nodeW(dragged), dh = nodeH(dragged);
@@ -355,9 +425,11 @@ function computeDragGuides(dragged: CanvasNode, others: CanvasNode[]): DragGuide
 // traff. Vi bygger candidate-lister dynamisk basert på `dir` slik at en
 // kant som ikke er aktiv (f.eks. V når vi kun resizer fra E) ikke kan
 // vises som en guide.
+// Task #694 — Tar nå generisk SnapRect så områder kan resizes mot
+// andre områder med samme helper (områder bruker kun "se"-håndtak).
 function computeResizeGuides(
-  resized: CanvasNode,
-  others: CanvasNode[],
+  resized: SnapRect,
+  others: SnapRect[],
   dir: ResizeDir,
 ): DragGuides {
   const vertMap = new Map<number, Set<VerticalGuideEdge>>();
@@ -423,7 +495,7 @@ function snapDragPosition(
   rawX: number,
   rawY: number,
   draggedId: string,
-  others: CanvasNode[],
+  others: SnapRect[],
 ): { x: number; y: number } {
   // Task #689 — Bruker den dratte nodens egen w/h så snap-offsetene til
   // midt/høyre/bunn matcher faktisk størrelse hvis noden er resized.
@@ -487,8 +559,12 @@ function snapResizeSize(
   rawW: number,
   rawH: number,
   dir: ResizeDir,
-  resized: CanvasNode,
-  others: CanvasNode[],
+  resized: SnapRect,
+  others: SnapRect[],
+  // Task #694 — minW/minH kommer som parameter slik at områder kan
+  // bruke MIN_AREA_W/MIN_AREA_H uten å duplisere helperen.
+  minW: number = MIN_NODE_W,
+  minH: number = MIN_NODE_H,
 ): { x: number; y: number; w: number; h: number } {
   const hasE = dir.includes("e");
   const hasW = dir.includes("w");
@@ -552,7 +628,7 @@ function snapResizeSize(
       const dist = Math.abs(c.value - ox);
       if (dist > GUIDE_TOLERANCE) continue;
       const r = c.apply(ox);
-      if (r.w < MIN_NODE_W) continue;
+      if (r.w < minW) continue;
       if (r.x < 0) continue;
       if (!bestX || dist < bestX.dist) bestX = { dist, ...r };
     }
@@ -560,7 +636,7 @@ function snapResizeSize(
       const dist = Math.abs(c.value - oy);
       if (dist > GUIDE_TOLERANCE) continue;
       const r = c.apply(oy);
-      if (r.h < MIN_NODE_H) continue;
+      if (r.h < minH) continue;
       if (r.y < 0) continue;
       if (!bestY || dist < bestY.dist) bestY = { dist, ...r };
     }
@@ -584,15 +660,15 @@ function snapResizeSize(
     resW = right - left;
   }
   // Min-størrelse + canvas-clamp, alltid med fastlåst anker bevart.
-  if (resW < MIN_NODE_W) {
+  if (resW < minW) {
     if (hasW && !hasE) {
-      resX = (fixedRight ?? rawX + rawW) - MIN_NODE_W;
+      resX = (fixedRight ?? rawX + rawW) - minW;
     }
-    resW = MIN_NODE_W;
+    resW = minW;
   }
   if (resX < 0) {
     if (hasW && fixedRight !== null) {
-      resW = Math.max(MIN_NODE_W, fixedRight - 0);
+      resW = Math.max(minW, fixedRight - 0);
     }
     resX = 0;
   }
@@ -615,15 +691,15 @@ function snapResizeSize(
     resY = top;
     resH = bottom - top;
   }
-  if (resH < MIN_NODE_H) {
+  if (resH < minH) {
     if (hasN && !hasS) {
-      resY = (fixedBottom ?? rawY + rawH) - MIN_NODE_H;
+      resY = (fixedBottom ?? rawY + rawH) - minH;
     }
-    resH = MIN_NODE_H;
+    resH = minH;
   }
   if (resY < 0) {
     if (hasN && fixedBottom !== null) {
-      resH = Math.max(MIN_NODE_H, fixedBottom - 0);
+      resH = Math.max(minH, fixedBottom - 0);
     }
     resY = 0;
   }
@@ -693,18 +769,50 @@ function autoLayoutNodes(nodes: CanvasNode[], edges: CanvasEdge[]): CanvasNode[]
   });
 }
 
-function defaultGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+function defaultGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: CanvasEdge[]; areas: CanvasArea[] } {
   const triggerLabel = TRIGGER_LABELS[flow.trigger] ?? flow.trigger;
   return {
     nodes: [{ id: newId(), type: "trigger", kind: flow.trigger, label: triggerLabel, x: AUTO_X0, y: AUTO_Y0, config: {} }],
     edges: [],
+    areas: [],
   };
 }
 
-function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+// Task #694 — Plukker ut områder fra `flow.settings.areas`. Saneres
+// hardt: navn fallbackes til "Område", farge må være i AREA_COLORS,
+// og w/h klemmes til MIN_AREA_W/H slik at en korrupt rad aldri kan
+// rendre et 0-piksel område som blir umulig å klikke.
+function normaliseAreas(flow: AutomationFlowRow): CanvasArea[] {
+  const settings = (flow.settings && typeof flow.settings === "object")
+    ? (flow.settings as Record<string, unknown>)
+    : {};
+  const raw = Array.isArray(settings.areas) ? (settings.areas as Array<Record<string, unknown>>) : [];
+  const validColors = new Set(AREA_COLORS.map((c) => c.value));
+  return raw
+    .map((a, i): CanvasArea | null => {
+      if (typeof a.x !== "number" || typeof a.y !== "number") return null;
+      const w = typeof a.w === "number" ? Math.max(MIN_AREA_W, snapToGrid(a.w)) : DEFAULT_AREA_W;
+      const h = typeof a.h === "number" ? Math.max(MIN_AREA_H, snapToGrid(a.h)) : DEFAULT_AREA_H;
+      const colorRaw = typeof a.color === "string" ? a.color : DEFAULT_AREA_COLOR;
+      const color = validColors.has(colorRaw) ? colorRaw : DEFAULT_AREA_COLOR;
+      return {
+        id: typeof a.id === "string" ? a.id : `area_${i}`,
+        name: typeof a.name === "string" && a.name.trim().length > 0 ? a.name : "Område",
+        color,
+        x: Math.max(0, snapToGrid(a.x)),
+        y: Math.max(0, snapToGrid(a.y)),
+        w,
+        h,
+      };
+    })
+    .filter((a): a is CanvasArea => a !== null);
+}
+
+function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: CanvasEdge[]; areas: CanvasArea[] } {
   const rawNodes = Array.isArray(flow.nodes) ? (flow.nodes as Array<Record<string, unknown>>) : [];
   const rawEdges = Array.isArray(flow.edges) ? (flow.edges as Array<Record<string, unknown>>) : [];
-  if (rawNodes.length === 0) return defaultGraph(flow);
+  const areas = normaliseAreas(flow);
+  if (rawNodes.length === 0) return { ...defaultGraph(flow), areas };
   // Track whether any imported node mangler x/y — i så fall auto-layouter
   // vi hele grafen i stedet for å sprute fallback-koordinater (som lett
   // overlapper med eksisterende noder som hadde x/y).
@@ -743,7 +851,7 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
         : { from: e.from as string, to: e.to as string };
     });
   const finalNodes = needsAutoLayout ? autoLayoutNodes(nodes, edges) : nodes;
-  return { nodes: finalNodes, edges };
+  return { nodes: finalNodes, edges, areas };
 }
 
 function nodeLabel(n: CanvasNode): string {
@@ -773,6 +881,31 @@ function FlowEditor({ flow, onClose, onSaved }: {
   const [nodes, setNodes] = useState<CanvasNode[]>(initial.nodes);
   const [edges, setEdges] = useState<CanvasEdge[]>(initial.edges);
   const [selectedId, setSelectedId] = useState<string | null>(initial.nodes[0]?.id ?? null);
+  // Task #694 — Områder (grupper) som visuelt rammer inn noder. Lagres i
+  // `flow.settings.areas` slik at runner-en (som kun leser nodes/edges +
+  // type/kind/config) ignorerer dem fullstendig. selectedAreaId er
+  // gjensidig utelukkende med selectedId for inspector-visning: å
+  // klikke en node nullstiller selectedAreaId og omvendt.
+  const [areas, setAreas] = useState<CanvasArea[]>(initial.areas);
+  const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
+  const [dragAreaId, setDragAreaId] = useState<string | null>(null);
+  const [resizeAreaId, setResizeAreaId] = useState<string | null>(null);
+  // Pointer-offset i world-koords ved drag-start. dragAreaStartRef
+  // husker hvilke noder som lå innenfor området ved drag-start (snapshot
+  // av medlemmer) slik at områdets bevegelse drar dem med uten å re-
+  // beregne medlemskap underveis (et nabo-område som tilfeldigvis
+  // krysser banen ville ellers «stjålet» noder midt i draget).
+  const areaDragOffset = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  const dragAreaStartRef = useRef<{
+    areaId: string;
+    areaX: number;
+    areaY: number;
+    memberIds: string[];
+    memberOriginById: Record<string, { x: number; y: number }>;
+  } | null>(null);
+  const resizeAreaStartRef = useRef<{
+    id: string; w: number; h: number; pointerX: number; pointerY: number;
+  } | null>(null);
   // Branch-aware connect-state: når brukeren klikker «Koble →» på en
   // branch-node må vi vite hvilken gren (true/false) den nye edge-en
   // representerer. For andre noder er branch-feltet null.
@@ -836,8 +969,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // gjennom egne input-felt og dekkes ikke av Ctrl+Z (samme oppførsel som
   // f.eks. Figma der formularverdier har sin egen undo-historikk).
   const UNDO_LIMIT = 50;
-  const [undoStack, setUndoStack] = useState<CanvasNode[][]>([]);
-  const [redoStack, setRedoStack] = useState<CanvasNode[][]>([]);
+  // Task #694 — Snapshots inkluderer både noder og områder.
+  const [undoStack, setUndoStack] = useState<{ nodes: CanvasNode[]; areas: CanvasArea[] }[]>([]);
+  const [redoStack, setRedoStack] = useState<{ nodes: CanvasNode[]; areas: CanvasArea[] }[]>([]);
   // Snapshot av `nodes` ved drag-start. Brukes til å pushe ÉN entry per
   // dra-operasjon (i stedet for én per pointermove) når brukeren slipper.
   const dragStartNodesRef = useRef<CanvasNode[] | null>(null);
@@ -869,14 +1003,25 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setUndoStack([]);
     setRedoStack([]);
   }, [initial]);
-  const dirty = JSON.stringify({ nodes, edges }) !== baseline;
+  // Task #694 — Inkluderer areas i dirty-sjekken slik at lagre-knappen
+  // også reagerer på områder (opprett/flytt/resize/navnebytte/farge).
+  const dirty = JSON.stringify({ nodes, edges, areas }) !== baseline;
 
   function snapshotNodes(arr: CanvasNode[]): CanvasNode[] {
     return arr.map((n) => ({ ...n, config: { ...(n.config ?? {}) } }));
   }
-  function pushUndoSnapshot(prev: CanvasNode[]) {
+  // Task #694 — Undo/redo-snapshot. Vi snapshotter både noder og områder
+  // i ÉN entry slik at en område-flytting (som drar med seg medlems-
+  // noder) kan rulles tilbake i én operasjon. Eksisterende node-bare
+  // entries (palette-add, auto-layout) bruker `areas: areas` snapshot
+  // av gjeldende areas via pushUndoSnapshot/onPointerUp-stien.
+  type EditorSnapshot = { nodes: CanvasNode[]; areas: CanvasArea[] };
+  function snapshotState(): EditorSnapshot {
+    return { nodes: snapshotNodes(nodes), areas: areas.map((a) => ({ ...a })) };
+  }
+  function pushUndoSnapshot(_prev: CanvasNode[]) {
     setUndoStack((s) => {
-      const next = [...s, snapshotNodes(prev)];
+      const next = [...s, snapshotState()];
       if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
       return next;
     });
@@ -886,23 +1031,25 @@ function FlowEditor({ flow, onClose, onSaved }: {
     if (undoStack.length === 0) return;
     const last = undoStack[undoStack.length - 1];
     setRedoStack((r) => {
-      const next = [...r, snapshotNodes(nodes)];
+      const next = [...r, snapshotState()];
       if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
       return next;
     });
     setUndoStack((s) => s.slice(0, -1));
-    setNodes(last);
+    setNodes(last.nodes);
+    setAreas(last.areas);
   }
   function redo() {
     if (redoStack.length === 0) return;
     const next = redoStack[redoStack.length - 1];
     setUndoStack((s) => {
-      const out = [...s, snapshotNodes(nodes)];
+      const out = [...s, snapshotState()];
       if (out.length > UNDO_LIMIT) out.splice(0, out.length - UNDO_LIMIT);
       return out;
     });
     setRedoStack((r) => r.slice(0, -1));
-    setNodes(next);
+    setNodes(next.nodes);
+    setAreas(next.areas);
   }
 
   // Task #670 — Hjelpelinjer + kollisjons-feedback.
@@ -930,6 +1077,19 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // seg under resize). Bruker dragId/resizeId + nodes som dependencies,
   // så linjene oppdateres på hver pointer-move.
   const dragGuides = useMemo<DragGuides | null>(() => {
+    // Task #694 — Område-resize/-drag bruker andre områder som
+    // snap-naboer. Det matcher snap-logikken i pointer-move-handleren
+    // og lar admin justere et område presist mot et annet.
+    if (resizeAreaId) {
+      const r = areas.find((a) => a.id === resizeAreaId);
+      if (!r) return null;
+      return computeResizeGuides(r, areas.filter((a) => a.id !== resizeAreaId), "se");
+    }
+    if (dragAreaId) {
+      const d = areas.find((a) => a.id === dragAreaId);
+      if (!d) return null;
+      return computeDragGuides(d, areas);
+    }
     if (resizeId) {
       const r = nodes.find((n) => n.id === resizeId);
       if (!r) return null;
@@ -942,7 +1102,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     const dragged = nodes.find((n) => n.id === dragId);
     if (!dragged) return null;
     return computeDragGuides(dragged, nodes);
-  }, [dragId, resizeId, nodes]);
+  }, [dragId, resizeId, dragAreaId, resizeAreaId, nodes, areas]);
 
   // Forhåndshent siste run for å vise besøkte noder fra forrige kjøring.
   useEffect(() => {
@@ -1005,6 +1165,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     };
     setNodes((prev) => [...prev, n]);
     setSelectedId(id);
+    setSelectedAreaId(null);
   }
 
   function updateNode(id: string, patch: Partial<CanvasNode>) {
@@ -1018,6 +1179,89 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setNodes((prev) => prev.filter((n) => n.id !== id));
     setEdges((prev) => prev.filter((e) => e.from !== id && e.to !== id));
     if (selectedId === id) setSelectedId(null);
+  }
+
+  // ── Task #694 — Områder (grupper) ──────────────────────────────────────
+  // addArea: Plasserer et nytt område nær venstre-topp av synlig viewport
+  // i world-koordinater. Vi bruker pan/zoom slik at det dukker opp et
+  // sted admin faktisk ser, ikke i (0,0) hvis canvas er pannet langt vekk.
+  function addArea() {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const baseX = rect ? Math.max(0, snapToGrid((-pan.x + 80) / zoom)) : 80;
+    const baseY = rect ? Math.max(0, snapToGrid((-pan.y + 80) / zoom)) : 80;
+    const id = newId();
+    const next: CanvasArea = {
+      id,
+      name: `Område ${areas.length + 1}`,
+      color: DEFAULT_AREA_COLOR,
+      x: baseX,
+      y: baseY,
+      w: DEFAULT_AREA_W,
+      h: DEFAULT_AREA_H,
+    };
+    pushUndoSnapshot(nodes);
+    setAreas((prev) => [...prev, next]);
+    setSelectedAreaId(id);
+    setSelectedId(null);
+  }
+  function updateArea(id: string, patch: Partial<CanvasArea>) {
+    setAreas((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  }
+  function removeArea(id: string) {
+    pushUndoSnapshot(nodes);
+    setAreas((prev) => prev.filter((a) => a.id !== id));
+    if (selectedAreaId === id) setSelectedAreaId(null);
+  }
+
+  // Pointer-down på område-headeren: starter drag og snapshotter både
+  // områdets startposisjon og posisjonene til alle medlemsnoder. Vi
+  // bruker `nodeIsInsideArea` med startposisjonene slik at medlemskap
+  // er låst til drag-start (et nabo-område som krysses underveis
+  // skal ikke «stjele» noder).
+  function onPointerDownAreaHeader(e: React.PointerEvent, a: CanvasArea) {
+    if ((e.target as HTMLElement).closest("[data-no-drag]")) return;
+    if (spaceDownRef.current || e.button === 1) return;
+    e.stopPropagation();
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const worldX = (e.clientX - rect.left - pan.x) / zoom;
+    const worldY = (e.clientY - rect.top - pan.y) / zoom;
+    areaDragOffset.current = { dx: worldX - a.x, dy: worldY - a.y };
+    const memberIds: string[] = [];
+    const memberOriginById: Record<string, { x: number; y: number }> = {};
+    for (const n of nodes) {
+      if (nodeIsInsideArea(n, a)) {
+        memberIds.push(n.id);
+        memberOriginById[n.id] = { x: n.x, y: n.y };
+      }
+    }
+    dragAreaStartRef.current = {
+      areaId: a.id,
+      areaX: a.x,
+      areaY: a.y,
+      memberIds,
+      memberOriginById,
+    };
+    setDragAreaId(a.id);
+    setSelectedAreaId(a.id);
+    setSelectedId(null);
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  }
+  // Pointer-down på område-resize-handtaket. Symmetrisk med node-resize.
+  function onPointerDownAreaResize(e: React.PointerEvent, a: CanvasArea) {
+    e.stopPropagation();
+    e.preventDefault();
+    setResizeAreaId(a.id);
+    setSelectedAreaId(a.id);
+    setSelectedId(null);
+    resizeAreaStartRef.current = {
+      id: a.id,
+      w: a.w,
+      h: a.h,
+      pointerX: e.clientX,
+      pointerY: e.clientY,
+    };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   }
 
   function startConnect(id: string, branch: "true" | "false" | null = null) {
@@ -1057,6 +1301,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     if (!node) return;
     setTab("canvas");
     setSelectedId(nodeId);
+    setSelectedAreaId(null);
     setFlashId(nodeId);
     window.setTimeout(() => {
       setFlashId((cur) => (cur === nodeId ? null : cur));
@@ -1097,6 +1342,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     dragOriginRef.current = { id: n.id, x: n.x, y: n.y };
     setDragId(n.id);
     setSelectedId(n.id);
+    setSelectedAreaId(null);
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   }
   function onPointerDownCanvas(e: React.PointerEvent) {
@@ -1111,6 +1357,55 @@ function FlowEditor({ flow, onClose, onSaved }: {
     if (panStateRef.current) {
       const ps = panStateRef.current;
       setPan({ x: ps.panX + (e.clientX - ps.startX), y: ps.panY + (e.clientY - ps.startY) });
+      return;
+    }
+    // Task #694 — Område-resize. Symmetrisk med node-resize, men
+    // snap-naboer er andre områder (ikke noder), og minW/minH er
+    // MIN_AREA_W/MIN_AREA_H. Områder kan ligge oppå noder, så vi
+    // tester ikke overlap mot dem.
+    if (resizeAreaId) {
+      const start = resizeAreaStartRef.current;
+      const target = areas.find((a) => a.id === resizeAreaId);
+      if (!start || !target) return;
+      const rawW = start.w + (e.clientX - start.pointerX) / zoom;
+      const rawH = start.h + (e.clientY - start.pointerY) / zoom;
+      const others = areas.filter((a) => a.id !== resizeAreaId);
+      // Områder bruker bare "se"-håndtak — venstre/topp-anker beveger
+      // seg ikke, så vi forventer at returnerte x/y matcher target.x/y.
+      const { w, h } = snapResizeSize(
+        target.x, target.y, rawW, rawH, "se", target, others, MIN_AREA_W, MIN_AREA_H,
+      );
+      updateArea(resizeAreaId, { w, h });
+      return;
+    }
+    // Task #694 — Område-drag. Beregn ny posisjon for området, så
+    // applyer samme delta på alle medlemsnoder fra drag-start
+    // snapshot. Snap kun mot andre områder (ikke noder); det gir den
+    // mest forutsigbare oppførselen siden områder typisk skal
+    // justeres mot hverandre, ikke mot enkeltnoder de inneholder.
+    if (dragAreaId) {
+      const startSnap = dragAreaStartRef.current;
+      if (!startSnap || startSnap.areaId !== dragAreaId) return;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const worldX = (e.clientX - rect.left - pan.x) / zoom;
+      const worldY = (e.clientY - rect.top - pan.y) / zoom;
+      const rawX = worldX - areaDragOffset.current.dx;
+      const rawY = worldY - areaDragOffset.current.dy;
+      const target = areas.find((a) => a.id === dragAreaId);
+      if (!target) return;
+      const otherAreas = areas.filter((a) => a.id !== dragAreaId);
+      const { x, y } = snapDragPosition(rawX, rawY, dragAreaId, [target, ...otherAreas]);
+      const dx = x - startSnap.areaX;
+      const dy = y - startSnap.areaY;
+      setAreas((prev) => prev.map((a) => (a.id === dragAreaId ? { ...a, x, y } : a)));
+      // Drag medlemsnoder med samme delta. Bruker startposisjonen så
+      // floating-point-drift ikke bygger seg opp under lange drag.
+      setNodes((prev) => prev.map((n) => {
+        const origin = startSnap.memberOriginById[n.id];
+        if (!origin) return n;
+        return { ...n, x: origin.x + dx, y: origin.y + dy };
+      }));
       return;
     }
     // Task #689 — Resize har prioritet over drag (de er gjensidig
@@ -1258,8 +1553,54 @@ function FlowEditor({ flow, onClose, onSaved }: {
           || (b.h ?? NODE_H) !== (n.h ?? NODE_H);
       });
       if (changed) {
+        // Task #694 — Områdene er ikke endret av en ren node-drag/-resize,
+        // så vi snapshotter dagens areas sammen med pre-drag-nodene.
+        const beforeAreas = areas.map((a) => ({ ...a }));
         setUndoStack((s) => {
-          const next = [...s, before];
+          const next = [...s, { nodes: before, areas: beforeAreas }];
+          if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
+          return next;
+        });
+        setRedoStack([]);
+      }
+    }
+    // Task #694 — Område-drag/-resize avsluttes. Push én undo-entry pr.
+    // område-operasjon basert på pre-drag-snapshot vi tok ved drag-start.
+    // Områdene tillater overlap (de er rene visuelle grupper), så vi
+    // gjør ikke noen anti-overlap-rollback her.
+    if (dragAreaId && dragAreaStartRef.current) {
+      const snap = dragAreaStartRef.current;
+      const cur = areas.find((a) => a.id === dragAreaId);
+      const moved = cur ? (cur.x !== snap.areaX || cur.y !== snap.areaY) : false;
+      if (moved) {
+        // Bygg pre-drag-snapshot: området med start-pos + medlemsnoder
+        // med start-pos. Andre noder/områder beholder dagens verdi.
+        const beforeAreas = areas.map((a) =>
+          a.id === dragAreaId ? { ...a, x: snap.areaX, y: snap.areaY } : { ...a },
+        );
+        const beforeNodes = nodes.map((n) => {
+          const origin = snap.memberOriginById[n.id];
+          return origin ? { ...n, x: origin.x, y: origin.y } : { ...n, config: { ...(n.config ?? {}) } };
+        });
+        setUndoStack((s) => {
+          const next = [...s, { nodes: beforeNodes, areas: beforeAreas }];
+          if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
+          return next;
+        });
+        setRedoStack([]);
+      }
+    }
+    if (resizeAreaId && resizeAreaStartRef.current) {
+      const snap = resizeAreaStartRef.current;
+      const cur = areas.find((a) => a.id === resizeAreaId);
+      const changed = cur ? (cur.w !== snap.w || cur.h !== snap.h) : false;
+      if (changed) {
+        const beforeAreas = areas.map((a) =>
+          a.id === resizeAreaId ? { ...a, w: snap.w, h: snap.h } : { ...a },
+        );
+        const beforeNodes = snapshotNodes(nodes);
+        setUndoStack((s) => {
+          const next = [...s, { nodes: beforeNodes, areas: beforeAreas }];
           if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
           return next;
         });
@@ -1269,8 +1610,12 @@ function FlowEditor({ flow, onClose, onSaved }: {
     dragStartNodesRef.current = null;
     dragOriginRef.current = null;
     resizeStartRef.current = null;
+    dragAreaStartRef.current = null;
+    resizeAreaStartRef.current = null;
     setDragId(null);
     setResizeId(null);
+    setDragAreaId(null);
+    setResizeAreaId(null);
   }
 
   // Task #669 — Globale keyboard-snarveier. Ctrl/Cmd+Z = angre,
@@ -1297,7 +1642,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [undoStack, redoStack, nodes]);
+  }, [undoStack, redoStack, nodes, areas]);
 
   // Task #671 — Mellomromstast aktiverer pan-modus. Vi ignorerer keypress
   // i input/textarea slik at admin kan skrive mellomrom i konfig-felt.
@@ -1363,16 +1708,31 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setPan({ x: offsetX, y: offsetY });
   }
 
+  // Task #694 — Bygger lagre-payloaden med både nodes/edges og områder
+  // pakket inn i `settings.areas`. Vi merger inn evt. eksisterende
+  // settings-felter slik at andre nøkler (lagt til av andre features)
+  // ikke blir overskrevet av lagre-knappen i bygger-vinduet.
+  function buildSavePayload() {
+    const existingSettings = (flow.settings && typeof flow.settings === "object")
+      ? (flow.settings as Record<string, unknown>)
+      : {};
+    return {
+      nodes,
+      edges,
+      settings: { ...existingSettings, areas },
+    };
+  }
+
   async function onSave() {
     setSaving(true); setError(null);
     try {
       // Strip canvas-felt før lagring? Nei — runner ignorerer dem og vi
       // trenger dem ved neste åpning. Engine leser kun id/type/kind/config.
-      await adminModulesApi.updateAutomationFlow(flow.id, { nodes, edges });
+      await adminModulesApi.updateAutomationFlow(flow.id, buildSavePayload());
       // Oppdater baseline med samme snapshot vi nettopp sendte. Dette
       // tilbakestiller `dirty` slik at admin kan klikke "Kjør nå" rett
       // etter "Lagre" uten å lukke editoren.
-      setBaseline(JSON.stringify({ nodes, edges }));
+      setBaseline(JSON.stringify({ nodes, edges, areas }));
       // Task #669 — Nullstill undo/redo-historikk etter vellykket lagring.
       // Den nye serverversjonen er nå "sannheten", så å angre tilbake til
       // en pre-save-tilstand ville vært misvisende.
@@ -1391,8 +1751,8 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setRunning(true); setError(null); setVisited(new Set());
     try {
       if (dirty) {
-        await adminModulesApi.updateAutomationFlow(flow.id, { nodes, edges });
-        setBaseline(JSON.stringify({ nodes, edges }));
+        await adminModulesApi.updateAutomationFlow(flow.id, buildSavePayload());
+        setBaseline(JSON.stringify({ nodes, edges, areas }));
         // Task #669 — Som i onSave: serverversjonen er ny baseline,
         // så undo/redo-historikken er ikke lenger meningsfull.
         setUndoStack([]);
@@ -1550,6 +1910,39 @@ function FlowEditor({ flow, onClose, onSaved }: {
               </button>
             ))}
           </div>
+          {/* Task #694 — Område-palette. Ett "Nytt område" gir en
+              lavterskel måte å gruppere noder visuelt. Aktive områder
+              vises i listen under for rask navigasjon (klikk = velg). */}
+          <div className="text-[10px] tracking-wider uppercase text-slate-500 pt-2">Områder</div>
+          <button
+            onClick={addArea}
+            className="w-full text-left text-[12px] border border-dashed border-slate-300 rounded-md px-2.5 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
+            data-testid="btn-add-area"
+            title="Legg til et nytt visuelt område som kan ramme inn noder"
+          >
+            <span className="w-5 h-5 grid place-items-center rounded bg-amber-50 text-amber-700 text-[11px]">▭</span>
+            <span className="truncate">+ Nytt område</span>
+          </button>
+          {areas.length > 0 && (
+            <ul className="space-y-1" data-testid="list-flow-areas">
+              {areas.map((a) => {
+                const meta = AREA_COLORS.find((c) => c.value === a.color) ?? AREA_COLORS[0];
+                const active = selectedAreaId === a.id;
+                return (
+                  <li key={a.id}>
+                    <button
+                      onClick={() => { setSelectedAreaId(a.id); setSelectedId(null); }}
+                      className={`w-full text-left text-[11px] rounded-md px-2 py-1 flex items-center gap-2 ${active ? "bg-cyan-50 border border-cyan-200" : "border border-transparent hover:bg-slate-50"}`}
+                      data-testid={`btn-flow-area-list-${a.id}`}
+                    >
+                      <span className="inline-block w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: meta.value }} aria-hidden />
+                      <span className="truncate flex-1 text-slate-700">{a.name}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <div className="text-[10px] text-slate-400 pt-2 border-t border-slate-100">
             Tips: Klikk «Koble →» på en node, deretter mål-noden for å trekke en kant. Sjekk-noder har egne «Ja»/«Nei»-knapper.
           </div>
@@ -1562,7 +1955,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
           onPointerMove={onPointerMoveCanvas}
           onPointerUp={onPointerUpCanvas}
           onPointerLeave={onPointerUpCanvas}
-          onClick={(e) => { if (e.target === e.currentTarget) { setSelectedId(null); setConnect(null); } }}
+          onClick={(e) => { if (e.target === e.currentTarget) { setSelectedId(null); setSelectedAreaId(null); setConnect(null); } }}
           className="col-span-7 relative overflow-hidden bg-slate-50"
           style={{
             minHeight: 0,
@@ -1573,7 +1966,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
           {/* Task #671 — World-laget transformeres med translate+scale.
               SVG-edges, noder og bakgrunnsruter ligger inni og følger pan/zoom. */}
           <div
-            onClick={(e) => { if (e.target === e.currentTarget) { setSelectedId(null); setConnect(null); } }}
+            onClick={(e) => { if (e.target === e.currentTarget) { setSelectedId(null); setSelectedAreaId(null); setConnect(null); } }}
             className="absolute top-0 left-0 bg-[radial-gradient(circle,_#e2e8f0_1px,_transparent_1px)] [background-size:24px_24px]"
             style={{
               width: 10000,
@@ -1715,6 +2108,79 @@ function FlowEditor({ flow, onClose, onSaved }: {
             )}
           </svg>
 
+          {/* Task #694 — Områder (grupper). Renderes FØR noder slik at de
+              ligger bak (lav z-index). Selve "kroppen" har pointer-events
+              none så noder inni fortsatt mottar klikk; header- og resize-
+              handle-elementene re-aktiverer pointer-events for å fange
+              drag/resize/select. Area-overlap er tillatt: vi tester ikke
+              mot andre områder, kun snap-naboer for hjelpelinjer. */}
+          {areas.map((a) => {
+            const isAreaSelected = a.id === selectedAreaId;
+            const isAreaDragging = dragAreaId === a.id;
+            const isAreaResizing = resizeAreaId === a.id;
+            const colorMeta = AREA_COLORS.find((c) => c.value === a.color) ?? AREA_COLORS[0];
+            return (
+              <div
+                key={a.id}
+                className={`absolute rounded-lg border-2 ${isAreaSelected ? "ring-2 ring-cyan-500" : ""}`}
+                style={{
+                  left: a.x,
+                  top: a.y,
+                  width: a.w,
+                  height: a.h,
+                  borderColor: colorMeta.value,
+                  backgroundColor: areaBodyBg(colorMeta.value),
+                  pointerEvents: "none",
+                }}
+                data-testid={`flow-area-${a.id}`}
+                data-area-selected={isAreaSelected ? "true" : undefined}
+                data-area-dragging={isAreaDragging ? "true" : undefined}
+              >
+                {/* Header — drag-handle + navn. pointer-events:auto slik at
+                    den er klikkbar selv om kroppen ignorerer mus. */}
+                <div
+                  onPointerDown={(e) => onPointerDownAreaHeader(e, a)}
+                  onClick={(e) => { e.stopPropagation(); setSelectedAreaId(a.id); setSelectedId(null); }}
+                  className="flex items-center gap-2 px-2 text-[11px] font-semibold select-none"
+                  style={{
+                    height: AREA_HEADER_H,
+                    color: colorMeta.value,
+                    backgroundColor: "rgba(255,255,255,0.7)",
+                    borderBottom: `1px solid ${colorMeta.value}`,
+                    cursor: isAreaDragging ? "grabbing" : "grab",
+                    pointerEvents: "auto",
+                    borderTopLeftRadius: 6,
+                    borderTopRightRadius: 6,
+                  }}
+                  data-testid={`flow-area-header-${a.id}`}
+                  title="Dra for å flytte området (med medlemsnoder)"
+                >
+                  <span
+                    className="inline-block w-2.5 h-2.5 rounded-sm flex-shrink-0"
+                    style={{ backgroundColor: colorMeta.value }}
+                    aria-hidden
+                  />
+                  <span className="truncate flex-1" data-testid={`text-flow-area-name-${a.id}`}>{a.name}</span>
+                </div>
+                {/* Resize-handle — symmetrisk med node-resize-handle. */}
+                <div
+                  data-no-drag
+                  onPointerDown={(e) => onPointerDownAreaResize(e, a)}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute bottom-0 right-0 w-3.5 h-3.5 ${isAreaResizing ? "bg-cyan-500" : "bg-slate-300 hover:bg-slate-500"}`}
+                  style={{
+                    cursor: "nwse-resize",
+                    borderTopLeftRadius: 4,
+                    borderBottomRightRadius: 6,
+                    pointerEvents: "auto",
+                  }}
+                  title="Dra for å endre størrelse"
+                  data-testid={`flow-area-resize-handle-${a.id}`}
+                />
+              </div>
+            );
+          })}
+
           {/* Nodes */}
           {nodes.map((n) => {
             const isSelected = n.id === selectedId;
@@ -1752,7 +2218,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
               <div
                 key={n.id}
                 onPointerDown={(e) => onPointerDownNode(e, n)}
-                onClick={(e) => { e.stopPropagation(); if (connect) tryFinishConnect(n.id); else setSelectedId(n.id); }}
+                onClick={(e) => { e.stopPropagation(); if (connect) tryFinishConnect(n.id); else { setSelectedId(n.id); setSelectedAreaId(null); } }}
                 className={`absolute select-none rounded-lg border shadow-sm ${accentBg} ${ring}`}
                 // Task #689 — `width`/`height` (ikke minHeight) slik at
                 // resize faktisk endrer kortets faktiske bbox; flex-content
@@ -1873,9 +2339,61 @@ function FlowEditor({ flow, onClose, onSaved }: {
 
         {/* Inspector */}
         <aside className="col-span-3 bg-white border-l border-slate-200 p-4 space-y-4 overflow-y-auto">
-          <div className="text-[10px] tracking-wider uppercase text-slate-500">Valgt node</div>
-          {!selected && <div className="text-[12px] text-slate-500" data-testid="text-no-selection">Ingen node valgt — klikk en node i canvas-en.</div>}
-          {selected && (
+          {/* Task #694 — Område-inspector. Vises når et område er valgt
+              (selectedAreaId != null). Områder og noder er gjensidig
+              utelukkende i inspector-en for å unngå tvetydighet. */}
+          {selectedAreaId && (() => {
+            const a = areas.find((x) => x.id === selectedAreaId);
+            if (!a) return null;
+            return (
+              <div className="space-y-3" data-testid={`inspector-area-${a.id}`}>
+                <div className="text-[10px] tracking-wider uppercase text-slate-500">Valgt område</div>
+                <div>
+                  <label className="text-[10px] tracking-wider uppercase text-slate-500">Navn</label>
+                  <input
+                    value={a.name}
+                    onChange={(e) => updateArea(a.id, { name: e.target.value })}
+                    className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
+                    data-testid="input-area-name"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] tracking-wider uppercase text-slate-500">Farge</label>
+                  <div className="mt-1 flex flex-wrap gap-1.5" data-testid="picker-area-color">
+                    {AREA_COLORS.map((c) => (
+                      <button
+                        key={c.value}
+                        onClick={() => updateArea(a.id, { color: c.value })}
+                        title={c.label}
+                        aria-label={c.label}
+                        className={`w-6 h-6 rounded-md border ${a.color === c.value ? "ring-2 ring-cyan-500 border-white" : "border-slate-200"}`}
+                        style={{ backgroundColor: c.value }}
+                        data-testid={`btn-area-color-${c.value.replace("#", "")}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Posisjon: <span className="font-mono">{a.x},{a.y}</span> · Størrelse: <span className="font-mono">{a.w}×{a.h}</span>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Områder er kun visuelle grupper — de påvirker ikke kjøringen av flow-en.
+                </div>
+                <div className="pt-3 border-t border-slate-100">
+                  <button
+                    onClick={() => removeArea(a.id)}
+                    className="text-[12px] text-rose-600 hover:underline"
+                    data-testid="btn-inspector-delete-area"
+                  >Slett område</button>
+                </div>
+              </div>
+            );
+          })()}
+          {!selectedAreaId && (
+            <div className="text-[10px] tracking-wider uppercase text-slate-500">Valgt node</div>
+          )}
+          {!selectedAreaId && !selected && <div className="text-[12px] text-slate-500" data-testid="text-no-selection">Ingen node valgt — klikk en node i canvas-en.</div>}
+          {!selectedAreaId && selected && (
             <div className="space-y-3" data-testid={`inspector-node-${selected.id}`}>
               <div>
                 <label className="text-[10px] tracking-wider uppercase text-slate-500">Type</label>
@@ -1952,7 +2470,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
 
           <div className="pt-4 border-t border-slate-200 text-[11px] text-slate-500">
             <div className="font-semibold text-slate-700 mb-1">Stats</div>
-            <div>Noder: {nodes.length} · Kanter: {edges.length}</div>
+            <div>Noder: {nodes.length} · Kanter: {edges.length} · Områder: {areas.length}</div>
           </div>
         </aside>
       </div>
