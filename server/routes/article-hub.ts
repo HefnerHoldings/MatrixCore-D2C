@@ -4,6 +4,7 @@ import { db } from "../db";
 import { eq, desc, and, gte, isNotNull, inArray } from "drizzle-orm";
 import {
   articles,
+  categories,
   contentPlanItems,
   reviewComments,
   aiAuditLogs,
@@ -335,6 +336,177 @@ export function registerArticleHubRoutes(app: Express): void {
     } catch (error) {
       logger.error("ArticleHub", "Quality stats error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente kvalitets-statistikk" });
+    }
+  });
+
+  // Task #650 — Drill-down fra widget-toppliste til artiklene som faktisk
+  // ble matchet av en gitt widget-type. Bruker samme tidsvindu / klynge /
+  // kategori-filter som hoved-`quality-stats`-endepunktet og returnerer
+  // artikkel-metadata (status, kategori, klynge) + om widgeten ble injisert.
+  app.get("/api/admin/article-hub/quality-stats/widget-articles", requireAdmin, async (req, res) => {
+    try {
+      const widgetType = typeof req.query.type === "string" ? req.query.type.trim() : "";
+      if (!widgetType) {
+        return res.status(400).json({ error: "Mangler 'type'-parameter" });
+      }
+
+      const daysRaw = Number.parseInt(String(req.query.days ?? "7"), 10);
+      const days = Number.isFinite(daysRaw) && daysRaw > 0 ? Math.min(daysRaw, 365) : 7;
+
+      const clusterIdRaw = typeof req.query.clusterId === "string" ? req.query.clusterId : "";
+      const categoryIdRaw = typeof req.query.categoryId === "string" ? req.query.categoryId : "";
+      const clusterId = clusterIdRaw && isValidId(clusterIdRaw) ? clusterIdRaw : null;
+      const categoryId = categoryIdRaw && isValidId(categoryIdRaw) ? categoryIdRaw : null;
+
+      const since = new Date();
+      since.setDate(since.getDate() - days);
+
+      // Samme klyngelogikk som /quality-stats: pillar + spokes.
+      let clusterArticleIds: string[] | null = null;
+      let clusterName: string | null = null;
+      if (clusterId) {
+        const [cluster] = await db
+          .select({ id: topicClusters.id, name: topicClusters.name, pillarArticleId: topicClusters.pillarArticleId })
+          .from(topicClusters)
+          .where(eq(topicClusters.id, clusterId))
+          .limit(1);
+        clusterName = cluster?.name ?? null;
+        if (!cluster?.pillarArticleId) {
+          clusterArticleIds = [];
+        } else {
+          const spokeRows = await db
+            .select({ id: articles.id })
+            .from(articles)
+            .where(eq(articles.pillarArticleId, cluster.pillarArticleId));
+          clusterArticleIds = [cluster.pillarArticleId, ...spokeRows.map(r => r.id)];
+        }
+      }
+
+      const conditions = [
+        gte(articles.updatedAt, since),
+        isNotNull(articles.widgetSuggestions),
+      ];
+      if (categoryId) conditions.push(eq(articles.categoryId, categoryId));
+      if (clusterArticleIds !== null) {
+        if (clusterArticleIds.length === 0) {
+          return res.json({
+            filters: { days, clusterId, categoryId, widgetType },
+            articles: [],
+          });
+        }
+        conditions.push(inArray(articles.id, clusterArticleIds));
+      }
+
+      const rows = await db
+        .select({
+          id: articles.id,
+          title: articles.title,
+          slug: articles.slug,
+          status: articles.status,
+          updatedAt: articles.updatedAt,
+          categoryId: articles.categoryId,
+          pillarArticleId: articles.pillarArticleId,
+          widgetSuggestions: articles.widgetSuggestions,
+        })
+        .from(articles)
+        .where(and(...conditions))
+        .limit(2000);
+
+      // Lookup tabell for kategori- og klynge-navn brukt i drill-down listen.
+      const categoryIds = Array.from(new Set(rows.map(r => r.categoryId).filter((v): v is string => !!v)));
+      const categoryNameById = new Map<string, string>();
+      if (categoryIds.length > 0) {
+        const catRows = await db
+          .select({ id: categories.id, name: categories.name })
+          .from(categories)
+          .where(inArray(categories.id, categoryIds));
+        for (const c of catRows) categoryNameById.set(c.id, c.name);
+      }
+
+      // Klynge-navn hentes via pillarArticleId — én klynge per pillar.
+      // Vi inkluderer både artiklenes egen `pillarArticleId` (spokes) OG
+      // artiklenes egen `id` (pillarer peker ikke på seg selv via spoke-feltet),
+      // slik at også selve pillarartikkelen får riktig klyngenavn uavhengig
+      // av om brukeren har satt et klyngefilter.
+      const pillarLookupIds = Array.from(new Set([
+        ...rows.map(r => r.pillarArticleId).filter((v): v is string => !!v),
+        ...rows.map(r => r.id),
+      ]));
+      const clusterNameByPillar = new Map<string, string>();
+      if (pillarLookupIds.length > 0) {
+        const clusterRows = await db
+          .select({ name: topicClusters.name, pillarArticleId: topicClusters.pillarArticleId })
+          .from(topicClusters)
+          .where(inArray(topicClusters.pillarArticleId, pillarLookupIds));
+        for (const c of clusterRows) {
+          if (c.pillarArticleId) clusterNameByPillar.set(c.pillarArticleId, c.name);
+        }
+      }
+
+      const matches: Array<{
+        id: string;
+        title: string;
+        slug: string;
+        status: string;
+        category: string | null;
+        cluster: string | null;
+        injected: boolean;
+        confidence: number;
+        position: WidgetSuggestion["position"];
+        reason: string;
+        updatedAt: Date;
+      }> = [];
+
+      for (const row of rows) {
+        const suggestions = parseStoredWidgetSuggestions(row.widgetSuggestions);
+        // En artikkel kan ha flere forslag av samme type; pick den med høyest
+        // confidence, og marker som injisert hvis NOEN av dem ble injisert.
+        const ofType = suggestions.filter(s => s.widgetType === widgetType);
+        if (ofType.length === 0) continue;
+
+        const injected = ofType.some(s => s.injected);
+        const best = ofType.reduce((acc, s) =>
+          (s.confidence ?? 0) > (acc.confidence ?? 0) ? s : acc, ofType[0]);
+
+        matches.push({
+          id: row.id,
+          title: row.title,
+          slug: row.slug,
+          status: row.status,
+          category: row.categoryId ? (categoryNameById.get(row.categoryId) ?? null) : null,
+          // Spoke → klyngen til pillaren den peker på.
+          // Pillar → klyngen som har denne artikkelen som pillarArticleId.
+          // Ellers: fall tilbake på klynge-navnet fra filter-konteksten.
+          cluster: row.pillarArticleId
+            ? (clusterNameByPillar.get(row.pillarArticleId) ?? clusterName)
+            : (clusterNameByPillar.get(row.id) ?? (clusterArticleIds && clusterArticleIds.includes(row.id) ? clusterName : null)),
+          injected,
+          confidence: best.confidence,
+          position: best.position,
+          reason: best.reason,
+          updatedAt: row.updatedAt,
+        });
+      }
+
+      // Sortering: ikke-injisert først — det er de handlingsorienterte sakene
+      // ("hvorfor ble denne aldri satt inn?"). Innenfor hver gruppe: høyest
+      // confidence, så nyeste oppdatering.
+      matches.sort((a, b) => {
+        if (a.injected !== b.injected) return a.injected ? 1 : -1;
+        if (a.confidence !== b.confidence) return b.confidence - a.confidence;
+        return b.updatedAt.getTime() - a.updatedAt.getTime();
+      });
+
+      res.json({
+        filters: { days, clusterId, categoryId, widgetType },
+        articles: matches.slice(0, 200).map(m => ({
+          ...m,
+          updatedAt: m.updatedAt.toISOString(),
+        })),
+      });
+    } catch (error) {
+      logger.error("ArticleHub", "Widget articles drill-down error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente artikkel-listen" });
     }
   });
 

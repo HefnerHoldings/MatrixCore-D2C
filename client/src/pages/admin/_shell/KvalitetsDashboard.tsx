@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { NerveShell, KpiCard, Card, StatusPill, ACCENTS, innholdNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 
@@ -40,6 +41,33 @@ interface CategoryRow {
   id: string;
   name: string;
 }
+
+interface WidgetArticleRow {
+  id: string;
+  title: string;
+  slug: string;
+  status: string;
+  category: string | null;
+  cluster: string | null;
+  injected: boolean;
+  confidence: number;
+  position: string;
+  reason: string;
+  updatedAt: string;
+}
+
+interface WidgetArticlesResponse {
+  filters: { days: number; clusterId: string | null; categoryId: string | null; widgetType: string };
+  articles: WidgetArticleRow[];
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  draft: "Kladd",
+  published: "Publisert",
+  scheduled: "Planlagt",
+  archived: "Arkivert",
+  pending_review: "Til gjennomgang",
+};
 
 const WIDGET_LABEL: Record<string, string> = {
   "toc-widget": "Innholdsfortegnelse",
@@ -102,6 +130,8 @@ export default function KvalitetsDashboard() {
   const [days, setDays] = useState<7 | 30>(7);
   const [clusterId, setClusterId] = useState<string>("");
   const [categoryId, setCategoryId] = useState<string>("");
+  // Task #650 — hvilken widget-rad som er åpnet for drill-down (null = ingen).
+  const [openWidgetType, setOpenWidgetType] = useState<string | null>(null);
 
   const clustersQ = useQuery<TopicClusterRow[]>({
     queryKey: ["/api/admin/topic-clusters"],
@@ -124,6 +154,22 @@ export default function KvalitetsDashboard() {
   const statsQ = useQuery<QualityStats>({
     queryKey: ["article-hub-quality-stats", days, clusterId, categoryId],
     queryFn: () => fetchJson<QualityStats>(queryUrl),
+  });
+
+  const drilldownUrl = useMemo(() => {
+    if (!openWidgetType) return null;
+    const params = new URLSearchParams();
+    params.set("type", openWidgetType);
+    params.set("days", String(days));
+    if (clusterId) params.set("clusterId", clusterId);
+    if (categoryId) params.set("categoryId", categoryId);
+    return `/api/admin/article-hub/quality-stats/widget-articles?${params.toString()}`;
+  }, [openWidgetType, days, clusterId, categoryId]);
+
+  const drilldownQ = useQuery<WidgetArticlesResponse>({
+    queryKey: ["article-hub-widget-articles", openWidgetType, days, clusterId, categoryId],
+    queryFn: () => fetchJson<WidgetArticlesResponse>(drilldownUrl as string),
+    enabled: !!openWidgetType,
   });
 
   const stats = statsQ.data;
@@ -303,21 +349,91 @@ export default function KvalitetsDashboard() {
               const suggestedPct = Math.round((t.suggested / maxWidgetCount) * 100);
               const injectedPct = t.suggested === 0 ? 0 : Math.round((t.injected / t.suggested) * 100);
               const tone: "ok" | "warn" | "neutral" = injectedPct >= 70 ? "ok" : injectedPct >= 30 ? "warn" : "neutral";
+              const isOpen = openWidgetType === t.widgetType;
               return (
-                <li key={t.widgetType} className="" data-testid={`row-widget-${i}`}>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-mono text-slate-400 w-5 tabular-nums">#{i + 1}</span>
-                      <span className="text-sm font-medium text-slate-800">{label}</span>
+                <li key={t.widgetType} data-testid={`row-widget-${i}`}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenWidgetType(isOpen ? null : t.widgetType)}
+                    aria-expanded={isOpen}
+                    className="w-full text-left rounded-md hover:bg-slate-50 focus:outline-none focus:ring-1 focus:ring-violet-300 transition px-1.5 py-1 -mx-1.5"
+                    data-testid={`button-widget-${t.widgetType}`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-mono text-slate-400 w-5 tabular-nums">#{i + 1}</span>
+                        <span className="text-sm font-medium text-slate-800">{label}</span>
+                        <span className={`text-[10px] text-slate-400 transition-transform ${isOpen ? "rotate-90" : ""}`}>›</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                        <span className="tabular-nums">{t.injected} / {t.suggested}</span>
+                        <StatusPill tone={tone}>{injectedPct} % injisert</StatusPill>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                      <span className="tabular-nums">{t.injected} / {t.suggested}</span>
-                      <StatusPill tone={tone}>{injectedPct} % injisert</StatusPill>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                      <div className={`h-full ${accent.bg}`} style={{ width: `${suggestedPct}%` }} />
                     </div>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div className={`h-full ${accent.bg}`} style={{ width: `${suggestedPct}%` }} />
-                  </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="mt-2 ml-7 border-l-2 border-violet-100 pl-3" data-testid={`drilldown-widget-${t.widgetType}`}>
+                      {drilldownQ.isLoading && (
+                        <div className="text-[11px] text-slate-500 py-2" data-testid="state-drilldown-loading">
+                          Henter artikler…
+                        </div>
+                      )}
+                      {drilldownQ.isError && (
+                        <StateNote testId="state-drilldown-error" tone="warn">
+                          Kunne ikke hente artikler: {(drilldownQ.error as Error).message}
+                        </StateNote>
+                      )}
+                      {drilldownQ.isSuccess && drilldownQ.data.articles.length === 0 && (
+                        <div className="text-[11px] text-slate-500 py-2" data-testid="empty-drilldown">
+                          Ingen artikler matchet «{label}» i valgt tidsvindu.
+                        </div>
+                      )}
+                      {drilldownQ.isSuccess && drilldownQ.data.articles.length > 0 && (
+                        <>
+                          <div className="text-[10px] tracking-[0.15em] uppercase text-slate-500 mb-1.5">
+                            {drilldownQ.data.articles.length} artikler
+                          </div>
+                          <ul className="space-y-1.5" data-testid="list-drilldown-articles">
+                            {drilldownQ.data.articles.map((a) => (
+                              <li
+                                key={a.id}
+                                className="flex items-start justify-between gap-3 border border-slate-100 rounded-md bg-white px-2.5 py-2 hover:border-violet-200 transition"
+                                data-testid={`drilldown-article-${a.id}`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <Link
+                                    href={`/admin/innhold/article-hub/${a.id}`}
+                                    className="text-[12px] font-medium text-slate-800 hover:text-violet-700 hover:underline block truncate"
+                                    data-testid={`link-article-${a.id}`}
+                                  >
+                                    {a.title}
+                                  </Link>
+                                  <div className="text-[10px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
+                                    {a.cluster && <span data-testid={`text-cluster-${a.id}`}>Klynge: {a.cluster}</span>}
+                                    {a.cluster && a.category && <span className="text-slate-300">·</span>}
+                                    {a.category && <span data-testid={`text-category-${a.id}`}>{a.category}</span>}
+                                    {(a.cluster || a.category) && <span className="text-slate-300">·</span>}
+                                    <span data-testid={`text-status-${a.id}`}>{STATUS_LABEL[a.status] ?? a.status}</span>
+                                  </div>
+                                </div>
+                                <div className="shrink-0 flex items-center gap-2">
+                                  {a.injected ? (
+                                    <StatusPill tone="ok">Injisert</StatusPill>
+                                  ) : (
+                                    <StatusPill tone="neutral">Foreslått</StatusPill>
+                                  )}
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </li>
               );
             })}
