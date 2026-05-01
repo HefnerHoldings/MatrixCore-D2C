@@ -2,7 +2,17 @@
 // CRUD via /api/admin/automation/flows + "Kjør nå" via
 // /api/admin/automation/flows/:id/run. Run-history vises fra
 // /api/admin/automation/runs?kind=automation_flow&referenceId=<id>.
-import { useState } from "react";
+//
+// Task #641 — Drag-and-drop canvas: admin tegner triggere → handlinger
+// (med if/else-forgrening) visuelt og lagrer rett mot
+// automation_flows.nodes/.edges. Engine (walkGraph i runner-fila)
+// traverserer grafen, så nodene må ha `type: 'trigger'|'action'|'branch'`
+// + `kind` + `config`. Branch-noder evalueres på `{ field, equals }`
+// i config og edges fra branch-noder bærer en `branch: 'true'|'false'`-
+// markør. Vi legger på `x/y/label` for canvas-rendering — runner
+// ignorerer disse feltene. Etter "Kjør nå" leser vi siste run-detaljer
+// og fargelegger noder som faktisk ble besøkt.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav, runStatusPill,
@@ -101,6 +111,604 @@ function FlowDrawer({ open, onClose, onSaved, editing }: {
   );
 }
 
+// =====================================================================
+// Drag-and-drop flow-editor (Task #641)
+// =====================================================================
+//
+// Lagres som JSON-graf rett på automation_flows.nodes/.edges. Engine
+// (server/scheduler/automation-flows-runner.ts) bruker `type/kind/config`
+// — `x/y/label` er kun UI og ignoreres ved kjøring.
+
+type CanvasNode = {
+  id: string;
+  type: "trigger" | "action" | "branch";
+  kind?: string;          // for trigger: "order_created" | "cart_abandoned" | "manual"
+                           // for action:  "send_email" | "send_sms" | "log"
+                           // for branch:  "if" (kun én variant per nå)
+  label?: string;
+  config?: Record<string, unknown>;
+  x: number;
+  y: number;
+};
+// `branch` på edge: kun satt for kanter ut av branch-noder. Engine
+// følger bare den grenen som matcher evalueringsresultatet.
+type CanvasEdge = { from: string; to: string; branch?: "true" | "false" };
+
+const ACTION_PALETTE: Array<{ kind: string; label: string; icon: string; hint: string }> = [
+  { kind: "send_email", label: "Send e-post", icon: "✉", hint: "Resend-integrasjon" },
+  { kind: "send_sms",   label: "Send SMS",    icon: "✆", hint: "Twilio-integrasjon" },
+  { kind: "log",        label: "Logg / no-op", icon: "≡", hint: "Audit-trail uten side-effekt" },
+];
+const BRANCH_PALETTE: Array<{ kind: string; label: string; icon: string; hint: string }> = [
+  { kind: "if", label: "Sjekk (if/else)", icon: "?", hint: "Forgren basert på context-felt" },
+];
+const TRIGGER_LABELS: Record<string, string> = {
+  manual: "Manuell",
+  order_created: "Ordre opprettet",
+  cart_abandoned: "Forlatt handlevogn",
+};
+const NODE_W = 220;
+const NODE_H = 92;
+
+function newId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `n_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function defaultGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+  const triggerLabel = TRIGGER_LABELS[flow.trigger] ?? flow.trigger;
+  return {
+    nodes: [{ id: newId(), type: "trigger", kind: flow.trigger, label: triggerLabel, x: 60, y: 80, config: {} }],
+    edges: [],
+  };
+}
+
+function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+  const rawNodes = Array.isArray(flow.nodes) ? (flow.nodes as Array<Record<string, unknown>>) : [];
+  const rawEdges = Array.isArray(flow.edges) ? (flow.edges as Array<Record<string, unknown>>) : [];
+  if (rawNodes.length === 0) return defaultGraph(flow);
+  const nodes: CanvasNode[] = rawNodes.map((n, i) => {
+    const rawType = n.type === "trigger" || n.type === "branch" ? n.type : "action";
+    const type = rawType as CanvasNode["type"];
+    const fallbackKind = type === "trigger" ? flow.trigger : type === "branch" ? "if" : "log";
+    return {
+      id: typeof n.id === "string" ? n.id : `n_${i}`,
+      type,
+      kind: typeof n.kind === "string" ? n.kind : fallbackKind,
+      label: typeof n.label === "string" ? n.label : undefined,
+      config: (n.config && typeof n.config === "object") ? (n.config as Record<string, unknown>) : {},
+      x: typeof n.x === "number" ? n.x : 60 + (i % 3) * 260,
+      y: typeof n.y === "number" ? n.y : 80 + Math.floor(i / 3) * 140,
+    };
+  });
+  const validIds = new Set(nodes.map((n) => n.id));
+  const edges: CanvasEdge[] = rawEdges
+    .filter((e) => typeof e.from === "string" && typeof e.to === "string" && validIds.has(e.from as string) && validIds.has(e.to as string))
+    .map((e) => {
+      const branch = e.branch === "true" || e.branch === "false" ? (e.branch as "true" | "false") : undefined;
+      return branch
+        ? { from: e.from as string, to: e.to as string, branch }
+        : { from: e.from as string, to: e.to as string };
+    });
+  return { nodes, edges };
+}
+
+function nodeLabel(n: CanvasNode): string {
+  if (n.label) return n.label;
+  if (n.type === "trigger") return TRIGGER_LABELS[n.kind ?? "manual"] ?? n.kind ?? "Trigger";
+  if (n.type === "branch") return BRANCH_PALETTE.find((b) => b.kind === n.kind)?.label ?? "Sjekk";
+  const found = ACTION_PALETTE.find((a) => a.kind === n.kind);
+  return found ? found.label : (n.kind ?? "Handling");
+}
+
+function nodeIcon(n: CanvasNode): string {
+  if (n.type === "trigger") return "◉";
+  if (n.type === "branch") return "?";
+  return ACTION_PALETTE.find((a) => a.kind === n.kind)?.icon ?? "▢";
+}
+
+function nodeTypeLabel(t: CanvasNode["type"]): string {
+  if (t === "trigger") return "Trigger";
+  if (t === "branch") return "Sjekk";
+  return "Handling";
+}
+
+function FlowEditor({ flow, onClose, onSaved }: {
+  flow: AutomationFlowRow; onClose: () => void; onSaved: () => void;
+}) {
+  const initial = useMemo(() => normaliseGraph(flow), [flow.id]);
+  const [nodes, setNodes] = useState<CanvasNode[]>(initial.nodes);
+  const [edges, setEdges] = useState<CanvasEdge[]>(initial.edges);
+  const [selectedId, setSelectedId] = useState<string | null>(initial.nodes[0]?.id ?? null);
+  // Branch-aware connect-state: når brukeren klikker «Koble →» på en
+  // branch-node må vi vite hvilken gren (true/false) den nye edge-en
+  // representerer. For andre noder er branch-feltet null.
+  const [connect, setConnect] = useState<{ from: string; branch: "true" | "false" | null } | null>(null);
+  const [visited, setVisited] = useState<Set<string>>(new Set());
+  const [runSummary, setRunSummary] = useState<{ matched: number; executed: number; failures: number; ts: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const dragOffset = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  // Baseline-snapshot for dirty-deteksjon. Oppdateres etter vellykket
+  // lagring slik at "Save → Run nå" kan kjøres uten å lukke editoren.
+  const [baseline, setBaseline] = useState<string>(() => JSON.stringify(initial));
+  // Resync baseline hvis flow.id endres (åpne en annen flow uten unmount).
+  useEffect(() => { setBaseline(JSON.stringify(initial)); }, [initial]);
+  const dirty = JSON.stringify({ nodes, edges }) !== baseline;
+
+  // Forhåndshent siste run for å vise besøkte noder fra forrige kjøring.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await adminModulesApi.automationRuns({ kind: "automation_flow", referenceId: flow.id, limit: 1 });
+        const r = res.rows[0];
+        if (!r || cancelled) return;
+        applyRunDetails(r);
+      } catch { /* ignorer — visning er valgfri */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flow.id]);
+
+  function applyRunDetails(r: AutomationRunRow) {
+    const det = (r.details ?? {}) as {
+      executed?: Array<{ actionId?: string }>;
+      visited?: string[];
+      matched?: number;
+      executedCount?: number;
+      failures?: number;
+    };
+    const ids = new Set<string>();
+    // Foretrekk full `visited`-listen fra runner — den dekker trigger,
+    // branch- OG action-noder. Faller tilbake til (trigger + executed)
+    // for eldre run-rader som ikke har visited-feltet enda.
+    if (Array.isArray(det.visited) && det.visited.length > 0) {
+      for (const id of det.visited) if (id) ids.add(id);
+    } else {
+      for (const n of nodes) if (n.type === "trigger") ids.add(n.id);
+      for (const e of (det.executed ?? [])) if (e.actionId) ids.add(e.actionId);
+    }
+    setVisited(ids);
+    setRunSummary({
+      matched: det.matched ?? 0,
+      executed: det.executedCount ?? det.executed?.length ?? 0,
+      failures: det.failures ?? 0,
+      ts: r.startedAt,
+    });
+  }
+
+  const selected = nodes.find((n) => n.id === selectedId) ?? null;
+
+  function addNode(type: CanvasNode["type"], kind: string) {
+    const id = newId();
+    const label = type === "trigger"
+      ? (TRIGGER_LABELS[kind] ?? kind)
+      : type === "branch"
+        ? (BRANCH_PALETTE.find((b) => b.kind === kind)?.label ?? "Sjekk")
+        : (ACTION_PALETTE.find((a) => a.kind === kind)?.label ?? kind);
+    const n: CanvasNode = {
+      id, type, kind, label,
+      x: 80 + (nodes.length % 3) * 260,
+      y: 80 + Math.floor(nodes.length / 3) * 140,
+      config: type === "branch" ? { field: "", equals: "" } : {},
+    };
+    setNodes((prev) => [...prev, n]);
+    setSelectedId(id);
+  }
+
+  function updateNode(id: string, patch: Partial<CanvasNode>) {
+    setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, ...patch } : n)));
+  }
+  function updateNodeConfig(id: string, key: string, value: string) {
+    setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, config: { ...(n.config ?? {}), [key]: value } } : n)));
+  }
+
+  function removeNode(id: string) {
+    setNodes((prev) => prev.filter((n) => n.id !== id));
+    setEdges((prev) => prev.filter((e) => e.from !== id && e.to !== id));
+    if (selectedId === id) setSelectedId(null);
+  }
+
+  function startConnect(id: string, branch: "true" | "false" | null = null) {
+    setConnect((prev) => (prev && prev.from === id && prev.branch === branch ? null : { from: id, branch }));
+  }
+  function tryFinishConnect(targetId: string) {
+    if (!connect || connect.from === targetId) return;
+    // Self-loop og duplikater forhindres for å holde grafen kjørbar
+    // (engine har BFS med visited-set, men edges blir støy uten det).
+    // For branch-edges anses (from,to,branch) som unik.
+    setEdges((prev) => {
+      const dup = prev.some((e) => e.from === connect.from && e.to === targetId && (e.branch ?? null) === (connect.branch ?? null));
+      if (dup) return prev;
+      const ne: CanvasEdge = connect.branch
+        ? { from: connect.from, to: targetId, branch: connect.branch }
+        : { from: connect.from, to: targetId };
+      return [...prev, ne];
+    });
+    setConnect(null);
+  }
+  function removeEdge(idx: number) {
+    setEdges((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  function onPointerDownNode(e: React.PointerEvent, n: CanvasNode) {
+    if ((e.target as HTMLElement).closest("[data-no-drag]")) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragOffset.current = { dx: e.clientX - rect.left - n.x, dy: e.clientY - rect.top - n.y };
+    setDragId(n.id);
+    setSelectedId(n.id);
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  }
+  function onPointerMoveCanvas(e: React.PointerEvent) {
+    if (!dragId) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = Math.max(0, Math.round(e.clientX - rect.left - dragOffset.current.dx));
+    const y = Math.max(0, Math.round(e.clientY - rect.top - dragOffset.current.dy));
+    updateNode(dragId, { x, y });
+  }
+  function onPointerUpCanvas() {
+    setDragId(null);
+  }
+
+  async function onSave() {
+    setSaving(true); setError(null);
+    try {
+      // Strip canvas-felt før lagring? Nei — runner ignorerer dem og vi
+      // trenger dem ved neste åpning. Engine leser kun id/type/kind/config.
+      await adminModulesApi.updateAutomationFlow(flow.id, { nodes, edges });
+      // Oppdater baseline med samme snapshot vi nettopp sendte. Dette
+      // tilbakestiller `dirty` slik at admin kan klikke "Kjør nå" rett
+      // etter "Lagre" uten å lukke editoren.
+      setBaseline(JSON.stringify({ nodes, edges }));
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally { setSaving(false); }
+  }
+
+  async function onRun() {
+    // Hvis det finnes ulagrede endringer: lagre først, så kjør. Dette
+    // unngår «Save → Run» som to separate klikk og garanterer at den
+    // som faktisk kjøres er det admin ser i canvas-en.
+    setRunning(true); setError(null); setVisited(new Set());
+    try {
+      if (dirty) {
+        await adminModulesApi.updateAutomationFlow(flow.id, { nodes, edges });
+        setBaseline(JSON.stringify({ nodes, edges }));
+      }
+      await adminModulesApi.runAutomationFlow(flow.id);
+      // Hent siste run-rad for executed-listen (run-now skriver
+      // ferdig-statusen synkront).
+      const res = await adminModulesApi.automationRuns({ kind: "automation_flow", referenceId: flow.id, limit: 1 });
+      const r = res.rows[0];
+      if (r) applyRunDetails(r);
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally { setRunning(false); }
+  }
+
+  const cfg = (selected?.config ?? {}) as Record<string, string | undefined>;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-100 flex flex-col" data-testid="overlay-flow-editor">
+      <div className="bg-white border-b border-slate-200 px-5 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <button onClick={onClose} className="text-sm text-slate-600 hover:text-slate-900" data-testid="btn-close-flow-editor">← Tilbake</button>
+          <span className="text-sm font-semibold text-slate-900 truncate" data-testid="text-flow-editor-name">{flow.name}</span>
+          <StatusPill tone={flow.isActive ? "ok" : "neutral"}>{flow.isActive ? "Aktiv" : "Pauset"}</StatusPill>
+          <span className="text-[11px] text-slate-500">Trigger: {TRIGGER_LABELS[flow.trigger] ?? flow.trigger}</span>
+          {dirty && <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5" data-testid="text-flow-dirty">Ulagrede endringer</span>}
+        </div>
+        <div className="flex items-center gap-2">
+          {error && <span className="text-[12px] text-rose-600 mr-2" data-testid="text-flow-error">{error}</span>}
+          <button onClick={onRun} disabled={running || nodes.length === 0} className="text-sm border border-cyan-200 text-cyan-700 rounded-md px-3 py-1.5 hover:bg-cyan-50 disabled:opacity-50" data-testid="btn-run-flow-now">{running ? "Kjører…" : "Kjør nå"}</button>
+          <button onClick={onSave} disabled={saving || !dirty} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`} data-testid="btn-save-flow-graph">{saving ? "Lagrer…" : "Lagre"}</button>
+        </div>
+      </div>
+
+      <div className="flex-1 grid grid-cols-12 gap-0 min-h-0">
+        {/* Palette */}
+        <aside className="col-span-2 bg-white border-r border-slate-200 p-3 space-y-3 overflow-y-auto">
+          <div className="text-[10px] tracking-wider uppercase text-slate-500">Triggere</div>
+          <div className="space-y-1.5">
+            {Object.entries(TRIGGER_LABELS).map(([k, label]) => (
+              <button key={k} onClick={() => addNode("trigger", k)}
+                className="w-full text-left text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 hover:bg-slate-50 flex items-center gap-2"
+                data-testid={`btn-add-trigger-${k}`}>
+                <span className="w-5 h-5 grid place-items-center rounded bg-cyan-50 text-cyan-700 text-[11px]">◉</span>
+                <span className="truncate">{label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="text-[10px] tracking-wider uppercase text-slate-500 pt-2">Handlinger</div>
+          <div className="space-y-1.5">
+            {ACTION_PALETTE.map((a) => (
+              <button key={a.kind} onClick={() => addNode("action", a.kind)}
+                className="w-full text-left text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 hover:bg-slate-50"
+                data-testid={`btn-add-action-${a.kind}`}>
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-5 grid place-items-center rounded bg-emerald-50 text-emerald-700 text-[11px]">{a.icon}</span>
+                  <span className="truncate">{a.label}</span>
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5 ml-7">{a.hint}</div>
+              </button>
+            ))}
+          </div>
+          <div className="text-[10px] tracking-wider uppercase text-slate-500 pt-2">Logikk</div>
+          <div className="space-y-1.5">
+            {BRANCH_PALETTE.map((b) => (
+              <button key={b.kind} onClick={() => addNode("branch", b.kind)}
+                className="w-full text-left text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 hover:bg-slate-50"
+                data-testid={`btn-add-branch-${b.kind}`}>
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-5 grid place-items-center rounded bg-purple-50 text-purple-700 text-[11px]">{b.icon}</span>
+                  <span className="truncate">{b.label}</span>
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5 ml-7">{b.hint}</div>
+              </button>
+            ))}
+          </div>
+          <div className="text-[10px] text-slate-400 pt-2 border-t border-slate-100">
+            Tips: Klikk «Koble →» på en node, deretter mål-noden for å trekke en kant. Sjekk-noder har egne «Ja»/«Nei»-knapper.
+          </div>
+        </aside>
+
+        {/* Canvas */}
+        <div
+          ref={canvasRef}
+          onPointerMove={onPointerMoveCanvas}
+          onPointerUp={onPointerUpCanvas}
+          onPointerLeave={onPointerUpCanvas}
+          onClick={(e) => { if (e.target === e.currentTarget) { setSelectedId(null); setConnect(null); } }}
+          className="col-span-7 relative overflow-auto bg-[radial-gradient(circle,_#e2e8f0_1px,_transparent_1px)] [background-size:24px_24px]"
+          style={{ minHeight: 0 }}
+          data-testid="flow-canvas"
+        >
+          {/* Edges */}
+          <svg className="absolute inset-0 pointer-events-none" width="100%" height="100%" style={{ minWidth: "100%", minHeight: "100%" }}>
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8" />
+              </marker>
+              <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M0,0 L10,5 L0,10 z" fill="#f59e0b" />
+              </marker>
+            </defs>
+            {edges.map((e, i) => {
+              const a = nodes.find((n) => n.id === e.from);
+              const b = nodes.find((n) => n.id === e.to);
+              if (!a || !b) return null;
+              const x1 = a.x + NODE_W;          // høyre kant av kilde
+              const y1 = a.y + NODE_H / 2;
+              const x2 = b.x;                    // venstre kant av mål
+              const y2 = b.y + NODE_H / 2;
+              const c1x = x1 + Math.max(40, (x2 - x1) / 2);
+              const c2x = x2 - Math.max(40, (x2 - x1) / 2);
+              const path = `M ${x1} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2}`;
+              const isVisited = visited.has(e.to);
+              // Branch-edges får distinkt farge (grønn=Ja/lilla=Nei) for
+              // visuell lesbarhet selv før run-now har fargelagt besøkte.
+              const isBranch = !!e.branch;
+              const baseColor = isBranch
+                ? (e.branch === "true" ? "#10b981" : "#a855f7")
+                : "#94a3b8";
+              const stroke = isVisited ? "#10b981" : baseColor;
+              const labelX = (x1 + x2) / 2;
+              const labelY = (y1 + y2) / 2 - 6;
+              return (
+                <g key={i} className="pointer-events-auto">
+                  <path d={path} fill="none" stroke={stroke} strokeWidth={isVisited ? 2.5 : 1.5} markerEnd="url(#arrow)" />
+                  {isBranch && (
+                    <g>
+                      <rect x={labelX - 14} y={labelY - 8} width={28} height={14} rx={3}
+                        fill="white" stroke={baseColor} />
+                      <text x={labelX} y={labelY + 2} textAnchor="middle" fontSize={9}
+                        fill={baseColor} fontWeight={600}>
+                        {e.branch === "true" ? "Ja" : "Nei"}
+                      </text>
+                    </g>
+                  )}
+                  {/* Klikk-overflate for sletting */}
+                  <path d={path} fill="none" stroke="transparent" strokeWidth={14} style={{ cursor: "pointer" }}
+                    onClick={(ev) => { ev.stopPropagation(); removeEdge(i); }}
+                    data-testid={`edge-${e.from}-${e.to}${e.branch ? `-${e.branch}` : ""}`}>
+                    <title>Klikk for å slette kanten</title>
+                  </path>
+                </g>
+              );
+            })}
+            {/* Pågående koble-strek fra valgt kilde til musepekeren — */}
+            {/* utelatt for enkelhet; visuell pille på kilde-noden gir tilstrekkelig hint. */}
+          </svg>
+
+          {/* Nodes */}
+          {nodes.map((n) => {
+            const isSelected = n.id === selectedId;
+            const isSource = connect?.from === n.id;
+            const wasVisited = visited.has(n.id);
+            const ring = isSelected ? "ring-2 ring-cyan-500" : isSource ? "ring-2 ring-amber-400" : "";
+            const accentBg = wasVisited
+              ? "bg-emerald-50 border-emerald-300"
+              : n.type === "trigger"
+                ? "bg-cyan-50 border-cyan-200"
+                : n.type === "branch"
+                  ? "bg-purple-50 border-purple-200"
+                  : "bg-white border-slate-200";
+            const isBranch = n.type === "branch";
+            return (
+              <div
+                key={n.id}
+                onPointerDown={(e) => onPointerDownNode(e, n)}
+                onClick={(e) => { e.stopPropagation(); if (connect) tryFinishConnect(n.id); else setSelectedId(n.id); }}
+                className={`absolute select-none rounded-lg border shadow-sm ${accentBg} ${ring}`}
+                style={{ left: n.x, top: n.y, width: NODE_W, minHeight: NODE_H, cursor: dragId === n.id ? "grabbing" : "grab" }}
+                data-testid={`flow-node-${n.id}`}
+              >
+                <div className="px-3 py-2 flex items-center gap-2 border-b border-slate-100">
+                  <span className="w-6 h-6 grid place-items-center rounded bg-white border border-slate-200 text-slate-700 text-[13px]">{nodeIcon(n)}</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[9px] tracking-wider uppercase text-slate-500">{nodeTypeLabel(n.type)}</div>
+                    <div className="text-[12px] font-medium text-slate-800 truncate" data-testid={`text-flow-node-label-${n.id}`}>{nodeLabel(n)}</div>
+                  </div>
+                </div>
+                <div className="px-3 py-1.5 flex items-center justify-between gap-2 text-[10px] text-slate-500" data-no-drag>
+                  {isBranch ? (
+                    // Branch-noder eksponerer to grener: «Ja» (true) og
+                    // «Nei» (false). Hver knapp starter en separat connect-
+                    // operasjon med den tilsvarende edge-merkingen.
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); startConnect(n.id, "true"); }}
+                        className={`px-1.5 py-0.5 rounded border ${isSource && connect?.branch === "true" ? "border-emerald-500 bg-emerald-50 text-emerald-700" : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"}`}
+                        data-testid={`btn-flow-connect-${n.id}-true`}
+                      >{isSource && connect?.branch === "true" ? "Velg mål (Ja)…" : "Ja →"}</button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); startConnect(n.id, "false"); }}
+                        className={`px-1.5 py-0.5 rounded border ${isSource && connect?.branch === "false" ? "border-purple-500 bg-purple-50 text-purple-700" : "border-purple-200 text-purple-700 hover:bg-purple-50"}`}
+                        data-testid={`btn-flow-connect-${n.id}-false`}
+                      >{isSource && connect?.branch === "false" ? "Velg mål (Nei)…" : "Nei →"}</button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); startConnect(n.id); }}
+                      className={`px-1.5 py-0.5 rounded border ${isSource ? "border-amber-400 bg-amber-50 text-amber-700" : "border-slate-200 hover:bg-slate-50"}`}
+                      data-testid={`btn-flow-connect-${n.id}`}
+                    >{isSource ? "Velg mål…" : "Koble →"}</button>
+                  )}
+                  <div className="flex items-center gap-1">
+                    {wasVisited && <span className="text-emerald-600 font-medium" data-testid={`pill-flow-visited-${n.id}`}>● besøkt</span>}
+                    <button onClick={(e) => { e.stopPropagation(); removeNode(n.id); }} className="text-rose-600 hover:underline" data-testid={`btn-flow-delete-node-${n.id}`}>slett</button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {nodes.length === 0 && (
+            <div className="absolute inset-0 grid place-items-center">
+              <div className="text-center text-slate-500" data-testid="empty-flow-canvas">
+                <div className="text-sm font-medium text-slate-700">Tom flow.</div>
+                <div className="text-[12px] mt-1">Velg en trigger eller handling i panelet til venstre for å starte.</div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Inspector */}
+        <aside className="col-span-3 bg-white border-l border-slate-200 p-4 space-y-4 overflow-y-auto">
+          <div className="text-[10px] tracking-wider uppercase text-slate-500">Valgt node</div>
+          {!selected && <div className="text-[12px] text-slate-500" data-testid="text-no-selection">Ingen node valgt — klikk en node i canvas-en.</div>}
+          {selected && (
+            <div className="space-y-3" data-testid={`inspector-node-${selected.id}`}>
+              <div>
+                <label className="text-[10px] tracking-wider uppercase text-slate-500">Type</label>
+                <div className="text-[12px] text-slate-700 mt-0.5">{nodeTypeLabel(selected.type)} · <span className="font-mono text-[11px]">{selected.kind}</span></div>
+              </div>
+              <div>
+                <label className="text-[10px] tracking-wider uppercase text-slate-500">Etikett</label>
+                <input value={selected.label ?? ""} onChange={(e) => updateNode(selected.id, { label: e.target.value })}
+                  className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
+                  data-testid="input-node-label" />
+              </div>
+
+              {selected.type === "action" && selected.kind === "send_email" && (
+                <>
+                  <ConfigField label="Til (e-post)" value={cfg.to ?? ""} onChange={(v) => updateNodeConfig(selected.id, "to", v)} placeholder="{{email}}" testId="input-node-config-to" />
+                  <ConfigField label="Emne" value={cfg.subject ?? ""} onChange={(v) => updateNodeConfig(selected.id, "subject", v)} placeholder="Ordrebekreftelse {{orderNumber}}" testId="input-node-config-subject" />
+                  <ConfigField label="HTML-kropp" value={cfg.body ?? ""} onChange={(v) => updateNodeConfig(selected.id, "body", v)} placeholder="<p>Hei {{firstName}}…</p>" textarea testId="input-node-config-body" />
+                </>
+              )}
+              {selected.type === "action" && selected.kind === "send_sms" && (
+                <>
+                  <ConfigField label="Til (telefon)" value={cfg.to ?? ""} onChange={(v) => updateNodeConfig(selected.id, "to", v)} placeholder="{{phone}}" testId="input-node-config-to" />
+                  <ConfigField label="Melding" value={cfg.body ?? ""} onChange={(v) => updateNodeConfig(selected.id, "body", v)} placeholder="Hei {{firstName}}, takk for…" textarea testId="input-node-config-body" />
+                </>
+              )}
+              {selected.type === "action" && selected.kind === "log" && (
+                <ConfigField label="Notat (lagres i details)" value={cfg.note ?? ""} onChange={(v) => updateNodeConfig(selected.id, "note", v)} testId="input-node-config-note" />
+              )}
+              {selected.type === "branch" && (
+                <>
+                  <ConfigField
+                    label="Felt i context"
+                    value={cfg.field ?? ""}
+                    onChange={(v) => updateNodeConfig(selected.id, "field", v)}
+                    placeholder="firstName, email, totalAmount, …"
+                    testId="input-node-config-field"
+                  />
+                  <ConfigField
+                    label="Er lik (=)"
+                    value={cfg.equals ?? ""}
+                    onChange={(v) => updateNodeConfig(selected.id, "equals", v)}
+                    placeholder="forventet verdi"
+                    testId="input-node-config-equals"
+                  />
+                  <div className="text-[11px] text-slate-500">
+                    Bruk «Ja →» / «Nei →» på selve noden for å koble grenene. Tomt felt = alltid Ja.
+                  </div>
+                </>
+              )}
+              {selected.type === "trigger" && (
+                <div className="text-[11px] text-slate-500">
+                  Triggertypen er felles med flow-en og endres i innstillinger-panelet (knappen «Innstillinger»).
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-100">
+                <button onClick={() => removeNode(selected.id)} className="text-[12px] text-rose-600 hover:underline" data-testid="btn-inspector-delete-node">Slett node</button>
+              </div>
+            </div>
+          )}
+
+          {runSummary && (
+            <div className="pt-4 border-t border-slate-200" data-testid="panel-flow-run-summary">
+              <div className="text-[10px] tracking-wider uppercase text-slate-500">Siste kjøring</div>
+              <ul className="text-[11px] text-slate-700 mt-2 space-y-1">
+                <li className="flex justify-between"><span>Tid</span><span className="tabular-nums">{fmtDate(runSummary.ts)}</span></li>
+                <li className="flex justify-between"><span>Treff</span><span className="tabular-nums" data-testid="text-flow-run-matched">{runSummary.matched}</span></li>
+                <li className="flex justify-between"><span>Utførte handlinger</span><span className="tabular-nums" data-testid="text-flow-run-executed">{runSummary.executed}</span></li>
+                <li className="flex justify-between"><span>Feil</span><span className={`tabular-nums ${runSummary.failures > 0 ? "text-rose-600 font-semibold" : ""}`} data-testid="text-flow-run-failures">{runSummary.failures}</span></li>
+              </ul>
+              <div className="text-[10px] text-slate-500 mt-2">Besøkte noder er markert med grønn ring i canvas.</div>
+            </div>
+          )}
+
+          <div className="pt-4 border-t border-slate-200 text-[11px] text-slate-500">
+            <div className="font-semibold text-slate-700 mb-1">Stats</div>
+            <div>Noder: {nodes.length} · Kanter: {edges.length}</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function ConfigField({ label, value, onChange, placeholder, textarea, testId }: {
+  label: string; value: string; onChange: (v: string) => void; placeholder?: string; textarea?: boolean; testId: string;
+}) {
+  return (
+    <div>
+      <label className="text-[10px] tracking-wider uppercase text-slate-500">{label}</label>
+      {textarea ? (
+        <textarea value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+          className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5 min-h-[80px] font-mono"
+          data-testid={testId} />
+      ) : (
+        <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+          className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2 py-1.5"
+          data-testid={testId} />
+      )}
+    </div>
+  );
+}
+
 export default function AutomatiseringsBygger() {
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
@@ -114,6 +722,8 @@ export default function AutomatiseringsBygger() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<AutomationFlowRow | null>(null);
   const [running, setRunning] = useState<string | null>(null);
+  // Task #641 — Visuell flow-editor (full-skjerm overlay).
+  const [editorFlow, setEditorFlow] = useState<AutomationFlowRow | null>(null);
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["/api/admin/automation/flows"] });
@@ -231,7 +841,8 @@ export default function AutomatiseringsBygger() {
                     className="text-[11px] border border-cyan-200 text-cyan-700 rounded-md px-2.5 py-1 hover:bg-cyan-50 disabled:opacity-50 shrink-0"
                     data-testid={`btn-run-autoflow-${i}`}
                   >{running === f.id ? "Kjører…" : "Kjør nå"}</button>
-                  <button onClick={() => { setEditing(f); setDrawerOpen(true); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-autoflow-${i}`}>Rediger</button>
+                  <button onClick={() => setEditorFlow(f)} className="text-[11px] border border-cyan-200 text-cyan-700 rounded-md px-2.5 py-1 hover:bg-cyan-50 shrink-0" data-testid={`btn-open-flow-editor-${i}`}>Åpne flow</button>
+                  <button onClick={() => { setEditing(f); setDrawerOpen(true); }} className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700 shrink-0" data-testid={`btn-edit-autoflow-${i}`}>Innstillinger</button>
                   <button onClick={() => onDelete(f)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-autoflow-${i}`}>Slett</button>
                 </li>
               );
@@ -288,6 +899,14 @@ export default function AutomatiseringsBygger() {
       </Card>
 
       <FlowDrawer key={editing?.id ?? "new"} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSaved={refresh} editing={editing} />
+      {editorFlow && (
+        <FlowEditor
+          key={editorFlow.id}
+          flow={flows.find((f) => f.id === editorFlow.id) ?? editorFlow}
+          onClose={() => setEditorFlow(null)}
+          onSaved={refresh}
+        />
+      )}
     </NerveShell>
   );
 }

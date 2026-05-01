@@ -15,6 +15,11 @@
 //   - send_email     (krever to/subject/body i config; templater {{var}})
 //   - send_sms       (krever to/body i config; templater {{var}})
 //   - log            (no-op; legges i details for audit)
+//
+// Node-type 'branch' (Task #641) — simple if/else på context-felt.
+// Config: { field: string, equals: string }. Edges fra branch-noder
+// kan ha en `branch: "true" | "false"` markør; edges uten markør
+// behandles som "begge" (legacy-grafer fortsetter å fungere).
 import { db } from "../db";
 import { eq, and, gte, isNotNull, desc, sql, notInArray } from "drizzle-orm";
 import {
@@ -29,14 +34,14 @@ import { logger } from "../logger";
 
 const TAG = "AutomationFlowsRunner";
 
-interface FlowNode {
+export interface FlowNode {
   id: string;
   type: string;
   kind?: string;
   config?: Record<string, unknown>;
 }
-interface FlowEdge { from: string; to: string }
-interface FlowGraph { nodes: FlowNode[]; edges: FlowEdge[] }
+export interface FlowEdge { from: string; to: string; branch?: "true" | "false" }
+export interface FlowGraph { nodes: FlowNode[]; edges: FlowEdge[] }
 
 function parseGraph(flow: AutomationFlow): FlowGraph {
   const nodes = Array.isArray(flow.nodes) ? (flow.nodes as FlowNode[]) : [];
@@ -55,22 +60,63 @@ function findTriggerNodes(graph: FlowGraph): FlowNode[] {
   return graph.nodes.filter((n) => n.type === "trigger");
 }
 
-function downstreamActions(graph: FlowGraph, triggerId: string): FlowNode[] {
+// Evaluerer en branch-node mot context. Sammenligning er strengt
+// streng-likhet på `field` mot `equals` (case-sensitive). Hvis
+// `field` er tomt, returnerer vi true (no-op-branch).
+export function evaluateBranch(node: FlowNode, ctx: Record<string, unknown>): boolean {
+  const cfg = (node.config ?? {}) as Record<string, string | undefined>;
+  const field = (cfg.field ?? "").trim();
+  if (!field) return true;
+  const expected = (cfg.equals ?? "").trim();
+  const actual = ctx[field];
+  if (actual === undefined || actual === null) return expected === "";
+  return String(actual) === expected;
+}
+
+// Pure besøks-rekkefølge for grafen — uten side-effekter. Brukes både
+// internt av walkGraph og av tester for å verifisere at branch-edges
+// tolkes riktig (kun rett gren følges, false-grenens noder hoppes over).
+export function visitedNodeOrder(graph: FlowGraph, trigger: FlowNode, ctx: Record<string, unknown>): string[] {
   const visited = new Set<string>();
-  const out: FlowNode[] = [];
-  const queue: string[] = [triggerId];
+  const order: string[] = [];
+  const queue: string[] = [trigger.id];
   while (queue.length > 0) {
     const cur = queue.shift()!;
     if (visited.has(cur)) continue;
     visited.add(cur);
+    const node = graph.nodes.find((n) => n.id === cur);
+    if (!node) continue;
+    order.push(cur);
+    const chosenBranch = node.type === "branch" ? (evaluateBranch(node, ctx) ? "true" : "false") : null;
     for (const e of graph.edges.filter((x) => x.from === cur)) {
-      const nxt = graph.nodes.find((n) => n.id === e.to);
-      if (!nxt) continue;
-      if (nxt.type === "action") out.push(nxt);
-      queue.push(nxt.id);
+      if (chosenBranch !== null && e.branch && e.branch !== chosenBranch) continue;
+      queue.push(e.to);
     }
   }
-  return out;
+  return order;
+}
+
+// Traverserer grafen fra trigger-noden i én gitt context. Action-
+// noder utføres i besøks-rekkefølge; branch-noder velger hvilken
+// edge-gren som skal følges. Visited-sett forhindrer løkker.
+// Returnerer både utførte actions og hele besøks-sporet (incl. trigger
+// + branch-noder) slik at UI kan markere ALLE besøkte noder etter
+// "Kjør nå" — ikke bare action-noder.
+async function walkGraph(
+  graph: FlowGraph,
+  trigger: FlowNode,
+  ctx: Record<string, unknown>,
+  frontId: string | null,
+): Promise<{ executed: ExecutedAction[]; visited: string[] }> {
+  const executed: ExecutedAction[] = [];
+  const visited = visitedNodeOrder(graph, trigger, ctx);
+  for (const id of visited) {
+    const node = graph.nodes.find((n) => n.id === id);
+    if (node?.type === "action") {
+      executed.push(await executeAction(node, ctx, frontId));
+    }
+  }
+  return { executed, visited };
 }
 
 interface ExecutedAction {
@@ -126,6 +172,7 @@ async function executeAction(
 interface TriggerResult {
   matched: number;
   executed: ExecutedAction[];
+  visited: string[];
   processedEntityIds: string[];
 }
 
@@ -161,16 +208,15 @@ async function runTrigger(
   manual: boolean,
   alreadyProcessed: Set<string>,
 ): Promise<TriggerResult> {
-  const actions = downstreamActions(graph, trigger.id);
-  const out: TriggerResult = { matched: 0, executed: [], processedEntityIds: [] };
+  const out: TriggerResult = { matched: 0, executed: [], visited: [], processedEntityIds: [] };
 
-  // Manuell kjøring: bare kjør action-noder én gang med tomt context.
-  // Idempotens omgås bevisst — admin har eksplisitt klikket "Kjør nå".
+  // Manuell kjøring: gå grafen én gang med tomt context. Idempotens
+  // omgås bevisst — admin har eksplisitt klikket "Kjør nå".
   if (manual || flow.trigger === "manual") {
     out.matched = 1;
-    for (const a of actions) {
-      out.executed.push(await executeAction(a, { manual: true, flowName: flow.name }, flow.frontId));
-    }
+    const { executed, visited } = await walkGraph(graph, trigger, { manual: true, flowName: flow.name }, flow.frontId);
+    out.executed.push(...executed);
+    for (const id of visited) if (!out.visited.includes(id)) out.visited.push(id);
     return out;
   }
 
@@ -191,23 +237,26 @@ async function runTrigger(
       const recent = await db
         .select({
           id: orders.id, wooOrderId: orders.wooOrderId, firstName: orders.firstName,
-          email: orders.email, phone: orders.phone, totalAmount: orders.totalAmount,
+          email: orders.email, phone: orders.phone, orderValue: orders.orderValue,
         })
         .from(orders).where(cond).orderBy(desc(orders.createdAt)).limit(50);
       out.matched = recent.length;
       for (const ord of recent) {
+        // `orderValue` lagres i kroner (ikke øre — se server/routes/orders.ts).
+        // Brukes som {{totalAmount}} i send_email/sms-maler.
+        const totalAmount = ord.orderValue ?? 0;
         const ctx = {
           orderId: ord.id, orderNumber: ord.wooOrderId ?? ord.id,
           firstName: ord.firstName ?? "kunde",
           email: ord.email ?? "",
           phone: ord.phone ?? "",
-          totalAmount: ord.totalAmount ?? 0,
+          totalAmount,
           flowName: flow.name,
         };
         out.processedEntityIds.push(ord.id);
-        for (const a of actions) {
-          out.executed.push(await executeAction(a, ctx, flow.frontId));
-        }
+        const { executed, visited } = await walkGraph(graph, trigger, ctx, flow.frontId);
+        out.executed.push(...executed);
+        for (const id of visited) if (!out.visited.includes(id)) out.visited.push(id);
       }
       return out;
     }
@@ -229,9 +278,9 @@ async function runTrigger(
           firstName: cart.firstName ?? "kunde", flowName: flow.name,
         };
         out.processedEntityIds.push(cart.id);
-        for (const a of actions) {
-          out.executed.push(await executeAction(a, ctx, flow.frontId));
-        }
+        const { executed, visited } = await walkGraph(graph, trigger, ctx, flow.frontId);
+        out.executed.push(...executed);
+        for (const id of visited) if (!out.visited.includes(id)) out.visited.push(id);
       }
       return out;
     }
@@ -240,32 +289,34 @@ async function runTrigger(
   }
 }
 
-async function executeFlow(flow: AutomationFlow, manual: boolean): Promise<{ matched: number; executed: ExecutedAction[]; failures: number; processedEntityIds: string[] }> {
+async function executeFlow(flow: AutomationFlow, manual: boolean): Promise<{ matched: number; executed: ExecutedAction[]; failures: number; visited: string[]; processedEntityIds: string[] }> {
   const graph = parseGraph(flow);
   const triggers = findTriggerNodes(graph);
   // Dersom flow-grafen ikke har noder ennå, behandler vi den som
   // "evaluert" — vi teller match-count men utfører ingen actions.
   if (triggers.length === 0) {
     const matched = await evaluateTriggerMatchCount(flow);
-    return { matched, executed: [], failures: 0, processedEntityIds: [] };
+    return { matched, executed: [], failures: 0, visited: [], processedEntityIds: [] };
   }
   // Last entity-set som denne flyten allerede har prosessert. Manuell
   // "Kjør nå" omgår denne sjekken inni runTrigger.
   const alreadyProcessed = manual ? new Set<string>() : await alreadyProcessedEntityIds(flow.id);
   let matched = 0;
   const executed: ExecutedAction[] = [];
+  const visited: string[] = [];
   const processedEntityIds: string[] = [];
   for (const t of triggers) {
     const r = await runTrigger(flow, graph, t, manual, alreadyProcessed);
     matched += r.matched;
     executed.push(...r.executed);
+    for (const id of r.visited) if (!visited.includes(id)) visited.push(id);
     processedEntityIds.push(...r.processedEntityIds);
     // Legg de nyprosesserte IDene inn i samme set slik at flere
     // trigger-noder i samme flow ikke prosesserer samme entitet.
     for (const id of r.processedEntityIds) alreadyProcessed.add(id);
   }
   const failures = executed.filter((x) => !x.ok).length;
-  return { matched, executed, failures, processedEntityIds };
+  return { matched, executed, failures, visited, processedEntityIds };
 }
 
 async function evaluateTriggerMatchCount(flow: AutomationFlow): Promise<number> {
@@ -314,7 +365,7 @@ export async function processAutomationFlowsJob(): Promise<void> {
       details: { trigger: flow.trigger },
     });
     try {
-      const { matched, executed, failures, processedEntityIds } = await executeFlow(flow, false);
+      const { matched, executed, failures, visited, processedEntityIds } = await executeFlow(flow, false);
       await db
         .update(automationFlows)
         .set({ lastRunAt: new Date(), updatedAt: new Date() })
@@ -328,7 +379,9 @@ export async function processAutomationFlowsJob(): Promise<void> {
         errorMessage: failures > 0 ? `${failures} av ${executed.length} actions feilet` : undefined,
         // processedEntityIds lagres slik at neste tick kan ekskludere
         // disse — gir per-flow idempotens uten egen claim-tabell.
-        details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, processedEntityIds },
+        // `visited` lagres så UI kan markere ALLE besøkte noder
+        // (trigger + branch + action), ikke bare action-IDene.
+        details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, visited, processedEntityIds },
         notifyTitle: failures > 0 ? `Automatisering feilet: ${flow.name}` : undefined,
         notifyLink: failures > 0 ? "/admin/matrixcore/auto" : undefined,
       });
@@ -356,7 +409,7 @@ export async function runAutomationFlowNow(flowId: string): Promise<{ ok: boolea
     details: { trigger: flow.trigger, manual: true },
   });
   try {
-    const { matched, executed, failures, processedEntityIds } = await executeFlow(flow, true);
+    const { matched, executed, failures, visited, processedEntityIds } = await executeFlow(flow, true);
     await db
       .update(automationFlows)
       .set({ lastRunAt: new Date(), updatedAt: new Date() })
@@ -366,7 +419,7 @@ export async function runAutomationFlowNow(flowId: string): Promise<{ ok: boolea
       runId,
       status,
       errorMessage: failures > 0 ? `${failures} av ${executed.length} actions feilet` : undefined,
-      details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, processedEntityIds, manual: true },
+      details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, visited, processedEntityIds, manual: true },
       notifyTitle: failures > 0 ? `Automatisering feilet: ${flow.name}` : undefined,
       notifyLink: failures > 0 ? "/admin/matrixcore/auto" : undefined,
     });
