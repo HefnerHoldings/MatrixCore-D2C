@@ -693,6 +693,44 @@ export function registerOrderRoutes(app: Express) {
             orderId, itemsMissingWeight: aggregated.itemsMissingWeight, weightGrams: aggregated.parcel.weightGrams,
           });
         }
+
+        // Task #616 — varsle kunden med tracking-lenke + PDF-vedlegg når
+        // fraktlappen er fersk generert. Dispatcher er idempotent på
+        // (orderId, kind) så en ny POST etter at label allerede fantes
+        // (created=false) treffer ikke denne grenen og sender ikke duplikat.
+        try {
+          const { sendOrderEmail } = await import("../services/email/dispatcher");
+          const { fetchLabelPdfBytes, carrierDisplayName, shippingLabelFilename } =
+            await import("../services/email/shipping-label-attachment");
+          const pdfBytes = await fetchLabelPdfBytes(label.labelUrl);
+          await sendOrderEmail({
+            kind: "shipping_label_ready",
+            orderId: order.id,
+            variables: {
+              trackingNumber: label.trackingNumber ?? "",
+              trackingUrl: label.trackingUrl ?? "",
+              carrierName: carrierDisplayName(label.carrier),
+            },
+            attachments: pdfBytes
+              ? [{
+                  kind: "shipping_label",
+                  pdf: pdfBytes,
+                  filename: shippingLabelFilename({ trackingNumber: label.trackingNumber, prefix: "fraktlapp" }),
+                  metadata: {
+                    carrier: label.carrier,
+                    trackingNumber: label.trackingNumber,
+                    labelId: label.labelId,
+                    isStub: label.isStub,
+                  },
+                }]
+              : undefined,
+          });
+        } catch (emailErr) {
+          logger.warn("Orders", "shipping-label notification failed", {
+            orderId: order.id, error: String(emailErr),
+          });
+        }
+
         res.json({
           shipment: created,
           trackingUrl: label.trackingUrl,

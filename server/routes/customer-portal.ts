@@ -1603,6 +1603,16 @@ export function registerCustomerPortalRoutes(app: Express) {
     let trackingNumber: string | null = null;
     let trackingUrl: string | null = null;
     let labelError: string | null = null;
+    // Task #616 — vi sender returlapp-e-posten først etter at vi har bekreftet
+    // at carrieren returnerte en gyldig label (eller stub i lokal-modus).
+    let labelEmailPayload: {
+      carrier: string;
+      trackingNumber: string;
+      trackingUrl: string;
+      labelUrl: string;
+      labelId: string;
+      isStub: boolean;
+    } | null = null;
     const toAddress = orderAddressToShippingAddress(owned.order);
     if (!toAddress) {
       labelError = "Ordren mangler leveringsadresse — fraktlapp kan ikke bestilles automatisk.";
@@ -1645,6 +1655,14 @@ export function registerCustomerPortalRoutes(app: Express) {
           carrierState: label.isStub ? "label_issued_stub" : "label_issued",
           carrierUpdatedAt: new Date(),
         }).where(eq(withdrawalRequests.id, created.id));
+        labelEmailPayload = {
+          carrier: label.carrier,
+          trackingNumber: label.trackingNumber,
+          trackingUrl: label.trackingUrl,
+          labelUrl: label.labelUrl,
+          labelId: label.labelId,
+          isStub: label.isStub,
+        };
       } catch (err: unknown) {
         const isShipping = err instanceof ShippingError;
         const code = isShipping ? err.code : "unknown";
@@ -1676,6 +1694,48 @@ export function registerCustomerPortalRoutes(app: Express) {
       });
     } catch (err) {
       logger.error("CustomerPortal", "return confirmation email failed", { returnId: created.id, error: String(err) });
+    }
+
+    // Task #616 — separat e-post med returlapp + tracking når carrieren
+    // faktisk leverte en label. Dispatcher er idempotent på (orderId, kind),
+    // så en eventuell retry-flyt fra admin treffer ikke samme rad to ganger.
+    if (labelEmailPayload) {
+      try {
+        const { sendOrderEmail } = await import("../services/email/dispatcher");
+        const { fetchLabelPdfBytes, carrierDisplayName, shippingLabelFilename } =
+          await import("../services/email/shipping-label-attachment");
+        const pdfBytes = await fetchLabelPdfBytes(labelEmailPayload.labelUrl);
+        await sendOrderEmail({
+          kind: "return_label_ready",
+          orderId: owned.order.id,
+          variables: {
+            trackingNumber: labelEmailPayload.trackingNumber,
+            trackingUrl: labelEmailPayload.trackingUrl,
+            carrierName: carrierDisplayName(labelEmailPayload.carrier),
+          },
+          attachments: pdfBytes
+            ? [{
+                kind: "shipping_label",
+                pdf: pdfBytes,
+                filename: shippingLabelFilename({
+                  trackingNumber: labelEmailPayload.trackingNumber,
+                  prefix: "returlapp",
+                }),
+                metadata: {
+                  carrier: labelEmailPayload.carrier,
+                  trackingNumber: labelEmailPayload.trackingNumber,
+                  labelId: labelEmailPayload.labelId,
+                  isStub: labelEmailPayload.isStub,
+                  returnRequestId: created.id,
+                },
+              }]
+            : undefined,
+        });
+      } catch (err) {
+        logger.warn("CustomerPortal", "return label notification failed", {
+          returnId: created.id, error: String(err),
+        });
+      }
     }
 
     return res.json({
