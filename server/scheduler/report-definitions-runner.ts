@@ -1,4 +1,11 @@
 // Task #636 — RapportBygger runtime engine.
+// Task #642 — utvidet til å støtte alle dataSource-verdier UI-en lar
+//             admin velge: orders, products, customers, campaigns,
+//             articles. Ukjente verdier valideres og avvises med tydelig
+//             feilmelding i `automation_runs.errorMessage`. Kolonnene i
+//             CSV/HTML/PDF speiler `filters.columns`-lista (når satt og
+//             gyldig), ellers brukes en fornuftig default-liste per
+//             datakilde.
 //
 // Plukker opp report_definitions med isActive=true og nextRunAt<=now,
 // kjører en enkel data-spørring basert på dataSource, sender resultatet
@@ -11,8 +18,17 @@
 //   - 'monthly'                   → +30d
 //   - 'manual' / null / ukjent    → ingen automatisk planlegging
 import { db } from "../db";
-import { eq, and, lte, or, isNull, sql, gte, desc, inArray } from "drizzle-orm";
-import { reportDefinitions, orders, articles, type ReportDefinition } from "@shared/schema";
+import { eq, and, lte, or, isNull, gte, desc, inArray, type SQL } from "drizzle-orm";
+import type { AnyPgColumn, AnyPgTable } from "drizzle-orm/pg-core";
+import {
+  reportDefinitions,
+  orders,
+  articles,
+  customers,
+  products,
+  adCampaigns,
+  type ReportDefinition,
+} from "@shared/schema";
 import { startRun, finishRun } from "../services/automation/run-history";
 import { logger } from "../logger";
 import { Resend } from "resend";
@@ -68,58 +84,289 @@ interface ReportRows {
   summary: string;
 }
 
-async function generateReportRows(def: ReportDefinition): Promise<ReportRows> {
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  switch (def.dataSource) {
-    case "orders": {
-      const cond = and(
-        gte(orders.createdAt, since),
-        def.frontId ? eq(orders.frontId, def.frontId) : undefined,
-      );
-      const rows = await db
-        .select({
-          id: orders.id,
-          wooOrderId: orders.wooOrderId,
-          firstName: orders.firstName,
-          totalAmount: orders.totalAmount,
-          wooStatus: orders.wooStatus,
-          createdAt: orders.createdAt,
-        })
-        .from(orders)
-        .where(cond)
-        .orderBy(desc(orders.createdAt))
-        .limit(1000);
-      const totalRow = await db
-        .select({ c: sql<number>`count(*)::int`, s: sql<number>`COALESCE(SUM(${orders.totalAmount})::int, 0)` })
-        .from(orders)
-        .where(cond);
-      return {
-        columns: ["id", "wooOrderId", "firstName", "totalAmount", "wooStatus", "createdAt"],
-        rows: rows.map((r) => ({ ...r, createdAt: r.createdAt?.toISOString?.() ?? r.createdAt })),
-        summary: `${totalRow[0]?.c ?? 0} ordre, omsetning kr ${totalRow[0]?.s ?? 0} (siste 30 dager)`,
-      };
-    }
-    case "articles": {
-      const rows = await db
-        .select({
-          id: articles.id,
-          title: articles.title,
-          status: articles.status,
-          publishedAt: articles.publishedAt,
-        })
-        .from(articles)
-        .where(gte(articles.createdAt, since))
-        .orderBy(desc(articles.createdAt))
-        .limit(1000);
-      return {
-        columns: ["id", "title", "status", "publishedAt"],
-        rows: rows.map((r) => ({ ...r, publishedAt: r.publishedAt?.toISOString?.() ?? r.publishedAt })),
-        summary: `${rows.length} artikler (siste 30 dager)`,
-      };
-    }
-    default:
-      return { columns: [], rows: [], summary: `Ukjent datakilde: ${def.dataSource}` };
+// ---------------------------------------------------------------------
+// Datakilde-bibliotek (Task #642).
+// Hver dataSource har:
+//   - et sett med kjente kolonner (`columns`) der hver kolonne mapper til
+//     en Drizzle-kolonne + en valgfri verdiformatter (typisk timestamp →
+//     ISO-streng for CSV-vennlighet),
+//   - en default-kolonneliste som brukes når admin ikke har valgt noe i
+//     `filters.columns`,
+//   - hvilken Drizzle-tabell vi spør mot,
+//   - hvilken kolonne som styrer datospennet (siste 30 dager) og om
+//     tabellen har en `frontId`-kolonne vi kan filtrere på,
+//   - en `summary`-byggefunksjon som lager en lesbar oppsummering for
+//     e-post-kroppen ("X ordre, …", "Y artikler, …" osv.).
+// ---------------------------------------------------------------------
+
+// Drizzle-typer: `AnyPgColumn` matcher alle kolonner uavhengig av
+// underliggende kolonne-konfig (dataType, name osv.) men beholder
+// nominal-typing på kolonne-nivå — dvs. en string-literal kan ikke
+// snikes inn som "kolonne". Tilsvarende for `AnyPgTable`.
+interface ColumnDef {
+  expr: AnyPgColumn;
+  // Etter at raden er hentet kjører vi value gjennom denne (default = identity).
+  format?: (v: unknown) => unknown;
+}
+
+interface DataSourceDef<TKeys extends string = string> {
+  from: AnyPgTable;
+  columns: Record<TKeys, ColumnDef>;
+  defaultColumns: readonly TKeys[];
+  // Datospenn-kolonne (createdAt for de fleste). null = ingen tidsfilter.
+  rangeColumn: AnyPgColumn | null;
+  // Sortering — vanligvis `desc(<createdAt>)`. Vi godtar `SQL` (resultatet
+  // av `desc(...)`) eller en bar `AnyPgColumn` (f.eks. asc/desc bygges
+  // implisitt av Drizzle ved direkte bruk av kolonne).
+  orderBy: SQL | AnyPgColumn;
+  // Front-scope hvis tabellen har en frontId-kolonne. Ellers null.
+  frontIdColumn: AnyPgColumn | null;
+  summary: (rowCount: number, daysWindow: number) => string;
+}
+
+const isoOrNull = (v: unknown) => {
+  if (v == null) return v;
+  if (v instanceof Date) return v.toISOString();
+  if (typeof v === "object" && v !== null && "toISOString" in (v as Record<string, unknown>)) {
+    const fn = (v as { toISOString?: () => string }).toISOString;
+    if (typeof fn === "function") return fn.call(v);
   }
+  return v;
+};
+
+// Helper som låser kolonne-nøklene til den faktiske key-mengden i `columns`.
+// `TColumns` infereres fra `columns`-objektet, og `defaultColumns` blir
+// constraint til keys i TColumns. Resultat: TS gir feil hvis admin-default
+// peker på en kolonne som ikke finnes i registret.
+function defineDataSource<const TColumns extends Record<string, ColumnDef>>(
+  def: {
+    from: AnyPgTable;
+    columns: TColumns;
+    defaultColumns: readonly (keyof TColumns & string)[];
+    rangeColumn: AnyPgColumn | null;
+    orderBy: SQL | AnyPgColumn;
+    frontIdColumn: AnyPgColumn | null;
+    summary: (rowCount: number, daysWindow: number) => string;
+  },
+): DataSourceDef<keyof TColumns & string> {
+  return def as DataSourceDef<keyof TColumns & string>;
+}
+
+const ORDERS_DATA_SOURCE = defineDataSource({
+  from: orders,
+  columns: {
+    id:            { expr: orders.id },
+    wooOrderId:    { expr: orders.wooOrderId },
+    customerId:    { expr: orders.customerId },
+    firstName:     { expr: orders.firstName },
+    lastName:      { expr: orders.lastName },
+    phone:         { expr: orders.phone },
+    email:         { expr: orders.email },
+    orderValue:    { expr: orders.orderValue },
+    wooStatus:     { expr: orders.wooStatus },
+    paymentStatus: { expr: orders.paymentStatus },
+    utmSource:     { expr: orders.utmSource },
+    utmCampaign:   { expr: orders.utmCampaign },
+    createdAt:     { expr: orders.createdAt, format: isoOrNull },
+  },
+  defaultColumns: ["id", "wooOrderId", "firstName", "orderValue", "wooStatus", "createdAt"] as const,
+  rangeColumn: orders.createdAt,
+  orderBy: desc(orders.createdAt),
+  frontIdColumn: orders.frontId,
+  summary: (n, days) => `${n} ordre (siste ${days} dager)`,
+});
+
+const ARTICLES_DATA_SOURCE = defineDataSource({
+  from: articles,
+  columns: {
+    id:          { expr: articles.id },
+    title:       { expr: articles.title },
+    slug:        { expr: articles.slug },
+    status:      { expr: articles.status },
+    publishedAt: { expr: articles.publishedAt, format: isoOrNull },
+    views:       { expr: articles.views },
+    seoScore:    { expr: articles.seoScore },
+    readabilityScore: { expr: articles.readabilityScore },
+    aiQualityScore: { expr: articles.aiQualityScore },
+    authorId:    { expr: articles.authorId },
+    categoryId:  { expr: articles.categoryId },
+    createdAt:   { expr: articles.createdAt, format: isoOrNull },
+  },
+  defaultColumns: ["id", "title", "status", "publishedAt"] as const,
+  rangeColumn: articles.createdAt,
+  orderBy: desc(articles.createdAt),
+  frontIdColumn: null,
+  summary: (n, days) => `${n} artikler (siste ${days} dager)`,
+});
+
+const CUSTOMERS_DATA_SOURCE = defineDataSource({
+  from: customers,
+  columns: {
+    id:            { expr: customers.id },
+    phone:         { expr: customers.phone },
+    email:         { expr: customers.email },
+    firstName:     { expr: customers.firstName },
+    lastName:      { expr: customers.lastName },
+    totalOrders:   { expr: customers.totalOrders },
+    totalRevenue:  { expr: customers.totalRevenue },
+    clv:           { expr: customers.clv },
+    rfmSegment:    { expr: customers.rfmSegment },
+    customerType:  { expr: customers.customerType },
+    countryCode:   { expr: customers.countryCode },
+    subscriptionStatus: { expr: customers.subscriptionStatus },
+    firstOrderAt:  { expr: customers.firstOrderAt, format: isoOrNull },
+    lastOrderAt:   { expr: customers.lastOrderAt,  format: isoOrNull },
+    createdAt:     { expr: customers.createdAt,    format: isoOrNull },
+  },
+  defaultColumns: ["id", "firstName", "lastName", "email", "phone", "totalOrders", "totalRevenue", "rfmSegment", "createdAt"] as const,
+  rangeColumn: customers.createdAt,
+  orderBy: desc(customers.createdAt),
+  frontIdColumn: null,
+  summary: (n, days) => `${n} kunder (registrert siste ${days} dager)`,
+});
+
+const PRODUCTS_DATA_SOURCE = defineDataSource({
+  from: products,
+  columns: {
+    id:          { expr: products.id },
+    name:        { expr: products.name },
+    slug:        { expr: products.slug },
+    status:      { expr: products.status },
+    weightGrams: { expr: products.weightGrams },
+    shippingServiceCode: { expr: products.shippingServiceCode },
+    createdAt:   { expr: products.createdAt, format: isoOrNull },
+    updatedAt:   { expr: products.updatedAt, format: isoOrNull },
+  },
+  defaultColumns: ["id", "name", "slug", "status", "createdAt"] as const,
+  rangeColumn: null, // produkter er ikke et tidsserie-datasett — ingen 30d-filter.
+  orderBy: desc(products.createdAt),
+  frontIdColumn: null,
+  summary: (n) => `${n} produkter (alle)`,
+});
+
+const CAMPAIGNS_DATA_SOURCE = defineDataSource({
+  from: adCampaigns,
+  columns: {
+    id:               { expr: adCampaigns.id },
+    name:             { expr: adCampaigns.name },
+    objective:        { expr: adCampaigns.objective },
+    status:           { expr: adCampaigns.status },
+    platform:         { expr: adCampaigns.platform },
+    budget:           { expr: adCampaigns.budget },
+    budgetType:       { expr: adCampaigns.budgetType },
+    totalSpend:       { expr: adCampaigns.totalSpend },
+    totalConversions: { expr: adCampaigns.totalConversions },
+    totalRevenue:     { expr: adCampaigns.totalRevenue },
+    utmSource:        { expr: adCampaigns.utmSource },
+    utmMedium:        { expr: adCampaigns.utmMedium },
+    startDate:        { expr: adCampaigns.startDate, format: isoOrNull },
+    endDate:          { expr: adCampaigns.endDate,   format: isoOrNull },
+    createdAt:        { expr: adCampaigns.createdAt, format: isoOrNull },
+  },
+  defaultColumns: ["id", "name", "platform", "status", "totalSpend", "totalConversions", "totalRevenue", "createdAt"] as const,
+  rangeColumn: adCampaigns.createdAt,
+  orderBy: desc(adCampaigns.createdAt),
+  frontIdColumn: null,
+  summary: (n, days) => `${n} kampanjer (opprettet siste ${days} dager)`,
+});
+
+export const REPORT_DATA_SOURCES = ["orders", "products", "customers", "campaigns", "articles"] as const;
+export type ReportDataSource = typeof REPORT_DATA_SOURCES[number];
+
+// Etter `defineDataSource` er hver konstant typet med en streng-litteral
+// union for kolonne-nøklene. Når vi samler dem i registry-en widener vi
+// dem til den generelle `DataSourceDef` (string-keys) — det gir én felles
+// type å iterere over uten at vi mister kompile-tids-validering inne i
+// hver enkelt definisjon.
+const DATA_SOURCE_REGISTRY: Record<ReportDataSource, DataSourceDef> = {
+  orders:    ORDERS_DATA_SOURCE,
+  articles:  ARTICLES_DATA_SOURCE,
+  customers: CUSTOMERS_DATA_SOURCE,
+  products:  PRODUCTS_DATA_SOURCE,
+  campaigns: CAMPAIGNS_DATA_SOURCE,
+};
+
+/**
+ * Bestemmer hvilke kolonner som skal være med i rapporten. Admin kan
+ * legge `{ "columns": ["id", "totalAmount", ...] }` i `filters`-jsonb;
+ * vi tar bare med kolonner som faktisk er kjent for valgt dataSource.
+ * Faller tilbake til datasettets default-kolonner hvis ingen gyldige
+ * kolonner er valgt.
+ */
+export function resolveColumns(dataSource: ReportDataSource, filters: unknown): string[] {
+  const def = DATA_SOURCE_REGISTRY[dataSource];
+  const requested = (filters && typeof filters === "object" && filters !== null
+    ? (filters as Record<string, unknown>).columns
+    : null);
+  if (Array.isArray(requested)) {
+    const valid = requested.filter(
+      (c): c is string => typeof c === "string" && c in def.columns,
+    );
+    if (valid.length > 0) return valid;
+  }
+  return [...def.defaultColumns];
+}
+
+export function isKnownDataSource(value: string): value is ReportDataSource {
+  return (REPORT_DATA_SOURCES as readonly string[]).includes(value);
+}
+
+const DEFAULT_RANGE_DAYS = 30;
+
+async function generateReportRows(def: ReportDefinition): Promise<ReportRows> {
+  if (!isKnownDataSource(def.dataSource)) {
+    // Eksplisitt feil → fanges av outer try/catch og lagres i
+    // automation_runs.errorMessage med tydelig tekst.
+    throw new Error(
+      `Ukjent datakilde: "${def.dataSource}". Støttede verdier: ${REPORT_DATA_SOURCES.join(", ")}.`,
+    );
+  }
+
+  const dataSource = DATA_SOURCE_REGISTRY[def.dataSource];
+  const columns = resolveColumns(def.dataSource, def.filters);
+  const since = new Date(Date.now() - DEFAULT_RANGE_DAYS * 24 * 60 * 60 * 1000);
+
+  // Bygg dynamisk select basert på valgte kolonner. Drizzle aksepterer
+  // `Record<string, AnyPgColumn | SQL>` i `.select(...)`, og fordi alle
+  // kolonner i registret er `AnyPgColumn` ER `selectMap` typesikker —
+  // ingen `as any` eller `as never` nødvendig.
+  const selectMap: Record<string, AnyPgColumn> = {};
+  for (const col of columns) selectMap[col] = dataSource.columns[col].expr;
+
+  // Where-klausul: tidsspenn (når kolonnen finnes) + ev. front-scope.
+  const conditions: SQL[] = [];
+  if (dataSource.rangeColumn) {
+    conditions.push(gte(dataSource.rangeColumn, since));
+  }
+  if (def.frontId && dataSource.frontIdColumn) {
+    conditions.push(eq(dataSource.frontIdColumn, def.frontId));
+  }
+
+  // `.$dynamic()` tillater conditional `.where(...)` uten at TS-typen
+  // låses etter første kall — nødvendig når WHERE-klausulen kan være tom.
+  const baseQuery = db.select(selectMap).from(dataSource.from).$dynamic();
+  const withWhere = conditions.length > 0
+    ? baseQuery.where(and(...conditions))
+    : baseQuery;
+  const rows = await withWhere
+    .orderBy(dataSource.orderBy)
+    .limit(1000);
+
+  // Formatter verdiene per kolonne (timestamps → ISO osv.).
+  const formatted = (rows as Array<Record<string, unknown>>).map((row) => {
+    const out: Record<string, unknown> = {};
+    for (const c of columns) {
+      const fmt = dataSource.columns[c].format;
+      out[c] = fmt ? fmt(row[c]) : row[c];
+    }
+    return out;
+  });
+
+  return {
+    columns,
+    rows: formatted,
+    summary: dataSource.summary(formatted.length, DEFAULT_RANGE_DAYS),
+  };
 }
 
 function escapeCsv(value: unknown): string {
@@ -129,7 +376,7 @@ function escapeCsv(value: unknown): string {
   return s;
 }
 
-function rowsToCsv(report: ReportRows): string {
+export function rowsToCsv(report: ReportRows): string {
   const head = report.columns.map(escapeCsv).join(",");
   const body = report.rows.map((row) => report.columns.map((c) => escapeCsv((row as Record<string, unknown>)[c])).join(",")).join("\n");
   return `${head}\n${body}`;
@@ -337,6 +584,7 @@ export async function processReportDefinitionsJob(): Promise<void> {
             delivered: dispatch.delivered,
             skipped: dispatch.skipped,
             summary: report.summary,
+            columns: report.columns,
           },
         });
         if (dispatch.delivered > 0) {
@@ -352,7 +600,29 @@ export async function processReportDefinitionsJob(): Promise<void> {
         notifyTitle: `Rapport feilet: ${def.name}`,
         notifyLink: "/admin/matrixcore/rapport",
       });
+      // Sett nextRunAt videre slik at en ugyldig dataSource ikke fører
+      // til perpetual re-run hver scheduler-tick (jf. whitelist-kommentar
+      // over). Lar lastSentAt være urørt.
+      try {
+        const next = nextRunFromSchedule(def.schedule, now);
+        await db
+          .update(reportDefinitions)
+          .set({ nextRunAt: next, updatedAt: now })
+          .where(eq(reportDefinitions.id, def.id));
+      } catch {
+        // best-effort
+      }
       logger.error(TAG, `Report "${def.name}" failed: ${msg}`);
     }
   }
 }
+
+// Test-API (Task #642). Vi eksponerer den interne row-generatoren slik at
+// node:test-suiten kan kjøre én iterasjon per dataSource og verifisere
+// CSV-output uten å booe en full scheduler-tick.
+export const __testApi = {
+  generateReportRows,
+  rowsToCsv,
+  resolveColumns,
+  REPORT_DATA_SOURCES,
+};
