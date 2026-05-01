@@ -1,0 +1,554 @@
+import { useEffect, useMemo, useState } from "react";
+import { useEscClose } from "./_shell";
+import { useMockApiMutation, useMockApiResource } from "@/lib/useMockApi";
+import { loadJSON, parseTidToTs, formatTidShort } from "./_hubPersistence";
+
+function FadedParent() {
+  return (
+    <div aria-hidden className="absolute inset-0 opacity-30 pointer-events-none">
+      <div className="h-12 bg-zinc-900" />
+      <div className="flex">
+        <div className="w-56 h-screen bg-white border-r border-slate-200" />
+        <div className="flex-1 p-8 space-y-3">
+          <div className="h-6 w-48 bg-slate-200 rounded" />
+          <div className="space-y-2">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-10 bg-white rounded border border-slate-200" />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type Kpi = { label: string; verdi: string };
+type RawTag = { navn: string; tone: string };
+type Tag = { navn: string; tone: string };
+type Ordre = { id: string; dato: string; belop: string; status: string };
+type Hendelse = { ikon: string; tekst: string; tid: string };
+type Adresse = { gate: string; postnr: string; by: string; type: string };
+
+type RawKundeDetalj = {
+  kpiRader: Kpi[];
+  tagger: RawTag[];
+  ordrer: Ordre[];
+  totalAntallOrdrer: number;
+  interaksjoner: Hendelse[];
+  adresse: Adresse;
+};
+
+type KundeDetalj = {
+  kpiRader: Kpi[];
+  tagger: Tag[];
+  ordrer: Ordre[];
+  totalAntallOrdrer: number;
+  interaksjoner: Hendelse[];
+  adresse: Adresse;
+};
+
+export type KundeRecord = {
+  id: string;
+  navn: string;
+  initialer: string;
+  segment?: string;
+};
+
+const standardRecord: KundeRecord = {
+  id: "AB",
+  navn: "Anna Bergersen",
+  initialer: "AB",
+  segment: "VIP",
+};
+
+const tagTone: Record<string, string> = {
+  VIP:    "bg-amber-50 text-amber-700",
+  Loyal:  "bg-emerald-50 text-emerald-700",
+  Steady: "bg-cyan-50 text-cyan-700",
+  Risiko: "bg-rose-50 text-rose-700",
+  Tapt:   "bg-slate-100 text-slate-500",
+  Ny:     "bg-blue-50 text-blue-700",
+  violet: "bg-violet-50 text-violet-700",
+  default: "bg-slate-100 text-slate-700",
+};
+
+function tonePill(toneKey: string) {
+  return tagTone[toneKey] ?? tagTone.default;
+}
+
+function mapDetalj(raw: RawKundeDetalj): KundeDetalj {
+  return {
+    ...raw,
+    tagger: raw.tagger.map((t) => ({ navn: t.navn, tone: tonePill(t.tone) })),
+  };
+}
+
+type RefusjonLink = { id: string; ordre: string; produkt: string; arsak: string; tid: string };
+
+const refusjonerByKunde: Record<string, RefusjonLink[]> = {
+  "AB": [{ id: "RET-1042", ordre: "#4892", produkt: "SPF50 Mineral", arsak: "Skadet", tid: "23 apr 2026" }],
+  "IH": [{ id: "RET-1037", ordre: "#4879", produkt: "SPF50 Mineral", arsak: "Skadet", tid: "20 apr 2026" }],
+};
+
+function SkeletonBlock({ className = "" }: { className?: string }) {
+  return <div className={`bg-slate-100 rounded animate-pulse ${className}`} />;
+}
+
+type AktivitetType = "notat" | "kommentar" | "endring";
+type AktivitetEntry = {
+  type: AktivitetType;
+  ikon: string;
+  ts: number;
+  tid: string;
+  av: string;
+  tittel: string;
+  sub?: string;
+  kontekst: string;
+};
+
+type LagretNotat = { tekst: string; av: string; tid: string; ts?: number };
+type LagretKommentar = { tekst: string; av: string; tid: string; ts?: number };
+
+const typePillTone: Record<AktivitetType, string> = {
+  notat:     "bg-amber-50 text-amber-700",
+  kommentar: "bg-violet-50 text-violet-700",
+  endring:   "bg-slate-100 text-slate-700",
+};
+
+const typeLabel: Record<AktivitetType, string> = {
+  notat:     "Notat",
+  kommentar: "Kommentar",
+  endring:   "Endring",
+};
+
+export function Kunde360DrawerOverlay({ onClose, record }: { onClose: () => void; record?: KundeRecord }) {
+  useEscClose(onClose);
+  const r = record ?? standardRecord;
+  const state = useMockApiResource<RawKundeDetalj>("customers", r.id, {
+    refetchIntervalMs: 3000,
+  });
+  const [optimistiskEkstra, setOptimistiskEkstra] = useState<Hendelse[]>([]);
+  const [notatTekst, setNotatTekst] = useState<string>("");
+  const [notatBekreft, setNotatBekreft] = useState<string | null>(null);
+  const { state: notatState, mutate: lagreNotat, reset: nullstillNotat } = useMockApiMutation<RawKundeDetalj>(
+    "customers",
+    r.id,
+  );
+
+  useEffect(() => {
+    setOptimistiskEkstra([]);
+    setNotatTekst("");
+    setNotatBekreft(null);
+    nullstillNotat();
+  }, [r.id, nullstillNotat]);
+
+  // Når serveren har bekreftet et optimistisk notat (refetch tar det med i
+  // `interaksjoner`), fjerner vi den optimistiske kopien for å unngå at
+  // notatet vises to ganger. Vi matcher på de feltene som lagres uendret.
+  useEffect(() => {
+    if (state.status !== "ready") return;
+    const serverInteraksjoner = state.data.interaksjoner ?? [];
+    if (serverInteraksjoner.length === 0) return;
+    setOptimistiskEkstra((tidligere) => {
+      if (tidligere.length === 0) return tidligere;
+      const filtrert = tidligere.filter(
+        (opt) => !serverInteraksjoner.some(
+          (s) => s.tekst === opt.tekst && s.tid === opt.tid && s.ikon === opt.ikon,
+        ),
+      );
+      return filtrert.length === tidligere.length ? tidligere : filtrert;
+    });
+  }, [state]);
+
+  const grunnDetalj = state.status === "ready" ? mapDetalj(state.data) : null;
+  const detalj: KundeDetalj | null = grunnDetalj
+    ? { ...grunnDetalj, interaksjoner: [...optimistiskEkstra, ...grunnDetalj.interaksjoner] }
+    : null;
+  const visteOrdrer = detalj?.ordrer.slice(0, 4) ?? [];
+
+  const [aktivFane, setAktivFane] = useState<"detaljer" | "aktivitet">("detaljer");
+  const [typeFilter, setTypeFilter] = useState<"alle" | AktivitetType>("alle");
+  const [avsenderFilter, setAvsenderFilter] = useState<string>("alle");
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // Last persisterte data på nytt når fanen åpnes (henter notater/kommentarer
+  // som ble lagret i andre overlay i mellomtiden).
+  useEffect(() => {
+    if (aktivFane === "aktivitet") setReloadKey((k) => k + 1);
+  }, [aktivFane]);
+
+  const aktivitet = useMemo<AktivitetEntry[]>(() => {
+    const acc: AktivitetEntry[] = [];
+    const now = Date.now();
+    if (!detalj) return acc;
+
+    for (const o of detalj.ordrer) {
+      const notater = loadJSON<LagretNotat[]>(`ordre-notater:${o.id}`, []);
+      notater.forEach((n) => {
+        acc.push({
+          type: "notat",
+          ikon: "✎",
+          ts: n.ts ?? parseTidToTs(n.tid, now) ?? 0,
+          tid: n.tid,
+          av: n.av,
+          tittel: n.tekst,
+          kontekst: `Ordre ${o.id}`,
+        });
+      });
+    }
+
+    const refLinks = refusjonerByKunde[r.id] ?? [];
+    for (const ref of refLinks) {
+      const hist = loadJSON<LagretKommentar[]>(`refusjon-historikk:${ref.id}`, []);
+      hist.forEach((h) => {
+        acc.push({
+          type: "kommentar",
+          ikon: "◈",
+          ts: h.ts ?? parseTidToTs(h.tid, now) ?? 0,
+          tid: h.tid,
+          av: h.av,
+          tittel: h.tekst,
+          kontekst: `Refusjon ${ref.id} — ${ref.produkt}`,
+        });
+      });
+    }
+
+    detalj.interaksjoner.forEach((it, i) => {
+      const ts = parseTidToTs(it.tid, now);
+      acc.push({
+        type: "endring",
+        ikon: it.ikon,
+        ts: ts || (now - (i + 1) * 3_600_000),
+        tid: it.tid,
+        av: "System",
+        tittel: it.tekst,
+        kontekst: r.navn,
+      });
+    });
+
+    detalj.ordrer.forEach((o, i) => {
+      const ts = parseTidToTs(o.dato, now) || (now - (i + 1) * 86_400_000);
+      acc.push({
+        type: "endring",
+        ikon: "$",
+        ts,
+        tid: o.dato,
+        av: "Ordresystem",
+        tittel: `Status «${o.status}» på ${o.id}`,
+        sub: `Beløp ${o.belop}`,
+        kontekst: `Ordre ${o.id}`,
+      });
+    });
+
+    return acc.sort((a, b) => b.ts - a.ts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r.id, detalj, reloadKey]);
+
+  const tellPerType = useMemo(() => {
+    const t: Record<AktivitetType, number> = { notat: 0, kommentar: 0, endring: 0 };
+    aktivitet.forEach((e) => { t[e.type] += 1; });
+    return t;
+  }, [aktivitet]);
+
+  const avsendere = useMemo(() => {
+    const set = new Set<string>();
+    aktivitet.forEach((e) => set.add(e.av));
+    return Array.from(set).sort();
+  }, [aktivitet]);
+
+  const filtrert = useMemo(() => aktivitet.filter((e) => {
+    if (typeFilter !== "alle" && e.type !== typeFilter) return false;
+    if (avsenderFilter !== "alle" && e.av !== avsenderFilter) return false;
+    return true;
+  }), [aktivitet, typeFilter, avsenderFilter]);
+
+  const notatFeil =
+    notatState.status === "error"
+      ? notatState.fieldErrors.interaksjoner ?? notatState.fieldErrors._root ?? notatState.message
+      : null;
+
+  const sendNotat = async () => {
+    const tekst = notatTekst.trim();
+    if (!tekst || state.status !== "ready") return;
+    const nyttNotat: Hendelse = { ikon: "✎", tekst, tid: "akkurat nå" };
+    const tidligereEkstra = optimistiskEkstra;
+    setOptimistiskEkstra([nyttNotat, ...tidligereEkstra]);
+    setNotatBekreft(null);
+
+    const oppdatertBody = {
+      ...state.data,
+      interaksjoner: [nyttNotat, ...state.data.interaksjoner],
+    };
+    const result = await lagreNotat("PUT", oppdatertBody);
+    if (result.ok) {
+      setNotatTekst("");
+      setNotatBekreft("Notat lagt til.");
+    } else {
+      setOptimistiskEkstra(tidligereEkstra);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50" data-testid="overlay-kunde-360">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} data-testid="backdrop-kunde-360" />
+      <div className="absolute right-0 top-0 bottom-0 w-[640px] bg-white shadow-2xl border-l border-slate-200 flex flex-col" data-testid="drawer-kunde-360">
+        <div className="px-6 py-5 border-b border-slate-200">
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-full bg-amber-100 grid place-items-center text-amber-700 text-base font-semibold" data-testid="text-kunde-initialer">{r.initialer}</div>
+              <div>
+                <div className="text-base font-semibold text-slate-900" data-testid="text-kunde-navn">{r.navn}</div>
+                <div className="text-[12px] text-slate-500 mt-0.5">
+                  Kunde-id: <span className="font-mono">{r.id}</span>{r.segment ? ` — ${r.segment}` : ""}
+                </div>
+              </div>
+            </div>
+            <button onClick={onClose} className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100" data-testid="btn-lukk-drawer">Lukk</button>
+          </div>
+
+          {detalj ? (
+            <>
+              <div className="grid grid-cols-4 gap-2 mt-4">
+                {detalj.kpiRader.map((k, i) => (
+                  <div key={i} className="rounded-md border border-slate-200 p-2.5" data-testid={`card-kpi-${i}`}>
+                    <div className="text-[10px] tracking-wider text-slate-500 uppercase">{k.label}</div>
+                    <div className="text-sm font-semibold text-slate-900 mt-1 tabular-nums">{k.verdi}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 mt-3">
+                {detalj.tagger.map((t, i) => (
+                  <span key={i} className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${t.tone}`} data-testid={`tag-${t.navn.toLowerCase()}`}>
+                    {t.navn}
+                  </span>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="grid grid-cols-4 gap-2 mt-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <SkeletonBlock key={i} className="h-12 w-full" />
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="px-6 pt-3 border-b border-slate-200 bg-white">
+          <div className="flex gap-1">
+            {([
+              { id: "detaljer",  label: "Detaljer" },
+              { id: "aktivitet", label: `Aktivitet${aktivitet.length ? ` (${aktivitet.length})` : ""}` },
+            ] as const).map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setAktivFane(f.id)}
+                className={`text-[12px] px-3 py-2 border-b-2 transition ${aktivFane === f.id ? "border-amber-600 text-amber-700 font-semibold" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+                data-testid={`tab-kunde-${f.id}`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {aktivFane === "detaljer" && (
+        <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
+          {state.status === "loading" && (
+            <div className="space-y-3" data-testid="state-laster">
+              <SkeletonBlock className="h-4 w-32" />
+              <SkeletonBlock className="h-24 w-full" />
+              <SkeletonBlock className="h-4 w-32" />
+              <SkeletonBlock className="h-24 w-full" />
+            </div>
+          )}
+
+          {state.status === "error" && (
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-700" data-testid="state-feil">
+              <div className="font-medium">Kunne ikke hente kunde-data</div>
+              <div className="text-[12px] mt-1 opacity-90">{state.message}</div>
+            </div>
+          )}
+
+          {state.status === "empty" && (
+            <div className="rounded-md border border-dashed border-slate-200 p-4 text-[13px] text-slate-500" data-testid="state-tom">
+              Vi har ikke historikk for kunde-id <span className="font-mono">{r.id}</span> ennå.
+              KPI-er, ordrer og interaksjoner dukker opp her så snart kunden har aktivitet i systemet.
+            </div>
+          )}
+
+          {detalj && (
+            <>
+              <section>
+                <div className="flex items-center justify-between mb-2">
+                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">Siste {visteOrdrer.length} ordrer</div>
+                  {detalj.totalAntallOrdrer > visteOrdrer.length && (
+                    <button className="text-[11px] text-slate-600 hover:underline" data-testid="link-alle-ordrer">Se alle ({detalj.totalAntallOrdrer}) →</button>
+                  )}
+                </div>
+                {visteOrdrer.length === 0 ? (
+                  <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-ordrer-tom">
+                    Ingen ordrer å vise for denne kunden ennå.
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">
+                    {visteOrdrer.map((o, i) => (
+                      <li key={o.id} className="px-3 py-2.5 flex items-center justify-between" data-testid={`row-ordre-${i}`}>
+                        <div>
+                          <div className="text-sm font-mono text-slate-800">{o.id}</div>
+                          <div className="text-[11px] text-slate-500">{o.dato} — {o.status}</div>
+                        </div>
+                        <div className="text-sm font-semibold tabular-nums">{o.belop}</div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <section>
+                <div className="flex items-center justify-between mb-2">
+                  <div className="text-[11px] tracking-wider text-slate-500 uppercase">Siste interaksjoner</div>
+                  {notatBekreft && (
+                    <div className="text-[11px] text-emerald-700 flex items-center gap-1" data-testid="text-notat-lagret">
+                      <span>✓</span> {notatBekreft}
+                    </div>
+                  )}
+                </div>
+
+                <div className="mb-3 rounded-md border border-slate-200 p-3 bg-slate-50/60" data-testid="form-legg-til-notat">
+                  <label className="text-[11px] text-slate-500 block mb-1">Legg til internt notat</label>
+                  <textarea
+                    rows={2}
+                    value={notatTekst}
+                    onChange={(e) => setNotatTekst(e.target.value)}
+                    placeholder="F.eks. «Ringt kunde — bekreftet ny adresse»."
+                    className={`w-full text-sm border rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none ${notatFeil ? "border-rose-300 bg-rose-50/40" : "border-slate-200 bg-white"}`}
+                    data-testid="textarea-notat"
+                  />
+                  {notatFeil && (
+                    <div className="mt-2 text-[12px] text-rose-700" data-testid="text-notat-feil">
+                      {notatFeil}
+                    </div>
+                  )}
+                  <div className="flex justify-end mt-2">
+                    <button
+                      type="button"
+                      onClick={sendNotat}
+                      disabled={notatTekst.trim().length === 0 || notatState.status === "saving"}
+                      className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                      data-testid="btn-legg-til-notat"
+                    >
+                      {notatState.status === "saving" ? "Lagrer…" : "Legg til notat"}
+                    </button>
+                  </div>
+                </div>
+
+                {detalj.interaksjoner.length === 0 ? (
+                  <div className="rounded-md border border-dashed border-slate-200 p-3 text-[12px] text-slate-500" data-testid="text-interaksjoner-tom">
+                    Ingen interaksjoner registrert.
+                  </div>
+                ) : (
+                  <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
+                    {detalj.interaksjoner.map((it, i) => (
+                      <li key={i} className="relative" data-testid={`event-${i}`}>
+                        <span className="absolute -left-[22px] top-0 w-4 h-4 rounded-full bg-slate-100 grid place-items-center text-[10px] text-slate-700">{it.ikon}</span>
+                        <div className="text-sm text-slate-800">{it.tekst}</div>
+                        <div className="text-[11px] text-slate-500">{it.tid}</div>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+
+              <section>
+                <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">Adresser</div>
+                <div className="rounded-md border border-slate-200 p-3 text-sm leading-snug text-slate-700" data-testid="text-adresse">
+                  <div className="font-medium text-slate-900">Levering</div>
+                  <div>{detalj.adresse.gate}{detalj.adresse.postnr ? `, ${detalj.adresse.postnr} ${detalj.adresse.by}` : ""}</div>
+                  <div className="text-[11px] text-slate-500 mt-1">{detalj.adresse.type}</div>
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+        )}
+
+        {aktivFane === "aktivitet" && (
+        <div className="flex-1 overflow-auto px-6 py-5 space-y-4" data-testid="panel-aktivitet">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] tracking-wider text-slate-500 uppercase mr-1">Filter</span>
+            {([
+              { id: "alle",      label: `Alle (${aktivitet.length})`,            tone: "bg-slate-900 text-white" },
+              { id: "notat",     label: `Notater (${tellPerType.notat})`,        tone: typePillTone.notat },
+              { id: "kommentar", label: `Kommentarer (${tellPerType.kommentar})`, tone: typePillTone.kommentar },
+              { id: "endring",   label: `Endringer (${tellPerType.endring})`,    tone: typePillTone.endring },
+            ] as const).map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setTypeFilter(f.id)}
+                className={`text-[11px] px-2.5 py-1 rounded-full border transition ${typeFilter === f.id ? `${f.tone} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                data-testid={`filter-type-${f.id}`}
+              >
+                {f.label}
+              </button>
+            ))}
+            <select
+              value={avsenderFilter}
+              onChange={(e) => setAvsenderFilter(e.target.value)}
+              className="ml-auto text-[11px] border border-slate-200 rounded-md px-2 py-1 bg-white text-slate-700"
+              data-testid="filter-avsender"
+            >
+              <option value="alle">Alle avsendere</option>
+              {avsendere.map((a) => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+          </div>
+
+          {filtrert.length === 0 ? (
+            <div className="rounded-md border border-dashed border-slate-200 p-4 text-[12px] text-slate-500" data-testid="text-aktivitet-tom">
+              {aktivitet.length === 0
+                ? "Ingen registrert aktivitet for denne kunden ennå."
+                : "Ingen hendelser matcher valgte filtre."}
+            </div>
+          ) : (
+            <ol className="relative border-l border-slate-200 ml-2 space-y-3 pl-4">
+              {filtrert.map((e, i) => (
+                <li key={i} className="relative" data-testid={`aktivitet-${i}`}>
+                  <span className={`absolute -left-[22px] top-0.5 w-4 h-4 rounded-full grid place-items-center text-[10px] ${typePillTone[e.type]}`}>{e.ikon}</span>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${typePillTone[e.type]}`}>{typeLabel[e.type]}</span>
+                        <span className="text-[11px] text-slate-500">{e.kontekst}</span>
+                      </div>
+                      <div className="text-sm text-slate-800 break-words">{e.tittel}</div>
+                      {e.sub && <div className="text-[11px] text-slate-500 mt-0.5">{e.sub}</div>}
+                      <div className="text-[11px] text-slate-500 mt-0.5">{e.av} — {e.ts ? formatTidShort(e.ts) : e.tid}</div>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+        )}
+
+        <div className="flex justify-end gap-2 px-6 py-3 border-t border-slate-200 bg-slate-50/60">
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-send-epost">Send e-post ✉</button>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-merge-duplikater">Slå sammen duplikater</button>
+          <button onClick={onClose} className="text-sm bg-slate-900 text-white rounded-md px-3 py-1.5 hover:bg-slate-800" data-testid="btn-lukk-footer">Lukk</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function Kunde360Drawer() {
+  return (
+    <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      <FadedParent />
+      <Kunde360DrawerOverlay onClose={() => {}} />
+    </div>
+  );
+}
