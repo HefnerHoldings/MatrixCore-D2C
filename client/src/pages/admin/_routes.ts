@@ -149,6 +149,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       ko: "Artikler",
       review: "Artikler",
       auto: "InnholdsAutomatikk",
+      // Task #639 — Aggregert dashboard for novelty- og widget-kvalitet
+      kvalitet: "KvalitetsDashboard",
       radar: "SeoRadar",
       kalender: "Publiseringsplan",
       abtest: "AbTestOppsetter",

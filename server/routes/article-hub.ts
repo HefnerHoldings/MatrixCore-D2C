@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and, gte, isNotNull, inArray } from "drizzle-orm";
 import {
   articles,
   contentPlanItems,
@@ -12,7 +12,7 @@ import {
   topicClusters,
 } from "@shared/schema";
 import { isValidId } from "./shared";
-import type { WidgetSuggestion } from "@shared/schema";
+import type { WidgetSuggestion, NoveltyReport, NoveltyStatus } from "@shared/schema";
 import { reviseArticleSection, generateArticleRefresh } from "../anthropic";
 import { runFullCritic, type CriticInput, type CriticResult } from "../engines/critic-engine";
 import { logger } from "../logger";
@@ -131,6 +131,150 @@ function parseStoredWidgetSuggestions(raw: unknown): WidgetSuggestion[] {
 }
 
 export function registerArticleHubRoutes(app: Express): void {
+  // Task #639 — Aggregert kvalitets-dashboard for novelty + widget-data.
+  // Leser direkte fra `articles.novelty_report` + `articles.widget_suggestions`
+  // (skrevet av scheduler/post-prosessering i Task #637) og returnerer trender
+  // som redaksjonen kan filtrere på klynge/kategori og siste 7/30 dager.
+  // NB: må registreres FØR `/:articleId`-ruten under, ellers fanger den
+  // "quality-stats" som articleId.
+  app.get("/api/admin/article-hub/quality-stats", requireAdmin, async (req, res) => {
+    try {
+      const daysRaw = Number.parseInt(String(req.query.days ?? "7"), 10);
+      const days = Number.isFinite(daysRaw) && daysRaw > 0 ? Math.min(daysRaw, 365) : 7;
+
+      const clusterIdRaw = typeof req.query.clusterId === "string" ? req.query.clusterId : "";
+      const categoryIdRaw = typeof req.query.categoryId === "string" ? req.query.categoryId : "";
+      const clusterId = clusterIdRaw && isValidId(clusterIdRaw) ? clusterIdRaw : null;
+      const categoryId = categoryIdRaw && isValidId(categoryIdRaw) ? categoryIdRaw : null;
+
+      const since = new Date();
+      since.setDate(since.getDate() - days);
+
+      // Klyngefilter: en artikkel "tilhører" en klynge enten ved å være selve
+      // pillaren eller ved å peke på pillaren via pillarArticleId.
+      let clusterArticleIds: string[] | null = null;
+      if (clusterId) {
+        const [cluster] = await db
+          .select({ id: topicClusters.id, pillarArticleId: topicClusters.pillarArticleId })
+          .from(topicClusters)
+          .where(eq(topicClusters.id, clusterId))
+          .limit(1);
+        if (!cluster?.pillarArticleId) {
+          clusterArticleIds = [];
+        } else {
+          const spokeRows = await db
+            .select({ id: articles.id })
+            .from(articles)
+            .where(eq(articles.pillarArticleId, cluster.pillarArticleId));
+          clusterArticleIds = [cluster.pillarArticleId, ...spokeRows.map(r => r.id)];
+        }
+      }
+
+      const conditions = [
+        gte(articles.updatedAt, since),
+        isNotNull(articles.noveltyReport),
+      ];
+      if (categoryId) conditions.push(eq(articles.categoryId, categoryId));
+      if (clusterArticleIds !== null) {
+        if (clusterArticleIds.length === 0) {
+          // Ingen artikler i klyngen → tomt resultat uten ekstra DB-runde.
+          return res.json({
+            filters: { days, clusterId, categoryId },
+            articlesAnalyzed: 0,
+            novelty: {
+              total: 0,
+              counts: { green: 0, yellow: 0, red: 0 },
+              percentages: { green: 0, yellow: 0, red: 0 },
+              avgScore: null,
+              autoRegenAttempted: 0,
+              autoRegenSuccess: 0,
+            },
+            widgets: { totalSuggestions: 0, totalInjected: 0, topTypes: [] },
+          });
+        }
+        conditions.push(inArray(articles.id, clusterArticleIds));
+      }
+
+      const rows = await db
+        .select({
+          id: articles.id,
+          noveltyReport: articles.noveltyReport,
+          widgetSuggestions: articles.widgetSuggestions,
+        })
+        .from(articles)
+        .where(and(...conditions))
+        .limit(2000);
+
+      const noveltyCounts: Record<NoveltyStatus, number> = { green: 0, yellow: 0, red: 0 };
+      let scoreSum = 0;
+      let scoreCount = 0;
+      let autoRegenAttempted = 0;
+      let autoRegenSuccess = 0;
+
+      const widgetTypeAgg = new Map<string, { suggested: number; injected: number }>();
+      let totalSuggestions = 0;
+      let totalInjected = 0;
+
+      for (const row of rows) {
+        const nr = row.noveltyReport as NoveltyReport | null;
+        if (nr && (nr.status === "green" || nr.status === "yellow" || nr.status === "red")) {
+          noveltyCounts[nr.status] += 1;
+          if (typeof nr.score === "number" && Number.isFinite(nr.score)) {
+            scoreSum += nr.score;
+            scoreCount += 1;
+          }
+          if (nr.autoRegenAttempted) {
+            autoRegenAttempted += 1;
+            // "Vellykket" auto-regen = forsøkt OG endte opp grønn/gul (ikke rød).
+            if (nr.status !== "red") autoRegenSuccess += 1;
+          }
+        }
+        const suggestions = parseStoredWidgetSuggestions(row.widgetSuggestions);
+        for (const s of suggestions) {
+          totalSuggestions += 1;
+          if (s.injected) totalInjected += 1;
+          const bucket = widgetTypeAgg.get(s.widgetType) ?? { suggested: 0, injected: 0 };
+          bucket.suggested += 1;
+          if (s.injected) bucket.injected += 1;
+          widgetTypeAgg.set(s.widgetType, bucket);
+        }
+      }
+
+      const totalNovelty = noveltyCounts.green + noveltyCounts.yellow + noveltyCounts.red;
+      const pct = (n: number) => (totalNovelty === 0 ? 0 : Math.round((n / totalNovelty) * 1000) / 10);
+
+      const topTypes = Array.from(widgetTypeAgg.entries())
+        .map(([widgetType, c]) => ({ widgetType, suggested: c.suggested, injected: c.injected }))
+        .sort((a, b) => (b.injected - a.injected) || (b.suggested - a.suggested))
+        .slice(0, 5);
+
+      res.json({
+        filters: { days, clusterId, categoryId },
+        articlesAnalyzed: rows.length,
+        novelty: {
+          total: totalNovelty,
+          counts: noveltyCounts,
+          percentages: {
+            green: pct(noveltyCounts.green),
+            yellow: pct(noveltyCounts.yellow),
+            red: pct(noveltyCounts.red),
+          },
+          avgScore: scoreCount > 0 ? Math.round((scoreSum / scoreCount) * 1000) / 1000 : null,
+          autoRegenAttempted,
+          autoRegenSuccess,
+        },
+        widgets: {
+          totalSuggestions,
+          totalInjected,
+          topTypes,
+        },
+      });
+    } catch (error) {
+      logger.error("ArticleHub", "Quality stats error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente kvalitets-statistikk" });
+    }
+  });
+
   app.get("/api/admin/article-hub/:articleId", requireAdmin, async (req, res) => {
     try {
       const { articleId } = req.params;

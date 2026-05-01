@@ -1,0 +1,329 @@
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { NerveShell, KpiCard, Card, StatusPill, ACCENTS, innholdNav } from "./_shell";
+import { fetchJson } from "@/hooks/useAdminApi";
+
+const accent = ACCENTS.violet;
+
+// ---------------------------------------------------------------------------
+// Task #639 — Dashboard for novelty- og widget-kvalitet.
+// Aggregerer dataene som novelty-engine + widget-recommender skriver til
+// `articles.novelty_report` / `articles.widget_suggestions` (Task #637), slik
+// at redaksjonen kan se trender på tvers av artikler i stedet for én og én.
+// ---------------------------------------------------------------------------
+
+interface QualityStats {
+  filters: { days: number; clusterId: string | null; categoryId: string | null };
+  articlesAnalyzed: number;
+  novelty: {
+    total: number;
+    counts: { green: number; yellow: number; red: number };
+    percentages: { green: number; yellow: number; red: number };
+    avgScore: number | null;
+    autoRegenAttempted: number;
+    autoRegenSuccess: number;
+  };
+  widgets: {
+    totalSuggestions: number;
+    totalInjected: number;
+    topTypes: { widgetType: string; suggested: number; injected: number }[];
+  };
+}
+
+interface TopicClusterRow {
+  id: string;
+  name: string;
+  primaryKeyword: string | null;
+}
+
+interface CategoryRow {
+  id: string;
+  name: string;
+}
+
+const WIDGET_LABEL: Record<string, string> = {
+  "toc-widget": "Innholdsfortegnelse",
+  "stats-widget": "Statistikk",
+  "accordion-widget": "Akkordion (FAQ)",
+  "pros-cons-widget": "Fordeler / ulemper",
+  "callout": "Callout",
+  "checklist-widget": "Sjekkliste",
+  "cta-widget": "CTA-blokk",
+  "related-content-widget": "Relatert innhold",
+  "testimonial-widget": "Anbefaling",
+  "image-gallery-widget": "Bildegalleri",
+  "embed-widget": "Embed",
+  "column-layout": "Kolonner",
+};
+
+function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
+  const cls = tone === "warn"
+    ? "bg-amber-50 border-amber-200 text-amber-800"
+    : "bg-slate-50 border-slate-100 text-slate-500";
+  return (
+    <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>
+      {children}
+    </div>
+  );
+}
+
+function NoveltyBar({ percentages, counts }: { percentages: { green: number; yellow: number; red: number }; counts: { green: number; yellow: number; red: number } }) {
+  const total = counts.green + counts.yellow + counts.red;
+  if (total === 0) return null;
+  return (
+    <div className="space-y-3" data-testid="novelty-distribution">
+      <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
+        <div className="bg-emerald-500" style={{ width: `${percentages.green}%` }} title={`Grønn: ${percentages.green}%`} data-testid="bar-green" />
+        <div className="bg-amber-400" style={{ width: `${percentages.yellow}%` }} title={`Gul: ${percentages.yellow}%`} data-testid="bar-yellow" />
+        <div className="bg-rose-500" style={{ width: `${percentages.red}%` }} title={`Rød: ${percentages.red}%`} data-testid="bar-red" />
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        <div className="border border-emerald-100 bg-emerald-50/40 rounded-md p-3" data-testid="cell-green">
+          <div className="text-[10px] tracking-[0.15em] uppercase text-emerald-700 font-semibold">Unik</div>
+          <div className="text-xl font-semibold text-emerald-700 mt-1 tabular-nums">{counts.green}</div>
+          <div className="text-[11px] text-emerald-700/70 mt-0.5">{percentages.green} %</div>
+        </div>
+        <div className="border border-amber-100 bg-amber-50/40 rounded-md p-3" data-testid="cell-yellow">
+          <div className="text-[10px] tracking-[0.15em] uppercase text-amber-700 font-semibold">Noe likhet</div>
+          <div className="text-xl font-semibold text-amber-700 mt-1 tabular-nums">{counts.yellow}</div>
+          <div className="text-[11px] text-amber-700/70 mt-0.5">{percentages.yellow} %</div>
+        </div>
+        <div className="border border-rose-100 bg-rose-50/40 rounded-md p-3" data-testid="cell-red">
+          <div className="text-[10px] tracking-[0.15em] uppercase text-rose-700 font-semibold">Høy likhet</div>
+          <div className="text-xl font-semibold text-rose-700 mt-1 tabular-nums">{counts.red}</div>
+          <div className="text-[11px] text-rose-700/70 mt-0.5">{percentages.red} %</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function KvalitetsDashboard() {
+  const [days, setDays] = useState<7 | 30>(7);
+  const [clusterId, setClusterId] = useState<string>("");
+  const [categoryId, setCategoryId] = useState<string>("");
+
+  const clustersQ = useQuery<TopicClusterRow[]>({
+    queryKey: ["/api/admin/topic-clusters"],
+    queryFn: () => fetchJson<TopicClusterRow[]>("/api/admin/topic-clusters"),
+  });
+
+  const categoriesQ = useQuery<CategoryRow[]>({
+    queryKey: ["/api/categories"],
+    queryFn: () => fetchJson<CategoryRow[]>("/api/categories"),
+  });
+
+  const queryUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    params.set("days", String(days));
+    if (clusterId) params.set("clusterId", clusterId);
+    if (categoryId) params.set("categoryId", categoryId);
+    return `/api/admin/article-hub/quality-stats?${params.toString()}`;
+  }, [days, clusterId, categoryId]);
+
+  const statsQ = useQuery<QualityStats>({
+    queryKey: ["article-hub-quality-stats", days, clusterId, categoryId],
+    queryFn: () => fetchJson<QualityStats>(queryUrl),
+  });
+
+  const stats = statsQ.data;
+  const noveltyTotal = stats?.novelty.total ?? 0;
+  const noveltyCounts = stats?.novelty.counts ?? { green: 0, yellow: 0, red: 0 };
+  const noveltyPct = stats?.novelty.percentages ?? { green: 0, yellow: 0, red: 0 };
+
+  const greenLabel = noveltyTotal > 0 ? `${noveltyPct.green} %` : "—";
+  const redLabel = noveltyTotal > 0 ? `${noveltyPct.red} %` : "—";
+  const avgScoreLabel = stats?.novelty.avgScore !== null && stats?.novelty.avgScore !== undefined
+    ? stats.novelty.avgScore.toFixed(2)
+    : "—";
+
+  const autoRegenLabel = stats
+    ? `${stats.novelty.autoRegenSuccess} / ${stats.novelty.autoRegenAttempted}`
+    : "—";
+
+  const widgetTopTypes = stats?.widgets.topTypes ?? [];
+  const maxWidgetCount = widgetTopTypes.reduce((m, t) => Math.max(m, t.suggested), 0) || 1;
+
+  const headerActions = (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => setDays(7)}
+        className={`text-[11px] px-2.5 py-1 rounded border ${days === 7 ? `${accent.bg} text-white border-transparent` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+        data-testid="btn-range-7"
+      >Siste 7 dager</button>
+      <button
+        type="button"
+        onClick={() => setDays(30)}
+        className={`text-[11px] px-2.5 py-1 rounded border ${days === 30 ? `${accent.bg} text-white border-transparent` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+        data-testid="btn-range-30"
+      >Siste 30 dager</button>
+    </div>
+  );
+
+  return (
+    <NerveShell
+      activeHub="innhold"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Innhold & SEO", "Kvalitets-dashboard"]}
+      pageTitle="Kvalitets-dashboard"
+      pageSubtitle="Novelty-status og widget-foreslag på tvers av artikler"
+      nav={innholdNav("kvalitet")}
+      accent={accent}
+      headerActions={headerActions}
+    >
+      <div>
+        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-quality-heading">Kvalitets-dashboard</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-quality-sub">
+          {statsQ.isSuccess
+            ? `${stats?.articlesAnalyzed ?? 0} artikler analysert i siste ${days} dager.`
+            : statsQ.isError
+              ? "Kunne ikke hente kvalitets-data."
+              : "Henter kvalitets-data…"}
+        </div>
+      </div>
+
+      <Card title="Filter" subtitle="Begrens målingen til en bestemt klynge eller kategori.">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <label className="block">
+            <div className="text-[10px] tracking-[0.15em] uppercase text-slate-500 mb-1">Klynge</div>
+            <select
+              value={clusterId}
+              onChange={(e) => setClusterId(e.target.value)}
+              className="w-full text-sm border border-slate-200 rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+              data-testid="select-cluster"
+            >
+              <option value="">Alle klynger</option>
+              {clustersQ.data?.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <div className="text-[10px] tracking-[0.15em] uppercase text-slate-500 mb-1">Kategori</div>
+            <select
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              className="w-full text-sm border border-slate-200 rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+              data-testid="select-category"
+            >
+              <option value="">Alle kategorier</option>
+              {categoriesQ.data?.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </label>
+          <div className="flex items-end">
+            <button
+              type="button"
+              onClick={() => { setClusterId(""); setCategoryId(""); }}
+              className="text-[11px] px-3 py-1.5 border border-slate-200 rounded-md text-slate-600 hover:bg-slate-50"
+              data-testid="btn-reset-filters"
+            >Nullstill filter</button>
+          </div>
+        </div>
+      </Card>
+
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <KpiCard
+          accent={accent}
+          label="GRØNNE NOVELTY"
+          value={statsQ.isSuccess ? greenLabel : "—"}
+          sub={`${noveltyCounts.green} av ${noveltyTotal} artikler`}
+          icon="✓"
+          testId="kpi-green"
+        />
+        <KpiCard
+          accent={accent}
+          label="RØDE NOVELTY"
+          value={statsQ.isSuccess ? redLabel : "—"}
+          sub={`${noveltyCounts.red} av ${noveltyTotal} artikler`}
+          icon="!"
+          testId="kpi-red"
+        />
+        <KpiCard
+          accent={accent}
+          label="AUTO-OMSKRIVING"
+          value={statsQ.isSuccess ? autoRegenLabel : "—"}
+          sub="vellykkede / forsøk"
+          icon="↻"
+          testId="kpi-autoregen"
+        />
+        <KpiCard
+          accent={accent}
+          label="GJENNOMSNITTLIG LIKHET"
+          value={statsQ.isSuccess ? avgScoreLabel : "—"}
+          sub="0 = unik · 1 = identisk"
+          icon="◎"
+          testId="kpi-avg-score"
+        />
+      </div>
+
+      <Card
+        title="Novelty-fordeling"
+        subtitle={`Status for artikler oppdatert siste ${days} dager`}
+        action={statsQ.isLoading ? <span className="text-[11px] text-slate-400">Henter…</span> : null}
+      >
+        {statsQ.isLoading && <StateNote testId="state-novelty-loading">Henter novelty-data…</StateNote>}
+        {statsQ.isError && <StateNote testId="state-novelty-error" tone="warn">Kunne ikke hente novelty-data: {(statsQ.error as Error).message}</StateNote>}
+        {statsQ.isSuccess && noveltyTotal === 0 && (
+          <div className="py-8 text-center" data-testid="empty-novelty">
+            <div className="text-sm text-slate-700 font-medium">Ingen novelty-rapporter ennå.</div>
+            <div className="text-[12px] text-slate-500 mt-1">
+              Novelty-rapporter genereres automatisk når en ny artikkel produseres. Prøv å utvide tidsrommet eller fjerne filtrene.
+            </div>
+          </div>
+        )}
+        {statsQ.isSuccess && noveltyTotal > 0 && (
+          <NoveltyBar percentages={noveltyPct} counts={noveltyCounts} />
+        )}
+      </Card>
+
+      <Card
+        title="Topp 5 widget-typer"
+        subtitle={statsQ.isSuccess
+          ? `${stats?.widgets.totalInjected ?? 0} auto-injisert av ${stats?.widgets.totalSuggestions ?? 0} forslag`
+          : "Henter…"}
+      >
+        {statsQ.isLoading && <StateNote testId="state-widget-loading">Henter widget-data…</StateNote>}
+        {statsQ.isError && <StateNote testId="state-widget-error" tone="warn">Kunne ikke hente widget-data.</StateNote>}
+        {statsQ.isSuccess && widgetTopTypes.length === 0 && (
+          <div className="py-8 text-center" data-testid="empty-widgets">
+            <div className="text-sm text-slate-700 font-medium">Ingen widget-forslag ennå.</div>
+            <div className="text-[12px] text-slate-500 mt-1">
+              Widget-anbefaleren foreslår widgets etter hver artikkel-generering. Forslagene dukker opp her når pipelinen har kjørt.
+            </div>
+          </div>
+        )}
+        {statsQ.isSuccess && widgetTopTypes.length > 0 && (
+          <ul className="space-y-3" data-testid="widget-top-list">
+            {widgetTopTypes.map((t, i) => {
+              const label = WIDGET_LABEL[t.widgetType] ?? t.widgetType;
+              const suggestedPct = Math.round((t.suggested / maxWidgetCount) * 100);
+              const injectedPct = t.suggested === 0 ? 0 : Math.round((t.injected / t.suggested) * 100);
+              const tone: "ok" | "warn" | "neutral" = injectedPct >= 70 ? "ok" : injectedPct >= 30 ? "warn" : "neutral";
+              return (
+                <li key={t.widgetType} className="" data-testid={`row-widget-${i}`}>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-mono text-slate-400 w-5 tabular-nums">#{i + 1}</span>
+                      <span className="text-sm font-medium text-slate-800">{label}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                      <span className="tabular-nums">{t.injected} / {t.suggested}</span>
+                      <StatusPill tone={tone}>{injectedPct} % injisert</StatusPill>
+                    </div>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div className={`h-full ${accent.bg}`} style={{ width: `${suggestedPct}%` }} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+    </NerveShell>
+  );
+}

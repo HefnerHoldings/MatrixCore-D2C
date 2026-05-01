@@ -218,6 +218,8 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "ko",       label: "Generering-kø",       icon: <span>↻</span>, active: isActive("ko") },
         { id: "review",   label: "Til review",          icon: <span>!</span>, active: isActive("review") },
         { id: "auto",     label: "Innholds-automatikk", icon: <span>↻</span>, active: isActive("auto") },
+        // Task #639 — Aggregert kvalitets-dashboard for novelty + widget.
+        { id: "kvalitet", label: "Kvalitets-dashboard", icon: <span>◎</span>, active: isActive("kvalitet") },
       ],
     },
     {
