@@ -9,6 +9,27 @@
 -- Idempotent — bruker IF NOT EXISTS for kolonne og indeks slik at den
 -- kan kjøres flere ganger trygt.
 
+-- shared/schema/billing.ts :: consentLog
+-- Created here so `drizzle-kit migrate` kan applisere kjeden på en frisk
+-- DB. Tabellen ble historisk opprettet via `db:push` og var dermed ikke
+-- synlig for migrate-kanalen før denne migrasjonen prøvde å ALTER den.
+CREATE TABLE IF NOT EXISTS "consent_log" (
+  "id" varchar PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+  "customer_id" varchar,
+  "visitor_hash" text,
+  "front_id" varchar,
+  "purposes" jsonb NOT NULL DEFAULT '{}'::jsonb,
+  "banner_version" integer,
+  "source" text NOT NULL DEFAULT 'banner',
+  "ip" text,
+  "user_agent" text,
+  "created_at" timestamp DEFAULT now() NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "consent_log_customer_idx" ON "consent_log" ("customer_id");
+CREATE INDEX IF NOT EXISTS "consent_log_visitor_idx" ON "consent_log" ("visitor_hash");
+CREATE INDEX IF NOT EXISTS "consent_log_front_idx" ON "consent_log" ("front_id");
+CREATE INDEX IF NOT EXISTS "consent_log_created_idx" ON "consent_log" ("created_at");
+
 ALTER TABLE consent_log
   ADD COLUMN IF NOT EXISTS is_current boolean NOT NULL DEFAULT true;
 

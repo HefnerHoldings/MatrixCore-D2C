@@ -42,6 +42,7 @@ import { registerInventoryV2Routes } from "./routes/inventory-v2";
 import { registerSidebarCountsRoutes } from "./routes/sidebar-counts";
 import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
+import { registerWooConnectionRoutes } from "./routes/woo-connection";
 import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
 import { registerAdminMeRoutes } from "./routes/admin-me";
@@ -100,6 +101,7 @@ import { registerCreativeIntelligenceRoutes } from "./routes/creative-intelligen
 import { registerCampaignPageRoutes } from "./routes/campaign-pages";
 import { registerAutopilotRoutes } from "./routes/autopilot";
 import { registerAutomationSuggestionRoutes } from "./routes/automation-suggestions";
+import { registerAiPulseRoutes } from "./routes/ai-pulse";
 import { registerWorkflowRoutes } from "./routes/workflows";
 import { registerScheduleRunRoutes } from "./routes/schedule-runs";
 import { registerDriftskoAlertRoutes } from "./routes/driftsko-alerts";
@@ -706,6 +708,7 @@ export async function registerRoutes(
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
+  registerWooConnectionRoutes(app);
   registerAdminOrgLookupRoutes(app);
   registerAdminInviteRoutes(app);
   registerAdminDiscountCodeRoutes(app);
@@ -775,6 +778,7 @@ export async function registerRoutes(
   registerCampaignPageRoutes(app);
   registerAutopilotRoutes(app);
   registerAutomationSuggestionRoutes(app);
+  registerAiPulseRoutes(app);
   registerWorkflowRoutes(app);
   registerScheduleRunRoutes(app);
   registerDriftskoAlertRoutes(app);

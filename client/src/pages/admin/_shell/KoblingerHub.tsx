@@ -5,6 +5,7 @@ import { ACCENTS, AiInsightRow, Card, KpiCard, NerveNavSelectProvider, NerveShel
 import { WebhooksPanel } from "./Webhooks";
 import { ApiNoklerPanel } from "./ApiNokler";
 import { SyncLoggPanel } from "./SyncLogg";
+import { WooConnectionPanel } from "@/components/admin/WooConnectionPanel";
 import {
   AdminSiteRow,
   adminModulesApi,
@@ -424,6 +425,7 @@ function OversiktPane() {
 
   return (
     <>
+      <WooConnectionPanel />
       <div className="grid grid-cols-4 gap-4">
         <KpiCard
           accent={accent}

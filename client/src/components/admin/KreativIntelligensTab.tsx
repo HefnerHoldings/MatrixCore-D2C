@@ -1790,7 +1790,10 @@ function formatRuleType(type: string): string {
   return labels[type] || type.replace(/_/g, " ");
 }
 
-function CreativeDnaSection() {
+// Task #609 — Eksportert slik at den samlede Merkevare-flata
+// (`_shell/AnnonseDna.tsx`) kan vise samme tabell. KreativIntelligensTab
+// fortsetter å bruke den lokalt via `<CreativeDnaSection />`.
+export function CreativeDnaSection() {
   const { data: dnaItems = [], isLoading } = useQuery<CreativeDnaItem[]>({
     queryKey: ["ci-creative-dna"],
     queryFn: () => apiRequest<CreativeDnaItem[]>("/api/creative-intelligence/creative-dna"),

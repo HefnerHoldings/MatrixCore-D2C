@@ -47,7 +47,26 @@ export const SYSTEM_SETTING_KEYS = {
   // Task #437 — varslings-konfig for driftskø-alarmer (e-post / SMS, mottakere,
   // terskler og dedup-vindu). Lagres som JSONB i system_settings.
   DRIFTSKO_ALERTS: "driftsko_alerts",
+  // Task #609 — Overstyringer for Kaptein-AI sin system-prompt. Lagres som
+  // JSONB med { rolePersona, brandVoice, additionalGuidelines, updatedAt,
+  // updatedBy }. `buildSystemPrompt` i server/kaptein-context.ts smelter
+  // disse inn i den hardkodede malen før forespørsler sendes til OpenAI.
+  KAPTEIN_VOICE_OVERRIDE: "kaptein_voice_override",
 } as const;
+
+// Task #609 — JSONB-skjema for KAPTEIN_VOICE_OVERRIDE-nøkkelen. Brukes både
+// av server (validering på PUT) og klient (typesikkert form-skjema).
+export const kapteinVoiceOverrideSchema = z.object({
+  rolePersona: z.string().max(2000).optional().default(""),
+  brandVoice: z.string().max(2000).optional().default(""),
+  additionalGuidelines: z.string().max(2000).optional().default(""),
+});
+export type KapteinVoiceOverride = z.infer<typeof kapteinVoiceOverrideSchema>;
+export const EMPTY_KAPTEIN_VOICE_OVERRIDE: KapteinVoiceOverride = {
+  rolePersona: "",
+  brandVoice: "",
+  additionalGuidelines: "",
+};
 
 export const PLATFORM_MODES = ["woo_only", "hybrid", "standalone"] as const;
 export type PlatformMode = typeof PLATFORM_MODES[number];

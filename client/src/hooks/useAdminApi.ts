@@ -234,6 +234,44 @@ export interface DailySnapshot {
   days: number;
 }
 
+// Task #608 — Pulse-toppen: Konverteringsrate
+export interface ConversionRateSnapshot {
+  windowDays: number;
+  ga4Connected: boolean;
+  ga4PropertyId: string | null;
+  sessions: number;
+  completedOrders: number;
+  conversionRate: number | null;
+  awaitingFirstSync: boolean;
+}
+
+export function useConversionRate(days = 30) {
+  const url = `/api/analytics/conversion-rate?days=${days}`;
+  return useQuery<ConversionRateSnapshot>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ConversionRateSnapshot>(url),
+    refetchInterval: 60_000,
+  });
+}
+
+// Task #608 — Pulse-toppen: Gjenkjøpsandel
+export interface RepurchaseSnapshot {
+  windowDays: number;
+  totalCustomers: number;
+  repeatCustomers: number;
+  repurchaseRate: number | null;
+  ordersWithoutCustomerId: number;
+}
+
+export function useRepurchaseRate(days = 90) {
+  const url = `/api/analytics/repurchase-rate?days=${days}`;
+  return useQuery<RepurchaseSnapshot>({
+    queryKey: [url],
+    queryFn: () => fetchJson<RepurchaseSnapshot>(url),
+    refetchInterval: 60_000,
+  });
+}
+
 export function useDailySnapshot(days = 7, endDate?: string) {
   const params = new URLSearchParams({ days: String(days) });
   if (endDate) params.set("endDate", endDate);
@@ -2589,6 +2627,7 @@ export interface WithdrawalRow {
     proposedRefundAmount: number | null;
     customerPhotoPath: string | null;
     shippingLabelId: string | null;
+    shippingLabelUrl: string | null;
     trackingNumber: string | null;
     carrier: string | null;
     carrierState: string | null;
@@ -4351,5 +4390,64 @@ export function useDeleteBlockVariant() {
       await apiRequest("DELETE", `/api/admin/block-variants/${id}`);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/block-variants"] }),
+  });
+}
+
+// ----- AI Pulse (Task #612) ----------------------------------------------
+
+export type AiPulseSeverity = "info" | "warn" | "alert";
+export type AiPulseStatus = "pending" | "shown" | "skipped" | "acted";
+
+export interface AiPulseInsightRow {
+  id: string;
+  dateKey: string;
+  signalType: string;
+  signalScore: number;
+  severity: AiPulseSeverity;
+  title: string;
+  message: string;
+  actionLabel: string | null;
+  actionTab: string | null;
+  actionHub: string | null;
+  status: AiPulseStatus;
+  createdAt: string;
+  shownAt: string | null;
+  skippedAt: string | null;
+  actedAt: string | null;
+  llmFallbackUsed: boolean;
+}
+
+export interface AiPulseTodayResponse {
+  insight: AiPulseInsightRow;
+  fromCache: boolean;
+}
+
+export function useAiPulseToday() {
+  return useQuery<AiPulseTodayResponse>({
+    queryKey: ["/api/admin/ai-pulse/today"],
+    queryFn: () => fetchJson<AiPulseTodayResponse>("/api/admin/ai-pulse/today"),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useSkipAiPulse() {
+  const qc = useQueryClient();
+  return useMutation<{ insight: AiPulseInsightRow }, Error, string>({
+    mutationFn: async (id) => {
+      const res = await apiRequest("POST", `/api/admin/ai-pulse/${id}/skip`);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/ai-pulse/today"] }),
+  });
+}
+
+export function useActAiPulse() {
+  const qc = useQueryClient();
+  return useMutation<{ insight: AiPulseInsightRow }, Error, string>({
+    mutationFn: async (id) => {
+      const res = await apiRequest("POST", `/api/admin/ai-pulse/${id}/act`);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/ai-pulse/today"] }),
   });
 }

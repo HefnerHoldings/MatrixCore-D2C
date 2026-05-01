@@ -398,6 +398,58 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
 </div>`),
   },
   {
+    type: "shipping_label_ready",
+    name: "Fraktlapp klar (utgående)",
+    subject: "Fraktlappen er klar — Royal Tan ordre {{orderNumber}}",
+    variables: ["firstName", "orderNumber", "trackingNumber", "trackingUrl", "carrierName", "supportEmail", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi har klargjort fraktlappen for ordre <strong>{{orderNumber}}</strong>. Pakken din er på vei ut — du kan følge forsendelsen med sporings-lenken under.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
+    <p style="color:#999;margin:0 0 6px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Sporing</p>
+    <p style="color:#1C1C1C;margin:0 0 4px;font-size:14px"><strong>Ordre {{orderNumber}}</strong></p>
+    <p style="color:#666;margin:0 0 10px;font-size:13px">{{carrierName}} · {{trackingNumber}}</p>
+    <p style="margin:0"><a href="{{trackingUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:10px 20px;border-radius:6px;text-decoration:none;font-size:13px;letter-spacing:0.05em">Spor pakken</a></p>
+  </div>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#1C1C1C;margin:0 0 4px;font-size:13px;font-weight:600">Fraktlapp som vedlegg</p>
+    <p style="color:#666;margin:0;font-size:12px;line-height:1.6">
+      PDF-en med fraktlappen er vedlagt denne e-posten. Du finner også sporings-lenken på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.
+    </p>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Spørsmål? Kontakt oss på <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+  },
+  {
+    type: "return_label_ready",
+    name: "Returlapp klar",
+    subject: "Returlappen er klar — Royal Tan ordre {{orderNumber}}",
+    variables: ["firstName", "orderNumber", "trackingNumber", "trackingUrl", "carrierName", "supportEmail", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Vi har klargjort returlappen din for ordre <strong>{{orderNumber}}</strong>. Skriv ut lappen som ligger som PDF-vedlegg, fest den utenpå pakken og lever den hos nærmeste {{carrierName}}-utleveringssted.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
+    <p style="color:#999;margin:0 0 6px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Returforsendelse</p>
+    <p style="color:#1C1C1C;margin:0 0 4px;font-size:14px"><strong>Ordre {{orderNumber}}</strong></p>
+    <p style="color:#666;margin:0 0 10px;font-size:13px">{{carrierName}} · {{trackingNumber}}</p>
+    <p style="margin:0"><a href="{{trackingUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:10px 20px;border-radius:6px;text-decoration:none;font-size:13px;letter-spacing:0.05em">Spor returen</a></p>
+  </div>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#1C1C1C;margin:0 0 6px;font-size:13px;font-weight:600">Slik gjør du</p>
+    <ol style="color:#666;font-size:12px;line-height:1.7;margin:0;padding-left:18px">
+      <li>Skriv ut PDF-vedlegget med returlappen.</li>
+      <li>Pakk varen forsvarlig og fest fraktlappen utenpå pakken.</li>
+      <li>Lever pakken hos nærmeste {{carrierName}}-utleveringssted.</li>
+    </ol>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du følger returen på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>. Spørsmål? Kontakt <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.</p>
+</div>`),
+  },
+  {
     type: "invoice_issued",
     name: "Faktura utstedt",
     subject: "Faktura {{invoiceNumber}} — Royal Tan",
@@ -423,13 +475,14 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "withdrawal_received",
     name: "Angrerett mottatt",
     subject: "Vi har mottatt din angremelding — Royal Tan",
-    variables: ["firstName", "orderNumber", "minSideUrl"],
+    variables: ["firstName", "orderNumber", "minSideUrl", "trackingSection"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
     Vi har mottatt din melding om bruk av angreretten for ordre <strong>{{orderNumber}}</strong>.
     Vi behandler saken og kommer tilbake til deg så snart vi har mer informasjon — vanligvis innen 1–2 virkedager.
   </p>
+  {{trackingSection}}
   <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:16px 20px;margin:0 0 20px">
     <p style="color:#1C1C1C;margin:0 0 6px;font-size:13px;font-weight:600">Hva skjer nå?</p>
     <ol style="color:#666;font-size:12px;line-height:1.7;margin:0;padding-left:18px">
@@ -538,6 +591,8 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   subscription_cancelled: { firstName: "Ola", endingLine: "Vi sender én siste leveranse 5. mai før vi avslutter." },
   customer_address_changed: { firstName: "Ola", address: "Karl Johans gate 1", zipCode: "0154", city: "Oslo", fullAddress: "Karl Johans gate 1, 0154 Oslo" },
   shipping_confirmation: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", withdrawalDeadline: "13. mai 2026", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  shipping_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  return_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-RET-123", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-RET-123", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   invoice_issued: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", dueDate: "20. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_received: { firstName: "Ola", orderNumber: "RT-1234", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", minSideUrl: "https://betakaroten.plus/min-side" },

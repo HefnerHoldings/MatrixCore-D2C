@@ -43,6 +43,8 @@ export const DEFAULT_ENGINE_POLICIES: Record<string, "always" | "never" | "if_wo
   withdrawal_approved: "always",
   withdrawal_rejected: "always",
   refund_receipt: "always",
+  shipping_label_ready: "always",
+  return_label_ready: "always",
 };
 
 export interface EmailAttachment {

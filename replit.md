@@ -76,7 +76,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **PostgreSQL**: Primary database.
 - **Anthropic Claude**: AI for content and ad generation.
 - **OpenAI GPT-4o**: AI for Orb assistant and advanced analytics.
-- **WooCommerce**: E-commerce fulfillment.
+- **WooCommerce**: E-commerce fulfillment. Tilkoblings-credentials lagres primært i `sites`-tabellen (`woo_consumer_secret` peker til `vault://...`-marker, ekte secret krypteres i SecretStore med connectorId `woo-site:<siteId>`). `WOOCOMMERCE_URL`/`WOOCOMMERCE_CONSUMER_KEY`/`WOOCOMMERCE_CONSUMER_SECRET` env-variabler er fortsatt støttet som fallback, men kan deaktiveres via `site_settings` key `woocommerce.env_disabled`. Aktiv tilkobling administreres fra Koblinger-hub > Oversikt (panel «WooCommerce — TILKOBLET/IKKE TILKOBLET») via 6 endepunkter under `/api/admin/woo/*` (status, test, connect, sites/:id/disconnect, disconnect-env, reconnect-env). Disconnect setter `is_active=false` + nuller credentials på rad — historikk (ordrer/produkter/sync-logger/webhooks) beholdes intakt. Wizard-en har 3 steg (intro med WP-veiledning → creds-form → test/lagre) og kjører `wc/v3/system_status` mot URL-en for å validere før lagring. Kun én aktiv woo-site av gangen. **Connect-flyten** er trefaset for å unngå outage: (1) opprett ny rad inaktiv + skriv secret + roundtrip-verifiser — gammel kobling intakt hvis dette feiler, (2) atomisk DB-cutover i transaksjon (deaktiver gamle + aktiver ny), (3) best-effort opprydning av gamle secrets. Prosess-lokal mutex serialiserer samtidige connect-kall. **SSRF-guard** i både `/test` og `/connect`: krever `https://`, blokkerer literal localhost/private IPv4 (10/8, 127/8, 169.254/16, 172.16-31, 192.168/16)/IPv6 (::1, fe80::/10, fc/fd, IPv4-mapped) og `.local`/`.internal`-suffiks; gjør i tillegg `dns.lookup(all=true)` og avviser hostname som resolverer til private områder; setter `redirect: 'manual'` på fetch og avviser 3xx for å hindre redirect-bypass. Kan omgås i utvikling via `WOO_ALLOW_INSECURE_URL=true`.
 - **Facebook CAPI**: Conversion tracking.
 - **Google Ads API**: Enhanced conversions.
 - **Google Analytics 4**: Web traffic analytics.
@@ -87,6 +87,8 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **Brave Search**: Web search for Orb AI.
 - **Pexels**: Stock images.
 - **Object Storage**: Media asset management.
+- **PostNord Shipping API**: Frakt-/returetiketter (Task #611). Konfigureres med `POSTNORD_API_KEY`, valgfritt `POSTNORD_API_BASE_URL` (default `https://api2.postnord.com`), `POSTNORD_SERVICE_CODE` (default `19`), `POSTNORD_SANDBOX=1` for test.
+- **Bring (Mybring) Shipping API**: Alternativ frakt-/returetikett-leverandør (Task #611). Konfigureres med `BRING_API_UID`, `BRING_API_KEY`, `BRING_CUSTOMER_NUMBER`, valgfritt `BRING_API_BASE_URL` (default `https://api.bring.com`), `BRING_PRODUCT_CODE` (default `PAKKE_I_POSTKASSEN`), `BRING_SANDBOX=1`. Begge adapterne faller tilbake til en deterministisk stub-modus uten ekte API-kall hvis nøklene ikke er satt — slik at dev/test-flyten alltid leverer et tracking-nr og en placeholder-PDF. Default-avsenderadresse styres av `SHIPPING_FROM_NAME/STREET/ZIP/CITY/COUNTRY/EMAIL/PHONE`, `SHIPPING_DEFAULT_CARRIER` (postnord|bring) og `SHIPPING_DEFAULT_WEIGHT_GRAMS`. Implementert i `server/services/shipping/{types,util,postnord-adapter,bring-adapter,index}.ts`. Kunde-portalens retur-flyt (`POST /api/customer-portal/returns`) bestiller nå en ekte returetikett, lagrer `tracking_number`/`shipping_label_url` på `withdrawal_requests`-raden, og setter `carrier_state` til `label_issued` eller `label_failed` (med `Hent ny fraktlapp`-knapp via `POST /api/admin/withdrawals/:id/retry-label`). Admin-ordredialogen (`OrdersTab-detail.tsx`) har et nytt Frakt-panel som viser eksisterende lapp/sporing eller `Generer fraktlapp`-knapp (`POST /api/admin/orders/:id/shipping-label`, idempotent). Sporings-URL bygges via `https://sporing.posten.no/sporing?KOLLINUMMER=...` (PostNord) og `https://tracking.bring.no/tracking/...` (Bring). Vekt hentes fra produktdata (sum av `products.weightGrams * orderItems.quantity`) og faller tilbake til `SHIPPING_DEFAULT_WEIGHT_GRAMS` (default 500g).
 
 ### Key NPM Packages
 - **UI Components**: `@radix-ui/*`, `lucide-react`, `recharts`, `react-filerobot-image-editor`, `framer-motion`, `@dnd-kit/*`, `cmdk`.
@@ -1038,6 +1040,17 @@ katalog-konsistens), `server/routes/storefront-v1.test.ts` (404 ved
 av-feature, 200 ved på), `server/services/front-features.test.ts`
 (katalog + default-fallback). 21/21 grønne.
 
+**Task #610 (Mai 2026) — V1-stubber erstattet med ekte data:**
+`GET /products`, `GET /products/:slug`, `GET /landing/:slug` og
+`GET /reviews` leverer nå data fra Postgres via nye lese-helpers i
+`server/storage/storefront.ts` (joiner `products` × `productInventory`
+× `productEconomics`; bygger landing-hero fra `subscriptionCampaigns`;
+aggregerer `productReviews` med snitt). Helperne eksponeres på
+`storage.getStorefront*` og kontrakten i `shared/contracts/storefront-v1`
+er uendret. Testet i `server/routes/storefront-v1.stubs.test.ts`
+(empty + populerte datasett per rute). `POST /checkout/drafts` forblir
+stub (ikke en del av #610).
+
 ## Tester (Apr 2026 — task #548)
 **Én samlet kommando for alle testene.** Both backend (`server/**/*.test.ts`,
 node:test via tsx) og storefront-frontens Vitest-suite
@@ -1076,3 +1089,73 @@ for éngangs øre/kroner-data-korreksjon.
 **Migrasjons-journal komplett.** `migrations/meta/_journal.json` lister
 nå alle migrasjoner 0000–0011, inkludert `0011_orders_invoicing_columns`
 som tidligere bare lå som SQL-fil uten journal-spor.
+
+**Snapshot-kjede komplett (Task #606).** `migrations/meta/0003_snapshot.json`
+til og med `0011_snapshot.json` er nå skrevet med gyldig `id`/`prevId`-kjede
+og speiler skjemaet etter hver SQL-migrasjon. `migrations/0000_organic_blob.sql`
+ble også gjenskapt fra `0000_snapshot.json` (filen manglet helt fra repoet).
+**Verifisert sluttilstand:** `npx drizzle-kit migrate` applyer alle 12
+migrasjonene rent på en frisk Postgres (alle radene havner i
+`drizzle.__drizzle_migrations`, inkl. `email_templates` og `consent_log`),
+og er dermed en fungerende reserve-kanal ved siden av primær-kanalen
+`npm run db:push`. `npx drizzle-kit check` er grønn.
+
+To tabeller var historisk skapt via `db:push` og refererte fra senere
+SQL-migrasjoner uten å ha en `CREATE TABLE` i kjeden — `email_templates`
+(referert av 0004 sin `RENAME CONSTRAINT`) og `consent_log` (referert av
+0010 sin `ALTER TABLE`). Begge er nå opprettet idempotent (`IF NOT EXISTS`)
+øverst i hhv. `0004_sync_remaining_schema_tables.sql` og
+`0010_consent_log_is_current.sql` slik at SQL-kjeden er selvforsynt for
+fresh-DB-applisering. På eksisterende DB-er (som bruker `db:push` som
+primær-kanal) er disse `CREATE TABLE`-ene no-ops siden tabellene allerede
+finnes.
+
+Hjelpe-skriptet `scripts/build_snapshots.mjs` bygger snapshotene fra bunnen
+mot en flyktig lokal Postgres: det bruker `generateMigration` for å regenerere
+0000-SQL fra eksisterende snapshot, applyer 0000–0011 i rekkefølge, og kaller
+`pgPushIntrospect` (auto-patchet inn som offentlig eksport i
+`node_modules/drizzle-kit/api.js` ved hver kjøring siden drizzle-kit 0.31.x
+skjuler symbolet) for å introspektere mellomtilstandene. Skriptet er
+resumable — hopper over allerede skrevne snapshot-filer og gjenbruker
+eksisterende `id`-er.
+
+## AI-pulsen / Insights-motor (Task #612)
+
+PulseToppen 1C viser nå en daglig anbefaling generert av
+`server/services/insights-engine.ts`. Motoren kjører et katalog av signaler
+(stock_out, stock_low, roas_drop, conversion_drop, tracking_failure,
+sync_failure, content_gap), scorer dem (0–100), velger toppkandidaten,
+laster brandbook-tone, og lar `callAI` formulere én norsk anbefaling.
+Resultatet caches per (front, dag) i `ai_pulse_insights` slik at LLM kun
+kjøres én gang per dag per front. API-er ligger på
+`/api/admin/ai-pulse/today | regenerate | :id/skip | :id/act` — alle
+under `requireAdmin`. Klient-hooks (`useAiPulseToday`,
+`useSkipAiPulse`, `useActAiPulse`) ligger i
+`client/src/hooks/useAdminApi.ts`. Vist/avvist/handlet logges til
+`marketing_knowledge_base` (kategori `ai_pulse`) for fremtidig
+lærings­sløyfe. Fall-back: hvis LLM feiler, brukes regelmotorens egen
+formulering og raden flagges med `llmFallbackUsed=true`.
+
+## Samlet Merkevare-kontekst-flate (Mai 2026 — task #609)
+Tre admin-systemer som styrer AI-output er samlet i én ny "MERKEVARE"-
+seksjon under MatrixCore-sidemenyen, med tre undersider:
+
+- **Brandbook** (`/admin/matrixcore/brandbook`) — eksisterende
+  `BrandbookPage`-komponent flyttet fra ORGANISASJON til den nye seksjonen.
+- **AI-stemme** (`/admin/matrixcore/ai-stemme`) — ny side som overstyrer
+  Kaptein system-prompten via `system_settings.kaptein_voice_override`.
+  Tre felter: `rolePersona`, `brandVoice`, `additionalGuidelines` (Zod-
+  validert, maks 2000 tegn pr. felt). `buildSystemPrompt` i
+  `server/kaptein-context.ts` smelter overstyringer inn etter base-prompten;
+  uten overstyringer er oppførselen identisk med før. GET/PUT-endepunkter
+  ligger på `/api/admin/kaptein/voice-config` (krever admin-sesjon).
+- **Annonse-DNA** (`/admin/matrixcore/annonse-dna`) — gjenbruker den
+  eksisterende `CreativeDnaSection` (eksportert fra `KreativIntelligensTab.tsx`,
+  fortsatt nås under Marked-hub-en) for å vise creative-DNA-katalogen i
+  Merkevare-konteksten.
+
+Alle tre flater renderer felles forklarings-banner og krysslenker fra
+`client/src/pages/admin/_shell/_MerkevareKontekst.tsx`, slik at brukeren
+ser hvordan de tre systemene henger sammen og kan hoppe direkte mellom
+dem. Datamodellene er ikke slått sammen — flata er rent organisatorisk +
+en ny system_settings-nøkkel for AI-stemme-overstyringer.

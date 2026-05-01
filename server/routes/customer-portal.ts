@@ -790,7 +790,8 @@ export function registerCustomerPortalRoutes(app: Express) {
     if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
     const { order } = owned;
 
-    const { customerDocuments, withdrawalRequests, shipments, communicationLogs } = await import("@shared/schema");
+    const { customerDocuments, withdrawalRequests, shipments, communicationLogs, shipmentTrackingEvents } = await import("@shared/schema");
+    const { asc } = await import("drizzle-orm");
 
     const [items, docs, withdrawal, shipRows, commLogs] = await Promise.all([
       db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
@@ -799,6 +800,36 @@ export function registerCustomerPortalRoutes(app: Express) {
       db.select().from(shipments).where(eq(shipments.orderId, order.id)).orderBy(desc(shipments.createdAt)),
       db.select().from(communicationLogs).where(and(eq(communicationLogs.relatedEntityType, "order"), eq(communicationLogs.relatedEntityId, order.id))).orderBy(desc(communicationLogs.createdAt)).limit(20),
     ]);
+
+    // Task #615 — hent normaliserte tracking-events for shipments + retur.
+    const shipmentIds = shipRows.map((s) => s.id);
+    const withdrawalIds = withdrawal[0] ? [withdrawal[0].id] : [];
+    type Ev = typeof shipmentTrackingEvents.$inferSelect;
+    const allEvents: Ev[] = (shipmentIds.length === 0 && withdrawalIds.length === 0)
+      ? []
+      : await db.select().from(shipmentTrackingEvents)
+        .where(and(
+          // OR: (shipment, in shipmentIds) ELLER (withdrawal, in withdrawalIds)
+          ((): ReturnType<typeof and> => {
+            const conds = [];
+            if (shipmentIds.length > 0) {
+              conds.push(and(eq(shipmentTrackingEvents.subjectType, "shipment"), inArray(shipmentTrackingEvents.subjectId, shipmentIds)));
+            }
+            if (withdrawalIds.length > 0) {
+              conds.push(and(eq(shipmentTrackingEvents.subjectType, "withdrawal"), inArray(shipmentTrackingEvents.subjectId, withdrawalIds)));
+            }
+            return or(...conds);
+          })(),
+        ))
+        .orderBy(asc(shipmentTrackingEvents.occurredAt));
+    const eventsByShipment = new Map<string, Ev[]>();
+    const eventsByWithdrawal = new Map<string, Ev[]>();
+    for (const ev of allEvents) {
+      const map = ev.subjectType === "withdrawal" ? eventsByWithdrawal : eventsByShipment;
+      const arr = map.get(ev.subjectId) ?? [];
+      arr.push(ev);
+      map.set(ev.subjectId, arr);
+    }
 
     // Angrerett-nedtelling — hvis withdrawalDeadline finnes og er i fremtiden.
     let withdrawalCountdownDays: number | null = null;
@@ -830,8 +861,20 @@ export function registerCustomerPortalRoutes(app: Express) {
         status: s.status,
         carrier: s.carrier,
         trackingNumber: s.trackingNumber,
+        trackingUrl: s.trackingUrl ?? (s.carrier && s.trackingNumber
+          ? (s.carrier === "bring"
+            ? `https://tracking.bring.no/tracking/${encodeURIComponent(s.trackingNumber)}`
+            : `https://sporing.posten.no/sporing?KOLLINUMMER=${encodeURIComponent(s.trackingNumber)}`)
+          : null),
         shippedAt: s.shippedAt,
         deliveredAt: s.deliveredAt,
+        events: (eventsByShipment.get(s.id) ?? []).map((ev) => ({
+          type: ev.type,
+          status: ev.status,
+          occurredAt: ev.occurredAt,
+          location: ev.location,
+          description: ev.description,
+        })),
       })),
       documents: docs.map((d) => ({
         id: d.id,
@@ -854,6 +897,17 @@ export function registerCustomerPortalRoutes(app: Express) {
         refundedAt: withdrawal[0].refundedAt,
         refundAmount: withdrawal[0].refundAmount,
         adminNote: withdrawal[0].adminNote,
+        carrier: withdrawal[0].carrier,
+        trackingNumber: withdrawal[0].trackingNumber,
+        carrierState: withdrawal[0].carrierState,
+        carrierUpdatedAt: withdrawal[0].carrierUpdatedAt,
+        events: (eventsByWithdrawal.get(withdrawal[0].id) ?? []).map((ev) => ({
+          type: ev.type,
+          status: ev.status,
+          occurredAt: ev.occurredAt,
+          location: ev.location,
+          description: ev.description,
+        })),
       } : null,
     });
   });
@@ -1447,7 +1501,13 @@ export function registerCustomerPortalRoutes(app: Express) {
           refundAmount: r.refundAmount,
           refundedAt: r.refundedAt,
           trackingNumber: r.trackingNumber,
+          trackingUrl: r.trackingNumber && r.carrier
+            ? (r.carrier === "bring"
+              ? `https://tracking.bring.no/tracking/${encodeURIComponent(r.trackingNumber)}`
+              : `https://sporing.posten.no/sporing?KOLLINUMMER=${encodeURIComponent(r.trackingNumber)}`)
+            : null,
           shippingLabelUrl: r.shippingLabelUrl,
+          carrier: r.carrier,
           carrierState: r.carrierState,
           adminNote: r.adminNote,
         };
@@ -1464,7 +1524,9 @@ export function registerCustomerPortalRoutes(app: Express) {
   });
 
   // Opprett ny retur. Tar imot ordreId + linjevalg + grunn.
-  // Auto-genererer fraktlapp-stub (PostNord/Bring API stubbes — kommer senere).
+  // Bestiller fraktlapp via PostNord/Bring (Task #611). Faller tilbake
+  // til carrierState='label_failed' uten å blokkere returen hvis API-et
+  // er nede — admin kan retrye via /api/admin/withdrawals/:id/retry-label.
   const createReturnSchema = z.object({
     orderId: z.string().min(1),
     lineSelections: z.array(z.object({
@@ -1514,11 +1576,13 @@ export function registerCustomerPortalRoutes(app: Express) {
       .where(eq(termsVersions.kind, "withdrawal"))
       .orderBy(desc(termsVersions.effectiveAt)).limit(1);
 
-    // Stub fraktlapp — i prod kalles PostNord/Bring API her. Vi lager et
-    // syntetisk tracking-nr så flyten fungerer end-to-end. Når API-integrasjon
-    // kommer, byttes dette ut med faktisk label-bestilling.
-    const trackingNumber = `RT${Date.now().toString().slice(-10)}`;
-    const shippingLabelId = `stub-${Math.random().toString(36).slice(2, 10)}`;
+    // Pre-insert returrad — vi vil at returen skal eksistere selv om
+    // fraktselskapet er nede. Label/tracking fylles inn rett etter ved
+    // suksess; ellers settes carrierState='label_failed' og admin kan
+    // retrye fra Returbehandling.
+    const { shippingService, getDefaultFromAddress, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
+    const { buildParcelForItems } = await import("../services/shipping/parcel");
+    const { ShippingError } = await import("../services/shipping/types");
 
     const [created] = await db.insert(withdrawalRequests).values({
       orderId: owned.order.id,
@@ -1529,24 +1593,149 @@ export function registerCustomerPortalRoutes(app: Express) {
       lineSelections: parsed.data.lineSelections,
       customerPhotoPath: parsed.data.customerPhotoPath ?? null,
       proposedRefundAmount: proposedRefund,
-      shippingLabelId,
-      trackingNumber,
-      carrier: "postnord",
-      carrierState: "label_issued",
+      carrier: getDefaultCarrier(),
+      carrierState: "label_pending",
       carrierUpdatedAt: new Date(),
       termsVersionId: terms?.id ?? null,
     }).returning();
 
+    const carrier = getDefaultCarrier();
+    let trackingNumber: string | null = null;
+    let trackingUrl: string | null = null;
+    let labelError: string | null = null;
+    // Task #616 — vi sender returlapp-e-posten først etter at vi har bekreftet
+    // at carrieren returnerte en gyldig label (eller stub i lokal-modus).
+    let labelEmailPayload: {
+      carrier: string;
+      trackingNumber: string;
+      trackingUrl: string;
+      labelUrl: string;
+      labelId: string;
+      isStub: boolean;
+    } | null = null;
+    const toAddress = orderAddressToShippingAddress(owned.order);
+    if (!toAddress) {
+      labelError = "Ordren mangler leveringsadresse — fraktlapp kan ikke bestilles automatisk.";
+      await db.update(withdrawalRequests)
+        .set({ carrierState: "label_failed", carrierUpdatedAt: new Date(), adminNote: labelError })
+        .where(eq(withdrawalRequests.id, created.id));
+      logger.warn("CustomerPortal", "return label skipped — missing address", { returnId: created.id, orderId: owned.order.id });
+    } else {
+      try {
+        const aggregated = await buildParcelForItems(parsed.data.lineSelections.map((sel) => {
+          const it = itemMap.get(sel.orderItemId);
+          return {
+            productId: it?.productId ?? null,
+            productSlug: it?.productSlug ?? null,
+            quantity: sel.quantity,
+            description: it?.productName ?? null,
+          };
+        }));
+        const label = await shippingService.createLabel({
+          carrier,
+          fromAddress: toAddress, // kunden er avsender ved retur
+          toAddress: getDefaultFromAddress(), // lager er mottaker
+          parcel: { ...aggregated.parcel, description: aggregated.parcel.description ?? "Retur" },
+          reference: `ret-${created.id}`,
+          serviceCode: aggregated.serviceCode ?? undefined,
+          isReturn: true,
+        });
+        trackingNumber = label.trackingNumber;
+        trackingUrl = label.trackingUrl;
+        if (aggregated.itemsMissingWeight > 0) {
+          logger.warn("CustomerPortal", "return label brukte fallback-vekt for noen produkter", {
+            returnId: created.id, itemsMissingWeight: aggregated.itemsMissingWeight, weightGrams: aggregated.parcel.weightGrams,
+          });
+        }
+        await db.update(withdrawalRequests).set({
+          shippingLabelId: label.labelId,
+          shippingLabelUrl: label.labelUrl,
+          trackingNumber: label.trackingNumber,
+          carrier: label.carrier,
+          carrierState: label.isStub ? "label_issued_stub" : "label_issued",
+          carrierUpdatedAt: new Date(),
+        }).where(eq(withdrawalRequests.id, created.id));
+        labelEmailPayload = {
+          carrier: label.carrier,
+          trackingNumber: label.trackingNumber,
+          trackingUrl: label.trackingUrl,
+          labelUrl: label.labelUrl,
+          labelId: label.labelId,
+          isStub: label.isStub,
+        };
+      } catch (err: unknown) {
+        const isShipping = err instanceof ShippingError;
+        const code = isShipping ? err.code : "unknown";
+        labelError = isShipping
+          ? "Vi klarte ikke å bestille fraktlapp akkurat nå. Vi prøver igjen, eller du kan kontakte oss."
+          : "Uventet feil ved bestilling av fraktlapp.";
+        await db.update(withdrawalRequests).set({
+          carrierState: "label_failed",
+          carrierUpdatedAt: new Date(),
+        }).where(eq(withdrawalRequests.id, created.id));
+        logger.error("CustomerPortal", "return label failed", { returnId: created.id, code, error: String(err) });
+      }
+    }
+
     // Bekreftelse til kunden via outbox (samme dispatcher som angre-flyt).
     try {
       const { sendOrderEmail } = await import("../services/email/dispatcher");
+      const trackingSection = trackingNumber
+        ? `<div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #C9A432;border-radius:8px;padding:16px 20px;margin:0 0 20px"><p style="color:#1C1C1C;margin:0 0 6px;font-size:13px;font-weight:600">Returforsendelse</p><p style="color:#666;font-size:12px;line-height:1.7;margin:0 0 6px">Sporings-nummer: <span style="font-family:monospace">${trackingNumber}</span></p>${trackingUrl ? `<p style="margin:0"><a href="${trackingUrl}" style="color:#C9A432;font-size:12px">Spor returen din</a></p>` : ""}</div>`
+        : "";
       await sendOrderEmail({
         kind: "withdrawal_received",
         orderId: owned.order.id,
-        variables: { trackingNumber },
+        variables: {
+          trackingNumber: trackingNumber ?? "",
+          trackingUrl: trackingUrl ?? "",
+          trackingSection,
+        },
       });
     } catch (err) {
       logger.error("CustomerPortal", "return confirmation email failed", { returnId: created.id, error: String(err) });
+    }
+
+    // Task #616 — separat e-post med returlapp + tracking når carrieren
+    // faktisk leverte en label. Dispatcher er idempotent på (orderId, kind),
+    // så en eventuell retry-flyt fra admin treffer ikke samme rad to ganger.
+    if (labelEmailPayload) {
+      try {
+        const { sendOrderEmail } = await import("../services/email/dispatcher");
+        const { fetchLabelPdfBytes, carrierDisplayName, shippingLabelFilename } =
+          await import("../services/email/shipping-label-attachment");
+        const pdfBytes = await fetchLabelPdfBytes(labelEmailPayload.labelUrl);
+        await sendOrderEmail({
+          kind: "return_label_ready",
+          orderId: owned.order.id,
+          variables: {
+            trackingNumber: labelEmailPayload.trackingNumber,
+            trackingUrl: labelEmailPayload.trackingUrl,
+            carrierName: carrierDisplayName(labelEmailPayload.carrier),
+          },
+          attachments: pdfBytes
+            ? [{
+                kind: "shipping_label",
+                pdf: pdfBytes,
+                filename: shippingLabelFilename({
+                  trackingNumber: labelEmailPayload.trackingNumber,
+                  prefix: "returlapp",
+                }),
+                metadata: {
+                  carrier: labelEmailPayload.carrier,
+                  trackingNumber: labelEmailPayload.trackingNumber,
+                  labelId: labelEmailPayload.labelId,
+                  isStub: labelEmailPayload.isStub,
+                  returnRequestId: created.id,
+                },
+              }]
+            : undefined,
+        });
+      } catch (err) {
+        logger.warn("CustomerPortal", "return label notification failed", {
+          returnId: created.id, error: String(err),
+        });
+      }
     }
 
     return res.json({
@@ -1554,7 +1743,9 @@ export function registerCustomerPortalRoutes(app: Express) {
       status: created.status,
       requestedAt: created.requestedAt,
       trackingNumber,
+      trackingUrl,
       proposedRefundAmount: proposedRefund,
+      labelError,
     });
   });
 

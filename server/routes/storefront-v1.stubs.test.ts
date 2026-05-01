@@ -1,0 +1,384 @@
+// Task #610 — Tester for V1-rutene som tidligere returnerte
+// stub-svar (`/products`, `/products/:slug`, `/landing/:slug`,
+// `/reviews`). Vi verifiserer både den tomme og en populerte
+// dataset-stien for hver, samt at responsen matcher kontrakten i
+// `shared/contracts/storefront-v1`.
+//
+// Vi monterer kun `registerStorefrontV1Routes` mot en minimal Express-
+// app og stubber `storage.getStorefront*`-metodene direkte. Det gir
+// en rask, deterministisk dekning uten å boote DB-stack og uten å
+// duplisere forwarding-test-harnessen i `storefront-v1.integration.test.ts`.
+
+import { describe, it, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+
+import { registerStorefrontV1Routes } from "./storefront-v1";
+import { storage } from "../storage";
+import { db } from "../db";
+import {
+  STOREFRONT_API_BASE,
+  productListResponse,
+  product as productSchema,
+  reviewListResponse,
+  landingPage as landingPageSchema,
+} from "@shared/contracts/storefront-v1";
+
+const TEST_FRONT = {
+  id: "front-test-uuid-0001",
+  slug: "test-front",
+  name: "Test Front",
+  isDefault: true,
+  isActive: true,
+};
+
+// --- Storage-stubs ---------------------------------------------------
+
+interface SavedStorage {
+  getStorefrontProducts?: typeof storage.getStorefrontProducts;
+  getStorefrontProductBySlug?: typeof storage.getStorefrontProductBySlug;
+  getStorefrontLandingPageBySlug?: typeof storage.getStorefrontLandingPageBySlug;
+  getStorefrontReviews?: typeof storage.getStorefrontReviews;
+}
+const saved: SavedStorage = {};
+
+function setStorage<K extends keyof SavedStorage>(name: K, fn: SavedStorage[K]): void {
+  (storage as unknown as Record<string, unknown>)[name] = fn as unknown;
+}
+
+function snapshotStorage(): void {
+  saved.getStorefrontProducts = storage.getStorefrontProducts;
+  saved.getStorefrontProductBySlug = storage.getStorefrontProductBySlug;
+  saved.getStorefrontLandingPageBySlug = storage.getStorefrontLandingPageBySlug;
+  saved.getStorefrontReviews = storage.getStorefrontReviews;
+}
+
+function restoreStorage(): void {
+  if (saved.getStorefrontProducts) storage.getStorefrontProducts = saved.getStorefrontProducts;
+  if (saved.getStorefrontProductBySlug) storage.getStorefrontProductBySlug = saved.getStorefrontProductBySlug;
+  if (saved.getStorefrontLandingPageBySlug) storage.getStorefrontLandingPageBySlug = saved.getStorefrontLandingPageBySlug;
+  if (saved.getStorefrontReviews) storage.getStorefrontReviews = saved.getStorefrontReviews;
+}
+
+// --- DB-stub ---------------------------------------------------------
+//
+// `requireFrontFeature("reviews")`-middleware kaller indirekte
+// `loadFrontFlags(frontId)` som leser `front_features`-tabellen.
+// Vi stubber kun `db.select` til en chainable som leverer [] for ALLE
+// tabeller — siden `reviews` har `defaultEnabled: true` faller gaten
+// tilbake på defaulten og slipper request gjennom. De andre rutene
+// vi tester kaller ikke db direkte fordi storage-metodene er stubbet.
+//
+// Drizzle's chainable type er bredt og varierer per metode. Vi
+// modellerer minste fellesnevner her: et objekt som er `PromiseLike`
+// av en rad-liste OG som har et fast sett "chain"-metoder som hver
+// returnerer samme type. Det dekker alle kallene `loadFrontFlags`
+// gjør og lar oss unngå `any`.
+
+type Row = Record<string, unknown>;
+type EmptyRows = Row[];
+
+interface SelectChain extends PromiseLike<EmptyRows> {
+  where: (..._args: unknown[]) => SelectChain;
+  orderBy: (..._args: unknown[]) => SelectChain;
+  limit: (..._args: unknown[]) => SelectChain;
+  offset: (..._args: unknown[]) => SelectChain;
+  innerJoin: (..._args: unknown[]) => SelectChain;
+  leftJoin: (..._args: unknown[]) => SelectChain;
+  groupBy: (..._args: unknown[]) => SelectChain;
+  having: (..._args: unknown[]) => SelectChain;
+  for: (..._args: unknown[]) => SelectChain;
+  catch: <U>(reject?: (reason: unknown) => U | PromiseLike<U>) => Promise<EmptyRows | U>;
+  finally: (cb?: () => void) => Promise<EmptyRows>;
+  execute: () => Promise<EmptyRows>;
+}
+
+function makeEmptyChain(): SelectChain {
+  const settled: Promise<EmptyRows> = Promise.resolve<EmptyRows>([]);
+  const chain: SelectChain = {
+    where: () => makeEmptyChain(),
+    orderBy: () => makeEmptyChain(),
+    limit: () => makeEmptyChain(),
+    offset: () => makeEmptyChain(),
+    innerJoin: () => makeEmptyChain(),
+    leftJoin: () => makeEmptyChain(),
+    groupBy: () => makeEmptyChain(),
+    having: () => makeEmptyChain(),
+    for: () => makeEmptyChain(),
+    then: <T1 = EmptyRows, T2 = never>(
+      onfulfilled?: ((value: EmptyRows) => T1 | PromiseLike<T1>) | null,
+      onrejected?: ((reason: unknown) => T2 | PromiseLike<T2>) | null,
+    ): Promise<T1 | T2> => settled.then(onfulfilled, onrejected),
+    catch: <U>(reject?: (reason: unknown) => U | PromiseLike<U>) =>
+      settled.catch(reject ?? ((e) => { throw e; })),
+    finally: (cb?: () => void) => settled.finally(cb),
+    execute: () => settled,
+  };
+  return chain;
+}
+
+interface SelectBuilder {
+  from: (_t: unknown) => SelectChain;
+}
+type SelectFn = (cols?: unknown) => SelectBuilder;
+
+let savedDbSelect: typeof db.select | undefined;
+
+function stubDb(): void {
+  savedDbSelect = db.select;
+  const stub: SelectFn = (_cols?: unknown) => ({
+    from: (_t: unknown): SelectChain => makeEmptyChain(),
+  });
+  // Drizzle's `db.select` har en intern overload-type som ikke kan
+  // uttrykkes uten å gjenskape hele db-typen. Vi setter via et minimalt
+  // strukturelt cast (samme som den eksisterende
+  // storefront-v1.integration.test.ts gjør) — ikke `any`.
+  (db as unknown as { select: SelectFn }).select = stub;
+}
+
+function restoreDb(): void {
+  if (savedDbSelect) db.select = savedDbSelect;
+}
+
+// --- App-fabrikk -----------------------------------------------------
+
+function makeApp(): express.Express {
+  const app = express();
+  app.use(express.json());
+  app.set("trust proxy", true);
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    (req as Request & { front?: unknown }).front = { front: TEST_FRONT, source: "test" };
+    next();
+  });
+  registerStorefrontV1Routes(app);
+  return app;
+}
+
+interface JsonResponse { status: number; body: unknown; rawBody: string }
+
+async function get(app: express.Express, path: string): Promise<JsonResponse> {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(0, () => {
+      const port = (server.address() as { port: number }).port;
+      const req = http.request(
+        { host: "127.0.0.1", port, path, method: "GET", headers: { "X-Forwarded-For": "10.9.9.9" } },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("end", () => {
+            server.close();
+            const text = Buffer.concat(chunks).toString("utf8");
+            let parsed: unknown = text;
+            try { parsed = JSON.parse(text); } catch { /* keep text */ }
+            resolve({ status: res.statusCode ?? 0, body: parsed, rawBody: text });
+          });
+          res.on("error", (err) => { server.close(); reject(err); });
+        },
+      );
+      req.on("error", (err) => { server.close(); reject(err); });
+      req.end();
+    });
+  });
+}
+
+// --- Tester ----------------------------------------------------------
+
+describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
+  before(() => { snapshotStorage(); stubDb(); });
+  after(() => { restoreStorage(); restoreDb(); });
+  beforeEach(() => {
+    // Default: tom datasets — hver test overstyrer hva den trenger.
+    setStorage("getStorefrontProducts", async () => []);
+    setStorage("getStorefrontProductBySlug", async () => undefined);
+    setStorage("getStorefrontLandingPageBySlug", async () => undefined);
+    setStorage("getStorefrontReviews", async () => ({ reviews: [], total: 0, averageRating: 0 }));
+  });
+
+  // ---- /products --------------------------------------------------
+
+  it("GET /products returnerer tom liste når storage ikke har produkter", async () => {
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/products`);
+    assert.equal(res.status, 200);
+    const parsed = productListResponse.safeParse(res.body);
+    assert.ok(parsed.success, `Brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+    assert.deepEqual(parsed.data.products, []);
+    assert.equal(parsed.data.total, 0);
+  });
+
+  it("GET /products mapper storage-rader til kontrakt-shape med riktig pris og lager", async () => {
+    setStorage("getStorefrontProducts", async () => [
+      {
+        id: "11111111-1111-1111-1111-111111111111",
+        slug: "betakaroten",
+        name: "Betakaroten",
+        description: "Royal Tan-helt",
+        status: "active",
+        priceMinor: 24900,
+        comparePriceMinor: 39900,
+        inStock: true,
+      },
+      {
+        id: "22222222-2222-2222-2222-222222222222",
+        slug: "kollagen",
+        name: "Kollagen",
+        description: null,
+        status: "active",
+        priceMinor: 19900,
+        comparePriceMinor: null,
+        inStock: false,
+      },
+    ]);
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/products`);
+    assert.equal(res.status, 200);
+    const parsed = productListResponse.safeParse(res.body);
+    assert.ok(parsed.success, `Brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+    assert.equal(parsed.data.total, 2);
+    const [p1, p2] = parsed.data.products;
+    assert.equal(p1.slug, "betakaroten");
+    assert.equal(p1.priceMinor, 24900);
+    assert.equal(p1.comparePriceMinor, 39900);
+    assert.equal(p1.currency, "NOK");
+    assert.equal(p1.inStock, true);
+    assert.equal(p1.imageUrl, null);
+    assert.equal(p1.rating, null);
+    assert.equal(p2.inStock, false);
+    assert.equal(p2.comparePriceMinor, null);
+    assert.equal(p2.shortDescription, null);
+  });
+
+  // ---- /products/:slug --------------------------------------------
+
+  it("GET /products/:slug gir 404 når produktet ikke finnes", async () => {
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/products/finnes-ikke`);
+    assert.equal(res.status, 404);
+    assert.equal((res.body as { error: string }).error, "product_not_found");
+  });
+
+  it("GET /products/:slug returnerer enkeltprodukt etter slug", async () => {
+    setStorage("getStorefrontProductBySlug", async (slug: string) => ({
+      id: "33333333-3333-3333-3333-333333333333",
+      slug,
+      name: "Royal Tan",
+      description: "Den ekte selvbruning",
+      status: "active",
+      priceMinor: 49900,
+      comparePriceMinor: 59900,
+      inStock: true,
+    }));
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/products/royal-tan`);
+    assert.equal(res.status, 200);
+    const parsed = productSchema.safeParse(res.body);
+    assert.ok(parsed.success, `Brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+    assert.equal(parsed.data.slug, "royal-tan");
+    assert.equal(parsed.data.priceMinor, 49900);
+    assert.equal(parsed.data.comparePriceMinor, 59900);
+    assert.equal(parsed.data.inStock, true);
+    assert.equal(parsed.data.imageUrl, null);
+  });
+
+  // ---- /landing/:slug ---------------------------------------------
+
+  it("GET /landing/:slug gir 404 når kampanjen ikke finnes", async () => {
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/landing/finnes-ikke`);
+    assert.equal(res.status, 404);
+    assert.equal((res.body as { error: string }).error, "landing_page_not_found");
+  });
+
+  it("GET /landing/:slug returnerer hero-blokk og SEO bygd fra kampanjen", async () => {
+    setStorage("getStorefrontLandingPageBySlug", async (slug: string) => ({
+      slug,
+      title: "Royal Tan – sommerkampanje",
+      blocks: [
+        {
+          kind: "hero",
+          props: {
+            title: "Royal Tan – sommerkampanje",
+            subtitle: "Få bronsen i 7 dager",
+            ctaLabel: "Bestill nå",
+            priceText: "199 kr/mnd",
+            cycleText: "Månedlig",
+            terms: "Kan sies opp når som helst",
+            campaignSlug: slug,
+            additionalUrls: [{ url: "/lp/royal-tan", label: "Hovedlanding", isDefault: true }],
+          },
+        },
+      ],
+      seo: {
+        metaTitle: "Royal Tan – sommerkampanje",
+        metaDescription: "Få bronsen i 7 dager",
+        ogImage: null,
+      },
+    }));
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/landing/royal-tan`);
+    assert.equal(res.status, 200);
+    const parsed = landingPageSchema.safeParse(res.body);
+    assert.ok(parsed.success, `Brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+    assert.equal(parsed.data.slug, "royal-tan");
+    assert.equal(parsed.data.blocks[0].kind, "hero");
+    assert.equal((parsed.data.blocks[0].props as { title: string }).title, "Royal Tan – sommerkampanje");
+    assert.equal(parsed.data.seo.metaDescription, "Få bronsen i 7 dager");
+  });
+
+  // ---- /reviews ---------------------------------------------------
+  //
+  // Ruten er gated på `reviews`-featuren — TEST_FRONT er default-front
+  // og storefrontFeatureKeyEnabled returnerer true når det ikke finnes
+  // overrides. Hvis den feature-gaten ikke slipper gjennom her, vil
+  // testen fanges av førstebracket og vi får en tydelig feilmelding.
+
+  it("GET /reviews returnerer tom liste og snitt 0 når storage er tom", async () => {
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/reviews`);
+    assert.equal(res.status, 200, `Forventet 200, fikk ${res.status}: ${res.rawBody}`);
+    const parsed = reviewListResponse.safeParse(res.body);
+    assert.ok(parsed.success, `Brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+    assert.deepEqual(parsed.data.reviews, []);
+    assert.equal(parsed.data.total, 0);
+    assert.equal(parsed.data.averageRating, 0);
+  });
+
+  it("GET /reviews mapper storage-rader til kontrakt-shape og inkluderer snitt", async () => {
+    setStorage("getStorefrontReviews", async () => ({
+      reviews: [
+        {
+          id: "rev-1",
+          customerName: "Kari N.",
+          rating: 5,
+          title: "Kjempegod",
+          body: "Fungerer perfekt for meg.",
+          isVerifiedBuyer: true,
+          publishedAt: "2026-04-15T10:00:00.000Z",
+        },
+        {
+          id: "rev-2",
+          customerName: "Per H.",
+          rating: 4,
+          title: null,
+          body: "Bra, men kunne vært bedre.",
+          isVerifiedBuyer: false,
+          publishedAt: "2026-03-12T08:30:00.000Z",
+        },
+      ],
+      total: 2,
+      averageRating: 4.5,
+    }));
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/reviews`);
+    assert.equal(res.status, 200, `Forventet 200, fikk ${res.status}: ${res.rawBody}`);
+    const parsed = reviewListResponse.safeParse(res.body);
+    assert.ok(parsed.success, `Brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+    assert.equal(parsed.data.total, 2);
+    assert.equal(parsed.data.averageRating, 4.5);
+    assert.equal(parsed.data.reviews[0].id, "rev-1");
+    assert.equal(parsed.data.reviews[1].title, null);
+    assert.equal(parsed.data.reviews[1].isVerifiedBuyer, false);
+  });
+});

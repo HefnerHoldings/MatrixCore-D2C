@@ -2,11 +2,23 @@ import { Router } from "express";
 import OpenAI from "openai";
 import { storage } from "../storage";
 import { logger } from "../logger";
-import { buildKapteinContext, buildSystemPrompt } from "../kaptein-context";
+import {
+  buildKapteinContext,
+  buildSystemPrompt,
+  buildBaseSystemPrompt,
+  loadKapteinVoiceOverride,
+} from "../kaptein-context";
 import { KAPTEIN_TOOLS, executeKapteinTool } from "../kaptein-tools";
 import { db } from "../db";
 import { sql } from "drizzle-orm";
 import { generateDailySummary, checkForAnomalies } from "../kaptein-proactive";
+import { getSystemSetting, setSystemSetting } from "../storage/fronts";
+import {
+  SYSTEM_SETTING_KEYS,
+  EMPTY_KAPTEIN_VOICE_OVERRIDE,
+  kapteinVoiceOverrideSchema,
+} from "@shared/schema/fronts";
+import { requireAdmin } from "../auth";
 
 const router = Router();
 
@@ -32,7 +44,11 @@ router.post("/chat", async (req, res) => {
     const tab = activeTab || "dashboard";
 
     const context = await buildKapteinContext(tab, expandedView);
-    const systemPrompt = buildSystemPrompt(context);
+    // Task #609 — Slå inn admin-konfigurert AI-stemme overstyringer (rolle,
+    // merkevarestemme, ekstra retningslinjer) hvis de er satt under
+    // MatrixCore → Merkevare → AI-stemme.
+    const voiceOverride = await loadKapteinVoiceOverride();
+    const systemPrompt = buildSystemPrompt(context, voiceOverride);
 
     const history = await storage.getAiConversationsBySession(sessionId, 20);
     const historyMessages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = history
@@ -257,6 +273,69 @@ router.get("/proactive-alerts", async (_req, res) => {
   } catch (error: any) {
     logger.error("Kaptein proactive alerts error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved henting av varsler" });
+  }
+});
+
+// Task #609 — AI-stemme-konfig (Merkevare-flata).
+//
+// Henter og lagrer admin-konfigurert overstyring av Kaptein system-prompten.
+// Begge endepunkter krever admin-sesjon. GET returnerer alltid et fullt
+// objekt (tomme strenger der intet er konfigurert), inkludert base-prompten
+// rendret med en minimal "preview"-kontekst slik at admin ser hva som
+// allerede er hardkodet før de skriver overstyringer.
+interface VoiceConfigMeta {
+  updatedAt?: string;
+  updatedBy?: string | null;
+}
+
+router.get("/voice-config", requireAdmin, async (_req, res) => {
+  try {
+    const override = await loadKapteinVoiceOverride();
+    const meta =
+      (await getSystemSetting<VoiceConfigMeta>(
+        `${SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE}__meta`,
+      )) ?? {};
+    const previewContext = await buildKapteinContext("dashboard");
+    const basePrompt = buildBaseSystemPrompt(previewContext);
+    const composedPrompt = buildSystemPrompt(previewContext, override);
+    res.json({
+      override,
+      meta: {
+        updatedAt: meta.updatedAt ?? null,
+        updatedBy: meta.updatedBy ?? null,
+      },
+      basePrompt,
+      composedPrompt,
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    logger.error("Kaptein voice-config GET error", msg);
+    res.status(500).json({ error: "Feil ved henting av AI-stemme-konfig" });
+  }
+});
+
+router.put("/voice-config", requireAdmin, async (req, res) => {
+  try {
+    const parsed = kapteinVoiceOverrideSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: "Ugyldig AI-stemme-konfig",
+        issues: parsed.error.issues,
+      });
+    }
+    const value = { ...EMPTY_KAPTEIN_VOICE_OVERRIDE, ...parsed.data };
+    await setSystemSetting(SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE, value);
+    const updatedBy: string | null = req.session?.userId ?? null;
+    const meta: VoiceConfigMeta = {
+      updatedAt: new Date().toISOString(),
+      updatedBy,
+    };
+    await setSystemSetting(`${SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE}__meta`, meta);
+    res.json({ override: value });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    logger.error("Kaptein voice-config PUT error", msg);
+    res.status(500).json({ error: "Feil ved lagring av AI-stemme-konfig" });
   }
 });
 

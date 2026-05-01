@@ -73,6 +73,18 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     "ai-pol": { kind: "hubPage", hub: "matrixcore", page: "ai-pol" },
     audit: { kind: "hubPage", hub: "matrixcore", page: "audit" },
     "fakt-abo": { kind: "hubPage", hub: "matrixcore", page: "fakt-abo" },
+    // Task #607 — synliggjorte nav-items i MatrixCore → ORGANISASJON.
+    // Brandbook + (superadmin-gjemte) Network-admin og Plattform-fakturering
+    // ruter til kanoniske hub-sider. Synlighet styres i `_shell.tsx` via
+    // `requiresSuperAdmin`-filter; navBridge gir bare URL-mapping.
+    brandbook: { kind: "hubPage", hub: "matrixcore", page: "brandbook" },
+    // Task #609 — Merkevare-seksjon: AI-stemme + Annonse-DNA er de andre to
+    // flatene under MERKEVARE (Brandbook over). Hver er en hub-page i
+    // MatrixCore slik at sidebar-klikk router korrekt.
+    "ai-stemme": { kind: "hubPage", hub: "matrixcore", page: "ai-stemme" },
+    "annonse-dna": { kind: "hubPage", hub: "matrixcore", page: "annonse-dna" },
+    network: { kind: "hubPage", hub: "matrixcore", page: "network" },
+    "plattform-fakturering": { kind: "hubPage", hub: "matrixcore", page: "plattform-fakturering" },
   },
   nettbutikk: {
     puls: { kind: "hub", hub: "nettbutikk" },
@@ -90,8 +102,10 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     anm: { kind: "hubPage", hub: "nettbutikk", page: "anm" },
     review: { kind: "hubPage", hub: "nettbutikk", page: "anm" },
     kunder: { kind: "hubPage", hub: "nettbutikk", page: "kunder" },
-    // Hub-lokal segment-drawer (åpner over inneværende side via ?segment=0).
-    seg: { kind: "overlayParam", param: "segment", value: "0" },
+    // Task #607 — "Segmenter" peker nå til en kanonisk hub-side
+    // (/admin/nettbutikk/seg → SegmentBygger) i stedet for en overlay-drawer
+    // som var en no-op fra sidebaren. Dette fjerner den døde lenken.
+    seg: { kind: "hubPage", hub: "nettbutikk", page: "seg" },
     innboks: { kind: "hubPage", hub: "nettbutikk", page: "innboks" },
     rma: { kind: "hubPage", hub: "nettbutikk", page: "rma" },
     loyal: { kind: "hubPage", hub: "nettbutikk", page: "loyal" },

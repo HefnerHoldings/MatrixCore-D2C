@@ -1,8 +1,38 @@
 import { Fragment, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, Sparkline, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { useOrders, useOrderStats, useWithdrawals, formatNok, formatRelative, fetchJson, type OrderRow } from "@/hooks/useAdminApi";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/admin/TrackingTimeline";
+
+// Task #615 — laster sporings-events for én angrerett-sak når den
+// utvides. Egen komponent så vi unngår Hooks-i-loop-problemet og
+// holder fetch billig (kun ekspanderte rader).
+function WithdrawalTrackingPanel({ withdrawalId }: { withdrawalId: string }) {
+  const q = useQuery<{ events: TrackingTimelineEvent[] }>({
+    queryKey: ["/api/admin/withdrawals", withdrawalId, "events"],
+    queryFn: async () => {
+      const res = await fetchJson<{ events: TrackingTimelineEvent[] }>(`/api/admin/withdrawals/${withdrawalId}`);
+      return { events: res.events ?? [] };
+    },
+    staleTime: 60_000,
+  });
+  if (q.isLoading) {
+    return <div className="text-[11px] text-slate-500" data-testid={`tracking-loading-${withdrawalId}`}>Henter sporings­logg…</div>;
+  }
+  if (q.isError) {
+    return <div className="text-[11px] text-rose-600" data-testid={`tracking-error-${withdrawalId}`}>Klarte ikke å hente sporing.</div>;
+  }
+  return (
+    <div className="mt-2">
+      <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-2">Sporings­logg fra fraktselskap</div>
+      <TrackingTimeline
+        events={q.data?.events ?? []}
+        testIdPrefix={`withdrawal-tracking-${withdrawalId}`}
+      />
+    </div>
+  );
+}
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rma");
@@ -84,6 +114,35 @@ export default function Returbehandling() {
     onError: (err: Error) => {
       toast({ title: "Kunne ikke utføre handling", description: err.message, variant: "destructive" });
       setActingId(null);
+    },
+  });
+
+  // Task #611 — retry fraktlapp-bestilling når PostNord/Bring var nede
+  // under create-flyt eller ordren manglet adresse. Idempotent på server.
+  const retryLabelMut = useMutation({
+    mutationFn: async (vars: { id: string }): Promise<{ withdrawal: unknown; retried: boolean; isStub?: boolean; reason?: string }> => {
+      const res = await fetch(`/api/admin/withdrawals/${vars.id}/retry-label`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
+      }
+      return res.json();
+    },
+    onSuccess: (data) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals?limit=50"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals"] });
+      toast({
+        title: data.retried ? "Fraktlapp bestilt" : "Fraktlapp finnes allerede",
+        description: data.isStub ? "Stub-modus aktiv (ingen carrier-nøkler satt)." : undefined,
+      });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Kunne ikke bestille fraktlapp", description: err.message, variant: "destructive" });
     },
   });
 
@@ -198,7 +257,22 @@ export default function Returbehandling() {
                       <td className="pl-4"><StatusPill tone={withdrawalStatusTone[w.status] || "neutral"}>{withdrawalStatusLabel[w.status] || w.status}</StatusPill></td>
                       <td className="text-[11px] text-slate-600 font-mono" data-testid={`text-tracking-${w.id}`}>
                         {w.trackingNumber ? (
-                          <span title={w.carrierState || ""}>{(w.carrier || "PostNord").toUpperCase()} {w.trackingNumber}</span>
+                          <div className="flex flex-col gap-0.5">
+                            <span title={w.carrierState || ""}>{(w.carrier || "PostNord").toUpperCase()} {w.trackingNumber}</span>
+                            {w.shippingLabelUrl && (
+                              <a
+                                href={w.shippingLabelUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={`${accent.text} text-[10px] hover:underline`}
+                                data-testid={`link-label-${w.id}`}
+                              >
+                                Last ned fraktlapp
+                              </a>
+                            )}
+                          </div>
+                        ) : w.carrierState === "label_failed" ? (
+                          <span className="text-rose-600 text-[10px]" data-testid={`text-label-failed-${w.id}`}>Bestilling feilet</span>
                         ) : "—"}
                       </td>
                       <td className="text-slate-600 text-[12px] max-w-[200px] truncate" title={w.reason || ""}>{w.reason || "—"}</td>
@@ -234,6 +308,8 @@ export default function Returbehandling() {
                                 <div><span className="text-slate-400">Frakt-status:</span> {w.carrierState}{w.carrierUpdatedAt ? ` (${formatRelative(w.carrierUpdatedAt)})` : ""}</div>
                               )}
                             </div>
+                            {/* Task #615 — visuell sporings-tidslinje for retur-pakka. */}
+                            {w.trackingNumber && <WithdrawalTrackingPanel withdrawalId={w.id} />}
                             <div className="flex gap-2 pt-1">
                               {isPending && (
                                 <>
@@ -270,6 +346,16 @@ export default function Returbehandling() {
                               )}
                               {(w.status === "refunded" || w.status === "rejected") && (
                                 <span className="text-[11px] text-slate-500 italic">Saken er ferdigbehandlet.</span>
+                              )}
+                              {(w.carrierState === "label_failed" || (!w.trackingNumber && w.status !== "rejected")) && (
+                                <button
+                                  disabled={retryLabelMut.isPending && retryLabelMut.variables?.id === w.id}
+                                  onClick={() => retryLabelMut.mutate({ id: w.id })}
+                                  className="text-[11px] border border-blue-300 text-blue-700 rounded px-3 py-1.5 hover:bg-blue-50 disabled:opacity-50"
+                                  data-testid={`btn-retry-label-${w.id}`}
+                                >
+                                  {retryLabelMut.isPending && retryLabelMut.variables?.id === w.id ? "Bestiller…" : "Hent ny fraktlapp"}
+                                </button>
                               )}
                             </div>
                           </div>

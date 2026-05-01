@@ -165,3 +165,62 @@ a:hover { text-decoration: underline; }
 .rt-article-prose { max-width: 720px; margin: 0 auto; }
 .rt-article-prose img { max-width: 100%; height: auto; border-radius: var(--rt-radius); }
 .rt-article-prose p { margin: 1em 0; }
+
+/* Task #615 — sporings-tidslinje på Min side */
+.rt-tracking-empty {
+  border: 1px solid var(--rt-line);
+  background: var(--rt-cream-soft);
+  border-radius: var(--rt-radius);
+  padding: 12px 14px;
+  font-size: 0.9rem;
+  color: var(--rt-muted);
+}
+.rt-tracking-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-left: 1px solid var(--rt-line);
+  margin-left: 8px;
+}
+.rt-tracking-item {
+  position: relative;
+  padding: 4px 0 14px 18px;
+}
+.rt-tracking-item:last-child { padding-bottom: 0; }
+.rt-tracking-dot {
+  position: absolute;
+  left: -9px;
+  top: 4px;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 700;
+  border: 1px solid currentColor;
+  background: white;
+}
+.rt-tracking-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rt-tracking-label {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: white;
+}
+.rt-tracking-time { font-size: 0.78rem; color: var(--rt-muted); }
+.rt-tracking-loc { font-size: 0.78rem; color: var(--rt-muted); }
+.rt-tracking-desc { margin: 4px 0 0; font-size: 0.85rem; color: #2c2c2c; }
+
+/* Phase tints (subtile farger som passer Royal Tan-paletten) */
+.rt-track-amber  { color: #b45309; }
+.rt-track-grey   { color: #475569; }
+.rt-track-blue   { color: #1d4ed8; }
+.rt-track-indigo { color: #4338ca; }
+.rt-track-green  { color: #047857; }
+.rt-track-purple { color: #7e22ce; }
+.rt-track-red    { color: #b91c1c; }

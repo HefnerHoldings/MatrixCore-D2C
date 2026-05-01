@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { useLocation } from "wouter";
 import { Donut, useEscClose } from "./_shell";
 import { useCustomerStats, useCustomers, customerName, formatNok } from "@/hooks/useAdminApi";
 
@@ -194,10 +195,20 @@ export function SegmentByggerOverlay({ onClose }: { onClose: () => void }) {
 }
 
 export default function SegmentBygger() {
+  // Task #607 — overlay-en kalles nå med en ekte close-handler så Esc og
+  // "Lukk"-knappen faktisk navigerer tilbake til Kunder-siden i stedet for
+  // å være en no-op (siden Segmenter-lenken nå er en egen rute).
+  // Bruker deterministisk in-app redirect (wouter `setLocation`) i stedet
+  // for `history.back()` — sistnevnte kan sende brukeren ut av admin når
+  // de kommer fra en ekstern referrer / deep-link.
+  const [, setLocation] = useLocation();
+  const handleClose = useCallback(() => {
+    setLocation("/admin/nettbutikk/kunder");
+  }, [setLocation]);
   return (
     <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <FadedParent />
-      <SegmentByggerOverlay onClose={() => {}} />
+      <SegmentByggerOverlay onClose={handleClose} />
     </div>
   );
 }

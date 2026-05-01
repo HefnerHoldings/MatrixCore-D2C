@@ -1,0 +1,126 @@
+// Task #612 — AI-pulsen / Insights-motor (Bolk 6).
+//
+// Tynne route-handlers som er klientens API mot insights-engine.
+// Caching og signal-evaluering ligger i tjeneste-laget; her gjør vi
+// kun input-validering, autorisasjon og response-mapping.
+//
+// Endepunkter (alle krever requireAdmin):
+//   GET  /api/admin/ai-pulse/today           — dagens insight (oppretter hvis mangler)
+//   POST /api/admin/ai-pulse/regenerate      — tving frisk generering (debug/cron)
+//   POST /api/admin/ai-pulse/:id/skip        — bruker hoppet over
+//   POST /api/admin/ai-pulse/:id/act         — bruker klikket primær-handling
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { requireAdmin } from "../auth";
+import { logger } from "../logger";
+import {
+  getOrCreateTodaysInsight,
+  regenerateInsight,
+  markInsightShown,
+  markInsightSkipped,
+  markInsightActed,
+} from "../services/insights-engine";
+
+const idSchema = z.string().min(8).max(64);
+
+function frontIdFromRequest(req: Request): string | null {
+  // Admin-kontekst: vi følger samme kontrakt som resten av admin-API:et —
+  // session-frontId vinner. front-middleware har allerede satt req.front
+  // basert på dette, men vi bruker session direkte for å være eksplisitte.
+  const sess = (req.session as { frontId?: string } | undefined)?.frontId ?? null;
+  if (sess) return sess;
+  return req.front?.front?.id ?? null;
+}
+
+function serializeInsight(insight: import("@shared/schema").AiPulseInsight) {
+  return {
+    id: insight.id,
+    dateKey: insight.dateKey,
+    signalType: insight.signalType,
+    signalScore: insight.signalScore,
+    severity: insight.severity,
+    title: insight.title,
+    message: insight.message,
+    actionLabel: insight.actionLabel,
+    actionTab: insight.actionTab,
+    actionHub: insight.actionHub,
+    status: insight.status,
+    createdAt: insight.createdAt,
+    shownAt: insight.shownAt,
+    skippedAt: insight.skippedAt,
+    actedAt: insight.actedAt,
+    llmFallbackUsed: insight.llmFallbackUsed,
+  };
+}
+
+export function registerAiPulseRoutes(app: Express): void {
+  app.get("/api/admin/ai-pulse/today", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const frontId = frontIdFromRequest(req);
+      const result = await getOrCreateTodaysInsight(frontId);
+      // Markér som "vist" beste-effort — feil her skal ikke krasje GET.
+      // Bruker samme frontId som ownership-skop slik at admin ikke kan
+      // logge "shown" mot en annen fronts insight.
+      let shownInsight = result.insight;
+      try {
+        const shown = await markInsightShown(result.insight.id, frontId);
+        if (shown) shownInsight = shown;
+      } catch { /* ignore */ }
+      res.json({
+        insight: serializeInsight(shownInsight),
+        fromCache: result.fromCache,
+      });
+    } catch (err) {
+      logger.error("ai-pulse", "GET /today failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente AI-pulsen" });
+    }
+  });
+
+  app.post("/api/admin/ai-pulse/regenerate", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const frontId = frontIdFromRequest(req);
+      const result = await regenerateInsight(frontId);
+      res.json({
+        insight: serializeInsight(result.insight),
+        fromCache: false,
+      });
+    } catch (err) {
+      logger.error("ai-pulse", "POST /regenerate failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke generere ny AI-puls" });
+    }
+  });
+
+  app.post("/api/admin/ai-pulse/:id/skip", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const id = idSchema.parse(req.params.id);
+      const frontId = frontIdFromRequest(req);
+      // Skoper på (id, frontId) for å hindre at admin i én front-kontekst
+      // muterer status på en annen fronts insight.
+      const updated = await markInsightSkipped(id, frontId);
+      if (!updated) return res.status(404).json({ error: "Innsikt ikke funnet" });
+      res.json({ insight: serializeInsight(updated) });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig id" });
+      }
+      logger.error("ai-pulse", "POST /skip failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hoppe over anbefaling" });
+    }
+  });
+
+  app.post("/api/admin/ai-pulse/:id/act", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const id = idSchema.parse(req.params.id);
+      const frontId = frontIdFromRequest(req);
+      const updated = await markInsightActed(id, frontId);
+      if (!updated) return res.status(404).json({ error: "Innsikt ikke funnet" });
+      res.json({ insight: serializeInsight(updated) });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig id" });
+      }
+      logger.error("ai-pulse", "POST /act failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke registrere handling" });
+    }
+  });
+}

@@ -1,6 +1,13 @@
 import { db } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
+import { getSystemSetting } from "./storage/fronts";
+import {
+  SYSTEM_SETTING_KEYS,
+  EMPTY_KAPTEIN_VOICE_OVERRIDE,
+  kapteinVoiceOverrideSchema,
+  type KapteinVoiceOverride,
+} from "@shared/schema/fronts";
 
 interface KapteinContext {
   currentView: { tab: string; expandedView?: string };
@@ -111,7 +118,31 @@ export async function buildKapteinContext(activeTab: string, expandedView?: stri
   return ctx;
 }
 
-export function buildSystemPrompt(context: KapteinContext): string {
+// Task #609 — Henter Kaptein-stemme-overstyringer fra system_settings.
+// Brukes av buildSystemPrompt-flow-en. Returnerer alltid et fullt objekt
+// (manglende felter blir tomme strenger) og logger rolig hvis JSONB-en
+// er korrupt — vi vil aldri at en korrupt verdi skal blokkere chat-svar.
+export async function loadKapteinVoiceOverride(): Promise<KapteinVoiceOverride> {
+  try {
+    const raw = await getSystemSetting<unknown>(SYSTEM_SETTING_KEYS.KAPTEIN_VOICE_OVERRIDE);
+    if (!raw) return { ...EMPTY_KAPTEIN_VOICE_OVERRIDE };
+    const parsed = kapteinVoiceOverrideSchema.safeParse(raw);
+    if (!parsed.success) {
+      logger.warn("kaptein-context", `voice-override invalid jsonb, ignoring: ${parsed.error.message}`);
+      return { ...EMPTY_KAPTEIN_VOICE_OVERRIDE };
+    }
+    return parsed.data;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    logger.warn("kaptein-context", `voice-override read failed: ${msg}`);
+    return { ...EMPTY_KAPTEIN_VOICE_OVERRIDE };
+  }
+}
+
+// Task #609 — Bygger den hardkodede "base"-prompten. Tidligere var hele
+// system-prompten i `buildSystemPrompt`; nå er den splittet slik at
+// AI-stemme-flata kan vise basen som read-only og slå overstyringer på/av.
+function baseSystemPrompt(context: KapteinContext): string {
   return `Du er Kaptein — en ekspert markedsanalytiker og driftspartner for Royal Tan betakaroten (betakaroten.plus). Du hjelper admin-brukeren med å forstå data, sette opp kampanjer, planlegge innhold, og holde oversikt over hele virksomheten.
 
 ROLLE:
@@ -139,4 +170,40 @@ KONTEKSTDATA FOR GJELDENDE VISNING:
 ${JSON.stringify(context.sectionData, null, 2)}
 
 Svar alltid på norsk. Vær konsis men informativ. Bruk data fra konteksten aktivt. Foreslå verktøy-kall når det gir mening.`;
+}
+
+/**
+ * Eksportert slik at AI-stemme-flata kan vise base-prompten read-only ved
+ * siden av overstyringene. Returnerer kun den hardkodede basen — selve
+ * sammensetningen med overstyringer skjer i `buildSystemPrompt`.
+ */
+export function buildBaseSystemPrompt(context: KapteinContext): string {
+  return baseSystemPrompt(context);
+}
+
+/**
+ * Setter sammen den ferdige system-prompten som sendes til OpenAI. Hvis
+ * overrides er angitt og ikke-tomme, legges de til som ekstra seksjoner
+ * etter base-prompten. Dette holder Kaptein på sporet selv om brand-eier
+ * ikke har konfigurert noe.
+ */
+export function buildSystemPrompt(
+  context: KapteinContext,
+  override?: KapteinVoiceOverride | null,
+): string {
+  const base = baseSystemPrompt(context);
+  const ov = override ?? null;
+  if (!ov) return base;
+  const sections: string[] = [];
+  if (ov.rolePersona && ov.rolePersona.trim().length > 0) {
+    sections.push(`ROLLE-OVERSTYRING (admin-konfigurert):\n${ov.rolePersona.trim()}`);
+  }
+  if (ov.brandVoice && ov.brandVoice.trim().length > 0) {
+    sections.push(`MERKEVARESTEMME (admin-konfigurert):\n${ov.brandVoice.trim()}`);
+  }
+  if (ov.additionalGuidelines && ov.additionalGuidelines.trim().length > 0) {
+    sections.push(`EKSTRA RETNINGSLINJER (admin-konfigurert):\n${ov.additionalGuidelines.trim()}`);
+  }
+  if (sections.length === 0) return base;
+  return `${base}\n\n${sections.join("\n\n")}`;
 }

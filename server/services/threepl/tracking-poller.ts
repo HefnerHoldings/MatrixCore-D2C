@@ -1,56 +1,54 @@
-// Tracking-poller for shipments med carrier=postnord|bring|helthjem.
-// Stub-implementasjoner — produksjon vil treffe carrier-API. Vi henter
-// alle shipments med status='shipped' og kaller fetch-stub. Resultatet
-// dyttes inn via appendTrackingEvents (dedup på rawId).
+// Tracking-poller for shipments + retur-pakker (Task #615).
 //
-// Cron: hver 10. minutt. Kjøres fra server/scheduler/index.ts.
+// Henter alle aktive shipments (status='shipped'|'picking') og alle
+// open withdrawal_requests med tracking-nummer, og kaller PostNord/
+// Bring via shippingService.getTracking. Resultatet dyttes inn i
+// `shipment_tracking_events` (dedup på rawId) og oppdaterer hhv.
+// shipments.status / withdrawal_requests.carrierState.
+//
+// Cron: hver 30. minutt (kjøres fra server/scheduler/index.ts).
+//
+// Stub-modus: når en carrier ikke er konfigurert (mangler env-keys)
+// returnerer adapteret en deterministisk tom respons så vi ikke
+// crasher i lokal/CI-miljø — vi logger bare og hopper videre.
 
 import { db } from "../../db";
 import { eq, inArray, and, sql } from "drizzle-orm";
-import { shipments, type Shipment } from "@shared/schema";
-import { appendTrackingEvents } from "./shipment-service";
+import {
+  shipments, withdrawalRequests, shipmentTrackingEvents,
+} from "@shared/schema";
+import { appendTrackingEvents, buildTrackingEventFingerprint } from "./shipment-service";
+import { shippingService, type CarrierId } from "../shipping";
 import { logger } from "../../logger";
 
 const TAG = "TrackingPoller";
 
-interface CarrierEvent {
-  type: string;
-  occurredAt: string;
-  location?: string;
-  rawId?: string;
-  raw?: unknown;
+function normalizeCarrier(raw: string | null | undefined): CarrierId | null {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "postnord" || v === "bring") return v;
+  return null;
 }
 
-interface CarrierAdapter {
-  fetch(trackingNumber: string): Promise<CarrierEvent[]>;
+interface PollResult {
+  shipmentsUpdated: number;
+  withdrawalsUpdated: number;
 }
-
-// === Carrier-adaptere (stub) ===
-const adapters: Record<string, CarrierAdapter> = {
-  postnord: {
-    async fetch(_trackingNumber: string): Promise<CarrierEvent[]> {
-      // Real impl: GET https://api2.postnord.com/rest/shipment/v5/trackandtrace/findByIdentifier.json
-      return [];
-    },
-  },
-  bring: {
-    async fetch(_trackingNumber: string): Promise<CarrierEvent[]> {
-      // Real impl: GET https://tracking.bring.com/api/v2/tracking.json?q={ref}
-      return [];
-    },
-  },
-  helthjem: {
-    async fetch(_trackingNumber: string): Promise<CarrierEvent[]> {
-      // Real impl: GET https://helthjem.no/api/tracking/v1/{trackingNumber}
-      return [];
-    },
-  },
-};
 
 /**
- * Poll alle aktive shipments. Returnerer antall shipments oppdatert.
+ * Hovedinngang. Returnerer aggregert telling per kategori.
  */
-export async function pollAllShipmentTracking(): Promise<number> {
+export async function pollAllShipmentTracking(): Promise<PollResult> {
+  const [shipUpdated, wdUpdated] = await Promise.all([
+    pollShipments(),
+    pollWithdrawals(),
+  ]);
+  if (shipUpdated > 0 || wdUpdated > 0) {
+    logger.info(TAG, "tracking poll done", { shipmentsUpdated: shipUpdated, withdrawalsUpdated: wdUpdated });
+  }
+  return { shipmentsUpdated: shipUpdated, withdrawalsUpdated: wdUpdated };
+}
+
+async function pollShipments(): Promise<number> {
   const active = await db.select().from(shipments)
     .where(and(
       inArray(shipments.status, ["shipped", "picking"]),
@@ -59,20 +57,128 @@ export async function pollAllShipmentTracking(): Promise<number> {
 
   let updated = 0;
   for (const s of active) {
-    const carrier = (s.carrier ?? "").toLowerCase();
-    const adapter = adapters[carrier];
-    if (!adapter) continue;
-    if (!s.trackingNumber) continue;
+    const carrier = normalizeCarrier(s.carrier);
+    if (!carrier || !s.trackingNumber) continue;
     try {
-      const events = await adapter.fetch(s.trackingNumber);
-      if (events.length > 0) {
-        await appendTrackingEvents({ shipmentId: s.id, events });
+      const resp = await shippingService.getTracking(carrier, s.trackingNumber);
+      if (!resp.events || resp.events.length === 0) continue;
+      const beforeEventCount = Array.isArray(s.events) ? s.events.length : 0;
+      const beforeStatus = s.status;
+      const result = await appendTrackingEvents({
+        shipmentId: s.id,
+        carrier,
+        events: resp.events.map((ev) => ({
+          type: ev.type,
+          occurredAt: ev.occurredAt,
+          location: ev.location,
+          description: ev.description,
+          rawId: ev.rawId,
+          status: resp.status,
+          raw: ev,
+        })),
+      });
+      // Tell kun reelle endringer — enten nye events skrevet inn eller
+      // status-overgang (delivered) — slik at metric ikke blåses opp av
+      // poll-iterasjoner der carrier ikke har noe nytt.
+      const afterEventCount = Array.isArray(result.events) ? result.events.length : 0;
+      if (afterEventCount > beforeEventCount || result.status !== beforeStatus) {
         updated++;
       }
     } catch (err: unknown) {
-      logger.warn(TAG, `Carrier ${carrier} fetch failed`, { shipmentId: s.id, error: String(err) });
+      logger.warn(TAG, "shipment tracking fetch failed", {
+        shipmentId: s.id, carrier, error: String(err),
+      });
     }
   }
-  if (updated > 0) logger.info(TAG, `Updated tracking on ${updated} shipment(s)`);
+  return updated;
+}
+
+async function pollWithdrawals(): Promise<number> {
+  // Aktive retur-saker = har tracking-nummer + carrier vi støtter +
+  // ikke "ferdig" (ikke refunded/rejected/received).
+  const active = await db.select().from(withdrawalRequests)
+    .where(and(
+      sql`${withdrawalRequests.trackingNumber} IS NOT NULL`,
+      sql`${withdrawalRequests.carrier} IS NOT NULL`,
+      inArray(withdrawalRequests.status, ["pending", "approved", "in_transit"]),
+    ));
+
+  let updated = 0;
+  for (const w of active) {
+    const carrier = normalizeCarrier(w.carrier);
+    if (!carrier || !w.trackingNumber) continue;
+    try {
+      const resp = await shippingService.getTracking(carrier, w.trackingNumber);
+      if (!resp.events || resp.events.length === 0) continue;
+
+      // Bygg deterministisk rawId for events uten id fra carrier
+      // (Bring sender ikke id pr. event). UNIQUE-indeksen
+      // (subjectType, subjectId, rawId) tar selve dedupen — vi
+      // bruker onConflictDoNothing slik at gjentatte polls ikke
+      // skaper duplikater. NB: Postgres dedupliserer ikke NULL,
+      // derfor MÅ vi alltid sette en rawId.
+      const normalized = resp.events.map((ev) => ({
+        ...ev,
+        rawId: ev.rawId ?? buildTrackingEventFingerprint({
+          subjectType: "withdrawal",
+          subjectId: w.id,
+          carrier,
+          type: ev.type,
+          occurredAt: ev.occurredAt,
+          location: ev.location ?? null,
+          description: ev.description ?? null,
+        }),
+      }));
+
+      try {
+        await db.insert(shipmentTrackingEvents).values(normalized.map((ev) => ({
+          subjectType: "withdrawal",
+          subjectId: w.id,
+          carrier,
+          type: ev.type,
+          status: resp.status,
+          occurredAt: new Date(ev.occurredAt),
+          location: ev.location ?? null,
+          description: ev.description ?? null,
+          rawId: ev.rawId,
+          raw: ev as unknown,
+        }))).onConflictDoNothing();
+      } catch (err: unknown) {
+        logger.warn(TAG, "withdrawal tracking_events insert failed", { withdrawalId: w.id, error: String(err) });
+        continue;
+      }
+
+      // Oppdater carrierState/carrierUpdatedAt fra siste event i tid.
+      const sorted = [...resp.events].sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
+      const latest = sorted[0];
+      const wasDelivered = resp.events.some((e) => e.type === "delivered");
+
+      const wdUpdates: Record<string, unknown> = {
+        carrierState: latest?.description ?? latest?.type ?? resp.status,
+        carrierUpdatedAt: new Date(),
+        updatedAt: new Date(),
+      };
+      // Når retur-pakka når lager → marker som mottatt og sett
+      // status='in_transit' → 'received' så Returbehandling vet at
+      // refusjons-flyten kan trigges. Vi setter receivedAt kun hvis
+      // ikke allerede satt manuelt av admin.
+      if (wasDelivered) {
+        if (!w.receivedAt) wdUpdates.receivedAt = new Date();
+        if (w.status === "approved" || w.status === "in_transit" || w.status === "pending") {
+          wdUpdates.status = "received";
+        }
+      } else if (w.status === "approved" || w.status === "pending") {
+        // Kunden har skannet inn pakken (har events) → in_transit.
+        wdUpdates.status = "in_transit";
+      }
+
+      await db.update(withdrawalRequests).set(wdUpdates).where(eq(withdrawalRequests.id, w.id));
+      updated++;
+    } catch (err: unknown) {
+      logger.warn(TAG, "withdrawal tracking fetch failed", {
+        withdrawalId: w.id, carrier, error: String(err),
+      });
+    }
+  }
   return updated;
 }

@@ -43,6 +43,7 @@ import {
   orderConfirmationResponse,
   reviewListResponse,
   reviewSubmitRequest,
+  landingPage as landingPageSchema,
   consentRequest,
   trackingEventRequest,
   cookieBannerConfig,
@@ -317,21 +318,68 @@ export function registerStorefrontV1Routes(app: Express): void {
   // -----------------------------------------------------------------
 
   // GET /products — Lister produkter for fronten.
-  app.get(`${base}/products`, async (_req, res) => {
+  //
+  // Task #610: erstattet stubben som returnerte tom liste. Vi henter
+  // aktive produkter fra `products`-tabellen via `getStorefrontProducts`,
+  // som joiner inn pris (productInventory.priceOre / productEconomics)
+  // og lagerstatus. Et produkt uten inventory-rad anses tilgjengelig
+  // (helperen håndterer fall-back). Bilder er ikke i schemaet enda —
+  // returnerer null på imageUrl/imageAlt; rating settes også null på
+  // listen for å unngå dyrt aggregat per request (kontrakten tillater
+  // det, og /reviews-endepunktet eksponerer det globale snittet).
+  app.get(`${base}/products`, async (req, res) => {
     try {
-      // Det finnes ingen "publisert produkt-katalog" i denne admin'en
-      // (produkter er en intelligence-tabell). Vi returnerer en tom
-      // liste i v1; en senere admin kan registrere katalogen og fronten
-      // får data uten kontrakt-endring.
-      ok(res, productListResponse, { products: [], total: 0 });
+      const limitRaw = Number(req.query.limit ?? 100);
+      const limit = Math.max(1, Math.min(200, Number.isFinite(limitRaw) ? limitRaw : 100));
+      const rows = await storage.getStorefrontProducts({ limit });
+      const productsOut = rows.map((p) => ({
+        id: p.id,
+        slug: p.slug,
+        name: p.name,
+        shortDescription: p.description,
+        longDescription: null,
+        priceMinor: p.priceMinor,
+        comparePriceMinor: p.comparePriceMinor,
+        currency: "NOK",
+        imageUrl: null,
+        imageAlt: null,
+        inStock: p.inStock,
+        rating: null,
+      }));
+      res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
+      ok(res, productListResponse, { products: productsOut, total: productsOut.length });
     } catch (err) {
       logger.error("StorefrontV1", "GET /products feilet", { error: String(err) });
       res.status(500).json({ error: "internal_error" });
     }
   });
 
-  app.get(`${base}/products/:slug`, async (_req, res) => {
-    notFound(res, "product_not_found");
+  // GET /products/:slug — enkeltprodukt. Task #610: erstattet 404-stub
+  // med ekte oppslag mot products-tabellen via samme join som listen.
+  app.get(`${base}/products/:slug`, async (req, res) => {
+    try {
+      const product = await storage.getStorefrontProductBySlug(req.params.slug);
+      if (!product) return notFound(res, "product_not_found");
+      const data = {
+        id: product.id,
+        slug: product.slug,
+        name: product.name,
+        shortDescription: product.description,
+        longDescription: null,
+        priceMinor: product.priceMinor,
+        comparePriceMinor: product.comparePriceMinor,
+        currency: "NOK",
+        imageUrl: null,
+        imageAlt: null,
+        inStock: product.inStock,
+        rating: null,
+      };
+      res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
+      ok(res, productSchema, data);
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /products/:slug feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
   });
 
   // GET /categories — alle synlige kategorier for fronten.
@@ -442,9 +490,24 @@ export function registerStorefrontV1Routes(app: Express): void {
     }
   });
 
-  // GET /landing/:slug — landings-side for kampanje. Stub i v1.
-  app.get(`${base}/landing/:slug`, async (_req, res) => {
-    notFound(res, "landing_page_not_found");
+  // GET /landing/:slug — landings-side for kampanje.
+  //
+  // Task #610: erstattet 404-stub med ekte oppslag i
+  // `subscription_campaigns`. Vi bygger en `hero`-blokk fra kampanjens
+  // display-tekst (heroTitle, heroSubtitle, ctaLabel, displayPriceText,
+  // termsText) og inkluderer tilknyttede `campaign_landing_pages`-URL-er
+  // som `additionalUrls` i hero-props slik at fronten kan referere dem
+  // uten å bryte blokk-strukturen.
+  app.get(`${base}/landing/:slug`, async (req, res) => {
+    try {
+      const lp = await storage.getStorefrontLandingPageBySlug(req.params.slug);
+      if (!lp) return notFound(res, "landing_page_not_found");
+      res.set("Cache-Control", "public, max-age=120, stale-while-revalidate=60");
+      ok(res, landingPageSchema, lp);
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /landing/:slug feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
   });
 
   // GET /cookie-banner — CMP-konfig for fronten. Gated på cookie_banner.
@@ -708,14 +771,22 @@ export function registerStorefrontV1Routes(app: Express): void {
   app.get(
     `${base}/reviews`,
     requireFrontFeature("reviews"),
-    async (_req, res) => {
-      // V1-stub: returnerer tom liste. Klient kan trygt vise UI fordi
-      // featuren er på, og vil bare se "ingen anmeldelser ennå".
-      ok(res, reviewListResponse, {
-        reviews: [],
-        total: 0,
-        averageRating: 0,
-      });
+    async (req, res) => {
+      // Task #610: erstattet stubben med ekte uthenting. Vi kaller den
+      // dedikerte storefront-aggregat-helperen som plukker kun
+      // approved-rader og kalkulerer snittet i samme svar (klienten
+      // slipper et ekstra kall). Begrenser limit slik at fronten ikke
+      // ved et uhell kan be om hele tabellen.
+      try {
+        const limitRaw = Number(req.query.limit ?? 50);
+        const limit = Math.max(1, Math.min(200, Number.isFinite(limitRaw) ? limitRaw : 50));
+        const data = await storage.getStorefrontReviews({ limit });
+        res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
+        ok(res, reviewListResponse, data);
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /reviews feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
     },
   );
 

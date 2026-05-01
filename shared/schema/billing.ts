@@ -121,6 +121,11 @@ export const shipments = pgTable("shipments", {
   partnerId: text("partner_id"),         // matcher system_settings.threepl_partners.{id}
   providerRef: text("provider_ref"),      // 3PL-side idempotency-key
   trackingNumber: text("tracking_number"),
+  trackingUrl: text("tracking_url"),
+  labelUrl: text("label_url"),
+  labelId: text("label_id"),
+  serviceCode: text("service_code"),
+  weightGrams: integer("weight_grams"),
   carrier: text("carrier"),               // 'postnord' | 'bring' | 'helthjem'
   status: text("status").notNull().default("pending"), // pending|picking|shipped|delivered|returned|cancelled
   events: jsonb("events").default(sql`'[]'::jsonb`),
@@ -155,6 +160,42 @@ export interface TrackingEvent {
   rawId?: string; // dedup-id fra carrier
   raw?: unknown;
 }
+
+// =====================================================================
+// shipment_tracking_events — Task #615. Normalisert hendelses-logg for
+// PostNord/Bring-sporing. Polymorf på "subject" slik at både utgående
+// shipments og inngående retur-pakker (withdrawal_requests) deler samme
+// timeline-tabell. Dedup på (subjectType, subjectId, rawId) sikrer at
+// gjentatte poller ikke blåser opp tabellen. shipments.events JSONB
+// beholdes parallelt for back-compat med eksisterende callers.
+// =====================================================================
+export const shipmentTrackingEvents = pgTable("shipment_tracking_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // 'shipment' | 'withdrawal'
+  subjectType: text("subject_type").notNull(),
+  subjectId: varchar("subject_id").notNull(),
+  carrier: text("carrier"), // 'postnord' | 'bring' | 'helthjem'
+  // Normalisert event-type — pickup | in_transit | out_for_delivery |
+  // delivered | returned | failed | label_issued | event
+  type: text("type").notNull(),
+  status: text("status"), // raw status-tekst fra carrier
+  occurredAt: timestamp("occurred_at").notNull(),
+  location: text("location"),
+  description: text("description"),
+  rawId: text("raw_id"), // dedup-id fra carrier
+  raw: jsonb("raw"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("shipment_tracking_events_subject_idx").on(table.subjectType, table.subjectId, table.occurredAt),
+  uniqueIndex("shipment_tracking_events_dedup_uq").on(table.subjectType, table.subjectId, table.rawId),
+]);
+
+export const insertShipmentTrackingEventSchema = createInsertSchema(shipmentTrackingEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertShipmentTrackingEvent = z.infer<typeof insertShipmentTrackingEventSchema>;
+export type ShipmentTrackingEvent = typeof shipmentTrackingEvents.$inferSelect;
 
 // =====================================================================
 // customer_documents — Task #224 (T3). Hver PDF eller dokument-asset

@@ -6,8 +6,14 @@ import {
   useAdminNotificationsUnreadCount,
   useAiVisibility,
   useAutopilotDashboard,
+  useConversionRate,
   useDailySnapshot,
   useOrderStats,
+  useRepurchaseRate,
+  useAiPulseToday,
+  useSkipAiPulse,
+  useActAiPulse,
+  type AiPulseSeverity,
 } from "@/hooks/useAdminApi";
 import type { HubKey } from "./_shell";
 
@@ -205,6 +211,10 @@ export default function PulseToppen() {
 
   const orderStats30 = useOrderStats(30);
   const dailySnap = useDailySnapshot(30);
+  // Task #608 — Pulse-toppen: ekte konvertering (GA4 sessions vs ordre)
+  // og gjenkjøpsandel (kunder med ≥2 ordre i siste 90 dager).
+  const convRate = useConversionRate(30);
+  const repurchase = useRepurchaseRate(90);
   // Fjorårs-snapshot: samme 30-dagers kalendervindu et år bakover.
   // Bruker setFullYear(-1) i stedet for "today - 365 dager" for å unngå
   // skuddår-skliing (29. feb i skuddår mappes til 28. feb forrige år).
@@ -359,22 +369,82 @@ export default function PulseToppen() {
             onClick={goNav("rapport", "matrixcore")}
             testId="kpi-aov"
           />
-          <MiniKPI
-            label="Konverteringsrate"
-            value="—"
-            sub="GA4-data ikke koblet"
-            drillTo="Attribusjon"
-            onClick={goNav("attr", "marked")}
-            testId="kpi-conv"
-          />
-          <MiniKPI
-            label="Gjenkjøpsandel"
-            value="—"
-            sub="aggregat kommer"
-            drillTo="Kunder (RFM)"
-            onClick={goNav("kunder", "nettbutikk")}
-            testId="kpi-repeat"
-          />
+          {(() => {
+            // Konverteringsrate-KPI bytter både visuelt uttrykk og drill-mål
+            // basert på GA4-status. Når GA4 ikke er koblet sender vi
+            // brukeren rett til Ga4Konfig under Koblinger-hub-en — det
+            // er CTA-en tasken etterspør.
+            const conv = convRate.data;
+            const ga4Connected = conv?.ga4Connected === true;
+            const conversion = conv?.conversionRate;
+            let value = "—";
+            let sub: string;
+            let drillTo: string;
+            let onClick: () => void;
+            if (convRate.isError) {
+              sub = "kunne ikke hente";
+              drillTo = "Attribusjon";
+              onClick = goNav("attr", "marked");
+            } else if (!conv) {
+              sub = "henter …";
+              drillTo = "Attribusjon";
+              onClick = goNav("attr", "marked");
+            } else if (!ga4Connected) {
+              sub = "GA4 ikke koblet — koble nå";
+              drillTo = "GA4-oppsett";
+              onClick = goNav("ga4", "koblinger");
+            } else if (conv.awaitingFirstSync || conversion == null) {
+              sub = "venter på GA4-sync";
+              drillTo = "GA4-oppsett";
+              onClick = goNav("ga4", "koblinger");
+            } else {
+              const pct = conversion * 100;
+              const formatted = pct >= 10 ? pct.toFixed(1) : pct.toFixed(2);
+              value = `${formatted} %`;
+              sub = `${conv.completedOrders} ordre / ${conv.sessions.toLocaleString("nb-NO")} sesjoner`;
+              drillTo = "Attribusjon";
+              onClick = goNav("attr", "marked");
+            }
+            return (
+              <MiniKPI
+                label="Konverteringsrate"
+                value={value}
+                sub={sub}
+                drillTo={drillTo}
+                onClick={onClick}
+                testId="kpi-conv"
+              />
+            );
+          })()}
+          {(() => {
+            // Gjenkjøpsandel — viser andel av kunder med ≥2 ordre siste
+            // 90 dager. Klikk drill'er til kunde-segmenter (RFM-tab) der
+            // brukeren kan jobbe videre med "Loyal" og "Champions".
+            const rep = repurchase.data;
+            const rate = rep?.repurchaseRate;
+            let value = "—";
+            let sub: string;
+            if (repurchase.isError) {
+              sub = "kunne ikke hente";
+            } else if (!rep) {
+              sub = "henter …";
+            } else if (rate == null) {
+              sub = "ingen kunder siste 90d";
+            } else {
+              value = `${(rate * 100).toFixed(1)} %`;
+              sub = `${rep.repeatCustomers} av ${rep.totalCustomers} kunder · 90d`;
+            }
+            return (
+              <MiniKPI
+                label="Gjenkjøpsandel"
+                value={value}
+                sub={sub}
+                drillTo="Kunder (RFM)"
+                onClick={goNav("kunder", "nettbutikk")}
+                testId="kpi-repeat"
+              />
+            );
+          })()}
           <MiniKPI
             label="Kanselleringer"
             value={orderStats30.data ? String(orderStats30.data.cancelledOrders) : "—"}
@@ -430,44 +500,157 @@ export default function PulseToppen() {
         />
       </div>
 
-      {/* 1C · AI-pulsen — plassholder fram til Innsikt-motoren (bolk 6) */}
+      {/* 1C · AI-pulsen — Insights-motor (Task #612 / bolk 6) */}
+      <AiPulseStripe goNav={goNav} />
+    </section>
+  );
+}
+
+// AI-pulsen — daglig anbefaling fra Insights-motoren.
+// Server bygger én rad per dag i ai_pulse_insights; klienten viser den
+// med primær-CTA og "Ikke i dag"-knapp. Klikk logges som "acted" eller
+// "skipped" til marketing_knowledge_base for læringssløyfe.
+function AiPulseStripe({
+  goNav,
+}: {
+  goNav: (id: string, hub: HubKey) => () => void;
+}) {
+  const { data, isLoading, isError } = useAiPulseToday();
+  const skipMut = useSkipAiPulse();
+  const actMut = useActAiPulse();
+
+  const SEV_TONE: Record<AiPulseSeverity, { bg: string; pillBg: string; pillFg: string; border: string }> = {
+    info:  { bg: "bg-stone-50",  pillBg: "#FAF3DC", pillFg: "#8B6F1A", border: GOLD },
+    warn:  { bg: "bg-amber-50",  pillBg: "#FEF3C7", pillFg: "#92400E", border: "#F59E0B" },
+    alert: { bg: "bg-rose-50",   pillBg: "#FEE2E2", pillFg: "#991B1B", border: "#DC2626" },
+  };
+
+  if (isLoading) {
+    return (
       <div
         className="border border-l-2 border-slate-200 px-5 py-4 bg-stone-50 text-slate-800 rounded-md"
         style={{ borderLeftColor: GOLD }}
-        data-testid="pulse-ai-stripe"
+        data-testid="pulse-ai-stripe-loading"
       >
-        <div className="flex items-start gap-3">
-          <div
-            className="w-8 h-8 flex items-center justify-center flex-shrink-0 rounded"
-            style={{ backgroundColor: GOLD }}
-          >
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 flex items-center justify-center flex-shrink-0 rounded" style={{ backgroundColor: GOLD }}>
             <span className="text-slate-900 text-xs font-bold">AI</span>
           </div>
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[10px] uppercase tracking-[0.18em] font-bold text-slate-700">
-                AI-pulsen
-              </span>
+          <span className="text-[12px] text-slate-500">Henter dagens anbefaling …</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (isError || !data) {
+    return (
+      <div
+        className="border border-l-2 border-slate-200 px-5 py-4 bg-stone-50 text-slate-700 rounded-md"
+        style={{ borderLeftColor: GOLD }}
+        data-testid="pulse-ai-stripe-error"
+      >
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 flex items-center justify-center flex-shrink-0 rounded" style={{ backgroundColor: GOLD }}>
+            <span className="text-slate-900 text-xs font-bold">AI</span>
+          </div>
+          <span className="text-[12px]">AI-pulsen er ikke tilgjengelig akkurat nå.</span>
+        </div>
+      </div>
+    );
+  }
+
+  const insight = data.insight;
+  const sev = SEV_TONE[insight.severity];
+  const isDismissed = insight.status === "skipped" || insight.status === "acted";
+  const canAct = !!insight.actionLabel && !!insight.actionTab && !!insight.actionHub;
+  const handleAct = () => {
+    if (!canAct) return;
+    actMut.mutate(insight.id);
+    goNav(insight.actionTab!, insight.actionHub! as HubKey)();
+  };
+  const handleSkip = () => {
+    skipMut.mutate(insight.id);
+  };
+
+  return (
+    <div
+      className={`border border-l-2 border-slate-200 px-5 py-4 ${sev.bg} text-slate-800 rounded-md`}
+      style={{ borderLeftColor: sev.border }}
+      data-testid="pulse-ai-stripe"
+    >
+      <div className="flex items-start gap-3">
+        <div className="w-8 h-8 flex items-center justify-center flex-shrink-0 rounded" style={{ backgroundColor: GOLD }}>
+          <span className="text-slate-900 text-xs font-bold">AI</span>
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
+            <span className="text-[10px] uppercase tracking-[0.18em] font-bold text-slate-700">
+              AI-pulsen
+            </span>
+            <span
+              className="text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium rounded-sm"
+              style={{ backgroundColor: sev.pillBg, color: sev.pillFg }}
+              data-testid="text-ai-pulse-severity"
+            >
+              {insight.severity === "alert" ? "Kritisk" : insight.severity === "warn" ? "Varsel" : "Innsikt"}
+            </span>
+            {insight.llmFallbackUsed && (
               <span
-                className="text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium"
-                style={{ backgroundColor: "#FAF3DC", color: "#8B6F1A" }}
+                className="text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium rounded-sm bg-slate-200 text-slate-600"
+                title="Anbefaling fra regelmotoren — språkmodell ikke tilgjengelig"
               >
-                Kommer
+                Regelmotor
               </span>
-            </div>
-            <p className="text-[13px] leading-snug text-slate-700">
-              Dagens viktigste forslag fra Innsikt-motoren havner her — én anbefaling per dag basert på salg,
-              kampanjer, drift og innhold. Hvert forslag får ferdige handlingsvalg (utfør, utsett eller avvis)
-              og lærer av valgene dine.
-            </p>
-            <div className="flex items-center gap-3 mt-3">
-              <span className="text-[11px] text-slate-500">
-                Bygges som bolk 6 i dashboard-planen · regelmotor → språkmodell → læringssløyfe
+            )}
+          </div>
+          <h4
+            className="text-[14px] font-semibold leading-snug text-slate-900 mb-1"
+            data-testid="text-ai-pulse-title"
+          >
+            {insight.title}
+          </h4>
+          <p
+            className="text-[13px] leading-snug text-slate-700"
+            data-testid="text-ai-pulse-message"
+          >
+            {insight.message}
+          </p>
+          <div className="flex items-center gap-2 mt-3 flex-wrap">
+            {canAct && !isDismissed && (
+              <button
+                type="button"
+                onClick={handleAct}
+                disabled={actMut.isPending}
+                className="text-[12px] font-medium px-3 py-1.5 rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                data-testid="button-ai-pulse-act"
+              >
+                {insight.actionLabel}
+              </button>
+            )}
+            {!isDismissed && (
+              <button
+                type="button"
+                onClick={handleSkip}
+                disabled={skipMut.isPending}
+                className="text-[12px] font-medium px-3 py-1.5 rounded border border-slate-300 text-slate-600 hover:bg-white disabled:opacity-50"
+                data-testid="button-ai-pulse-skip"
+              >
+                Ikke i dag
+              </button>
+            )}
+            {insight.status === "skipped" && (
+              <span className="text-[11px] text-slate-500" data-testid="status-ai-pulse-skipped">
+                Hoppet over — kommer ny i morgen.
               </span>
-            </div>
+            )}
+            {insight.status === "acted" && (
+              <span className="text-[11px] text-emerald-700" data-testid="status-ai-pulse-acted">
+                Registrert som handlet på.
+              </span>
+            )}
           </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 }

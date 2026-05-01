@@ -12,6 +12,11 @@ export const products = pgTable("products", {
   description: text("description"),
   economicsId: varchar("economics_id").references(() => productEconomics.id),
   status: text("status").notNull().default("active"),
+  weightGrams: integer("weight_grams"),
+  lengthCm: integer("length_cm"),
+  widthCm: integer("width_cm"),
+  heightCm: integer("height_cm"),
+  shippingServiceCode: text("shipping_service_code"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -609,3 +614,72 @@ export const insertProductInventorySchema = createInsertSchema(productInventory)
 });
 export type InsertProductInventory = z.infer<typeof insertProductInventorySchema>;
 export type ProductInventory = typeof productInventory.$inferSelect;
+
+// =====================================================================
+// Task #612 — AI-pulsen / Insights-motor (Bolk 6)
+// Daglig anbefaling som vises i PulseToppen 1C. Én rad per (front, dag),
+// generert av server/services/insights-engine.ts. Status sporer
+// livssyklusen: pending → shown → (skipped|acted).
+// =====================================================================
+export const AI_PULSE_SEVERITIES = ["info", "warn", "alert"] as const;
+export type AiPulseSeverity = typeof AI_PULSE_SEVERITIES[number];
+
+export const AI_PULSE_STATUSES = ["pending", "shown", "skipped", "acted"] as const;
+export type AiPulseStatus = typeof AI_PULSE_STATUSES[number];
+
+export const AI_PULSE_SIGNAL_TYPES = [
+  "stock_out",
+  "stock_low",
+  "roas_drop",
+  "conversion_drop",
+  "tracking_failure",
+  "sync_failure",
+  "content_gap",
+  "no_signal",
+] as const;
+export type AiPulseSignalType = typeof AI_PULSE_SIGNAL_TYPES[number];
+
+export const aiPulseInsights = pgTable("ai_pulse_insights", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // null = system-bred (ingen aktiv front). Per-front anbefalinger ellers.
+  frontId: varchar("front_id"),
+  // Dato-streng YYYY-MM-DD i Europe/Oslo for å garantere én rad per dag
+  // uavhengig av tidssone-konvertering på server vs. cron.
+  dateKey: text("date_key").notNull(),
+  signalType: text("signal_type").notNull(),
+  signalScore: real("signal_score").default(0).notNull(),
+  severity: text("severity").notNull().default("info"),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  // CTA — primær-handling. Tab/hub er valgfri (ingen → ren info-pulse).
+  actionLabel: text("action_label"),
+  actionTab: text("action_tab"),
+  actionHub: text("action_hub"),
+  actionPayload: jsonb("action_payload"),
+  // Råsignal-data brukt til å bygge anbefalingen — for debug/læring.
+  signalData: jsonb("signal_data"),
+  status: text("status").notNull().default("pending"),
+  // LLM-metadata for kvalitetsmåling.
+  llmProvider: text("llm_provider"),
+  llmModel: text("llm_model"),
+  llmFallbackUsed: boolean("llm_fallback_used").default(false).notNull(),
+  shownAt: timestamp("shown_at"),
+  skippedAt: timestamp("skipped_at"),
+  actedAt: timestamp("acted_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  // Per (front, dag) skal det normalt finnes én rad. Tjenesten passer på å
+  // sjekke før insert, så vi har ikke en hard unique constraint (NULL-
+  // semantikk i Postgres ville uansett tillatt flere NULL-frontId per dag).
+  index("ai_pulse_date_idx").on(table.dateKey),
+  index("ai_pulse_front_date_idx").on(table.frontId, table.dateKey),
+  index("ai_pulse_status_idx").on(table.status),
+  index("ai_pulse_signal_idx").on(table.signalType),
+]);
+
+export const insertAiPulseInsightSchema = createInsertSchema(aiPulseInsights).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAiPulseInsight = z.infer<typeof insertAiPulseInsightSchema>;
+export type AiPulseInsight = typeof aiPulseInsights.$inferSelect;
