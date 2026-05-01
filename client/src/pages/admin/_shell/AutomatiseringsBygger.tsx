@@ -165,6 +165,41 @@ function snapToGrid(v: number): number {
   return Math.max(0, Math.round(v / GRID_SIZE) * GRID_SIZE);
 }
 
+// Task #670 — Bounding-box overlap mellom to noder. Etter snap-til-grid
+// kan to noder fortsatt havne i overlappende celler hvis brukeren har
+// dratt en node nærme en annen — vi bruker dette til både statisk rød
+// ring (overlap finnes) og live drag-feedback.
+function nodesOverlap(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
+  return a.x < b.x + NODE_W && b.x < a.x + NODE_W
+      && a.y < b.y + NODE_H && b.y < a.y + NODE_H;
+}
+
+// Toleranse for snap-guides under drag. Når den dratte nodens kant/midte
+// er innenfor disse pikselene fra en annen nodes kant/midte, viser vi
+// en stiplet hjelpelinje. 4px gir lett "lim" uten falske positiver.
+const GUIDE_TOLERANCE = 4;
+
+type DragGuides = { vertical: number[]; horizontal: number[] };
+
+function computeDragGuides(dragged: CanvasNode, others: CanvasNode[]): DragGuides {
+  const vertical = new Set<number>();
+  const horizontal = new Set<number>();
+  const dragXs = [dragged.x, dragged.x + NODE_W / 2, dragged.x + NODE_W];
+  const dragYs = [dragged.y, dragged.y + NODE_H / 2, dragged.y + NODE_H];
+  for (const o of others) {
+    if (o.id === dragged.id) continue;
+    const oXs = [o.x, o.x + NODE_W / 2, o.x + NODE_W];
+    const oYs = [o.y, o.y + NODE_H / 2, o.y + NODE_H];
+    for (const dx of dragXs) for (const ox of oXs) {
+      if (Math.abs(dx - ox) <= GUIDE_TOLERANCE) vertical.add(ox);
+    }
+    for (const dy of dragYs) for (const oy of oYs) {
+      if (Math.abs(dy - oy) <= GUIDE_TOLERANCE) horizontal.add(oy);
+    }
+  }
+  return { vertical: [...vertical], horizontal: [...horizontal] };
+}
+
 function newId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
   return `n_${Math.random().toString(36).slice(2, 10)}`;
@@ -380,6 +415,35 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setRedoStack((r) => r.slice(0, -1));
     setNodes(next);
   }
+
+  // Task #670 — Hjelpelinjer + kollisjons-feedback.
+  // overlapIds beregnes alltid (ikke bare under drag) slik at noder som
+  // havnet oppå hverandre — også fra eldre lagrede grafer eller fra et
+  // tidligere drop — er synlig markert helt til admin enten flytter dem
+  // eller kjører Auto-layout. Auto-layout bruker BFS-grid og rydder opp
+  // garantert (alle noder havner i unike (kolonne, rad)-celler).
+  const overlapIds = useMemo<Set<string>>(() => {
+    const out = new Set<string>();
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        if (nodesOverlap(nodes[i], nodes[j])) {
+          out.add(nodes[i].id);
+          out.add(nodes[j].id);
+        }
+      }
+    }
+    return out;
+  }, [nodes]);
+
+  // dragGuides beregnes kun mens en node faktisk dras — ellers vises
+  // ingen stiplede linjer. Bruker dragId + nodes som dependencies, så
+  // linjene oppdateres på hver pointer-move (updateNode trigger rerender).
+  const dragGuides = useMemo<DragGuides | null>(() => {
+    if (!dragId) return null;
+    const dragged = nodes.find((n) => n.id === dragId);
+    if (!dragged) return null;
+    return computeDragGuides(dragged, nodes);
+  }, [dragId, nodes]);
 
   // Forhåndshent siste run for å vise besøkte noder fra forrige kjøring.
   useEffect(() => {
@@ -801,6 +865,28 @@ function FlowEditor({ flow, onClose, onSaved }: {
             })}
             {/* Pågående koble-strek fra valgt kilde til musepekeren — */}
             {/* utelatt for enkelhet; visuell pille på kilde-noden gir tilstrekkelig hint. */}
+
+            {/* Task #670 — Stiplede hjelpelinjer mens en node dras. */}
+            {dragGuides && (
+              <g data-testid="flow-drag-guides">
+                {dragGuides.vertical.map((x, i) => (
+                  <line
+                    key={`gv-${i}-${x}`}
+                    x1={x} y1={0} x2={x} y2="100%"
+                    stroke="#06b6d4" strokeWidth={1} strokeDasharray="4 4" opacity={0.7}
+                    data-testid={`flow-guide-v-${x}`}
+                  />
+                ))}
+                {dragGuides.horizontal.map((y, i) => (
+                  <line
+                    key={`gh-${i}-${y}`}
+                    x1={0} y1={y} x2="100%" y2={y}
+                    stroke="#06b6d4" strokeWidth={1} strokeDasharray="4 4" opacity={0.7}
+                    data-testid={`flow-guide-h-${y}`}
+                  />
+                ))}
+              </g>
+            )}
           </svg>
 
           {/* Nodes */}
@@ -809,13 +895,22 @@ function FlowEditor({ flow, onClose, onSaved }: {
             const isSource = connect?.from === n.id;
             const wasVisited = visited.has(n.id);
             const isFlash = flashId === n.id;
-            // Flash-ringen vinner over andre ringer slik at "Hopp til
-            // node" alltid gir umiddelbar visuell tilbakemelding.
+            // Task #670 — Rød ring (med ring-offset) når noden overlapper
+            // en annen. Flash-ringen ("Hopp til node") vinner over alt slik
+            // at den umiddelbare tilbakemeldingen er garantert synlig; så
+            // kommer overlap-varselet (markert med rød ring som blir værende
+            // til admin flytter eller kjører Auto-layout), deretter
+            // standard select-/source-ringene.
+            const isOverlapping = overlapIds.has(n.id);
             const ring = isFlash
               ? "ring-4 ring-amber-400 animate-pulse"
-              : isSelected
-                ? "ring-2 ring-cyan-500"
-                : isSource ? "ring-2 ring-amber-400" : "";
+              : isOverlapping
+                ? "ring-2 ring-rose-500 ring-offset-1"
+                : isSelected
+                  ? "ring-2 ring-cyan-500"
+                  : isSource
+                    ? "ring-2 ring-amber-400"
+                    : "";
             const accentBg = wasVisited
               ? "bg-emerald-50 border-emerald-300"
               : n.type === "trigger"
@@ -832,6 +927,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
                 className={`absolute select-none rounded-lg border shadow-sm ${accentBg} ${ring}`}
                 style={{ left: n.x, top: n.y, width: NODE_W, minHeight: NODE_H, cursor: dragId === n.id ? "grabbing" : "grab" }}
                 data-testid={`flow-node-${n.id}`}
+                data-overlapping={isOverlapping ? "true" : undefined}
               >
                 <div className="px-3 py-2 flex items-center gap-2 border-b border-slate-100">
                   <span className="w-6 h-6 grid place-items-center rounded bg-white border border-slate-200 text-slate-700 text-[13px]">{nodeIcon(n)}</span>
