@@ -41,6 +41,10 @@ import {
   portalCustomer,
   STOREFRONT_API_BASE,
 } from "@shared/contracts/storefront-v1";
+import { FORWARDED_THROUGH_LEGACY_HEADER } from "./storefront-v1";
+
+// Lower-cased header name slik Node.js' http-headers (alle små) nås.
+const FORWARDED_HEADER_LC = FORWARDED_THROUGH_LEGACY_HEADER.toLowerCase();
 
 // ---------------------------------------------------------------------------
 // Test-fixtures
@@ -780,6 +784,87 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
     assert.equal(res.headers["deprecation"], "true");
     const link = String(res.headers["link"] ?? "");
     assert.ok(link.includes(`${STOREFRONT_API_BASE}/articles`));
+  });
+
+  // ---- Task #566: Forwarding-signal og strip av legacy-headere -------------
+
+  it("v1 forwarding-handlere setter X-Storefront-Forwarded-Through-Legacy: true på respons", async () => {
+    const app = makeApp({ authenticated: true });
+    dbResults.set(customers, [TEST_CUSTOMER]);
+    dbResults.set(subscriptions, []);
+
+    // Hver av de fem forwarding-stiene skal markere svaret. Vi sjekker
+    // alle for å unngå at en regresjon i én handler glipper.
+    const checkoutRes = await request(app, "POST", `${STOREFRONT_API_BASE}/checkout/submit`, {
+      lines: [{ productId: "44444444-4444-4444-4444-444444444444", qty: 1, unitPriceMinor: 9900 }],
+      customer: {
+        firstName: "M", lastName: "M", address: "A", zipCode: "0150",
+        city: "Oslo", email: "m@example.com", phone: "99887766",
+      },
+    });
+    assert.equal(checkoutRes.headers[FORWARDED_HEADER_LC], "true",
+      `checkout/submit: forventet marker, fikk ${JSON.stringify(checkoutRes.headers[FORWARDED_HEADER_LC])}`);
+
+    const portalReqRes = await request(app, "POST", `${STOREFRONT_API_BASE}/portal/auth/request`, {
+      channel: "sms", identifier: "+4799887766",
+    });
+    assert.equal(portalReqRes.headers[FORWARDED_HEADER_LC], "true");
+
+    const portalVerifyRes = await request(app, "POST", `${STOREFRONT_API_BASE}/portal/auth/verify`, {
+      channel: "sms", identifier: "+4799887766", code: "123456",
+    });
+    // Selv når legacy svarer 4xx (ingen aktiv kode) skal markeren være satt
+    // — forwarding fant sted, og SDK skal kunne logge det uavhengig av utfall.
+    assert.equal(portalVerifyRes.headers[FORWARDED_HEADER_LC], "true");
+
+    const portalMeRes = await request(app, "GET", `${STOREFRONT_API_BASE}/portal/me`);
+    assert.equal(portalMeRes.headers[FORWARDED_HEADER_LC], "true");
+
+    const reviewsRes = await request(app, "POST", `${STOREFRONT_API_BASE}/reviews`, {
+      productId: "55555555-5555-5555-5555-555555555555",
+      customerName: "Anmelder", customerEmail: "a@example.com",
+      rating: 5, body: "Bra",
+    });
+    assert.equal(reviewsRes.headers[FORWARDED_HEADER_LC], "true");
+  });
+
+  it("v1 forwarding lekker IKKE legacy Deprecation/Sunset/Link til klienten", async () => {
+    // Selv om /api/order/create er mountet med deprecationWarning og
+    // headerne fanges av buildFakeResponse, skal de ikke følge med
+    // tilbake på v1-svaret. v1 ER successor — å si at v1 er deprecated
+    // ville være misvisende.
+    const app = makeApp();
+    const res = await request(app, "POST", `${STOREFRONT_API_BASE}/checkout/submit`, {
+      lines: [{ productId: "66666666-6666-6666-6666-666666666666", qty: 1, unitPriceMinor: 9900 }],
+      customer: {
+        firstName: "L", lastName: "L", address: "A", zipCode: "0150",
+        city: "Oslo", email: "l@example.com", phone: "99887766",
+      },
+    });
+    assert.equal(res.headers["deprecation"], undefined,
+      "v1-svaret skal ikke ha lekket Deprecation-header fra legacy");
+    assert.equal(res.headers["sunset"], undefined,
+      "v1-svaret skal ikke ha lekket Sunset-header fra legacy");
+    assert.equal(res.headers["link"], undefined,
+      "v1-svaret skal ikke ha lekket Link-header fra legacy");
+    // Men marker-headeren skal være på plass.
+    assert.equal(res.headers[FORWARDED_HEADER_LC], "true");
+  });
+
+  it("v1 ikke-forwarding-handlere setter IKKE X-Storefront-Forwarded-Through-Legacy", async () => {
+    const app = makeApp();
+    // /consent skriver direkte til consent_log, og /products er en
+    // ren stub — ingen av dem går gjennom callLegacy, så de skal heller
+    // ikke markere svaret. Det gir SDK et entydig signal.
+    const consentRes = await request(app, "POST", `${STOREFRONT_API_BASE}/consent`, {
+      kind: "marketing", granted: true,
+    });
+    assert.equal(consentRes.headers[FORWARDED_HEADER_LC], undefined,
+      "/consent forwarder ikke og skal ikke markeres");
+
+    const productsRes = await request(app, "GET", `${STOREFRONT_API_BASE}/products`);
+    assert.equal(productsRes.headers[FORWARDED_HEADER_LC], undefined,
+      "/products forwarder ikke og skal ikke markeres");
   });
 
   it("deprecationWarning hopper over metoder som ikke er listet (POST på read-only mount)", async () => {

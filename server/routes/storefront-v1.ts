@@ -149,7 +149,7 @@ function mapCategory(c: AnyCategory) {
 }
 
 // ---------------------------------------------------------------------
-// Internal forwarding — Task #527
+// Internal forwarding — Task #527 (+ Task #566)
 // ---------------------------------------------------------------------
 //
 // `callLegacy` re-dispatcher en innkommende request gjennom samme
@@ -161,11 +161,51 @@ function mapCategory(c: AnyCategory) {
 // session-håndtering) uten å duplisere store handler-funksjoner. Alle
 // app-level middleware (body-parser, frontMiddleware, session) er
 // idempotent, så et "andre pass" er trygt.
+//
+// Task #566 — Deprecation-warning forwarding:
+//   Legacy-stien har `deprecationWarning`-middleware mountet (se
+//   `server/middleware/deprecation.ts` og `server/routes.ts`) som setter
+//   `Deprecation: true`, `Sunset: <dato>` og `Link: <…>; rel="successor-version"`
+//   på legacy-responsen. Når vi forwarder gjennom callLegacy, fanger
+//   det fake `res`-objektet disse headerne, men de ble før hverken
+//   relayet til v1-svaret eller stripet. Det er feil i begge retninger:
+//
+//     - Hvis vi relayet dem ville en SDK-klient som kaller v1 få en
+//       `Sunset`-header som peker på samme v1-rute den allerede bruker
+//       (v1 IS the successor) — meningsløst og forvirrende.
+//     - Hvis vi tier helt om at forwarding skjedde, har SDK-en ingen
+//       måte å oppdage at den fortsatt eksekverer legacy-kode på under
+//       migreringen. Det gjør det vanskelig å produksjonssette gradvis.
+//
+//   Løsningen er todelt:
+//     (i)  Vi STRIPER `Deprecation`/`Sunset`/`Link` fra den fangede
+//          legacy-responsen i `callLegacy` så de aldri ved et uhell
+//          kan lekke videre om en handler senere kopierer headers.
+//     (ii) Vi setter `X-Storefront-Forwarded-Through-Legacy: true` på
+//          v1-responsen i hver forwarding-handler via
+//          `markForwardedThroughLegacy(res)`. Det er et stabilt,
+//          strukturert signal SDK-en kan logge en advarsel på i
+//          migreringsvinduet, uten å forveksle det med legacy-stiens
+//          deprecation-headere.
 
 interface LegacyResponse {
   status: number;
   body: unknown;
   headers: Record<string, string>;
+}
+
+// Headere som settes av `deprecationWarning`-middleware på legacy-stien.
+// Disse skal aldri følge med tilbake til v1-kalleren (v1 IS the successor),
+// så `callLegacy` fjerner dem fra den fangede responsen.
+const LEGACY_DEPRECATION_HEADERS = ["deprecation", "sunset", "link"] as const;
+
+// Header v1 setter på sin egen respons når den har round-tripet
+// gjennom legacy. SDK-en kan se etter denne i migreringsvinduet for å
+// logge "vi kjører fortsatt deprecated kode bak v1-fasaden".
+export const FORWARDED_THROUGH_LEGACY_HEADER = "X-Storefront-Forwarded-Through-Legacy";
+
+function markForwardedThroughLegacy(res: Response): void {
+  res.setHeader(FORWARDED_THROUGH_LEGACY_HEADER, "true");
 }
 
 function buildFakeResponse(): { res: Response; done: Promise<LegacyResponse> } {
@@ -258,7 +298,14 @@ async function callLegacy(
   } catch (err) {
     return { status: 500, body: { error: "internal_forward_threw", message: String(err) }, headers: {} };
   }
-  return done;
+  const captured = await done;
+  // Task #566 — Strip legacy deprecation-headere før de returneres til
+  // forwarding-handleren. v1 ER successor-versjonen; det ville være
+  // misvisende å la `Sunset`/`Link` peke tilbake på samme rute klienten
+  // allerede kaller. Forwarding-handleren markerer i stedet sin egen
+  // respons med `X-Storefront-Forwarded-Through-Legacy`.
+  for (const h of LEGACY_DEPRECATION_HEADERS) delete captured.headers[h];
+  return captured;
 }
 
 // ---------------------------------------------------------------------
@@ -484,6 +531,9 @@ export function registerStorefrontV1Routes(app: Express): void {
       method: "POST",
       body: legacyBody,
     });
+    // Task #566 — markér uansett utfall: forwarding fant sted, og SDK
+    // kan logge migrerings-advarsel selv om legacy svarte 4xx/5xx.
+    markForwardedThroughLegacy(res);
 
     if (legacy.status >= 400 || !legacy.body || typeof legacy.body !== "object") {
       const body = (legacy.body && typeof legacy.body === "object")
@@ -584,6 +634,7 @@ export function registerStorefrontV1Routes(app: Express): void {
         method: "POST",
         body: legacyBody,
       });
+      markForwardedThroughLegacy(res);
       res.status(legacy.status).json(legacy.body ?? { ok: true });
     },
   );
@@ -602,6 +653,7 @@ export function registerStorefrontV1Routes(app: Express): void {
         method: "POST",
         body: legacyBody,
       });
+      markForwardedThroughLegacy(res);
       // Legacy setter session.customerId på den ekte req-en — det er
       // bevart fordi vi forwarder samme req-objektet videre. Vi sender
       // bare body-en gjennom for SDK-en.
@@ -620,6 +672,7 @@ export function registerStorefrontV1Routes(app: Express): void {
         url: "/api/customer-portal/me",
         method: "GET",
       });
+      markForwardedThroughLegacy(res);
       if (legacy.status >= 400) {
         return res.status(legacy.status).json(legacy.body ?? { error: "portal_me_failed" });
       }
@@ -692,6 +745,7 @@ export function registerStorefrontV1Routes(app: Express): void {
         method: "POST",
         body: legacyBody,
       });
+      markForwardedThroughLegacy(res);
       res.status(legacy.status).json(legacy.body ?? { ok: true });
     },
   );
