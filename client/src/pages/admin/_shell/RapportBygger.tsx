@@ -6,7 +6,7 @@ import {
   useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok,
   useReportDefinitions, useAutomationRuns, adminModulesApi,
   useReportColumnsManifest,
-  type ReportDefinitionRow, type AutomationRunRow,
+  type ReportDefinitionRow, type AutomationRunRow, type ReportPreviewResult,
   type ReportColumnsManifestRow,
   useGa4ByChannel,
 } from "@/hooks/useAdminApi";
@@ -59,6 +59,12 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Task #655 — Forhåndsvis output før admin lagrer eller venter på
+  // utsending. Vi kaller POST /api/admin/report-definitions/preview
+  // og viser resultatet inline.
+  const [previewing, setPreviewing] = useState(false);
+  const [preview, setPreview] = useState<ReportPreviewResult | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const manifestQ = useReportColumnsManifest();
   const manifestRow: ReportColumnsManifestRow | undefined = useMemo(
@@ -199,6 +205,30 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            {/* Task #655 — Forhåndsvis output før lagring/utsending. */}
+            <button
+              disabled={previewing || saving}
+              onClick={async () => {
+                setPreviewing(true); setPreviewError(null);
+                try {
+                  const result = await adminModulesApi.previewReportDefinition({
+                    dataSource,
+                    filters: editing?.filters ?? {},
+                    format,
+                    name: name.trim() || undefined,
+                    limit: 10,
+                  });
+                  setPreview(result);
+                } catch (e) {
+                  setPreview(null);
+                  setPreviewError(e instanceof Error ? e.message : String(e));
+                } finally {
+                  setPreviewing(false);
+                }
+              }}
+              className="text-sm border border-slate-300 rounded-md px-3 py-1.5 disabled:opacity-50"
+              data-testid="btn-preview-report"
+            >{previewing ? "Henter…" : "Forhåndsvis"}</button>
             <button
               disabled={!name.trim() || saving}
               onClick={async () => {
@@ -230,8 +260,71 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
               data-testid="btn-save-report"
             >{saving ? "Lagrer…" : editing ? "Lagre" : "Opprett"}</button>
           </div>
+          {(previewError || preview) && (
+            <div className="border-t pt-4 mt-2">
+              <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">Forhåndsvisning (sample)</div>
+              {previewError && (
+                <div className="text-[12px] text-rose-600 bg-rose-50 border border-rose-200 rounded px-3 py-2" data-testid="text-preview-error">
+                  {previewError}
+                </div>
+              )}
+              {preview && <ReportPreviewView preview={preview} />}
+            </div>
+          )}
         </div>
       </div>
+    </div>
+  );
+}
+
+// Task #655 — Render preview-resultatet inline. CSV vises som monospaced
+// tabell, HTML rendres direkte (server-side escapet), PDF tilbys som
+// nedlastbar lenke + "åpne i ny fane" siden iframe-rendering varierer
+// mellom nettlesere.
+function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
+  return (
+    <div className="space-y-2" data-testid="container-preview-result">
+      <div className="text-[11px] text-slate-500 flex items-center justify-between">
+        <span data-testid="text-preview-summary">{preview.summary}</span>
+        <span className="font-mono text-slate-400">{preview.sampleSize} rader · {preview.format.toUpperCase()}</span>
+      </div>
+      {preview.format === "csv" && (
+        <pre
+          className="text-[11px] font-mono bg-slate-50 border border-slate-200 rounded p-2 overflow-x-auto max-h-72 whitespace-pre"
+          data-testid="text-preview-csv"
+        >{preview.csv ?? ""}</pre>
+      )}
+      {preview.format === "html" && (
+        <div
+          className="text-[12px] bg-white border border-slate-200 rounded p-2 overflow-auto max-h-72"
+          data-testid="container-preview-html"
+          // Server-side bygd HTML, alle verdier kjørt gjennom escapeHtml
+          // i runner-en — trygt å rendre direkte.
+          dangerouslySetInnerHTML={{ __html: preview.html ?? "" }}
+        />
+      )}
+      {preview.format === "pdf" && preview.pdfBase64 && (
+        <div className="space-y-2">
+          <div className="text-[12px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-3 py-2">
+            PDF-forhåndsvisning er generert ({preview.sampleSize} rader, {preview.columns.length} kolonner).
+          </div>
+          <div className="flex gap-2">
+            <a
+              href={`data:application/pdf;base64,${preview.pdfBase64}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[12px] border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
+              data-testid="link-preview-pdf-open"
+            >Åpne PDF</a>
+            <a
+              href={`data:application/pdf;base64,${preview.pdfBase64}`}
+              download="rapport-forhåndsvisning.pdf"
+              className="text-[12px] border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
+              data-testid="link-preview-pdf-download"
+            >Last ned PDF</a>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

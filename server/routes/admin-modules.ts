@@ -6,6 +6,11 @@ import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
+// Task #655 — Forhåndsvis rapport-output før admin lagrer.
+import {
+  generateReportPreview,
+  REPORT_DATA_SOURCES,
+} from "../scheduler/report-definitions-runner";
 import {
   listCommissions as listAffiliateCommissions,
   listPayouts as listAffiliatePayouts,
@@ -501,6 +506,41 @@ export function registerAdminModulesRoutes(app: Express): void {
       await db.delete(reportDefinitions).where(eq(reportDefinitions.id, req.params.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE report-definitions", err); }
+  });
+
+  // Task #655 — Forhåndsvis rapport-output før lagring/utsending.
+  // Body: { dataSource, filters?, format?, name? } → returnerer 5–10
+  // sample-rader pluss CSV-tekst, HTML-tabell eller PDF (base64) i tråd
+  // med valgt format. Bruker SAMME row-generator som scheduleren slik
+  // at preview matcher det som faktisk blir sendt på neste tick.
+  app.post("/api/admin/report-definitions/preview", requireAdmin, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const dataSource = typeof body.dataSource === "string" ? body.dataSource : "";
+      if (!dataSource) {
+        return res.status(400).json({
+          error: `Mangler dataSource. Støttede verdier: ${REPORT_DATA_SOURCES.join(", ")}.`,
+        });
+      }
+      if (!(REPORT_DATA_SOURCES as readonly string[]).includes(dataSource)) {
+        return res.status(400).json({
+          error: `Ukjent datakilde: "${dataSource}". Støttede verdier: ${REPORT_DATA_SOURCES.join(", ")}.`,
+        });
+      }
+      const limitRaw = typeof body.limit === "number" ? body.limit : Number(body.limit);
+      const limit = Number.isFinite(limitRaw) ? limitRaw : undefined;
+      const result = await generateReportPreview({
+        dataSource,
+        filters: body.filters,
+        frontId: typeof body.frontId === "string" ? body.frontId : getFrontId(req),
+        format: typeof body.format === "string" ? body.format : undefined,
+        name: typeof body.name === "string" ? body.name : undefined,
+        limit,
+      });
+      res.json(result);
+    } catch (err) {
+      fail(res, "POST report-definitions/preview", err);
+    }
   });
 
   // =================================================================

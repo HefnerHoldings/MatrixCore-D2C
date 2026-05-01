@@ -395,7 +395,16 @@ export function getReportColumnsManifest(): ReportColumnsManifest[] {
 
 const DEFAULT_RANGE_DAYS = 30;
 
-async function generateReportRows(def: ReportDefinition): Promise<ReportRows> {
+// Task #655 — minste delsett av ReportDefinition som row-generatoren faktisk
+// trenger. Lar preview-pathen sende inn et adhoc-objekt (uten å lagre
+// noe) men beholder kompatibilitet med scheduler-stien som passerer hele
+// `ReportDefinition`-raden.
+type ReportInput = Pick<ReportDefinition, "dataSource" | "filters" | "frontId">;
+
+async function generateReportRows(
+  def: ReportInput,
+  opts: { limit?: number } = {},
+): Promise<ReportRows> {
   if (!isKnownDataSource(def.dataSource)) {
     // Eksplisitt feil → fanges av outer try/catch og lagres i
     // automation_runs.errorMessage med tydelig tekst.
@@ -430,9 +439,13 @@ async function generateReportRows(def: ReportDefinition): Promise<ReportRows> {
   const withWhere = conditions.length > 0
     ? baseQuery.where(and(...conditions))
     : baseQuery;
+  // Default 1000 rader for scheduler-kjøringer; preview overstyrer typisk
+  // til 5–10 rader (Task #655) for å få et raskt sample uten å laste hele
+  // datasettet.
+  const limit = Math.max(1, Math.min(opts.limit ?? 1000, 1000));
   const rows = await withWhere
     .orderBy(dataSource.orderBy)
-    .limit(1000);
+    .limit(limit);
 
   // Formatter verdiene per kolonne (timestamps → ISO osv.).
   const formatted = (rows as Array<Record<string, unknown>>).map((row) => {
@@ -699,12 +712,95 @@ export async function processReportDefinitionsJob(): Promise<void> {
   }
 }
 
-// Test-API (Task #642). Vi eksponerer den interne row-generatoren slik at
-// node:test-suiten kan kjøre én iterasjon per dataSource og verifisere
-// CSV-output uten å booe en full scheduler-tick.
+// ---------------------------------------------------------------------
+// Task #655 — Forhåndsvisnings-API.
+// Eksponerer `generateReportPreview` som tar et adhoc-input (dataSource,
+// filters, frontId, format, name, limit) og returnerer et lite sample
+// (5–10 rader) i ønsket format. Bruker SAMME `generateReportRows` +
+// `rowsToCsv|rowsToHtmlTable|rowsToPdf` som scheduleren slik at preview
+// matcher det som faktisk blir sendt — kun limit og kilde-objektet er
+// annerledes.
+// ---------------------------------------------------------------------
+export type ReportPreviewFormat = "csv" | "html" | "pdf";
+
+export interface ReportPreviewInput {
+  dataSource: string;
+  filters?: unknown;
+  frontId?: string | null;
+  format?: string;
+  name?: string;
+  limit?: number;
+}
+
+export interface ReportPreviewResult {
+  format: ReportPreviewFormat;
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+  summary: string;
+  sampleSize: number;
+  csv?: string;
+  html?: string;
+  pdfBase64?: string;
+}
+
+const PREVIEW_DEFAULT_LIMIT = 10;
+const PREVIEW_MAX_LIMIT = 50;
+
+function normalizePreviewFormat(value: string | undefined): ReportPreviewFormat {
+  const v = (value ?? "csv").toLowerCase();
+  if (v === "html") return "html";
+  if (v === "pdf") return "pdf";
+  return "csv";
+}
+
+export async function generateReportPreview(input: ReportPreviewInput): Promise<ReportPreviewResult> {
+  if (typeof input.dataSource !== "string" || !isKnownDataSource(input.dataSource)) {
+    throw new Error(
+      `Ukjent datakilde: "${String(input.dataSource)}". Støttede verdier: ${REPORT_DATA_SOURCES.join(", ")}.`,
+    );
+  }
+  const limit = Math.max(1, Math.min(input.limit ?? PREVIEW_DEFAULT_LIMIT, PREVIEW_MAX_LIMIT));
+  const previewDef: ReportInput = {
+    dataSource: input.dataSource,
+    filters: (input.filters ?? {}) as ReportDefinition["filters"],
+    frontId: input.frontId ?? null,
+  };
+  const report = await generateReportRows(previewDef, { limit });
+
+  const format = normalizePreviewFormat(input.format);
+  const result: ReportPreviewResult = {
+    format,
+    columns: report.columns,
+    rows: report.rows,
+    summary: report.summary,
+    sampleSize: report.rows.length,
+  };
+  switch (format) {
+    case "html":
+      result.html = rowsToHtmlTable(report);
+      break;
+    case "pdf": {
+      const title = (input.name ?? "").trim() || "Rapport — forhåndsvisning";
+      const buf = await rowsToPdf(report, title);
+      result.pdfBase64 = buf.toString("base64");
+      break;
+    }
+    case "csv":
+    default:
+      result.csv = rowsToCsv(report);
+      break;
+  }
+  return result;
+}
+
+// Test-API (Task #642 + #655). Vi eksponerer den interne row-generatoren
+// + preview-helperen slik at node:test-suiten kan kjøre én iterasjon per
+// dataSource og verifisere CSV-output uten å booe en full scheduler-tick.
 export const __testApi = {
   generateReportRows,
+  generateReportPreview,
   rowsToCsv,
+  rowsToHtmlTable,
   resolveColumns,
   REPORT_DATA_SOURCES,
 };

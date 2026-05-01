@@ -2971,6 +2971,17 @@ export const adminModulesApi = {
   // Task #653 — kolonne-manifest pr. dataSource for drawer-en.
   reportColumnsManifest: () =>
     fetchJson<{ rows: ReportColumnsManifestRow[] }>("/api/admin/report-definitions/columns"),
+  // Task #655 — Forhåndsvis output basert på dataSource/filters/format
+  // før admin lagrer eller venter til neste scheduler-tick.
+  previewReportDefinition: (body: {
+    dataSource: string;
+    filters?: unknown;
+    format?: string;
+    name?: string;
+    frontId?: string;
+    limit?: number;
+  }) =>
+    postJson<ReportPreviewResult>("/api/admin/report-definitions/preview", body),
 
   // Task #636 — Automation flows + run-history (driver AutomatiseringsBygger
   // og status-pillene i SmsFlows / InnholdsAutomatikk / RapportBygger).
@@ -3230,6 +3241,18 @@ export interface ReportColumnsManifestRow {
   dataSource: string;
   columns: string[];
   defaultColumns: string[];
+}
+// Task #655 — Forhåndsvisnings-respons fra
+// POST /api/admin/report-definitions/preview.
+export interface ReportPreviewResult {
+  format: "csv" | "html" | "pdf";
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+  summary: string;
+  sampleSize: number;
+  csv?: string;
+  html?: string;
+  pdfBase64?: string;
 }
 // Task #636 — automation runtime types.
 export interface AutomationFlowRow {

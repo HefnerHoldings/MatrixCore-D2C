@@ -281,3 +281,74 @@ test("generateReportRows: filters.columns styrer SQL-projeksjonen ende-til-ende"
   // Default-kolonner skal IKKE være med når admin har styrt valget:
   assert.equal(Object.prototype.hasOwnProperty.call(found ?? {}, "firstName"), false);
 });
+
+// ---------------------------------------------------------------------
+// Task #655 — Preview-stien (`generateReportPreview`) skal:
+//   - bruke samme row-generator + kolonne-resolver som scheduleren
+//   - respektere `limit` (5–10 rader for et raskt sample)
+//   - returnere CSV/HTML/PDF i tråd med valgt format
+//   - matche det scheduleren faktisk ville sendt for samme inputs
+// ---------------------------------------------------------------------
+test("generateReportPreview: CSV-preview matcher scheduler-output (samme rader, samme header)", async () => {
+  const filters = { columns: ["id", "wooOrderId", "utmCampaign", "paymentStatus"] };
+  const preview = await __testApi.generateReportPreview({
+    dataSource: "orders",
+    filters,
+    format: "csv",
+    limit: 10,
+  });
+
+  assert.equal(preview.format, "csv");
+  assert.ok(typeof preview.csv === "string" && preview.csv.length > 0, "CSV-streng skal være satt");
+  assert.deepEqual(
+    preview.columns.sort(),
+    ["id", "paymentStatus", "utmCampaign", "wooOrderId"],
+    "preview bruker samme kolonne-resolver som scheduleren",
+  );
+  assert.ok(preview.sampleSize <= 10, "preview begrenses av limit");
+  assert.ok(preview.sampleSize >= 1, "vår seedete rad skal være med");
+
+  // Sammenlign mot full scheduler-rendering (som genererer samme bytes
+  // for de samme radene). Vi henter ferske rader og bygger CSV likt.
+  const def = makeDef("orders", filters.columns);
+  // generateReportRows har default limit=1000; vi cap'er til 10 her for
+  // å speile preview-sample-en før vi sammenligner CSV-headers.
+  const schedulerReport = await __testApi.generateReportRows(def, { limit: 10 });
+  const schedulerCsv = rowsToCsv({
+    columns: schedulerReport.columns,
+    rows: schedulerReport.rows.slice(0, preview.sampleSize),
+    summary: schedulerReport.summary,
+  });
+  // Preview-CSV skal starte med samme header.
+  assert.equal(
+    preview.csv?.split("\n")[0],
+    schedulerCsv.split("\n")[0],
+    "CSV-header er identisk mellom preview og scheduler",
+  );
+});
+
+test("generateReportPreview: HTML-preview returnerer escaped tabell", async () => {
+  const preview = await __testApi.generateReportPreview({
+    dataSource: "orders",
+    format: "html",
+    limit: 5,
+  });
+  assert.equal(preview.format, "html");
+  assert.ok(typeof preview.html === "string" && preview.html.startsWith("<table"));
+  assert.ok(preview.html?.includes("<thead"), "HTML-tabellen har <thead>");
+  assert.ok(preview.html?.includes("<tbody"), "HTML-tabellen har <tbody>");
+  assert.ok(preview.sampleSize <= 5);
+});
+
+test("generateReportPreview: PDF-preview returnerer base64-buffer som starter med %PDF", async () => {
+  const preview = await __testApi.generateReportPreview({
+    dataSource: "orders",
+    format: "pdf",
+    name: "Test-rapport",
+    limit: 5,
+  });
+  assert.equal(preview.format, "pdf");
+  assert.ok(typeof preview.pdfBase64 === "string" && preview.pdfBase64.length > 0);
+  const head = Buffer.from(preview.pdfBase64 ?? "", "base64").subarray(0, 4).toString("ascii");
+  assert.equal(head, "%PDF", "PDF-header skal være første 4 bytes");
+});

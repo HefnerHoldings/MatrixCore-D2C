@@ -210,6 +210,47 @@ for (const ds of REPORT_DATA_SOURCES) {
   });
 }
 
+// Task #655 — `generateReportPreview` skal kaste tydelig feil før den
+// treffer DB-en når dataSource er ukjent eller mangler. Selve den
+// happy-path-rendringen (CSV/HTML/PDF) krever DB-tilgang og dekkes av
+// integration-suiten under (`*.integration.test.ts`).
+test("__testApi.generateReportPreview kaster på ukjent dataSource", async () => {
+  await assert.rejects(
+    () => __testApi.generateReportPreview({ dataSource: "seo", format: "csv" }),
+    (err: Error) => {
+      assert.match(err.message, /Ukjent datakilde/);
+      assert.match(err.message, /seo/);
+      for (const supported of REPORT_DATA_SOURCES) {
+        assert.match(err.message, new RegExp(supported));
+      }
+      return true;
+    },
+  );
+});
+
+test("__testApi.generateReportPreview kaster på tom/missing dataSource", async () => {
+  await assert.rejects(
+    // Kast som ukjent — `generateReportPreview` har en streng dataSource.
+    () => __testApi.generateReportPreview({ dataSource: "" as never, format: "csv" }),
+    /Ukjent datakilde/,
+  );
+});
+
+test("__testApi.rowsToHtmlTable bygger trygg HTML-tabell (escaping)", () => {
+  // Verifiserer at HTML-rendringen vi gjenbruker i preview ikke lekker
+  // brukerstyrt content som rå markup. Bruker en injection-streng som
+  // ville brutt ut hvis verdier ikke ble escaped.
+  const html = __testApi.rowsToHtmlTable({
+    columns: ["name", "note"],
+    rows: [{ name: "Hei <script>", note: "a & b \"c\"" }],
+    summary: "test",
+  });
+  assert.ok(html.includes("&lt;script&gt;"), "HTML må escape `<script>`");
+  assert.ok(html.includes("&amp;"), "HTML må escape `&`");
+  assert.ok(html.includes("&quot;"), "HTML må escape `\"`");
+  assert.ok(!/[<]script[>]/.test(html), "ueskapet <script>-tag skal ikke forekomme");
+});
+
 test("__testApi.generateReportRows kaster på ukjent dataSource (med UI-vennlig melding)", async () => {
   // Vi sender inn et minimalt ReportDefinition-objekt med `dataSource`
   // som ikke er i whitelisten. Funksjonen skal kaste før den treffer
