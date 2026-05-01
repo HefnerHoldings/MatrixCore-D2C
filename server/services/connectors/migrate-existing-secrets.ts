@@ -32,7 +32,7 @@ import { accountingConnectors } from "@shared/schema/accounting";
 import { paymentProviders } from "@shared/schema/payments";
 import { connectorSecrets } from "@shared/schema/connectors";
 import { logger } from "../../logger";
-import { setSecret } from "./secret-store";
+import { setSecret, ensureSecretStoreSchemaForBoot } from "./secret-store";
 import { recordAudit } from "./audit";
 import { getConnector as getAccountingConnector } from "../accounting/connectors/registry";
 
@@ -254,6 +254,13 @@ export async function migrateExistingSecrets(opts: { rowId?: string } = {}): Pro
   } else {
     logger.info(TAG, "starter migrering av eksisterende API-nøkler");
   }
+
+  // Task #597 — sikre at unique-indexen som SecretStore.setSecret-en
+  // lener seg på finnes før vi kjører ut alle radene. Dette forhindrer
+  // at samtlige felter feiler med "no unique or exclusion constraint
+  // matching the ON CONFLICT specification" i miljøer der drizzle-kit
+  // push aldri opprettet indeksen.
+  await ensureSecretStoreSchemaForBoot();
 
   const allResults: MigrationFieldResult[] = [];
   let scannedRows = 0;

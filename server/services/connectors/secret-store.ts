@@ -16,7 +16,7 @@
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 import { db } from "../../db";
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { connectorSecrets } from "@shared/schema/connectors";
 import { logger } from "../../logger";
 
@@ -26,6 +26,51 @@ const IV_BYTES = 12;
 const KEY_VERSION = 1;
 
 let cachedKey: Buffer | null = null;
+
+// Task #597 — selv-helbredende schema-sjekk for `connector_secrets`.
+// `setSecret` bruker `onConflictDoUpdate({ target: [connectorId, key] })`
+// som krever et unikt index/constraint på (connector_id, key). Schemaet i
+// `shared/schema/connectors.ts` deklarerer
+// `uniqueIndex("connector_secrets_connector_key_uq").on(connectorId, key)`,
+// men i miljøer der `drizzle-kit push` aldri kom fram til å opprette indeksen
+// (typisk fordi en interaktiv prompt blokkerte) feiler ON CONFLICT med
+// "there is no unique or exclusion constraint matching the ON CONFLICT
+// specification" — og hele `migrateExistingSecrets`-jobben rapporterer kun
+// `failed` uten å skrive en eneste secret til hvelven. Vi sikrer derfor selv
+// at indeksen finnes før vi gjør den første oppskriften i prosessen. `IF NOT
+// EXISTS` gjør operasjonen idempotent og trygg å repetere. Mønsteret er
+// identisk med `ensureMappingAlertsSchema` i mapping-health-monitor (Task
+// #580).
+let schemaEnsured = false;
+let schemaEnsurePromise: Promise<void> | null = null;
+async function ensureSecretStoreSchema(): Promise<void> {
+  if (schemaEnsured) return;
+  if (schemaEnsurePromise) return schemaEnsurePromise;
+  schemaEnsurePromise = (async () => {
+    try {
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS connector_secrets_connector_key_uq
+        ON connector_secrets (connector_id, key)
+      `);
+      await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS connector_secrets_connector_idx
+        ON connector_secrets (connector_id)
+      `);
+      schemaEnsured = true;
+    } catch (err) {
+      // Ikke fatal — DB kan f.eks. mangle tabellen helt i et nyoppsatt miljø,
+      // og da vil `setSecret` uansett feile på en mer talende måte når den
+      // forsøker insert. Vi logger og lar kallet gå videre slik at feilen
+      // havner i samme telemetri som før.
+      logger.warn(TAG, "ensureSecretStoreSchema feilet", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      schemaEnsurePromise = null;
+    }
+  })();
+  return schemaEnsurePromise;
+}
 
 function loadMasterKey(): Buffer {
   if (cachedKey) return cachedKey;
@@ -121,6 +166,10 @@ export async function setSecret(connectorId: string, key: string, plaintext: str
   if (!plaintext || plaintext.length === 0) {
     throw new Error("plaintext må være ikke-tom");
   }
+  // Task #597 — sikre at unique-indexen som ON CONFLICT lener seg på faktisk
+  // finnes i DB før vi forsøker upserten. Self-healing er idempotent og
+  // billig (CREATE INDEX IF NOT EXISTS er no-op fra andre kall etter første).
+  await ensureSecretStoreSchema();
   const enc = encryptValue(plaintext);
   await db
     .insert(connectorSecrets)
@@ -195,4 +244,17 @@ export async function listSecretsForConnector(connectorId: string): Promise<Secr
  *  samme rundtrip uten å lekke. */
 export function _resetCachedKeyForTests(): void {
   cachedKey = null;
+}
+
+/** Eksponert for tester: tving fram at neste `setSecret` kjører schema-
+ *  ensure-en på nytt (Task #597). */
+export function _resetSchemaEnsuredForTests(): void {
+  schemaEnsured = false;
+  schemaEnsurePromise = null;
+}
+
+/** Eksponert for boot/tester (Task #597): proaktivt sørge for at indeksene
+ *  finnes uten å gjøre en write først. */
+export async function ensureSecretStoreSchemaForBoot(): Promise<void> {
+  await ensureSecretStoreSchema();
 }
