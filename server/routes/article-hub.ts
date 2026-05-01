@@ -130,6 +130,135 @@ function parseStoredWidgetSuggestions(raw: unknown): WidgetSuggestion[] {
   return raw.filter(isWidgetSuggestion);
 }
 
+// Task #651 — pure helpers ekstrahert ut av handleren slik at vi kan
+// dekke aggregerings- og klynge-logikken i node:test uten en levende DB.
+
+/** Bygger den endelige listen av artikkel-IDer som "tilhører" en klynge:
+ *  pillaren selv + alle spokes som peker på pillaren via pillarArticleId.
+ *  Brukes til å filtrere quality-stats-vinduet til en spesifikk klynge.
+ *  - Returnerer `[]` hvis klyngen ikke finnes eller ikke har noen pillar
+ *    (handleren tolker tomt array som "tomt resultat" uten DB-runde). */
+export function buildClusterArticleIds(
+  cluster: { pillarArticleId: string | null } | null | undefined,
+  spokes: Array<{ id: string }>,
+): string[] {
+  if (!cluster?.pillarArticleId) return [];
+  const ids = new Set<string>([cluster.pillarArticleId]);
+  for (const s of spokes) {
+    if (s.id) ids.add(s.id);
+  }
+  return Array.from(ids);
+}
+
+export type QualityStatsRow = {
+  id: string;
+  noveltyReport: NoveltyReport | null;
+  widgetSuggestions: unknown;
+};
+
+export type QualityStatsFilters = {
+  days: number;
+  clusterId: string | null;
+  categoryId: string | null;
+};
+
+export type QualityStatsResponse = {
+  filters: QualityStatsFilters;
+  articlesAnalyzed: number;
+  novelty: {
+    total: number;
+    counts: Record<NoveltyStatus, number>;
+    percentages: Record<NoveltyStatus, number>;
+    avgScore: number | null;
+    autoRegenAttempted: number;
+    autoRegenSuccess: number;
+  };
+  widgets: {
+    totalSuggestions: number;
+    totalInjected: number;
+    topTypes: Array<{ widgetType: string; suggested: number; injected: number }>;
+  };
+};
+
+/** Aggregerer quality-stats for en allerede DB-filtrert rad-liste.
+ *  - Prosenter rundes til én desimal (Math.round((n/total) * 1000)/10).
+ *  - avgScore er null når ingen artikler har en numerisk novelty-score.
+ *  - autoRegenSuccess teller bare når `autoRegenAttempted` er sant OG
+ *    statusen ikke endte rød (altså regen "lyktes" i å unngå rødt nivå).
+ *  - topTypes sorteres etter `injected` desc, og ved likhet etter
+ *    `suggested` desc (slik at injiserte widgets alltid vinner over
+ *    bare-foreslåtte med samme injected-tall).
+ *  - Når aggregert sett er tomt, returnerer vi en stabil tom shape som
+ *    matcher fast-path-en i handleren ved tom klynge. */
+export function aggregateQualityStats(
+  rows: QualityStatsRow[],
+  filters: QualityStatsFilters,
+): QualityStatsResponse {
+  const noveltyCounts: Record<NoveltyStatus, number> = { green: 0, yellow: 0, red: 0 };
+  let scoreSum = 0;
+  let scoreCount = 0;
+  let autoRegenAttempted = 0;
+  let autoRegenSuccess = 0;
+
+  const widgetTypeAgg = new Map<string, { suggested: number; injected: number }>();
+  let totalSuggestions = 0;
+  let totalInjected = 0;
+
+  for (const row of rows) {
+    const nr = row.noveltyReport;
+    if (nr && (nr.status === "green" || nr.status === "yellow" || nr.status === "red")) {
+      noveltyCounts[nr.status] += 1;
+      if (typeof nr.score === "number" && Number.isFinite(nr.score)) {
+        scoreSum += nr.score;
+        scoreCount += 1;
+      }
+      if (nr.autoRegenAttempted) {
+        autoRegenAttempted += 1;
+        if (nr.status !== "red") autoRegenSuccess += 1;
+      }
+    }
+    const suggestions = parseStoredWidgetSuggestions(row.widgetSuggestions);
+    for (const s of suggestions) {
+      totalSuggestions += 1;
+      if (s.injected) totalInjected += 1;
+      const bucket = widgetTypeAgg.get(s.widgetType) ?? { suggested: 0, injected: 0 };
+      bucket.suggested += 1;
+      if (s.injected) bucket.injected += 1;
+      widgetTypeAgg.set(s.widgetType, bucket);
+    }
+  }
+
+  const totalNovelty = noveltyCounts.green + noveltyCounts.yellow + noveltyCounts.red;
+  const pct = (n: number) => (totalNovelty === 0 ? 0 : Math.round((n / totalNovelty) * 1000) / 10);
+
+  const topTypes = Array.from(widgetTypeAgg.entries())
+    .map(([widgetType, c]) => ({ widgetType, suggested: c.suggested, injected: c.injected }))
+    .sort((a, b) => (b.injected - a.injected) || (b.suggested - a.suggested))
+    .slice(0, 5);
+
+  return {
+    filters,
+    articlesAnalyzed: rows.length,
+    novelty: {
+      total: totalNovelty,
+      counts: noveltyCounts,
+      percentages: {
+        green: pct(noveltyCounts.green),
+        yellow: pct(noveltyCounts.yellow),
+        red: pct(noveltyCounts.red),
+      },
+      avgScore: scoreCount > 0 ? Math.round((scoreSum / scoreCount) * 1000) / 1000 : null,
+      autoRegenAttempted,
+      autoRegenSuccess,
+    },
+    widgets: {
+      totalSuggestions,
+      totalInjected,
+      topTypes,
+    },
+  };
+}
+
 export function registerArticleHubRoutes(app: Express): void {
   // Task #639 — Aggregert kvalitets-dashboard for novelty + widget-data.
   // Leser direkte fra `articles.novelty_report` + `articles.widget_suggestions`
@@ -166,9 +295,11 @@ export function registerArticleHubRoutes(app: Express): void {
             .select({ id: articles.id })
             .from(articles)
             .where(eq(articles.pillarArticleId, cluster.pillarArticleId));
-          clusterArticleIds = [cluster.pillarArticleId, ...spokeRows.map(r => r.id)];
+          clusterArticleIds = buildClusterArticleIds(cluster, spokeRows);
         }
       }
+
+      const filters = { days, clusterId, categoryId };
 
       const conditions = [
         gte(articles.updatedAt, since),
@@ -178,19 +309,7 @@ export function registerArticleHubRoutes(app: Express): void {
       if (clusterArticleIds !== null) {
         if (clusterArticleIds.length === 0) {
           // Ingen artikler i klyngen → tomt resultat uten ekstra DB-runde.
-          return res.json({
-            filters: { days, clusterId, categoryId },
-            articlesAnalyzed: 0,
-            novelty: {
-              total: 0,
-              counts: { green: 0, yellow: 0, red: 0 },
-              percentages: { green: 0, yellow: 0, red: 0 },
-              avgScore: null,
-              autoRegenAttempted: 0,
-              autoRegenSuccess: 0,
-            },
-            widgets: { totalSuggestions: 0, totalInjected: 0, topTypes: [] },
-          });
+          return res.json(aggregateQualityStats([], filters));
         }
         conditions.push(inArray(articles.id, clusterArticleIds));
       }
@@ -205,70 +324,14 @@ export function registerArticleHubRoutes(app: Express): void {
         .where(and(...conditions))
         .limit(2000);
 
-      const noveltyCounts: Record<NoveltyStatus, number> = { green: 0, yellow: 0, red: 0 };
-      let scoreSum = 0;
-      let scoreCount = 0;
-      let autoRegenAttempted = 0;
-      let autoRegenSuccess = 0;
-
-      const widgetTypeAgg = new Map<string, { suggested: number; injected: number }>();
-      let totalSuggestions = 0;
-      let totalInjected = 0;
-
-      for (const row of rows) {
-        const nr = row.noveltyReport as NoveltyReport | null;
-        if (nr && (nr.status === "green" || nr.status === "yellow" || nr.status === "red")) {
-          noveltyCounts[nr.status] += 1;
-          if (typeof nr.score === "number" && Number.isFinite(nr.score)) {
-            scoreSum += nr.score;
-            scoreCount += 1;
-          }
-          if (nr.autoRegenAttempted) {
-            autoRegenAttempted += 1;
-            // "Vellykket" auto-regen = forsøkt OG endte opp grønn/gul (ikke rød).
-            if (nr.status !== "red") autoRegenSuccess += 1;
-          }
-        }
-        const suggestions = parseStoredWidgetSuggestions(row.widgetSuggestions);
-        for (const s of suggestions) {
-          totalSuggestions += 1;
-          if (s.injected) totalInjected += 1;
-          const bucket = widgetTypeAgg.get(s.widgetType) ?? { suggested: 0, injected: 0 };
-          bucket.suggested += 1;
-          if (s.injected) bucket.injected += 1;
-          widgetTypeAgg.set(s.widgetType, bucket);
-        }
-      }
-
-      const totalNovelty = noveltyCounts.green + noveltyCounts.yellow + noveltyCounts.red;
-      const pct = (n: number) => (totalNovelty === 0 ? 0 : Math.round((n / totalNovelty) * 1000) / 10);
-
-      const topTypes = Array.from(widgetTypeAgg.entries())
-        .map(([widgetType, c]) => ({ widgetType, suggested: c.suggested, injected: c.injected }))
-        .sort((a, b) => (b.injected - a.injected) || (b.suggested - a.suggested))
-        .slice(0, 5);
-
-      res.json({
-        filters: { days, clusterId, categoryId },
-        articlesAnalyzed: rows.length,
-        novelty: {
-          total: totalNovelty,
-          counts: noveltyCounts,
-          percentages: {
-            green: pct(noveltyCounts.green),
-            yellow: pct(noveltyCounts.yellow),
-            red: pct(noveltyCounts.red),
-          },
-          avgScore: scoreCount > 0 ? Math.round((scoreSum / scoreCount) * 1000) / 1000 : null,
-          autoRegenAttempted,
-          autoRegenSuccess,
-        },
-        widgets: {
-          totalSuggestions,
-          totalInjected,
-          topTypes,
-        },
-      });
+      res.json(aggregateQualityStats(
+        rows.map(r => ({
+          id: r.id,
+          noveltyReport: r.noveltyReport as NoveltyReport | null,
+          widgetSuggestions: r.widgetSuggestions,
+        })),
+        filters,
+      ));
     } catch (error) {
       logger.error("ArticleHub", "Quality stats error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente kvalitets-statistikk" });
