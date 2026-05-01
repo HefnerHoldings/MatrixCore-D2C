@@ -66,6 +66,11 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     // oversikt
     aktivitet: { kind: "hubPage", hub: "matrixcore", page: "aktivitet" },
     driftsko: { kind: "hubPage", hub: "matrixcore", page: "driftsko" },
+    // Drift-konsoll-seksjonen (Task #454/#716).
+    "feature-flags":     { kind: "hubPage", hub: "matrixcore", page: "feature-flags" },
+    "status-incidenter": { kind: "hubPage", hub: "matrixcore", page: "status-incidenter" },
+    jobber:              { kind: "hubPage", hub: "matrixcore", page: "jobber" },
+    nattrapporter:       { kind: "hubPage", hub: "matrixcore", page: "nattrapporter" },
     // organisasjon & sikkerhet
     "org-profil": { kind: "hubPage", hub: "matrixcore", page: "org-profil" },
     "dom-lok": { kind: "hubPage", hub: "matrixcore", page: "dom-lok" },

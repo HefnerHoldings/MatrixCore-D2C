@@ -1,13 +1,14 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { db } from "../db";
-import { requireAdmin } from "../auth";
+import { requireAdmin, currentSessionFrontId } from "../auth";
 import {
   portalUsers, portalUserModules, portalAlerts, alertEvents,
   adCampaigns, adCreativeVariants, adSets, articles, orders,
   partners,
+  automationRuns, fronts,
   PORTAL_MODULES,
 } from "@shared/schema";
-import { eq, and, desc, inArray, gte, sql, count } from "drizzle-orm";
+import { eq, and, desc, inArray, gte, lte, sql, count } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 
@@ -845,6 +846,197 @@ export function registerPortalRoutes(app: Express) {
     } catch (error) {
       console.error("[Portal] Admin URL builder error:", error);
       res.status(500).json({ error: "Kunne ikke hente URL-builder data" });
+    }
+  });
+
+  // ===================================================================
+  // Task #716 — Natt-rapport-historikk for admin-portalen.
+  //
+  // Hver natt-rapport lagres som en rad i automation_runs med kind
+  // 'daily_night_report'. Selve HTML-en og emnet ligger i `details`,
+  // sammen med aggregat-tall (artikler, ad-jobber, alerts osv.).
+  //
+  // Tilgang:
+  //   - Superadmin uten frontId → ser alle rapporter.
+  //   - Admin med frontId (partner) → kun rapporter for sin egen front.
+  // ===================================================================
+  app.get("/api/admin/night-reports", requireAdmin, async (req, res) => {
+    try {
+      const sessionFrontId = currentSessionFrontId(req);
+      const requestedFrontId = typeof req.query.frontId === "string" ? req.query.frontId.trim() : "";
+      const fromRaw = typeof req.query.from === "string" ? req.query.from.trim() : "";
+      const toRaw = typeof req.query.to === "string" ? req.query.to.trim() : "";
+      const limit = Math.min(Math.max(parseInt((req.query.limit as string) ?? "30", 10) || 30, 1), 200);
+
+      // Partner-admin (med frontId) overstyrer ev. forespurt frontId — vi
+      // tillater ikke at en partner ser andre fronters historikk.
+      let scopedFrontId: string | null = null;
+      if (sessionFrontId) {
+        scopedFrontId = sessionFrontId;
+      } else if (requestedFrontId) {
+        scopedFrontId = requestedFrontId;
+      }
+
+      const fromDate = fromRaw ? new Date(fromRaw) : null;
+      const toDate = toRaw ? new Date(toRaw) : null;
+      if (fromDate && Number.isNaN(fromDate.getTime())) {
+        return res.status(400).json({ error: "Ugyldig 'from'-dato" });
+      }
+      if (toDate && Number.isNaN(toDate.getTime())) {
+        return res.status(400).json({ error: "Ugyldig 'to'-dato" });
+      }
+      // Inkluder hele to-dagen (23:59:59) når kun dato er sendt inn.
+      if (toDate && toRaw.length <= 10) {
+        toDate.setHours(23, 59, 59, 999);
+      }
+
+      const cond = and(
+        eq(automationRuns.kind, "daily_night_report"),
+        scopedFrontId ? eq(automationRuns.frontId, scopedFrontId) : undefined,
+        fromDate ? gte(automationRuns.startedAt, fromDate) : undefined,
+        toDate ? lte(automationRuns.startedAt, toDate) : undefined,
+      );
+
+      const rows = await db
+        .select({
+          id: automationRuns.id,
+          frontId: automationRuns.frontId,
+          status: automationRuns.status,
+          errorMessage: automationRuns.errorMessage,
+          details: automationRuns.details,
+          startedAt: automationRuns.startedAt,
+          finishedAt: automationRuns.finishedAt,
+          frontName: fronts.name,
+        })
+        .from(automationRuns)
+        .leftJoin(fronts, eq(fronts.id, automationRuns.frontId))
+        .where(cond)
+        .orderBy(desc(automationRuns.startedAt))
+        .limit(limit);
+
+      // Pakk ut bare de aggregat-feltene UI trenger — slipp den tunge
+      // HTML-en så listen forblir lett å laste. HTML hentes per rad.
+      const result = rows.map((r) => {
+        const d = (r.details ?? {}) as Record<string, unknown>;
+        return {
+          id: r.id,
+          frontId: r.frontId,
+          frontName: r.frontName ?? (typeof d.frontName === "string" ? d.frontName : null),
+          status: r.status,
+          errorMessage: r.errorMessage,
+          startedAt: r.startedAt,
+          finishedAt: r.finishedAt,
+          osloDate: typeof d.osloDate === "string" ? d.osloDate : null,
+          subject: typeof d.subject === "string" ? d.subject : null,
+          isQuiet: d.isQuiet === true,
+          articles: typeof d.articles === "number" ? d.articles : 0,
+          adJobsTotal: typeof d.adJobsTotal === "number" ? d.adJobsTotal : 0,
+          adJobsFailed: typeof d.adJobsFailed === "number" ? d.adJobsFailed : 0,
+          flowRunsTotal: typeof d.flowRunsTotal === "number" ? d.flowRunsTotal : 0,
+          flowRunsFailed: typeof d.flowRunsFailed === "number" ? d.flowRunsFailed : 0,
+          hypotheses: typeof d.hypotheses === "number" ? d.hypotheses : 0,
+          alerts: typeof d.alerts === "number" ? d.alerts : 0,
+          recipients: typeof d.recipients === "number" ? d.recipients : 0,
+          sent: typeof d.sent === "number" ? d.sent : 0,
+          failed: typeof d.failed === "number" ? d.failed : 0,
+          hasHtml: typeof d.html === "string" && (d.html as string).length > 0,
+        };
+      });
+
+      res.json({ rows: result, total: result.length });
+    } catch (error) {
+      console.error("[Portal] Night reports list error:", error);
+      res.status(500).json({ error: "Kunne ikke hente natt-rapporter" });
+    }
+  });
+
+  // Hent én natt-rapport med full HTML for iframe-preview. Begrenset til
+  // admin-front (samme tilgangslogikk som listen over).
+  app.get("/api/admin/night-reports/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const [row] = await db
+        .select({
+          id: automationRuns.id,
+          kind: automationRuns.kind,
+          frontId: automationRuns.frontId,
+          status: automationRuns.status,
+          errorMessage: automationRuns.errorMessage,
+          details: automationRuns.details,
+          startedAt: automationRuns.startedAt,
+          finishedAt: automationRuns.finishedAt,
+          frontName: fronts.name,
+        })
+        .from(automationRuns)
+        .leftJoin(fronts, eq(fronts.id, automationRuns.frontId))
+        .where(eq(automationRuns.id, id))
+        .limit(1);
+
+      if (!row || row.kind !== "daily_night_report") {
+        return res.status(404).json({ error: "Natt-rapport ikke funnet" });
+      }
+
+      // Tilgangskontroll: partner-admin (med frontId) får bare se sin egen front.
+      const sessionFrontId = currentSessionFrontId(req);
+      if (sessionFrontId && row.frontId !== sessionFrontId) {
+        return res.status(403).json({ error: "Ingen tilgang til denne rapporten" });
+      }
+
+      const d = (row.details ?? {}) as Record<string, unknown>;
+      res.json({
+        id: row.id,
+        frontId: row.frontId,
+        frontName: row.frontName ?? (typeof d.frontName === "string" ? d.frontName : null),
+        status: row.status,
+        errorMessage: row.errorMessage,
+        startedAt: row.startedAt,
+        finishedAt: row.finishedAt,
+        osloDate: typeof d.osloDate === "string" ? d.osloDate : null,
+        subject: typeof d.subject === "string" ? d.subject : null,
+        html: typeof d.html === "string" ? d.html : "",
+        isQuiet: d.isQuiet === true,
+        articles: typeof d.articles === "number" ? d.articles : 0,
+        adJobsTotal: typeof d.adJobsTotal === "number" ? d.adJobsTotal : 0,
+        adJobsFailed: typeof d.adJobsFailed === "number" ? d.adJobsFailed : 0,
+        flowRunsTotal: typeof d.flowRunsTotal === "number" ? d.flowRunsTotal : 0,
+        flowRunsFailed: typeof d.flowRunsFailed === "number" ? d.flowRunsFailed : 0,
+        hypotheses: typeof d.hypotheses === "number" ? d.hypotheses : 0,
+        alerts: typeof d.alerts === "number" ? d.alerts : 0,
+        recipients: typeof d.recipients === "number" ? d.recipients : 0,
+        sent: typeof d.sent === "number" ? d.sent : 0,
+        failed: typeof d.failed === "number" ? d.failed : 0,
+      });
+    } catch (error) {
+      console.error("[Portal] Night report detail error:", error);
+      res.status(500).json({ error: "Kunne ikke hente natt-rapport" });
+    }
+  });
+
+  // Hent fronter natt-rapporter finnes for — brukes til front-filter-
+  // dropdown. Begrenset til fronter admin har tilgang til.
+  app.get("/api/admin/night-reports-fronts", requireAdmin, async (req, res) => {
+    try {
+      const sessionFrontId = currentSessionFrontId(req);
+      const cond = and(
+        eq(automationRuns.kind, "daily_night_report"),
+        sessionFrontId ? eq(automationRuns.frontId, sessionFrontId) : undefined,
+      );
+      const rows = await db
+        .selectDistinct({
+          frontId: automationRuns.frontId,
+          frontName: fronts.name,
+        })
+        .from(automationRuns)
+        .leftJoin(fronts, eq(fronts.id, automationRuns.frontId))
+        .where(cond);
+      const result = rows
+        .filter((r) => r.frontId)
+        .map((r) => ({ frontId: r.frontId as string, frontName: r.frontName ?? "(ukjent front)" }))
+        .sort((a, b) => a.frontName.localeCompare(b.frontName, "nb"));
+      res.json({ fronts: result });
+    } catch (error) {
+      console.error("[Portal] Night report fronts error:", error);
+      res.status(500).json({ error: "Kunne ikke hente front-liste" });
     }
   });
 }

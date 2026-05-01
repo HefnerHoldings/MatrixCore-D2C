@@ -64,6 +64,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "feature-flags":     "FeatureFlags",
       "status-incidenter": "StatusIncidenter",
       jobber:              "Jobber",
+      // Task #716 — Natt-rapport-historikk (les daglige rapporter i ettertid).
+      nattrapporter:       "NattRapporter",
       // Task #487 — Per-front feature toggling (storefront-features)
       "funksjoner-per-front": "FunksjonerPerFront",
       backup:              "Backup",
