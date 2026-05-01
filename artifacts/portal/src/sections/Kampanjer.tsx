@@ -49,7 +49,7 @@ function CampaignList({ campaigns, onSelect }: { campaigns: Campaign[]; onSelect
   return (
     <div className="space-y-3" data-testid="campaign-list">
       {campaigns.length === 0 ? (
-        <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-8 text-center">
+        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-8 text-center">
           <Megaphone size={32} className="mx-auto text-stone-600 mb-3" />
           <p className="text-stone-400 text-sm">Ingen kampanjer tildelt enna</p>
         </div>
@@ -57,7 +57,7 @@ function CampaignList({ campaigns, onSelect }: { campaigns: Campaign[]; onSelect
         <button
           key={c.id}
           onClick={() => onSelect(c.id)}
-          className="w-full bg-[#242424] border border-stone-700/50 rounded-lg p-4 text-left hover:border-[#D4AF37]/30 transition-colors group"
+          className="w-full bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4 text-left hover:border-[var(--portal-accent)]/30 transition-colors group"
           data-testid={`campaign-card-${c.id}`}
         >
           <div className="flex items-center justify-between mb-2">
@@ -65,7 +65,7 @@ function CampaignList({ campaigns, onSelect }: { campaigns: Campaign[]; onSelect
               <h3 className="text-sm font-bold text-white">{c.name}</h3>
               <StatusBadge status={c.status} />
             </div>
-            <ChevronRight size={16} className="text-stone-600 group-hover:text-[#D4AF37] transition-colors" />
+            <ChevronRight size={16} className="text-stone-600 group-hover:text-[var(--portal-accent)] transition-colors" />
           </div>
           <div className="flex items-center gap-4 text-xs text-stone-400 mb-3">
             <span className="uppercase">{c.pricingModel || "cpm"}</span>
@@ -81,7 +81,7 @@ function CampaignList({ campaigns, onSelect }: { campaigns: Campaign[]; onSelect
             </div>
             <div>
               <span className="text-[10px] text-stone-500 block">Inntekt</span>
-              <span className="text-sm font-medium text-[#D4AF37]">{formatKr(c.totalRevenue)}</span>
+              <span className="text-sm font-medium text-[var(--portal-accent)]">{formatKr(c.totalRevenue)}</span>
             </div>
             <div>
               <span className="text-[10px] text-stone-500 block">Kostnad</span>
@@ -113,11 +113,11 @@ function CampaignDetail({ campaignId, onBack, onSelectAdSet }: {
 
   return (
     <div className="space-y-4" data-testid="campaign-detail">
-      <button onClick={onBack} className="flex items-center gap-1 text-xs text-stone-400 hover:text-[#D4AF37] transition-colors" data-testid="button-back-campaigns">
+      <button onClick={onBack} className="flex items-center gap-1 text-xs text-stone-400 hover:text-[var(--portal-accent)] transition-colors" data-testid="button-back-campaigns">
         <ChevronLeft size={14} /> Tilbake til kampanjer
       </button>
 
-      <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5">
+      <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-lg font-bold text-white">{c.name}</h2>
@@ -129,19 +129,19 @@ function CampaignDetail({ campaignId, onBack, onSelectAdSet }: {
           </div>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <div className="bg-[#1a1a1a] rounded-lg p-3">
+          <div className="bg-[var(--portal-card-deep)] rounded-lg p-3">
             <span className="text-[10px] text-stone-500 flex items-center gap-1"><DollarSign size={10} /> Kostnad</span>
             <span className="text-sm font-bold text-white">{formatKr(c.totalSpend)}</span>
           </div>
-          <div className="bg-[#1a1a1a] rounded-lg p-3">
+          <div className="bg-[var(--portal-card-deep)] rounded-lg p-3">
             <span className="text-[10px] text-stone-500 flex items-center gap-1"><ShoppingCart size={10} /> Konv.</span>
             <span className="text-sm font-bold text-white">{fmt(c.totalConversions)}</span>
           </div>
-          <div className="bg-[#1a1a1a] rounded-lg p-3">
+          <div className="bg-[var(--portal-card-deep)] rounded-lg p-3">
             <span className="text-[10px] text-stone-500 flex items-center gap-1"><DollarSign size={10} /> Inntekt</span>
-            <span className="text-sm font-bold text-[#D4AF37]">{formatKr(c.totalRevenue)}</span>
+            <span className="text-sm font-bold text-[var(--portal-accent)]">{formatKr(c.totalRevenue)}</span>
           </div>
-          <div className="bg-[#1a1a1a] rounded-lg p-3">
+          <div className="bg-[var(--portal-card-deep)] rounded-lg p-3">
             <span className="text-[10px] text-stone-500 flex items-center gap-1"><Globe size={10} /> UTM</span>
             <span className="text-sm font-bold text-white">{c.utmSource || "-"}</span>
           </div>
@@ -149,18 +149,18 @@ function CampaignDetail({ campaignId, onBack, onSelectAdSet }: {
       </div>
 
       <h3 className="text-sm font-bold text-white flex items-center gap-2">
-        <Layers size={16} className="text-[#D4AF37]" /> Adsets ({adSets.length})
+        <Layers size={16} className="text-[var(--portal-accent)]" /> Adsets ({adSets.length})
       </h3>
 
       {adSets.length === 0 ? (
-        <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-6 text-center">
+        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-6 text-center">
           <p className="text-stone-400 text-sm">Ingen adsets opprettet enna</p>
         </div>
       ) : adSets.map(s => (
         <button
           key={s.id}
           onClick={() => onSelectAdSet(s.id)}
-          className="w-full bg-[#242424] border border-stone-700/50 rounded-lg p-4 text-left hover:border-[#D4AF37]/30 transition-colors group"
+          className="w-full bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4 text-left hover:border-[var(--portal-accent)]/30 transition-colors group"
           data-testid={`adset-card-${s.id}`}
         >
           <div className="flex items-center justify-between">
@@ -169,7 +169,7 @@ function CampaignDetail({ campaignId, onBack, onSelectAdSet }: {
               <StatusBadge status={s.status} />
               <span className="px-1.5 py-0.5 bg-stone-700/30 rounded text-[10px] text-stone-400 uppercase">{s.format}</span>
             </div>
-            <ChevronRight size={16} className="text-stone-600 group-hover:text-[#D4AF37] transition-colors" />
+            <ChevronRight size={16} className="text-stone-600 group-hover:text-[var(--portal-accent)] transition-colors" />
           </div>
           {s.bannerSizes && s.bannerSizes.length > 0 && (
             <p className="text-[10px] text-stone-500 mt-1">Storrelser: {s.bannerSizes.join(", ")}</p>
@@ -197,11 +197,11 @@ function AdSetDetail({ adSetId, onBack }: { adSetId: string; onBack: () => void 
 
   return (
     <div className="space-y-4" data-testid="adset-detail">
-      <button onClick={onBack} className="flex items-center gap-1 text-xs text-stone-400 hover:text-[#D4AF37] transition-colors" data-testid="button-back-adsets">
+      <button onClick={onBack} className="flex items-center gap-1 text-xs text-stone-400 hover:text-[var(--portal-accent)] transition-colors" data-testid="button-back-adsets">
         <ChevronLeft size={14} /> Tilbake til kampanje
       </button>
 
-      <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5">
+      <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5">
         <div className="flex items-center gap-2 mb-3">
           <h2 className="text-lg font-bold text-white">{adSet.name}</h2>
           <StatusBadge status={adSet.status} />
@@ -212,7 +212,7 @@ function AdSetDetail({ adSetId, onBack }: { adSetId: string; onBack: () => void 
       <h3 className="text-sm font-bold text-white">Varianter ({variants.length})</h3>
 
       {variants.length === 0 ? (
-        <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-6 text-center">
+        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-6 text-center">
           <p className="text-stone-400 text-sm">Ingen varianter opprettet enna</p>
         </div>
       ) : (
@@ -220,10 +220,10 @@ function AdSetDetail({ adSetId, onBack }: { adSetId: string; onBack: () => void 
           {variants.map(v => {
             const lp = landingPages.find(l => l.id === v.landingPageId);
             return (
-              <div key={v.id} className="bg-[#242424] border border-stone-700/50 rounded-lg p-4" data-testid={`variant-card-${v.id}`}>
+              <div key={v.id} className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4" data-testid={`variant-card-${v.id}`}>
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded bg-[#D4AF37]/10 text-[#D4AF37] text-xs font-bold flex items-center justify-center">{v.variantLabel}</span>
+                    <span className="w-7 h-7 rounded bg-[var(--portal-accent)]/10 text-[var(--portal-accent)] text-xs font-bold flex items-center justify-center">{v.variantLabel}</span>
                     <div>
                       <p className="text-sm font-medium text-white">{v.headline || "Variant " + v.variantLabel}</p>
                       <StatusBadge status={v.status} />
@@ -250,12 +250,12 @@ function AdSetDetail({ adSetId, onBack }: { adSetId: string; onBack: () => void 
                   </div>
                   <div>
                     <span className="text-[10px] text-stone-500 block">Inntekt</span>
-                    <span className="text-sm font-medium text-[#D4AF37]">{formatKr(v.revenue)}</span>
+                    <span className="text-sm font-medium text-[var(--portal-accent)]">{formatKr(v.revenue)}</span>
                   </div>
                 </div>
 
                 {v.trackingUrl && (
-                  <div className="bg-[#1a1a1a] rounded p-2 mt-2">
+                  <div className="bg-[var(--portal-card-deep)] rounded p-2 mt-2">
                     <span className="text-[10px] text-stone-500 flex items-center gap-1 mb-1"><Link2 size={10} /> Sporings-URL</span>
                     <p className="text-[11px] text-stone-300 font-mono break-all">{v.trackingUrl}</p>
                   </div>

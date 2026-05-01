@@ -75,25 +75,25 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-[#1a1a1a] border border-stone-800 rounded-lg p-3" data-testid="metric-total-spend">
+        <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg p-3" data-testid="metric-total-spend">
           <div className="flex items-center gap-1.5 text-stone-500 text-[10px] mb-1">
             <TrendingDown size={12} />Totalt forbruk
           </div>
           <div className="text-white font-bold">{Math.round(totalSpend).toLocaleString("nb-NO")} kr</div>
         </div>
-        <div className="bg-[#1a1a1a] border border-stone-800 rounded-lg p-3" data-testid="metric-total-revenue">
+        <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg p-3" data-testid="metric-total-revenue">
           <div className="flex items-center gap-1.5 text-stone-500 text-[10px] mb-1">
             <TrendingUp size={12} />Inntekt
           </div>
           <div className="text-white font-bold">{Math.round(totalRevenue).toLocaleString("nb-NO")} kr</div>
         </div>
-        <div className="bg-[#1a1a1a] border border-stone-800 rounded-lg p-3" data-testid="metric-conversions">
+        <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg p-3" data-testid="metric-conversions">
           <div className="flex items-center gap-1.5 text-stone-500 text-[10px] mb-1">
             <Target size={12} />Konverteringer
           </div>
           <div className="text-white font-bold">{totalConversions}</div>
         </div>
-        <div className="bg-[#1a1a1a] border border-stone-800 rounded-lg p-3" data-testid="metric-roas">
+        <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg p-3" data-testid="metric-roas">
           <div className="flex items-center gap-1.5 text-stone-500 text-[10px] mb-1">
             <BarChart3 size={12} />ROAS
           </div>
@@ -114,7 +114,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
                 onClick={() => setDimension(d.id)}
                 className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
                   dimension === d.id
-                    ? "bg-[#D4AF37]/20 text-[#D4AF37]"
+                    ? "bg-[var(--portal-accent)]/20 text-[var(--portal-accent)]"
                     : "bg-stone-800 text-stone-500 hover:text-white"
                 }`}
                 data-testid={`dimension-${d.id}`}
@@ -141,7 +141,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
             <p className="text-xs">Ingen demografiske data tilgjengelig</p>
           </div>
         ) : (
-          <div className="bg-[#1a1a1a] border border-stone-800 rounded-lg overflow-hidden">
+          <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg overflow-hidden">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-stone-800">
@@ -195,7 +195,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
             <p className="text-xs">Ingen landingssidedata ennå</p>
           </div>
         ) : (
-          <div className="bg-[#1a1a1a] border border-stone-800 rounded-lg overflow-hidden">
+          <div className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg overflow-hidden">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-stone-800">
@@ -230,7 +230,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
           </h3>
           <div className="space-y-2">
             {reports.data.map((report: any) => (
-              <div key={report.id} className="bg-[#1a1a1a] border border-stone-800 rounded-lg overflow-hidden" data-testid={`report-${report.id}`}>
+              <div key={report.id} className="bg-[var(--portal-card-deep)] border border-stone-800 rounded-lg overflow-hidden" data-testid={`report-${report.id}`}>
                 <button
                   onClick={() => setExpandedReport(expandedReport === report.id ? null : report.id)}
                   className="w-full flex items-center justify-between p-3 text-left hover:bg-stone-800/20 transition-colors"
@@ -250,7 +250,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
                     <p className="text-stone-300 text-xs">{report.summary}</p>
                     {report.aiGeneratedContent && (
                       <div className="bg-stone-900/50 rounded p-3">
-                        <div className="flex items-center gap-1.5 text-[#D4AF37] text-[10px] font-medium mb-1.5">
+                        <div className="flex items-center gap-1.5 text-[var(--portal-accent)] text-[10px] font-medium mb-1.5">
                           <Sparkles size={10} />AI-analyse
                         </div>
                         <div className="text-stone-300 text-xs whitespace-pre-wrap leading-relaxed">{report.aiGeneratedContent}</div>
@@ -260,7 +260,7 @@ export function PerformanceAnalytics({ partner }: { partner: PartnerInfo }) {
                       <ul className="space-y-1">
                         {report.recommendations.map((r: string, i: number) => (
                           <li key={i} className="flex items-start gap-1.5 text-xs">
-                            <ArrowRight size={10} className="text-[#D4AF37] mt-0.5 shrink-0" />
+                            <ArrowRight size={10} className="text-[var(--portal-accent)] mt-0.5 shrink-0" />
                             <span className="text-stone-300">{r}</span>
                           </li>
                         ))}

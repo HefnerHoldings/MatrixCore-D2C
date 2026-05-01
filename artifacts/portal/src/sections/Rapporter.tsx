@@ -111,13 +111,13 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
           <h2 className="text-lg font-bold text-white">Rapporter</h2>
           <p className="text-xs text-stone-500 mt-0.5">Detaljerte sporingsrapporter</p>
         </div>
-        <div className="flex gap-1 bg-[#242424] border border-stone-700/50 rounded-lg p-1">
+        <div className="flex gap-1 bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-1">
           {(["7", "30", "90"] as Period[]).map(p => (
             <button
               key={p}
               onClick={() => setPeriod(p)}
               className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-                period === p ? "bg-[#D4AF37] text-black" : "text-stone-400 hover:text-white"
+                period === p ? "bg-[var(--portal-accent)] text-black" : "text-stone-400 hover:text-white"
               }`}
               data-testid={`button-report-period-${p}`}
             >
@@ -127,12 +127,12 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
         </div>
       </div>
 
-      <div className="flex gap-3 flex-wrap items-center bg-[#242424] border border-stone-700/50 rounded-lg p-3">
+      <div className="flex gap-3 flex-wrap items-center bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-3">
         <Filter size={14} className="text-stone-400" />
         <select
           value={filterCampaign}
           onChange={e => { setFilterCampaign(e.target.value); setFilterAdSet("all"); setFilterVariant("all"); }}
-          className="bg-[#1a1a1a] border border-stone-700 rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+          className="bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--portal-accent)]"
           data-testid="filter-report-campaign"
         >
           <option value="all">Alle kampanjer</option>
@@ -141,7 +141,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
         <select
           value={filterAdSet}
           onChange={e => { setFilterAdSet(e.target.value); setFilterVariant("all"); }}
-          className="bg-[#1a1a1a] border border-stone-700 rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+          className="bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--portal-accent)]"
           data-testid="filter-report-adset"
         >
           <option value="all">Alle adsets</option>
@@ -150,7 +150,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
         <select
           value={filterVariant}
           onChange={e => setFilterVariant(e.target.value)}
-          className="bg-[#1a1a1a] border border-stone-700 rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+          className="bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--portal-accent)]"
           data-testid="filter-report-variant"
         >
           <option value="all">Alle varianter</option>
@@ -163,28 +163,28 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
       {overview && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
-            { label: "Besokende", value: fmt(overview.visitors), icon: <Users size={14} className="text-[#D4AF37]" /> },
-            { label: "Sidevisninger", value: fmt(overview.pageViews), icon: <Eye size={14} className="text-[#D4AF37]" /> },
+            { label: "Besokende", value: fmt(overview.visitors), icon: <Users size={14} className="text-[var(--portal-accent)]" /> },
+            { label: "Sidevisninger", value: fmt(overview.pageViews), icon: <Eye size={14} className="text-[var(--portal-accent)]" /> },
             { label: "Konverteringer", value: fmt(overview.conversions), icon: <ShoppingCart size={14} className="text-emerald-400" /> },
-            { label: "Konv.rate", value: `${overview.conversionRate}%`, icon: <MousePointerClick size={14} className="text-[#D4AF37]" /> },
-            { label: "Inntekt", value: formatKr(overview.revenue), icon: <DollarSign size={14} className="text-[#D4AF37]" />, accent: true },
-            { label: "Unike", value: fmt(overview.uniqueVisitors), icon: <Users size={14} className="text-[#D4AF37]" /> },
-            { label: "Sider/okt", value: `${overview.pagesPerSession}`, icon: <Target size={14} className="text-[#D4AF37]" /> },
-            { label: "Bounce", value: `${overview.bounceRate}%`, icon: <BarChart3 size={14} className="text-[#D4AF37]" /> },
+            { label: "Konv.rate", value: `${overview.conversionRate}%`, icon: <MousePointerClick size={14} className="text-[var(--portal-accent)]" /> },
+            { label: "Inntekt", value: formatKr(overview.revenue), icon: <DollarSign size={14} className="text-[var(--portal-accent)]" />, accent: true },
+            { label: "Unike", value: fmt(overview.uniqueVisitors), icon: <Users size={14} className="text-[var(--portal-accent)]" /> },
+            { label: "Sider/okt", value: `${overview.pagesPerSession}`, icon: <Target size={14} className="text-[var(--portal-accent)]" /> },
+            { label: "Bounce", value: `${overview.bounceRate}%`, icon: <BarChart3 size={14} className="text-[var(--portal-accent)]" /> },
           ].map(kpi => (
-            <div key={kpi.label} className="bg-[#242424] border border-stone-700/50 rounded-lg p-4">
+            <div key={kpi.label} className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4">
               <div className="flex items-center gap-2 text-stone-400 mb-2">
                 {kpi.icon}
                 <span className="text-xs font-medium">{kpi.label}</span>
               </div>
-              <p className={`text-xl font-bold ${'accent' in kpi && kpi.accent ? "text-[#D4AF37]" : "text-white"}`}>{kpi.value}</p>
+              <p className={`text-xl font-bold ${'accent' in kpi && kpi.accent ? "text-[var(--portal-accent)]" : "text-white"}`}>{kpi.value}</p>
             </div>
           ))}
         </div>
       )}
 
       {filteredVariants.length > 0 && (
-        <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5" data-testid="variant-breakdown-table">
+        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="variant-breakdown-table">
           <h3 className="text-sm font-bold text-white mb-4">Variant-nedbrytning</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -204,7 +204,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
                   <tr key={v.id} className="border-b border-stone-800" data-testid={`report-variant-${v.id}`}>
                     <td className="py-2 pr-3">
                       <div className="flex items-center gap-1.5">
-                        <span className="w-5 h-5 rounded bg-[#D4AF37]/10 text-[#D4AF37] text-[10px] font-bold flex items-center justify-center">{v.variantLabel}</span>
+                        <span className="w-5 h-5 rounded bg-[var(--portal-accent)]/10 text-[var(--portal-accent)] text-[10px] font-bold flex items-center justify-center">{v.variantLabel}</span>
                         <span className="text-stone-300 truncate max-w-[120px]">{v.headline || "Variant " + v.variantLabel}</span>
                       </div>
                     </td>
@@ -213,7 +213,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
                     <td className="py-2 pr-3 text-right text-white">{fmt(v.clicks)}</td>
                     <td className="py-2 pr-3 text-right text-white">{v.ctr || "0"}%</td>
                     <td className="py-2 pr-3 text-right text-emerald-400">{fmt(v.conversions)}</td>
-                    <td className="py-2 text-right text-[#D4AF37] font-medium">{formatKr(v.revenue)}</td>
+                    <td className="py-2 text-right text-[var(--portal-accent)] font-medium">{formatKr(v.revenue)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -223,7 +223,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
       )}
 
       {uniqueLandingPages.size > 1 && (
-        <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5" data-testid="landing-page-comparison">
+        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="landing-page-comparison">
           <h3 className="text-sm font-bold text-white mb-4">Landingsside-sammenligning</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -243,7 +243,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
                     <td className="py-2 pr-3 text-right text-white">{fmt(lp.impressions)}</td>
                     <td className="py-2 pr-3 text-right text-white">{fmt(lp.clicks)}</td>
                     <td className="py-2 pr-3 text-right text-emerald-400">{fmt(lp.conversions)}</td>
-                    <td className="py-2 text-right text-[#D4AF37] font-medium">{formatKr(lp.revenue)}</td>
+                    <td className="py-2 text-right text-[var(--portal-accent)] font-medium">{formatKr(lp.revenue)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -254,15 +254,15 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {trends && trends.length > 0 && (
-          <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5" data-testid="report-trend">
+          <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="report-trend">
             <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-              <TrendingUp size={16} className="text-[#D4AF37]" /> Daglig trend
+              <TrendingUp size={16} className="text-[var(--portal-accent)]" /> Daglig trend
             </h3>
             <div className="space-y-3">
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[10px] text-stone-400">Besok</span>
-                  <span className="text-[10px] text-[#D4AF37]">{fmt(trends.reduce((s, d) => s + d.sessions, 0))} totalt</span>
+                  <span className="text-[10px] text-[var(--portal-accent)]">{fmt(trends.reduce((s, d) => s + d.sessions, 0))} totalt</span>
                 </div>
                 <div className="flex items-end gap-0.5 h-16">
                   {trends.map(d => {
@@ -270,7 +270,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
                     return (
                       <div key={`s-${d.date}`} className="flex-1 flex flex-col justify-end">
                         <div
-                          className="w-full bg-[#D4AF37] rounded-t-sm"
+                          className="w-full bg-[var(--portal-accent)] rounded-t-sm"
                           style={{ height: `${(d.sessions / maxS) * 56}px`, minHeight: d.sessions > 0 ? "2px" : "0" }}
                           title={`${d.date}: ${d.sessions}`}
                         />
@@ -288,13 +288,13 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
         )}
 
         {funnel && (
-          <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5" data-testid="report-funnel">
+          <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="report-funnel">
             <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-              <Layers size={16} className="text-[#D4AF37]" /> Konverteringstrakt
+              <Layers size={16} className="text-[var(--portal-accent)]" /> Konverteringstrakt
             </h3>
             <div className="space-y-3">
               {[
-                { label: "Landing", value: funnel.landing, color: "bg-[#D4AF37]" },
+                { label: "Landing", value: funnel.landing, color: "bg-[var(--portal-accent)]" },
                 { label: "Produktvisning", value: funnel.productView, color: "bg-amber-500" },
                 { label: "Bestilling", value: funnel.checkoutStart, color: "bg-orange-500" },
                 { label: "Kjop", value: funnel.checkoutComplete, color: "bg-emerald-500" },

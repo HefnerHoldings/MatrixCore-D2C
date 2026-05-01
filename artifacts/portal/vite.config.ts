@@ -3,18 +3,20 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 
-// Vita Pura Ads Portal — egen Vite-app for ad-partnere (ekstern brukergruppe,
-// IKKE intern admin-staff). Bygger til `dist/portal-vita-pura-ads/` og
-// deployes på egen subdomene (planlagt: `partner.vitapura.no` /
-// `ads.vitapura.no`). Snakker med admin-API-et via `/api/partner/*`.
+// Generisk partner-portal — én Vite-app som kan serve _alle_ partnere/
+// fronter. Tenant utledes ved oppstart fra:
+//   1. `?tenant=<slug>` query-parameter (enkel for testing/dev)
+//   2. `/t/<slug>/...` sti-prefiks (når én subdomene-deploy serverer flere)
+//   3. Subdomene (f.eks. `vita-pura.partner.matrixcore.no` → `vita-pura`)
+// Branding (logo, primærfarge, navn) hentes runtime fra
+// `/api/storefront/v1/theme` — ingen hardkoding pr. partner i bundlen.
 //
-// Følger samme split-mønster som Royal Tan-storefronten (Task #528):
-// ingen avhengighet til admin-shellet, ingen delt Vite-config, ingen
-// shadcn/ui — kun de få bibliotekene som brukes direkte i portalen.
+// Bygger til `dist/portal/` og deployes på én eller flere subdomener.
+// Snakker med admin-API-et via `/api/partner/*`. Ingen avhengighet til
+// admin-shellet eller -bundlen.
 //
-// I dev: `npm run dev --workspace artifacts/portal-vita-pura-ads`.
-// API-kall til `/api/partner/*` proxies til admin-serveren via
-// `server.proxy` under.
+// I dev: `npm run dev --workspace artifacts/portal` (port 5182).
+// API-kall til `/api/*` proxies til admin-serveren via `server.proxy`.
 const repoRoot = path.resolve(__dirname, "../..");
 
 export default defineConfig({
@@ -42,7 +44,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: path.resolve(repoRoot, "dist/portal-vita-pura-ads"),
+    outDir: path.resolve(repoRoot, "dist/portal"),
     emptyOutDir: true,
   },
 });

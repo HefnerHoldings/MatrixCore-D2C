@@ -32,7 +32,7 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <div className="w-8 h-8 border-2 border-[#D4AF37]/20 border-t-[#D4AF37] rounded-full animate-spin" />
+        <div className="w-8 h-8 border-2 border-[var(--portal-accent)]/20 border-t-[var(--portal-accent)] rounded-full animate-spin" />
       </div>
     );
   }
@@ -45,7 +45,7 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
       </div>
 
       {pages.length === 0 ? (
-        <div className="text-center py-16 bg-[#242424] rounded-lg border border-stone-700/50">
+        <div className="text-center py-16 bg-[var(--portal-card)] rounded-lg border border-stone-700/50">
           <FileText className="w-10 h-10 text-stone-600 mx-auto mb-3" />
           <p className="text-stone-400 mb-1">Ingen kampanjesider tilgjengelig</p>
           <p className="text-xs text-stone-500">Kampanjesider som er knyttet til dine kampanjer vil vises her.</p>
@@ -55,7 +55,7 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
           {pages.map((page) => (
             <div
               key={page.id}
-              className="bg-[#242424] border border-stone-700/50 rounded-lg p-4 hover:border-stone-600 transition-colors"
+              className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4 hover:border-stone-600 transition-colors"
               data-testid={`card-partner-campaign-page-${page.id}`}
             >
               <div className="flex items-start justify-between gap-4">
@@ -95,7 +95,7 @@ export function CampaignPages({ partner }: { partner: PartnerInfo }) {
                     href={`/lp/${page.slug}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="p-2 rounded-lg bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-[#D4AF37] transition-colors"
+                    className="p-2 rounded-lg bg-[var(--portal-accent)]/10 hover:bg-[var(--portal-accent)]/20 text-[var(--portal-accent)] transition-colors"
                     data-testid={`link-view-page-${page.id}`}
                   >
                     <ExternalLink className="w-4 h-4" />

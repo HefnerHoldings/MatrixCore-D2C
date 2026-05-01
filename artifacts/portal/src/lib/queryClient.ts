@@ -1,4 +1,15 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
+import { resolveTenant } from "./tenant";
+
+// Bygger headere som settes på _alle_ API-kall fra portalen. Når en
+// tenant-slug er løst lokalt, sender vi `x-front-slug` slik at server-
+// siden vet hvilken front denne portal-instansen viser data for. Header-
+// en respekteres av `frontMiddleware` på alle kunde-vendte ruter
+// (inkludert `/api/storefront/v1/theme` og `/api/partner/*`).
+function tenantHeaders(): Record<string, string> {
+  const t = resolveTenant();
+  return t.slug ? { "x-front-slug": t.slug } : {};
+}
 
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
@@ -12,9 +23,11 @@ export async function apiRequest(
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
+  const headers: Record<string, string> = { ...tenantHeaders() };
+  if (data) headers["Content-Type"] = "application/json";
   const res = await fetch(url, {
     method,
-    headers: data ? { "Content-Type": "application/json" } : {},
+    headers,
     body: data ? JSON.stringify(data) : undefined,
     credentials: "include",
   });
@@ -31,6 +44,7 @@ export const getQueryFn: <T>(options: {
   async ({ queryKey }) => {
     const res = await fetch(queryKey.join("/") as string, {
       credentials: "include",
+      headers: tenantHeaders(),
     });
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {

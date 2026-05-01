@@ -78,7 +78,7 @@ function AssetCard({ variant, campaign }: { variant: CreativeVariant; campaign?:
   const [showDetails, setShowDetails] = useState(false);
 
   return (
-    <div className="bg-[#1a1a1a] border border-stone-700 rounded-lg overflow-hidden" data-testid={`creative-asset-${variant.id}`}>
+    <div className="bg-[var(--portal-card-deep)] border border-stone-700 rounded-lg overflow-hidden" data-testid={`creative-asset-${variant.id}`}>
       {variant.imageUrl ? (
         <div className="aspect-video bg-black flex items-center justify-center overflow-hidden relative group">
           <img
@@ -93,7 +93,7 @@ function AssetCard({ variant, campaign }: { variant: CreativeVariant; campaign?:
               download
               target="_blank"
               rel="noopener noreferrer"
-              className="opacity-0 group-hover:opacity-100 transition-opacity p-2 bg-[#D4AF37] text-black rounded-full"
+              className="opacity-0 group-hover:opacity-100 transition-opacity p-2 bg-[var(--portal-accent)] text-black rounded-full"
               onClick={(e) => e.stopPropagation()}
               data-testid={`download-asset-${variant.id}`}
             >
@@ -102,7 +102,7 @@ function AssetCard({ variant, campaign }: { variant: CreativeVariant; campaign?:
           </div>
         </div>
       ) : (
-        <div className="aspect-video bg-[#0C0C0C] flex items-center justify-center">
+        <div className="aspect-video bg-[var(--portal-bg)] flex items-center justify-center">
           <FileText size={32} className="text-stone-600" />
         </div>
       )}
@@ -110,7 +110,7 @@ function AssetCard({ variant, campaign }: { variant: CreativeVariant; campaign?:
       <div className="p-3 space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-[#D4AF37]">Variant {variant.variantLabel}</span>
+            <span className="text-xs font-bold text-[var(--portal-accent)]">Variant {variant.variantLabel}</span>
             {variant.adFormat && (
               <span className="text-[9px] px-1.5 py-0.5 bg-stone-800 text-stone-400 uppercase">{variant.adFormat}</span>
             )}
@@ -162,7 +162,7 @@ function AssetCard({ variant, campaign }: { variant: CreativeVariant; campaign?:
             {variant.callToAction && (
               <div className="flex items-center gap-2">
                 <span className="text-[9px] text-stone-500">CTA:</span>
-                <span className="text-xs text-[#D4AF37]">{variant.callToAction}</span>
+                <span className="text-xs text-[var(--portal-accent)]">{variant.callToAction}</span>
                 <CopyButton text={variant.callToAction} label="cta" />
               </div>
             )}
@@ -195,7 +195,7 @@ function AssetCard({ variant, campaign }: { variant: CreativeVariant; campaign?:
               download
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 px-2 py-1.5 text-[10px] bg-[#D4AF37] hover:bg-[#C4A030] text-black rounded font-medium transition-colors"
+              className="flex items-center gap-1 px-2 py-1.5 text-[10px] bg-[var(--portal-accent)] hover:bg-[var(--portal-accent-hover)] text-black rounded font-medium transition-colors"
               data-testid={`button-download-${variant.id}`}
             >
               <Download size={10} /> Last ned
@@ -238,14 +238,14 @@ function RequestForm({
   });
 
   return (
-    <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-4 space-y-3" data-testid="form-variant-request">
+    <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4 space-y-3" data-testid="form-variant-request">
       <h3 className="text-sm font-bold text-white">Be om nye varianter</h3>
       <div>
         <label className="block text-[10px] font-medium text-stone-400 mb-1">Kampanje</label>
         <select
           value={campaignId}
           onChange={(e) => setCampaignId(e.target.value)}
-          className="w-full bg-[#1a1a1a] border border-stone-700 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+          className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-[var(--portal-accent)]"
           data-testid="select-campaign"
         >
           {campaigns.map(c => (
@@ -259,7 +259,7 @@ function RequestForm({
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="F.eks. ny vinkel for sommerkampanje, annet format, ny tekstvariant..."
-          className="w-full bg-[#1a1a1a] border border-stone-700 rounded px-3 py-2 text-xs text-white placeholder:text-stone-500 focus:outline-none focus:border-[#D4AF37] min-h-[80px]"
+          className="w-full bg-[var(--portal-card-deep)] border border-stone-700 rounded px-3 py-2 text-xs text-white placeholder:text-stone-500 focus:outline-none focus:border-[var(--portal-accent)] min-h-[80px]"
           data-testid="input-request-description"
         />
       </div>
@@ -270,7 +270,7 @@ function RequestForm({
         <button
           onClick={() => createMutation.mutate()}
           disabled={createMutation.isPending || !campaignId || description.length < 3}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-[#D4AF37] hover:bg-[#C4A030] text-black rounded font-medium disabled:opacity-50 transition-colors"
+          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-[var(--portal-accent)] hover:bg-[var(--portal-accent-hover)] text-black rounded font-medium disabled:opacity-50 transition-colors"
           data-testid="button-submit-request"
         >
           {createMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <MessageSquarePlus size={12} />}
@@ -332,7 +332,7 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
         </div>
         <button
           onClick={() => setShowRequestForm(true)}
-          className="flex items-center gap-1.5 px-3 py-2 text-xs bg-[#D4AF37] hover:bg-[#C4A030] text-black rounded font-medium transition-colors"
+          className="flex items-center gap-1.5 px-3 py-2 text-xs bg-[var(--portal-accent)] hover:bg-[var(--portal-accent-hover)] text-black rounded font-medium transition-colors"
           data-testid="button-request-variant"
         >
           <MessageSquarePlus size={14} /> Be om varianter
@@ -344,8 +344,8 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
           onClick={() => setActiveTab("assets")}
           className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded transition-colors ${
             activeTab === "assets"
-              ? "bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40"
-              : "bg-[#1a1a1a] border border-stone-700 text-stone-400 hover:border-stone-500"
+              ? "bg-[var(--portal-accent)]/20 text-[var(--portal-accent)] border border-[var(--portal-accent)]/40"
+              : "bg-[var(--portal-card-deep)] border border-stone-700 text-stone-400 hover:border-stone-500"
           }`}
           data-testid="tab-assets"
         >
@@ -355,8 +355,8 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
           onClick={() => setActiveTab("requests")}
           className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded transition-colors ${
             activeTab === "requests"
-              ? "bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40"
-              : "bg-[#1a1a1a] border border-stone-700 text-stone-400 hover:border-stone-500"
+              ? "bg-[var(--portal-accent)]/20 text-[var(--portal-accent)] border border-[var(--portal-accent)]/40"
+              : "bg-[var(--portal-card-deep)] border border-stone-700 text-stone-400 hover:border-stone-500"
           }`}
           data-testid="tab-requests"
         >
@@ -378,8 +378,8 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
                 onClick={() => setCampaignFilter("all")}
                 className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
                   campaignFilter === "all"
-                    ? "bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40"
-                    : "bg-[#1a1a1a] border border-stone-700 text-stone-400 hover:border-stone-500"
+                    ? "bg-[var(--portal-accent)]/20 text-[var(--portal-accent)] border border-[var(--portal-accent)]/40"
+                    : "bg-[var(--portal-card-deep)] border border-stone-700 text-stone-400 hover:border-stone-500"
                 }`}
                 data-testid="filter-all"
               >
@@ -393,8 +393,8 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
                     onClick={() => setCampaignFilter(c.id)}
                     className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
                       campaignFilter === c.id
-                        ? "bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40"
-                        : "bg-[#1a1a1a] border border-stone-700 text-stone-400 hover:border-stone-500"
+                        ? "bg-[var(--portal-accent)]/20 text-[var(--portal-accent)] border border-[var(--portal-accent)]/40"
+                        : "bg-[var(--portal-card-deep)] border border-stone-700 text-stone-400 hover:border-stone-500"
                     }`}
                     data-testid={`filter-campaign-${c.id}`}
                   >
@@ -422,7 +422,7 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
               <Loader2 size={24} className="animate-spin text-stone-500" />
             </div>
           ) : filteredVariants.length === 0 ? (
-            <div className="bg-[#1a1a1a] border border-stone-700 rounded-lg p-12 text-center">
+            <div className="bg-[var(--portal-card-deep)] border border-stone-700 rounded-lg p-12 text-center">
               <Image size={40} className="mx-auto text-stone-600 mb-3" />
               <p className="text-sm text-stone-400">Ingen godkjente assets tilgjengelig.</p>
               <p className="text-xs text-stone-500 mt-1">Admin vil gjøre assets synlige for deg etter godkjenning.</p>
@@ -448,7 +448,7 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
               <Loader2 size={24} className="animate-spin text-stone-500" />
             </div>
           ) : requests.length === 0 ? (
-            <div className="bg-[#1a1a1a] border border-stone-700 rounded-lg p-12 text-center">
+            <div className="bg-[var(--portal-card-deep)] border border-stone-700 rounded-lg p-12 text-center">
               <MessageSquarePlus size={40} className="mx-auto text-stone-600 mb-3" />
               <p className="text-sm text-stone-400">Ingen forespørsler ennå.</p>
               <p className="text-xs text-stone-500 mt-1">Bruk "Be om varianter"-knappen for å sende en forespørsel.</p>
@@ -458,7 +458,7 @@ export function Assets({ partner }: { partner: PartnerInfo }) {
               const statusCfg = STATUS_CONFIG[req.status] || STATUS_CONFIG.requested;
               const StatusIcon = statusCfg.icon;
               return (
-                <div key={req.id} className="bg-[#1a1a1a] border border-stone-700 rounded-lg p-4" data-testid={`variant-request-${req.id}`}>
+                <div key={req.id} className="bg-[var(--portal-card-deep)] border border-stone-700 rounded-lg p-4" data-testid={`variant-request-${req.id}`}>
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
                       <div className="flex items-center gap-2 mb-1">

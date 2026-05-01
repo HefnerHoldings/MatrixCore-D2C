@@ -33,12 +33,12 @@ function KpiCard({ label, value, icon, accent }: {
   label: string; value: string; icon: React.ReactNode; accent?: boolean;
 }) {
   return (
-    <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-4" data-testid={`kpi-${label.toLowerCase().replace(/\s+/g, "-")}`}>
+    <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4" data-testid={`kpi-${label.toLowerCase().replace(/\s+/g, "-")}`}>
       <div className="flex items-center gap-2 text-stone-400 mb-2">
         {icon}
         <span className="text-xs font-medium">{label}</span>
       </div>
-      <p className={`text-xl font-bold ${accent ? "text-[#D4AF37]" : "text-white"}`}>{value}</p>
+      <p className={`text-xl font-bold ${accent ? "text-[var(--portal-accent)]" : "text-white"}`}>{value}</p>
     </div>
   );
 }
@@ -95,13 +95,13 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
           <h2 className="text-lg font-bold text-white" data-testid="text-oversikt-title">Ytelse siste {periodLabels[period]}</h2>
           <p className="text-xs text-stone-500 mt-0.5">Oppdateres hvert 5. min</p>
         </div>
-        <div className="flex gap-1 bg-[#242424] border border-stone-700/50 rounded-lg p-1">
+        <div className="flex gap-1 bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-1">
           {(["7", "30", "90"] as Period[]).map(p => (
             <button
               key={p}
               onClick={() => setPeriod(p)}
               className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-                period === p ? "bg-[#D4AF37] text-black" : "text-stone-400 hover:text-white"
+                period === p ? "bg-[var(--portal-accent)] text-black" : "text-stone-400 hover:text-white"
               }`}
               data-testid={`button-period-${p}`}
             >
@@ -114,7 +114,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
       {isLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="bg-[#242424] border border-stone-700/50 rounded-lg p-4 animate-pulse">
+            <div key={i} className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-4 animate-pulse">
               <div className="h-3 bg-stone-700 rounded w-20 mb-3" />
               <div className="h-6 bg-stone-700 rounded w-16" />
             </div>
@@ -122,29 +122,29 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
         </div>
       ) : overview ? (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KpiCard label="Besokende" value={fmt(overview.visitors)} icon={<Users size={14} className="text-[#D4AF37]" />} />
-          <KpiCard label="Unike besokende" value={fmt(overview.uniqueVisitors)} icon={<Users size={14} className="text-[#D4AF37]" />} />
-          <KpiCard label="Sidevisninger" value={fmt(overview.pageViews)} icon={<Eye size={14} className="text-[#D4AF37]" />} />
+          <KpiCard label="Besokende" value={fmt(overview.visitors)} icon={<Users size={14} className="text-[var(--portal-accent)]" />} />
+          <KpiCard label="Unike besokende" value={fmt(overview.uniqueVisitors)} icon={<Users size={14} className="text-[var(--portal-accent)]" />} />
+          <KpiCard label="Sidevisninger" value={fmt(overview.pageViews)} icon={<Eye size={14} className="text-[var(--portal-accent)]" />} />
           <KpiCard label="Konverteringer" value={fmt(overview.conversions)} icon={<ShoppingCart size={14} className="text-emerald-400" />} />
-          <KpiCard label="Konv.rate" value={`${overview.conversionRate}%`} icon={<MousePointerClick size={14} className="text-[#D4AF37]" />} />
-          <KpiCard label="Inntekt" value={formatKr(overview.revenue)} icon={<DollarSign size={14} className="text-[#D4AF37]" />} accent />
-          <KpiCard label="CTR" value={overview.pagesPerSession > 0 ? `${overview.pagesPerSession}` : "0"} icon={<Target size={14} className="text-[#D4AF37]" />} />
-          <KpiCard label="ROAS" value={overview.revenue > 0 ? `${(overview.revenue / Math.max(1, overview.visitors)).toFixed(1)}` : "-"} icon={<BarChart3 size={14} className="text-[#D4AF37]" />} />
+          <KpiCard label="Konv.rate" value={`${overview.conversionRate}%`} icon={<MousePointerClick size={14} className="text-[var(--portal-accent)]" />} />
+          <KpiCard label="Inntekt" value={formatKr(overview.revenue)} icon={<DollarSign size={14} className="text-[var(--portal-accent)]" />} accent />
+          <KpiCard label="CTR" value={overview.pagesPerSession > 0 ? `${overview.pagesPerSession}` : "0"} icon={<Target size={14} className="text-[var(--portal-accent)]" />} />
+          <KpiCard label="ROAS" value={overview.revenue > 0 ? `${(overview.revenue / Math.max(1, overview.visitors)).toFixed(1)}` : "-"} icon={<BarChart3 size={14} className="text-[var(--portal-accent)]" />} />
         </div>
       ) : null}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {trends && trends.length > 0 && (
-          <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5" data-testid="trend-chart">
+          <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="trend-chart">
             <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-              <TrendingUp size={16} className="text-[#D4AF37]" />
+              <TrendingUp size={16} className="text-[var(--portal-accent)]" />
               Daglig trend
             </h3>
             <div className="space-y-3">
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[10px] text-stone-400">Besok</span>
-                  <span className="text-[10px] text-[#D4AF37]">{fmt(trends.reduce((s, d) => s + d.sessions, 0))} totalt</span>
+                  <span className="text-[10px] text-[var(--portal-accent)]">{fmt(trends.reduce((s, d) => s + d.sessions, 0))} totalt</span>
                 </div>
                 <div className="flex items-end gap-0.5 h-16">
                   {trends.map((d) => {
@@ -152,7 +152,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
                     return (
                       <div key={`s-${d.date}`} className="flex-1 flex flex-col justify-end">
                         <div
-                          className="w-full bg-[#D4AF37] rounded-t-sm transition-all hover:bg-[#E5C040]"
+                          className="w-full bg-[var(--portal-accent)] rounded-t-sm transition-all hover:bg-[#E5C040]"
                           style={{ height: `${(d.sessions / maxS) * 56}px`, minHeight: d.sessions > 0 ? "2px" : "0" }}
                           title={`${d.date}: ${d.sessions} besok`}
                         />
@@ -190,14 +190,14 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
         )}
 
         {funnel && (
-          <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5" data-testid="funnel-viz">
+          <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="funnel-viz">
             <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-              <Layers size={16} className="text-[#D4AF37]" />
+              <Layers size={16} className="text-[var(--portal-accent)]" />
               Konverteringstrakt
             </h3>
             <div className="space-y-3">
               {[
-                { label: "Landing", value: funnel.landing, color: "bg-[#D4AF37]" },
+                { label: "Landing", value: funnel.landing, color: "bg-[var(--portal-accent)]" },
                 { label: "Produktvisning", value: funnel.productView, color: "bg-amber-500" },
                 { label: "Bestilling startet", value: funnel.checkoutStart, color: "bg-orange-500" },
                 { label: "Kjop fullfort", value: funnel.checkoutComplete, color: "bg-emerald-500" },
@@ -232,9 +232,9 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
       </div>
 
       {campaignsData && campaignsData.length > 0 && (
-        <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5" data-testid="top-campaigns-table">
+        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5" data-testid="top-campaigns-table">
           <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-            <Megaphone size={16} className="text-[#D4AF37]" />
+            <Megaphone size={16} className="text-[var(--portal-accent)]" />
             Topp kampanjer
           </h3>
           <div className="overflow-x-auto">
@@ -259,7 +259,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
                       }`}>{c.status}</span>
                     </td>
                     <td className="py-2 pr-3 text-right text-white">{fmt(c.totalConversions || 0)}</td>
-                    <td className="py-2 text-right text-[#D4AF37] font-medium">{formatKr(c.totalRevenue || 0)}</td>
+                    <td className="py-2 text-right text-[var(--portal-accent)] font-medium">{formatKr(c.totalRevenue || 0)}</td>
                   </tr>
                 ))}
               </tbody>

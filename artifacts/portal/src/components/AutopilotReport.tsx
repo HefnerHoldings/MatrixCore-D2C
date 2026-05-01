@@ -48,7 +48,7 @@ export function AutopilotReport() {
 
   if (isLoading) {
     return (
-      <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5 animate-pulse" data-testid="loading-autopilot-report">
+      <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5 animate-pulse" data-testid="loading-autopilot-report">
         <div className="h-5 bg-stone-700 rounded w-1/3 mb-4" />
         <div className="h-20 bg-stone-700/50 rounded" />
       </div>
@@ -59,27 +59,27 @@ export function AutopilotReport() {
 
   return (
     <div className="space-y-4" data-testid="panel-partner-autopilot">
-      <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5">
+      <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5">
         <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-          <Zap size={16} className="text-[#D4AF37]" />
+          <Zap size={16} className="text-[var(--portal-accent)]" />
           Ukentlig Autopilot
         </h3>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-          <div className="bg-[#1a1a1a] rounded-lg p-3 text-center">
+          <div className="bg-[var(--portal-card-deep)] rounded-lg p-3 text-center">
             <div className="text-2xl font-bold text-white">{data.totalAssetsGenerated}</div>
             <div className="text-[10px] text-stone-400 mt-0.5">Generert totalt</div>
           </div>
-          <div className="bg-[#1a1a1a] rounded-lg p-3 text-center">
+          <div className="bg-[var(--portal-card-deep)] rounded-lg p-3 text-center">
             <div className="text-2xl font-bold text-green-400">{data.approvedAssets}</div>
             <div className="text-[10px] text-stone-400 mt-0.5">Godkjent</div>
           </div>
-          <div className="bg-[#1a1a1a] rounded-lg p-3 text-center">
+          <div className="bg-[var(--portal-card-deep)] rounded-lg p-3 text-center">
             <div className="text-2xl font-bold text-amber-400">{data.pendingAssets}</div>
             <div className="text-[10px] text-stone-400 mt-0.5">Venter</div>
           </div>
-          <div className="bg-[#1a1a1a] rounded-lg p-3 text-center">
-            <div className="text-2xl font-bold text-[#D4AF37]">
+          <div className="bg-[var(--portal-card-deep)] rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold text-[var(--portal-accent)]">
               {data.weeklyStats?.qualityGatePassRate != null ? `${data.weeklyStats.qualityGatePassRate}%` : "—"}
             </div>
             <div className="text-[10px] text-stone-400 mt-0.5">Quality Gate</div>
@@ -114,16 +114,16 @@ export function AutopilotReport() {
       </div>
 
       {data.topRecommendations.length > 0 && (
-        <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-5">
+        <div className="bg-[var(--portal-card)] border border-stone-700/50 rounded-lg p-5">
           <h3 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
-            <Target size={16} className="text-[#D4AF37]" />
+            <Target size={16} className="text-[var(--portal-accent)]" />
             Targeting-anbefalinger
           </h3>
           <div className="space-y-2">
             {data.topRecommendations.map((rec, i) => {
               const Icon = ASSET_ICONS[rec.assetType] || FileText;
               return (
-                <div key={i} className="flex items-center gap-3 bg-[#1a1a1a] rounded-lg p-3" data-testid={`card-recommendation-${i}`}>
+                <div key={i} className="flex items-center gap-3 bg-[var(--portal-card-deep)] rounded-lg p-3" data-testid={`card-recommendation-${i}`}>
                   <div className="w-8 h-8 bg-stone-800 rounded-lg flex items-center justify-center flex-shrink-0">
                     <Icon size={14} className="text-stone-400" />
                   </div>
