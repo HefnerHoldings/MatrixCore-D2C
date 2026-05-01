@@ -267,8 +267,14 @@ export async function processInventorySync(): Promise<void> {
   const ONE_HOUR = 60 * 60 * 1000;
   if (now - lastInventorySyncAt < ONE_HOUR) return;
 
-  // Skip silently if WooCommerce credentials are not configured.
-  if (!process.env.WOOCOMMERCE_CONSUMER_KEY || !process.env.WOOCOMMERCE_CONSUMER_SECRET) {
+  // Skip stille hvis WooCommerce ikke er koblet til (DB eller env).
+  // Bruker samme creds-loader som wooFetch for å unngå å kalle Woo
+  // bare for å få "ikke koblet til"-feil i loggen.
+  const { getActiveWooCredentials } = await import(
+    "../services/woocommerce/credentials"
+  );
+  const creds = await getActiveWooCredentials();
+  if (!creds) {
     return;
   }
 
@@ -291,6 +297,15 @@ export async function processSubscriptionSync(): Promise<void> {
   const today = now.toISOString().split("T")[0];
 
   if (hour !== 4 || lastSubscriptionSyncRun === today) return;
+
+  // Samme guard som inventory-sync — ikke ring Woo når den er frakoblet.
+  const { getActiveWooCredentials } = await import(
+    "../services/woocommerce/credentials"
+  );
+  const creds = await getActiveWooCredentials();
+  if (!creds) {
+    return;
+  }
 
   try {
     console.log("[Scheduler] Running subscription sync...");
