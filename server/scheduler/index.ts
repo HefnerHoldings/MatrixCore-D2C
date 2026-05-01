@@ -371,10 +371,21 @@ async function runWeeklyTasks(): Promise<void> {
 let lastFullHistorySync = 0;
 
 async function processCustomerHistorySync(isFull: boolean): Promise<void> {
+  // Skip stille hvis Woo ikke er koblet til — kunde-historikk-synken henter
+  // ordrer fra Woo. Uten kobling vil den bare logge feil hver runde.
+  const { getActiveWooCredentials } = await import(
+    "../services/woocommerce/credentials"
+  );
+  const creds = await getActiveWooCredentials();
+  if (!creds) return;
+
   try {
     const { syncCustomerHistory } = await import("../customer-intelligence");
     const result = await syncCustomerHistory(!isFull);
-    logger.info("Scheduler", `Kundehistorikk ${isFull ? "full" : "inkrementell"} synk: ${result.total} kunder, ${result.newCustomers} nye, ${result.highRisk} høyrisiko, ${result.criticalRisk} kritisk`);
+    logger.info(
+      "Scheduler",
+      `Kundehistorikk ${isFull ? "full" : "inkrementell"} synk: ${result.total} kunder, ${result.newCustomers} nye, ${result.highRisk} høyrisiko, ${result.criticalRisk} kritisk`,
+    );
   } catch (error: unknown) {
     logger.error("Scheduler", "Customer history sync error", { error: String(error) });
   }
