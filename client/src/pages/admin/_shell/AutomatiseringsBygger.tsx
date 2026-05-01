@@ -327,9 +327,59 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // Baseline-snapshot for dirty-deteksjon. Oppdateres etter vellykket
   // lagring slik at "Save → Run nå" kan kjøres uten å lukke editoren.
   const [baseline, setBaseline] = useState<string>(() => JSON.stringify(initial));
+  // Task #669 — Liten undo/redo-stack for node-posisjoner og auto-layout.
+  // Vi snapshotter bare `nodes` (posisjoner + felt) — config-redigering går
+  // gjennom egne input-felt og dekkes ikke av Ctrl+Z (samme oppførsel som
+  // f.eks. Figma der formularverdier har sin egen undo-historikk).
+  const UNDO_LIMIT = 50;
+  const [undoStack, setUndoStack] = useState<CanvasNode[][]>([]);
+  const [redoStack, setRedoStack] = useState<CanvasNode[][]>([]);
+  // Snapshot av `nodes` ved drag-start. Brukes til å pushe ÉN entry per
+  // dra-operasjon (i stedet for én per pointermove) når brukeren slipper.
+  const dragStartNodesRef = useRef<CanvasNode[] | null>(null);
   // Resync baseline hvis flow.id endres (åpne en annen flow uten unmount).
-  useEffect(() => { setBaseline(JSON.stringify(initial)); }, [initial]);
+  // Stacken nullstilles også, ellers ville Ctrl+Z fra én flow snikt seg
+  // inn i en annen.
+  useEffect(() => {
+    setBaseline(JSON.stringify(initial));
+    setUndoStack([]);
+    setRedoStack([]);
+  }, [initial]);
   const dirty = JSON.stringify({ nodes, edges }) !== baseline;
+
+  function snapshotNodes(arr: CanvasNode[]): CanvasNode[] {
+    return arr.map((n) => ({ ...n, config: { ...(n.config ?? {}) } }));
+  }
+  function pushUndoSnapshot(prev: CanvasNode[]) {
+    setUndoStack((s) => {
+      const next = [...s, snapshotNodes(prev)];
+      if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
+      return next;
+    });
+    setRedoStack([]);
+  }
+  function undo() {
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setRedoStack((r) => {
+      const next = [...r, snapshotNodes(nodes)];
+      if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
+      return next;
+    });
+    setUndoStack((s) => s.slice(0, -1));
+    setNodes(last);
+  }
+  function redo() {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setUndoStack((s) => {
+      const out = [...s, snapshotNodes(nodes)];
+      if (out.length > UNDO_LIMIT) out.splice(0, out.length - UNDO_LIMIT);
+      return out;
+    });
+    setRedoStack((r) => r.slice(0, -1));
+    setNodes(next);
+  }
 
   // Forhåndshent siste run for å vise besøkte noder fra forrige kjøring.
   useEffect(() => {
@@ -463,6 +513,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     dragOffset.current = { dx: e.clientX - rect.left - n.x, dy: e.clientY - rect.top - n.y };
+    // Task #669 — snapshot posisjonene FØR dragingen starter, slik at vi
+    // pusher én undo-entry per slipp (ikke én per pointermove).
+    dragStartNodesRef.current = snapshotNodes(nodes);
     setDragId(n.id);
     setSelectedId(n.id);
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -478,8 +531,54 @@ function FlowEditor({ flow, onClose, onSaved }: {
     updateNode(dragId, { x, y });
   }
   function onPointerUpCanvas() {
+    // Task #669 — Push pre-drag snapshot til undo-stacken kun hvis
+    // brukeren faktisk flyttet noden (ellers blir et rent klikk en
+    // "tom" undo-entry som er forvirrende). Sammenligner posisjoner
+    // mot snapshotet vi tok i onPointerDownNode.
+    if (dragId && dragStartNodesRef.current) {
+      const before = dragStartNodesRef.current;
+      const moved = nodes.some((n) => {
+        const b = before.find((x) => x.id === n.id);
+        return !b || b.x !== n.x || b.y !== n.y;
+      });
+      if (moved) {
+        setUndoStack((s) => {
+          const next = [...s, before];
+          if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
+          return next;
+        });
+        setRedoStack([]);
+      }
+    }
+    dragStartNodesRef.current = null;
     setDragId(null);
   }
+
+  // Task #669 — Globale keyboard-snarveier. Ctrl/Cmd+Z = angre,
+  // Ctrl/Cmd+Shift+Z eller Ctrl+Y = gjør om. Vi avstår når fokuset er
+  // i et input/textarea/contentEditable-felt slik at brukeren kan
+  // angre tekst-redigering der naturlig.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        if (undoStack.length === 0) return;
+        e.preventDefault();
+        undo();
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        if (redoStack.length === 0) return;
+        e.preventDefault();
+        redo();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [undoStack, redoStack, nodes]);
 
   async function onSave() {
     setSaving(true); setError(null);
@@ -491,6 +590,11 @@ function FlowEditor({ flow, onClose, onSaved }: {
       // tilbakestiller `dirty` slik at admin kan klikke "Kjør nå" rett
       // etter "Lagre" uten å lukke editoren.
       setBaseline(JSON.stringify({ nodes, edges }));
+      // Task #669 — Nullstill undo/redo-historikk etter vellykket lagring.
+      // Den nye serverversjonen er nå "sannheten", så å angre tilbake til
+      // en pre-save-tilstand ville vært misvisende.
+      setUndoStack([]);
+      setRedoStack([]);
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -506,6 +610,10 @@ function FlowEditor({ flow, onClose, onSaved }: {
       if (dirty) {
         await adminModulesApi.updateAutomationFlow(flow.id, { nodes, edges });
         setBaseline(JSON.stringify({ nodes, edges }));
+        // Task #669 — Som i onSave: serverversjonen er ny baseline,
+        // så undo/redo-historikken er ikke lenger meningsfull.
+        setUndoStack([]);
+        setRedoStack([]);
       }
       await adminModulesApi.runAutomationFlow(flow.id);
       // Hent siste run-rad for executed-listen (run-now skriver
@@ -546,8 +654,29 @@ function FlowEditor({ flow, onClose, onSaved }: {
         </div>
         <div className="flex items-center gap-2">
           {error && <span className="text-[12px] text-rose-600 mr-2" data-testid="text-flow-error">{error}</span>}
+          {/* Task #669 — Dedikerte angre/gjør om-knapper. Ctrl+Z og
+              Ctrl+Shift+Z fungerer også via global keydown-lytter. */}
           <button
-            onClick={() => setNodes((prev) => autoLayoutNodes(prev, edges))}
+            onClick={undo}
+            disabled={undoStack.length === 0}
+            className="text-sm border border-slate-200 text-slate-700 rounded-md px-2.5 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+            data-testid="btn-undo-flow"
+            title="Angre siste node-flytting eller auto-layout (Ctrl+Z)"
+          >↶ Angre</button>
+          <button
+            onClick={redo}
+            disabled={redoStack.length === 0}
+            className="text-sm border border-slate-200 text-slate-700 rounded-md px-2.5 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+            data-testid="btn-redo-flow"
+            title="Gjør om (Ctrl+Shift+Z)"
+          >↷ Gjør om</button>
+          <button
+            onClick={() => {
+              // Task #669 — Snapshot FØR auto-layout flytter alle nodene,
+              // slik at admin kan angre med Ctrl+Z eller knappen over.
+              pushUndoSnapshot(nodes);
+              setNodes(autoLayoutNodes(nodes, edges));
+            }}
             disabled={nodes.length === 0}
             className="text-sm border border-slate-200 text-slate-700 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
             data-testid="btn-auto-layout-flow"
