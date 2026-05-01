@@ -18,6 +18,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { cookieBannerConfig, consentLog } from "@shared/schema";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
+import { recordConsent } from "../services/consent-log";
 import crypto from "crypto";
 
 const TAG = "CookieBanner";
@@ -261,7 +262,13 @@ export function registerCookieBannerRoutes(app: Express): void {
             .update(`${ip}|${ua ?? ""}|${parsed.data.frontId ?? ""}`)
             .digest("hex").slice(0, 32);
 
-      const [logged] = await db.insert(consentLog).values({
+      // Task #565 — bruker felles `recordConsent`-helper. Banneret
+      // sender et komplett purposes-map, men helperen håndterer det
+      // identisk med SDKs partial-shape: nye nøkler vinner over
+      // eksisterende, og en ny rad med isCurrent=true skrives mens
+      // forrige rad markeres som ikke-gjeldende. Dette gir et felles
+      // skjema for begge skrivekildene.
+      const logged = await recordConsent({
         customerId,
         visitorHash,
         frontId: parsed.data.frontId ?? null,
@@ -270,7 +277,7 @@ export function registerCookieBannerRoutes(app: Express): void {
         source: parsed.data.source,
         ip,
         userAgent: ua,
-      }).returning();
+      });
       res.json({ id: logged.id, createdAt: logged.createdAt });
     } catch (err) {
       logger.error(TAG, "consent log failed", { error: String(err) });

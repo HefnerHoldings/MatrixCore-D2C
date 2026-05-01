@@ -116,6 +116,7 @@ interface SavedDb {
   insert?: typeof db.insert;
   update?: typeof db.update;
   delete?: typeof db.delete;
+  transaction?: typeof db.transaction;
 }
 const savedDb: SavedDb = {};
 
@@ -142,6 +143,16 @@ function stubDb(): void {
   savedDb.insert = db.insert;
   savedDb.update = db.update;
   savedDb.delete = db.delete;
+  savedDb.transaction = db.transaction;
+
+  // `db.transaction(fn)` skal bare delegere til samme stub-bare `db`-objekt
+  // i tester — vi har ikke en ekte PG-tilkobling. Drizzle-helperen
+  // `recordConsent` (Task #565) kjører select/insert/update inne i en
+  // transaksjon, så uten denne stuben treffer vi den ekte
+  // node-postgres-pool-en og henger.
+  (db as unknown as { transaction: unknown }).transaction = (async (
+    fn: (tx: typeof db) => Promise<unknown>,
+  ) => fn(db)) as unknown as typeof db.transaction;
 
   (db as unknown as { select: unknown }).select = ((_cols?: unknown) => ({
     from: (table: unknown) => makeSelectChain(table),
@@ -188,6 +199,7 @@ function restoreDb(): void {
   if (savedDb.insert) db.insert = savedDb.insert;
   if (savedDb.update) db.update = savedDb.update;
   if (savedDb.delete) db.delete = savedDb.delete;
+  if (savedDb.transaction) db.transaction = savedDb.transaction;
 }
 
 // ---------------------------------------------------------------------------

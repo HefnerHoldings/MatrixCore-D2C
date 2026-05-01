@@ -22,8 +22,7 @@ import crypto from "crypto";
 // gir kun namespace-eksportene (klassen), ikke selve metodene som er
 // klasse-felter på `DatabaseStorage`-instansen.
 import { storage } from "../storage";
-import { db } from "../db";
-import { consentLog } from "@shared/schema";
+import { recordConsent } from "../services/consent-log";
 import { logger } from "../logger";
 import { requireFrontFeature } from "../middleware/storefront-feature";
 import {
@@ -760,10 +759,20 @@ export function registerStorefrontV1Routes(app: Express): void {
     // Task #527 — vi skriver direkte til consent_log i stedet for å
     // forwarde, fordi v1-kontrakten har en finkornet shape (kind +
     // granted, per-kind) mens legacy-banneret skriver et helt purposes-
-    // map. Direkteskriving er enklere og bevarer kontraktens semantikk
-    // én-til-én. Vi setter `source = "api"` så admin-rapporter kan
-    // skille SDK-skrevne samtykker fra banner-klikk.
+    // map. Vi setter `source = "api"` så admin-rapporter kan skille
+    // SDK-skrevne samtykker fra banner-klikk.
+    //
+    // Task #565 — bruker felles `recordConsent`-helper i stedet for
+    // direkte INSERT. Helperen fletter den partial-shapen { kind: granted }
+    // inn i den siste raden for samme besøkende+front, slik at en bruker
+    // som klikker både i banneret og via SDK ikke produserer overlappende
+    // rader admin-rapporter må deduplisere.
     const v = parsed.data;
+    // Vi populerer ALLTID visitorHash — også når customerId er satt — slik
+    // at samme audit-rad fanger både innlogget identitet og session-
+    // fingeravtrykket. `recordConsent` matcher primært på customerId når
+    // den er satt, så det å ha visitorHash i tillegg skader ikke
+    // dedupliseringen.
     const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
       ?? crypto
         .createHash("sha256")
@@ -774,7 +783,7 @@ export function registerStorefrontV1Routes(app: Express): void {
       ?? req.ip
       ?? null;
     try {
-      const [row] = await db.insert(consentLog).values({
+      const result = await recordConsent({
         customerId: v.customerId ?? null,
         visitorHash,
         frontId: req.front?.front?.id ?? null,
@@ -782,8 +791,8 @@ export function registerStorefrontV1Routes(app: Express): void {
         source: "api",
         ip,
         userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
-      }).returning();
-      res.status(201).json({ id: row?.id ?? null, kind: v.kind, granted: v.granted });
+      });
+      res.status(201).json({ id: result.id, kind: v.kind, granted: v.granted });
     } catch (err) {
       logger.error("StorefrontV1", "consent: insert feilet", { error: String(err) });
       res.status(500).json({ error: "consent_persist_failed" });
