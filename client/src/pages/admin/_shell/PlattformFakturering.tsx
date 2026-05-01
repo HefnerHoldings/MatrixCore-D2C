@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, matrixcoreNav } from "./_shell";
 import { useAdminMe } from "@/hooks/useAdminMe";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.cyan;
 
@@ -368,9 +369,7 @@ export default function PlattformFakturering() {
             )}
 
             {overviewQuery.data?.fronts.length === 0 && (
-              <div className="px-4 py-6 text-center text-[11px] text-zinc-500" data-testid="text-overview-empty">
-                Ingen aktive fronter funnet.
-              </div>
+              <AdminEmptyState />
             )}
 
             {(overviewQuery.data?.fronts.length ?? 0) > 0 && (
@@ -504,9 +503,7 @@ export default function PlattformFakturering() {
               </div>
             )}
             {invoicesQuery.data?.invoices.length === 0 && (
-              <div className="px-4 py-6 text-center text-[11px] text-zinc-500" data-testid="text-invoices-empty">
-                Ingen plattform-fakturaer er generert enda.
-              </div>
+              <AdminEmptyState />
             )}
             {(invoicesQuery.data?.invoices.length ?? 0) > 0 && (
               <div className="overflow-x-auto">

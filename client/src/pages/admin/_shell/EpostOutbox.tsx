@@ -14,6 +14,7 @@ import {
   useEmailEngagementByKind,
   type CommunicationLogRow,
 } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.pink;
 
@@ -293,9 +294,7 @@ export default function EpostOutbox() {
           </div>
         )}
         {!isLoading && !isError && rows.length === 0 && (
-          <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-outbox-empty">
-            Ingen e-poster matcher filterne.
-          </div>
+          <AdminEmptyState />
         )}
         {!isLoading && !isError && rows.length > 0 && (
           <div className="overflow-x-auto">

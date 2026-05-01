@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
-import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import {
   formatRelative,
   useDisconnectGa4,
@@ -431,9 +431,7 @@ function PropertyCard({
           )}
 
           {!isLoading && !error && properties.length === 0 && (
-            <div className="text-[12px] text-slate-500" data-testid="ga4-property-empty">
-              Ingen GA4 properties funnet på denne Google-kontoen.
-            </div>
+            <AdminEmptyState />
           )}
 
           {properties.length > 0 && (
@@ -593,9 +591,7 @@ function SyncHistoryCard({
       )}
 
       {connected && !isLoading && !error && history.length === 0 && (
-        <div className="text-[12px] text-slate-500" data-testid="ga4-history-no-rows">
-          Ingen sync-data importert siste 30 dager. Trykk «Manuell sync» for å hente i går.
-        </div>
+        <AdminEmptyState />
       )}
 
       {connected && history.length > 0 && (

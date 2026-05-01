@@ -168,6 +168,17 @@ function gracefulShutdown(signal: string) {
     logger.warn("Boot", "Kunne ikke seede storefront-demo-fronten", { error: String(err) });
   }
 
+  // Task #638 — Hello-Front: selv-dokumenterende admin-mal med trygg demo-data.
+  // Restore-loop-vakten kjører ETTER ensureStorefrontDemoFront slik at vi ikke
+  // dupliserer arbeid hvis demo-fronten allerede holder admin-flatene "i live".
+  try {
+    const { ensureHelloFront, ensureAtLeastOneActiveFront } = await import("./seed-hello-front");
+    await ensureHelloFront();
+    await ensureAtLeastOneActiveFront();
+  } catch (err) {
+    logger.warn("Boot", "Kunne ikke seede Hello-Front", { error: String(err) });
+  }
+
   // Aktivér PSP billing-adaptere for abo-fornyelser hvis konfigurert.
   // Vi bruker en composite-adapter som per ordre/subscription velger
   // Vipps eller Stripe basert på siste betaling. Stripe er fallback.

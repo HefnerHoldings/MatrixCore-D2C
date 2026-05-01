@@ -1,7 +1,7 @@
 import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav, useNerveHubSelect, useNerveNavSelect } from "./_shell";
 import FrontOnboardingChecklist from "./FrontOnboardingChecklist";
 import type { HubKey } from "./_shell";
-import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import PulseToppen from "./_PulseToppen";
 import {
   formatNok,
@@ -451,9 +451,7 @@ export default function MatrixCorePanel() {
             />
           )}
           {activity.data && activity.data.length === 0 && (
-            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="activity-empty">
-              Ingen hendelser registrert ennå.
-            </div>
+            <AdminEmptyState />
           )}
           {activity.data && activity.data.length > 0 && (
             <ul className="space-y-3">

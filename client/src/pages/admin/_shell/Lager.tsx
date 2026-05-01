@@ -4,6 +4,7 @@ import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACC
 import { LagerDetaljDrawerOverlay, LagerRecord } from "./LagerDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { useProducts, useProductStats, useWooSyncStatus, formatRelative, rowKeyboardProps, type ProductRow } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
 
 // Task #450 — multi-warehouse matrise + transfer-wizard.
 interface WarehouseRow { id: string; code: string; name: string; isDefault: boolean; isActive: boolean }
@@ -344,9 +345,7 @@ export default function Lager() {
         {matrixQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-matrix-loading">Henter lager-matrise…</div>}
         {matrixQ.error && <div className="text-sm text-rose-700 px-3 py-2" data-testid="state-matrix-error">Kunne ikke hente: {(matrixQ.error as Error).message}</div>}
         {matrix && matrix.rows.length === 0 && (
-          <div className="text-sm text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100" data-testid="state-matrix-empty">
-            Ingen lagerbeholdning registrert ennå. Ved første order-decrement eller lager-justering vil rader dukke opp her.
-          </div>
+          <AdminEmptyState />
         )}
         {matrix && matrix.rows.length > 0 && (
           <div className="overflow-x-auto">
@@ -380,9 +379,7 @@ export default function Lager() {
       <Card title="Lager-overføringer" subtitle={transfersQ.data ? `${transfersQ.data.transfers.length} overføringer` : "Henter…"} className="col-span-12">
         {transfersQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-transfers-loading">Henter…</div>}
         {transfersQ.data && transfersQ.data.transfers.length === 0 && (
-          <div className="text-sm text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100" data-testid="state-transfers-empty">
-            Ingen overføringer registrert ennå.
-          </div>
+          <AdminEmptyState />
         )}
         {transfersQ.data && transfersQ.data.transfers.length > 0 && (
           <table className="w-full text-sm">

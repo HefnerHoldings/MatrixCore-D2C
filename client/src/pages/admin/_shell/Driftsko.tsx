@@ -67,6 +67,7 @@ import {
   type DriftJobStatus,
   type DriftSelection,
 } from "@/components/admin/DriftsKoTabell";
+import { AdminEmptyState } from "./_states";
 
 const GOLD = "#D4AF37";
 const accent = ACCENTS.amber;
@@ -1298,9 +1299,7 @@ function ScheduleRunHistorySection({
         </div>
       )}
       {!loading && !error && items.length === 0 && (
-        <div className="text-[11px] text-stone-500" data-testid="status-history-empty">
-          Ingen tidligere kjøringer for denne jobben.
-        </div>
+        <AdminEmptyState />
       )}
       {!loading && !error && items.length > 0 && (
         <ul className="divide-y divide-stone-100 border border-stone-200">

@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, koblingerNav, Card, StatusPill, ACCENTS } from "./_shell";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.violet;
 
@@ -208,9 +209,7 @@ export default function RegnskapsKonnektor() {
         <div className="col-span-7 space-y-4">
           <Card title="Installerte konnektorer">
             {installed.length === 0 && (
-              <div className="text-sm text-slate-500" data-testid="text-no-installed">
-                Ingen konnektorer installert enda. Velg en fra katalogen til høyre.
-              </div>
+              <AdminEmptyState />
             )}
             <div className="space-y-3">
               {installed.map((c) => {
@@ -320,7 +319,7 @@ export default function RegnskapsKonnektor() {
                 <div className="col-span-2">Tidspunkt</div>
               </div>
               {exports.length === 0 && (
-                <div className="text-sm text-slate-500 px-2 py-3" data-testid="text-no-exports">Ingen eksporter generert enda.</div>
+                <AdminEmptyState />
               )}
               {exports.map((e) => (
                 <div key={e.id} className="grid grid-cols-12 text-[12px] px-2 py-1.5 border-b border-slate-100 hover:bg-slate-50" data-testid={`row-export-${e.id}`}>

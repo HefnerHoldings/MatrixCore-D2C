@@ -8,6 +8,7 @@
 import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("pris-import");
@@ -206,7 +207,7 @@ export default function PrisImport() {
       <Card title="Tidligere importer" subtitle={history.length ? `${history.length} historiske kjøringer` : "Ingen historikk"} className="col-span-12">
         {historyQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-history-loading">Henter…</div>}
         {!historyQ.isLoading && history.length === 0 && (
-          <div className="text-sm text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100" data-testid="state-history-empty">Ingen importer ennå.</div>
+          <AdminEmptyState />
         )}
         {history.length > 0 && (
           <table className="w-full text-sm">

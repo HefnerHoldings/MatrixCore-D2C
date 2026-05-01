@@ -482,6 +482,9 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "setup",                 label: "Setup-wizard",         icon: <span>◐</span>, active: isActive("setup") },
         { id: "fronts",                label: "Fronter",              icon: <span>◧</span>, active: isActive("fronts") },
+        // Task #638 — Temaer-flate: Hello-Front-mal, kontrakt-sjekk per front,
+        // og "Tøm demo-data" for trygg overgang fra demo til produksjon.
+        { id: "temaer",                label: "Temaer",               icon: <span>◑</span>, active: isActive("temaer") },
         { id: "funksjoner-per-front",  label: "Funksjoner per front", icon: <span>⊞</span>, active: isActive("funksjoner-per-front") },
         // Task #607 — Network-admin og Plattform-fakturering er flyttet til
         // ORGANISASJON-seksjonen (gjemt bak superadmin-rolle-sjekk).

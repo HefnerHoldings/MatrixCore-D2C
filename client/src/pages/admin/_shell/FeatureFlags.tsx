@@ -7,6 +7,7 @@ import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.amber;
 
@@ -184,7 +185,7 @@ export default function FeatureFlags() {
           {flagsQ.isLoading && <div className="text-sm text-slate-500" data-testid="text-loading">Laster …</div>}
           {flagsQ.isError && <div className="text-sm text-rose-700" data-testid="text-error">Klarte ikke å hente flagg.</div>}
           {!flagsQ.isLoading && grouped.length === 0 && (
-            <div className="text-sm text-slate-500" data-testid="text-empty">Ingen flagg er definert. Klikk "Ny flagg-regel".</div>
+            <AdminEmptyState />
           )}
           <div className="space-y-4">
             {grouped.map(([key, list]) => (

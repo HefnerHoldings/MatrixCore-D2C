@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, ACCENTS, matrixcoreNav, StatusPill } from "./_shell";
 import { AiPolicyDetaljDrawerOverlay, AiPolicyRecord } from "./AiPolicyDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { ErrorBanner, LoadingPanel, MockDataDisclaimer, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, MockDataDisclaimer, describeError, AdminEmptyState } from "./_states";
 import { useAiProviderStatus, useAutopilotDashboard } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.cyan;
@@ -201,9 +201,7 @@ export default function AiPolicies() {
           <Card title="Policies" subtitle={`${policies.length} avledet fra autopilot + AI-status`} className="col-span-12">
             {provider.isLoading && <LoadingPanel label="Laster policies …" />}
             {!provider.isLoading && policies.length === 0 && (
-              <div className="text-[12px] text-slate-500 py-6 text-center" data-testid="state-empty-policies">
-                Ingen policies konfigurert.
-              </div>
+              <AdminEmptyState />
             )}
             {policies.length > 0 && (
               <ul className="divide-y divide-slate-100">

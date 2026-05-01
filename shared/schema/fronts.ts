@@ -124,6 +124,12 @@ export const fronts = pgTable("fronts", {
   provisioningProgress: jsonb("provisioning_progress").default(sql`'{}'::jsonb`),
   // Hvit-merket admin-konfigurasjon: { adminLogoUrl, adminPrimaryColor, adminFaviconUrl, ... }
   whiteLabelConfig: jsonb("white_label_config").default(sql`'{}'::jsonb`),
+  // Task #638 — Persistert kontrakt-status fra siste smoke-kjøring så
+  // Temaer-flaten kan vise "sist sjekket"-tidspunkt og status uten å
+  // re-kjøre smoke. Settes av POST /api/admin/temaer/contract-check.
+  contractCheckedAt: timestamp("contract_checked_at"),
+  contractStatus: text("contract_status"), // "ok" | "failed" | null
+  contractDetail: text("contract_detail"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

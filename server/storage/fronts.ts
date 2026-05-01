@@ -121,6 +121,11 @@ export async function ensureFrontProvisioningColumns(): Promise<void> {
   await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS provisioning_progress JSONB DEFAULT '{}'::jsonb`);
   await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS white_label_config JSONB DEFAULT '{}'::jsonb`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS fronts_admin_domain_idx ON fronts (custom_admin_domain)`);
+  // Task #638 — Hello-Front kontrakt-status persisteres på fronten slik at
+  // Temaer-flaten kan vise "sist sjekket"-tidspunkt uten å re-kjøre smoke-en.
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS contract_checked_at TIMESTAMP`);
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS contract_status TEXT`);
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS contract_detail TEXT`);
 }
 
 // Task #483 — Patch provisjonerings-progress for én front. Merger inn de nye

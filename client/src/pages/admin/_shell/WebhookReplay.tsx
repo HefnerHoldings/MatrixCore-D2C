@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, Card, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.violet;
 
@@ -479,9 +480,7 @@ function WebhookReplayPanel() {
             </div>
           )}
           {!fixturesQ.isLoading && fixtures.length === 0 && (
-            <div className="text-[12px] text-slate-500 italic" data-testid="text-no-fixtures">
-              Ingen fixtures for {provider}.
-            </div>
+            <AdminEmptyState />
           )}
           <ul className="space-y-2">
             {fixtures.map((fx) => {

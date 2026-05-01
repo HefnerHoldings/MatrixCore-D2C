@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
-import { ErrorBanner, LoadingPanel, EmptyPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, AdminEmptyState, describeError } from "./_states";
 import type { WorkflowRun, WorkflowNodeRun } from "@shared/schema";
 
 const accent = ACCENTS.violet ?? ACCENTS.cyan;
@@ -116,7 +116,7 @@ export default function WorkflowKjoringer() {
           ) : list.error ? (
             <ErrorBanner detail={describeError(list.error)} onRetry={() => list.refetch()} />
           ) : rows.length === 0 ? (
-            <EmptyPanel title="Ingen kjøringer enda" />
+            <AdminEmptyState pageKey="Workflows" />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-[12px]">

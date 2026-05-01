@@ -5,7 +5,7 @@ import { TeamMedlemDetaljDrawerOverlay, TeamMedlemRecord } from "./TeamMedlemDet
 import { useOverlayParam } from "./useOverlayParam";
 import { InviterMedlemModal } from "./InviterMedlemModal";
 import { useAdminTeam, useUserInvites, type AdminTeamMember, type UserInviteRow } from "@/hooks/useAdminApi";
-import { LoadingPanel, ErrorBanner, EmptyPanel, describeError } from "./_states";
+import { LoadingPanel, ErrorBanner, AdminEmptyState, describeError } from "./_states";
 
 const accent = ACCENTS.cyan;
 
@@ -215,11 +215,7 @@ export default function TeamRoller() {
               onRetry={() => teamQuery.refetch()}
             />
           ) : members.length === 0 ? (
-            <EmptyPanel
-              title="Ingen medlemmer ennå"
-              detail="Inviter ditt første team-medlem for å komme i gang."
-              testId="empty-team-members"
-            />
+            <AdminEmptyState testIdPrefix="empty-team-members" />
           ) : (
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">

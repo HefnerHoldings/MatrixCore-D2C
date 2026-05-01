@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, matrixcoreNav } from "./_shell";
 import { useAdminMe } from "@/hooks/useAdminMe";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.cyan;
 
@@ -164,9 +165,7 @@ export default function NetworkAdmin() {
               </div>
             )}
             {!isLoading && !error && fronts.length === 0 && (
-              <div className="px-4 py-8 text-center text-[11px] text-zinc-500" data-testid="text-network-empty">
-                Ingen fronter er registrert enda.
-              </div>
+              <AdminEmptyState />
             )}
 
             {fronts.length > 0 && (

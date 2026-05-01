@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
-import { LoadingPanel, ErrorBanner, describeError } from "./_states";
+import { LoadingPanel, ErrorBanner, describeError, AdminEmptyState } from "./_states";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -168,9 +168,7 @@ export default function FunksjonerPerFront() {
           {frontsQ.isLoading && <LoadingPanel label="Henter fronter …" />}
           {frontsQ.isError && <ErrorBanner message={describeError(frontsQ.error)} />}
           {fronts.length === 0 && !frontsQ.isLoading && (
-            <div className="text-sm text-slate-500" data-testid="text-no-fronts">
-              Ingen fronter er opprettet ennå. Gå til Multi-front → Fronter for å lage en.
-            </div>
+            <AdminEmptyState />
           )}
           <div className="grid grid-cols-2 gap-2">
             {fronts.map((f) => (

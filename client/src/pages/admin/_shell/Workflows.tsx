@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
-import { ErrorBanner, LoadingPanel, EmptyPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, AdminEmptyState, describeError } from "./_states";
 import { apiRequest } from "@/lib/queryClient";
 import type { Workflow } from "@shared/schema";
 
@@ -116,10 +116,7 @@ export default function Workflows() {
           ) : list.error ? (
             <ErrorBanner detail={describeError(list.error)} onRetry={() => list.refetch()} />
           ) : rows.length === 0 ? (
-            <EmptyPanel
-              title="Ingen workflows enda"
-              detail="Opprett din første workflow for å automatisere prosesser på tvers av connectorer."
-            />
+            <AdminEmptyState />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-[12px]">

@@ -112,6 +112,7 @@ import { registerCommunicationLogRoutes } from "./routes/communication-log";
 import emailTemplateRoutes from "./routes/email-templates";
 import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
+import { registerAdminTemaerRoutes } from "./routes/admin-temaer";
 import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
@@ -366,6 +367,7 @@ export async function registerRoutes(
   // Setup-wizard + multi-front CRUD.
   registerSetupRoutes(app);
   registerFrontsRoutes(app);
+  registerAdminTemaerRoutes(app);
   registerThemesRoutes(app);
 
   // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.

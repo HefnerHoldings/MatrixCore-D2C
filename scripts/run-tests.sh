@@ -75,4 +75,30 @@ else
   echo "No Vitest config found in $STOREFRONT_DIR, skipping frontend tests."
 fi
 
+# Task #638 — Kontrakt-smoke for Hello-Front. Kjøres bare når serveren
+# faktisk er oppe (workflow `Start application` lytter på :5000), ellers
+# ville smoke-en alltid feile i en ren CI-kjøring. Vi pinger /api/health
+# og hopper over hvis ingen server svarer — dette holder run-tests.sh
+# trygg å kjøre lokalt og som validation step.
+SMOKE_BASE="${CONTRACT_SMOKE_BASE:-http://localhost:5000}"
+SMOKE_SLUG="${CONTRACT_SMOKE_SLUG:-hello-front}"
+if [ "${SKIP_CONTRACT_SMOKE:-0}" = "1" ]; then
+  echo
+  echo "SKIP_CONTRACT_SMOKE=1 — hopper over Hello-Front kontrakt-smoke."
+elif curl --silent --fail --max-time 2 "$SMOKE_BASE/api/health" >/dev/null 2>&1; then
+  echo
+  echo "Kjører Hello-Front kontrakt-smoke mot $SMOKE_BASE (slug=$SMOKE_SLUG)..."
+  BASE_URL="$SMOKE_BASE" npx tsx "$REPO_ROOT/scripts/contract-smoke.ts" --slug="$SMOKE_SLUG"
+  SMOKE_EXIT=$?
+  if [ "$SMOKE_EXIT" -ne 0 ]; then
+    OVERALL_EXIT=$SMOKE_EXIT
+    echo
+    echo "::: Hello-Front kontrakt-smoke FAILED (exit $SMOKE_EXIT)."
+  fi
+else
+  echo
+  echo "Ingen lokal server på $SMOKE_BASE/api/health — hopper over kontrakt-smoke."
+  echo "Sett SMOKE_BASE eller start workflow «Start application» for å kjøre den."
+fi
+
 exit "$OVERALL_EXIT"

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { NerveShell, KpiCard, Card, StatusPill, ACCENTS, markedNav } from "./_shell";
 import { useCrossChannelSends } from "@/hooks/useAdminApi";
 import { CrossChannelWizard } from "./CrossChannelWizard";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.pink;
 
@@ -42,7 +43,7 @@ export default function CrossChannel() {
             <div className="text-[12px] text-rose-600" data-testid="text-sends-error">Kunne ikke hente utsendelser.</div>
           )}
           {sendsQ.isSuccess && rows.length === 0 && (
-            <div className="text-[12px] text-slate-500" data-testid="text-sends-empty">Ingen utsendelser enda.</div>
+            <AdminEmptyState />
           )}
           {sendsQ.isSuccess && rows.length > 0 && (
             <ul className="divide-y divide-slate-100 border border-slate-200 rounded-md">

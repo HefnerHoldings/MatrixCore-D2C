@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, matrixcoreNav } from "./_shell";
-import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import { formatTimeNb, useActivityStream, useSystemStats, type ActivityEvent } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.cyan;
@@ -192,9 +192,7 @@ export default function Aktivitet() {
       >
         {stream.isLoading && <LoadingPanel label="Laster aktivitets-strøm …" />}
         {!stream.isLoading && filtered.length === 0 && (
-          <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-empty">
-            Ingen hendelser matcher filtrene.
-          </div>
+          <AdminEmptyState />
         )}
         {!stream.isLoading && filtered.length > 0 && (
           <div className="divide-y divide-slate-100" data-testid="list-events">
