@@ -63,6 +63,7 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
               <select value={dataSource} onChange={(e) => setDataSource(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-datasource">
                 <option value="orders">Ordre</option><option value="products">Produkter</option>
                 <option value="customers">Kunder</option><option value="campaigns">Kampanjer</option><option value="articles">Artikler</option>
+                <option value="seo">SEO</option><option value="ai_pulse">AI-pulse</option>
               </select>
             </div>
             <div>

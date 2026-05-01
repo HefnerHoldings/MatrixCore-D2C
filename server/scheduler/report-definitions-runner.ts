@@ -27,6 +27,7 @@ import {
   customers,
   products,
   adCampaigns,
+  aiPulseInsights,
   type ReportDefinition,
 } from "@shared/schema";
 import { startRun, finishRun } from "../services/automation/run-history";
@@ -270,7 +271,63 @@ const CAMPAIGNS_DATA_SOURCE = defineDataSource({
   summary: (n, days) => `${n} kampanjer (opprettet siste ${days} dager)`,
 });
 
-export const REPORT_DATA_SOURCES = ["orders", "products", "customers", "campaigns", "articles"] as const;
+// Task #654 — SEO-rapport. Bygger på `articles` med fokus på de
+// SEO-spesifikke kolonnene (seoScore, readabilityScore, llmScore,
+// lastScoredAt). Vi filtrerer på `lastScoredAt` slik at "siste 30 dager"
+// betyr "artikler som faktisk er kvalitetsskoret i perioden" — ellers
+// ville rapporten flomme over av artikler uten score.
+const SEO_DATA_SOURCE = defineDataSource({
+  from: articles,
+  columns: {
+    id:               { expr: articles.id },
+    title:            { expr: articles.title },
+    slug:             { expr: articles.slug },
+    status:           { expr: articles.status },
+    seoScore:         { expr: articles.seoScore },
+    readabilityScore: { expr: articles.readabilityScore },
+    llmScore:         { expr: articles.llmScore },
+    aiQualityScore:   { expr: articles.aiQualityScore },
+    publishedAt:      { expr: articles.publishedAt,  format: isoOrNull },
+    lastScoredAt:     { expr: articles.lastScoredAt, format: isoOrNull },
+  },
+  defaultColumns: ["id", "title", "slug", "seoScore", "readabilityScore", "llmScore", "lastScoredAt"] as const,
+  rangeColumn: articles.lastScoredAt,
+  orderBy: desc(articles.lastScoredAt),
+  frontIdColumn: null,
+  summary: (n, days) => `${n} artikler SEO-skoret (siste ${days} dager)`,
+});
+
+// Task #654 — AI-pulse-rapport. Leser fra `ai_pulse_insights` slik at
+// admin kan få ukentlig/månedlig oppsummering av hvilke pulse-signaler
+// som ble generert i perioden, deres alvorlighet og status (pending/
+// shown/skipped/acted). frontId-kolonnen tillater per-front-rapporter.
+const AI_PULSE_DATA_SOURCE = defineDataSource({
+  from: aiPulseInsights,
+  columns: {
+    id:          { expr: aiPulseInsights.id },
+    frontId:     { expr: aiPulseInsights.frontId },
+    dateKey:     { expr: aiPulseInsights.dateKey },
+    signalType:  { expr: aiPulseInsights.signalType },
+    signalScore: { expr: aiPulseInsights.signalScore },
+    severity:    { expr: aiPulseInsights.severity },
+    title:       { expr: aiPulseInsights.title },
+    message:     { expr: aiPulseInsights.message },
+    status:      { expr: aiPulseInsights.status },
+    actionLabel: { expr: aiPulseInsights.actionLabel },
+    actionHub:   { expr: aiPulseInsights.actionHub },
+    actionTab:   { expr: aiPulseInsights.actionTab },
+    shownAt:     { expr: aiPulseInsights.shownAt,   format: isoOrNull },
+    actedAt:     { expr: aiPulseInsights.actedAt,   format: isoOrNull },
+    createdAt:   { expr: aiPulseInsights.createdAt, format: isoOrNull },
+  },
+  defaultColumns: ["dateKey", "signalType", "severity", "title", "message", "status"] as const,
+  rangeColumn: aiPulseInsights.createdAt,
+  orderBy: desc(aiPulseInsights.createdAt),
+  frontIdColumn: aiPulseInsights.frontId,
+  summary: (n, days) => `${n} AI-pulse-signaler (siste ${days} dager)`,
+});
+
+export const REPORT_DATA_SOURCES = ["orders", "products", "customers", "campaigns", "articles", "seo", "ai_pulse"] as const;
 export type ReportDataSource = typeof REPORT_DATA_SOURCES[number];
 
 // Etter `defineDataSource` er hver konstant typet med en streng-litteral
@@ -284,6 +341,8 @@ const DATA_SOURCE_REGISTRY: Record<ReportDataSource, DataSourceDef> = {
   customers: CUSTOMERS_DATA_SOURCE,
   products:  PRODUCTS_DATA_SOURCE,
   campaigns: CAMPAIGNS_DATA_SOURCE,
+  seo:       SEO_DATA_SOURCE,
+  ai_pulse:  AI_PULSE_DATA_SOURCE,
 };
 
 /**

@@ -24,6 +24,7 @@ import {
   articles,
   products,
   adCampaigns,
+  aiPulseInsights,
   type ReportDefinition,
 } from "@shared/schema";
 import {
@@ -69,6 +70,9 @@ const seeded: {
   articleId?: string;
   productId?: string;
   campaignId?: string;
+  // Task #654 — egne fixtures for SEO og AI-pulse.
+  seoArticleId?: string;
+  aiPulseId?: string;
 } = {};
 
 before(async () => {
@@ -151,15 +155,53 @@ before(async () => {
     })
     .returning({ id: adCampaigns.id });
   seeded.campaignId = k?.id;
+
+  // Task #654 — SEO-rapport filtrerer på `lastScoredAt`. Hovedartikkelen
+  // over har ikke noen score-felter satt, så vi seeder en separat
+  // artikkel som faller innenfor 30-dagers-vinduet og har score-data.
+  const [seoA] = await db
+    .insert(articles)
+    .values({
+      title: `SEO-Testartikkel ${RUN_TAG}`,
+      slug: `seo-testartikkel-${RUN_TAG}`,
+      content: "SEO body.",
+      status: "published",
+      publishedAt: new Date(),
+      seoScore: 87,
+      readabilityScore: 72,
+      llmScore: 91,
+      lastScoredAt: new Date(),
+    })
+    .returning({ id: articles.id });
+  seeded.seoArticleId = seoA?.id;
+
+  // Task #654 — AI-pulse fra `ai_pulse_insights`. createdAt defaultes
+  // til now() så raden faller innenfor 30-dagers-vinduet uten ekstra
+  // håndtering. dateKey er ikke unique-constrained — én tag per kjøring
+  // er nok til å plukke ut igjen.
+  const [pulse] = await db
+    .insert(aiPulseInsights)
+    .values({
+      dateKey: new Date().toISOString().slice(0, 10),
+      signalType: `t654_${RUN_TAG.slice(-8)}`,
+      severity: "high",
+      title: `Pulse ${RUN_TAG}`,
+      message: "Integration-test fixture.",
+      status: "pending",
+    })
+    .returning({ id: aiPulseInsights.id });
+  seeded.aiPulseId = pulse?.id;
 });
 
 after(async () => {
   // Best-effort opprydding. Sletter i omvendt rekkefølge av FK-avhengighet.
-  if (seeded.orderId)    await db.delete(orders).where(eq(orders.id, seeded.orderId)).catch(() => {});
-  if (seeded.customerId) await db.delete(customers).where(eq(customers.id, seeded.customerId)).catch(() => {});
-  if (seeded.articleId)  await db.delete(articles).where(eq(articles.id, seeded.articleId)).catch(() => {});
-  if (seeded.productId)  await db.delete(products).where(eq(products.id, seeded.productId)).catch(() => {});
-  if (seeded.campaignId) await db.delete(adCampaigns).where(eq(adCampaigns.id, seeded.campaignId)).catch(() => {});
+  if (seeded.orderId)        await db.delete(orders).where(eq(orders.id, seeded.orderId)).catch(() => {});
+  if (seeded.customerId)     await db.delete(customers).where(eq(customers.id, seeded.customerId)).catch(() => {});
+  if (seeded.articleId)      await db.delete(articles).where(eq(articles.id, seeded.articleId)).catch(() => {});
+  if (seeded.seoArticleId)   await db.delete(articles).where(eq(articles.id, seeded.seoArticleId)).catch(() => {});
+  if (seeded.productId)      await db.delete(products).where(eq(products.id, seeded.productId)).catch(() => {});
+  if (seeded.campaignId)     await db.delete(adCampaigns).where(eq(adCampaigns.id, seeded.campaignId)).catch(() => {});
+  if (seeded.aiPulseId)      await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseId)).catch(() => {});
 });
 
 function makeDef(dataSource: ReportDataSource, columns?: string[]): ReportDefinition {
@@ -182,12 +224,19 @@ function makeDef(dataSource: ReportDataSource, columns?: string[]): ReportDefini
 }
 
 // Per-dataSource: hvilken kolonne+verdi vi forventer i de hentede radene.
+// Task #654 — `seo` peker på den dedikerte SEO-fixturen (egen artikkel
+// med score-felter satt), `ai_pulse` peker på pulse-insight-raden.
 const expectations: Record<ReportDataSource, { idCol: string; idValue: () => string | undefined }> = {
   orders:    { idCol: "id", idValue: () => seeded.orderId },
   customers: { idCol: "id", idValue: () => seeded.customerId },
   articles:  { idCol: "id", idValue: () => seeded.articleId },
   products:  { idCol: "id", idValue: () => seeded.productId },
   campaigns: { idCol: "id", idValue: () => seeded.campaignId },
+  seo:       { idCol: "id", idValue: () => seeded.seoArticleId },
+  // ai_pulse default-kolonnene inkluderer ikke "id" (de fokuserer på
+  // signal-innholdet); vi matcher i stedet på `signalType` som vi
+  // taggjet unikt per kjøring i seed-en over.
+  ai_pulse:  { idCol: "signalType", idValue: () => `t654_${RUN_TAG.slice(-8)}` },
 };
 
 // Én test per dataSource — verifiserer at vi får treff på den seedete

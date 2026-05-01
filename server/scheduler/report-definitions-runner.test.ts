@@ -31,7 +31,8 @@ test("REPORT_DATA_SOURCES inneholder alle dataSource-verdier UI-builderen tilbyr
   // Speiler <select data-testid="select-report-datasource"> i
   // client/src/pages/admin/_shell/RapportBygger.tsx — hvis du legger
   // til/fjerner et alternativ der må denne også oppdateres samtidig.
-  const uiOptions = ["orders", "products", "customers", "campaigns", "articles"];
+  // Task #654 utvidet listen med "seo" og "ai_pulse".
+  const uiOptions = ["orders", "products", "customers", "campaigns", "articles", "seo", "ai_pulse"];
   for (const opt of uiOptions) {
     assert.ok(
       (REPORT_DATA_SOURCES as readonly string[]).includes(opt),
@@ -42,9 +43,13 @@ test("REPORT_DATA_SOURCES inneholder alle dataSource-verdier UI-builderen tilbyr
 
 test("isKnownDataSource avviser ukjente verdier (oppdager validerings-feil tidlig)", () => {
   assert.equal(isKnownDataSource("orders"), true);
-  assert.equal(isKnownDataSource("seo"), false);
+  // Task #654 — "seo" og "ai_pulse" er nå gyldige; bruk varianter
+  // som fortsatt er ugyldige for å verifisere whitelist-filteret.
+  assert.equal(isKnownDataSource("seo"), true);
+  assert.equal(isKnownDataSource("ai_pulse"), true);
   assert.equal(isKnownDataSource(""), false);
-  assert.equal(isKnownDataSource("ai-pulse"), false);
+  assert.equal(isKnownDataSource("ai-pulse"), false); // dash-variant — ikke i whitelist
+  assert.equal(isKnownDataSource("totally_made_up"), false);
 });
 
 test("resolveColumns: bruker default-kolonner når filters er tomt", () => {
@@ -126,6 +131,29 @@ const MOCK_ROWS: Record<ReportDataSource, Array<Record<string, unknown>>> = {
       createdAt: "2026-04-01T08:00:00.000Z",
     },
   ],
+  // Task #654 — SEO-rapport bygger på `articles` med fokus på score-felter.
+  seo: [
+    {
+      id: "art_seo_1",
+      title: "Slik øker du Google-rangeringen",
+      slug: "google-rangering",
+      seoScore: 87,
+      readabilityScore: 72,
+      llmScore: 91,
+      lastScoredAt: "2026-04-20T09:00:00.000Z",
+    },
+  ],
+  // Task #654 — AI-pulse fra `ai_pulse_insights`.
+  ai_pulse: [
+    {
+      dateKey: "2026-04-25",
+      signalType: "revenue_spike",
+      severity: "high",
+      title: "Omsetning opp 32% i går",
+      message: "Kanal Meta drev veksten — vurder økt budsjett.",
+      status: "pending",
+    },
+  ],
 };
 
 for (const ds of REPORT_DATA_SOURCES) {
@@ -161,11 +189,13 @@ test("__testApi.generateReportRows kaster på ukjent dataSource (med UI-vennlig 
   // som ikke er i whitelisten. Funksjonen skal kaste før den treffer
   // databasen (vi sjekker dataSource først), og melding skal liste
   // gyldige verdier.
+  // Task #654 — siden "seo" og "ai_pulse" nå er gyldige bruker vi en
+  // verdi som garantert ikke matcher noen registry-oppføring.
   const fakeDef = {
     id: "test_def",
     frontId: null,
     name: "Test",
-    dataSource: "seo", // ikke i whitelist
+    dataSource: "totally_made_up", // ikke i whitelist
     visualization: "table",
     filters: {},
     schedule: "weekly",
@@ -182,7 +212,7 @@ test("__testApi.generateReportRows kaster på ukjent dataSource (med UI-vennlig 
     () => __testApi.generateReportRows(fakeDef),
     (err: Error) => {
       assert.match(err.message, /Ukjent datakilde/, "feilmelding må starte med 'Ukjent datakilde'");
-      assert.match(err.message, /seo/, "feilmelding må inkludere selve den ukjente verdien");
+      assert.match(err.message, /totally_made_up/, "feilmelding må inkludere selve den ukjente verdien");
       // Skal liste alle støttede.
       for (const supported of REPORT_DATA_SOURCES) {
         assert.match(
