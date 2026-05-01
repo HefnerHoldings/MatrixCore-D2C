@@ -109,6 +109,35 @@ describe("readRuntimeStorefrontConfig (Task #568)", () => {
       baseUrl: "https://admin.example",
     });
   });
+
+  it("plukker adminPreview når satt strikt til true (Task #583)", () => {
+    setWindow({
+      baseUrl: "https://admin.example",
+      frontSlug: "royal-tan",
+      adminPreview: true,
+    });
+    expect(readRuntimeStorefrontConfig()).toEqual({
+      baseUrl: "https://admin.example",
+      frontSlug: "royal-tan",
+      adminPreview: true,
+    });
+  });
+
+  it("dropper adminPreview når den er false eller usatt", () => {
+    setWindow({ baseUrl: "https://admin.example", adminPreview: false });
+    const out = readRuntimeStorefrontConfig();
+    expect(out).toEqual({ baseUrl: "https://admin.example" });
+    expect(out).not.toHaveProperty("adminPreview");
+  });
+
+  it("dropper adminPreview når den er truthy men ikke strikt true", () => {
+    setWindow({ adminPreview: "true" });
+    const out = readRuntimeStorefrontConfig();
+    expect(out).not.toHaveProperty("adminPreview");
+
+    setWindow({ adminPreview: 1 });
+    expect(readRuntimeStorefrontConfig()).not.toHaveProperty("adminPreview");
+  });
 });
 
 describe("createStorefrontClient — request/readError fetch-flyt", () => {

@@ -12,6 +12,17 @@ vi.mock("@/lib/sdk", () => ({
 
 import { CookieBanner } from "./CookieBanner";
 
+function setAdminPreviewFlag(value: boolean | undefined): void {
+  const w = window as unknown as {
+    __MATRIXCORE__?: { adminPreview?: boolean };
+  };
+  if (value === undefined) {
+    delete w.__MATRIXCORE__;
+    return;
+  }
+  w.__MATRIXCORE__ = { ...(w.__MATRIXCORE__ ?? {}), adminPreview: value };
+}
+
 const sampleConfig = {
   enabled: true,
   position: "bottom" as const,
@@ -27,10 +38,12 @@ const sampleConfig = {
 describe("<CookieBanner /> — feature_disabled-banner", () => {
   beforeEach(() => {
     getCookieBannerMock.mockReset();
+    setAdminPreviewFlag(undefined);
   });
 
   afterEach(() => {
     cleanup();
+    setAdminPreviewFlag(undefined);
   });
 
   it("rendrer ingenting (default) når sdk.getCookieBanner kaster FeatureDisabledError('cookie_banner')", async () => {
@@ -110,6 +123,62 @@ describe("<CookieBanner /> — feature_disabled-banner", () => {
 
     await waitFor(() => expect(getCookieBannerMock).toHaveBeenCalled());
     expect(screen.queryByTestId("banner-cookie-content")).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("<CookieBanner /> — auto-detekt admin-preview (Task #583)", () => {
+  beforeEach(() => {
+    getCookieBannerMock.mockReset();
+    setAdminPreviewFlag(undefined);
+  });
+
+  afterEach(() => {
+    cleanup();
+    setAdminPreviewFlag(undefined);
+  });
+
+  it("viser disabled-banneret automatisk når window.__MATRIXCORE__.adminPreview = true", async () => {
+    setAdminPreviewFlag(true);
+    getCookieBannerMock.mockRejectedValue(
+      new FeatureDisabledError("cookie_banner", "demo-front", "Av"),
+    );
+
+    render(<CookieBanner />);
+
+    expect(
+      await screen.findByTestId("banner-cookie_banner-disabled"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("banner-cookie-content")).not.toBeInTheDocument();
+  });
+
+  it("rendrer ingenting når flagget er false (live storefront)", async () => {
+    setAdminPreviewFlag(false);
+    getCookieBannerMock.mockRejectedValue(
+      new FeatureDisabledError("cookie_banner", "demo-front", "Av"),
+    );
+
+    const { container } = render(<CookieBanner />);
+
+    await waitFor(() => expect(getCookieBannerMock).toHaveBeenCalled());
+    expect(
+      screen.queryByTestId("banner-cookie_banner-disabled"),
+    ).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("eksplisitt previewDisabled={false} vinner over runtime-flagget", async () => {
+    setAdminPreviewFlag(true);
+    getCookieBannerMock.mockRejectedValue(
+      new FeatureDisabledError("cookie_banner", "demo-front", "Av"),
+    );
+
+    const { container } = render(<CookieBanner previewDisabled={false} />);
+
+    await waitFor(() => expect(getCookieBannerMock).toHaveBeenCalled());
+    expect(
+      screen.queryByTestId("banner-cookie_banner-disabled"),
+    ).not.toBeInTheDocument();
     expect(container).toBeEmptyDOMElement();
   });
 });

@@ -71,6 +71,11 @@ function timestamp(): string {
 // (`packages/storefront-sdk/src/index.ts`) faktisk leser, og JSON-koder
 // verdiene så vi slipper escape-bugs ved spesielle tegn i URL-en.
 //
+// `adminPreview` (Task #583) eksponeres bare når strikt true; default
+// av i live-fronten så sluttkunder aldri havner i admin-modus. Admin-
+// iframen som rendrer storefront-preview slår på flagget ved å hente
+// `/?__adminPreview=1` (se `createStorefrontApp` under).
+//
 // Sikkerhet:
 //   - `</` blir til `\u003c/` så en URL aldri kan bryte ut av script-
 //     blokken med f.eks. `</script>`. Linjeseparatorer (U+2028/U+2029)
@@ -81,9 +86,11 @@ function timestamp(): string {
 export function buildRuntimeConfigScript(opts: {
   adminBaseUrl: string;
   frontSlug: string;
+  adminPreview?: boolean;
 }): string {
-  const payload: Record<string, string> = { frontSlug: opts.frontSlug };
+  const payload: Record<string, string | boolean> = { frontSlug: opts.frontSlug };
   if (opts.adminBaseUrl) payload.baseUrl = opts.adminBaseUrl;
+  if (opts.adminPreview === true) payload.adminPreview = true;
   const json = JSON.stringify(payload)
     .replace(/</g, "\\u003c")
     .replace(/\u2028/g, "\\u2028")
@@ -143,18 +150,40 @@ export function createStorefrontApp(
   // i prosess-minnet siden bundlen aldri endrer seg uten en restart, og
   // alle restarts plukker uansett opp ny env-variabel. Dette holder oss
   // unna en disk-read per request.
+  //
+  // Task #583: To varianter cashes side-om-side — én default (live front)
+  // og én med `adminPreview: true` (admin-iframen). Variant velges per
+  // request basert på `?__adminPreview=1` i URL-en. Sluttkunder treffer
+  // aldri preview-varianten med mindre admin lager en lenke til den
+  // (forventet kun fra admin-skall der iframen settes opp).
   const configScript = buildRuntimeConfigScript({ adminBaseUrl, frontSlug });
-  let cachedIndexHtml: string | null = null;
-  function readIndexHtml(): string | null {
-    if (cachedIndexHtml !== null) return cachedIndexHtml;
+  const previewConfigScript = buildRuntimeConfigScript({
+    adminBaseUrl,
+    frontSlug,
+    adminPreview: true,
+  });
+  const cachedHtml: { live: string | null; preview: string | null } = {
+    live: null,
+    preview: null,
+  };
+  function readIndexHtml(preview: boolean): string | null {
+    const key = preview ? "preview" : "live";
+    if (cachedHtml[key] !== null) return cachedHtml[key];
     const indexPath = path.join(distDir, "index.html");
     if (!fs.existsSync(indexPath)) return null;
-    cachedIndexHtml = injectRuntimeConfig(fs.readFileSync(indexPath, "utf8"), configScript);
-    return cachedIndexHtml;
+    const raw = fs.readFileSync(indexPath, "utf8");
+    cachedHtml[key] = injectRuntimeConfig(raw, preview ? previewConfigScript : configScript);
+    return cachedHtml[key];
   }
 
-  function sendIndex(res: Response): void {
-    const html = readIndexHtml();
+  function isAdminPreviewRequest(req: Request): boolean {
+    const v = req.query["__adminPreview"];
+    return v === "1" || v === "true";
+  }
+
+  function sendIndex(req: Request, res: Response): void {
+    const preview = isAdminPreviewRequest(req);
+    const html = readIndexHtml(preview);
     if (html === null) {
       const indexPath = path.join(distDir, "index.html");
       res.status(500).send(
@@ -183,11 +212,16 @@ export function createStorefrontApp(
   // hentbar separat. Lar drift verifisere "hvilken admin tror fronten
   // den prater med?" uten å parse HTML, og fungerer som åpen rømnings-
   // luke om vi senere bytter til lazy fetch i SDK-en.
-  app.get("/config.json", (_req, res) => {
+  app.get("/config.json", (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    const preview = isAdminPreviewRequest(req);
     res.json({
       baseUrl: adminBaseUrl || null,
       frontSlug,
+      // Speiler det som faktisk injiseres i HTML-en for samme request,
+      // slik at admin kan dobbeltsjekke at iframen vil havne i preview-
+      // modus før den lages. Felt utelates i live-svar (preview=false).
+      ...(preview ? { adminPreview: true } : {}),
     });
   });
 
@@ -195,7 +229,7 @@ export function createStorefrontApp(
   // express.static. Vi fanger derfor `/` og `/index.html` eksplisitt
   // FØR static-middlewaren, og setter `index: false` slik at static
   // ikke prøver å autoservere index.html for `/`.
-  app.get(["/", "/index.html"], (_req, res) => sendIndex(res));
+  app.get(["/", "/index.html"], (req, res) => sendIndex(req, res));
 
   app.use(
     express.static(distDir, {
@@ -221,7 +255,7 @@ export function createStorefrontApp(
   // SPA-fallback: alle ukjente paths skal returnere index.html slik at
   // wouter-rutene fungerer ved direkte-link / refresh. Denne går også
   // gjennom config-injeksjonen.
-  app.use("*", (_req, res) => sendIndex(res));
+  app.use("*", (req, res) => sendIndex(req, res));
 
   return { app, distDir, adminBaseUrl, frontSlug };
 }

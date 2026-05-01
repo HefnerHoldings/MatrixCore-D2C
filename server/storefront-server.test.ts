@@ -288,3 +288,95 @@ test("injectRuntimeConfig faller tilbake til <body når </head> mangler", () => 
   assert.match(out, /window\.__MATRIXCORE__/);
   assert.ok(out.indexOf("__MATRIXCORE__") < out.indexOf("<body"));
 });
+
+// ---- Task #583: adminPreview-flagg ----
+
+test("buildRuntimeConfigScript utelater adminPreview når flagget ikke er satt", () => {
+  const snippet = buildRuntimeConfigScript({
+    adminBaseUrl: "https://a.test",
+    frontSlug: "royal-tan",
+  });
+  assert.doesNotMatch(snippet, /adminPreview/);
+});
+
+test("buildRuntimeConfigScript utelater adminPreview når flagget eksplisitt er false", () => {
+  const snippet = buildRuntimeConfigScript({
+    adminBaseUrl: "https://a.test",
+    frontSlug: "royal-tan",
+    adminPreview: false,
+  });
+  assert.doesNotMatch(snippet, /adminPreview/);
+});
+
+test("buildRuntimeConfigScript emitterer adminPreview:true når strikt true", () => {
+  const snippet = buildRuntimeConfigScript({
+    adminBaseUrl: "https://a.test",
+    frontSlug: "royal-tan",
+    adminPreview: true,
+  });
+  assert.match(snippet, /"adminPreview":true/);
+});
+
+test("GET / uten preview-query emitterer ingen adminPreview-flagg (live storefront)", async () => {
+  const dist = makeFixtureDist();
+  try {
+    await withApp(dist, async (origin) => {
+      const res = await fetch(`${origin}/`);
+      const body = await res.text();
+      assert.match(body, /window\.__MATRIXCORE__/);
+      assert.doesNotMatch(body, /adminPreview/);
+    });
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
+});
+
+test("GET /?__adminPreview=1 injiserer adminPreview:true i runtime-config (admin-iframe)", async () => {
+  const dist = makeFixtureDist();
+  try {
+    await withApp(dist, async (origin) => {
+      const res = await fetch(`${origin}/?__adminPreview=1`);
+      const body = await res.text();
+      assert.match(body, /"adminPreview":true/);
+      // Sluttkunder må fortsatt få samme bundle/url, så base og slug
+      // skal også være med i preview-varianten.
+      assert.match(body, /"frontSlug":"royal-tan"/);
+    });
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
+});
+
+test("SPA-fallback respekterer __adminPreview=1 også for ukjente paths", async () => {
+  const dist = makeFixtureDist();
+  try {
+    await withApp(dist, async (origin) => {
+      const res = await fetch(`${origin}/products/x?__adminPreview=1`);
+      const body = await res.text();
+      assert.match(body, /"adminPreview":true/);
+    });
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
+});
+
+test("/config.json speiler adminPreview-flagget basert på request", async () => {
+  const dist = makeFixtureDist();
+  try {
+    await withApp(dist, async (origin) => {
+      const live = (await fetch(`${origin}/config.json`).then((r) => r.json())) as Record<
+        string,
+        unknown
+      >;
+      assert.equal(live.frontSlug, "royal-tan");
+      assert.ok(!("adminPreview" in live), "live config skal ikke inneholde adminPreview");
+
+      const preview = (await fetch(`${origin}/config.json?__adminPreview=1`).then((r) =>
+        r.json(),
+      )) as Record<string, unknown>;
+      assert.equal(preview.adminPreview, true);
+    });
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
+});

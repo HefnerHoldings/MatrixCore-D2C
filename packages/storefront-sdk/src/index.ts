@@ -60,10 +60,21 @@ export interface StorefrontClientOptions {
  * Form på `window.__MATRIXCORE__` — runtime-config injisert av
  * storefront-serveren (`server/storefront-server.ts`) i `index.html` ved
  * oppstart, slik at admin-URL kan byttes uten ny Vite-build (Task #568).
+ *
+ * `adminPreview` (Task #583) er et valgfritt flagg som admin-iframen
+ * setter til `true` når den rendrer storefront-en innenfor admin-skall.
+ * Live storefront-prosessen lar feltet være `false`/usatt slik at
+ * sluttkunder aldri ser admin-spesifikke tomt-tilstands-bannere. Kompo-
+ * nenter (f.eks. `CookieBanner`) leser flagget via `useAdminPreview()`
+ * uten å vite hvor de kjører.
  */
 export interface StorefrontRuntimeConfig {
   baseUrl: string;
   frontSlug: string;
+  /** Valgfri — settes til `true` av admin-iframen som rendrer storefront-
+   *  preview, og er usatt i live-fronten. Se `useAdminPreview()` i
+   *  storefront-template for konsumentflyten (Task #583). */
+  adminPreview?: boolean;
 }
 
 declare global {
@@ -92,6 +103,12 @@ export function readRuntimeStorefrontConfig(): Partial<StorefrontRuntimeConfig> 
   }
   if (typeof raw.frontSlug === "string" && raw.frontSlug.length > 0) {
     out.frontSlug = raw.frontSlug;
+  }
+  // Strict boolean-sjekk: bare `true` slår på admin-preview-modus.
+  // Andre verdier (false, undefined, "true", 1, ...) holder default
+  // av — sluttkunder skal aldri havne i admin-modus ved et uhell.
+  if (raw.adminPreview === true) {
+    out.adminPreview = true;
   }
   return out;
 }

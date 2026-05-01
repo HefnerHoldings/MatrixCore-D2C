@@ -1,4 +1,5 @@
 // Task #563 — CookieBanner-komponent for storefront-template.
+// Task #583 — auto-detekt admin-preview via runtime-flagg.
 //
 // Kaller `sdk.getCookieBanner()` ved mount og fanger
 // `FeatureDisabledError("cookie_banner")` deterministisk via
@@ -6,22 +7,33 @@
 //
 // Default-oppførsel når admin har slått av cookie_banner: rendre
 // ingenting — slik at sluttkunder ikke får en hvit boks/CMP de ikke har
-// satt opp. For admin-preview kan props `previewDisabled` settes til
-// `true`; da rendres standard `FeatureOffBanner` med
-// `data-testid="banner-cookie_banner-disabled"` så pilot-redaktører ser
-// at funksjonen er av.
+// satt opp. I admin-preview-iframen settes
+// `window.__MATRIXCORE__.adminPreview = true`, og da plukker
+// `useAdminPreview()` opp flagget automatisk og viser standard
+// `FeatureOffBanner` med `data-testid="banner-cookie_banner-disabled"`
+// så pilot-redaktører ser at funksjonen er av — uten at template-en må
+// vite hvor den kjører.
+//
+// `previewDisabled`-propen finnes fortsatt som eksplisitt overstyring
+// (snapshot-tester, dokumentasjons-eksempler). Settes den til `true`
+// eller `false` vinner den over runtime-flagget; er den `undefined`
+// (default) brukes auto-deteksjonen.
 
 import { useEffect, useState } from "react";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { useAdminPreview } from "@/hooks/useAdminPreview";
 import {
   isFeatureDisabled,
   type CookieBannerConfig,
 } from "@matrixcore/storefront-sdk";
 
 export interface CookieBannerProps {
-  /** Hvis true vises tomt-tilstands-banner i stedet for null når
-   *  feature er av — brukes av admin-preview, ikke i prod. */
+  /** Eksplisitt overstyring av admin-preview-modus. Default (undefined)
+   *  leser `window.__MATRIXCORE__.adminPreview` via `useAdminPreview()`,
+   *  slik at admin-iframen kan slå på flagget uten at template-en må
+   *  vite hvor den kjører. Sett til `true`/`false` for snapshot-tester
+   *  eller dokumentasjons-eksempler. */
   previewDisabled?: boolean;
   /** Egendefinert overskrift for tomt-tilstands-banneret (admin kan
    *  overstyre via `frontCapabilities.disabledMessages.cookie_banner`). */
@@ -34,7 +46,9 @@ type State =
   | { kind: "disabled" }
   | { kind: "error" };
 
-export function CookieBanner({ previewDisabled = false, disabledTitle }: CookieBannerProps) {
+export function CookieBanner({ previewDisabled, disabledTitle }: CookieBannerProps = {}) {
+  const adminPreview = useAdminPreview();
+  const showDisabledBanner = previewDisabled ?? adminPreview;
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
@@ -60,7 +74,7 @@ export function CookieBanner({ previewDisabled = false, disabledTitle }: CookieB
   }, []);
 
   if (state.kind === "disabled") {
-    if (!previewDisabled) return null;
+    if (!showDisabledBanner) return null;
     return <FeatureOffBanner feature="cookie_banner" title={disabledTitle} />;
   }
 
