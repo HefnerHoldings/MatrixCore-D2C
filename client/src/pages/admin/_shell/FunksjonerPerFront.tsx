@@ -278,7 +278,16 @@ export default function FunksjonerPerFront() {
   // Task #707 — drawer state. Holder feature-key som åpner drawer-en;
   // null = lukket. Når key er satt slår vi opp katalog-meta + per-front-
   // status i `coverageByKey` under.
-  const [rolloutKey, setRolloutKey] = useState<string | null>(null);
+  //
+  // Task #721 — leser også `?rollout=<key>` fra URL-en ved første mount
+  // slik at lenken fra "Utrullings-gap"-kortet på MatrixCore-startsiden
+  // åpner drawer-en for riktig feature uten ytterligere klikk. Vi leser
+  // bare én gang (lazy initial value) så bruker som lukker drawer-en
+  // ikke får den re-åpnet ved hver re-render.
+  const [rolloutKey, setRolloutKey] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("rollout");
+  });
 
   // Task #708 — siste 5 toggle-endringer for valgt front. Vises i et
   // utvidbart panel under «Aktiver-veiviser» slik at admin kan svare på
