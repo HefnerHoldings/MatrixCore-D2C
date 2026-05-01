@@ -2,6 +2,7 @@ import { ChangeEvent, ReactNode, createContext, useContext, useEffect, useMemo, 
 import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 import HjelpTour from "./_HjelpTour";
 import FrontProvisioningWizard from "./FrontProvisioningWizard";
+import { NotifPanel, useNotifUnreadCount } from "./NotifPanel";
 import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -704,7 +705,6 @@ export function NerveShell({
   headerActions,
   liveLabel = "LIVE",
   user: userOverride,
-  notifications = 3,
   children,
 }: {
   brand: string;
@@ -723,7 +723,6 @@ export function NerveShell({
    * `useAdminMe()`. Hvis verdien er `null` viser shellet skeleton i avatar.
    */
   user?: NerveAdminUser | null;
-  notifications?: number;
   children: ReactNode;
 }) {
   // Read real session from context. Override (`userOverride`) tar precedens
@@ -756,6 +755,10 @@ export function NerveShell({
   // Interactive state for hub-strip pop-overs
   const [envOpen, setEnvOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifBtnRef = useRef<HTMLButtonElement | null>(null);
+  const notifUnread = useNotifUnreadCount();
+  const notifCount = notifUnread.data?.count ?? 0;
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIdx, setPaletteIdx] = useState(0);
@@ -2002,26 +2005,48 @@ export function NerveShell({
               aria-label="Åpne hjelp og rundtur"
             >?</button>
 
-            <button
-              className="relative w-7 h-7 grid place-items-center rounded-md text-slate-500 hover:text-slate-800 hover:bg-white transition border border-transparent hover:border-slate-200"
-              data-testid="btn-notif"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-              </svg>
-              {notifications > 0 && (
-                <span
-                  className="absolute -top-0.5 -right-0.5 text-white text-[9px] rounded-full w-4 h-4 grid place-items-center font-bold font-mono"
-                  style={{
-                    background: "linear-gradient(135deg, #f43f5e, #e11d48)",
-                    boxShadow: "0 0 0 2px #f6f6f8, 0 0 8px rgba(244, 63, 94, 0.6)",
-                  }}
-                >
-                  {notifications}
-                </span>
-              )}
-            </button>
+            <div className="relative">
+              <button
+                ref={notifBtnRef}
+                type="button"
+                className={`relative w-7 h-7 grid place-items-center rounded-md transition border ${
+                  notifOpen
+                    ? "text-slate-800 bg-white border-slate-200"
+                    : "text-slate-500 hover:text-slate-800 hover:bg-white border-transparent hover:border-slate-200"
+                }`}
+                onClick={() => setNotifOpen((v) => !v)}
+                aria-label={
+                  notifCount > 0
+                    ? `Varsler (${notifCount} uleste)`
+                    : "Varsler"
+                }
+                aria-haspopup="dialog"
+                aria-expanded={notifOpen}
+                data-testid="btn-notif"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                </svg>
+                {notifCount > 0 && (
+                  <span
+                    className="absolute -top-0.5 -right-0.5 text-white text-[9px] rounded-full min-w-[16px] h-4 grid place-items-center font-bold font-mono px-1"
+                    style={{
+                      background: "linear-gradient(135deg, #f43f5e, #e11d48)",
+                      boxShadow: "0 0 0 2px #f6f6f8, 0 0 8px rgba(244, 63, 94, 0.6)",
+                    }}
+                    data-testid="text-notif-count"
+                  >
+                    {notifCount > 99 ? "99+" : notifCount}
+                  </span>
+                )}
+              </button>
+              <NotifPanel
+                open={notifOpen}
+                onClose={() => setNotifOpen(false)}
+                anchorRef={notifBtnRef}
+              />
+            </div>
           </div>
         </div>
 
