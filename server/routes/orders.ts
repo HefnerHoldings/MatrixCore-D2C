@@ -731,6 +731,26 @@ export function registerOrderRoutes(app: Express) {
           });
         }
 
+        // Task #629 — varsle også via SMS med kort sporings-lenke. Idempotent
+        // på (orderId, kind), respekterer kundens transactional/marketing-
+        // samtykke, og kaster aldri ut av handler-flyten.
+        try {
+          const { sendOrderSms } = await import("../services/sms/dispatcher");
+          const { carrierDisplayName } = await import("../services/email/shipping-label-attachment");
+          await sendOrderSms({
+            kind: "shipping_label_ready_sms",
+            orderId: order.id,
+            variables: {
+              carrierName: carrierDisplayName(label.carrier),
+              trackingUrl: label.trackingUrl ?? "",
+            },
+          });
+        } catch (smsErr) {
+          logger.warn("Orders", "shipping-label sms notification failed", {
+            orderId: order.id, error: String(smsErr),
+          });
+        }
+
         res.json({
           shipment: created,
           trackingUrl: label.trackingUrl,
