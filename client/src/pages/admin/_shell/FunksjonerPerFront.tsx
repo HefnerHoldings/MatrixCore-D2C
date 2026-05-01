@@ -30,6 +30,18 @@
 // "Aktiver på alle gjenstående"-knapp som PATCHer hver front som er av
 // (med bekreftelse). Eksisterende `disabledMessage` bevares slik at
 // admin-tekst ikke forsvinner ved bulk-utrulling.
+//
+// Task #722 — "Hvilke features halter denne fronten etter på".
+//
+// Task #707 svarer "hvilke fronter mangler denne featuren?". Den motsatte
+// vinkelen — "hvilke features mangler denne fronten vs. de andre?" — er
+// like nyttig når admin åpner én bestemt front. Vi gjenbruker det samme
+// `coverageByKey`-datasettet som task #707 fyller inn, og regner per
+// front ut antall features der fronten er av men minst én annen front er
+// på. Tallet vises som en liten klikkbar pille i hvert front-kort i
+// "Velg front". Klikk filtrerer Funksjoner-tabellen til kun de radene
+// der valgt front er av men minst én annen front er på, slik at admin
+// kan rulle ut etterslepet uten å sammenligne kolonner manuelt.
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import {
@@ -280,6 +292,14 @@ export default function FunksjonerPerFront() {
     enabled: !!selectedFrontId,
   });
 
+  // Task #722 — filter-state for "vis bare features der valgt front er av
+  // men minst én annen front er på". Aktiveres når admin klikker
+  // halter-pillen i et front-kort, og persisterer mellom front-bytter slik
+  // at admin kan klikke seg gjennom flere fronter etter hverandre uten å
+  // re-aktivere filteret. Tømmes manuelt med "Vis alle"-knappen i
+  // tabell-headeren.
+  const [laggingFilterActive, setLaggingFilterActive] = useState(false);
+
   // Lokal state per feature-key → valg. Reset når data lastes på nytt.
   const [draft, setDraft] = useState<Record<string, Choice>>({});
   // Task #537 — egen draft for butikk-meldingen per feature.
@@ -401,6 +421,38 @@ export default function FunksjonerPerFront() {
   }, [featuresQ.data, fronts, allFrontFeaturesQs]);
 
   const coverageLoading = allFrontFeaturesQs.some((q) => q.isLoading);
+
+  // Task #722 — per-front etterslep. For hver front telles antall features
+  // der fronten er effektivt av, men minst én annen front er effektivt på.
+  // Vi gjenbruker `coverageByKey`-bucketene fra task #707 og iterer over
+  // alle features: hvis featuren har minst én front i `enabled`, så er
+  // hver front i `missing` "halter etter" på den featuren. Resultatet
+  // brukes til pillen i hvert front-kort og til filteret som åpnes når
+  // admin klikker pillen.
+  const laggingByFrontId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const f of fronts) map.set(f.id, 0);
+    for (const entry of coverageByKey.values()) {
+      if (entry.enabled.length === 0) continue;
+      for (const b of entry.missing) {
+        map.set(b.front.id, (map.get(b.front.id) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [coverageByKey, fronts]);
+
+  // Task #722 — features der valgt front er av men minst én annen front
+  // er på. Brukes når laggingFilterActive er på for å snevre tabellen.
+  const laggingRows = useMemo(() => {
+    if (!selectedFrontId) return [] as FeatureRow[];
+    return rows.filter((r) => {
+      const cov = coverageByKey.get(r.key);
+      if (!cov || cov.enabled.length === 0) return false;
+      return cov.missing.some((b) => b.front.id === selectedFrontId);
+    });
+  }, [rows, coverageByKey, selectedFrontId]);
+
+  const visibleRows = laggingFilterActive ? laggingRows : rows;
 
   // Task #707 — bulk-utrull-mutasjon. Itererer over de fronter admin
   // bekrefter, og kaller PATCH per front med en update for den valgte
@@ -574,26 +626,81 @@ export default function FunksjonerPerFront() {
             <AdminEmptyState />
           )}
           <div className="grid grid-cols-2 gap-2">
-            {fronts.map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setSelectedFrontId(f.id)}
-                className={[
-                  "text-left rounded-md border px-3 py-2 transition",
-                  selectedFrontId === f.id
-                    ? "border-cyan-500 bg-cyan-50 text-cyan-900"
-                    : "border-slate-200 hover:border-slate-300 bg-white",
-                ].join(" ")}
-                data-testid={`button-pick-front-${f.slug}`}
-              >
-                <div className="text-sm font-semibold">{f.name}</div>
-                <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1">
-                  <span>{f.slug}</span>
-                  {f.isDefault && <StatusPill tone="ok">DEFAULT</StatusPill>}
-                  {!f.isActive && <StatusPill tone="warn">INAKTIV</StatusPill>}
+            {fronts.map((f) => {
+              // Task #722 — antall features der denne fronten er av men
+              // minst én annen front er på. Vi rendrer ikke pillen før
+              // coverage-dataen er ferdig lastet for å unngå at admin
+              // klikker på et tall som hopper i etterkant. Pillen er
+              // klikkbar selv når den ikke er valgt-frontens kort: klikk
+              // velger fronten OG aktiverer halter-filteret i tabellen.
+              const laggingN = laggingByFrontId.get(f.id) ?? 0;
+              const showLaggingPill = !coverageLoading && laggingN > 0;
+              return (
+                <div
+                  key={f.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedFrontId(f.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedFrontId(f.id);
+                    }
+                  }}
+                  className={[
+                    "text-left rounded-md border px-3 py-2 transition cursor-pointer",
+                    selectedFrontId === f.id
+                      ? "border-cyan-500 bg-cyan-50 text-cyan-900"
+                      : "border-slate-200 hover:border-slate-300 bg-white",
+                  ].join(" ")}
+                  data-testid={`button-pick-front-${f.slug}`}
+                >
+                  <div className="text-sm font-semibold">{f.name}</div>
+                  <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1">
+                    <span>{f.slug}</span>
+                    {f.isDefault && <StatusPill tone="ok">DEFAULT</StatusPill>}
+                    {!f.isActive && <StatusPill tone="warn">INAKTIV</StatusPill>}
+                  </div>
+                  {showLaggingPill && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedFrontId(f.id);
+                        setLaggingFilterActive(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSelectedFrontId(f.id);
+                          setLaggingFilterActive(true);
+                        }
+                      }}
+                      title={`Klikk for å filtrere tabellen til de ${laggingN} ${laggingN === 1 ? "featuren" : "featurene"} denne fronten mangler`}
+                      className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 text-amber-800 px-2 py-0.5 text-[11px] font-medium hover:bg-amber-100 hover:border-amber-300 cursor-pointer"
+                      data-testid={`tag-lagging-${f.slug}`}
+                    >
+                      <span aria-hidden>▾</span>
+                      <span className="tabular-nums" data-testid={`text-lagging-count-${f.slug}`}>
+                        mangler {laggingN}
+                      </span>
+                      <span className="opacity-70">vs. de andre</span>
+                    </span>
+                  )}
+                  {!coverageLoading && laggingN === 0 && fronts.length > 1 && (
+                    <span
+                      className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 px-2 py-0.5 text-[11px] font-medium"
+                      title="Denne fronten har alle features som andre fronter har på"
+                      data-testid={`tag-lagging-none-${f.slug}`}
+                    >
+                      ingen etterslep
+                    </span>
+                  )}
                 </div>
-              </button>
-            ))}
+              );
+            })}
           </div>
         </Card>
         <Card title="Aktive funksjoner" className="col-span-3">
@@ -616,7 +723,41 @@ export default function FunksjonerPerFront() {
           {!selectedFrontId && (
             <div className="text-sm text-slate-500" data-testid="text-no-selection">Velg en front for å se funksjonene.</div>
           )}
-          {selectedFrontId && rows.length > 0 && (
+          {/* Task #722 — banner som viser at halter-filteret er aktivt
+              (med "Vis alle"-knapp for å gå tilbake til hele tabellen).
+              Vises bare når filteret faktisk er på, slik at default-vyen
+              er identisk med før task #722. */}
+          {selectedFrontId && laggingFilterActive && rows.length > 0 && (
+            <div
+              className="mb-3 flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900"
+              data-testid="banner-lagging-filter"
+            >
+              <span>
+                Viser bare{" "}
+                <span className="font-semibold tabular-nums" data-testid="text-lagging-filter-count">
+                  {laggingRows.length}
+                </span>{" "}
+                av {rows.length} funksjoner — der denne fronten er av men minst én annen front har på.
+              </span>
+              <button
+                type="button"
+                onClick={() => setLaggingFilterActive(false)}
+                className="text-[12px] text-amber-900 underline hover:text-amber-700"
+                data-testid="button-clear-lagging-filter"
+              >
+                Vis alle
+              </button>
+            </div>
+          )}
+          {selectedFrontId && laggingFilterActive && laggingRows.length === 0 && rows.length > 0 && (
+            <div
+              className="text-[13px] text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-md px-3 py-2"
+              data-testid="text-lagging-filter-empty"
+            >
+              Denne fronten halter ikke etter på noen features — alle features andre fronter har på er allerede aktivert her.
+            </div>
+          )}
+          {selectedFrontId && rows.length > 0 && visibleRows.length > 0 && (
             <table className="w-full text-sm" data-testid="table-features">
               <thead className="border-b border-slate-200 text-[11px] text-slate-500 uppercase tracking-wider">
                 <tr>
@@ -627,7 +768,7 @@ export default function FunksjonerPerFront() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => {
+                {visibleRows.map((r) => {
                   const cur = draft[r.key] ?? rowToChoice(r);
                   const isDirty = dirtyKeys.includes(r.key);
                   // Task #537 — meldings-feltet er bare relevant når featuren
