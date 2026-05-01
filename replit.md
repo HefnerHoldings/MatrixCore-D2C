@@ -1056,3 +1056,23 @@ runde fanger regresjoner i fronten uten at man må huske den separate
 
 `test-storefront`-validationen er beholdt som en raskere snarvei som
 hopper over server-tester når man kun jobber i fronten.
+
+
+## Schema-deploy (Mai 2026 — task #603)
+**`drizzle-kit push` er grønn igjen.** `tenant_registry.api_key_hash` har
+nå en eksplisitt sentinel-default ("64 nuller"-hashen som `seedTenantRegistry`
+bruker for tenants uten API-tilgang) i `shared/schema/behavioral.ts`. Det
+gjør at push kan ALTER TABLE inn kolonnen idempotent uavhengig av om
+DB-en er fersk eller har gamle rader uten verdi. `scripts/db-push-noninteractive.sh`
+backfyller fortsatt eksisterende NULL-rader før push for ekstra sikkerhet.
+
+**Boot-runnerne fjernet.** `server/orders-invoicing-migration.ts`,
+`server/ore-to-kroner-migration.ts` og tilhørende test ble slettet —
+schema-endringer pushes nå via `npm run db:push` i deploy-pipelinen
+i stedet for ad-hoc idempotent SQL ved hver server-oppstart. Den manuelle
+admin-ruten `POST /api/admin/fix-ore-to-kroner` er beholdt som nødutgang
+for éngangs øre/kroner-data-korreksjon.
+
+**Migrasjons-journal komplett.** `migrations/meta/_journal.json` lister
+nå alle migrasjoner 0000–0011, inkludert `0011_orders_invoicing_columns`
+som tidligere bare lå som SQL-fil uten journal-spor.

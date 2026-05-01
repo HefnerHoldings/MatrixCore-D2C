@@ -151,31 +151,11 @@ function gracefulShutdown(signal: string) {
 (async () => {
   await registerRoutes(httpServer, app);
 
-  // Task #600 — Sikre at orders-tabellen i prod-DB samsvarer med schema.
-  // Kjøres FØR `bootConnectorRegistry()` slik at WooRetry-køen og Klarna/
-  // Vipps-webhooks ser de nye B2B/OSS-kolonnene fra første øyeblikk og
-  // ikke krasjer med `column "kind" of relation "orders" does not exist`.
-  // SQL-en er idempotent (ADD COLUMN IF NOT EXISTS / CREATE INDEX IF NOT
-  // EXISTS), så den kan trygt kjøres på hver oppstart.
-  //
-  // Fail-fast i prod: hvis migreringen ikke klarer å sikre alle påkrevde
-  // kolonner/indekser, blokkerer vi bevisst connector-oppstart slik at
-  // helse-sjekken feiler høyt — bedre enn at WooRetry-køen krasjer i
-  // loop på `column "kind" does not exist`. I dev/test logger vi feilen
-  // og lar serveren starte slik at utvikleren kan inspisere DB-en.
-  try {
-    const { runOrdersInvoicingMigration } = await import("./orders-invoicing-migration");
-    await runOrdersInvoicingMigration();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logger.error("Boot", `Orders invoicing-migration feilet: ${msg}`);
-    if (process.env.NODE_ENV === "production") {
-      // Re-throw stopper IIFE-en og lar process.on('unhandledRejection')
-      // logge — autoscale-deploy markerer da denne instansen som
-      // unhealthy slik at trafikken aldri når WooRetry-løkken.
-      throw err;
-    }
-  }
+  // Task #603 — `runOrdersInvoicingMigration`-boot-stegen ble fjernet etter
+  // at `drizzle-kit push` igjen fungerer grønt. B2B/OSS-kolonnene på
+  // `orders` (tilført i migrasjon 0011 og `shared/schema/orders.ts`)
+  // synkroniseres nå via `npm run db:push` i deploy-pipelinen i stedet
+  // for en idempotent boot-runner.
 
   // Task #481 — registrer alle bro-baserte connectors i base-registry-en.
   bootConnectorRegistry();
@@ -264,12 +244,11 @@ function gracefulShutdown(signal: string) {
       } catch (err: any) {
         logger.info("Startup", `Prediction engine warm-up skipped: ${err.message}`);
       }
-      try {
-        const { runOreMigration } = await import("./ore-to-kroner-migration");
-        await runOreMigration();
-      } catch (err: any) {
-        logger.info("Startup", `Øre-migration skipped: ${err.message}`);
-      }
+      // Task #603 — `runOreMigration`-boot-stegen ble fjernet sammen med
+      // de øvrige ad-hoc boot-runnerne. Den var en éngangs-data-fix for
+      // `order_value > 1000`-rader fra øre/kroner-overgangen og er forlengst
+      // kjørt i prod. Manuell re-kjøring er fortsatt mulig via
+      // `POST /api/admin/fix-ore-to-kroner` (se `server/routes/orders.ts`).
       try {
         const { seedQ2Strategy } = await import("./seed-q2-2026");
         await seedQ2Strategy();

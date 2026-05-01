@@ -44,11 +44,20 @@ export const DEFAULT_TENANT_ID = "matrixcore" as const;
 // per-tenant vekter for composite-scoring (se §4.3 i rapporten).
 // `allowed_origins` låser publishable-nøkkelen til konkrete browser-
 // origins (publishable-key-modellen i §11.1).
+//
+// Task #603 — `apiKeyHash` har fått en eksplisitt sentinel-default
+// ("0000…00"-hashen som `seed-tenant-registry.ts` bruker for tenants
+// uten ekstern API-tilgang). Drizzle-kit push krasjet historisk på en
+// urelatert NOT NULL-feil her når kolonnen ble forsøkt lagt til i en
+// eksisterende `tenant_registry`-tabell uten default. Defaulten gjør
+// push idempotent uavhengig av om DB-en er fersk eller har gamle rader.
 // =====================================================================
 export const tenantRegistry = pgTable("tenant_registry", {
   id: varchar("id").primaryKey(), // f.eks. "matrixcore", "invoyo"
   displayName: text("display_name").notNull(),
-  apiKeyHash: text("api_key_hash").notNull(), // sha256(hex) av råverdi
+  apiKeyHash: text("api_key_hash")
+    .notNull()
+    .default("0000000000000000000000000000000000000000000000000000000000000000"), // sha256(hex) av råverdi; default = "no API access"-sentinel
   apiKeyHint: text("api_key_hint"),            // siste 4 tegn (for admin-UI)
   // Vekter for composite_score per tenant. Default 0.40/0.35/0.10/0.15.
   scoringWeights: jsonb("scoring_weights").default(sql`'{}'::jsonb`),
