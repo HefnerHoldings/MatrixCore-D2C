@@ -12,9 +12,10 @@ export type NotificationType =
   | "ai_service_error"
   | "ai_visibility_alert"
   | "campaign_draft_ready"
-  | "ad_data_reminder";
+  | "ad_data_reminder"
+  | "automation_failed";
 
-const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error"];
+const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed"];
 
 export async function createAdminNotification(
   type: NotificationType,

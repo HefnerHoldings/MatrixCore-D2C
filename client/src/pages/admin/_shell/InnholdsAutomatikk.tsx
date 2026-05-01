@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, innholdNav, useNerveNavSelect } from "./_shell";
+import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, innholdNav, useNerveNavSelect, runStatusPill } from "./_shell";
 import {
   useAutomationSuggestions, type ScheduleRunSuggestion,
-  useContentPipelines, adminModulesApi, type ContentPipelineRow,
+  useContentPipelines, useAutomationRuns, adminModulesApi,
+  type ContentPipelineRow, type AutomationRunRow,
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.violet;
@@ -120,6 +121,12 @@ export default function InnholdsAutomatikk() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const pipelinesQ = useContentPipelines({ page, search });
+  // Task #636 — sist-kjørt-status fra automation_runs (kind=content_pipeline).
+  const runsQ = useAutomationRuns({ kind: "content_pipeline", limit: 100 });
+  const lastRunByPipeline = new Map<string, AutomationRunRow>();
+  for (const r of runsQ.data?.rows ?? []) {
+    if (r.referenceId && !lastRunByPipeline.has(r.referenceId)) lastRunByPipeline.set(r.referenceId, r);
+  }
   const pipelines = pipelinesQ.data?.rows ?? [];
   const total = pipelinesQ.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 25));
@@ -211,7 +218,26 @@ export default function InnholdsAutomatikk() {
                     <td className="text-center">{p.autoPublish ? "✓" : "—"}</td>
                     <td className="text-right tabular-nums text-slate-700 text-[12px]">{p.runCount7d}</td>
                     <td className="text-right"><span className={`tabular-nums font-semibold text-[12px] ${p.approvalRate >= 80 ? "text-emerald-600" : p.approvalRate >= 60 ? "text-amber-600" : "text-rose-600"}`}>{p.approvalRate} %</span></td>
-                    <td className="pl-2"><StatusPill tone={statusTone(p.status)}>{statusLabel(p.status)}</StatusPill></td>
+                    <td className="pl-2 space-y-1">
+                      <StatusPill tone={statusTone(p.status)}>{statusLabel(p.status)}</StatusPill>
+                      {(() => {
+                        // Task #636 — Felles ærlig sannhetstabell. content-
+                        // pipelines har en kadens (hour/daily/weekly) så
+                        // foreldet-sjekken slår inn (>2× intervall siden siste
+                        // OK-kjøring → gul "Forsinket"). For "manual"-trigger
+                        // (uten skedulert kadens) gir vi kun status-mapping.
+                        const last = lastRunByPipeline.get(p.id);
+                        const isActive = p.status !== "paused";
+                        const pill = runStatusPill({
+                          isActive,
+                          lastStatus: last?.status ?? null,
+                          lastFinishedAt: last?.finishedAt ?? last?.startedAt ?? null,
+                          schedule: p.trigger,
+                        });
+                        if (!pill) return null;
+                        return <div data-testid={`pill-pipeline-runstatus-${i}`}><StatusPill tone={pill.tone}>{pill.label}</StatusPill></div>;
+                      })()}
+                    </td>
                     <td className="text-right pr-2 space-x-2">
                       <button onClick={() => { setEditing(p); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-pipeline-${i}`}>Rediger</button>
                       <button onClick={() => onDelete(p)} className="text-[11px] text-rose-600 hover:underline" data-testid={`btn-delete-pipeline-${i}`}>Slett</button>

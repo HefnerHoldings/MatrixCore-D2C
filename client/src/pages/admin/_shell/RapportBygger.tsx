@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, runStatusPill } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 import {
   useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok,
-  useReportDefinitions, adminModulesApi, type ReportDefinitionRow,
+  useReportDefinitions, useAutomationRuns, adminModulesApi,
+  type ReportDefinitionRow, type AutomationRunRow,
   useGa4ByChannel,
 } from "@/hooks/useAdminApi";
 
@@ -28,7 +29,7 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
   return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
 }
 
-const FORMAT_TONE: Record<string, "info" | "ok" | "neutral" | "warn"> = { pdf: "info", excel: "ok", csv: "neutral" };
+const FORMAT_TONE: Record<string, "info" | "ok" | "neutral" | "warn"> = { pdf: "info", html: "ok", csv: "neutral" };
 
 function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
   open: boolean; onClose: () => void; onSaved: () => void; editing: ReportDefinitionRow | null; accentBg: string;
@@ -76,13 +77,13 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
               <label className="text-[11px] tracking-wider uppercase text-slate-500">Tidsplan</label>
               <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-schedule">
                 <option value="daily">Daglig</option><option value="weekly">Ukentlig</option>
-                <option value="monthly">Månedlig</option><option value="quarterly">Kvartalsvis</option>
+                <option value="monthly">Månedlig</option>
               </select>
             </div>
             <div>
               <label className="text-[11px] tracking-wider uppercase text-slate-500">Format</label>
               <select value={format} onChange={(e) => setFormat(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-format">
-                <option value="pdf">PDF</option><option value="excel">Excel</option><option value="csv">CSV</option>
+                <option value="pdf">PDF</option><option value="html">HTML</option><option value="csv">CSV</option>
               </select>
             </div>
           </div>
@@ -132,6 +133,12 @@ export default function RapportBygger() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const reportsQ = useReportDefinitions({ page, search });
+  // Task #636 — sist-kjørt-status fra automation_runs (kind=report_definition).
+  const runsQ = useAutomationRuns({ kind: "report_definition", limit: 100 });
+  const lastRunByReport = new Map<string, AutomationRunRow>();
+  for (const r of runsQ.data?.rows ?? []) {
+    if (r.referenceId && !lastRunByReport.has(r.referenceId)) lastRunByReport.set(r.referenceId, r);
+  }
   const reports = reportsQ.data?.rows ?? [];
   const total = reportsQ.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 25));
@@ -195,7 +202,24 @@ export default function RapportBygger() {
                     <td className="py-3 font-medium text-slate-800">{r.name}</td>
                     <td className="text-[12px] text-slate-600">{r.schedule ?? "—"}</td>
                     <td className="text-[12px] text-slate-600">{r.recipients.length === 0 ? <span className="text-slate-400">—</span> : `${r.recipients.length} mottakere`}</td>
-                    <td><StatusPill tone={FORMAT_TONE[r.format] ?? "neutral"}>{r.format.toUpperCase()}</StatusPill></td>
+                    <td className="space-y-1">
+                      <StatusPill tone={FORMAT_TONE[r.format] ?? "neutral"}>{r.format.toUpperCase()}</StatusPill>
+                      {(() => {
+                        // Task #636 — Felles ærlig sannhetstabell. For rapporter
+                        // har vi en faktisk schedule-kadens (daily/weekly/monthly)
+                        // så foreldet-sjekken slår inn (>2× intervall siden siste
+                        // OK-kjøring → gul "Forsinket").
+                        const last = lastRunByReport.get(r.id);
+                        const pill = runStatusPill({
+                          isActive: r.isActive ?? true,
+                          lastStatus: last?.status ?? null,
+                          lastFinishedAt: last?.finishedAt ?? last?.startedAt ?? null,
+                          schedule: r.schedule,
+                        });
+                        if (!pill) return null;
+                        return <div data-testid={`pill-report-runstatus-${i}`}><StatusPill tone={pill.tone}>{pill.label}</StatusPill></div>;
+                      })()}
+                    </td>
                     <td className="text-[11px] text-slate-500 font-mono">{r.lastSentAt ?? "—"}</td>
                     <td className="text-right space-x-2">
                       <button onClick={() => { setEditing(r); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-schedule-${i}`}>Rediger</button>

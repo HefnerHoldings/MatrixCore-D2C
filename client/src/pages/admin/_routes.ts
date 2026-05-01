@@ -32,6 +32,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       ai: "AiAssistent",
       rapport: "RapportBygger",
       auto: "Automatiseringer",
+      // Task #636 — visuell flow-bygger med ekte runtime via /api/admin/automation/*
+      autobygger: "AutomatiseringsBygger",
       "org-profil": "OrgProfil",
       "dom-lok": "DomenerLokaler",
       "fakt-abo": "FakturaAbo",

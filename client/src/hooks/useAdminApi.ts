@@ -2969,6 +2969,26 @@ export const adminModulesApi = {
   updateReportDefinition: (id: string, body: Record<string, unknown>) => patchJson<ReportDefinitionRow>(`/api/admin/report-definitions/${id}`, body),
   deleteReportDefinition: (id: string) => deleteRequest(`/api/admin/report-definitions/${id}`),
 
+  // Task #636 — Automation flows + run-history (driver AutomatiseringsBygger
+  // og status-pillene i SmsFlows / InnholdsAutomatikk / RapportBygger).
+  automationFlows: (q: { page?: number; search?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.page) sp.set("page", String(q.page));
+    if (q.search) sp.set("search", q.search);
+    return fetchJson<PageList<AutomationFlowRow>>(`/api/admin/automation/flows${sp.toString() ? `?${sp}` : ""}`);
+  },
+  createAutomationFlow: (body: Record<string, unknown>) => postJson<AutomationFlowRow>("/api/admin/automation/flows", body),
+  updateAutomationFlow: (id: string, body: Record<string, unknown>) => patchJson<AutomationFlowRow>(`/api/admin/automation/flows/${id}`, body),
+  deleteAutomationFlow: (id: string) => deleteRequest(`/api/admin/automation/flows/${id}`),
+  runAutomationFlow: (id: string) => postJson<{ ok: boolean; matchCount?: number; error?: string }>(`/api/admin/automation/flows/${id}/run`, {}),
+  automationRuns: (q: { kind?: string; referenceId?: string; limit?: number } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.kind) sp.set("kind", q.kind);
+    if (q.referenceId) sp.set("referenceId", q.referenceId);
+    if (q.limit) sp.set("limit", String(q.limit));
+    return fetchJson<{ rows: AutomationRunRow[]; total: number }>(`/api/admin/automation/runs${sp.toString() ? `?${sp}` : ""}`);
+  },
+
   // Gift card designs
   giftCardDesigns: (q: { page?: number; search?: string } = {}) => {
     const sp = new URLSearchParams();
@@ -3199,6 +3219,20 @@ export interface ReportDefinitionRow {
   id: string; frontId: string | null; name: string; dataSource: string; visualization: string;
   filters: Record<string, unknown>; schedule: string | null; recipients: string[]; format: string;
   lastSentAt: string | null; createdAt: string; updatedAt: string;
+  isActive?: boolean; nextRunAt?: string | null;
+}
+// Task #636 — automation runtime types.
+export interface AutomationFlowRow {
+  id: string; frontId: string | null; name: string; trigger: string; description: string | null;
+  isActive: boolean; nodes: unknown[]; edges: unknown[]; settings: Record<string, unknown>;
+  lastRunAt: string | null; createdAt: string; updatedAt: string;
+}
+export interface AutomationRunRow {
+  id: string; kind: string; referenceId: string | null; frontId: string | null;
+  status: "running" | "completed" | "failed" | "skipped";
+  startedAt: string; finishedAt: string | null;
+  errorMessage: string | null;
+  details: Record<string, unknown> | null;
 }
 export interface GiftCardDesignRow {
   id: string; frontId: string | null; name: string; gradient: string;
@@ -3269,6 +3303,19 @@ export function useReportDefinitions(opts: { page?: number; search?: string } = 
   return useQuery<PageList<ReportDefinitionRow>>({
     queryKey: ["/api/admin/report-definitions", opts],
     queryFn: () => adminModulesApi.reportDefinitions(opts),
+  });
+}
+// Task #636 — automation runtime hooks.
+export function useAutomationFlows(opts: { page?: number; search?: string } = {}) {
+  return useQuery<PageList<AutomationFlowRow>>({
+    queryKey: ["/api/admin/automation/flows", opts],
+    queryFn: () => adminModulesApi.automationFlows(opts),
+  });
+}
+export function useAutomationRuns(opts: { kind?: string; referenceId?: string; limit?: number } = {}) {
+  return useQuery<{ rows: AutomationRunRow[]; total: number }>({
+    queryKey: ["/api/admin/automation/runs", opts],
+    queryFn: () => adminModulesApi.automationRuns(opts),
   });
 }
 export function useGiftCardDesigns(opts: { page?: number; search?: string } = {}) {

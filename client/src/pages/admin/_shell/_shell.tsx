@@ -428,6 +428,9 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "rapport",           label: "Rapport-bygger",      icon: <span>≡</span>, active: isActive("rapport") },
         { id: "regnskap-rapport",  label: "Regnskaps-rapporter", icon: <span>∑</span>, active: isActive("regnskap-rapport") },
         { id: "auto",              label: "Automatiseringer",    icon: <span>↻</span>, active: isActive("auto") },
+        // Task #636 — Visuell flow-bygger som faktisk kjører (egen
+        // sub-side i tillegg til "Automatiseringer" som er reglene).
+        { id: "autobygger",        label: "Automatiserings-bygger", icon: <span>◇</span>, active: isActive("autobygger") },
         { id: "workflows",         label: "Workflows",           icon: <span>⌘</span>, active: isActive("workflows") || isActive("workflows-bygger") || isActive("workflows-kjoringer") },
       ],
     },
@@ -2533,6 +2536,63 @@ export function StatusPill({ tone, children }: { tone: "ok" | "warn" | "crit" | 
     neutral: "bg-slate-100 text-slate-600",
   };
   return <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${map[tone]}`}>{children}</span>;
+}
+
+// Task #636 — Felles "ærlig" sist-kjørt-status for admin-automatikkene.
+//
+// Sannhetstabell (jf. kravspec for grønn/gul/rød):
+//   - ingen runs ennå + isActive            → gul  "Aldri kjørt"
+//   - ingen runs ennå + !isActive           → null (Pauset-pillen forteller alt)
+//   - last.status === "running"             → gul  "Kjører nå"
+//   - last.status === "failed"              → rød  "Sist feilet"
+//   - last.status === "skipped"             → nøytral "Sist hoppet over"
+//   - last.status === "completed" + fersk   → grønn "Sist OK"
+//   - last.status === "completed" + foreldet (>2× schedule-intervall)
+//                                            → gul  "Forsinket"
+//
+// `schedule` er valgfri: SmsFlows og automation_flows er event-trigget
+// (ingen schedule), så foreldet-sjekken er kun aktiv for content-pipelines
+// og report-definitions som har en faktisk planleggings-kadens.
+export type RunStatus = "running" | "completed" | "failed" | "skipped" | string;
+export interface RunPillInput {
+  isActive: boolean;
+  lastStatus: RunStatus | null;
+  lastFinishedAt: Date | string | null;
+  schedule?: string | null;
+}
+export interface RunPillData {
+  tone: "ok" | "warn" | "crit" | "neutral";
+  label: string;
+}
+function scheduleIntervalMs(schedule?: string | null): number | null {
+  if (!schedule) return null;
+  const s = schedule.toLowerCase();
+  if (s === "hour" || s === "hourly" || s === "time") return 60 * 60 * 1000;
+  if (s === "daily" || s === "daglig") return 24 * 60 * 60 * 1000;
+  if (s === "weekly" || s === "ukentlig") return 7 * 24 * 60 * 60 * 1000;
+  if (s === "monthly" || s === "manedlig" || s === "månedlig") return 30 * 24 * 60 * 60 * 1000;
+  return null;
+}
+export function runStatusPill(input: RunPillInput): RunPillData | null {
+  const { isActive, lastStatus, lastFinishedAt, schedule } = input;
+  if (!lastStatus) {
+    if (!isActive) return null;
+    return { tone: "warn", label: "Aldri kjørt" };
+  }
+  if (lastStatus === "running") return { tone: "warn", label: "Kjører nå" };
+  if (lastStatus === "failed") return { tone: "crit", label: "Sist feilet" };
+  if (lastStatus === "skipped") return { tone: "neutral", label: "Sist hoppet over" };
+  if (lastStatus === "completed") {
+    const interval = scheduleIntervalMs(schedule);
+    if (interval && lastFinishedAt) {
+      const ts = lastFinishedAt instanceof Date ? lastFinishedAt.getTime() : new Date(lastFinishedAt).getTime();
+      if (Number.isFinite(ts) && Date.now() - ts > interval * 2) {
+        return { tone: "warn", label: "Forsinket" };
+      }
+    }
+    return { tone: "ok", label: "Sist OK" };
+  }
+  return { tone: "neutral", label: lastStatus };
 }
 
 export type { ReactNode } from "react";

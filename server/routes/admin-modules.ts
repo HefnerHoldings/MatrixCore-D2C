@@ -42,6 +42,10 @@ import {
   insertSourceHealthCheckSchema,
   snippetDefinitions,
   insertSnippetDefinitionSchema,
+  // Task #636 — automation runtime (flows + run-history).
+  automationFlows,
+  automationRuns,
+  insertAutomationFlowSchema,
 } from "@shared/schema";
 
 // Cache for /api/snippets/active — 5 minutter pr. host (Task #394).
@@ -488,6 +492,119 @@ export function registerAdminModulesRoutes(app: Express): void {
       await db.delete(reportDefinitions).where(eq(reportDefinitions.id, req.params.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE report-definitions", err); }
+  });
+
+  // =================================================================
+  // 4b. AUTOMATION FLOWS + AUTOMATION RUNS  (Task #636)
+  // =================================================================
+  // Disse driver AutomatiseringsBygger-siden og status-pillene i de
+  // tre andre admin-modulene (SmsFlows, InnholdsAutomatikk, RapportBygger).
+  // Run-history skrives av server/services/automation/run-history.ts og
+  // leses kun her — endepunktet er ren read-modell.
+  app.get("/api/admin/automation/flows", requireAdmin, async (req, res) => {
+    try {
+      const frontId = getFrontId(req);
+      const search = (req.query.search as string)?.trim();
+      const { page, pageSize, offset } = parsePagination(req);
+      const cond = and(
+        frontId ? or(eq(automationFlows.frontId, frontId), isNull(automationFlows.frontId)) : undefined,
+        search ? ilike(automationFlows.name, `%${search}%`) : undefined,
+      );
+      const [rows, totalRow] = await Promise.all([
+        db.select().from(automationFlows).where(cond).orderBy(desc(automationFlows.createdAt)).limit(pageSize).offset(offset),
+        db.select({ c: sql<number>`count(*)::int` }).from(automationFlows).where(cond),
+      ]);
+      res.json({ rows, page, pageSize, total: totalRow[0]?.c ?? 0 });
+    } catch (err) { fail(res, "GET automation/flows", err); }
+  });
+
+  app.post("/api/admin/automation/flows", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertAutomationFlowSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const [row] = await db.insert(automationFlows).values(parsed.data).returning();
+      res.status(201).json(row);
+    } catch (err) { fail(res, "POST automation/flows", err); }
+  });
+
+  // Task #636 — Front-scoping for write/execute. GET-listen filtrerer
+  // allerede på frontId (med fallback til globale NULL-rader); det
+  // samme scoping-kravet må håndheves på PATCH/DELETE/run for å
+  // unngå IDOR mellom fronter (kjent UUID = full skriving/sletting/
+  // kjøring uten dette). Vi henter raden først, sammenligner mot
+  // requester-frontId, og returnerer 404 (samme som "ikke-funnet")
+  // for å ikke lekke eksistens.
+  async function loadOwnedFlow(req: import("express").Request): Promise<typeof automationFlows.$inferSelect | null> {
+    const id = req.params.id;
+    if (!id) return null;
+    const [row] = await db.select().from(automationFlows).where(eq(automationFlows.id, id)).limit(1);
+    if (!row) return null;
+    const frontId = getFrontId(req);
+    // Globale rader (frontId IS NULL) er lesbare av alle fronter, men
+    // skal IKKE kunne muteres/kjøres uten en eksplisitt match — vi
+    // krever at requester har en frontId og at den matcher rad-frontId.
+    if (frontId && row.frontId === frontId) return row;
+    if (!frontId && !row.frontId) return row; // super-admin uten front-binding kan håndtere globale rader
+    return null;
+  }
+
+  app.patch("/api/admin/automation/flows/:id", requireAdmin, async (req, res) => {
+    try {
+      const owned = await loadOwnedFlow(req);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      const parsed = insertAutomationFlowSchema.partial().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      // frontId er bevisst utelatt fra patch-data — den er bundet til
+      // raden ved opprettelse og kan ikke flyttes mellom fronter.
+      const { frontId: _ignoredFrontId, ...patchData } = parsed.data as Record<string, unknown>;
+      const [row] = await db.update(automationFlows).set({ ...patchData, updatedAt: new Date() }).where(eq(automationFlows.id, owned.id)).returning();
+      if (!row) return res.status(404).json({ error: "Ikke funnet" });
+      res.json(row);
+    } catch (err) { fail(res, "PATCH automation/flows", err); }
+  });
+
+  app.delete("/api/admin/automation/flows/:id", requireAdmin, async (req, res) => {
+    try {
+      const owned = await loadOwnedFlow(req);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      await db.delete(automationFlows).where(eq(automationFlows.id, owned.id));
+      res.status(204).end();
+    } catch (err) { fail(res, "DELETE automation/flows", err); }
+  });
+
+  // "Kjør nå"-knapp i AutomatiseringsBygger.
+  app.post("/api/admin/automation/flows/:id/run", requireAdmin, async (req, res) => {
+    try {
+      const owned = await loadOwnedFlow(req);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      const { runAutomationFlowNow } = await import("../scheduler/automation-flows-runner");
+      const result = await runAutomationFlowNow(owned.id);
+      if (!result.ok) return res.status(400).json(result);
+      res.json(result);
+    } catch (err) { fail(res, "POST automation/flows/run", err); }
+  });
+
+  // Run-history. `kind` og `referenceId` er query-filter slik at
+  // status-pillene kan hente "siste run" for én spesifikk konfig-rad.
+  app.get("/api/admin/automation/runs", requireAdmin, async (req, res) => {
+    try {
+      const kind = (req.query.kind as string)?.trim();
+      const referenceId = (req.query.referenceId as string)?.trim();
+      const frontId = getFrontId(req);
+      const limit = Math.min(parseInt((req.query.limit as string) ?? "50", 10) || 50, 200);
+      const cond = and(
+        kind ? eq(automationRuns.kind, kind) : undefined,
+        referenceId ? eq(automationRuns.referenceId, referenceId) : undefined,
+        frontId ? or(eq(automationRuns.frontId, frontId), isNull(automationRuns.frontId)) : undefined,
+      );
+      const rows = await db
+        .select()
+        .from(automationRuns)
+        .where(cond)
+        .orderBy(desc(automationRuns.startedAt))
+        .limit(limit);
+      res.json({ rows, total: rows.length });
+    } catch (err) { fail(res, "GET automation/runs", err); }
   });
 
   // =================================================================

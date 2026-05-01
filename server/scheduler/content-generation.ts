@@ -318,6 +318,14 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
       logger.warn("Scheduler", "Schedule run aggregation failed", { error: String(aggErr) });
     }
 
+    // Task #636: auto-utløs forslag-motoren etter en vellykket kjøring.
+    try {
+      const { generateSuggestionsForRun } = await import("../services/automation/post-run-suggestions");
+      await generateSuggestionsForRun(runRecord.id);
+    } catch (sugErr) {
+      logger.warn("Scheduler", "Auto-suggestions failed", { error: String(sugErr) });
+    }
+
     return { success: true, articleId: article.id };
   } catch (err: unknown) {
     const errMsg = String((err instanceof Error ? err.message : err)).slice(0, 500);
@@ -778,6 +786,13 @@ export async function processSchedule(schedule: ContentSchedule): Promise<void> 
     try { await storage.aggregateScheduleRun(runRecord.id); } catch (e) {
       logger.warn("Scheduler", "Schedule run aggregation failed", { error: String(e) });
     }
+    // Task #636: auto-utløs forslag-motoren etter en vellykket kjøring.
+    try {
+      const { generateSuggestionsForRun } = await import("../services/automation/post-run-suggestions");
+      await generateSuggestionsForRun(runRecord.id);
+    } catch (sugErr) {
+      logger.warn("Scheduler", "Auto-suggestions failed", { error: String(sugErr) });
+    }
 
     logger.info("Scheduler", `Successfully created article "${article.title}" for schedule "${schedule.name}"`);
 
@@ -913,6 +928,13 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
     });
     try { await storage.aggregateScheduleRun(runRecord.id); } catch (e) {
       logger.warn("Scheduler", "Schedule run aggregation failed", { error: String(e) });
+    }
+    // Task #636: auto-utløs forslag-motoren etter en vellykket kjøring.
+    try {
+      const { generateSuggestionsForRun } = await import("../services/automation/post-run-suggestions");
+      await generateSuggestionsForRun(runRecord.id);
+    } catch (sugErr) {
+      logger.warn("Scheduler", "Auto-suggestions failed", { error: String(sugErr) });
     }
 
     const currentNextRun = schedule.nextRunAt ? new Date(schedule.nextRunAt) : new Date();

@@ -1,0 +1,385 @@
+// Task #636 — AutomatiseringsBygger runtime engine.
+//
+// Plukker opp automation_flows.isActive=true og kjører dem basert
+// på trigger. For hver matchende hendelse traverserer vi nodes/edges
+// fra trigger-noden og utfører action-noder (`send_email`, `send_sms`,
+// `log`). Hvis flow-en ikke har noder ennå (kun trigger valgt i UI),
+// teller vi match-count som et "evaluert"-resultat slik at status-
+// pillen i admin er sannferdig.
+//
+// Node-form: { id: string, type: 'trigger' | 'action' | string,
+//              kind?: string, config?: Record<string, unknown> }
+// Edge-form: { from: string, to: string }
+//
+// Action-typer som er implementert:
+//   - send_email     (krever to/subject/body i config; templater {{var}})
+//   - send_sms       (krever to/body i config; templater {{var}})
+//   - log            (no-op; legges i details for audit)
+import { db } from "../db";
+import { eq, and, gte, isNotNull, desc, sql, notInArray } from "drizzle-orm";
+import {
+  automationFlows,
+  orders,
+  abandonedCarts,
+  type AutomationFlow,
+} from "@shared/schema";
+import { automationRuns } from "@shared/schema/admin-modules";
+import { startRun, finishRun } from "../services/automation/run-history";
+import { logger } from "../logger";
+
+const TAG = "AutomationFlowsRunner";
+
+interface FlowNode {
+  id: string;
+  type: string;
+  kind?: string;
+  config?: Record<string, unknown>;
+}
+interface FlowEdge { from: string; to: string }
+interface FlowGraph { nodes: FlowNode[]; edges: FlowEdge[] }
+
+function parseGraph(flow: AutomationFlow): FlowGraph {
+  const nodes = Array.isArray(flow.nodes) ? (flow.nodes as FlowNode[]) : [];
+  const edges = Array.isArray(flow.edges) ? (flow.edges as FlowEdge[]) : [];
+  return { nodes, edges };
+}
+
+function interpolate(text: string, vars: Record<string, unknown>): string {
+  return text.replace(/\{\{?\s*([a-zA-Z0-9_]+)\s*\}?\}/g, (_m, key) => {
+    const val = vars[key];
+    return val === undefined || val === null ? "" : String(val);
+  });
+}
+
+function findTriggerNodes(graph: FlowGraph): FlowNode[] {
+  return graph.nodes.filter((n) => n.type === "trigger");
+}
+
+function downstreamActions(graph: FlowGraph, triggerId: string): FlowNode[] {
+  const visited = new Set<string>();
+  const out: FlowNode[] = [];
+  const queue: string[] = [triggerId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+    for (const e of graph.edges.filter((x) => x.from === cur)) {
+      const nxt = graph.nodes.find((n) => n.id === e.to);
+      if (!nxt) continue;
+      if (nxt.type === "action") out.push(nxt);
+      queue.push(nxt.id);
+    }
+  }
+  return out;
+}
+
+interface ExecutedAction {
+  actionId: string;
+  kind: string;
+  ok: boolean;
+  reason?: string;
+}
+
+async function executeAction(
+  node: FlowNode,
+  context: Record<string, unknown>,
+  frontId: string | null,
+): Promise<ExecutedAction> {
+  const cfg = (node.config ?? {}) as Record<string, string | undefined>;
+  const kind = node.kind ?? "log";
+  try {
+    switch (kind) {
+      case "send_email": {
+        const to = interpolate(cfg.to ?? "", context);
+        const subject = interpolate(cfg.subject ?? "", context);
+        const body = interpolate(cfg.body ?? "", context);
+        if (!to || !subject) {
+          return { actionId: node.id, kind, ok: false, reason: "missing_to_or_subject" };
+        }
+        // Bruker eksisterende Resend-integrasjon via lazy import for å
+        // unngå sirkulær avhengighet.
+        const { sendAutomationEmail } = await import("../services/email/automation-email");
+        const r = await sendAutomationEmail({ to, subject, html: body });
+        return { actionId: node.id, kind, ok: r.ok, reason: r.error };
+      }
+      case "send_sms": {
+        const to = interpolate(cfg.to ?? "", context);
+        const body = interpolate(cfg.body ?? "", context);
+        if (!to || !body) return { actionId: node.id, kind, ok: false, reason: "missing_to_or_body" };
+        const { sendGenericSms } = await import("../sms");
+        const r = await sendGenericSms({
+          to, body,
+          type: "automation_flow",
+          frontId,
+        });
+        return { actionId: node.id, kind, ok: r.ok, reason: r.error };
+      }
+      case "log":
+      default:
+        return { actionId: node.id, kind, ok: true };
+    }
+  } catch (err) {
+    return { actionId: node.id, kind, ok: false, reason: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+interface TriggerResult {
+  matched: number;
+  executed: ExecutedAction[];
+  processedEntityIds: string[];
+}
+
+// Henter set av entityId-er som denne flow-en allerede har prosessert
+// i tidligere kjøringer. Brukes som idempotens-guard slik at samme
+// ordre/cart ikke trigger send_email/send_sms gjentatte ganger ved
+// hver scheduler-tick.
+async function alreadyProcessedEntityIds(flowId: string): Promise<Set<string>> {
+  // Vi går 30 dager tilbake — lengre lookback er overkill når
+  // trigger-vinduet er 60 min for ordre/24t for cart.
+  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  // jsonb_array_elements_text expanderer details->'processedEntityIds'
+  // til én rad per id, slik at vi får distinct ids på serversiden.
+  const rows = await db.execute<{ id: string }>(sql`
+    SELECT DISTINCT jsonb_array_elements_text(${automationRuns.details}->'processedEntityIds') AS id
+    FROM ${automationRuns}
+    WHERE ${automationRuns.kind} = 'automation_flow'
+      AND ${automationRuns.referenceId} = ${flowId}
+      AND ${automationRuns.startedAt} >= ${since}
+      AND ${automationRuns.details} ? 'processedEntityIds'
+  `);
+  const set = new Set<string>();
+  for (const r of (rows as unknown as { rows: Array<{ id: string }> }).rows ?? []) {
+    if (r.id) set.add(r.id);
+  }
+  return set;
+}
+
+async function runTrigger(
+  flow: AutomationFlow,
+  graph: FlowGraph,
+  trigger: FlowNode,
+  manual: boolean,
+  alreadyProcessed: Set<string>,
+): Promise<TriggerResult> {
+  const actions = downstreamActions(graph, trigger.id);
+  const out: TriggerResult = { matched: 0, executed: [], processedEntityIds: [] };
+
+  // Manuell kjøring: bare kjør action-noder én gang med tomt context.
+  // Idempotens omgås bevisst — admin har eksplisitt klikket "Kjør nå".
+  if (manual || flow.trigger === "manual") {
+    out.matched = 1;
+    for (const a of actions) {
+      out.executed.push(await executeAction(a, { manual: true, flowName: flow.name }, flow.frontId));
+    }
+    return out;
+  }
+
+  switch (flow.trigger) {
+    case "order_created": {
+      // Plukk ordre fra siste 60 min, men ekskluder dem som denne
+      // flyten allerede har prosessert (idempotens-set fra prior runs).
+      // Uten denne guarden ville samme ordre fyrt off send_email på
+      // hver 5-min scheduler-tick i opptil 12 ganger før den faller
+      // utenfor 60-min-vinduet.
+      const since = new Date(Date.now() - 60 * 60 * 1000);
+      const excludeIds = Array.from(alreadyProcessed);
+      const cond = and(
+        gte(orders.createdAt, since),
+        flow.frontId ? eq(orders.frontId, flow.frontId) : undefined,
+        excludeIds.length > 0 ? notInArray(orders.id, excludeIds) : undefined,
+      );
+      const recent = await db
+        .select({
+          id: orders.id, wooOrderId: orders.wooOrderId, firstName: orders.firstName,
+          email: orders.email, phone: orders.phone, totalAmount: orders.totalAmount,
+        })
+        .from(orders).where(cond).orderBy(desc(orders.createdAt)).limit(50);
+      out.matched = recent.length;
+      for (const ord of recent) {
+        const ctx = {
+          orderId: ord.id, orderNumber: ord.wooOrderId ?? ord.id,
+          firstName: ord.firstName ?? "kunde",
+          email: ord.email ?? "",
+          phone: ord.phone ?? "",
+          totalAmount: ord.totalAmount ?? 0,
+          flowName: flow.name,
+        };
+        out.processedEntityIds.push(ord.id);
+        for (const a of actions) {
+          out.executed.push(await executeAction(a, ctx, flow.frontId));
+        }
+      }
+      return out;
+    }
+    case "cart_abandoned": {
+      const excludeIds = Array.from(alreadyProcessed);
+      const recent = await db
+        .select({ id: abandonedCarts.id, email: abandonedCarts.email, phone: abandonedCarts.phone, firstName: abandonedCarts.firstName })
+        .from(abandonedCarts)
+        .where(and(
+          isNotNull(abandonedCarts.email),
+          eq(abandonedCarts.smsSent, false),
+          excludeIds.length > 0 ? notInArray(abandonedCarts.id, excludeIds) : undefined,
+        ))
+        .limit(50);
+      out.matched = recent.length;
+      for (const cart of recent) {
+        const ctx = {
+          cartId: cart.id, email: cart.email ?? "", phone: cart.phone ?? "",
+          firstName: cart.firstName ?? "kunde", flowName: flow.name,
+        };
+        out.processedEntityIds.push(cart.id);
+        for (const a of actions) {
+          out.executed.push(await executeAction(a, ctx, flow.frontId));
+        }
+      }
+      return out;
+    }
+    default:
+      return out;
+  }
+}
+
+async function executeFlow(flow: AutomationFlow, manual: boolean): Promise<{ matched: number; executed: ExecutedAction[]; failures: number; processedEntityIds: string[] }> {
+  const graph = parseGraph(flow);
+  const triggers = findTriggerNodes(graph);
+  // Dersom flow-grafen ikke har noder ennå, behandler vi den som
+  // "evaluert" — vi teller match-count men utfører ingen actions.
+  if (triggers.length === 0) {
+    const matched = await evaluateTriggerMatchCount(flow);
+    return { matched, executed: [], failures: 0, processedEntityIds: [] };
+  }
+  // Last entity-set som denne flyten allerede har prosessert. Manuell
+  // "Kjør nå" omgår denne sjekken inni runTrigger.
+  const alreadyProcessed = manual ? new Set<string>() : await alreadyProcessedEntityIds(flow.id);
+  let matched = 0;
+  const executed: ExecutedAction[] = [];
+  const processedEntityIds: string[] = [];
+  for (const t of triggers) {
+    const r = await runTrigger(flow, graph, t, manual, alreadyProcessed);
+    matched += r.matched;
+    executed.push(...r.executed);
+    processedEntityIds.push(...r.processedEntityIds);
+    // Legg de nyprosesserte IDene inn i samme set slik at flere
+    // trigger-noder i samme flow ikke prosesserer samme entitet.
+    for (const id of r.processedEntityIds) alreadyProcessed.add(id);
+  }
+  const failures = executed.filter((x) => !x.ok).length;
+  return { matched, executed, failures, processedEntityIds };
+}
+
+async function evaluateTriggerMatchCount(flow: AutomationFlow): Promise<number> {
+  const since = new Date(Date.now() - 60 * 60 * 1000);
+  switch (flow.trigger) {
+    case "order_created": {
+      const cond = and(
+        gte(orders.createdAt, since),
+        flow.frontId ? eq(orders.frontId, flow.frontId) : undefined,
+      );
+      const rows = await db.select({ id: orders.id }).from(orders).where(cond).limit(500);
+      return rows.length;
+    }
+    case "cart_abandoned": {
+      const rows = await db
+        .select({ id: abandonedCarts.id })
+        .from(abandonedCarts)
+        .where(and(isNotNull(abandonedCarts.phone), gte(abandonedCarts.createdAt, since)))
+        .limit(500);
+      return rows.length;
+    }
+    default:
+      return 0;
+  }
+}
+
+export async function processAutomationFlowsJob(): Promise<void> {
+  let active: AutomationFlow[];
+  try {
+    active = await db
+      .select()
+      .from(automationFlows)
+      .where(eq(automationFlows.isActive, true));
+  } catch (err) {
+    logger.warn(TAG, `List automation flows failed: ${String(err)}`);
+    return;
+  }
+  if (active.length === 0) return;
+
+  for (const flow of active) {
+    if (flow.trigger === "manual") continue;
+    const runId = await startRun({
+      kind: "automation_flow",
+      referenceId: flow.id,
+      frontId: flow.frontId,
+      details: { trigger: flow.trigger },
+    });
+    try {
+      const { matched, executed, failures, processedEntityIds } = await executeFlow(flow, false);
+      await db
+        .update(automationFlows)
+        .set({ lastRunAt: new Date(), updatedAt: new Date() })
+        .where(eq(automationFlows.id, flow.id));
+      // Kjøringen markeres som failed hvis NOEN action feilet — slik
+      // får admin en ærlig pille i UI (ikke "OK" når action feilet).
+      const status = failures > 0 ? "failed" : "completed";
+      await finishRun({
+        runId,
+        status,
+        errorMessage: failures > 0 ? `${failures} av ${executed.length} actions feilet` : undefined,
+        // processedEntityIds lagres slik at neste tick kan ekskludere
+        // disse — gir per-flow idempotens uten egen claim-tabell.
+        details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, processedEntityIds },
+        notifyTitle: failures > 0 ? `Automatisering feilet: ${flow.name}` : undefined,
+        notifyLink: failures > 0 ? "/admin/matrixcore/auto" : undefined,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await finishRun({
+        runId,
+        status: "failed",
+        errorMessage: msg,
+        notifyTitle: `Automatisering feilet: ${flow.name}`,
+        notifyLink: "/admin/matrixcore/auto",
+      });
+      logger.error(TAG, `Flow "${flow.name}" failed: ${msg}`);
+    }
+  }
+}
+
+export async function runAutomationFlowNow(flowId: string): Promise<{ ok: boolean; matchCount?: number; executed?: number; error?: string }> {
+  const [flow] = await db.select().from(automationFlows).where(eq(automationFlows.id, flowId)).limit(1);
+  if (!flow) return { ok: false, error: "not_found" };
+  const runId = await startRun({
+    kind: "automation_flow",
+    referenceId: flow.id,
+    frontId: flow.frontId,
+    details: { trigger: flow.trigger, manual: true },
+  });
+  try {
+    const { matched, executed, failures, processedEntityIds } = await executeFlow(flow, true);
+    await db
+      .update(automationFlows)
+      .set({ lastRunAt: new Date(), updatedAt: new Date() })
+      .where(eq(automationFlows.id, flow.id));
+    const status = failures > 0 ? "failed" : "completed";
+    await finishRun({
+      runId,
+      status,
+      errorMessage: failures > 0 ? `${failures} av ${executed.length} actions feilet` : undefined,
+      details: { trigger: flow.trigger, matched, executedCount: executed.length, failures, executed, processedEntityIds, manual: true },
+      notifyTitle: failures > 0 ? `Automatisering feilet: ${flow.name}` : undefined,
+      notifyLink: failures > 0 ? "/admin/matrixcore/auto" : undefined,
+    });
+    return { ok: failures === 0, matchCount: matched, executed: executed.length, error: failures > 0 ? `${failures} action(s) failed` : undefined };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await finishRun({
+      runId,
+      status: "failed",
+      errorMessage: msg,
+      notifyTitle: `Automatisering feilet: ${flow.name}`,
+      notifyLink: "/admin/matrixcore/auto",
+    });
+    return { ok: false, error: msg };
+  }
+}
