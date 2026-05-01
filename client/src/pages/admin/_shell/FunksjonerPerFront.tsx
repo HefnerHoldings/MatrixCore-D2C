@@ -5,7 +5,22 @@
 // `/api/storefront/v1/*`-rutene returnerer 404 (`feature_disabled`) eller
 // faktisk svar. En "default" rad bruker katalog-defaulten — overrides
 // vises som `OVERRIDE`-pille.
+//
+// Task #702 — "Aktiver-veiviser" på samme side.
+//
+// Funksjonene er ferdig kodet på fronten, men ligger ofte ubrukt fordi
+// admin må skru dem på én og én via API uten å vite hva de gjør eller
+// hva som må konfigureres først. Veiviser-panelet over rad-listen, og
+// `FEATURE_GUIDE`-tabellen under, gir admin:
+//   - kort intro som forklarer hva siden gjør,
+//   - tydelig "krever for å skru på"-tekst per funksjon med direkte lenke
+//     til relevant innstillingsside (CMP-editor, plan-editor, osv.),
+//   - en "se på fronten"-lenke som åpner riktig flate på selve butikken
+//     (frontens `domain` brukes når den finnes),
+//   - en bekreftelse + testlenke når featuren er på (eller akkurat satt
+//     til på, men ikke lagret ennå).
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
 import { LoadingPanel, ErrorBanner, describeError, AdminEmptyState } from "./_states";
@@ -18,8 +33,132 @@ interface FrontLite {
   id: string;
   slug: string;
   name: string;
+  // `domain` er tom på fronter som ikke har koblet eget domene ennå —
+  // da bygger vi testlenker uten host-prefiks (relativ URL fungerer fint
+  // i mockup, og fall-back til /front/<slug>/... hvis vi trenger det).
+  domain: string | null;
   isDefault: boolean;
   isActive: boolean;
+}
+
+// Task #702 — Veiviser-metadata per feature. Holdes som ren statisk tabell
+// her i UI-laget fordi katalog-API-et bare kjenner key/label/description
+// (det er bevisst — krav-/lenke-info er en admin-UI-affordance, ikke en
+// del av storefront-kontrakten).
+interface FeatureGuide {
+  // Forklaring som dukker opp under raden — hva må være på plass før det
+  // gir mening å skru på? Vises også når featuren allerede er på, slik at
+  // admin vet hvor hen kan endre konfig-en etterpå.
+  requires: string;
+  // Intern lenke til admin-flaten der konfig-en faktisk gjøres. Bruker
+  // wouter-router så vi får SPA-navigasjon. `null` = ingen ekstra konfig
+  // kreves utover å skru på flagget.
+  adminPath: string | null;
+  // Etikett på konfig-lenken (kort — vises inline i raden).
+  adminLabel: string | null;
+  // Path på selve fronten der admin kan se effekten av å skru på featuren.
+  // Kombineres med `front.domain` til en absolutt URL hvis fronten har
+  // koblet et domene; ellers vises den som relativ path.
+  frontPath: string;
+  // Etikett på "Se på fronten"-lenken (forteller admin hva hen ser etter).
+  frontLabel: string;
+}
+
+const FEATURE_GUIDE: Record<string, FeatureGuide> = {
+  subscriptions: {
+    requires: "Minst én abonnementsplan med pris og fornyelses-intervall.",
+    adminPath: "/admin/nettbutikk/abo-planer",
+    adminLabel: "Åpne plan-editor",
+    frontPath: "/min-side/abonnement",
+    frontLabel: "Se abonnement-fanen i kunde-portalen",
+  },
+  loyalty: {
+    requires: "Lojalitetsregler (poeng-opptjening + innløsnings-stiger).",
+    adminPath: "/admin/nettbutikk/loyal",
+    adminLabel: "Konfigurer lojalitetsprogram",
+    frontPath: "/min-side/poeng",
+    frontLabel: "Se poeng-fanen i kunde-portalen",
+  },
+  reviews: {
+    requires: "Moderasjonskø — du bør sette opp svar-mal for nye anmeldelser.",
+    adminPath: "/admin/nettbutikk/anm",
+    adminLabel: "Åpne anmeldelses-køen",
+    frontPath: "/produkt",
+    frontLabel: "Se anmeldelser på en produktside",
+  },
+  customer_portal: {
+    requires: "Ingen ekstra konfig — krever bare at fronten har innlogging.",
+    adminPath: null,
+    adminLabel: null,
+    frontPath: "/min-side",
+    frontLabel: "Åpne /min-side på fronten",
+  },
+  partner_portal: {
+    requires: "Minst én aktiv affiliate-avtale i Marked → Affiliates.",
+    adminPath: "/admin/marked/affiliates",
+    adminLabel: "Åpne affiliate-modulen",
+    frontPath: "/partner",
+    frontLabel: "Åpne /partner på fronten",
+  },
+  self_service_refunds: {
+    requires: "Refusjonspolicy (vindu + tilstand) i Returer-modulen.",
+    adminPath: "/admin/nettbutikk/rma",
+    adminLabel: "Sett opp refusjonspolicy",
+    frontPath: "/min-side/refusjon",
+    frontLabel: "Se refusjons-skjema i kunde-portalen",
+  },
+  ai_recommendations: {
+    requires: "Minimum 50 produkter i katalogen for at modellen skal lære.",
+    adminPath: null,
+    adminLabel: null,
+    frontPath: "/produkt",
+    frontLabel: "Se «Andre liker også» på en produktside",
+  },
+  exit_intent_chat: {
+    requires: "Chat-bot må ha minst ett svar i kunnskapsbasen.",
+    adminPath: "/admin/matrixcore/kunnskapsbase",
+    adminLabel: "Åpne kunnskapsbasen",
+    frontPath: "/checkout",
+    frontLabel: "Test exit-intent på checkout",
+  },
+  csat: {
+    requires: "Ingen ekstra konfig — bruker standard 1–5-stjerner-skjema.",
+    adminPath: null,
+    adminLabel: null,
+    frontPath: "/takk",
+    frontLabel: "Se takke-siden etter et test-kjøp",
+  },
+  return_portal: {
+    requires: "Returårsaker + retur-adresse i Returer-modulen.",
+    adminPath: "/admin/nettbutikk/rma",
+    adminLabel: "Sett opp retur-flyt",
+    frontPath: "/retur",
+    frontLabel: "Åpne selvbetjent retur på fronten",
+  },
+  cookie_banner: {
+    requires: "Samtykke-tekst og kategorier i CMP-editoren.",
+    adminPath: "/admin/innhold/cmp",
+    adminLabel: "Åpne CMP-editor",
+    frontPath: "/",
+    frontLabel: "Last forsiden og se banneret",
+  },
+  tracking_pixels: {
+    requires: "Minst én aktiv tracking-snippet (GA4, Meta CAPI, osv.).",
+    adminPath: "/admin/koblinger/tracking",
+    adminLabel: "Åpne sporings-snippets",
+    frontPath: "/",
+    frontLabel: "Last forsiden og verifiser pikslene",
+  },
+};
+
+// Bygg en absolutt URL til fronten hvis fronten har et eget domene. Ellers
+// returner relativ path — den har lite verdi for "se på fronten" siden
+// admin sitter på admin-domenet, så vi viser den som disablet i UI-en.
+function buildFrontUrl(domain: string | null, path: string): string | null {
+  if (!domain || domain.trim().length === 0) return null;
+  const cleanDomain = domain.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  return `https://${cleanDomain}${cleanPath}`;
 }
 
 interface FeatureRow {
@@ -163,6 +302,24 @@ export default function FunksjonerPerFront() {
         </button>
       }
     >
+      {/* Task #702 — Veiviser-intro. Forklarer hva siden faktisk gjør så
+          admin slipper å lese kommentarer i koden eller lete i wiki-en. */}
+      <div className="mb-4">
+        <Card title="Aktiver-veiviser" subtitle="Slå på storefront-funksjoner for én front om gangen — uten API-kall.">
+          <div className="text-[13px] text-slate-700 leading-relaxed" data-testid="text-wizard-intro">
+            Hver av de 12 funksjonene under er allerede kodet i fronten — de
+            ligger bare og venter på at noen skal skru dem på. Velg en front
+            øverst, les hva funksjonen gjør og hva den krever, og bruk
+            «På»-bryteren for å aktivere den. Du får testlenke til selve
+            butikken så du kan verifisere at den faktisk vises der den skal.
+          </div>
+          <ul className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-2 text-[12px] text-slate-600">
+            <li className="flex gap-2"><span className="text-cyan-600">①</span><span>Velg fronten du vil endre.</span></li>
+            <li className="flex gap-2"><span className="text-cyan-600">②</span><span>Sjekk «Krever for å skru på»-teksten og åpne innstillingsflaten hvis noe mangler.</span></li>
+            <li className="flex gap-2"><span className="text-cyan-600">③</span><span>Sett bryteren på «På» og lagre. Bruk testlenken for å se effekten på fronten.</span></li>
+          </ul>
+        </Card>
+      </div>
       <div className="grid grid-cols-12 gap-4">
         <Card title="Velg front" className="col-span-6">
           {frontsQ.isLoading && <LoadingPanel label="Henter fronter …" />}
@@ -231,6 +388,19 @@ export default function FunksjonerPerFront() {
                   // faktisk kan være av (overstyrt). For "default" skjuler vi
                   // det så admin ikke skriver tekst som aldri vil vises.
                   const showMessageInput = cur !== "default";
+                  // Task #702 — beregn effektiv på/av-status for valgte
+                  // draft-tilstand. Brukes både for å vise bekreftelses-
+                  // banneret og for å sjekke om vi nettopp skrudde på
+                  // featuren (slik at admin får et visuelt nudge).
+                  const effectiveOn =
+                    cur === "on" || (cur === "default" && r.defaultEnabled);
+                  const wasOriginallyOn = r.isEnabled;
+                  const justTurnedOn = effectiveOn && !wasOriginallyOn;
+                  const guide = FEATURE_GUIDE[r.key];
+                  const selectedFront = fronts.find((f) => f.id === selectedFrontId);
+                  const frontUrl = guide
+                    ? buildFrontUrl(selectedFront?.domain ?? null, guide.frontPath)
+                    : null;
                   return (
                     <tr key={r.key} className={`border-b border-slate-100 ${isDirty ? "bg-amber-50" : ""}`} data-testid={`row-feature-${r.key}`}>
                       <td className="py-2 align-top">
@@ -239,6 +409,67 @@ export default function FunksjonerPerFront() {
                       </td>
                       <td className="py-2 align-top text-[12px] text-slate-600 max-w-md">
                         <div>{r.description}</div>
+                        {guide && (
+                          <div
+                            className="mt-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-2 py-1.5"
+                            data-testid={`guide-${r.key}`}
+                          >
+                            <div className="flex gap-1">
+                              <span className="font-semibold text-slate-700 shrink-0">Krever for å skru på:</span>
+                              <span data-testid={`guide-requires-${r.key}`}>{guide.requires}</span>
+                            </div>
+                            {guide.adminPath && guide.adminLabel && (
+                              <Link
+                                href={guide.adminPath}
+                                className="inline-flex items-center gap-1 mt-1 text-cyan-700 hover:text-cyan-900 hover:underline"
+                                data-testid={`link-config-${r.key}`}
+                              >
+                                <span aria-hidden>⚙</span>
+                                {guide.adminLabel} →
+                              </Link>
+                            )}
+                          </div>
+                        )}
+                        {effectiveOn && guide && (
+                          <div
+                            className={[
+                              "mt-2 text-[11px] rounded-md px-2 py-1.5 border",
+                              justTurnedOn
+                                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                : "bg-white border-slate-200 text-slate-600",
+                            ].join(" ")}
+                            data-testid={`confirm-${r.key}`}
+                          >
+                            <div className="font-semibold">
+                              {justTurnedOn
+                                ? isDirty
+                                  ? "Klar til å aktiveres ved lagring"
+                                  : "Aktivert"
+                                : "Aktiv på denne fronten"}
+                            </div>
+                            {frontUrl ? (
+                              <a
+                                href={frontUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 mt-1 text-cyan-700 hover:text-cyan-900 hover:underline"
+                                data-testid={`link-front-${r.key}`}
+                              >
+                                <span aria-hidden>↗</span>
+                                {guide.frontLabel}
+                              </a>
+                            ) : (
+                              <div
+                                className="mt-1 text-slate-500"
+                                data-testid={`text-no-front-url-${r.key}`}
+                              >
+                                Fronten har ikke koblet et eget domene ennå —
+                                test på {guide.frontPath} når domenet er satt
+                                opp.
+                              </div>
+                            )}
+                          </div>
+                        )}
                         {showMessageInput && (
                           <div className="mt-2">
                             <label
