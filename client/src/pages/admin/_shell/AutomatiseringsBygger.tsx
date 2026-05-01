@@ -149,16 +149,86 @@ const TRIGGER_LABELS: Record<string, string> = {
 };
 const NODE_W = 220;
 const NODE_H = 92;
+// Task #658 — Snap-til-rutenett. Matcher background-size:24px_24px på
+// canvas-en, så noder klikker visuelt mot bakgrunnen og JSON-en holdes ren
+// (heltall på 24-grid i stedet for vilkårlige musekoordinater).
+const GRID_SIZE = 24;
+// Auto-layout kolonne/rad — multipler av GRID_SIZE slik at resultatet
+// allerede er snappet. NODE_W=220 → kolonne 264 (11·24) gir 44px luft.
+// NODE_H=92  → rad 144 (6·24) gir 52px luft.
+const AUTO_COL_W = 264;
+const AUTO_ROW_H = 144;
+const AUTO_X0 = 48;  // 2 * GRID_SIZE
+const AUTO_Y0 = 72;  // 3 * GRID_SIZE
+
+function snapToGrid(v: number): number {
+  return Math.max(0, Math.round(v / GRID_SIZE) * GRID_SIZE);
+}
 
 function newId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
   return `n_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// Deterministisk BFS-layering: trigger(e) helt til venstre i kolonne 0,
+// barn på neste kolonne, osv. Ingen overlapper fordi alle havner i
+// (kolonne, rad)-celler. Røtter = trigger-noder + alle noder uten
+// inn-kanter (fanger frittstående noder admin har lagt inn). Stabil
+// sortering på id sikrer at samme graf alltid layoutes likt.
+function autoLayoutNodes(nodes: CanvasNode[], edges: CanvasEdge[]): CanvasNode[] {
+  if (nodes.length === 0) return nodes;
+  const adj = new Map<string, string[]>();
+  const incoming = new Set<string>();
+  for (const e of edges) {
+    if (!adj.has(e.from)) adj.set(e.from, []);
+    adj.get(e.from)!.push(e.to);
+    incoming.add(e.to);
+  }
+  const level = new Map<string, number>();
+  const queue: string[] = [];
+  const roots = nodes.filter((n) => n.type === "trigger" || !incoming.has(n.id));
+  // Hvis grafen er en ren syklus uten triggere: bruk første node som rot.
+  const seedRoots = roots.length > 0 ? roots : [nodes[0]];
+  for (const r of [...seedRoots].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (!level.has(r.id)) {
+      level.set(r.id, 0);
+      queue.push(r.id);
+    }
+  }
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    const d = level.get(id)!;
+    for (const next of adj.get(id) ?? []) {
+      const cur = level.get(next);
+      if (cur === undefined || cur < d + 1) {
+        level.set(next, d + 1);
+        queue.push(next);
+      }
+    }
+  }
+  // Noder vi aldri nådde (f.eks. isolerte syklusrester) får level 0.
+  for (const n of nodes) if (!level.has(n.id)) level.set(n.id, 0);
+
+  const byLevel = new Map<number, CanvasNode[]>();
+  for (const n of nodes) {
+    const d = level.get(n.id)!;
+    if (!byLevel.has(d)) byLevel.set(d, []);
+    byLevel.get(d)!.push(n);
+  }
+  for (const arr of byLevel.values()) arr.sort((a, b) => a.id.localeCompare(b.id));
+
+  return nodes.map((n) => {
+    const d = level.get(n.id)!;
+    const col = byLevel.get(d)!;
+    const row = col.indexOf(n);
+    return { ...n, x: AUTO_X0 + d * AUTO_COL_W, y: AUTO_Y0 + row * AUTO_ROW_H };
+  });
+}
+
 function defaultGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
   const triggerLabel = TRIGGER_LABELS[flow.trigger] ?? flow.trigger;
   return {
-    nodes: [{ id: newId(), type: "trigger", kind: flow.trigger, label: triggerLabel, x: 60, y: 80, config: {} }],
+    nodes: [{ id: newId(), type: "trigger", kind: flow.trigger, label: triggerLabel, x: AUTO_X0, y: AUTO_Y0, config: {} }],
     edges: [],
   };
 }
@@ -167,18 +237,25 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
   const rawNodes = Array.isArray(flow.nodes) ? (flow.nodes as Array<Record<string, unknown>>) : [];
   const rawEdges = Array.isArray(flow.edges) ? (flow.edges as Array<Record<string, unknown>>) : [];
   if (rawNodes.length === 0) return defaultGraph(flow);
+  // Track whether any imported node mangler x/y — i så fall auto-layouter
+  // vi hele grafen i stedet for å sprute fallback-koordinater (som lett
+  // overlapper med eksisterende noder som hadde x/y).
+  let needsAutoLayout = false;
   const nodes: CanvasNode[] = rawNodes.map((n, i) => {
     const rawType = n.type === "trigger" || n.type === "branch" ? n.type : "action";
     const type = rawType as CanvasNode["type"];
     const fallbackKind = type === "trigger" ? flow.trigger : type === "branch" ? "if" : "log";
+    const hasX = typeof n.x === "number";
+    const hasY = typeof n.y === "number";
+    if (!hasX || !hasY) needsAutoLayout = true;
     return {
       id: typeof n.id === "string" ? n.id : `n_${i}`,
       type,
       kind: typeof n.kind === "string" ? n.kind : fallbackKind,
       label: typeof n.label === "string" ? n.label : undefined,
       config: (n.config && typeof n.config === "object") ? (n.config as Record<string, unknown>) : {},
-      x: typeof n.x === "number" ? n.x : 60 + (i % 3) * 260,
-      y: typeof n.y === "number" ? n.y : 80 + Math.floor(i / 3) * 140,
+      x: hasX ? (n.x as number) : 0,
+      y: hasY ? (n.y as number) : 0,
     };
   });
   const validIds = new Set(nodes.map((n) => n.id));
@@ -190,7 +267,8 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
         ? { from: e.from as string, to: e.to as string, branch }
         : { from: e.from as string, to: e.to as string };
     });
-  return { nodes, edges };
+  const finalNodes = needsAutoLayout ? autoLayoutNodes(nodes, edges) : nodes;
+  return { nodes: finalNodes, edges };
 }
 
 function nodeLabel(n: CanvasNode): string {
@@ -292,8 +370,10 @@ function FlowEditor({ flow, onClose, onSaved }: {
         : (ACTION_PALETTE.find((a) => a.kind === kind)?.label ?? kind);
     const n: CanvasNode = {
       id, type, kind, label,
-      x: 80 + (nodes.length % 3) * 260,
-      y: 80 + Math.floor(nodes.length / 3) * 140,
+      // Snap-fallback: nye noder havner på grid-cellene som auto-layout
+      // bruker, så de ikke står "off-grid" når brukeren slipper dem.
+      x: snapToGrid(72 + (nodes.length % 3) * AUTO_COL_W),
+      y: snapToGrid(72 + Math.floor(nodes.length / 3) * AUTO_ROW_H),
       config: type === "branch" ? { field: "", equals: "" } : {},
     };
     setNodes((prev) => [...prev, n]);
@@ -348,8 +428,10 @@ function FlowEditor({ flow, onClose, onSaved }: {
     if (!dragId) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const x = Math.max(0, Math.round(e.clientX - rect.left - dragOffset.current.dx));
-    const y = Math.max(0, Math.round(e.clientY - rect.top - dragOffset.current.dy));
+    // Task #658 — snap til 24px-grid (samme som canvas-bakgrunnen) slik at
+    // noder klikker visuelt på linjene og JSON-koordinatene er ryddige.
+    const x = snapToGrid(e.clientX - rect.left - dragOffset.current.dx);
+    const y = snapToGrid(e.clientY - rect.top - dragOffset.current.dy);
     updateNode(dragId, { x, y });
   }
   function onPointerUpCanvas() {
@@ -408,6 +490,13 @@ function FlowEditor({ flow, onClose, onSaved }: {
         </div>
         <div className="flex items-center gap-2">
           {error && <span className="text-[12px] text-rose-600 mr-2" data-testid="text-flow-error">{error}</span>}
+          <button
+            onClick={() => setNodes((prev) => autoLayoutNodes(prev, edges))}
+            disabled={nodes.length === 0}
+            className="text-sm border border-slate-200 text-slate-700 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+            data-testid="btn-auto-layout-flow"
+            title="Plasser trigger til venstre og handlinger utover via BFS"
+          >Auto-layout</button>
           <button onClick={onRun} disabled={running || nodes.length === 0} className="text-sm border border-cyan-200 text-cyan-700 rounded-md px-3 py-1.5 hover:bg-cyan-50 disabled:opacity-50" data-testid="btn-run-flow-now">{running ? "Kjører…" : "Kjør nå"}</button>
           <button onClick={onSave} disabled={saving || !dirty} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`} data-testid="btn-save-flow-graph">{saving ? "Lagrer…" : "Lagre"}</button>
         </div>
