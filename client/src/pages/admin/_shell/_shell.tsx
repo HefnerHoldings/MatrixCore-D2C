@@ -12,7 +12,7 @@ const TOUR_SEEN_KEY = "matrix_tour_seen";
 
 export type NavSection = {
   label: string;
-  items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean }[];
+  items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean; requiresSuperAdmin?: boolean }[];
 };
 
 export type NerveNavSelectHandler = (id: string, currentHub?: HubKey) => void;
@@ -438,6 +438,12 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "fakt-abo",   label: "Faktura & abonnement", icon: <span>$</span>, active: isActive("fakt-abo") },
         { id: "sso",        label: "SSO & MFA",           icon: <span>✓</span>, active: isActive("sso") },
         { id: "team",       label: "Team & roller",       icon: <span>◐</span>, active: isActive("team") },
+        // Task #607 — Brandbook synliggjort som nav-item under ORG (åpner BrandbookPage).
+        { id: "brandbook",  label: "Brandbook",           icon: <span>◈</span>, active: isActive("brandbook") },
+        // Task #607 — Network-admin og Plattform-fakturering flyttet hit fra
+        // MULTI-FRONT, og gjemt bak superadmin-rolle-sjekk i NerveShell.
+        { id: "network",               label: "Network-admin",        icon: <span>◑</span>, active: isActive("network"), requiresSuperAdmin: true },
+        { id: "plattform-fakturering", label: "Plattform-fakturering", icon: <span>$</span>, active: isActive("plattform-fakturering"), requiresSuperAdmin: true },
       ],
     },
     {
@@ -466,9 +472,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "setup",                 label: "Setup-wizard",         icon: <span>◐</span>, active: isActive("setup") },
         { id: "fronts",                label: "Fronter",              icon: <span>◧</span>, active: isActive("fronts") },
         { id: "funksjoner-per-front",  label: "Funksjoner per front", icon: <span>⊞</span>, active: isActive("funksjoner-per-front") },
-        { id: "network",               label: "Nettverk-admin",       icon: <span>◑</span>, active: isActive("network") },
-        // Task #486 — SaaS-økonomi: plattform-fakturering, kvoter, rate-limit
-        { id: "plattform-fakturering", label: "Plattform-fakturering", icon: <span>$</span>, active: isActive("plattform-fakturering") },
+        // Task #607 — Network-admin og Plattform-fakturering er flyttet til
+        // ORGANISASJON-seksjonen (gjemt bak superadmin-rolle-sjekk).
       ],
     },
     {
@@ -1735,11 +1740,19 @@ export function NerveShell({
 
         {/* Nav */}
         <nav className="relative flex-1 overflow-y-auto py-4">
-          {nav.map((section) => (
+          {nav.map((section) => {
+            // Task #607 — Filtrer ut nav-items som krever superadmin når
+            // innlogget bruker ikke har rollen. Tomme seksjoner skjules helt
+            // så vi ikke etterlater en overskrift uten innhold.
+            const visibleItems = section.items.filter(
+              (it) => !it.requiresSuperAdmin || user?.role === "superadmin",
+            );
+            if (visibleItems.length === 0) return null;
+            return (
             <div key={section.label} className="mb-5">
               <div className="px-5 text-[9px] tracking-[0.3em] text-zinc-600 mb-2 font-mono">{section.label}</div>
               <ul className="px-2.5 space-y-0.5">
-                {section.items.map((it) => (
+                {visibleItems.map((it) => (
                   <li key={it.id}>
                     <button
                       data-testid={`nav-${it.id}`}
@@ -1831,7 +1844,8 @@ export function NerveShell({
                 ))}
               </ul>
             </div>
-          ))}
+            );
+          })}
         </nav>
 
         {/* User chip — flyttet ned fra topp-headeren. Viser ekte sesjon

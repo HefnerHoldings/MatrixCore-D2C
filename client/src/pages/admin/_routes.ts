@@ -67,6 +67,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       kunnskapsbase:       "Kunnskapsbase",
       // Task #449 — GDPR-saker (DSAR) kø
       gdpr: "GdprSaker",
+      // Task #607 — Brandbook synlig som nav-item under MatrixCore → ORG.
+      // Wrapper i _shell/Brandbook.tsx pakker BrandbookPage-komponenten i
+      // standard NerveShell.
+      brandbook: "Brandbook",
     },
   },
   nettbutikk: {
@@ -92,6 +96,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       bundles: "Bundles",
       anm: "Anmeldelser",
       kunder: "KundeVerkstedet",
+      // Task #607 — "Segmenter" i sidebar (Nettbutikk → KUNDER) er ikke
+      // lenger en død lenke; den åpner SegmentBygger-overlay-en.
+      seg: "SegmentBygger",
       abo: "AbonnementsMotoren",
       "abo-kampanjer": "Abokampanjer",
       // Task #386 — plan-editor for abonnementer
