@@ -161,6 +161,18 @@ function Router() {
             </AdminErrorBoundary>
           )}
         </Route>
+        {/* Task #650 — alias så drill-downer fra Kvalitets-dashboardet
+            (og evt. andre referanser i admin-UIet) kan bruke det
+            "kanoniske" article-hub-URL-mønsteret. */}
+        <Route path="/admin/innhold/article-hub/:articleId">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <ArticleHub />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
         {/* Task #301 — adferds-motor admin (alias for /admin/nettbutikk/fraud-*). */}
         <Route path="/admin/fraud/profiles">
           {() => (

@@ -1,5 +1,19 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type { NerveAccent } from "./_shell";
+import { EmptyState, type EmptyStateProps } from "@/components/admin/EmptyState";
+import { getEmptyState } from "@/lib/admin-empty-states";
+
+/**
+ * Task #638 — Lar AdminEmptyState slå opp riktig oppføring i
+ * `ADMIN_EMPTY_STATES` automatisk basert på hvilken admin-side som er aktiv,
+ * uten at hver side må sende inn `pageKey` selv. `Page.tsx` populerer denne
+ * konteksten med komponent-navnet (som er nøkkelen i lookup-tabellen).
+ */
+export const AdminPageNameContext = createContext<string | null>(null);
+
+export function useAdminPageName(): string | null {
+  return useContext(AdminPageNameContext);
+}
 
 export function LoadingPanel({ label = "Laster …" }: { label?: string }) {
   return (
@@ -95,6 +109,45 @@ export function MockDataDisclaimer({
         <span>{children}</span>
       </div>
     </div>
+  );
+}
+
+/**
+ * Task #638 — Self-dokumenterende tom-tilstand for admin-flater.
+ *
+ * Bruk dette i stedet for `<EmptyPanel>` når du vil vise en rik forklaring
+ * av hva siden er, hva den brukes til, og hvordan komme i gang. Komponenten
+ * leser komponent-navnet fra `AdminPageNameContext` (Page.tsx setter den)
+ * og slår opp innhold i `ADMIN_EMPTY_STATES`. Du kan også overstyre med
+ * `pageKey` eller sende inn enkelt-felter.
+ */
+export function AdminEmptyState({
+  pageKey,
+  primaryAction,
+  secondaryActions,
+  footer,
+  override,
+  testIdPrefix,
+}: {
+  pageKey?: string;
+  primaryAction?: EmptyStateProps["primaryAction"];
+  secondaryActions?: EmptyStateProps["secondaryActions"];
+  footer?: ReactNode;
+  override?: Partial<EmptyStateProps>;
+  testIdPrefix?: string;
+}) {
+  const ctxName = useAdminPageName();
+  const key = pageKey ?? ctxName ?? "Ukjent";
+  const content = getEmptyState(key);
+  return (
+    <EmptyState
+      {...content}
+      {...(override ?? {})}
+      primaryAction={primaryAction ?? override?.primaryAction}
+      secondaryActions={secondaryActions ?? override?.secondaryActions}
+      footer={footer ?? override?.footer}
+      testIdPrefix={testIdPrefix ?? `empty-state-${key.toLowerCase()}`}
+    />
   );
 }
 

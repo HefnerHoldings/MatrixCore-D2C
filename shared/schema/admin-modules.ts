@@ -159,11 +159,14 @@ export const reportDefinitions = pgTable("report_definitions", {
   schedule: text("schedule"),
   recipients: text("recipients").array().notNull().default(sql`ARRAY[]::text[]`),
   format: text("format").notNull().default("pdf"),
+  isActive: boolean("is_active").notNull().default(true),
+  nextRunAt: timestamp("next_run_at"),
   lastSentAt: timestamp("last_sent_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("report_definitions_front_idx").on(table.frontId),
+  index("report_definitions_next_run_idx").on(table.nextRunAt),
 ]);
 
 export const insertReportDefinitionSchema = createInsertSchema(reportDefinitions).omit({
@@ -171,9 +174,76 @@ export const insertReportDefinitionSchema = createInsertSchema(reportDefinitions
   createdAt: true,
   updatedAt: true,
   lastSentAt: true,
+  nextRunAt: true,
 });
 export type InsertReportDefinition = z.infer<typeof insertReportDefinitionSchema>;
 export type ReportDefinition = typeof reportDefinitions.$inferSelect;
+
+// ---------------------------------------------------------------------
+// 4b. Automation runs — kjøre-historikk for SMS-flows, content
+//     pipelines, report definitions og automation flows. Brukes til å
+//     bygge ærlige status-pills i admin-UI og varsle ved feil.
+// ---------------------------------------------------------------------
+export const automationRuns = pgTable("automation_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // 'sms_flow' | 'content_pipeline' | 'report_definition' | 'automation_flow' | 'ai_pulse' | 'daily_night_report'
+  kind: text("kind").notNull(),
+  // Foreign id fra tilhørende tabell (smsFlows.id, contentPipelines.id osv.).
+  referenceId: varchar("reference_id").notNull(),
+  frontId: varchar("front_id"),
+  // 'running' | 'completed' | 'failed' | 'skipped'
+  status: text("status").notNull().default("running"),
+  errorMessage: text("error_message"),
+  details: jsonb("details").notNull().default(sql`'{}'::jsonb`),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  finishedAt: timestamp("finished_at"),
+}, (table) => [
+  index("automation_runs_kind_ref_idx").on(table.kind, table.referenceId, table.startedAt),
+  index("automation_runs_front_idx").on(table.frontId),
+]);
+
+export const insertAutomationRunSchema = createInsertSchema(automationRuns).omit({
+  id: true,
+  startedAt: true,
+  finishedAt: true,
+});
+export type InsertAutomationRun = z.infer<typeof insertAutomationRunSchema>;
+export type AutomationRun = typeof automationRuns.$inferSelect;
+
+// ---------------------------------------------------------------------
+// 4c. Automation flows — visuell flow-bygger (AutomatiseringsBygger).
+//     Lagrer noder, kanter og triggere som JSON. Kjøres av
+//     `automation-flows-runner` når trigger matcher.
+// ---------------------------------------------------------------------
+export const automationFlows = pgTable("automation_flows", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  name: text("name").notNull(),
+  description: text("description"),
+  // Trigger-type: 'order_created' | 'cart_abandoned' | 'review_received' | 'manual'
+  trigger: text("trigger").notNull().default("manual"),
+  // Visuell flow-graf: { nodes: Array<{id,type,navn,...}>, edges: Array<{from,to,branch?}> }
+  nodes: jsonb("nodes").notNull().default(sql`'[]'::jsonb`),
+  edges: jsonb("edges").notNull().default(sql`'[]'::jsonb`),
+  // Frittstående konfig: stats, ai-anbefalinger, kanaler-status osv.
+  settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`),
+  isActive: boolean("is_active").notNull().default(false),
+  lastRunAt: timestamp("last_run_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("automation_flows_front_idx").on(table.frontId),
+  index("automation_flows_active_idx").on(table.isActive),
+]);
+
+export const insertAutomationFlowSchema = createInsertSchema(automationFlows).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  lastRunAt: true,
+});
+export type InsertAutomationFlow = z.infer<typeof insertAutomationFlowSchema>;
+export type AutomationFlow = typeof automationFlows.$inferSelect;
 
 // ---------------------------------------------------------------------
 // 5. Gavekort — gift_card_designs (selve gift_cards-tabellen er ute av

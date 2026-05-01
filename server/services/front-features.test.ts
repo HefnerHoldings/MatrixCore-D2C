@@ -75,3 +75,22 @@ test("listFrontFeatures inkluderer disabledMessage-felt på alle rader", async (
     assert.equal(r.disabledMessage, null);
   }
 });
+
+// Task #708 — audit-strøm.
+test("listFrontFeatureEvents — uten DB-tabell/rader returnerer tom liste", async () => {
+  const { listFrontFeatureEvents } = await import("./front-features");
+  // Bruker en frontId som ikke kan ha rader. Hvis tabellen finnes vil DB
+  // returnere [] (ingen treff); hvis tabellen ikke finnes svelger funksjonen
+  // feilen og returnerer []. Begge skal gi samme resultat.
+  const out = await listFrontFeatureEvents("front_708_no_events", 5);
+  assert.deepEqual(out, []);
+});
+
+test("listFrontFeatureEvents — limit klampes til 1..100", async () => {
+  const { listFrontFeatureEvents } = await import("./front-features");
+  // Negativ → 1, ekstrem → 100. Vi sjekker bare at funksjonen ikke kaster.
+  const negative = await listFrontFeatureEvents("front_708_clamp", -5);
+  const huge = await listFrontFeatureEvents("front_708_clamp", 9999);
+  assert.deepEqual(negative, []);
+  assert.deepEqual(huge, []);
+});

@@ -112,6 +112,9 @@ export const articles = pgTable("articles", {
   deletedAt: timestamp("deleted_at"),
   pillarArticleId: varchar("pillar_article_id"),
   clusterRole: text("cluster_role").default("standalone"),
+  // Task #637 — novelty + smart widget recommender
+  noveltyReport: jsonb("novelty_report"),
+  widgetSuggestions: jsonb("widget_suggestions"),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),

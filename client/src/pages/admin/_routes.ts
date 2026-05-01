@@ -32,6 +32,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       ai: "AiAssistent",
       rapport: "RapportBygger",
       auto: "Automatiseringer",
+      // Task #636 — visuell flow-bygger med ekte runtime via /api/admin/automation/*
+      autobygger: "AutomatiseringsBygger",
       "org-profil": "OrgProfil",
       "dom-lok": "DomenerLokaler",
       "fakt-abo": "FakturaAbo",
@@ -44,6 +46,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Multi-front fundament (Task #222)
       setup: "Setup",
       fronts: "Fronts",
+      // Task #638 — Temaer (Hello-Front-mal, kontrakt-sjekk og demo-data-rens).
+      temaer: "Temaer",
       // Task #480 — Network-admin (super-admin oversikt over alle fronter)
       network: "NetworkAdmin",
       // Task #486 — SaaS-økonomi: tenant-fakturering, ressursforbruk, rate-limit
@@ -60,6 +64,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "feature-flags":     "FeatureFlags",
       "status-incidenter": "StatusIncidenter",
       jobber:              "Jobber",
+      // Task #716 — Natt-rapport-historikk (les daglige rapporter i ettertid).
+      nattrapporter:       "NattRapporter",
       // Task #487 — Per-front feature toggling (storefront-features)
       "funksjoner-per-front": "FunksjonerPerFront",
       backup:              "Backup",
@@ -145,6 +151,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       ko: "Artikler",
       review: "Artikler",
       auto: "InnholdsAutomatikk",
+      // Task #639 — Aggregert dashboard for novelty- og widget-kvalitet
+      kvalitet: "KvalitetsDashboard",
       radar: "SeoRadar",
       kalender: "Publiseringsplan",
       abtest: "AbTestOppsetter",
@@ -225,6 +233,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #481 — universelt connector-fundament (BaseConnector +
       // SecretStore + webhook-ingestor + mapping-editor).
       integrasjoner: "Integrasjoner",
+      // Task #704 — "Skru på tracking"-veiviser (Meta CAPI, GA4, VAPID,
+      // PostNord/Bring) med live-status og "Test nå"-handlere.
+      "tracking-veiviser": "TrackingVeiviser",
     },
   },
 };

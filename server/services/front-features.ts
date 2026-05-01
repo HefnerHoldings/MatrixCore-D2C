@@ -20,14 +20,17 @@
 // spesifikk tekst i stedet for default-banneret.
 
 import { db } from "../db";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, desc, sql } from "drizzle-orm";
 import {
   frontFeatureFlags,
+  frontFeatureFlagEvents,
   STOREFRONT_FEATURE_CATALOG,
   STOREFRONT_FEATURE_KEYS,
   type FrontFeatureFlag,
+  type FrontFeatureEventValue,
   type StorefrontFeatureKey,
 } from "@shared/schema";
+import { users } from "@shared/schema";
 import { logger } from "../logger";
 
 const TTL_MS = 30_000;
@@ -53,6 +56,11 @@ export function invalidateFrontFeatureCache(frontId?: string): void {
 // Task #537 — Sørg for at `disabled_message`-kolonnen finnes på eldre
 // installasjoner som har tabellen, men er på et schema fra før Task #537.
 // Idempotent (ADD COLUMN IF NOT EXISTS). Trygg å kalle ved oppstart.
+//
+// Task #708 — Sørger nå også for at `front_feature_flag_events`-tabellen
+// finnes (audit-strøm for toggles). Begge er idempotente og trygge å
+// kalle ved oppstart, så vi gjør dem i samme funksjon for å holde
+// `server/routes.ts` ryddig.
 let ensurePromise: Promise<void> | null = null;
 export function ensureFrontFeatureDisabledMessageColumn(): Promise<void> {
   if (ensurePromise) return ensurePromise;
@@ -65,6 +73,38 @@ export function ensureFrontFeatureDisabledMessageColumn(): Promise<void> {
       // Hvis tabellen ikke finnes ennå (frisk db før første push), bare logg
       // og la db:push opprette den. Vi skal ikke kræsje oppstart.
       logger.warn("FrontFeatures", "ensureDisabledMessageColumn skipped", {
+        error: String(err),
+      });
+    }
+    // Task #708 — opprett audit-tabellen hvis den mangler. Holder samme
+    // skjema som drizzle-definisjonen i shared/schema/fronts.ts.
+    try {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS front_feature_flag_events (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          front_id VARCHAR NOT NULL,
+          feature_key TEXT NOT NULL,
+          from_value TEXT NOT NULL,
+          to_value TEXT NOT NULL,
+          disabled_message TEXT,
+          actor_id VARCHAR,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS front_feature_flag_events_front_idx
+          ON front_feature_flag_events(front_id)
+      `);
+      await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS front_feature_flag_events_front_key_idx
+          ON front_feature_flag_events(front_id, feature_key)
+      `);
+      await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS front_feature_flag_events_created_idx
+          ON front_feature_flag_events(created_at)
+      `);
+    } catch (err) {
+      logger.warn("FrontFeatures", "ensureFrontFeatureFlagEventsTable skipped", {
         error: String(err),
       });
       ensurePromise = null;
@@ -171,6 +211,9 @@ export async function listFrontFeatures(frontId: string): Promise<ResolvedFeatur
  * Set/clear én feature for en front. `isEnabled === null` fjerner overriden
  * og lar default ta over. `disabledMessage` er valgfri; sett null/undefined
  * for å la default-tekst stå, sett tom streng for å nullstille.
+ *
+ * Task #708 — skriver i tillegg én rad til `front_feature_flag_events` hvis
+ * verdien faktisk endret seg, slik at admin kan se historikken.
  */
 export async function setFrontFeature(
   frontId: string,
@@ -179,40 +222,11 @@ export async function setFrontFeature(
   updatedBy: string | null,
   disabledMessage?: string | null,
 ): Promise<void> {
-  if (!STOREFRONT_FEATURE_KEYS.includes(key)) {
-    throw new Error(`Ukjent feature key: ${key}`);
-  }
-  if (isEnabled === null) {
-    await db
-      .delete(frontFeatureFlags)
-      .where(
-        and(
-          eq(frontFeatureFlags.frontId, frontId),
-          eq(frontFeatureFlags.featureKey, key),
-        ),
-      );
-  } else {
-    const normalizedMessage = normalizeDisabledMessage(disabledMessage);
-    await db
-      .insert(frontFeatureFlags)
-      .values({
-        frontId,
-        featureKey: key,
-        isEnabled,
-        disabledMessage: normalizedMessage,
-        updatedBy: updatedBy ?? null,
-      })
-      .onConflictDoUpdate({
-        target: [frontFeatureFlags.frontId, frontFeatureFlags.featureKey],
-        set: {
-          isEnabled,
-          disabledMessage: normalizedMessage,
-          updatedBy: updatedBy ?? null,
-          updatedAt: new Date(),
-        },
-      });
-  }
-  invalidateFrontFeatureCache(frontId);
+  await setFrontFeaturesBulk(
+    frontId,
+    [{ key, isEnabled, disabledMessage }],
+    updatedBy,
+  );
 }
 
 /**
@@ -230,9 +244,27 @@ export async function setFrontFeaturesBulk(
   updates: Array<BulkFeatureUpdate>,
   updatedBy: string | null,
 ): Promise<void> {
+  // Task #708 — les eksisterende rader FØR vi skriver, slik at vi kan
+  // beregne fromValue per nøkkel og bare skrive event-rader for ekte
+  // endringer (idempotente PATCH-er fra UI gir da ingen «støy» i loggen).
+  const before = await loadFrontFlags(frontId);
+
   await db.transaction(async (tx) => {
     for (const u of updates) {
       if (!STOREFRONT_FEATURE_KEYS.includes(u.key)) continue;
+      const prev = before.get(u.key);
+      const fromValue: FrontFeatureEventValue = prev
+        ? prev.isEnabled
+          ? "on"
+          : "off"
+        : "default";
+      const toValue: FrontFeatureEventValue =
+        u.isEnabled === null ? "default" : u.isEnabled ? "on" : "off";
+      const normalizedMessage =
+        u.isEnabled === null ? null : normalizeDisabledMessage(u.disabledMessage);
+      const prevMessage = prev?.disabledMessage ?? null;
+      const messageChanged = (prevMessage ?? null) !== (normalizedMessage ?? null);
+
       if (u.isEnabled === null) {
         await tx
           .delete(frontFeatureFlags)
@@ -243,7 +275,6 @@ export async function setFrontFeaturesBulk(
             ),
           );
       } else {
-        const normalizedMessage = normalizeDisabledMessage(u.disabledMessage);
         await tx
           .insert(frontFeatureFlags)
           .values({
@@ -262,6 +293,19 @@ export async function setFrontFeaturesBulk(
               updatedAt: new Date(),
             },
           });
+      }
+
+      // Skriv kun et event når noe faktisk endret seg — enten
+      // tristate-verdien eller butikk-meldingen.
+      if (fromValue !== toValue || messageChanged) {
+        await tx.insert(frontFeatureFlagEvents).values({
+          frontId,
+          featureKey: u.key,
+          fromValue,
+          toValue,
+          disabledMessage: normalizedMessage,
+          actorId: updatedBy ?? null,
+        });
       }
     }
   });
@@ -283,4 +327,89 @@ function normalizeDisabledMessage(raw: string | null | undefined): string | null
  */
 export function getStorefrontFeatureCatalog() {
   return STOREFRONT_FEATURE_CATALOG;
+}
+
+/**
+ * Task #708 — Resolved audit-event for visning i Aktiver-veiviseren.
+ * `actorLabel` er enten brukerens displayName/username eller "System" når
+ * actorId er null. UI-en bruker den som-er fra backend slik at den ikke
+ * trenger en parallell users-spørring.
+ */
+export interface FrontFeatureEvent {
+  id: string;
+  featureKey: string;
+  featureLabel: string;
+  fromValue: FrontFeatureEventValue;
+  toValue: FrontFeatureEventValue;
+  disabledMessage: string | null;
+  actorId: string | null;
+  actorLabel: string;
+  createdAt: string;
+}
+
+const FEATURE_LABEL_MAP: ReadonlyMap<string, string> = new Map(
+  STOREFRONT_FEATURE_CATALOG.map((m) => [m.key, m.label]),
+);
+
+/**
+ * Hent de siste `limit` toggle-eventene for en front. Resultatet er
+ * sortert nyeste-først og inkluderer en menneskelesbar `actorLabel` som
+ * UI-laget kan vise direkte. Trygg å kalle selv om audit-tabellen ikke
+ * eksisterer — vi feiler stille og returnerer en tom liste så
+ * Aktiver-veiviseren ikke krasjer på eldre installasjoner.
+ */
+export async function listFrontFeatureEvents(
+  frontId: string,
+  limit = 5,
+): Promise<FrontFeatureEvent[]> {
+  const safeLimit = Math.max(1, Math.min(limit, 100));
+  let rows: Array<{
+    id: string;
+    featureKey: string;
+    fromValue: string;
+    toValue: string;
+    disabledMessage: string | null;
+    actorId: string | null;
+    createdAt: Date;
+    actorUsername: string | null;
+    actorDisplayName: string | null;
+  }> = [];
+  try {
+    rows = await db
+      .select({
+        id: frontFeatureFlagEvents.id,
+        featureKey: frontFeatureFlagEvents.featureKey,
+        fromValue: frontFeatureFlagEvents.fromValue,
+        toValue: frontFeatureFlagEvents.toValue,
+        disabledMessage: frontFeatureFlagEvents.disabledMessage,
+        actorId: frontFeatureFlagEvents.actorId,
+        createdAt: frontFeatureFlagEvents.createdAt,
+        actorUsername: users.username,
+        actorDisplayName: users.displayName,
+      })
+      .from(frontFeatureFlagEvents)
+      .leftJoin(users, eq(users.id, frontFeatureFlagEvents.actorId))
+      .where(eq(frontFeatureFlagEvents.frontId, frontId))
+      .orderBy(desc(frontFeatureFlagEvents.createdAt))
+      .limit(safeLimit);
+  } catch (err) {
+    logger.warn("FrontFeatures", "listFrontFeatureEvents feilet", {
+      error: String(err),
+      frontId,
+    });
+    return [];
+  }
+  return rows.map((r) => ({
+    id: r.id,
+    featureKey: r.featureKey,
+    featureLabel: FEATURE_LABEL_MAP.get(r.featureKey) ?? r.featureKey,
+    fromValue: r.fromValue as FrontFeatureEventValue,
+    toValue: r.toValue as FrontFeatureEventValue,
+    disabledMessage: r.disabledMessage ?? null,
+    actorId: r.actorId ?? null,
+    actorLabel: r.actorId
+      ? (r.actorDisplayName ?? r.actorUsername ?? "Ukjent bruker")
+      : "System",
+    createdAt: (r.createdAt instanceof Date ? r.createdAt : new Date(r.createdAt)).toISOString(),
+  }));
 }

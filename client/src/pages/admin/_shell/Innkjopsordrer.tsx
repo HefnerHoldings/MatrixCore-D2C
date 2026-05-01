@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("innkjop");
@@ -346,9 +347,7 @@ export default function Innkjopsordrer() {
           {poQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-po-loading">Henter…</div>}
           {poQ.error && <div className="text-sm text-rose-700 px-3 py-2" data-testid="state-po-error">Kunne ikke hente: {(poQ.error as Error).message}</div>}
           {!poQ.isLoading && orders.length === 0 && (
-            <div className="text-sm text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100" data-testid="state-po-empty">
-              Ingen innkjøpsordrer ennå. Klikk "Ny innkjøpsordre" for å opprette den første.
-            </div>
+            <AdminEmptyState />
           )}
           {orders.length > 0 && (
             <table className="w-full text-sm">

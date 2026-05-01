@@ -19,6 +19,7 @@ import {
   VariantsTab,
   useApplyVariant,
 } from "@/components/admin/article-hub/HubTabs";
+import { QualityDashboardTab } from "@/components/admin/article-hub/QualityDashboardTab";
 import type { CriticResult } from "@/components/admin/article-hub/QualityReport";
 
 interface HubData {
@@ -161,6 +162,8 @@ export default function ArticleHub() {
     onSuccess: () => {
       toast({ title: "Artikkel fornyet", description: "Innhold er regenerert" });
       queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+      // Task #661 — regenerering kan endre novelty/widget-tall i dashbordet.
+      queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
     },
     onError: err => toast({ title: "Forny feilet", description: String(err), variant: "destructive" }),
   });
@@ -334,6 +337,12 @@ export default function ArticleHub() {
           {activeTab === "kilder" && <SourcesTab article={article} />}
           {activeTab === "lenker" && <LinksTab article={article} />}
           {activeTab === "ytelse" && <PerformanceTab article={article} viewCount={article.views || 0} />}
+          {activeTab === "kvalitet" && (
+            <QualityDashboardTab
+              articleClusterId={hub.cluster?.id ?? null}
+              articleCategoryId={article.categoryId ?? null}
+            />
+          )}
           {activeTab === "ai-historie" && <AiHistoryTab logs={hub.auditLogs} />}
           {activeTab === "varianter" && (
             <VariantsTab
@@ -366,6 +375,8 @@ export default function ArticleHub() {
           onRunCritic={() => criticMutation.mutate()}
           onAfterFix={() => {
             queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+            // Task #661 — fix-segment kan endre kvalitets-aggregatene.
+            queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
             criticMutation.mutate();
           }}
         />

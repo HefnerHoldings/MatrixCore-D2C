@@ -86,6 +86,7 @@ import { registerPortalRoutes } from "./routes/portal";
 import { registerPartnerRoutes } from "./routes/partner";
 import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerAdminServicesRoutes } from "./routes/admin-services";
+import { registerAdminTrackingConfigRoutes } from "./routes/admin-tracking-config";
 import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
 import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
@@ -112,6 +113,7 @@ import { registerCommunicationLogRoutes } from "./routes/communication-log";
 import emailTemplateRoutes from "./routes/email-templates";
 import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
+import { registerAdminTemaerRoutes } from "./routes/admin-temaer";
 import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
@@ -366,6 +368,7 @@ export async function registerRoutes(
   // Setup-wizard + multi-front CRUD.
   registerSetupRoutes(app);
   registerFrontsRoutes(app);
+  registerAdminTemaerRoutes(app);
   registerThemesRoutes(app);
 
   // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
@@ -761,6 +764,7 @@ export async function registerRoutes(
   setupCustomerPortalSession(app);
   registerCustomerPortalRoutes(app);
   registerAdminServicesRoutes(app);
+  registerAdminTrackingConfigRoutes(app);
   registerAdminConnectorRoutes(app);
   registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);

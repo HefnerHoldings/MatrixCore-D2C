@@ -7,6 +7,7 @@ import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.amber;
 
@@ -113,7 +114,7 @@ export default function StatusIncidenter() {
         <Card title="Komponent-status" className="col-span-7" subtitle="Siste status per system. Endringer her vises umiddelbart på den offentlige status-siden.">
           {componentsQ.isLoading && <div className="text-sm text-slate-500">Laster …</div>}
           {!componentsQ.isLoading && components.length === 0 && (
-            <div className="text-sm text-slate-500" data-testid="text-comp-empty">Ingen komponenter definert. Klikk "+ Komponent" for å legge til.</div>
+            <AdminEmptyState />
           )}
           <div className="space-y-1.5">
             {components.map((c) => (
@@ -132,7 +133,7 @@ export default function StatusIncidenter() {
         </Card>
         <Card title="Aktive hendelser" className="col-span-5" subtitle="Pågår nå. Klikk på en for å legge til oppdatering eller løse.">
           {activeIncidents.length === 0 && (
-            <div className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2" data-testid="text-no-active">Ingen aktive hendelser akkurat nå.</div>
+            <AdminEmptyState />
           )}
           <div className="space-y-2">
             {activeIncidents.map((i) => (

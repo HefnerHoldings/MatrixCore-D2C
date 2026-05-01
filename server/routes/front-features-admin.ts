@@ -14,6 +14,7 @@ import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
 import {
   listFrontFeatures,
+  listFrontFeatureEvents,
   setFrontFeaturesBulk,
   getStorefrontFeatureCatalog,
 } from "../services/front-features";
@@ -54,6 +55,24 @@ export function registerFrontFeaturesAdminRoutes(app: Express): void {
     res.json({
       front: { id: front.id, slug: front.slug, name: front.name },
       rows,
+    });
+  }));
+
+  // Task #708 — GET /api/admin/front-features/:frontId/events?limit=5
+  // Audit-strøm for toggles. Brukes av Aktiver-veiviseren for å vise
+  // «Hvem skrudde av lojalitet i forrige uke?»-panelet.
+  app.get("/api/admin/front-features/:frontId/events", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await getFrontById(req.params.frontId);
+    if (!front) {
+      res.status(404).json({ error: "front_not_found" });
+      return;
+    }
+    const limitRaw = Number.parseInt(String(req.query.limit ?? "5"), 10);
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 100) : 5;
+    const events = await listFrontFeatureEvents(front.id, limit);
+    res.json({
+      front: { id: front.id, slug: front.slug, name: front.name },
+      events,
     });
   }));
 

@@ -2,6 +2,7 @@ import { storage } from './storage';
 import { sendAbandonedCartEmail } from './email';
 import { sendAbandonedCartSMS } from './sms';
 import { emailBindingHash } from './security/lookup-token';
+import { hasActiveCartAbandonedSmsFlow } from './scheduler/sms-flows-runner';
 
 const BASE_URL = process.env.SITE_URL || 'https://betakaroten.plus';
 
@@ -23,6 +24,18 @@ export async function processAbandonedCarts(): Promise<{ emailsSent: number; sms
         await storage.markCartEmailSent(cart.id);
         emailsSent++;
       }
+    }
+
+    // Task #636: Hvis admin har konfigurert en aktiv sms_flows-rad
+    // for cart_abandoned, eier den flyten utsendingen — vi unngår å
+    // race mot den nye runnen og dobbel-sende. Email-delen kjøres
+    // uansett siden flow-runneren ikke håndterer e-post-pathen.
+    const flowOwnsCartSms = await hasActiveCartAbandonedSmsFlow().catch(() => false);
+    if (flowOwnsCartSms) {
+      if (emailsSent > 0) {
+        console.log(`[AbandonedCart] Processed: ${emailsSent} emails (SMS delegated to active sms_flow)`);
+      }
+      return { emailsSent, smsSent: 0 };
     }
 
     const cartsForSms = await storage.getCartsNeedingSms(120);

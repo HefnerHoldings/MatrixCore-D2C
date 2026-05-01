@@ -4,6 +4,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/admin-utils";
 import { Settings2, Save, Loader2, Layers, RefreshCw, Sparkles, ExternalLink } from "lucide-react";
 import { QualityReport, type CriticResult } from "./QualityReport";
+import { NoveltyPanel } from "./NoveltyPanel";
 
 export interface HubOverrides {
   toneOverride: string | null;
@@ -113,6 +114,8 @@ export function ToolsSidepanel({
           onRun={onRunCritic}
           onFixed={onAfterFix}
         />
+
+        <NoveltyPanel articleId={articleId} />
 
         <div className="border border-stone-200 bg-white" data-testid="overrides-panel">
           <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between">

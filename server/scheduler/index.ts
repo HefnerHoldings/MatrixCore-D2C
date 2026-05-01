@@ -184,6 +184,13 @@ async function runQuickTasks(): Promise<void> {
     const { processSourceHealthChecks } = await import("../jobs/source-health-check");
     const { processDriftskoAlerts } = await import("../services/notifications/driftsko-alerts");
     const { processSslIssuanceQueue } = await import("../services/ssl-issuance-worker");
+    // Task #636 — runtime-motorer for SmsFlows / InnholdsAutomatikk /
+    // RapportBygger / AutomatiseringsBygger. Disse plukker opp config-
+    // radene fra admin-modulene og loggfører hver kjøring i automation_runs.
+    const { processSmsFlowsJob } = await import("./sms-flows-runner");
+    const { processContentPipelinesJob } = await import("./content-pipelines-runner");
+    const { processReportDefinitionsJob } = await import("./report-definitions-runner");
+    const { processAutomationFlowsJob } = await import("./automation-flows-runner");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -201,9 +208,13 @@ async function runQuickTasks(): Promise<void> {
       // resten av schedule-passet (Promise.allSettled), men holder allikevel
       // CPU/nettverk lett.
       processSslIssuanceQueue(),
+      processSmsFlowsJob(),
+      processContentPipelinesJob(),
+      processReportDefinitionsJob(),
+      processAutomationFlowsJob(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -216,6 +227,51 @@ async function runQuickTasks(): Promise<void> {
 }
 
 let lastHourlyRun = 0;
+let lastAiPulseRunDate: string | null = null;
+
+// Task #636 — pre-warm AI-pulse ~05:00 Europe/Oslo per aktiv front.
+// Vi sjekker hver hourly-tick om vi er i 05:xx-vinduet i Oslo og at vi
+// ikke allerede har kjørt for samme Oslo-dato. Bruker Intl for korrekt
+// DST-håndtering (UTC+1 vinter / UTC+2 sommer).
+async function runAiPulsePrewarm(): Promise<void> {
+  const oslo = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Oslo",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", hour12: false,
+  }).formatToParts(new Date());
+  const get = (t: string) => oslo.find((p) => p.type === t)?.value ?? "";
+  const osloHour = parseInt(get("hour"), 10);
+  const osloDate = `${get("year")}-${get("month")}-${get("day")}`;
+  if (osloHour !== 5) return;
+  if (lastAiPulseRunDate === osloDate) return;
+
+  try {
+    const { db } = await import("../db");
+    const { fronts } = await import("@shared/schema");
+    const { eq } = await import("drizzle-orm");
+    const { regenerateInsight } = await import("../services/insights-engine");
+    const activeFronts = await db
+      .select({ id: fronts.id, name: fronts.name })
+      .from(fronts)
+      .where(eq(fronts.isActive, true));
+
+    let ok = 0;
+    let failed = 0;
+    for (const front of activeFronts) {
+      try {
+        await regenerateInsight(front.id);
+        ok++;
+      } catch (err) {
+        failed++;
+        logger.warn("AiPulsePrewarm", `Front ${front.name} feilet`, { error: String(err) });
+      }
+    }
+    lastAiPulseRunDate = osloDate;
+    logger.info("AiPulsePrewarm", `Pre-warm 05:00 Oslo: ${ok} ok, ${failed} feil (${activeFronts.length} fronter)`);
+  } catch (err) {
+    logger.error("AiPulsePrewarm", "Pre-warm jobb feilet", { error: String(err) });
+  }
+}
 
 async function runHourlyTasks(): Promise<void> {
   const now = Date.now();
@@ -227,6 +283,11 @@ async function runHourlyTasks(): Promise<void> {
     // Task #615 — tracking-poller flyttes til hourly slik at vi ikke
     // hamrer PostNord/Bring hvert 5. minutt. Kravspec: 30–60 min.
     const { pollAllShipmentTracking } = await import("../services/threepl/tracking-poller");
+    // Task #706 — daglig natt-rapport per front kjører i 06:00-vinduet
+    // (Europe/Oslo). Selve funksjonen no-op'er utenfor 06:xx, så å kalle
+    // den hver time er trygt og garanterer at vi treffer vinduet uten å
+    // være avhengig av når runDailyTasks (UTC-basert) faktisk kjører.
+    const { processDailyNightReport } = await import("./daily-night-report");
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
@@ -234,9 +295,11 @@ async function runHourlyTasks(): Promise<void> {
       processInventorySync(),
       processPayoutSync(),
       pollAllShipmentTracking(),
+      runAiPulsePrewarm(),
+      processDailyNightReport(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -273,6 +336,8 @@ async function runDailyTasks(): Promise<void> {
     // (gated til 1.–3. i måneden mot forrige periode for tidlig-i-måned vindu).
     const { runQuotaAlertCheck } = await import("../services/tenant-billing/quota-alerts");
     const { generateMonthlyInvoices } = await import("../services/tenant-billing/invoice-generator");
+    // Task #662 — daglig sjekk av novelty-rød andel + auto-regen-suksessrate.
+    const { processNoveltyQualityAlerts } = await import("./novelty-quality-alerts");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -291,6 +356,7 @@ async function runDailyTasks(): Promise<void> {
       processDisputeSync(),
       runQuotaAlertCheck(),
       tenantInvoiceTask,
+      processNoveltyQualityAlerts(),
     ]);
 
     const tasks = [
@@ -307,6 +373,7 @@ async function runDailyTasks(): Promise<void> {
       "DisputeSync",
       "TenantQuotaAlertCheck",
       "TenantMonthlyInvoices",
+      "NoveltyQualityAlerts",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

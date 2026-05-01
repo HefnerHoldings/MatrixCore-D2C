@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
-import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import {
   formatRelative,
   useAdminNotifications,
@@ -167,9 +167,7 @@ export default function Varsler() {
         >
           {notifications.isLoading && <LoadingPanel label="Laster varsler …" />}
           {!notifications.isLoading && filtered.length === 0 && (
-            <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="state-empty">
-              Ingen varsler matcher filtrene.
-            </div>
+            <AdminEmptyState />
           )}
           {!notifications.isLoading && filtered.length > 0 && (
             <ul className="divide-y divide-slate-100">

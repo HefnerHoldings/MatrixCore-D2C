@@ -1,9 +1,13 @@
+import { useMemo } from "react";
+import { useLocation } from "wouter";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav, useNerveHubSelect, useNerveNavSelect } from "./_shell";
 import FrontOnboardingChecklist from "./FrontOnboardingChecklist";
 import type { HubKey } from "./_shell";
-import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import PulseToppen from "./_PulseToppen";
 import {
+  fetchJson,
   formatNok,
   formatRelative,
   useActivityStream,
@@ -350,6 +354,12 @@ export default function MatrixCorePanel() {
       {/* Task #483 — onboarding-sjekkliste for fronter med åpne provisjonerings-steg. */}
       <FrontOnboardingChecklist />
 
+      {/* Task #721 — rollout-gap-kort: viser hvor mange storefront-funksjoner som
+          mangler på minst én front. Klikk åpner Funksjoner-per-front og auto-
+          åpner utrullings-drawer-en for første feature med gap. Skjules helt
+          når alle fronter har alle funksjoner aktivert. */}
+      <RolloutGapCard />
+
       <div>
         <div className="flex items-center justify-between mb-3">
           <div>
@@ -451,9 +461,7 @@ export default function MatrixCorePanel() {
             />
           )}
           {activity.data && activity.data.length === 0 && (
-            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="activity-empty">
-              Ingen hendelser registrert ennå.
-            </div>
+            <AdminEmptyState />
           )}
           {activity.data && activity.data.length > 0 && (
             <ul className="space-y-3">
@@ -527,5 +535,149 @@ export default function MatrixCorePanel() {
         </div>
       </div>
     </NerveShell>
+  );
+}
+
+// Task #721 — Rollout-gap-kort.
+//
+// Henter `/api/admin/fronts` + `/api/admin/front-features/:id` for hver
+// front parallelt (samme useQueries-mønster som FunksjonerPerFront), og
+// regner ut hvilke storefront-funksjoner som ikke er effektivt påslått
+// på minst én front. Viser et lite kort som lenker direkte inn i
+// Funksjoner-per-front med ?rollout=<key> for første feature med gap —
+// FunksjonerPerFront leser query-paramen ved mount og åpner utrullings-
+// drawer-en automatisk.
+//
+// Kortet skjules helt når alt er rullet ut (ingen gap), så det ikke
+// støyer på sentralpanelet i hverdagen. Mens data laster viser det
+// heller ingenting (unngår å blinke "0 funksjoner" før vi vet svaret).
+interface RolloutGapFront {
+  id: string;
+  slug: string;
+  name: string;
+  domain: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+interface RolloutGapFeatureRow {
+  key: string;
+  label: string;
+  isEnabled: boolean;
+}
+
+interface RolloutGapFeaturesResponse {
+  front: { id: string; slug: string; name: string };
+  rows: RolloutGapFeatureRow[];
+}
+
+function RolloutGapCard() {
+  const [, setLocation] = useLocation();
+
+  const frontsQ = useQuery<RolloutGapFront[]>({
+    queryKey: ["/api/admin/fronts"],
+    queryFn: () => fetchJson<RolloutGapFront[]>("/api/admin/fronts"),
+    staleTime: 60_000,
+  });
+
+  const fronts = frontsQ.data ?? [];
+
+  const featuresQs = useQueries({
+    queries: fronts.map((f) => ({
+      queryKey: ["/api/admin/front-features", f.id],
+      queryFn: () =>
+        fetchJson<RolloutGapFeaturesResponse>(`/api/admin/front-features/${f.id}`),
+      staleTime: 30_000,
+    })),
+  });
+
+  // Bygg liste over features med minst én front som mangler dem.
+  // Vi bruker first-loaded response til å lære katalog-radene (label +
+  // key) — alle fronter får samme katalog fra samme storefront-katalog,
+  // så det er trygt å plukke fra hvilken som helst respons.
+  const gaps = useMemo(() => {
+    type Gap = { key: string; label: string; missing: number };
+    const loaded = featuresQs
+      .map((q) => q.data)
+      .filter((d): d is RolloutGapFeaturesResponse => !!d);
+    if (loaded.length === 0) return [] as Gap[];
+    const catalog = loaded[0].rows;
+    const out: Gap[] = [];
+    for (const meta of catalog) {
+      let missing = 0;
+      for (const resp of loaded) {
+        const row = resp.rows.find((r) => r.key === meta.key);
+        if (!row || !row.isEnabled) missing += 1;
+      }
+      if (missing > 0) out.push({ key: meta.key, label: meta.label, missing });
+    }
+    // Sorter etter "verst først" — flest fronter som mangler først.
+    out.sort((a, b) => b.missing - a.missing);
+    return out;
+  }, [featuresQs]);
+
+  const allLoading =
+    frontsQ.isLoading ||
+    (fronts.length > 0 && featuresQs.every((q) => q.isLoading));
+  const anyError =
+    frontsQ.isError || featuresQs.some((q) => q.isError);
+
+  // Vent med å rendre noe før vi har ekte svar — unngår "blink".
+  if (allLoading) return null;
+  // Skjul ved tom front-liste (ingenting å rulle ut til).
+  if (fronts.length === 0) return null;
+  // Skjul når alt er på plass.
+  if (gaps.length === 0 && !anyError) return null;
+  // Hvis alle queries feilet og vi ikke har noen data, skjul også (vi
+  // kan ikke si noe meningsfylt). FunksjonerPerFront viser uansett egen
+  // feil-banner når brukeren går dit.
+  if (gaps.length === 0 && anyError) return null;
+
+  const first = gaps[0];
+  const totalFronts = fronts.length;
+  const target = `/admin/matrixcore/funksjoner-per-front?rollout=${encodeURIComponent(first.key)}`;
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setLocation(target)}
+        data-testid="card-rollout-gap"
+        className="w-full text-left bg-white rounded-xl border border-amber-200 p-4 hover:shadow-md hover:border-amber-300 transition flex items-center gap-4"
+        style={{ boxShadow: "inset 4px 0 0 #D97706" }}
+      >
+        <div
+          className="w-10 h-10 rounded-md bg-amber-50 text-amber-700 grid place-items-center text-lg shrink-0"
+          aria-hidden="true"
+        >
+          ⚠
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-[10px] tracking-[0.2em] uppercase font-mono text-amber-700">
+            Utrullings-gap
+          </div>
+          <div
+            className="text-sm font-semibold text-slate-900"
+            data-testid="text-rollout-gap-summary"
+          >
+            <span className="tabular-nums" data-testid="text-rollout-gap-count">
+              {gaps.length}
+            </span>{" "}
+            {gaps.length === 1 ? "funksjon mangler" : "funksjoner mangler"} på minst én av {totalFronts}{" "}
+            {totalFronts === 1 ? "front" : "fronter"}
+          </div>
+          <div
+            className="text-[11px] text-slate-500 truncate mt-0.5"
+            data-testid="text-rollout-gap-first"
+          >
+            Først ut: {first.label} — mangler på {first.missing}{" "}
+            {first.missing === 1 ? "front" : "fronter"}
+          </div>
+        </div>
+        <span className="text-[11px] font-mono uppercase tracking-wider text-amber-700 shrink-0">
+          Se gap →
+        </span>
+      </button>
+    </div>
   );
 }

@@ -3,6 +3,7 @@ import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, ACCENTS, useNer
 import { RabattSkaperOverlay } from "./RabattSkaper";
 import { RabattKodeDetaljDrawerOverlay } from "./RabattKodeDetaljDrawer";
 import { useDiscountCodes, useOrderStats, type DiscountCodeRow } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rabatt");
@@ -108,9 +109,7 @@ export default function Rabatter() {
           <div className="text-[12px] text-rose-600 py-6 text-center" data-testid="text-rabatt-error">Kunne ikke hente rabatt-koder.</div>
         )}
         {!codesQuery.isLoading && !codesQuery.isError && codes.length === 0 && (
-          <div className="text-[12px] text-slate-500 py-6 text-center" data-testid="text-rabatt-empty">
-            Ingen rabatt-koder enda. Bruk &quot;+ Ny kode&quot; for å opprette den første.
-          </div>
+          <AdminEmptyState />
         )}
         {!codesQuery.isLoading && !codesQuery.isError && codes.length > 0 && (
           <table className="w-full text-sm">

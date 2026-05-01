@@ -1,0 +1,383 @@
+// Task #629 — SMS-dispatcher for ordre-bundne SMS-er.
+//
+// Speiler `EmailDispatcher` (server/services/email/dispatcher.ts) sin
+// idempotens-modell, men for SMS via Twilio. Bruker `sms_outbox` med
+// UNIQUE (related_order_id, kind) som backstop slik at en re-POST av
+// f.eks. /api/admin/orders/:id/shipping-label ikke fører til duplikat-SMS
+// — selv ved samtidige requests.
+//
+// Flyt:
+//   1) Last ordre + kunde + front-kontekst.
+//   2) Slå opp eksisterende sms_outbox-rad for (orderId, kind).
+//      - status `sent`/`sending`        -> returner `duplicate`
+//      - status `skipped` (no_consent)  -> returner `skipped`
+//      - status `failed`                -> slett raden, vi prøver på nytt
+//   3) Sjekk samtykke i consent_log: hvis `transactional === false`
+//      eller `marketing === false` er eksplisitt satt for kunden, hopp
+//      over og lagre `skipped` med årsak. (`undefined` = lov å sende.)
+//   4) Reservér en outbox-rad med status `sending` (UNIQUE-conflict
+//      håndteres som `duplicate`).
+//   5) Render mal-body fra `sms-templates-defaults.ts` med variabler.
+//   6) Send via Twilio (gjenbruker fra-nummer fra `server/sms.ts`).
+//   7) Oppdater outbox-raden med `sent` + providerSid + segmentCount.
+//
+// Feilen logges men kaster aldri ut av kalleren — varsling er best-effort
+// og må aldri velte selve shipping-label-flyten.
+
+import twilio from "twilio";
+import { and, eq } from "drizzle-orm";
+import { db } from "../../db";
+import {
+  orders,
+  customers,
+  consentLog,
+  smsOutbox,
+  type Order,
+  type Customer,
+  type SmsOutbox,
+} from "@shared/schema";
+import { logger } from "../../logger";
+import {
+  getDefaultSmsTemplate,
+  interpolateSmsTemplate,
+} from "../../sms-templates-defaults";
+
+const TAG = "SmsDispatcher";
+
+export interface SendOrderSmsArgs {
+  kind: string;
+  orderId: string;
+  variables?: Record<string, string>;
+  // Overstyr mottaker (admin-tester osv.).
+  recipientOverride?: string;
+}
+
+export interface SmsDispatchResult {
+  outboxId: string | null;
+  providerSid: string | null;
+  status: "sent" | "failed" | "skipped" | "duplicate";
+  reason?: string;
+}
+
+interface TwilioCredentials {
+  accountSid: string;
+  apiKey: string;
+  apiKeySecret: string;
+  phoneNumber: string;
+  authToken?: string;
+}
+
+let cachedTwilio: TwilioCredentials | null = null;
+
+async function getTwilioCredentials(): Promise<TwilioCredentials> {
+  if (cachedTwilio) return cachedTwilio;
+  const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
+  const xReplitToken = process.env.REPL_IDENTITY
+    ? "repl " + process.env.REPL_IDENTITY
+    : process.env.WEB_REPL_RENEWAL
+      ? "depl " + process.env.WEB_REPL_RENEWAL
+      : null;
+  if (!hostname || !xReplitToken) {
+    throw new Error("Replit connector ikke konfigurert");
+  }
+  const data = await fetch(
+    `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=twilio`,
+    { headers: { Accept: "application/json", X_REPLIT_TOKEN: xReplitToken } },
+  )
+    .then((r) => r.json())
+    .then((d: { items?: Array<{ settings?: Record<string, string> }> }) => d.items?.[0]);
+  const settings = data?.settings ?? {};
+  if (!settings.account_sid || !settings.api_key || !settings.api_key_secret) {
+    throw new Error("Twilio not connected");
+  }
+  cachedTwilio = {
+    accountSid: settings.account_sid,
+    apiKey: settings.api_key,
+    apiKeySecret: settings.api_key_secret,
+    phoneNumber: settings.phone_number,
+    authToken: settings.auth_token,
+  };
+  return cachedTwilio;
+}
+
+function formatNorwegianPhone(phone: string): string {
+  let cleaned = phone.replace(/\s+/g, "").replace(/[^+\d]/g, "");
+  if (cleaned.startsWith("00")) cleaned = "+" + cleaned.slice(2);
+  if (!cleaned.startsWith("+")) {
+    if (cleaned.startsWith("47")) cleaned = "+" + cleaned;
+    else cleaned = "+47" + cleaned;
+  }
+  return cleaned;
+}
+
+async function loadOrder(orderId: string): Promise<Order | null> {
+  const [row] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  return row ?? null;
+}
+
+async function loadCustomer(customerId: string | null): Promise<Customer | null> {
+  if (!customerId) return null;
+  const [row] = await db.select().from(customers).where(eq(customers.id, customerId)).limit(1);
+  return row ?? null;
+}
+
+/**
+ * Sjekk om kunden har eksplisitt slått av `transactional`- eller
+ * `marketing`-samtykke. Returnerer `null` hvis vi har lov til å sende,
+ * eller en tekstlig årsak hvis vi må hoppe over.
+ *
+ * NB: `undefined` (ingen rad / ikke nevnt i purposes) tolkes som "lov å
+ * sende" — fraktvarsler er transaksjonelle og er default-på.
+ */
+async function consentBlockReason(
+  customerId: string | null,
+  frontId: string | null,
+): Promise<string | null> {
+  if (!customerId) return null;
+  const conditions = [
+    eq(consentLog.customerId, customerId),
+    eq(consentLog.isCurrent, true),
+  ];
+  if (frontId) conditions.push(eq(consentLog.frontId, frontId));
+  const [latest] = await db
+    .select()
+    .from(consentLog)
+    .where(and(...conditions))
+    .limit(1);
+  if (!latest) return null;
+  const purposes = (latest.purposes as Record<string, boolean> | null) ?? {};
+  if (purposes.transactional === false) return "consent_transactional_off";
+  if (purposes.marketing === false) return "consent_marketing_off";
+  return null;
+}
+
+function buildSmsVariables(args: {
+  order: Order;
+  customer: Customer | null;
+  extra?: Record<string, string>;
+}): Record<string, string> {
+  const out: Record<string, string> = {};
+  out.orderNumber = args.order.wooOrderId ?? args.order.id;
+  out.firstName =
+    args.customer?.firstName?.trim() ||
+    args.order.firstName?.trim() ||
+    "kunde";
+  // Fjern karakterer som er upassende i SMS (newlines, kontroll-tegn).
+  out.firstName = out.firstName.replace(/[\r\n\t]+/g, " ").slice(0, 40);
+  if (args.extra) {
+    for (const [k, v] of Object.entries(args.extra)) out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Send en ordre-bundet SMS. Idempotent på (orderId, kind).
+ */
+export async function sendOrderSms(args: SendOrderSmsArgs): Promise<SmsDispatchResult> {
+  const order = await loadOrder(args.orderId);
+  if (!order) {
+    return { outboxId: null, providerSid: null, status: "skipped", reason: "order_not_found" };
+  }
+
+  const recipientRaw = args.recipientOverride ?? order.phone;
+  if (!recipientRaw) {
+    return { outboxId: null, providerSid: null, status: "skipped", reason: "no_phone" };
+  }
+  let recipient: string;
+  try {
+    recipient = formatNorwegianPhone(recipientRaw);
+  } catch {
+    return { outboxId: null, providerSid: null, status: "skipped", reason: "invalid_phone" };
+  }
+
+  const customer = await loadCustomer(order.customerId);
+  const frontId = order.frontId ?? null;
+
+  // Idempotens — sjekk for eksisterende rad før dyre operasjoner.
+  const [existing] = await db
+    .select()
+    .from(smsOutbox)
+    .where(and(
+      eq(smsOutbox.relatedOrderId, args.orderId),
+      eq(smsOutbox.kind, args.kind),
+    ))
+    .limit(1);
+  if (existing) {
+    if (existing.status === "sent" || existing.status === "sending") {
+      return {
+        outboxId: existing.id,
+        providerSid: existing.providerSid ?? null,
+        status: "duplicate",
+        reason: "already_sent",
+      };
+    }
+    if (existing.status === "skipped") {
+      return {
+        outboxId: existing.id,
+        providerSid: null,
+        status: "skipped",
+        reason: existing.lastError ?? "previously_skipped",
+      };
+    }
+    // Failed — slett og prøv på nytt med fersk attempt-spor.
+    await db.delete(smsOutbox).where(eq(smsOutbox.id, existing.id));
+  }
+
+  const tpl = getDefaultSmsTemplate(args.kind);
+  if (!tpl) {
+    return { outboxId: null, providerSid: null, status: "skipped", reason: "no_template" };
+  }
+
+  const consentReason = await consentBlockReason(order.customerId, frontId);
+  if (consentReason) {
+    // Persistér en `skipped`-rad slik at idempotens-sjekken over
+    // returnerer `skipped` på neste forsøk i stedet for å spamme
+    // consent-oppslaget.
+    try {
+      const [skipped] = await db
+        .insert(smsOutbox)
+        .values({
+          frontId,
+          toNumber: recipient,
+          fromNumber: null,
+          body: "",
+          status: "skipped",
+          kind: args.kind,
+          relatedOrderId: args.orderId,
+          relatedCustomerId: order.customerId,
+          lastError: consentReason,
+          metadata: { reason: consentReason },
+        })
+        .returning();
+      return { outboxId: skipped.id, providerSid: null, status: "skipped", reason: consentReason };
+    } catch {
+      return { outboxId: null, providerSid: null, status: "skipped", reason: consentReason };
+    }
+  }
+
+  const variables = buildSmsVariables({ order, customer, extra: args.variables });
+  const body = interpolateSmsTemplate(tpl.body, variables);
+
+  // Reservér outbox-rad med UNIQUE-constraint som backstop mot races.
+  let outboxRow: SmsOutbox;
+  try {
+    const [created] = await db
+      .insert(smsOutbox)
+      .values({
+        frontId,
+        toNumber: recipient,
+        fromNumber: null,
+        body,
+        status: "sending",
+        kind: args.kind,
+        relatedOrderId: args.orderId,
+        relatedCustomerId: order.customerId,
+        metadata: { templateSource: "default" },
+      })
+      .returning();
+    outboxRow = created;
+  } catch (err: unknown) {
+    // UNIQUE conflict — en parallel send vant. Hent eksisterende.
+    const [conflict] = await db
+      .select()
+      .from(smsOutbox)
+      .where(and(
+        eq(smsOutbox.relatedOrderId, args.orderId),
+        eq(smsOutbox.kind, args.kind),
+      ))
+      .limit(1);
+    if (conflict) {
+      return {
+        outboxId: conflict.id,
+        providerSid: conflict.providerSid ?? null,
+        status: "duplicate",
+        reason: "race_conflict",
+      };
+    }
+    throw err;
+  }
+
+  // Send via Twilio.
+  let providerSid: string | null = null;
+  let segmentCount: number | null = null;
+  let fromNumber: string | null = null;
+  try {
+    const creds = await getTwilioCredentials();
+    fromNumber = creds.phoneNumber;
+    if (!fromNumber) throw new Error("Twilio from-number ikke konfigurert");
+    const client = twilio(creds.apiKey, creds.apiKeySecret, { accountSid: creds.accountSid });
+    const callbackUrl =
+      process.env.TWILIO_STATUS_CALLBACK_URL ||
+      ((process.env.PUBLIC_BASE_URL || process.env.BASE_URL)
+        ? `${(process.env.PUBLIC_BASE_URL || process.env.BASE_URL)!.replace(/\/+$/, "")}/api/webhooks/twilio-dlr`
+        : undefined);
+    const sent = await client.messages.create({
+      body,
+      from: fromNumber,
+      to: recipient,
+      ...(callbackUrl ? { statusCallback: callbackUrl } : {}),
+    });
+    providerSid = sent.sid;
+    segmentCount = sent.numSegments ? Number(sent.numSegments) : null;
+  } catch (err: unknown) {
+    const reason = err instanceof Error ? err.message : String(err);
+    await db
+      .update(smsOutbox)
+      .set({
+        status: "failed",
+        lastError: reason.slice(0, 1000),
+        attemptCount: (outboxRow.attemptCount ?? 0) + 1,
+        updatedAt: new Date(),
+      })
+      .where(eq(smsOutbox.id, outboxRow.id));
+    logger.warn(TAG, "Twilio send failed", { orderId: args.orderId, kind: args.kind, error: reason });
+    return { outboxId: outboxRow.id, providerSid: null, status: "failed", reason };
+  }
+
+  // Marker som sent + best-effort speil til sms_log/communicationLogs.
+  await db
+    .update(smsOutbox)
+    .set({
+      status: "sent",
+      providerSid,
+      segmentCount,
+      fromNumber,
+      sentAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(eq(smsOutbox.id, outboxRow.id));
+
+  try {
+    const { storage } = await import("../../storage");
+    if (providerSid && fromNumber) {
+      await storage.upsertSmsLogOnSend({
+        providerSid,
+        fromNumber,
+        toNumber: recipient,
+        type: args.kind,
+        body,
+        initialStatus: "queued",
+        segmentCount,
+        relatedEntityType: "order",
+        relatedEntityId: args.orderId,
+      });
+    }
+    await storage.createCommunicationLog({
+      channel: "sms",
+      type: args.kind,
+      recipientAddress: recipient,
+      recipientName: customer?.firstName ?? order.firstName ?? null,
+      senderAddress: fromNumber ?? "unknown",
+      subject: null,
+      textContent: body,
+      status: "sent",
+      relatedEntityType: "order",
+      relatedEntityId: args.orderId,
+      metadata: { providerSid, kind: args.kind, frontId },
+    });
+  } catch (err: unknown) {
+    logger.warn(TAG, "communicationLog/sms_log mirror failed", { error: String(err) });
+  }
+
+  return { outboxId: outboxRow.id, providerSid, status: "sent" };
+}

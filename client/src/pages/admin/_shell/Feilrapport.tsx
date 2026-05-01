@@ -7,6 +7,7 @@ import {
   useMarketingWebhookLog,
   useWooSyncLog,
 } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.emerald;
 
@@ -371,9 +372,7 @@ export default function Feilrapport() {
               );
             })}
             {filtered.length === 0 && (
-              <div className="py-8 text-center text-[12px] text-slate-500" data-testid="text-empty">
-                Ingen feil matcher filtrene.
-              </div>
+              <AdminEmptyState />
             )}
           </div>
         )}

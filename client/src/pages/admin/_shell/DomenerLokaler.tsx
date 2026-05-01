@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { useAdminSites, type AdminSiteRow, formatDateNb } from "@/hooks/useAdminApi";
-import { ErrorBanner, LoadingPanel, EmptyPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, AdminEmptyState, describeError } from "./_states";
 
 const accent = ACCENTS.cyan;
 
@@ -108,7 +108,7 @@ export default function DomenerLokaler() {
       {sites.isLoading && <LoadingPanel label="Laster sider …" />}
 
       {!sites.isLoading && rows.length === 0 && !sites.error && (
-        <EmptyPanel title="Ingen sider registrert" detail="Legg til en side for å komme i gang." testId="state-empty-sites" />
+        <AdminEmptyState testIdPrefix="state-empty-sites" />
       )}
 
       {rows.length > 0 && (

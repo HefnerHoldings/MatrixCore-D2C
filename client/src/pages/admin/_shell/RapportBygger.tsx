@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS } from "./_shell";
+import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, runStatusPill } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 import {
   useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok,
-  useReportDefinitions, adminModulesApi, type ReportDefinitionRow,
+  useReportDefinitions, useAutomationRuns, adminModulesApi,
+  useReportColumnsManifest,
+  type ReportDefinitionRow, type AutomationRunRow, type ReportPreviewResult,
+  type ReportColumnsManifestRow,
   useGa4ByChannel,
 } from "@/hooks/useAdminApi";
 
@@ -28,7 +31,17 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
   return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
 }
 
-const FORMAT_TONE: Record<string, "info" | "ok" | "neutral" | "warn"> = { pdf: "info", excel: "ok", csv: "neutral" };
+const FORMAT_TONE: Record<string, "info" | "ok" | "neutral" | "warn"> = { pdf: "info", html: "ok", csv: "neutral" };
+
+// Task #653 — leser eksisterende `filters.columns` (kan være null/missing
+// på gamle rader) og returnerer kun strenger. Brukes for å forhåndsutfylle
+// drawer-en når admin redigerer en rapport.
+function readColumnsFromFilters(filters: unknown): string[] {
+  if (!filters || typeof filters !== "object") return [];
+  const c = (filters as Record<string, unknown>).columns;
+  if (!Array.isArray(c)) return [];
+  return c.filter((v): v is string => typeof v === "string");
+}
 
 function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
   open: boolean; onClose: () => void; onSaved: () => void; editing: ReportDefinitionRow | null; accentBg: string;
@@ -39,8 +52,38 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
   const [schedule, setSchedule] = useState(editing?.schedule ?? "weekly");
   const [recipients, setRecipients] = useState((editing?.recipients ?? []).join(", "));
   const [format, setFormat] = useState(editing?.format ?? "pdf");
+  // Task #653 — kolonne-valg pr. dataSource. Map dataSource → kolonneliste,
+  // slik at valg ikke tapes når admin bytter datakilde og bytter tilbake.
+  const [columnsByDs, setColumnsByDs] = useState<Record<string, string[]>>(() =>
+    editing ? { [editing.dataSource]: readColumnsFromFilters(editing.filters) } : {},
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Task #655 — Forhåndsvis output før admin lagrer eller venter på
+  // utsending. Vi kaller POST /api/admin/report-definitions/preview
+  // og viser resultatet inline.
+  const [previewing, setPreviewing] = useState(false);
+  const [preview, setPreview] = useState<ReportPreviewResult | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  const manifestQ = useReportColumnsManifest();
+  const manifestRow: ReportColumnsManifestRow | undefined = useMemo(
+    () => manifestQ.data?.rows.find((r) => r.dataSource === dataSource),
+    [manifestQ.data, dataSource],
+  );
+  const selectedColumns = columnsByDs[dataSource] ?? [];
+  const toggleColumn = (col: string) => {
+    setColumnsByDs((prev) => {
+      const cur = prev[dataSource] ?? [];
+      const next = cur.includes(col) ? cur.filter((c) => c !== col) : [...cur, col];
+      return { ...prev, [dataSource]: next };
+    });
+  };
+  const clearColumns = () => setColumnsByDs((prev) => ({ ...prev, [dataSource]: [] }));
+  const selectAllColumns = () => {
+    if (!manifestRow) return;
+    setColumnsByDs((prev) => ({ ...prev, [dataSource]: [...manifestRow.columns] }));
+  };
 
   if (!open) return null;
   return (
@@ -62,6 +105,7 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
               <select value={dataSource} onChange={(e) => setDataSource(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-datasource">
                 <option value="orders">Ordre</option><option value="products">Produkter</option>
                 <option value="customers">Kunder</option><option value="campaigns">Kampanjer</option><option value="articles">Artikler</option>
+                <option value="seo">SEO</option><option value="ai_pulse">AI-pulse</option>
               </select>
             </div>
             <div>
@@ -76,13 +120,13 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
               <label className="text-[11px] tracking-wider uppercase text-slate-500">Tidsplan</label>
               <select value={schedule} onChange={(e) => setSchedule(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-schedule">
                 <option value="daily">Daglig</option><option value="weekly">Ukentlig</option>
-                <option value="monthly">Månedlig</option><option value="quarterly">Kvartalsvis</option>
+                <option value="monthly">Månedlig</option>
               </select>
             </div>
             <div>
               <label className="text-[11px] tracking-wider uppercase text-slate-500">Format</label>
               <select value={format} onChange={(e) => setFormat(e.target.value)} className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white" data-testid="select-report-format">
-                <option value="pdf">PDF</option><option value="excel">Excel</option><option value="csv">CSV</option>
+                <option value="pdf">PDF</option><option value="html">HTML</option><option value="csv">CSV</option>
               </select>
             </div>
           </div>
@@ -90,17 +134,122 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
             <label className="text-[11px] tracking-wider uppercase text-slate-500">Mottakere (komma-separert)</label>
             <input value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="silje@royal-tan.no, marius@royal-tan.no" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-report-recipients" />
           </div>
+
+          {/* Task #653 — kolonne-velger pr. dataSource. Tomt valg = bruk
+              datasettets default-kolonner (slik runneren håndterer det). */}
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Kolonner i rapporten</label>
+              {manifestRow && (
+                <div className="flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={selectAllColumns}
+                    className="text-slate-600 hover:underline"
+                    data-testid="btn-columns-select-all"
+                  >Velg alle</button>
+                  <span className="text-slate-300">·</span>
+                  <button
+                    type="button"
+                    onClick={clearColumns}
+                    className="text-slate-600 hover:underline"
+                    data-testid="btn-columns-clear"
+                  >Bruk default</button>
+                </div>
+              )}
+            </div>
+            {manifestQ.isLoading && (
+              <div className="mt-1 text-[12px] text-slate-500" data-testid="state-columns-loading">Henter kolonner…</div>
+            )}
+            {manifestQ.isError && (
+              <div className="mt-1 text-[12px] text-rose-600" data-testid="state-columns-error">
+                Kunne ikke hente kolonneliste: {(manifestQ.error as Error).message}
+              </div>
+            )}
+            {manifestRow && (
+              <>
+                <div className="mt-2 max-h-56 overflow-y-auto border border-slate-200 rounded-md p-2 grid grid-cols-2 gap-1" data-testid="list-columns">
+                  {manifestRow.columns.map((col) => {
+                    const checked = selectedColumns.includes(col);
+                    const isDefault = manifestRow.defaultColumns.includes(col);
+                    return (
+                      <label
+                        key={col}
+                        className="flex items-center gap-2 text-[12px] text-slate-700 px-1.5 py-1 rounded hover:bg-slate-50 cursor-pointer"
+                        data-testid={`label-column-${col}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleColumn(col)}
+                          className="h-3.5 w-3.5"
+                          data-testid={`checkbox-column-${col}`}
+                        />
+                        <span className="flex-1 truncate font-mono">{col}</span>
+                        {isDefault && (
+                          <span className="text-[9px] tracking-wider px-1 py-0.5 rounded bg-slate-100 text-slate-500">DEF</span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500" data-testid="text-columns-summary">
+                  {selectedColumns.length === 0
+                    ? `Ingen valg — bruker default (${manifestRow.defaultColumns.join(", ")})`
+                    : `${selectedColumns.length} kolonner valgt`}
+                </div>
+              </>
+            )}
+          </div>
+
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
+            {/* Task #655 — Forhåndsvis output før lagring/utsending. */}
+            <button
+              disabled={previewing || saving}
+              onClick={async () => {
+                setPreviewing(true); setPreviewError(null);
+                try {
+                  const result = await adminModulesApi.previewReportDefinition({
+                    dataSource,
+                    filters: editing?.filters ?? {},
+                    format,
+                    name: name.trim() || undefined,
+                    limit: 10,
+                  });
+                  setPreview(result);
+                } catch (e) {
+                  setPreview(null);
+                  setPreviewError(e instanceof Error ? e.message : String(e));
+                } finally {
+                  setPreviewing(false);
+                }
+              }}
+              className="text-sm border border-slate-300 rounded-md px-3 py-1.5 disabled:opacity-50"
+              data-testid="btn-preview-report"
+            >{previewing ? "Henter…" : "Forhåndsvis"}</button>
             <button
               disabled={!name.trim() || saving}
               onClick={async () => {
                 setSaving(true); setError(null);
                 try {
+                  // Task #653 — bygg `filters` ved å bevare evt. eksisterende
+                  // felter i `editing.filters` og overstyre `columns` basert
+                  // på admin-valget. Tom liste = fjern `columns`-nøkkelen
+                  // slik at runneren faller tilbake til default-kolonner.
+                  const baseFilters = (editing?.filters && typeof editing.filters === "object")
+                    ? { ...(editing.filters as Record<string, unknown>) }
+                    : {};
+                  if (selectedColumns.length > 0) {
+                    baseFilters.columns = selectedColumns;
+                  } else {
+                    delete baseFilters.columns;
+                  }
                   const body = {
                     name: name.trim(), dataSource, visualization, schedule, format,
                     recipients: recipients.split(",").map((r) => r.trim()).filter(Boolean),
+                    filters: baseFilters,
                   };
                   if (editing) await adminModulesApi.updateReportDefinition(editing.id, body);
                   else await adminModulesApi.createReportDefinition(body);
@@ -111,8 +260,71 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
               data-testid="btn-save-report"
             >{saving ? "Lagrer…" : editing ? "Lagre" : "Opprett"}</button>
           </div>
+          {(previewError || preview) && (
+            <div className="border-t pt-4 mt-2">
+              <div className="text-[11px] tracking-wider uppercase text-slate-500 mb-2">Forhåndsvisning (sample)</div>
+              {previewError && (
+                <div className="text-[12px] text-rose-600 bg-rose-50 border border-rose-200 rounded px-3 py-2" data-testid="text-preview-error">
+                  {previewError}
+                </div>
+              )}
+              {preview && <ReportPreviewView preview={preview} />}
+            </div>
+          )}
         </div>
       </div>
+    </div>
+  );
+}
+
+// Task #655 — Render preview-resultatet inline. CSV vises som monospaced
+// tabell, HTML rendres direkte (server-side escapet), PDF tilbys som
+// nedlastbar lenke + "åpne i ny fane" siden iframe-rendering varierer
+// mellom nettlesere.
+function ReportPreviewView({ preview }: { preview: ReportPreviewResult }) {
+  return (
+    <div className="space-y-2" data-testid="container-preview-result">
+      <div className="text-[11px] text-slate-500 flex items-center justify-between">
+        <span data-testid="text-preview-summary">{preview.summary}</span>
+        <span className="font-mono text-slate-400">{preview.sampleSize} rader · {preview.format.toUpperCase()}</span>
+      </div>
+      {preview.format === "csv" && (
+        <pre
+          className="text-[11px] font-mono bg-slate-50 border border-slate-200 rounded p-2 overflow-x-auto max-h-72 whitespace-pre"
+          data-testid="text-preview-csv"
+        >{preview.csv ?? ""}</pre>
+      )}
+      {preview.format === "html" && (
+        <div
+          className="text-[12px] bg-white border border-slate-200 rounded p-2 overflow-auto max-h-72"
+          data-testid="container-preview-html"
+          // Server-side bygd HTML, alle verdier kjørt gjennom escapeHtml
+          // i runner-en — trygt å rendre direkte.
+          dangerouslySetInnerHTML={{ __html: preview.html ?? "" }}
+        />
+      )}
+      {preview.format === "pdf" && preview.pdfBase64 && (
+        <div className="space-y-2">
+          <div className="text-[12px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-3 py-2">
+            PDF-forhåndsvisning er generert ({preview.sampleSize} rader, {preview.columns.length} kolonner).
+          </div>
+          <div className="flex gap-2">
+            <a
+              href={`data:application/pdf;base64,${preview.pdfBase64}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[12px] border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
+              data-testid="link-preview-pdf-open"
+            >Åpne PDF</a>
+            <a
+              href={`data:application/pdf;base64,${preview.pdfBase64}`}
+              download="rapport-forhåndsvisning.pdf"
+              className="text-[12px] border border-slate-300 rounded-md px-3 py-1.5 hover:bg-slate-50"
+              data-testid="link-preview-pdf-download"
+            >Last ned PDF</a>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -132,6 +344,12 @@ export default function RapportBygger() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const reportsQ = useReportDefinitions({ page, search });
+  // Task #636 — sist-kjørt-status fra automation_runs (kind=report_definition).
+  const runsQ = useAutomationRuns({ kind: "report_definition", limit: 100 });
+  const lastRunByReport = new Map<string, AutomationRunRow>();
+  for (const r of runsQ.data?.rows ?? []) {
+    if (r.referenceId && !lastRunByReport.has(r.referenceId)) lastRunByReport.set(r.referenceId, r);
+  }
   const reports = reportsQ.data?.rows ?? [];
   const total = reportsQ.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 25));
@@ -195,7 +413,24 @@ export default function RapportBygger() {
                     <td className="py-3 font-medium text-slate-800">{r.name}</td>
                     <td className="text-[12px] text-slate-600">{r.schedule ?? "—"}</td>
                     <td className="text-[12px] text-slate-600">{r.recipients.length === 0 ? <span className="text-slate-400">—</span> : `${r.recipients.length} mottakere`}</td>
-                    <td><StatusPill tone={FORMAT_TONE[r.format] ?? "neutral"}>{r.format.toUpperCase()}</StatusPill></td>
+                    <td className="space-y-1">
+                      <StatusPill tone={FORMAT_TONE[r.format] ?? "neutral"}>{r.format.toUpperCase()}</StatusPill>
+                      {(() => {
+                        // Task #636 — Felles ærlig sannhetstabell. For rapporter
+                        // har vi en faktisk schedule-kadens (daily/weekly/monthly)
+                        // så foreldet-sjekken slår inn (>2× intervall siden siste
+                        // OK-kjøring → gul "Forsinket").
+                        const last = lastRunByReport.get(r.id);
+                        const pill = runStatusPill({
+                          isActive: r.isActive ?? true,
+                          lastStatus: last?.status ?? null,
+                          lastFinishedAt: last?.finishedAt ?? last?.startedAt ?? null,
+                          schedule: r.schedule,
+                        });
+                        if (!pill) return null;
+                        return <div data-testid={`pill-report-runstatus-${i}`}><StatusPill tone={pill.tone}>{pill.label}</StatusPill></div>;
+                      })()}
+                    </td>
                     <td className="text-[11px] text-slate-500 font-mono">{r.lastSentAt ?? "—"}</td>
                     <td className="text-right space-x-2">
                       <button onClick={() => { setEditing(r); setDrawerOpen(true); }} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-edit-schedule-${i}`}>Rediger</button>

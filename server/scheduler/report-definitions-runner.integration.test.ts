@@ -1,0 +1,354 @@
+// Task #642 — DB-backet integration test for `generateReportRows`.
+//
+// Den rene unit-suiten (`report-definitions-runner.test.ts`) verifiserer
+// CSV-rendring og kolonne-resolveren med mock-rader. Her seeder vi én
+// fixture per støttet `dataSource` mot ekte Postgres og kjører `__testApi
+// .generateReportRows()` ende-til-ende, slik at vi fanger:
+//
+//   - skjema-drift (kolonne-referanser i registret må peke på faktiske DB-
+//     kolonner, ellers feiler `db.select(...)` ved kjøring),
+//   - drizzle-typefeil i `.where()`/`.orderBy()`-bygging,
+//   - at `filters.columns` faktisk styrer SQL-projeksjonen (ikke bare
+//     CSV-rendringen).
+//
+// Hopper hele suiten hvis `DATABASE_URL` ikke er satt — samme mønster som
+// resten av integrasjonstestene i `server/`.
+import { test as nodeTest, before as nodeBefore, after as nodeAfter } from "node:test";
+import { strict as assert } from "node:assert";
+import { eq } from "drizzle-orm";
+
+import { db } from "../db";
+import {
+  orders,
+  customers,
+  articles,
+  products,
+  adCampaigns,
+  aiPulseInsights,
+  type ReportDefinition,
+} from "@shared/schema";
+import {
+  __testApi,
+  REPORT_DATA_SOURCES,
+  rowsToCsv,
+  type ReportDataSource,
+} from "./report-definitions-runner";
+
+const SKIP_REASON: string | null = process.env.DATABASE_URL
+  ? null
+  : "DATABASE_URL er ikke satt — hopper over (krever Postgres).";
+
+type TestBody = (t: unknown) => unknown | Promise<unknown>;
+type HookBody = () => unknown | Promise<unknown>;
+
+function test(name: string, fn: TestBody): void {
+  if (SKIP_REASON) {
+    nodeTest(name, { skip: SKIP_REASON }, fn as never);
+    return;
+  }
+  nodeTest(name, fn as never);
+}
+
+function before(fn: HookBody): void {
+  if (SKIP_REASON) return;
+  nodeBefore(fn);
+}
+
+function after(fn: HookBody): void {
+  if (SKIP_REASON) return;
+  nodeAfter(fn);
+}
+
+// Unik tag per testkjøring — brukes som suffix på alle UNIQUE-felter
+// (slug, phone, share_token, woo_order_id) slik at parallelle kjøringer
+// ikke kolliderer og slik at vi kan plukke ut akkurat våre rader.
+const RUN_TAG = `t642-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+const seeded: {
+  orderId?: string;
+  customerId?: string;
+  articleId?: string;
+  productId?: string;
+  campaignId?: string;
+  // Task #654 — egne fixtures for SEO og AI-pulse.
+  seoArticleId?: string;
+  aiPulseId?: string;
+} = {};
+
+before(async () => {
+  // customers — phone er UNIQUE, så vi suffixer med RUN_TAG.
+  const [c] = await db
+    .insert(customers)
+    .values({
+      phone: `+47${RUN_TAG.slice(-8)}`,
+      email: `${RUN_TAG}@example.test`,
+      firstName: "Kari",
+      lastName: "Testesen",
+      totalOrders: 3,
+      totalRevenue: 1499,
+      rfmSegment: "vip",
+    })
+    .returning({ id: customers.id });
+  seeded.customerId = c?.id;
+
+  // orders — wooOrderId må være unikt nok til å plukke ut igjen.
+  const [o] = await db
+    .insert(orders)
+    .values({
+      wooOrderId: `woo-${RUN_TAG}`,
+      firstName: "Kari",
+      lastName: "Testesen",
+      email: `${RUN_TAG}@example.test`,
+      phone: `+47${RUN_TAG.slice(-8)}`,
+      orderValue: 1499,
+      wooStatus: "processing",
+      paymentStatus: "paid",
+      utmSource: "google",
+      utmCampaign: `cmp-${RUN_TAG}`,
+      customerId: seeded.customerId,
+    })
+    .returning({ id: orders.id });
+  seeded.orderId = o?.id;
+
+  // articles — slug er UNIQUE.
+  const [a] = await db
+    .insert(articles)
+    .values({
+      title: `Testartikkel ${RUN_TAG}`,
+      slug: `testartikkel-${RUN_TAG}`,
+      content: "Lorem ipsum.",
+      status: "published",
+      publishedAt: new Date(),
+      views: 42,
+    })
+    .returning({ id: articles.id });
+  seeded.articleId = a?.id;
+
+  // products — slug er UNIQUE.
+  const [p] = await db
+    .insert(products)
+    .values({
+      name: `Testprodukt ${RUN_TAG}`,
+      slug: `testprodukt-${RUN_TAG}`,
+      status: "active",
+      weightGrams: 250,
+      shippingServiceCode: "BRING",
+    })
+    .returning({ id: products.id });
+  seeded.productId = p?.id;
+
+  // adCampaigns — share_token er UNIQUE; vi setter den eksplisitt for
+  // å unngå kollisjon med andre fixtures.
+  const [k] = await db
+    .insert(adCampaigns)
+    .values({
+      name: `Testkampanje ${RUN_TAG}`,
+      objective: "conversions",
+      status: "active",
+      platform: "meta",
+      budget: 5000,
+      totalSpend: 1234,
+      totalConversions: 7,
+      totalRevenue: 9876,
+      utmSource: "meta",
+      shareToken: `share-${RUN_TAG}`,
+    })
+    .returning({ id: adCampaigns.id });
+  seeded.campaignId = k?.id;
+
+  // Task #654 — SEO-rapport filtrerer på `lastScoredAt`. Hovedartikkelen
+  // over har ikke noen score-felter satt, så vi seeder en separat
+  // artikkel som faller innenfor 30-dagers-vinduet og har score-data.
+  const [seoA] = await db
+    .insert(articles)
+    .values({
+      title: `SEO-Testartikkel ${RUN_TAG}`,
+      slug: `seo-testartikkel-${RUN_TAG}`,
+      content: "SEO body.",
+      status: "published",
+      publishedAt: new Date(),
+      seoScore: 87,
+      readabilityScore: 72,
+      llmScore: 91,
+      lastScoredAt: new Date(),
+    })
+    .returning({ id: articles.id });
+  seeded.seoArticleId = seoA?.id;
+
+  // Task #654 — AI-pulse fra `ai_pulse_insights`. createdAt defaultes
+  // til now() så raden faller innenfor 30-dagers-vinduet uten ekstra
+  // håndtering. dateKey er ikke unique-constrained — én tag per kjøring
+  // er nok til å plukke ut igjen.
+  const [pulse] = await db
+    .insert(aiPulseInsights)
+    .values({
+      dateKey: new Date().toISOString().slice(0, 10),
+      signalType: `t654_${RUN_TAG.slice(-8)}`,
+      severity: "high",
+      title: `Pulse ${RUN_TAG}`,
+      message: "Integration-test fixture.",
+      status: "pending",
+    })
+    .returning({ id: aiPulseInsights.id });
+  seeded.aiPulseId = pulse?.id;
+});
+
+after(async () => {
+  // Best-effort opprydding. Sletter i omvendt rekkefølge av FK-avhengighet.
+  if (seeded.orderId)        await db.delete(orders).where(eq(orders.id, seeded.orderId)).catch(() => {});
+  if (seeded.customerId)     await db.delete(customers).where(eq(customers.id, seeded.customerId)).catch(() => {});
+  if (seeded.articleId)      await db.delete(articles).where(eq(articles.id, seeded.articleId)).catch(() => {});
+  if (seeded.seoArticleId)   await db.delete(articles).where(eq(articles.id, seeded.seoArticleId)).catch(() => {});
+  if (seeded.productId)      await db.delete(products).where(eq(products.id, seeded.productId)).catch(() => {});
+  if (seeded.campaignId)     await db.delete(adCampaigns).where(eq(adCampaigns.id, seeded.campaignId)).catch(() => {});
+  if (seeded.aiPulseId)      await db.delete(aiPulseInsights).where(eq(aiPulseInsights.id, seeded.aiPulseId)).catch(() => {});
+});
+
+function makeDef(dataSource: ReportDataSource, columns?: string[]): ReportDefinition {
+  return {
+    id: `def-${RUN_TAG}-${dataSource}`,
+    frontId: null,
+    name: `Test ${dataSource}`,
+    dataSource,
+    visualization: "table",
+    filters: columns ? { columns } : {},
+    schedule: "daily",
+    recipients: [],
+    format: "csv",
+    isActive: true,
+    nextRunAt: null,
+    lastSentAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+}
+
+// Per-dataSource: hvilken kolonne+verdi vi forventer i de hentede radene.
+// Task #654 — `seo` peker på den dedikerte SEO-fixturen (egen artikkel
+// med score-felter satt), `ai_pulse` peker på pulse-insight-raden.
+const expectations: Record<ReportDataSource, { idCol: string; idValue: () => string | undefined }> = {
+  orders:    { idCol: "id", idValue: () => seeded.orderId },
+  customers: { idCol: "id", idValue: () => seeded.customerId },
+  articles:  { idCol: "id", idValue: () => seeded.articleId },
+  products:  { idCol: "id", idValue: () => seeded.productId },
+  campaigns: { idCol: "id", idValue: () => seeded.campaignId },
+  seo:       { idCol: "id", idValue: () => seeded.seoArticleId },
+  // ai_pulse default-kolonnene inkluderer ikke "id" (de fokuserer på
+  // signal-innholdet); vi matcher i stedet på `signalType` som vi
+  // taggjet unikt per kjøring i seed-en over.
+  ai_pulse:  { idCol: "signalType", idValue: () => `t654_${RUN_TAG.slice(-8)}` },
+};
+
+// Én test per dataSource — verifiserer at vi får treff på den seedete
+// raden, at default-kolonner er en del av outputen, og at CSV-rendring
+// fungerer ende-til-ende.
+for (const dataSource of REPORT_DATA_SOURCES) {
+  test(`generateReportRows: DB-backet kjøring for dataSource="${dataSource}" inkluderer seedet rad`, async () => {
+    const def = makeDef(dataSource);
+    const report = await __testApi.generateReportRows(def);
+
+    assert.ok(report.columns.length > 0, "skal ha minst én kolonne");
+    assert.ok(report.rows.length >= 1, "skal hente minst én rad (vår fixture)");
+
+    const expectedId = expectations[dataSource].idValue();
+    assert.ok(expectedId, `seedet ${dataSource}-id skal være satt før test`);
+    const found = report.rows.find((row) => row[expectations[dataSource].idCol] === expectedId);
+    assert.ok(found, `seedet ${dataSource}-rad (${expectedId}) skal være med i resultatet`);
+
+    const csv = rowsToCsv(report);
+    const lines = csv.split("\n");
+    assert.equal(lines[0], report.columns.join(","), "CSV-header speiler valgte kolonner");
+    assert.ok(lines.length >= 2, "CSV har minst én datalinje");
+  });
+}
+
+// Verifiser at admin-styrt kolonneutvalg faktisk endrer SQL-projeksjonen
+// (ikke bare CSV-rendringen). Vi ber om en ikke-default kolonne og sjekker
+// at den dukker opp i row-objektet med riktig verdi.
+test("generateReportRows: filters.columns styrer SQL-projeksjonen ende-til-ende", async () => {
+  const def = makeDef("orders", ["id", "wooOrderId", "utmCampaign", "paymentStatus"]);
+  const report = await __testApi.generateReportRows(def);
+
+  assert.deepEqual(
+    report.columns.sort(),
+    ["id", "paymentStatus", "utmCampaign", "wooOrderId"],
+    "kun valgte kolonner returneres",
+  );
+  const found = report.rows.find((row) => row.id === seeded.orderId);
+  assert.ok(found, "vår seedete ordre skal være med");
+  assert.equal(found?.utmCampaign, `cmp-${RUN_TAG}`);
+  assert.equal(found?.paymentStatus, "paid");
+  // Default-kolonner skal IKKE være med når admin har styrt valget:
+  assert.equal(Object.prototype.hasOwnProperty.call(found ?? {}, "firstName"), false);
+});
+
+// ---------------------------------------------------------------------
+// Task #655 — Preview-stien (`generateReportPreview`) skal:
+//   - bruke samme row-generator + kolonne-resolver som scheduleren
+//   - respektere `limit` (5–10 rader for et raskt sample)
+//   - returnere CSV/HTML/PDF i tråd med valgt format
+//   - matche det scheduleren faktisk ville sendt for samme inputs
+// ---------------------------------------------------------------------
+test("generateReportPreview: CSV-preview matcher scheduler-output (samme rader, samme header)", async () => {
+  const filters = { columns: ["id", "wooOrderId", "utmCampaign", "paymentStatus"] };
+  const preview = await __testApi.generateReportPreview({
+    dataSource: "orders",
+    filters,
+    format: "csv",
+    limit: 10,
+  });
+
+  assert.equal(preview.format, "csv");
+  assert.ok(typeof preview.csv === "string" && preview.csv.length > 0, "CSV-streng skal være satt");
+  assert.deepEqual(
+    preview.columns.sort(),
+    ["id", "paymentStatus", "utmCampaign", "wooOrderId"],
+    "preview bruker samme kolonne-resolver som scheduleren",
+  );
+  assert.ok(preview.sampleSize <= 10, "preview begrenses av limit");
+  assert.ok(preview.sampleSize >= 1, "vår seedete rad skal være med");
+
+  // Sammenlign mot full scheduler-rendering (som genererer samme bytes
+  // for de samme radene). Vi henter ferske rader og bygger CSV likt.
+  const def = makeDef("orders", filters.columns);
+  // generateReportRows har default limit=1000; vi cap'er til 10 her for
+  // å speile preview-sample-en før vi sammenligner CSV-headers.
+  const schedulerReport = await __testApi.generateReportRows(def, { limit: 10 });
+  const schedulerCsv = rowsToCsv({
+    columns: schedulerReport.columns,
+    rows: schedulerReport.rows.slice(0, preview.sampleSize),
+    summary: schedulerReport.summary,
+  });
+  // Preview-CSV skal starte med samme header.
+  assert.equal(
+    preview.csv?.split("\n")[0],
+    schedulerCsv.split("\n")[0],
+    "CSV-header er identisk mellom preview og scheduler",
+  );
+});
+
+test("generateReportPreview: HTML-preview returnerer escaped tabell", async () => {
+  const preview = await __testApi.generateReportPreview({
+    dataSource: "orders",
+    format: "html",
+    limit: 5,
+  });
+  assert.equal(preview.format, "html");
+  assert.ok(typeof preview.html === "string" && preview.html.startsWith("<table"));
+  assert.ok(preview.html?.includes("<thead"), "HTML-tabellen har <thead>");
+  assert.ok(preview.html?.includes("<tbody"), "HTML-tabellen har <tbody>");
+  assert.ok(preview.sampleSize <= 5);
+});
+
+test("generateReportPreview: PDF-preview returnerer base64-buffer som starter med %PDF", async () => {
+  const preview = await __testApi.generateReportPreview({
+    dataSource: "orders",
+    format: "pdf",
+    name: "Test-rapport",
+    limit: 5,
+  });
+  assert.equal(preview.format, "pdf");
+  assert.ok(typeof preview.pdfBase64 === "string" && preview.pdfBase64.length > 0);
+  const head = Buffer.from(preview.pdfBase64 ?? "", "base64").subarray(0, 4).toString("ascii");
+  assert.equal(head, "%PDF", "PDF-header skal være første 4 bytes");
+});

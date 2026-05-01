@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+/* CSS-variabler settes på `<html>` av theme-provideren ved første mount.
+ * Default-verdiene under brukes mens kallet til `/api/storefront/v1/theme`
+ * er i flight, slik at vi ikke flasher hvit bakgrunn eller en annen
+ * tenants accent. Verdiene overskrives runtime — ingen hardkoding av
+ * partner-spesifikke farger her. */
+:root {
+  --portal-bg: #0C0C0C;
+  --portal-card: #242424;
+  --portal-card-deep: #1A1A1A;
+  --portal-accent: #D4AF37;
+  --portal-accent-hover: #C4A030;
+}
+
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--portal-bg);
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}

@@ -86,8 +86,19 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   nettbutikk: ["ordre", "abo", "svindel", "lager", "anm"],
   innhold: ["art", "review"],
   marked: ["kamp", "ann", "utboks", "studio-ko"],
-  koblinger: ["butikker", "webhooks", "synclog", "feil", "koblinger-helse-feil"],
+  // Task #705 — Koblinger-sidebar er ryddet til kun ekte unike sider +
+  // én "Oversikt"-lenke. Helse-feil-snarveien er rullet inn i Oversikt-
+  // badgen, så vi mapper sidebar-id `oversikt` til count-key
+  // `koblinger-helse-feil` via SIDEBAR_BADGE_KEY_REMAP nedenfor.
+  koblinger: ["oversikt", "feil"],
   matrixcore: ["driftsko"],
+};
+
+// Task #705 — Per-hub remap fra nav-item-id til count-key i
+// /api/admin/sidebar-counts. Brukes når sidebar-id ikke matcher
+// backend-key (f.eks. "Oversikt"-lenken viser helse-feil-tellen).
+const SIDEBAR_BADGE_KEY_REMAP: Partial<Record<HubKey, Record<string, string>>> = {
+  koblinger: { oversikt: "koblinger-helse-feil" },
 };
 
 /**
@@ -218,6 +229,8 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "ko",       label: "Generering-kø",       icon: <span>↻</span>, active: isActive("ko") },
         { id: "review",   label: "Til review",          icon: <span>!</span>, active: isActive("review") },
         { id: "auto",     label: "Innholds-automatikk", icon: <span>↻</span>, active: isActive("auto") },
+        // Task #639 — Aggregert kvalitets-dashboard for novelty + widget.
+        { id: "kvalitet", label: "Kvalitets-dashboard", icon: <span>◎</span>, active: isActive("kvalitet") },
       ],
     },
     {
@@ -299,31 +312,30 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
  */
 export function koblingerNav(active?: ActiveMatch): NavSection[] {
   const isActive = matcher(active);
+  // Task #705 — Sidebar-en under Koblinger er ryddet til kun ekte unike
+  // sider + én "Oversikt"-lenke. Filtrene som tidligere lå som åtte egne
+  // sidebar-rader (butikker, landings, kanaler, import, webhooks,
+  // apinokler, synclog, koblinger-helse-feil) bor nå som klikkbare faner
+  // inne på selve KoblingerHub-flaten. URL-ene virker fortsatt, men
+  // navigasjonen lover ikke lenger åtte separate sider.
   return [
     {
       label: "OVERSIKT",
       items: [
-        { id: "oversikt",  label: "Koblinger-hub",      icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
-      ],
-    },
-    {
-      label: "KILDER",
-      items: [
-        { id: "butikker",  label: "Butikker",           icon: <span>$</span>,  active: isActive("butikker") },
-        { id: "landings",  label: "Landingssider",      icon: <span>▦</span>,  active: isActive("landings") },
-        { id: "kanaler",   label: "Kanaler",            icon: <span>⊕</span>,  active: isActive("kanaler") },
-        { id: "import",    label: "CSV-import",         icon: <span>→</span>,  active: isActive("import") },
+        { id: "oversikt",  label: "Oversikt",           icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
       ],
     },
     {
       label: "INFRASTRUKTUR",
       items: [
         { id: "tjenester", label: "Tjenester",          icon: <span>◉</span>,  active: isActive("tjenester") },
+        // Task #704 — "Skru på tracking"-veiviser. Samler Meta CAPI, GA4,
+        // VAPID og PostNord/Bring på én flate så admin slipper å gjette
+        // hvilken miljøvariabel som mangler.
+        { id: "tracking-veiviser", label: "Tracking-veiviser", icon: <span>⊙</span>, active: isActive("tracking-veiviser") },
         // Task #392 — dedikert GA4-oppkoblingsflate (OAuth, property-velger,
         // sync-historikk og frakobling) under Koblinger-hub.
         { id: "ga4",       label: "GA4-kobling",        icon: <span>📈</span>, active: isActive("ga4") },
-        { id: "webhooks",  label: "Webhooks",           icon: <span>↻</span>,  active: isActive("webhooks") },
-        { id: "apinokler", label: "API-nøkler",         icon: <span>⌕</span>,  active: isActive("apinokler") },
         { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },
         { id: "regnskap",  label: "Regnskaps-system",   icon: <span>∑</span>,  active: isActive("regnskap") },
         { id: "stripe",    label: "Betalinger · Stripe", icon: <span>$</span>, active: isActive("betalinger") || isActive("stripe") },
@@ -344,12 +356,7 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
     {
       label: "SYNK & FEIL",
       items: [
-        { id: "synclog",   label: "Sync-logg",          icon: <span>↻</span>,  active: isActive("synclog") },
         { id: "feil",      label: "Feilrapport",        icon: <span>!</span>,  active: isActive("feil") },
-        // Task #393 — live-badge for kilder med siste status `crit` fra
-        // source_health_checks. Klikk fører tilbake til Oversikt der hver
-        // kilde-rad får en HealthDot.
-        { id: "koblinger-helse-feil", label: "Helse-feil", icon: <span>◉</span>, active: isActive("koblinger-helse-feil") },
       ],
     },
   ];
@@ -428,6 +435,9 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "rapport",           label: "Rapport-bygger",      icon: <span>≡</span>, active: isActive("rapport") },
         { id: "regnskap-rapport",  label: "Regnskaps-rapporter", icon: <span>∑</span>, active: isActive("regnskap-rapport") },
         { id: "auto",              label: "Automatiseringer",    icon: <span>↻</span>, active: isActive("auto") },
+        // Task #636 — Visuell flow-bygger som faktisk kjører (egen
+        // sub-side i tillegg til "Automatiseringer" som er reglene).
+        { id: "autobygger",        label: "Automatiserings-bygger", icon: <span>◇</span>, active: isActive("autobygger") },
         { id: "workflows",         label: "Workflows",           icon: <span>⌘</span>, active: isActive("workflows") || isActive("workflows-bygger") || isActive("workflows-kjoringer") },
       ],
     },
@@ -472,6 +482,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "feature-flags",     label: "Feature flags",     icon: <span>◐</span>, active: isActive("feature-flags") },
         { id: "status-incidenter", label: "Status & hendelser", icon: <span>◉</span>, active: isActive("status-incidenter") },
         { id: "jobber",            label: "Jobber",             icon: <span>↻</span>, active: isActive("jobber") },
+        // Task #716 — Natt-rapport-historikk (les daglige rapporter i ettertid).
+        { id: "nattrapporter",     label: "Natt-rapporter",     icon: <span>☾</span>, active: isActive("nattrapporter") },
         { id: "backup",            label: "Backup",             icon: <span>▤</span>, active: isActive("backup") },
         { id: "innboks-makroer",   label: "Innboks-makroer/SLA", icon: <span>≡</span>, active: isActive("innboks-makroer") },
         { id: "kunnskapsbase",     label: "Kunnskapsbase",      icon: <span>✎</span>, active: isActive("kunnskapsbase") },
@@ -482,6 +494,9 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       items: [
         { id: "setup",                 label: "Setup-wizard",         icon: <span>◐</span>, active: isActive("setup") },
         { id: "fronts",                label: "Fronter",              icon: <span>◧</span>, active: isActive("fronts") },
+        // Task #638 — Temaer-flate: Hello-Front-mal, kontrakt-sjekk per front,
+        // og "Tøm demo-data" for trygg overgang fra demo til produksjon.
+        { id: "temaer",                label: "Temaer",               icon: <span>◑</span>, active: isActive("temaer") },
         { id: "funksjoner-per-front",  label: "Funksjoner per front", icon: <span>⊞</span>, active: isActive("funksjoner-per-front") },
         // Task #607 — Network-admin og Plattform-fakturering er flyttet til
         // ORGANISASJON-seksjonen (gjemt bak superadmin-rolle-sjekk).
@@ -743,13 +758,17 @@ export function NerveShell({
     () => new Set(SIDEBAR_LIVE_BADGE_IDS[sidebarHubKey] ?? []),
     [sidebarHubKey],
   );
+  const badgeKeyRemap = SIDEBAR_BADGE_KEY_REMAP[sidebarHubKey] ?? {};
   const computeBadge = (
     id: string,
   ): { value: string | number | null; isError: boolean } | null => {
     if (!liveBadgeIds.has(id)) return null;
     if (sidebarCounts.isError) return { value: null, isError: true };
     if (sidebarCounts.isLoading) return { value: "—", isError: false };
-    const n = sidebarCounts.counts[id];
+    // Task #705 — Noen sidebar-id-er bruker en annen count-key (f.eks.
+    // "oversikt"-lenken under Koblinger viser helse-feil-tellen).
+    const lookupKey = badgeKeyRemap[id] ?? id;
+    const n = sidebarCounts.counts[lookupKey];
     return { value: typeof n === "number" ? n : 0, isError: false };
   };
   // Interactive state for hub-strip pop-overs
@@ -1817,10 +1836,27 @@ export function NerveShell({
                         }
                         const value = live ? live.value : it.badge;
                         if (value == null) return null;
+                        // Task #705 — Skjul "0"-tellere på Koblinger-oversikt
+                        // sidebar-lenken; den skal være ren med mindre det
+                        // faktisk finnes uleste helse-feil.
+                        if (
+                          sidebarHubKey === "koblinger" &&
+                          it.id === "oversikt" &&
+                          typeof value === "number" &&
+                          value === 0
+                        ) {
+                          return null;
+                        }
                         // Task #393 — kritiske helse-feil rendres rødt så
                         // driftsteamet ser dem uten å åpne hub-en.
+                        // Task #705 — Etter sidebar-rydding ligger samme
+                        // teller på Koblinger → "Oversikt" i stedet for en
+                        // egen "Helse-feil"-rad. Begge id-ene gir rødt.
                         const isCriticalBadge =
-                          it.id === "koblinger-helse-feil" && typeof value === "number" && value > 0;
+                          (it.id === "koblinger-helse-feil" ||
+                            (sidebarHubKey === "koblinger" && it.id === "oversikt")) &&
+                          typeof value === "number" &&
+                          value > 0;
                         if (isCriticalBadge) {
                           return (
                             <span
@@ -2530,6 +2566,63 @@ export function StatusPill({ tone, children }: { tone: "ok" | "warn" | "crit" | 
     neutral: "bg-slate-100 text-slate-600",
   };
   return <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${map[tone]}`}>{children}</span>;
+}
+
+// Task #636 — Felles "ærlig" sist-kjørt-status for admin-automatikkene.
+//
+// Sannhetstabell (jf. kravspec for grønn/gul/rød):
+//   - ingen runs ennå + isActive            → gul  "Aldri kjørt"
+//   - ingen runs ennå + !isActive           → null (Pauset-pillen forteller alt)
+//   - last.status === "running"             → gul  "Kjører nå"
+//   - last.status === "failed"              → rød  "Sist feilet"
+//   - last.status === "skipped"             → nøytral "Sist hoppet over"
+//   - last.status === "completed" + fersk   → grønn "Sist OK"
+//   - last.status === "completed" + foreldet (>2× schedule-intervall)
+//                                            → gul  "Forsinket"
+//
+// `schedule` er valgfri: SmsFlows og automation_flows er event-trigget
+// (ingen schedule), så foreldet-sjekken er kun aktiv for content-pipelines
+// og report-definitions som har en faktisk planleggings-kadens.
+export type RunStatus = "running" | "completed" | "failed" | "skipped" | string;
+export interface RunPillInput {
+  isActive: boolean;
+  lastStatus: RunStatus | null;
+  lastFinishedAt: Date | string | null;
+  schedule?: string | null;
+}
+export interface RunPillData {
+  tone: "ok" | "warn" | "crit" | "neutral";
+  label: string;
+}
+function scheduleIntervalMs(schedule?: string | null): number | null {
+  if (!schedule) return null;
+  const s = schedule.toLowerCase();
+  if (s === "hour" || s === "hourly" || s === "time") return 60 * 60 * 1000;
+  if (s === "daily" || s === "daglig") return 24 * 60 * 60 * 1000;
+  if (s === "weekly" || s === "ukentlig") return 7 * 24 * 60 * 60 * 1000;
+  if (s === "monthly" || s === "manedlig" || s === "månedlig") return 30 * 24 * 60 * 60 * 1000;
+  return null;
+}
+export function runStatusPill(input: RunPillInput): RunPillData | null {
+  const { isActive, lastStatus, lastFinishedAt, schedule } = input;
+  if (!lastStatus) {
+    if (!isActive) return null;
+    return { tone: "warn", label: "Aldri kjørt" };
+  }
+  if (lastStatus === "running") return { tone: "warn", label: "Kjører nå" };
+  if (lastStatus === "failed") return { tone: "crit", label: "Sist feilet" };
+  if (lastStatus === "skipped") return { tone: "neutral", label: "Sist hoppet over" };
+  if (lastStatus === "completed") {
+    const interval = scheduleIntervalMs(schedule);
+    if (interval && lastFinishedAt) {
+      const ts = lastFinishedAt instanceof Date ? lastFinishedAt.getTime() : new Date(lastFinishedAt).getTime();
+      if (Number.isFinite(ts) && Date.now() - ts > interval * 2) {
+        return { tone: "warn", label: "Forsinket" };
+      }
+    }
+    return { tone: "ok", label: "Sist OK" };
+  }
+  return { tone: "neutral", label: lastStatus };
 }
 
 export type { ReactNode } from "react";

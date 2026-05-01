@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, timestamp, integer, index, jsonb, boolean, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { fronts } from "./fronts";
 
 // ---------------------------------------------------------------------------
 // Warehouses + per-warehouse stock
@@ -33,10 +34,17 @@ export const warehouses = pgTable("warehouses", {
   isDefault: boolean("is_default").default(false).notNull(),
   isActive: boolean("is_active").default(true).notNull(),
   notes: text("notes"),
+  // Task #717 — Front-tilhørighet for lager. Lar natt-rapporten splitte
+  // lavt-lager-varsler per front i stedet for å rapportere alt på default-
+  // fronten. Null = lager arves til default-fronten (bakoverkompatibelt).
+  // ON DELETE SET NULL — sletting av en front skal ikke kaskadere til
+  // selve warehouse-recorden; lageret faller tilbake til default-front.
+  frontId: varchar("front_id").references(() => fronts.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("warehouses_active_idx").on(table.isActive),
+  index("warehouses_front_idx").on(table.frontId),
 ]);
 
 export const insertWarehouseSchema = createInsertSchema(warehouses).omit({

@@ -15,6 +15,7 @@ import {
 } from "./navBridge";
 import { resolveAdminRoute } from "./_routes";
 import { useAdminMe } from "@/hooks/useAdminMe";
+import { AdminPageNameContext } from "./_shell/_states";
 
 const OrbWidget = lazy(() =>
   import("@/components/admin/OrbWidget").then((m) => ({ default: m.OrbWidget })),
@@ -172,9 +173,11 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
           <NerveNavSelectProvider value={handleNavSelect}>
             <NerveHubSelectProvider value={handleHubSelect}>
               <NervePaletteSelectProvider value={handlePaletteSelect}>
-                <Component />
-                <AdminSegmentOverlayHost />
-                <AdminOrbAssistant />
+                <AdminPageNameContext.Provider value={componentName}>
+                  <Component />
+                  <AdminSegmentOverlayHost />
+                  <AdminOrbAssistant />
+                </AdminPageNameContext.Provider>
               </NervePaletteSelectProvider>
             </NerveHubSelectProvider>
           </NerveNavSelectProvider>

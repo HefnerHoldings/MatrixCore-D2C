@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRoute, useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
-import { LoadingPanel, ErrorBanner, describeError } from "./_states";
+import { LoadingPanel, ErrorBanner, describeError, AdminEmptyState } from "./_states";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -125,9 +125,7 @@ function CompanyStep(props: StepProps) {
       <div className="text-[13px] text-slate-600">{STEP_DESCRIPTIONS.company}</div>
       {list.isLoading && <div className="text-[12px] text-slate-500">Laster firma-profiler …</div>}
       {list.data && list.data.length === 0 && (
-        <div className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded p-2" data-testid="state-no-companies">
-          Ingen firma-profiler er opprettet ennå. Default firma opprettes automatisk ved første oppstart, men du bør redigere navn/org.nr i innstillinger før du fakturerer.
-        </div>
+        <AdminEmptyState />
       )}
       {list.data && list.data.length > 0 && (
         <ul className="text-[12px] space-y-1" data-testid="list-companies">

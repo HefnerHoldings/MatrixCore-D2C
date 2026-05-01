@@ -51,13 +51,17 @@ async function buildRoyalTan() {
 }
 
 async function buildPartnerPortal() {
-  console.log("building vita-pura ads portal (dist/portal-vita-pura-ads)...");
+  console.log("building partner portal (dist/portal)...");
   // Task #541 — partner-portalen ut av admin-bundlen. Egen Vite-app for
-  // ad-partnere (ekstern brukergruppe), bygger til
-  // `dist/portal-vita-pura-ads/` og deployes på egen subdomene. Snakker
-  // med admin-API-et via `/api/partner/*`. Ingen avhengighet til admin-
-  // shellet.
-  const partnerRoot = path.resolve("artifacts/portal-vita-pura-ads");
+  // ad-partnere (ekstern brukergruppe), bygger til `dist/portal/` og
+  // deployes på en eller flere subdomener. Snakker med admin-API-et via
+  // `/api/partner/*`. Ingen avhengighet til admin-shellet.
+  //
+  // Task #703 — én generisk bundle for alle partnere. Tenant utledes
+  // runtime fra subdomene/sti/query-parameter, og branding hentes fra
+  // `/api/storefront/v1/theme` ved første mount. Ny partner kobles til
+  // ved DNS + `fronts`-rad; ingen ny build kreves.
+  const partnerRoot = path.resolve("artifacts/portal");
   await viteBuild({
     configFile: path.join(partnerRoot, "vite.config.ts"),
     root: partnerRoot,

@@ -1,9 +1,10 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and, gte, isNotNull, inArray } from "drizzle-orm";
 import {
   articles,
+  categories,
   contentPlanItems,
   reviewComments,
   aiAuditLogs,
@@ -12,6 +13,7 @@ import {
   topicClusters,
 } from "@shared/schema";
 import { isValidId } from "./shared";
+import type { WidgetSuggestion, NoveltyReport, NoveltyStatus } from "@shared/schema";
 import { reviseArticleSection, generateArticleRefresh } from "../anthropic";
 import { runFullCritic, type CriticInput, type CriticResult } from "../engines/critic-engine";
 import { logger } from "../logger";
@@ -102,7 +104,493 @@ function buildCriticInput(article: {
   };
 }
 
+// Task #637 — typesikker parsing av lagrede widget-forslag (jsonb).
+// Filtrerer bort poster som ikke matcher schema-en for å unngå any-cast.
+const VALID_WIDGET_POSITIONS: ReadonlySet<WidgetSuggestion["position"]> = new Set([
+  "before-first-h2",
+  "after-first-h2",
+  "before-h2-index",
+  "after-h2-index",
+  "end-of-article",
+]);
+
+function isWidgetSuggestion(value: unknown): value is WidgetSuggestion {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.widgetType === "string" &&
+    typeof v.position === "string" &&
+    VALID_WIDGET_POSITIONS.has(v.position as WidgetSuggestion["position"]) &&
+    typeof v.confidence === "number" &&
+    typeof v.reason === "string"
+  );
+}
+
+function parseStoredWidgetSuggestions(raw: unknown): WidgetSuggestion[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isWidgetSuggestion);
+}
+
+// Task #651 — pure helpers ekstrahert ut av handleren slik at vi kan
+// dekke aggregerings- og klynge-logikken i node:test uten en levende DB.
+
+/** Bygger den endelige listen av artikkel-IDer som "tilhører" en klynge:
+ *  pillaren selv + alle spokes som peker på pillaren via pillarArticleId.
+ *  Brukes til å filtrere quality-stats-vinduet til en spesifikk klynge.
+ *  - Returnerer `[]` hvis klyngen ikke finnes eller ikke har noen pillar
+ *    (handleren tolker tomt array som "tomt resultat" uten DB-runde). */
+export function buildClusterArticleIds(
+  cluster: { pillarArticleId: string | null } | null | undefined,
+  spokes: Array<{ id: string }>,
+): string[] {
+  if (!cluster?.pillarArticleId) return [];
+  const ids = new Set<string>([cluster.pillarArticleId]);
+  for (const s of spokes) {
+    if (s.id) ids.add(s.id);
+  }
+  return Array.from(ids);
+}
+
+export type QualityStatsRow = {
+  id: string;
+  noveltyReport: NoveltyReport | null;
+  widgetSuggestions: unknown;
+  /** Brukes som fallback-bøtte-dato når novelty-rapporten mangler
+   *  `computedAt` (eldre rapporter). Aggregeringen tåler null. */
+  updatedAt?: Date | null;
+};
+
+export type QualityStatsFilters = {
+  days: number;
+  clusterId: string | null;
+  categoryId: string | null;
+};
+
+export type NoveltyTimeseriesBucket = {
+  date: string;
+  green: number;
+  yellow: number;
+  red: number;
+};
+
+export type QualityStatsResponse = {
+  filters: QualityStatsFilters;
+  articlesAnalyzed: number;
+  novelty: {
+    total: number;
+    counts: Record<NoveltyStatus, number>;
+    percentages: Record<NoveltyStatus, number>;
+    avgScore: number | null;
+    autoRegenAttempted: number;
+    autoRegenSuccess: number;
+  };
+  /** Task #649 — daglig fordeling av grønn/gul/rød i samme vindu som
+   *  `filters.days` definerer. Alltid nøyaktig `filters.days` bøtter,
+   *  sortert stigende på dato (UTC), siste bøtte = dagens UTC-dato. */
+  buckets: NoveltyTimeseriesBucket[];
+  widgets: {
+    totalSuggestions: number;
+    totalInjected: number;
+    topTypes: Array<{ widgetType: string; suggested: number; injected: number }>;
+  };
+};
+
+// Task #649 — pure helper: byggvinduet for den daglige novelty-tidsserien.
+// Returnerer nøyaktig `days` UTC-baserte kalenderdager, der den siste alltid
+// er dagens UTC-dato. Brukes både til å filtrere artikler i DB og til å
+// bygge bøttene som returneres til frontend, slik at filter og bøtter
+// alltid er samkjørte.
+export function buildNoveltyWindow(days: number, now: Date = new Date()): {
+  startUtcMs: number;
+  endUtcMs: number;
+  dayKeys: string[];
+} {
+  const safeDays = Number.isFinite(days) && days > 0 ? Math.min(Math.floor(days), 365) : 7;
+  const endUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const startUtcMs = endUtcMs - (safeDays - 1) * 24 * 60 * 60 * 1000;
+  const dayKeys: string[] = [];
+  for (let t = startUtcMs; t <= endUtcMs; t += 24 * 60 * 60 * 1000) {
+    const d = new Date(t);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(d.getUTCDate()).padStart(2, "0");
+    dayKeys.push(`${y}-${m}-${day}`);
+  }
+  return { startUtcMs, endUtcMs, dayKeys };
+}
+
+function ymdUtc(d: Date): string {
+  if (!Number.isFinite(d.getTime())) return "";
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/** Aggregerer quality-stats for en allerede DB-filtrert rad-liste.
+ *  - Prosenter rundes til én desimal (Math.round((n/total) * 1000)/10).
+ *  - avgScore er null når ingen artikler har en numerisk novelty-score.
+ *  - autoRegenSuccess teller bare når `autoRegenAttempted` er sant OG
+ *    statusen ikke endte rød (altså regen "lyktes" i å unngå rødt nivå).
+ *  - topTypes sorteres etter `injected` desc, og ved likhet etter
+ *    `suggested` desc (slik at injiserte widgets alltid vinner over
+ *    bare-foreslåtte med samme injected-tall).
+ *  - Når aggregert sett er tomt, returnerer vi en stabil tom shape som
+ *    matcher fast-path-en i handleren ved tom klynge. */
+export function aggregateQualityStats(
+  rows: QualityStatsRow[],
+  filters: QualityStatsFilters,
+  now: Date = new Date(),
+): QualityStatsResponse {
+  const noveltyCounts: Record<NoveltyStatus, number> = { green: 0, yellow: 0, red: 0 };
+  let scoreSum = 0;
+  let scoreCount = 0;
+  let autoRegenAttempted = 0;
+  let autoRegenSuccess = 0;
+
+  const widgetTypeAgg = new Map<string, { suggested: number; injected: number }>();
+  let totalSuggestions = 0;
+  let totalInjected = 0;
+
+  // Task #649 — daglige bøtter (UTC) for grønn/gul/rød. Bruker
+  // `noveltyReport.computedAt` når det finnes, ellers faller vi tilbake
+  // til artikkelens `updatedAt` slik at gamle rapporter uten timestamp
+  // fortsatt vises.
+  const bucketMap = new Map<string, { green: number; yellow: number; red: number }>();
+
+  for (const row of rows) {
+    const nr = row.noveltyReport;
+    if (nr && (nr.status === "green" || nr.status === "yellow" || nr.status === "red")) {
+      noveltyCounts[nr.status] += 1;
+      if (typeof nr.score === "number" && Number.isFinite(nr.score)) {
+        scoreSum += nr.score;
+        scoreCount += 1;
+      }
+      if (nr.autoRegenAttempted) {
+        autoRegenAttempted += 1;
+        if (nr.status !== "red") autoRegenSuccess += 1;
+      }
+      const computed = nr.computedAt ? new Date(nr.computedAt) : null;
+      const bucketDate =
+        computed && Number.isFinite(computed.getTime()) ? computed : row.updatedAt ?? null;
+      const key = bucketDate instanceof Date ? ymdUtc(bucketDate) : "";
+      if (key) {
+        const b = bucketMap.get(key) ?? { green: 0, yellow: 0, red: 0 };
+        b[nr.status] += 1;
+        bucketMap.set(key, b);
+      }
+    }
+    const suggestions = parseStoredWidgetSuggestions(row.widgetSuggestions);
+    for (const s of suggestions) {
+      totalSuggestions += 1;
+      if (s.injected) totalInjected += 1;
+      const bucket = widgetTypeAgg.get(s.widgetType) ?? { suggested: 0, injected: 0 };
+      bucket.suggested += 1;
+      if (s.injected) bucket.injected += 1;
+      widgetTypeAgg.set(s.widgetType, bucket);
+    }
+  }
+
+  const totalNovelty = noveltyCounts.green + noveltyCounts.yellow + noveltyCounts.red;
+  const pct = (n: number) => (totalNovelty === 0 ? 0 : Math.round((n / totalNovelty) * 1000) / 10);
+
+  const topTypes = Array.from(widgetTypeAgg.entries())
+    .map(([widgetType, c]) => ({ widgetType, suggested: c.suggested, injected: c.injected }))
+    .sort((a, b) => (b.injected - a.injected) || (b.suggested - a.suggested))
+    .slice(0, 5);
+
+  // Bygg en sammenhengende serie på `filters.days` UTC-dager (start..end inkl.),
+  // slik at frontend får nøyaktig N stolper og kan tegne tomme dager
+  // uten ekstra logikk.
+  const { dayKeys } = buildNoveltyWindow(filters.days, now);
+  const buckets: NoveltyTimeseriesBucket[] = dayKeys.map((key) => {
+    const b = bucketMap.get(key) ?? { green: 0, yellow: 0, red: 0 };
+    return { date: key, green: b.green, yellow: b.yellow, red: b.red };
+  });
+
+  return {
+    filters,
+    articlesAnalyzed: rows.length,
+    novelty: {
+      total: totalNovelty,
+      counts: noveltyCounts,
+      percentages: {
+        green: pct(noveltyCounts.green),
+        yellow: pct(noveltyCounts.yellow),
+        red: pct(noveltyCounts.red),
+      },
+      avgScore: scoreCount > 0 ? Math.round((scoreSum / scoreCount) * 1000) / 1000 : null,
+      autoRegenAttempted,
+      autoRegenSuccess,
+    },
+    buckets,
+    widgets: {
+      totalSuggestions,
+      totalInjected,
+      topTypes,
+    },
+  };
+}
+
 export function registerArticleHubRoutes(app: Express): void {
+  // Task #639 — Aggregert kvalitets-dashboard for novelty + widget-data.
+  // Leser direkte fra `articles.novelty_report` + `articles.widget_suggestions`
+  // (skrevet av scheduler/post-prosessering i Task #637) og returnerer trender
+  // som redaksjonen kan filtrere på klynge/kategori og siste 7/30 dager.
+  // NB: må registreres FØR `/:articleId`-ruten under, ellers fanger den
+  // "quality-stats" som articleId.
+  app.get("/api/admin/article-hub/quality-stats", requireAdmin, async (req, res) => {
+    try {
+      const daysRaw = Number.parseInt(String(req.query.days ?? "7"), 10);
+      const days = Number.isFinite(daysRaw) && daysRaw > 0 ? Math.min(daysRaw, 365) : 7;
+
+      const clusterIdRaw = typeof req.query.clusterId === "string" ? req.query.clusterId : "";
+      const categoryIdRaw = typeof req.query.categoryId === "string" ? req.query.categoryId : "";
+      const clusterId = clusterIdRaw && isValidId(clusterIdRaw) ? clusterIdRaw : null;
+      const categoryId = categoryIdRaw && isValidId(categoryIdRaw) ? categoryIdRaw : null;
+
+      // Task #649 — DB-vinduet er kalenderbasert i UTC og samkjørt med
+      // bøttene som `aggregateQualityStats` produserer (begge bruker
+      // `buildNoveltyWindow`). Dermed får redaksjonen alltid presist
+      // `days` stolper og bøtte-summer som matcher novelty-totalene.
+      const { startUtcMs } = buildNoveltyWindow(days);
+      const since = new Date(startUtcMs);
+
+      // Klyngefilter: en artikkel "tilhører" en klynge enten ved å være selve
+      // pillaren eller ved å peke på pillaren via pillarArticleId.
+      let clusterArticleIds: string[] | null = null;
+      if (clusterId) {
+        const [cluster] = await db
+          .select({ id: topicClusters.id, pillarArticleId: topicClusters.pillarArticleId })
+          .from(topicClusters)
+          .where(eq(topicClusters.id, clusterId))
+          .limit(1);
+        if (!cluster?.pillarArticleId) {
+          clusterArticleIds = [];
+        } else {
+          const spokeRows = await db
+            .select({ id: articles.id })
+            .from(articles)
+            .where(eq(articles.pillarArticleId, cluster.pillarArticleId));
+          clusterArticleIds = buildClusterArticleIds(cluster, spokeRows);
+        }
+      }
+
+      const filters = { days, clusterId, categoryId };
+
+      const conditions = [
+        gte(articles.updatedAt, since),
+        isNotNull(articles.noveltyReport),
+      ];
+      if (categoryId) conditions.push(eq(articles.categoryId, categoryId));
+      if (clusterArticleIds !== null) {
+        if (clusterArticleIds.length === 0) {
+          // Ingen artikler i klyngen → tomt resultat uten ekstra DB-runde.
+          // `aggregateQualityStats([], filters)` gir også tomme `buckets`-rader
+          // (fyllt med 0/0/0) for hele vinduet, slik at frontend-grafen
+          // håndterer tom-tilstanden uten ekstra spesial-logikk.
+          return res.json(aggregateQualityStats([], filters));
+        }
+        conditions.push(inArray(articles.id, clusterArticleIds));
+      }
+
+      const rows = await db
+        .select({
+          id: articles.id,
+          updatedAt: articles.updatedAt,
+          noveltyReport: articles.noveltyReport,
+          widgetSuggestions: articles.widgetSuggestions,
+        })
+        .from(articles)
+        .where(and(...conditions))
+        .limit(2000);
+
+      res.json(aggregateQualityStats(
+        rows.map(r => ({
+          id: r.id,
+          noveltyReport: r.noveltyReport as NoveltyReport | null,
+          widgetSuggestions: r.widgetSuggestions,
+          updatedAt: r.updatedAt ?? null,
+        })),
+        filters,
+      ));
+    } catch (error) {
+      logger.error("ArticleHub", "Quality stats error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente kvalitets-statistikk" });
+    }
+  });
+
+  // Task #650 — Drill-down fra widget-toppliste til artiklene som faktisk
+  // ble matchet av en gitt widget-type. Bruker samme tidsvindu / klynge /
+  // kategori-filter som hoved-`quality-stats`-endepunktet og returnerer
+  // artikkel-metadata (status, kategori, klynge) + om widgeten ble injisert.
+  app.get("/api/admin/article-hub/quality-stats/widget-articles", requireAdmin, async (req, res) => {
+    try {
+      const widgetType = typeof req.query.type === "string" ? req.query.type.trim() : "";
+      if (!widgetType) {
+        return res.status(400).json({ error: "Mangler 'type'-parameter" });
+      }
+
+      const daysRaw = Number.parseInt(String(req.query.days ?? "7"), 10);
+      const days = Number.isFinite(daysRaw) && daysRaw > 0 ? Math.min(daysRaw, 365) : 7;
+
+      const clusterIdRaw = typeof req.query.clusterId === "string" ? req.query.clusterId : "";
+      const categoryIdRaw = typeof req.query.categoryId === "string" ? req.query.categoryId : "";
+      const clusterId = clusterIdRaw && isValidId(clusterIdRaw) ? clusterIdRaw : null;
+      const categoryId = categoryIdRaw && isValidId(categoryIdRaw) ? categoryIdRaw : null;
+
+      const since = new Date();
+      since.setDate(since.getDate() - days);
+
+      // Samme klyngelogikk som /quality-stats: pillar + spokes.
+      let clusterArticleIds: string[] | null = null;
+      let clusterName: string | null = null;
+      if (clusterId) {
+        const [cluster] = await db
+          .select({ id: topicClusters.id, name: topicClusters.name, pillarArticleId: topicClusters.pillarArticleId })
+          .from(topicClusters)
+          .where(eq(topicClusters.id, clusterId))
+          .limit(1);
+        clusterName = cluster?.name ?? null;
+        if (!cluster?.pillarArticleId) {
+          clusterArticleIds = [];
+        } else {
+          const spokeRows = await db
+            .select({ id: articles.id })
+            .from(articles)
+            .where(eq(articles.pillarArticleId, cluster.pillarArticleId));
+          clusterArticleIds = [cluster.pillarArticleId, ...spokeRows.map(r => r.id)];
+        }
+      }
+
+      const conditions = [
+        gte(articles.updatedAt, since),
+        isNotNull(articles.widgetSuggestions),
+      ];
+      if (categoryId) conditions.push(eq(articles.categoryId, categoryId));
+      if (clusterArticleIds !== null) {
+        if (clusterArticleIds.length === 0) {
+          return res.json({
+            filters: { days, clusterId, categoryId, widgetType },
+            articles: [],
+          });
+        }
+        conditions.push(inArray(articles.id, clusterArticleIds));
+      }
+
+      const rows = await db
+        .select({
+          id: articles.id,
+          title: articles.title,
+          slug: articles.slug,
+          status: articles.status,
+          updatedAt: articles.updatedAt,
+          categoryId: articles.categoryId,
+          pillarArticleId: articles.pillarArticleId,
+          widgetSuggestions: articles.widgetSuggestions,
+        })
+        .from(articles)
+        .where(and(...conditions))
+        .limit(2000);
+
+      // Lookup tabell for kategori- og klynge-navn brukt i drill-down listen.
+      const categoryIds = Array.from(new Set(rows.map(r => r.categoryId).filter((v): v is string => !!v)));
+      const categoryNameById = new Map<string, string>();
+      if (categoryIds.length > 0) {
+        const catRows = await db
+          .select({ id: categories.id, name: categories.name })
+          .from(categories)
+          .where(inArray(categories.id, categoryIds));
+        for (const c of catRows) categoryNameById.set(c.id, c.name);
+      }
+
+      // Klynge-navn hentes via pillarArticleId — én klynge per pillar.
+      // Vi inkluderer både artiklenes egen `pillarArticleId` (spokes) OG
+      // artiklenes egen `id` (pillarer peker ikke på seg selv via spoke-feltet),
+      // slik at også selve pillarartikkelen får riktig klyngenavn uavhengig
+      // av om brukeren har satt et klyngefilter.
+      const pillarLookupIds = Array.from(new Set([
+        ...rows.map(r => r.pillarArticleId).filter((v): v is string => !!v),
+        ...rows.map(r => r.id),
+      ]));
+      const clusterNameByPillar = new Map<string, string>();
+      if (pillarLookupIds.length > 0) {
+        const clusterRows = await db
+          .select({ name: topicClusters.name, pillarArticleId: topicClusters.pillarArticleId })
+          .from(topicClusters)
+          .where(inArray(topicClusters.pillarArticleId, pillarLookupIds));
+        for (const c of clusterRows) {
+          if (c.pillarArticleId) clusterNameByPillar.set(c.pillarArticleId, c.name);
+        }
+      }
+
+      const matches: Array<{
+        id: string;
+        title: string;
+        slug: string;
+        status: string;
+        category: string | null;
+        cluster: string | null;
+        injected: boolean;
+        confidence: number;
+        position: WidgetSuggestion["position"];
+        reason: string;
+        updatedAt: Date;
+      }> = [];
+
+      for (const row of rows) {
+        const suggestions = parseStoredWidgetSuggestions(row.widgetSuggestions);
+        // En artikkel kan ha flere forslag av samme type; pick den med høyest
+        // confidence, og marker som injisert hvis NOEN av dem ble injisert.
+        const ofType = suggestions.filter(s => s.widgetType === widgetType);
+        if (ofType.length === 0) continue;
+
+        const injected = ofType.some(s => s.injected);
+        const best = ofType.reduce((acc, s) =>
+          (s.confidence ?? 0) > (acc.confidence ?? 0) ? s : acc, ofType[0]);
+
+        matches.push({
+          id: row.id,
+          title: row.title,
+          slug: row.slug,
+          status: row.status,
+          category: row.categoryId ? (categoryNameById.get(row.categoryId) ?? null) : null,
+          // Spoke → klyngen til pillaren den peker på.
+          // Pillar → klyngen som har denne artikkelen som pillarArticleId.
+          // Ellers: fall tilbake på klynge-navnet fra filter-konteksten.
+          cluster: row.pillarArticleId
+            ? (clusterNameByPillar.get(row.pillarArticleId) ?? clusterName)
+            : (clusterNameByPillar.get(row.id) ?? (clusterArticleIds && clusterArticleIds.includes(row.id) ? clusterName : null)),
+          injected,
+          confidence: best.confidence,
+          position: best.position,
+          reason: best.reason,
+          updatedAt: row.updatedAt,
+        });
+      }
+
+      // Sortering: ikke-injisert først — det er de handlingsorienterte sakene
+      // ("hvorfor ble denne aldri satt inn?"). Innenfor hver gruppe: høyest
+      // confidence, så nyeste oppdatering.
+      matches.sort((a, b) => {
+        if (a.injected !== b.injected) return a.injected ? 1 : -1;
+        if (a.confidence !== b.confidence) return b.confidence - a.confidence;
+        return b.updatedAt.getTime() - a.updatedAt.getTime();
+      });
+
+      res.json({
+        filters: { days, clusterId, categoryId, widgetType },
+        articles: matches.slice(0, 200).map(m => ({
+          ...m,
+          updatedAt: m.updatedAt.toISOString(),
+        })),
+      });
+    } catch (error) {
+      logger.error("ArticleHub", "Widget articles drill-down error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente artikkel-listen" });
+    }
+  });
+
   app.get("/api/admin/article-hub/:articleId", requireAdmin, async (req, res) => {
     try {
       const { articleId } = req.params;
@@ -251,23 +739,141 @@ export function registerArticleHubRoutes(app: Express): void {
     }
   });
 
+  // Task #637 — novelty-rapport for artikkel (cached + force-refresh)
+  app.get("/api/admin/article-hub/:articleId/novelty", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      const refresh = req.query.refresh === "1" || req.query.refresh === "true";
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      if (!refresh && article.noveltyReport) return res.json(article.noveltyReport);
+
+      const { computeArticleNovelty, persistArticleNovelty } = await import("../engines/novelty-engine");
+      const result = await computeArticleNovelty(articleId, article.content || "", article.title);
+      if (!result) return res.status(503).json({ error: "Embedding-tjenesten svarte ikke" });
+      await persistArticleNovelty(articleId, result, article.content || "", article.title);
+      res.json(result.report);
+    } catch (error) {
+      logger.error("ArticleHub", "Novelty fetch error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente novelty-rapport" });
+    }
+  });
+
+  // Task #637 — widget-forslag for artikkel (genererer hver gang fra HTML)
+  app.get("/api/admin/article-hub/:articleId/widget-suggestions", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { recommendWidgets } = await import("../engines/widget-recommender");
+      const stored = parseStoredWidgetSuggestions(article.widgetSuggestions);
+      const fresh = recommendWidgets(article.content || "");
+      // Task #637 — bevar "injected"-flagg ved å matche på en stabil
+      // sammensatt nøkkel (widgetType + position + h2Index + reason). En
+      // ren widgetType-nøkkel er ikke unik nok: samme type kan dukke opp
+      // ved flere h2-indekser eller med ulike begrunnelser, og en injisert
+      // forekomst skulle da feilaktig "smitte" på et nytt forslag.
+      const keyOf = (s: WidgetSuggestion) =>
+        `${s.widgetType}|${s.position}|${s.h2Index ?? -1}|${s.reason}`;
+      const injectedKeys = new Map<string, string | undefined>();
+      for (const s of stored) {
+        if (s.injected === true) injectedKeys.set(keyOf(s), s.injectedAt);
+      }
+      const merged: WidgetSuggestion[] = fresh.map((s) => {
+        const k = keyOf(s);
+        if (injectedKeys.has(k)) {
+          return { ...s, injected: true, injectedAt: injectedKeys.get(k) };
+        }
+        return s;
+      });
+      await db.update(articles).set({ widgetSuggestions: merged, updatedAt: new Date() }).where(eq(articles.id, articleId));
+      res.json(merged);
+    } catch (error) {
+      logger.error("ArticleHub", "Widget suggestions error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente widget-forslag" });
+    }
+  });
+
+  // Task #637 — manuelt injiser ett widget-forslag
+  app.post("/api/admin/article-hub/:articleId/widget-suggestions/inject", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      const { suggestionIndex } = req.body as { suggestionIndex?: number };
+      if (typeof suggestionIndex !== "number") return res.status(400).json({ error: "Mangler suggestionIndex" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const stored = parseStoredWidgetSuggestions(article.widgetSuggestions);
+      const target = stored[suggestionIndex];
+      if (!target) return res.status(404).json({ error: "Widget-forslag ikke funnet" });
+      if (target.injected === true) return res.status(409).json({ error: "Widgeten er allerede satt inn" });
+
+      const { injectWidget } = await import("../engines/widget-recommender");
+      const newContent = injectWidget(article.content || "", target);
+      const now = new Date().toISOString();
+      const updatedSuggestions = stored.map((s, i) => i === suggestionIndex ? { ...s, injected: true, injectedAt: now } : s);
+
+      await db.update(articles).set({
+        content: newContent,
+        widgetSuggestions: updatedSuggestions,
+        updatedAt: new Date(),
+      }).where(eq(articles.id, articleId));
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "widget_inject",
+        userMessage: null,
+        aiResponse: `Satt inn ${target.widgetType} (${target.position})`,
+        suggestionType: "widget",
+        suggestionPreview: target.reason,
+        wasApplied: true,
+        metadata: JSON.stringify(target),
+      });
+
+      res.json({ success: true, suggestion: updatedSuggestions[suggestionIndex] });
+    } catch (error) {
+      logger.error("ArticleHub", "Widget inject error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke sette inn widgeten" });
+    }
+  });
+
   app.post("/api/admin/article-hub/:articleId/fix-segment", requireAdmin, async (req, res) => {
     try {
       const { articleId } = req.params;
       if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
 
-      const { weakness, instruction, target, sectionIndex } = req.body as {
+      const { weakness, instruction, target: rawTarget, sectionIndex: rawSectionIndex } = req.body as {
         weakness?: string;
         instruction?: string;
-        target?: "title" | "excerpt" | "metaTitle" | "metaDescription" | "shortAnswer" | "section";
+        target?: "title" | "excerpt" | "metaTitle" | "metaDescription" | "shortAnswer" | "section" | "intro" | "conclusion";
         sectionIndex?: number;
       };
 
-      if (!target) return res.status(400).json({ error: "Mangler felt 'target'" });
+      if (!rawTarget) return res.status(400).json({ error: "Mangler felt 'target'" });
       const directive = instruction || weakness || "Forbedre dette segmentet basert på identifisert svakhet";
 
       const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
       if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      // Task #637 — `intro`/`conclusion` mapper til første/siste seksjon. Brukes
+      // av NoveltyPanel når novelty-rapporten flagger høy likhet på et segment.
+      let target: "title" | "excerpt" | "metaTitle" | "metaDescription" | "shortAnswer" | "section" = rawTarget as never;
+      let sectionIndex: number | undefined = rawSectionIndex;
+      if (rawTarget === "intro" || rawTarget === "conclusion") {
+        const allSections = parseSections(article.content || "");
+        if (allSections.length === 0) {
+          return res.status(400).json({ error: "Artikkelen har ingen seksjoner å skrive om" });
+        }
+        target = "section";
+        sectionIndex = rawTarget === "intro" ? allSections[0].index : allSections[allSections.length - 1].index;
+      }
 
       let revised: string | null = null;
       let updateField: string | null = null;

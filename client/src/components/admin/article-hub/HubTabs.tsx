@@ -18,6 +18,7 @@ import {
   Loader2,
   CheckCircle2,
   Eye,
+  Gauge,
 } from "lucide-react";
 
 export type HubTab =
@@ -27,6 +28,7 @@ export type HubTab =
   | "kilder"
   | "lenker"
   | "ytelse"
+  | "kvalitet"
   | "ai-historie"
   | "varianter"
   | "review";
@@ -38,6 +40,8 @@ export const TAB_CONFIG: { key: HubTab; label: string; icon: typeof FileText }[]
   { key: "kilder", label: "Kilder", icon: ExternalLink },
   { key: "lenker", label: "Lenker", icon: Link2 },
   { key: "ytelse", label: "Ytelse", icon: BarChart3 },
+  // Task #661 — Aggregert novelty/widget-statistikk fra Task #639
+  { key: "kvalitet", label: "Kvalitet", icon: Gauge },
   { key: "ai-historie", label: "AI-historie", icon: Bot },
   { key: "varianter", label: "Varianter", icon: Layers },
   { key: "review", label: "Review", icon: CheckCircle2 },
@@ -453,6 +457,8 @@ export function useApplyVariant(articleId: string, onDone: () => void) {
     onSuccess: () => {
       toast({ title: "Variant brukt", description: "Artikkelen er oppdatert" });
       queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+      // Task #661 — variant-bytte kan endre novelty/widget-status.
+      queryClient.invalidateQueries({ queryKey: ["article-hub-quality-stats"] });
       onDone();
     },
     onError: err => toast({ title: "Kunne ikke bruke variant", description: String(err), variant: "destructive" }),

@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("bundles");
@@ -181,9 +182,7 @@ export default function Bundles() {
           {bundlesQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-bundles-loading">Henter…</div>}
           {bundlesQ.error && <div className="text-sm text-rose-700 px-3 py-2" data-testid="state-bundles-error">Kunne ikke hente: {(bundlesQ.error as Error).message}</div>}
           {!bundlesQ.isLoading && bundles.length === 0 && (
-            <div className="text-sm text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100" data-testid="state-bundles-empty">
-              Ingen bundles ennå. Klikk "Nytt bundle" for å opprette det første kit-produktet.
-            </div>
+            <AdminEmptyState />
           )}
           {bundles.length > 0 && (
             <table className="w-full text-sm">

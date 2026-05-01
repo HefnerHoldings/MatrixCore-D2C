@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
-import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import {
   formatDateTimeNb,
   useAuditLogs,
@@ -283,9 +283,7 @@ export default function AuditLogg() {
         >
           {audit.isLoading && <LoadingPanel label="Laster audit-logg …" />}
           {!audit.isLoading && filtered.length === 0 && (
-            <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="state-empty">
-              Ingen hendelser matcher filtrene.
-            </div>
+            <AdminEmptyState />
           )}
           {!audit.isLoading && filtered.length > 0 && (
             <ul className="divide-y divide-slate-100">

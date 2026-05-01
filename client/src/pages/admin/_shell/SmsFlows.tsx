@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, markedNav } from "./_shell";
-import { useSmsFlows, useTwilioStatus, useSmsDlrByFlow, adminModulesApi, type SmsFlowRow } from "@/hooks/useAdminApi";
+import { NerveShell, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, markedNav, runStatusPill } from "./_shell";
+import { useSmsFlows, useTwilioStatus, useSmsDlrByFlow, useAutomationRuns, adminModulesApi, type SmsFlowRow, type AutomationRunRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.pink;
 
@@ -75,6 +75,12 @@ export default function SmsFlows() {
   const flowsQ = useSmsFlows({ page, search });
   const twilioQ = useTwilioStatus();
   const dlrQ = useSmsDlrByFlow("30d");
+  // Task #636 — sist-kjørt-status for hvert flow (én rad per referenceId).
+  const runsQ = useAutomationRuns({ kind: "sms_flow", limit: 100 });
+  const lastRunByFlow = new Map<string, AutomationRunRow>();
+  for (const r of runsQ.data?.rows ?? []) {
+    if (r.referenceId && !lastRunByFlow.has(r.referenceId)) lastRunByFlow.set(r.referenceId, r);
+  }
   const flows = flowsQ.data?.rows ?? [];
   const total = flowsQ.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 25));
@@ -165,6 +171,19 @@ export default function SmsFlows() {
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-slate-800" data-testid={`text-sms-name-${i}`}>{f.name}</span>
                       <StatusPill tone={f.isActive ? "ok" : "neutral"}>{f.isActive ? "Aktiv" : "Pauset"}</StatusPill>
+                      {(() => {
+                        // Task #636 — Felles ærlig sannhetstabell for sist-kjørt:
+                        // gul "Aldri kjørt" når ingen run-history finnes ennå
+                        // og flowet er aktivt, ellers grønn/rød/nøytral.
+                        const last = lastRunByFlow.get(f.id);
+                        const pill = runStatusPill({
+                          isActive: f.isActive,
+                          lastStatus: last?.status ?? null,
+                          lastFinishedAt: last?.finishedAt ?? last?.startedAt ?? null,
+                        });
+                        if (!pill) return null;
+                        return <span data-testid={`pill-sms-runstatus-${i}`}><StatusPill tone={pill.tone}>{pill.label}</StatusPill></span>;
+                      })()}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1" data-testid={`text-sms-trigger-${i}`}>Utløser: {f.trigger}{f.description ? ` · ${f.description}` : ""}</div>
                   </div>

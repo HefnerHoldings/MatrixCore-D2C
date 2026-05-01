@@ -741,6 +741,19 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           logger.error("Scheduler", "Internal link enhancement failed", { error: String(ilErr) });
         }
 
+        // Task #637 — kjør novelty-sjekk + smart widget-anbefaler også for
+        // den auto-genererte flyten, slik at scheduler-publiserte artikler
+        // får samme kvalitets-lag som wizard-flyten.
+        {
+          const { runNoveltyAndWidgetPostprocess } = await import("./novelty-widget-postprocess");
+          const result = await runNoveltyAndWidgetPostprocess({
+            articleId: article.id,
+            title: fullArticle.title,
+            content: currentContent,
+          });
+          currentContent = result.content;
+        }
+
         try {
           const { scoreArticle } = await import("../seo-scorer");
           const updatedArticle = await storage.getArticleById(article.id);

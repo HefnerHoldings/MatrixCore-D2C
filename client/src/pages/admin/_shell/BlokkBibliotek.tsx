@@ -15,6 +15,7 @@ import {
   type BlockVariantRow,
 } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.violet;
 
@@ -249,7 +250,7 @@ export default function BlokkBibliotek() {
         {blocksQ.isLoading && <div className="text-[12px] text-slate-500" data-testid="state-blocks-loading">Henter…</div>}
         {blocksQ.isError && <div className="text-[12px] text-rose-600">Klarte ikke hente blokk-typer.</div>}
         {blocksQ.isSuccess && blocks.length === 0 && (
-          <div className="text-[12px] text-slate-500" data-testid="state-blocks-empty">Ingen blokk-typer i databasen ennå.</div>
+          <AdminEmptyState />
         )}
         {blocksQ.isSuccess && blocks.length > 0 && (
           <table className="w-full text-sm">

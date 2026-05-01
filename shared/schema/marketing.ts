@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, real } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { fronts } from "./fronts";
 
 export const adPlatformConnections = pgTable("ad_platform_connections", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -87,9 +88,18 @@ export const adCampaigns = pgTable("ad_campaigns", {
   articleId: varchar("article_id"),
   source: text("source").default("manual"),
   suggestedAngles: jsonb("suggested_angles"),
+  // Task #717 — Front-tilhørighet for ad-kampanjer.
+  // Når satt: kampanjen tilskrives denne fronten i natt-rapporten og i
+  // partner-rapporter. Når null: arvet til default-fronten av rapport-
+  // jobbene (bakoverkompatibelt med eksisterende rader). ON DELETE SET
+  // NULL slik at sletting av en front ikke etterlater dangling FK-er;
+  // rapporten faller tilbake til default-attribusjon for slike rader.
+  frontId: varchar("front_id").references(() => fronts.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+}, (table) => [
+  index("ad_campaigns_front_idx").on(table.frontId),
+]);
 
 export const insertAdCampaignSchema = createInsertSchema(adCampaigns).omit({
   id: true,

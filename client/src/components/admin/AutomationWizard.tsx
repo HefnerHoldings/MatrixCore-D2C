@@ -364,12 +364,16 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
       });
       const scheduleRunId = runRes.id;
 
-      // 2. Persist accepted suggestions
+      // 2. Persist accepted suggestions — Task #637: send også de
+      // ANALYSERTE kjørings-id-ene som forslagene ble beregnet fra slik at
+      // backend kan persistere aksept både på den nye og de tidligere
+      // kjøringene (bevare semantikken kjøring-som-leverte-data → akseptert).
       if (acceptedSuggestions.length > 0) {
         await apiRequest("/api/admin/automation/suggestions/accept", {
           method: "POST",
           body: JSON.stringify({
             scheduleRunId,
+            analyzedRunIds: suggestionsQuery.data?.scheduleRunIds ?? [],
             suggestions: acceptedSuggestions,
           }),
           headers: { "Content-Type": "application/json" },
@@ -527,6 +531,7 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
               costEstimate={costEstimate}
               planItemId={planItemId}
               keyword={keyword}
+              clusterId={clusterId}
               aggregateData={aggregateData}
               onOpenBlueprint={goToBlueprint}
             />
@@ -786,6 +791,7 @@ interface Step2Props {
   costEstimate: number;
   planItemId: string | null;
   keyword: string;
+  clusterId: string | null;
   aggregateData?: AggregateResp;
   onOpenBlueprint: () => void;
 }
@@ -793,8 +799,41 @@ interface Step2Props {
 function Step2Brief({
   mode, pipelineSettings, activeRules, toneOverride, setToneOverride,
   lengthOverride, setLengthOverride, audienceOverride, setAudienceOverride,
-  costEstimate, planItemId, keyword, aggregateData, onOpenBlueprint,
+  costEstimate, planItemId, keyword, clusterId, aggregateData, onOpenBlueprint,
 }: Step2Props) {
+  // Task #637 — hent blueprint og novelty-rapport hvis vi har planItemId
+  const [showNeighbors, setShowNeighbors] = useState(false);
+  const { data: blueprint } = useQuery<{ id: string }>({
+    queryKey: ["bp-by-plan", planItemId],
+    queryFn: () => apiRequest(`/api/admin/blueprints/by-plan-item/${planItemId}`),
+    enabled: mode === "single" && !!planItemId,
+    retry: false,
+  });
+  const { data: noveltyReport } = useQuery<{
+    score: number;
+    status: "green" | "yellow" | "red";
+    suggestion: string | null;
+    nearestNeighbors?: Array<{ id: string; title: string; similarity: number; slug?: string | null }>;
+  }>({
+    queryKey: ["bp-novelty", blueprint?.id],
+    queryFn: () => apiRequest(`/api/admin/blueprints/${blueprint?.id}/novelty`),
+    enabled: !!blueprint?.id,
+  });
+  // Aggregert novelty for weekly/campaign-modus
+  const { data: aggregateNovelty } = useQuery<{
+    total: number; green: number; yellow: number; red: number;
+    items: Array<{ planItemId: string; searchPhrase: string; angleTitle: string | null; status: "green" | "yellow" | "red" | null; score: number | null }>;
+  }>({
+    queryKey: ["bp-novelty-aggregate", mode, clusterId, pipelineSettings?.articlesPerWeek],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      params.set("limit", String(mode === "campaign" ? 8 : (pipelineSettings?.articlesPerWeek ?? 5)));
+      if (mode === "campaign" && clusterId) params.set("clusterId", clusterId);
+      return apiRequest(`/api/admin/blueprints/aggregate-novelty?${params.toString()}`);
+    },
+    enabled: mode === "weekly" || (mode === "campaign" && !!clusterId),
+  });
+
   return (
     <div className="space-y-5" data-testid="step-2-brief">
       <div>
@@ -859,6 +898,109 @@ function Step2Brief({
           </div>
         )}
       </div>
+
+      {noveltyReport && (
+        <div
+          className={`border ${
+            noveltyReport.status === "green"
+              ? "border-emerald-200 bg-emerald-50"
+              : noveltyReport.status === "yellow"
+              ? "border-amber-200 bg-amber-50"
+              : "border-rose-200 bg-rose-50"
+          }`}
+          data-testid={`badge-novelty-${noveltyReport.status}`}
+        >
+          <button
+            type="button"
+            className="w-full text-left p-3 flex items-center justify-between hover:bg-black/5"
+            onClick={() => setShowNeighbors(v => !v)}
+            data-testid="button-toggle-novelty-neighbors"
+            aria-expanded={showNeighbors}
+          >
+            <div className="text-xs font-medium text-stone-900">
+              Tekstnovelty:{" "}
+              {noveltyReport.status === "green"
+                ? "Unik vinkel"
+                : noveltyReport.status === "yellow"
+                ? "Noe overlapp med tidligere artikler"
+                : "Høy likhet — vurder ny vinkel"}
+              <span className="ml-2 text-[11px] text-stone-500 font-normal">
+                {showNeighbors ? "(skjul detaljer)" : "(vis lignende artikler)"}
+              </span>
+            </div>
+            <div className="text-xs tabular-nums text-stone-600">
+              {(noveltyReport.score * 100).toFixed(0)}% likhet
+            </div>
+          </button>
+          {showNeighbors && (
+            <div className="px-3 pb-3 space-y-2 border-t border-black/5" data-testid="novelty-neighbors-detail">
+              {noveltyReport.suggestion && (
+                <div className="text-[11px] text-stone-700 italic">{noveltyReport.suggestion}</div>
+              )}
+              {noveltyReport.nearestNeighbors && noveltyReport.nearestNeighbors.length > 0 ? (
+                <ul className="space-y-1.5">
+                  {noveltyReport.nearestNeighbors.slice(0, 3).map((n) => (
+                    <li
+                      key={n.id}
+                      className="flex items-start justify-between gap-3 text-[11px]"
+                      data-testid={`novelty-neighbor-${n.id}`}
+                    >
+                      <span className="text-stone-800 flex-1 min-w-0 truncate">
+                        {n.slug ? (
+                          <a href={`/${n.slug}`} target="_blank" rel="noopener noreferrer" className="underline hover:text-stone-900">
+                            {n.title}
+                          </a>
+                        ) : (
+                          n.title
+                        )}
+                      </span>
+                      <span className="tabular-nums text-stone-500 shrink-0">
+                        {(n.similarity * 100).toFixed(0)}%
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-[11px] text-stone-500">Ingen nære naboer funnet.</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Task #637 — aggregert novelty for weekly/campaign-modus */}
+      {(mode === "weekly" || mode === "campaign") && aggregateNovelty && aggregateNovelty.total > 0 && (
+        <div
+          className="border border-stone-200 bg-white p-3"
+          data-testid="badge-novelty-aggregate"
+        >
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-medium text-stone-900">
+              Novelty for serien
+            </div>
+            <div className="text-xs tabular-nums text-stone-700">
+              {aggregateNovelty.green} av {aggregateNovelty.total} unike vinkler
+            </div>
+          </div>
+          <div className="flex h-1.5 mt-2 overflow-hidden bg-stone-100">
+            {aggregateNovelty.green > 0 && (
+              <div className="bg-emerald-400" style={{ width: `${(aggregateNovelty.green / aggregateNovelty.total) * 100}%` }} />
+            )}
+            {aggregateNovelty.yellow > 0 && (
+              <div className="bg-amber-400" style={{ width: `${(aggregateNovelty.yellow / aggregateNovelty.total) * 100}%` }} />
+            )}
+            {aggregateNovelty.red > 0 && (
+              <div className="bg-rose-400" style={{ width: `${(aggregateNovelty.red / aggregateNovelty.total) * 100}%` }} />
+            )}
+          </div>
+          <div className="text-[11px] text-stone-500 mt-1.5">
+            {aggregateNovelty.green} grønn · {aggregateNovelty.yellow} gul · {aggregateNovelty.red} rød
+            {aggregateNovelty.total > aggregateNovelty.green + aggregateNovelty.yellow + aggregateNovelty.red && (
+              <> · {aggregateNovelty.total - aggregateNovelty.green - aggregateNovelty.yellow - aggregateNovelty.red} mangler rapport</>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="flex items-center justify-between border border-stone-200 p-3 bg-white">
         <div>

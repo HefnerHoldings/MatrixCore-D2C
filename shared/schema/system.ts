@@ -746,6 +746,9 @@ export const portalUsers = pgTable("portal_users", {
   passwordHash: text("password_hash").notNull(),
   name: text("name").notNull(),
   active: boolean("active").notNull().default(true),
+  // Task #706 — abonnerer på daglig 06:00 Oslo natt-rapport per front.
+  // Brukeren får kun seksjoner for moduler de har tilgang til.
+  nightReportSubscribed: boolean("night_report_subscribed").notNull().default(false),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -1179,6 +1182,56 @@ export const insertSmsLogSchema = createInsertSchema(smsLog).omit({
 });
 export type InsertSmsLog = z.infer<typeof insertSmsLogSchema>;
 export type SmsLog = typeof smsLog.$inferSelect;
+
+// sms_outbox — Task #629. Speiler email_outbox sin idempotens-modell for
+// SMS-utsendinger som er bundet til en ordre (f.eks. shipping_label_ready_sms
+// og return_label_ready_sms). Dispatcheren reserverer en rad med UNIQUE
+// (related_order_id, kind) før Twilio-kallet, slik at en re-POST av samme
+// shipping-label-endepunkt ikke fører til duplikat-SMS. providerSid og status
+// oppdateres etter Twilio-svar; sms_log er fortsatt autoritativ DLR-kilde.
+export const smsOutbox = pgTable("sms_outbox", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  toNumber: text("to_number").notNull(),
+  fromNumber: text("from_number"),
+  body: text("body").notNull(),
+  // 'queued' | 'sending' | 'sent' | 'failed' | 'skipped'
+  status: text("status").notNull().default("queued"),
+  // Mal-/flowtype, f.eks. 'shipping_label_ready_sms'.
+  kind: text("kind").notNull(),
+  // Idempotens-nøkler.
+  relatedOrderId: varchar("related_order_id"),
+  relatedCustomerId: varchar("related_customer_id"),
+  // Twilio MessageSid når sendt.
+  providerSid: text("provider_sid"),
+  segmentCount: integer("segment_count"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  lastError: text("last_error"),
+  metadata: jsonb("metadata").default(sql`'{}'::jsonb`),
+  sentAt: timestamp("sent_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("sms_outbox_status_idx").on(table.status),
+  index("sms_outbox_to_idx").on(table.toNumber),
+  index("sms_outbox_related_order_idx").on(table.relatedOrderId),
+  index("sms_outbox_provider_sid_idx").on(table.providerSid),
+  // Idempotens — én ordre + ett kind = maks én rad. Brukes av
+  // sms-dispatcher for å hindre dupliserte SMS-utsendinger.
+  uniqueIndex("sms_outbox_order_kind_uq")
+    .on(table.relatedOrderId, table.kind)
+    .where(sql`${table.relatedOrderId} IS NOT NULL`),
+]);
+
+export const insertSmsOutboxSchema = createInsertSchema(smsOutbox).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  attemptCount: true,
+  sentAt: true,
+});
+export type InsertSmsOutbox = z.infer<typeof insertSmsOutboxSchema>;
+export type SmsOutbox = typeof smsOutbox.$inferSelect;
 
 // gsc_metrics — daglig GSC-pull per side (+ valgfri query). Når pageUrl
 // matcher en publisert artikkel sin URL, fylles articleId så SEO-radar

@@ -124,6 +124,12 @@ export const fronts = pgTable("fronts", {
   provisioningProgress: jsonb("provisioning_progress").default(sql`'{}'::jsonb`),
   // Hvit-merket admin-konfigurasjon: { adminLogoUrl, adminPrimaryColor, adminFaviconUrl, ... }
   whiteLabelConfig: jsonb("white_label_config").default(sql`'{}'::jsonb`),
+  // Task #638 — Persistert kontrakt-status fra siste smoke-kjøring så
+  // Temaer-flaten kan vise "sist sjekket"-tidspunkt og status uten å
+  // re-kjøre smoke. Settes av POST /api/admin/temaer/contract-check.
+  contractCheckedAt: timestamp("contract_checked_at"),
+  contractStatus: text("contract_status"), // "ok" | "failed" | null
+  contractDetail: text("contract_detail"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -793,3 +799,46 @@ export const insertFrontFeatureFlagSchema = createInsertSchema(frontFeatureFlags
 });
 export type InsertFrontFeatureFlag = z.infer<typeof insertFrontFeatureFlagSchema>;
 export type FrontFeatureFlag = typeof frontFeatureFlags.$inferSelect;
+
+// =====================================================================
+// Task #708 — Audit-strøm for feature-flag-toggles.
+//
+// `front_feature_flags` lagrer bare siste-status (`updatedBy`/`updatedAt`),
+// så historikken går tapt. `front_feature_flag_events` skriver én rad per
+// endring slik at admin kan svare på «hvem skrudde av lojalitet i forrige
+// uke?». Aktiver-veiviseren leser de siste 5 radene per front fra denne
+// tabellen og viser dem i et utvidbart panel.
+//
+// fromValue / toValue er tristate-tekst:
+//   - "on"      → eksplisitt overstyring til på
+//   - "off"     → eksplisitt overstyring til av
+//   - "default" → ingen rad (fronten arver katalog-defaulten)
+// =====================================================================
+export const FRONT_FEATURE_EVENT_VALUES = ["on", "off", "default"] as const;
+export type FrontFeatureEventValue = typeof FRONT_FEATURE_EVENT_VALUES[number];
+
+export const frontFeatureFlagEvents = pgTable("front_feature_flag_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  featureKey: text("feature_key").notNull(),
+  fromValue: text("from_value").notNull(),
+  toValue: text("to_value").notNull(),
+  // Snapshot av butikk-spesifikk melding etter endringen (Task #537). Null
+  // = bruker default-banner. Tas vare på i loggen så admin kan se hva som
+  // sto der den dagen.
+  disabledMessage: text("disabled_message"),
+  // Hvem trykket. Null = systemet (seed, CLI, migrasjon).
+  actorId: varchar("actor_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("front_feature_flag_events_front_idx").on(table.frontId),
+  index("front_feature_flag_events_front_key_idx").on(table.frontId, table.featureKey),
+  index("front_feature_flag_events_created_idx").on(table.createdAt),
+]);
+
+export const insertFrontFeatureFlagEventSchema = createInsertSchema(frontFeatureFlagEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertFrontFeatureFlagEvent = z.infer<typeof insertFrontFeatureFlagEventSchema>;
+export type FrontFeatureFlagEvent = typeof frontFeatureFlagEvents.$inferSelect;

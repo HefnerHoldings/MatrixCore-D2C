@@ -89,6 +89,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **Object Storage**: Media asset management.
 - **PostNord Shipping API**: Frakt-/returetiketter (Task #611). Konfigureres med `POSTNORD_API_KEY`, valgfritt `POSTNORD_API_BASE_URL` (default `https://api2.postnord.com`), `POSTNORD_SERVICE_CODE` (default `19`), `POSTNORD_SANDBOX=1` for test.
 - **Bring (Mybring) Shipping API**: Alternativ frakt-/returetikett-leverandør (Task #611). Konfigureres med `BRING_API_UID`, `BRING_API_KEY`, `BRING_CUSTOMER_NUMBER`, valgfritt `BRING_API_BASE_URL` (default `https://api.bring.com`), `BRING_PRODUCT_CODE` (default `PAKKE_I_POSTKASSEN`), `BRING_SANDBOX=1`. Begge adapterne faller tilbake til en deterministisk stub-modus uten ekte API-kall hvis nøklene ikke er satt — slik at dev/test-flyten alltid leverer et tracking-nr og en placeholder-PDF. Default-avsenderadresse styres av `SHIPPING_FROM_NAME/STREET/ZIP/CITY/COUNTRY/EMAIL/PHONE`, `SHIPPING_DEFAULT_CARRIER` (postnord|bring) og `SHIPPING_DEFAULT_WEIGHT_GRAMS`. Implementert i `server/services/shipping/{types,util,postnord-adapter,bring-adapter,index}.ts`. Kunde-portalens retur-flyt (`POST /api/customer-portal/returns`) bestiller nå en ekte returetikett, lagrer `tracking_number`/`shipping_label_url` på `withdrawal_requests`-raden, og setter `carrier_state` til `label_issued` eller `label_failed` (med `Hent ny fraktlapp`-knapp via `POST /api/admin/withdrawals/:id/retry-label`). Admin-ordredialogen (`OrdersTab-detail.tsx`) har et nytt Frakt-panel som viser eksisterende lapp/sporing eller `Generer fraktlapp`-knapp (`POST /api/admin/orders/:id/shipping-label`, idempotent). Sporings-URL bygges via `https://sporing.posten.no/sporing?KOLLINUMMER=...` (PostNord) og `https://tracking.bring.no/tracking/...` (Bring). Vekt hentes fra produktdata (sum av `products.weightGrams * orderItems.quantity`) og faller tilbake til `SHIPPING_DEFAULT_WEIGHT_GRAMS` (default 500g).
+- **SMS-varsel ved fraktlapp (Task #629)**: Etter at e-posten med fraktlapp er sendt (både utgående ordre via `POST /api/admin/orders/:id/shipping-label` og retur via `POST /api/customer-portal/returns`), forsøker serveren å sende et SMS-varsel via Twilio i tillegg. To nye kinds — `shipping_label_ready_sms` og `return_label_ready_sms` — defineres i `server/sms-templates-defaults.ts` (norske defaults med tracking-URL). Dispatcher i `server/services/sms/dispatcher.ts` håndterer: idempotens via UNIQUE-indeks `sms_outbox_order_kind_uq` på (`related_order_id`, `kind`) i nytt `sms_outbox`-table (mirror av `email_outbox`); samtykke-sjekk mot `consent_log` (skipper hvis `transactional` eller `marketing` eksplisitt er false — manglende samtykke tolkes som "tillatt"); Twilio-send med `statusCallback` og speiling til `sms_log`/`communication_log`. SMS-feil kastes aldri ut av handleren (kun `logger.warn`) — e-posten forblir den primære kanalen.
 
 ### Key NPM Packages
 - **UI Components**: `@radix-ui/*`, `lucide-react`, `recharts`, `react-filerobot-image-editor`, `framer-motion`, `@dnd-kit/*`, `cmdk`.
@@ -107,6 +108,32 @@ Per-campaign control hub at `/admin/markedsforing/kampanjer/:id` (`KampanjeHub.t
 
 ## Database Schema Sync — Blueprints (Apr 2026)
 `shared/schema/content.ts` is the source of truth for `topic_clusters` and `article_blueprints`. These tables were previously created ad-hoc with psql because `npm run db:push` blocked on a rename prompt. The canonical structure is now captured in `migrations/0003_blueprints_and_visual_engine.sql` (idempotent — uses `IF NOT EXISTS` and `DO $$ BEGIN ... EXCEPTION WHEN duplicate_object`). The same migration: (1) creates `topic_clusters` and `article_blueprints` with all FKs and indexes, (2) adds the `pipeline_settings.use_visual_engine_v2` / `visual_engine_v2_variants` / `visual_engine_v2_similarity_threshold` columns referenced by the scheduler, and (3) adds the per-item override columns to `content_plan_items` that drive blueprint generation (`tone_override`, `target_audience_override`, `article_length_override`, `image_count_override`, `internal_link_count_override`, `widget_set_override`, `external_sources_override`, `variants_count`, `pillar_article_id`, `cluster_role`) plus the matching FK and `content_plan_items_pillar_idx`. After this, `npm run db:push -- --force` no longer prompts for the blueprint tables and the scheduled publishing job stops failing with `column "use_visual_engine_v2"/"tone_override" does not exist`. Note: other unrelated tables in `shared/schema/content.ts` (e.g. `image_variants`) are still missing in the DB and continue to trigger Drizzle rename prompts; sync those in dedicated tasks.
+
+## Automation runtime — admin-modulene kjører faktisk (Task #636, Mai 2026)
+Tidligere var SmsFlows / InnholdsAutomatikk / RapportBygger / AutomatiseringsBygger ren CRUD: rader ble lagret i Postgres, men ingenting ble noensinne utløst. Task #636 introduserer en runtime-engine og en gjennomgående run-history slik at status-pillene i admin er sannferdige.
+
+**Nye tabeller** (`shared/schema/admin-modules.ts`, applisert via `npm run db:push -- --force`):
+- `automation_runs` — felles run-history: `kind` (`sms_flow` | `content_pipeline` | `report_definition` | `automation_flow` | `ai_pulse`), `referenceId`, `frontId`, `status` (`running`/`completed`/`failed`/`skipped`), `startedAt`, `finishedAt`, `errorMessage`, `details` jsonb. To indekser: `(kind, reference_id, started_at)` og `front_id`.
+- `automation_flows` — visuell flow-bygger: `nodes`/`edges`/`settings` jsonb, `trigger`, `isActive`, `lastRunAt`. Brukes av AutomatiseringsBygger.
+- `report_definitions.is_active` + `report_definitions.next_run_at` (med `next_run_idx`) for skedulert rapport-utsending.
+
+**Server-runners** (`server/scheduler/*-runner.ts`, alle wrappet i `Promise.allSettled` fra `runQuickTasks` i `server/scheduler/index.ts`):
+- `sms-flows-runner.ts` — plukker opp `sms_flows.isActive=true` og itererer trigger-spesifikke matches: `order_created` (siste 24t) og `cart_abandoned` (`abandoned_carts` globalt — har ingen `frontId`-kolonne). Hver match går gjennom `queueFlowStep` (UNIQUE `(related_order_id, kind)` for idempotens) og `dispatchOutboxRow` (kaller `sendGenericSms` fra `server/sms.ts`, oppdaterer `sms_outbox.status` til `sent`/`failed` med `attemptCount`/`lastError`/`sentAt`). For cart-abandoned settes `smsSent=true`/`smsSentAt` etter vellykket Twilio-svar. Run markeres `failed` (m/ admin-varsel) hvis ALLE forsøk feilet, ellers `completed` med per-kategori-tellere (`queued`/`sent`/`failed`/`skipped`).
+- `content-pipelines-runner.ts` — itererer aktive `content_pipelines` matchet på trigger-cadence (`weekly`/`ukentlig` ⇒ 7d, `hour` ⇒ 1t, default ⇒ 24t, `manual` ⇒ aldri). Plan-item-claim: `recentlyProcessedPlanItemIds()` leser siste 7 dagers `automation_runs.details->>'planItemId'` og ekskluderer dem via `notInArray` slik at to pipelines ikke racer på samme rad. `low`/`lav`-triggere filtrerer ekstra på `estimatedTraffic <= 50`. Kaller eksisterende `processContentPlanItemById`. (Plan-items mangler `frontId`-kolonne — full per-front-isolasjon krever schema-endring, oppfølger #642.)
+- `report-definitions-runner.ts` — itererer `report_definitions.isActive=true` der `schedule IS NOT NULL` AND `schedule != 'manual'` AND (`nextRunAt IS NULL` OR `nextRunAt <= now`). Manual/null ekskluderes for å unngå perpetual re-run når `nextRunFromSchedule()` returnerer null. Kjører `dataSource` (`orders` | `articles`) mot Drizzle og dispatcher i format dictert av `def.format`: `csv` (vedlegg), `html` (inline tabell, ingen vedlegg), `pdf` (PDFKit-generert vedlegg). Oppdaterer `lastSentAt` + `nextRunAt` basert på `daily`/`weekly`/`monthly`.
+- `automation-flows-runner.ts` — leser `automation_flows.isActive=true` og parser `nodes`/`edges` til en `FlowGraph`. Trigger-noder eksponerer downstream-actions via BFS over edges. Action-typer som er implementert: `send_email` (kaller `services/email/automation-email.ts` → Resend), `send_sms` (kaller `sendGenericSms`), `log` (no-op for audit). Kontekst-templating: `{firstName}` / `{orderNumber}` / `{email}` / `{phone}` interpoleres fra ordre/cart. For `order_created` itereres siste 60 min ordre (filtrert på `flow.frontId` hvis satt). Run-status er ærlig: `failed` hvis NOEN action feilet, m/ admin-varsel + per-action `executed`-array i details. Eksponerer `runAutomationFlowNow(flowId)` for manuell "Kjør nå"-trigger fra UI. Hvis flowen ikke har noder ennå (kun trigger valgt), faller den tilbake til match-count-evaluering for ærlig "evaluert"-status.
+
+**Run-history wrapper**: `server/services/automation/run-history.ts` eksporterer `startRun(...)` (insert m/ status=`running`) + `finishRun({ runId, status, error?, details? })`. Ved `status=failed` kalles `createAdminNotification('automation_failed')` (lagt til i `NotificationType`-enum) automatisk slik at varsler-bjella i NerveShell viser kjørings-feil i sanntid.
+
+**AI-pulse pre-warm cron**: `runAiPulsePrewarm` i `server/scheduler/index.ts` kjører fra `runHourlyTasks`, sjekker mot `Intl.DateTimeFormat('Europe/Oslo')` om det er kl. 05, itererer alle `fronts.isActive=true`, og kaller `regenerateInsight(front.id)` (BuildOptions støtter kun `{ now? }`). Resultatet er at AI-pulsen er ferdig pre-warmet før norske admins logger inn om morgenen.
+
+**Auto-trigger av computeRunSuggestions**: `server/services/automation/post-run-suggestions.ts` (`generateSuggestionsForRun`) hookes inn i alle 3 schedule_run-completion-sites i `server/scheduler/content-generation.ts` (linje 309/777/920). Forslagene blir tilgjengelige i InnholdsAutomatikk uten manuell trigger.
+
+**API-flate** (`server/routes/admin-modules.ts`, alle bak `requireAdmin`): `GET/POST/PATCH/DELETE /api/admin/automation/flows`, `POST /api/admin/automation/flows/:id/run`, `GET /api/admin/automation/runs?kind=&referenceId=&limit=`. Run-history-endepunktet tar valgfri `kind` + `referenceId` slik at hver admin-side kan hente "siste kjøring per rad" for sin status-pille.
+
+**Klient** (`client/src/hooks/useAdminApi.ts`): `useAutomationFlows`, `useAutomationRuns`, `adminModulesApi.runAutomationFlow`, m/ `AutomationFlowRow` og `AutomationRunRow` typer. SmsFlows.tsx, InnholdsAutomatikk.tsx og RapportBygger.tsx slår opp `lastRunByX` Map fra `useAutomationRuns({ kind: '...', limit: 100 })` og rendrer en ekstra StatusPill ("Sist OK"/"Sist feilet"/"Sist hoppet over"/"Kjører") ved siden av eksisterende status-indikator. Ny side: `client/src/pages/admin/_shell/AutomatiseringsBygger.tsx` (registrert som `autobygger` i `HUB_ROUTES.matrixcore`) gir CRUD + "Kjør nå" + run-history-tabell for visuelle flows.
+
+**Convention**: Status-pillene i `_shell.tsx` aksepterer ikke `data-testid`-prop direkte; testID-er settes på en wrapper (`<span data-testid="..."><StatusPill ...></span>`) for stabile selectors.
 
 ## Unified Automation Wizard (Apr 2026)
 Four legacy "generer"-CTAer i Autopilot er konsolidert til én 4-stegs `AutomationWizard` (`client/src/components/admin/AutomationWizard.tsx`) med tre moduser: `weekly` (ukentlig batch), `campaign` (topic-cluster-serie), `single` (én artikkel). Wizard-flyt: (1) modusvelger, (2) brief auto-utfylt fra `pipeline_settings` + aktive `ai_feedback_rules` med "Tilpass detaljert →"-deeplink til `BlueprintEditor`, (3) opp til 4 forslag fra `GET /api/admin/automation/suggestions` (autoChecked styres av API), (4) sammendrag + "Start nå"/"Planlegg til [tidspunkt]". Ved bekreft: `POST /api/admin/schedule-runs` (oppretter run-rad med `mode`/`settings_snapshot`/`cost_estimated_nok`) → `POST /api/admin/automation/suggestions/accept` → dispatch til eksisterende generer-endepunkt (`/api/admin/content-plan/generate-week` for weekly, `/api/admin/content-plan-items/:id/generate-now` for single, loop over cluster-medlemmer for campaign). Entry points: `WeekSummary` i `AutopilotSeksjon.tsx` ("Start automatisering"-knapp) og `PlansSubTab` i `ContentPlanTab-plans.tsx` ("Generer ny plan"-knapp + per-rad "Generer nå"). Blueprint-roundtrip: `BlueprintEditor.tsx` leser `?from=wizard&runDraftId=…`, viser "Tilbake til wizard"-CTA i header, og persisterer blueprint-snapshot til `sessionStorage[wizardRunDraft:${runDraftId}:blueprint]` ved Lagre. Wizard rehydrerer wizard-state fra `sessionStorage[wizardRunDraft:${runDraftId}]` når den åpnes med `?wizard=open&runDraftId=…&step=4&mode=single` på autopilot-siden. Nye DB-kolonner: `schedule_runs.mode` (text), `schedule_runs.settings_snapshot` (jsonb), `schedule_runs.cost_estimated_nok` (real) — definert i `shared/schema/content.ts` og applisert via direkte `ALTER TABLE` (`db:push` trigget interaktiv prompt). Ny ruteregistrering: `server/routes/schedule-runs.ts` registrert i `server/routes.ts` etter `registerAutomationSuggestionRoutes`.
@@ -969,6 +996,15 @@ skal snakke gjennom — i stedet for direkte mot interne admin-API-er.
 - Admin-side `client/src/pages/admin/_shell/FunksjonerPerFront.tsx`
   («Funksjoner per front» i `MULTI-FRONT`-seksjonen) krysser av/på
   features per front. Backend: `server/routes/front-features-admin.ts`.
+- **Audit-strøm (Task #708):** `front_feature_flag_events`-tabellen
+  (front_id, feature_key, from_value, to_value, disabled_message,
+  actor_id, created_at) skriver én rad per faktiske toggle-endring i
+  `setFrontFeaturesBulk`. `listFrontFeatureEvents(frontId, limit=5)`
+  + `GET /api/admin/front-features/:frontId/events` eksponerer de
+  siste endringene med oppslått `actorLabel` (displayName/username/
+  «System»). UI viser dem i et utvidbart panel under «Aktiver-
+  veiviser». Tabellen opprettes idempotent via
+  `ensureFrontFeatureDisabledMessageColumn` ved oppstart.
 
 **Mal-skjelett + Royal Tan:**
 - `artifacts/storefront-template/` — ekte Vite/React-skeleton som
@@ -1161,3 +1197,98 @@ Alle tre flater renderer felles forklarings-banner og krysslenker fra
 ser hvordan de tre systemene henger sammen og kan hoppe direkte mellom
 dem. Datamodellene er ikke slått sammen — flata er rent organisatorisk +
 en ny system_settings-nøkkel for AI-stemme-overstyringer.
+
+## Task #637 — Smartere auto-publisering (Mai 2026)
+Innholds-pipelinen får et nytt novelty- og widget-lag som beskytter auto-publiserte
+artikler mot å gjenta seg selv og styrker layouten uten ekstra LLM-kall.
+
+**Schema (`shared/schema/{content,core}.ts`):**
+- Nye felt `articles.novelty_report` (jsonb) og `articles.widget_suggestions` (jsonb).
+- `article_blueprints.novelty_report` (jsonb) — beregnes ved upsert av brief.
+- `pipeline_settings.prompt_novelty_threshold` (default `0.85`) og
+  `article_novelty_threshold` (default `0.82`) — terskler for når status går
+  fra grønn → gul → rød.
+- Nye tabeller `prompt_embeddings` og `article_embeddings` lagrer
+  `text-embedding-3-small`-vektorer pr. brief / artikkel-seksjon
+  (`kind ∈ {full,intro,conclusion}`) for cosine-sammenligning.
+- Delte typer: `NoveltyReport`, `NoveltyNeighbor`, `WidgetSuggestion`,
+  `WIDGET_TYPES`, `WidgetPosition` i `shared/schema/content.ts`.
+
+**Motorer (`server/engines/`):**
+- `novelty-engine.ts` — `computePromptNovelty`, `computeArticleNovelty`,
+  `persistArticleNovelty`, `getBlueprintNoveltyReport`,
+  `buildBlueprintPromptText`. Bygger embeddings via
+  `getEmbedding`/`cosineSimilarity` fra `visual-engine-v2` og produserer
+  status + topp-3 naboer + Bokmål-forslag.
+- `widget-recommender.ts` — heuristisk regelmotor (ingen LLM) som matcher
+  artikkel-strukturen mot de 12 eksisterende widget-typene
+  (toc, stats, accordion, pros-cons, callout, checklist, cta,
+  related-content, testimonial, image-gallery, embed, column-layout).
+  `recommendWidgets` returnerer forslag med konfidens, og
+  `autoInjectHighConfidence` (terskel `0.8`) injiserer trygt der widgeten
+  ikke allerede finnes.
+
+**Pipeline-kroker:**
+- `server/routes/blueprints.ts` POST upsert → `computePromptNovelty` lagres
+  på blueprintet. Ny `GET /api/admin/blueprints/:id/novelty?refresh=`.
+- `server/scheduler/content-generation.ts` — etter bilder, før SEO-scoring:
+  beregner novelty + widget-forslag, persisterer embeddings/rapport, og
+  hvis status=red kjøres `reviseArticleSection` på første `<p>` (intro) og
+  siste `<p>` (konklusjon), embeddinger regnes på nytt og
+  `autoRegenAttempted`-flagget settes (én forsøk pr. kjøring).
+- `server/routes/article-hub.ts` eksponerer `GET /novelty`,
+  `GET /widget-suggestions` og `POST /widget-suggestions/inject`
+  (med `aiAuditLogs`-rad for hver injeksjon).
+
+**Wizard-UI:**
+- `AutomationWizard.tsx` Step2Brief — viser et fargekodet novelty-banner
+  (grønn/gul/rød med likhets-%) når et planpunkt har en blueprint.
+- `ProductionWizard-steps.tsx` Step "Innholdsstrategi" — to nye slidere
+  for `promptNoveltyThreshold` og `articleNoveltyThreshold` (50–99 %),
+  speilet til `pipeline_settings` via `/api/admin/pipeline/wizard/complete`.
+- `client/src/components/admin/article-hub/NoveltyPanel.tsx` viser
+  novelty-status, naboer og widget-forslag i Tools-sidepanelet.
+
+**Forslagsmotor:**
+- `server/services/automation/suggestions.ts` får
+  `suggestNoveltyThresholdAdjust` (`type: "config_novelty_threshold"`) +
+  `loadNoveltyAggregate` som teller røde rapporter pr. siste schedule-run
+  og foreslår å senke artikkel-terskelen 0.03 om gangen ned til `0.7`.
+
+## Task #662 — Daglig kvalitets-varsel for novelty-rapporter (Mai 2026)
+Quality-stats-endepunktet eksponerer `novelty.percentages.red` og
+`autoRegenSuccess`, men ingenting varslet redaksjonen automatisk når
+kvaliteten droppet. Task #662 legger på en daglig overvåker som leser
+samme datavindu (siste 7 dager) og varsler Orb + admin (e-post via
+Resend) når terskler passeres.
+
+**Schema (`shared/schema/content.ts`, migrasjon `0015_novelty_quality_alerts.sql`):**
+- `pipeline_settings.novelty_red_alert_pct` (real, default `0.30`) —
+  andel røde rapporter som utløser varsel.
+- `pipeline_settings.auto_regen_success_floor` (real, default `0.50`) —
+  min suksessrate for auto-regen før varsel utløses.
+- `pipeline_settings.novelty_alert_cooldown_hours` (integer, default `24`) —
+  cooldown per terskel via `orb_notifications`-tabellen.
+- Migrasjonen er additiv og idempotent.
+
+**Jobb (`server/scheduler/novelty-quality-alerts.ts`):**
+- `processNoveltyQualityAlerts()` registreres i `runDailyTasks` i
+  `server/scheduler/index.ts` og kjører én gang per dag.
+- Pure helper `evaluateNoveltyAlerts(stats, thresholds)` evaluerer
+  `aggregateQualityStats`-output mot tersklene (gjenbruker funksjonen
+  fra `server/routes/article-hub.ts`). Krever et minimum av rapporter
+  (5 røde/grønne/gule) og forsøk (3 auto-regen) for å unngå støy fra
+  små vinduer.
+- Cooldown er tids-basert: spør `orb_notifications` for siste rad av
+  samme `type` innenfor vinduet, uavhengig av om den er lest. Dette
+  gjør at admin kan kvittere ut et varsel uten å åpne for ny dispatch
+  ved neste daglige kjøring.
+- DB-vinduet konstrueres med `buildNoveltyWindow(7)` (samme helper
+  som quality-stats-endepunktet) slik at scheduler-jobben alltid
+  evaluerer på det samme datasettet som UI-en viser.
+- Dispatch sender Orb-varsel + admin-notifikasjon (`article_review`-
+  type, lenker til `/admin/_shell/article-hub`) + e-post via
+  `sendGenericEmail` til `process.env.ADMIN_EMAIL`. E-post hopper over
+  hvis env mangler.
+- Tester i `server/scheduler/novelty-quality-alerts.test.ts` dekker
+  terskel-evalueringen samt at `runDailyTasks` faktisk kaller jobben.

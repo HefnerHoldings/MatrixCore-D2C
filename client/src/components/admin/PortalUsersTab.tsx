@@ -20,6 +20,7 @@ interface PortalUser {
   email: string;
   name: string;
   active: boolean;
+  nightReportSubscribed?: boolean;
   lastLogin: string | null;
   createdAt: string;
   modules: ModuleEntry[];
@@ -39,6 +40,7 @@ interface FormModuleState {
 interface UpdatePayload {
   name: string;
   password?: string;
+  nightReportSubscribed: boolean;
   modules: ModuleEntry[];
 }
 
@@ -187,6 +189,7 @@ export function PortalUsersTab() {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [nightReportSubscribed, setNightReportSubscribed] = useState(false);
   const [alertUserId, setAlertUserId] = useState<string | null>(null);
   const [alertInfo, setAlertInfo] = useState<AlertInfo | null>(null);
   const [moduleStates, setModuleStates] = useState<Record<string, FormModuleState>>(() =>
@@ -242,7 +245,7 @@ export function PortalUsersTab() {
       const res = await fetch("/api/admin/portal-users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, name, modules }),
+        body: JSON.stringify({ email, password, name, nightReportSubscribed, modules }),
         credentials: "include",
       });
       if (!res.ok) {
@@ -262,7 +265,7 @@ export function PortalUsersTab() {
       if (!editingUser) return;
       const modules = buildModulePayload();
       if (!modules) throw new Error("Ugyldig modultilgang");
-      const payload: UpdatePayload = { name, modules };
+      const payload: UpdatePayload = { name, nightReportSubscribed, modules };
       if (password) payload.password = password;
       const res = await fetch(`/api/admin/portal-users/${editingUser.id}`, {
         method: "PUT",
@@ -309,6 +312,7 @@ export function PortalUsersTab() {
     setEmail("");
     setName("");
     setPassword("");
+    setNightReportSubscribed(false);
     setModuleStates(
       Object.fromEntries(ALL_MODULES.map(m => [m, { enabled: false, campaignIds: [], allCampaigns: true }]))
     );
@@ -319,6 +323,7 @@ export function PortalUsersTab() {
     setEmail(user.email);
     setName(user.name);
     setPassword("");
+    setNightReportSubscribed(user.nightReportSubscribed === true);
     const states: Record<string, FormModuleState> = {};
     for (const mod of ALL_MODULES) {
       const entries = (user.modules || []).filter(e => e.module === mod);
@@ -412,6 +417,18 @@ export function PortalUsersTab() {
             className={fieldClass}
             data-testid="input-portal-user-password"
           />
+          <label className="flex items-center gap-2 cursor-pointer select-none" data-testid="label-night-report-subscribed">
+            <input
+              type="checkbox"
+              checked={nightReportSubscribed}
+              onChange={e => setNightReportSubscribed(e.target.checked)}
+              className="accent-[#D4AF37]"
+              data-testid="input-night-report-subscribed"
+            />
+            <span className="text-[11px] text-stone-600">
+              Abonner på daglig natt-rapport (06:00 Oslo) — kun moduler brukeren har tilgang til
+            </span>
+          </label>
           <div>
             <label className="text-[11px] text-stone-500 block mb-2">Modultilgang</label>
             <div className="space-y-2">
@@ -514,6 +531,15 @@ export function PortalUsersTab() {
                   <span className={`text-[10px] px-1.5 py-0.5 ${user.active ? "bg-stone-50 text-stone-700" : "bg-stone-100 text-stone-400"}`}>
                     {user.active ? "Aktiv" : "Inaktiv"}
                   </span>
+                  {user.nightReportSubscribed && (
+                    <span
+                      className="text-[10px] px-1.5 py-0.5 bg-[#D4AF37]/10 text-[#B8960C] border border-[#D4AF37]/30"
+                      data-testid={`badge-night-report-${user.id}`}
+                      title="Abonnerer på daglig natt-rapport (06:00 Oslo)"
+                    >
+                      Natt-rapport
+                    </span>
+                  )}
                 </div>
                 <p className="text-[11px] text-stone-400 truncate">{user.email}</p>
                 <div className="flex flex-wrap gap-1 mt-1.5">

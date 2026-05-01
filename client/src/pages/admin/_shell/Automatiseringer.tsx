@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { AutomatiseringRegelDrawerOverlay, AutomatiseringRegelRecord } from "./AutomatiseringRegelDrawer";
 import { useOverlayParam } from "./useOverlayParam";
-import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import {
   formatRelative,
   formatDateTimeNb,
@@ -243,9 +243,7 @@ export default function Automatiseringer() {
           <Card title="Regler" subtitle={config ? `${ruleRows.length} regler avledet fra autopilot-konfig` : "Ingen konfig"} className="col-span-12">
             {dashboard.isLoading && <LoadingPanel label="Laster konfig …" />}
             {!dashboard.isLoading && ruleRows.length === 0 && (
-              <div className="text-[12px] text-slate-500 py-6 text-center" data-testid="state-empty-rules">
-                Ingen regler er aktive i autopilot-konfigurasjonen.
-              </div>
+              <AdminEmptyState />
             )}
             {ruleRows.length > 0 && (
               <table className="w-full text-sm">
@@ -303,9 +301,7 @@ export default function Automatiseringer() {
           >
             {runs.isLoading && <LoadingPanel label="Laster …" />}
             {!runs.isLoading && failed.length === 0 && (
-              <div className="text-[12px] text-slate-500 py-6 text-center" data-testid="state-empty-failed">
-                Ingen feilede kjøringer i utvalget.
-              </div>
+              <AdminEmptyState />
             )}
             {failed.length > 0 && (
               <ul className="divide-y divide-slate-100">

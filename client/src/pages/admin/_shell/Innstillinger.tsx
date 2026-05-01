@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, AiInsightRow, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
-import { ErrorBanner, LoadingPanel, describeError } from "./_states";
+import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import { apiRequest } from "@/lib/queryClient";
 import { InviterMedlemModal } from "./InviterMedlemModal";
 import {
@@ -325,7 +325,7 @@ export default function Innstillinger() {
             <ErrorBanner title="Kunne ikke hente brukere" detail={describeError(users.error)} onRetry={() => users.refetch()} />
           )}
           {users.data && visibleUsers.length === 0 && (
-            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="state-empty-users">Ingen brukere registrert.</div>
+            <AdminEmptyState />
           )}
           {users.data && visibleUsers.length > 0 && (
             <ul className="divide-y divide-slate-100">
@@ -363,7 +363,7 @@ export default function Innstillinger() {
             <ErrorBanner title="Kunne ikke hente API-nøkler" detail={describeError(apiKeys.error)} onRetry={() => apiKeys.refetch()} />
           )}
           {apiKeys.data && apiKeys.data.length === 0 && (
-            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="state-empty-keys">Ingen API-nøkler registrert.</div>
+            <AdminEmptyState />
           )}
           {apiKeys.data && apiKeys.data.length > 0 && (
             <table className="w-full text-sm">

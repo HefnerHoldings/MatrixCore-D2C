@@ -1736,6 +1736,26 @@ export function registerCustomerPortalRoutes(app: Express) {
           returnId: created.id, error: String(err),
         });
       }
+
+      // Task #629 — varsle også via SMS med kort sporings-lenke for retur.
+      // Idempotent på (orderId, kind), respekterer kundens transactional/
+      // marketing-samtykke, og kaster aldri ut av retur-flyten.
+      try {
+        const { sendOrderSms } = await import("../services/sms/dispatcher");
+        const { carrierDisplayName } = await import("../services/email/shipping-label-attachment");
+        await sendOrderSms({
+          kind: "return_label_ready_sms",
+          orderId: owned.order.id,
+          variables: {
+            carrierName: carrierDisplayName(labelEmailPayload.carrier),
+            trackingUrl: labelEmailPayload.trackingUrl ?? "",
+          },
+        });
+      } catch (smsErr) {
+        logger.warn("CustomerPortal", "return label sms notification failed", {
+          returnId: created.id, error: String(smsErr),
+        });
+      }
     }
 
     return res.json({
