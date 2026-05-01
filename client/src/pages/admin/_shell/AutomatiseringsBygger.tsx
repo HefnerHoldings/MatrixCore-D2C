@@ -329,8 +329,12 @@ const GUIDE_TOLERANCE = 4;
 // noden ikke beveger seg lenger.
 type VerticalGuideEdge = "V" | "M" | "H";
 type HorizontalGuideEdge = "T" | "M" | "B";
-type VerticalGuide = { x: number; edges: VerticalGuideEdge[] };
-type HorizontalGuide = { y: number; edges: HorizontalGuideEdge[] };
+// Task #692 — Hver guide vet hvilke nabo-noder som bidro (samme x/y som
+// guiden), slik at canvas-renderingen kan ringe inn akkurat de naboene
+// admin er på linje med. Når flere noder ligger på samme linje får alle
+// en ring og admin ser hele "kjeden".
+type VerticalGuide = { x: number; edges: VerticalGuideEdge[]; neighborIds: string[] };
+type HorizontalGuide = { y: number; edges: HorizontalGuideEdge[]; neighborIds: string[] };
 type DragGuides = {
   vertical: VerticalGuide[];
   horizontal: HorizontalGuide[];
@@ -356,8 +360,11 @@ function computeDragGuides(dragged: SnapRect, others: SnapRect[]): DragGuides {
   // guides langs sine egne kanter.
   // Task #694 — Tar nå generisk SnapRect slik at både noder og områder
   // kan beregnes mot hverandre med samme helper.
-  const vertMap = new Map<number, Set<VerticalGuideEdge>>();
-  const horzMap = new Map<number, Set<HorizontalGuideEdge>>();
+  // Task #692 — Sporer også hvilke nabo-noder som bidro til hver guide,
+  // slik at vi kan tegne en ring rundt akkurat de naboene admin er på
+  // linje med (ikke bare en linje uten avsender).
+  const vertMap = new Map<number, { edges: Set<VerticalGuideEdge>; neighbors: Set<string> }>();
+  const horzMap = new Map<number, { edges: Set<HorizontalGuideEdge>; neighbors: Set<string> }>();
   const dw = nodeW(dragged), dh = nodeH(dragged);
   const dragXs: { edge: VerticalGuideEdge; value: number }[] = [
     { edge: "V", value: dragged.x },
@@ -376,26 +383,30 @@ function computeDragGuides(dragged: SnapRect, others: SnapRect[]): DragGuides {
     const oYs = [o.y, o.y + oh / 2, o.y + oh];
     for (const dx of dragXs) for (const ox of oXs) {
       if (Math.abs(dx.value - ox) <= GUIDE_TOLERANCE) {
-        let set = vertMap.get(ox);
-        if (!set) { set = new Set(); vertMap.set(ox, set); }
-        set.add(dx.edge);
+        let entry = vertMap.get(ox);
+        if (!entry) { entry = { edges: new Set(), neighbors: new Set() }; vertMap.set(ox, entry); }
+        entry.edges.add(dx.edge);
+        entry.neighbors.add(o.id);
       }
     }
     for (const dy of dragYs) for (const oy of oYs) {
       if (Math.abs(dy.value - oy) <= GUIDE_TOLERANCE) {
-        let set = horzMap.get(oy);
-        if (!set) { set = new Set(); horzMap.set(oy, set); }
-        set.add(dy.edge);
+        let entry = horzMap.get(oy);
+        if (!entry) { entry = { edges: new Set(), neighbors: new Set() }; horzMap.set(oy, entry); }
+        entry.edges.add(dy.edge);
+        entry.neighbors.add(o.id);
       }
     }
   }
-  const vertical: VerticalGuide[] = [...vertMap.entries()].map(([x, set]) => ({
+  const vertical: VerticalGuide[] = [...vertMap.entries()].map(([x, entry]) => ({
     x,
-    edges: VERTICAL_EDGE_ORDER.filter((e) => set.has(e)),
+    edges: VERTICAL_EDGE_ORDER.filter((e) => entry.edges.has(e)),
+    neighborIds: [...entry.neighbors],
   }));
-  const horizontal: HorizontalGuide[] = [...horzMap.entries()].map(([y, set]) => ({
+  const horizontal: HorizontalGuide[] = [...horzMap.entries()].map(([y, entry]) => ({
     y,
-    edges: HORIZONTAL_EDGE_ORDER.filter((e) => set.has(e)),
+    edges: HORIZONTAL_EDGE_ORDER.filter((e) => entry.edges.has(e)),
+    neighborIds: [...entry.neighbors],
   }));
   return {
     vertical,
@@ -427,13 +438,16 @@ function computeDragGuides(dragged: SnapRect, others: SnapRect[]): DragGuides {
 // vises som en guide.
 // Task #694 — Tar nå generisk SnapRect så områder kan resizes mot
 // andre områder med samme helper (områder bruker kun "se"-håndtak).
+// Task #692 — Også resize-guides registrerer hvilke naboer linjen
+// matcher mot, slik at ring-rendringen er konsistent uansett om noden
+// dras eller resizes.
 function computeResizeGuides(
   resized: SnapRect,
   others: SnapRect[],
   dir: ResizeDir,
 ): DragGuides {
-  const vertMap = new Map<number, Set<VerticalGuideEdge>>();
-  const horzMap = new Map<number, Set<HorizontalGuideEdge>>();
+  const vertMap = new Map<number, { edges: Set<VerticalGuideEdge>; neighbors: Set<string> }>();
+  const horzMap = new Map<number, { edges: Set<HorizontalGuideEdge>; neighbors: Set<string> }>();
   const w = nodeW(resized), h = nodeH(resized);
   const hasE = dir.includes("e");
   const hasW = dir.includes("w");
@@ -454,26 +468,30 @@ function computeResizeGuides(
     const oYs = [o.y, o.y + oh / 2, o.y + oh];
     for (const rx of resizeXs) for (const ox of oXs) {
       if (Math.abs(rx.value - ox) <= GUIDE_TOLERANCE) {
-        let set = vertMap.get(ox);
-        if (!set) { set = new Set(); vertMap.set(ox, set); }
-        set.add(rx.edge);
+        let entry = vertMap.get(ox);
+        if (!entry) { entry = { edges: new Set(), neighbors: new Set() }; vertMap.set(ox, entry); }
+        entry.edges.add(rx.edge);
+        entry.neighbors.add(o.id);
       }
     }
     for (const ry of resizeYs) for (const oy of oYs) {
       if (Math.abs(ry.value - oy) <= GUIDE_TOLERANCE) {
-        let set = horzMap.get(oy);
-        if (!set) { set = new Set(); horzMap.set(oy, set); }
-        set.add(ry.edge);
+        let entry = horzMap.get(oy);
+        if (!entry) { entry = { edges: new Set(), neighbors: new Set() }; horzMap.set(oy, entry); }
+        entry.edges.add(ry.edge);
+        entry.neighbors.add(o.id);
       }
     }
   }
-  const vertical: VerticalGuide[] = [...vertMap.entries()].map(([x, set]) => ({
+  const vertical: VerticalGuide[] = [...vertMap.entries()].map(([x, entry]) => ({
     x,
-    edges: VERTICAL_EDGE_ORDER.filter((e) => set.has(e)),
+    edges: VERTICAL_EDGE_ORDER.filter((e) => entry.edges.has(e)),
+    neighborIds: [...entry.neighbors],
   }));
-  const horizontal: HorizontalGuide[] = [...horzMap.entries()].map(([y, set]) => ({
+  const horizontal: HorizontalGuide[] = [...horzMap.entries()].map(([y, entry]) => ({
     y,
-    edges: HORIZONTAL_EDGE_ORDER.filter((e) => set.has(e)),
+    edges: HORIZONTAL_EDGE_ORDER.filter((e) => entry.edges.has(e)),
+    neighborIds: [...entry.neighbors],
   }));
   return {
     vertical,
@@ -1103,6 +1121,32 @@ function FlowEditor({ flow, onClose, onSaved }: {
     if (!dragged) return null;
     return computeDragGuides(dragged, nodes);
   }, [dragId, resizeId, dragAreaId, resizeAreaId, nodes, areas]);
+
+  // Task #692 — Per-nabo ring-fargen følger hjelpelinjens farge: cyan
+  // når kun én kant av den dratte noden låser seg mot naboen, amber når
+  // flere kanter snapper samtidig (samme regel som badgen på linjen).
+  // Hvis samme nabo bidrar til flere guides og minst én er amber, viser
+  // vi amber — den sterkeste signaliseringen "vinner". Slik ser admin
+  // umiddelbart hvilken konkret node de er på linje med, og hele
+  // "kjeden" blir markert hvis flere noder ligger på samme guide.
+  const matchedNeighbors = useMemo<Map<string, "cyan" | "amber">>(() => {
+    const out = new Map<string, "cyan" | "amber">();
+    if (!dragGuides) return out;
+    const apply = (ids: string[], tone: "cyan" | "amber") => {
+      for (const id of ids) {
+        const cur = out.get(id);
+        if (cur === "amber") continue;
+        out.set(id, tone);
+      }
+    };
+    for (const g of dragGuides.vertical) {
+      apply(g.neighborIds, g.edges.length > 1 ? "amber" : "cyan");
+    }
+    for (const g of dragGuides.horizontal) {
+      apply(g.neighborIds, g.edges.length > 1 ? "amber" : "cyan");
+    }
+    return out;
+  }, [dragGuides]);
 
   // Forhåndshent siste run for å vise besøkte noder fra forrige kjøring.
   useEffect(() => {
@@ -2194,6 +2238,13 @@ function FlowEditor({ flow, onClose, onSaved }: {
             // til admin flytter eller kjører Auto-layout), deretter
             // standard select-/source-ringene.
             const isOverlapping = overlapIds.has(n.id);
+            // Task #692 — Naboer som er på linje med den dratte noden får
+            // en svak farget ring (cyan/amber) som matcher hjelpelinjens
+            // farge, slik at admin ser hvilken konkret node de snapper
+            // mot. Ringen vises kun når naboen ikke allerede har en
+            // sterkere ring (selected/source/overlap/flash) — disse
+            // statusene har høyere prioritet i den eksisterende kjeden.
+            const guideTone = matchedNeighbors.get(n.id);
             const ring = isFlash
               ? "ring-4 ring-amber-400 animate-pulse"
               : isOverlapping
@@ -2202,7 +2253,11 @@ function FlowEditor({ flow, onClose, onSaved }: {
                   ? "ring-2 ring-cyan-500"
                   : isSource
                     ? "ring-2 ring-amber-400"
-                    : "";
+                    : guideTone === "amber"
+                      ? "ring-2 ring-amber-300/70"
+                      : guideTone === "cyan"
+                        ? "ring-2 ring-cyan-300/70"
+                        : "";
             const accentBg = wasVisited
               ? "bg-emerald-50 border-emerald-300"
               : n.type === "trigger"
@@ -2227,6 +2282,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
                 data-testid={`flow-node-${n.id}`}
                 data-overlapping={isOverlapping ? "true" : undefined}
                 data-resizing={isResizing ? "true" : undefined}
+                data-guide-match={guideTone ?? undefined}
               >
                 <div className="px-3 py-2 flex items-center gap-2 border-b border-slate-100">
                   <span className="w-6 h-6 grid place-items-center rounded bg-white border border-slate-200 text-slate-700 text-[13px]">{nodeIcon(n)}</span>
