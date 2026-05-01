@@ -8,6 +8,7 @@ import {
   pipelineSettings,
   aiFeedbackRules,
   articles,
+  articleBlueprints,
   type ScheduleRunSuggestion,
 } from "@shared/schema";
 
@@ -26,6 +27,13 @@ export const SUGGESTION_THRESHOLDS = {
   manualEditRatio: 2 / 3,
   /** Cluster is "missing spokes" if its spoke count is below this floor */
   clusterSpokeFloor: 3,
+  /** Task #637 — andel artikler med "red" novelty-status før vi foreslår å
+   *  senke artikkel-novelty-terskelen (=mer aksept for likhet ⇒ færre auto-regen) */
+  noveltyRedRatio: 0.5,
+  /** Hvor mye vi senker terskelen i ett hopp */
+  noveltyThresholdStep: 0.03,
+  /** Vi foreslår aldri lavere enn dette */
+  noveltyThresholdFloor: 0.7,
 } as const;
 
 export type SuggestionContextMode = "weekly" | "campaign" | "single";
@@ -54,11 +62,22 @@ export interface ClusterGapAggregate {
   spokeCount: number;
 }
 
+/** Task #637 — aggregat for novelty-status på artiklene i denne run-prøven */
+export interface NoveltyAggregate {
+  /** antall artikler med report.status === 'red' */
+  redCount: number;
+  /** antall artikler i utvalget som har en novelty-rapport */
+  withReportCount: number;
+  /** dagens artikkel-terskel (red threshold) — 0 hvis ukjent */
+  currentThreshold: number;
+}
+
 export interface SuggestionInput {
   scheduleRunIds: string[];
   imageQuality: RunImageQualityAggregate;
   manualEdits: RunManualEditAggregate;
   clusterGaps: ClusterGapAggregate[];
+  novelty: NoveltyAggregate;
   /** active rules in `ai_feedback_rules` so we can avoid suggesting duplicates */
   activeRuleTexts: string[];
 }
@@ -131,10 +150,77 @@ export function suggestClusterGap(input: SuggestionInput): ScheduleRunSuggestion
   };
 }
 
+/**
+ * Task #637 — når mange artikler får rød novelty-status, foreslår vi en
+ * STRATEGI-justering først: en ny AI-regel som tvinger varierte søkeord og
+ * vinkling i neste batch. Dette adresserer rotårsaken (for like artikler)
+ * fremfor å bare akseptere mer overlapp.
+ */
+export function suggestNoveltyStrategyDiversify(input: SuggestionInput): ScheduleRunSuggestion | null {
+  const { novelty, activeRuleTexts } = input;
+  if (!novelty || novelty.withReportCount < SUGGESTION_THRESHOLDS.manualEditMinArticles) return null;
+  const ratio = novelty.redCount / Math.max(1, novelty.withReportCount);
+  if (ratio < SUGGESTION_THRESHOLDS.noveltyRedRatio) return null;
+
+  const ruleText = "Varier søkeord og vinkling mellom artikler i samme batch — unngå å gjenbruke samme hook, åpningspåstand eller målgruppe på artikler som dekker overlappende emner.";
+  const normalized = ruleText.toLowerCase();
+  if (activeRuleTexts.some(t => t.toLowerCase() === normalized)) return null;
+
+  return {
+    type: "rule_novelty_diversify",
+    label: `${novelty.redCount} av ${novelty.withReportCount} artikler havnet i rød novelty-status — legg til AI-regel som krever variert søkeord/vinkling i neste batch.`,
+    autoChecked: true,
+    payload: {
+      ruleText,
+      category: "strategy",
+      weight: 8,
+      redCount: novelty.redCount,
+      sampleSize: novelty.withReportCount,
+    },
+  };
+}
+
+/**
+ * Task #637 — sekundær: hvis strategi-regelen allerede finnes (eller redaktør
+ * ikke ønsker å endre vinkling), tilby å senke artikkel-terskelen ett hakk
+ * slik at færre artikler trigger auto-omskriving.
+ */
+export function suggestNoveltyThresholdAdjust(input: SuggestionInput): ScheduleRunSuggestion | null {
+  const { novelty, activeRuleTexts } = input;
+  if (!novelty || novelty.withReportCount < SUGGESTION_THRESHOLDS.manualEditMinArticles) return null;
+  const ratio = novelty.redCount / Math.max(1, novelty.withReportCount);
+  if (ratio < SUGGESTION_THRESHOLDS.noveltyRedRatio) return null;
+
+  // Bare foreslå terskel-justering hvis strategi-regelen allerede er i bruk
+  // (ellers er strategi-endringen primær). Dette unngår å redusere kvalitet
+  // før vi har prøvd å variere innholdet.
+  const strategyRule = "varier søkeord og vinkling mellom artikler i samme batch";
+  const hasStrategyRule = activeRuleTexts.some(t => t.toLowerCase().includes(strategyRule));
+  if (!hasStrategyRule) return null;
+
+  const fromValue = novelty.currentThreshold || 0.82;
+  const toValue = Math.max(SUGGESTION_THRESHOLDS.noveltyThresholdFloor, +(fromValue - SUGGESTION_THRESHOLDS.noveltyThresholdStep).toFixed(2));
+  if (toValue >= fromValue) return null;
+  return {
+    type: "config_novelty_threshold",
+    label: `Strategi-regelen er allerede aktiv, men ${novelty.redCount}/${novelty.withReportCount} artikler er fortsatt rød — vurder å senke terskelen fra ${fromValue.toFixed(2)} til ${toValue.toFixed(2)}.`,
+    autoChecked: false,
+    payload: {
+      settingKey: "articleNoveltyThreshold",
+      fromValue,
+      toValue,
+      redCount: novelty.redCount,
+      sampleSize: novelty.withReportCount,
+    },
+  };
+}
+
 const RULE_FUNCTIONS = [
   suggestImageQualityBump,
   suggestManualEditRule,
   suggestClusterGap,
+  suggestNoveltyStrategyDiversify,
+  suggestNoveltyThresholdAdjust,
 ] as const;
 
 export function buildSuggestions(input: SuggestionInput): ScheduleRunSuggestion[] {
@@ -264,6 +350,37 @@ async function loadManualEditsAggregate(articleIds: string[]): Promise<RunManual
   };
 }
 
+async function loadNoveltyAggregate(articleIds: string[]): Promise<NoveltyAggregate> {
+  let currentThreshold = 0;
+  try {
+    const settings = await db
+      .select({ t: pipelineSettings.articleNoveltyThreshold })
+      .from(pipelineSettings)
+      .limit(1);
+    currentThreshold = settings[0]?.t ?? 0.82;
+  } catch {
+    currentThreshold = 0.82;
+  }
+  if (articleIds.length === 0) return { redCount: 0, withReportCount: 0, currentThreshold };
+  try {
+    const rows = await db
+      .select({ id: articles.id, report: articles.noveltyReport })
+      .from(articles)
+      .where(inArray(articles.id, articleIds));
+    let red = 0;
+    let withReport = 0;
+    for (const r of rows) {
+      const rep = r.report as { status?: string } | null;
+      if (!rep) continue;
+      withReport++;
+      if (rep.status === "red") red++;
+    }
+    return { redCount: red, withReportCount: withReport, currentThreshold };
+  } catch {
+    return { redCount: 0, withReportCount: 0, currentThreshold };
+  }
+}
+
 async function loadClusterGaps(): Promise<ClusterGapAggregate[]> {
   try {
     const rows = await db
@@ -295,36 +412,59 @@ export async function computeRunSuggestions(
 ): Promise<ComputeRunSuggestionsResult> {
   const lastN = Math.min(Math.max(args.lastN ?? 3, 1), 3);
 
-  const baseQuery = db
-    .select({
-      id: scheduleRuns.id,
-      articleId: scheduleRuns.articleId,
-      scheduleId: scheduleRuns.scheduleId,
-    })
-    .from(scheduleRuns)
-    .orderBy(desc(scheduleRuns.startedAt))
-    .limit(lastN);
-
-  const runs = args.contextMode === "campaign" && args.contextId
-    ? await db
-        .select({
-          id: scheduleRuns.id,
-          articleId: scheduleRuns.articleId,
-          scheduleId: scheduleRuns.scheduleId,
-        })
+  // Task #637 — kontekstuell scoping av "siste kjøring":
+  //   campaign → samme schedule (contextId = scheduleId)
+  //   single   → samme plan-item (contextId = contentPlanItemId, oversettes
+  //              via blueprint → article)
+  //   weekly/utelatt → siste N runs uavhengig av kontekst
+  let runs: Array<{ id: string; articleId: string | null; scheduleId: string | null }>;
+  if (args.contextMode === "campaign" && args.contextId) {
+    runs = await db
+      .select({ id: scheduleRuns.id, articleId: scheduleRuns.articleId, scheduleId: scheduleRuns.scheduleId })
+      .from(scheduleRuns)
+      .where(eq(scheduleRuns.scheduleId, args.contextId))
+      .orderBy(desc(scheduleRuns.startedAt))
+      .limit(lastN);
+  } else if (args.contextMode === "single" && args.contextId) {
+    // Finn artikler tilhørende dette plan-item via blueprints og hent
+    // tilhørende runs. Hvis ingen tidligere runs finnes for plan-item-en
+    // faller vi tilbake til siste N globale runs slik at vi alltid har
+    // noe å foreslå.
+    const blueprintArticleIds = await db
+      .select({ articleId: articleBlueprints.articleId })
+      .from(articleBlueprints)
+      .where(eq(articleBlueprints.contentPlanItemId, args.contextId));
+    const articleIdList = blueprintArticleIds.map(b => b.articleId).filter((id): id is string => Boolean(id));
+    if (articleIdList.length > 0) {
+      runs = await db
+        .select({ id: scheduleRuns.id, articleId: scheduleRuns.articleId, scheduleId: scheduleRuns.scheduleId })
         .from(scheduleRuns)
-        .where(eq(scheduleRuns.scheduleId, args.contextId))
+        .where(inArray(scheduleRuns.articleId, articleIdList))
         .orderBy(desc(scheduleRuns.startedAt))
-        .limit(lastN)
-    : await baseQuery;
+        .limit(lastN);
+    } else {
+      runs = await db
+        .select({ id: scheduleRuns.id, articleId: scheduleRuns.articleId, scheduleId: scheduleRuns.scheduleId })
+        .from(scheduleRuns)
+        .orderBy(desc(scheduleRuns.startedAt))
+        .limit(lastN);
+    }
+  } else {
+    runs = await db
+      .select({ id: scheduleRuns.id, articleId: scheduleRuns.articleId, scheduleId: scheduleRuns.scheduleId })
+      .from(scheduleRuns)
+      .orderBy(desc(scheduleRuns.startedAt))
+      .limit(lastN);
+  }
 
   const scheduleRunIds = runs.map(r => r.id);
   const articleIds = runs.map(r => r.articleId).filter((id): id is string => Boolean(id));
 
-  const [imageQuality, manualEdits, clusterGaps, activeRules] = await Promise.all([
+  const [imageQuality, manualEdits, clusterGaps, novelty, activeRules] = await Promise.all([
     loadImageQualityAggregate(articleIds),
     loadManualEditsAggregate(articleIds),
     loadClusterGaps(),
+    loadNoveltyAggregate(articleIds),
     db
       .select({ rule: aiFeedbackRules.rule })
       .from(aiFeedbackRules)
@@ -337,6 +477,7 @@ export async function computeRunSuggestions(
     imageQuality,
     manualEdits,
     clusterGaps,
+    novelty,
     activeRuleTexts: activeRules.map(r => r.rule),
   };
 

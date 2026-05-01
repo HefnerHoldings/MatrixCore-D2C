@@ -512,6 +512,10 @@ export function registerPipelineSettingsRoutes(app: Express) {
             ...(!process.env.OPENAI_API_KEY ? ["OPENAI_API_KEY mangler (AI-bilder)"] : []),
           ],
         },
+        current: {
+          promptNoveltyThreshold: settings?.promptNoveltyThreshold ?? null,
+          articleNoveltyThreshold: settings?.articleNoveltyThreshold ?? null,
+        },
       });
     } catch (error: unknown) {
       logger.error("ContentPipeline", "Wizard recommendations error", { error: String(error) });
@@ -528,6 +532,7 @@ export function registerPipelineSettingsRoutes(app: Express) {
         articleTypeDistribution,
         autoGenerateProposals, autoPublish, researchEnabled,
         pillarFrequency, researchFrequency,
+        promptNoveltyThreshold, articleNoveltyThreshold,
       } = req.body;
 
       const settingsData: Record<string, unknown> = {};
@@ -549,6 +554,8 @@ export function registerPipelineSettingsRoutes(app: Express) {
       if (researchEnabled !== undefined) settingsData.researchEnabled = researchEnabled;
       if (pillarFrequency !== undefined) settingsData.pillarFrequency = pillarFrequency;
       if (researchFrequency !== undefined) settingsData.researchFrequency = researchFrequency;
+      if (promptNoveltyThreshold !== undefined) settingsData.promptNoveltyThreshold = promptNoveltyThreshold;
+      if (articleNoveltyThreshold !== undefined) settingsData.articleNoveltyThreshold = articleNoveltyThreshold;
 
       const saved = await storage.upsertPipelineSettings(settingsData);
 

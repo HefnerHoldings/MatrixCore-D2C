@@ -12,6 +12,7 @@ import {
   topicClusters,
 } from "@shared/schema";
 import { isValidId } from "./shared";
+import type { WidgetSuggestion } from "@shared/schema";
 import { reviseArticleSection, generateArticleRefresh } from "../anthropic";
 import { runFullCritic, type CriticInput, type CriticResult } from "../engines/critic-engine";
 import { logger } from "../logger";
@@ -100,6 +101,33 @@ function buildCriticInput(article: {
     funnelStage: inferFunnelStage(article),
     platform: "blog",
   };
+}
+
+// Task #637 — typesikker parsing av lagrede widget-forslag (jsonb).
+// Filtrerer bort poster som ikke matcher schema-en for å unngå any-cast.
+const VALID_WIDGET_POSITIONS: ReadonlySet<WidgetSuggestion["position"]> = new Set([
+  "before-first-h2",
+  "after-first-h2",
+  "before-h2-index",
+  "after-h2-index",
+  "end-of-article",
+]);
+
+function isWidgetSuggestion(value: unknown): value is WidgetSuggestion {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.widgetType === "string" &&
+    typeof v.position === "string" &&
+    VALID_WIDGET_POSITIONS.has(v.position as WidgetSuggestion["position"]) &&
+    typeof v.confidence === "number" &&
+    typeof v.reason === "string"
+  );
+}
+
+function parseStoredWidgetSuggestions(raw: unknown): WidgetSuggestion[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isWidgetSuggestion);
 }
 
 export function registerArticleHubRoutes(app: Express): void {
@@ -251,23 +279,141 @@ export function registerArticleHubRoutes(app: Express): void {
     }
   });
 
+  // Task #637 — novelty-rapport for artikkel (cached + force-refresh)
+  app.get("/api/admin/article-hub/:articleId/novelty", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      const refresh = req.query.refresh === "1" || req.query.refresh === "true";
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      if (!refresh && article.noveltyReport) return res.json(article.noveltyReport);
+
+      const { computeArticleNovelty, persistArticleNovelty } = await import("../engines/novelty-engine");
+      const result = await computeArticleNovelty(articleId, article.content || "", article.title);
+      if (!result) return res.status(503).json({ error: "Embedding-tjenesten svarte ikke" });
+      await persistArticleNovelty(articleId, result, article.content || "", article.title);
+      res.json(result.report);
+    } catch (error) {
+      logger.error("ArticleHub", "Novelty fetch error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente novelty-rapport" });
+    }
+  });
+
+  // Task #637 — widget-forslag for artikkel (genererer hver gang fra HTML)
+  app.get("/api/admin/article-hub/:articleId/widget-suggestions", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { recommendWidgets } = await import("../engines/widget-recommender");
+      const stored = parseStoredWidgetSuggestions(article.widgetSuggestions);
+      const fresh = recommendWidgets(article.content || "");
+      // Task #637 — bevar "injected"-flagg ved å matche på en stabil
+      // sammensatt nøkkel (widgetType + position + h2Index + reason). En
+      // ren widgetType-nøkkel er ikke unik nok: samme type kan dukke opp
+      // ved flere h2-indekser eller med ulike begrunnelser, og en injisert
+      // forekomst skulle da feilaktig "smitte" på et nytt forslag.
+      const keyOf = (s: WidgetSuggestion) =>
+        `${s.widgetType}|${s.position}|${s.h2Index ?? -1}|${s.reason}`;
+      const injectedKeys = new Map<string, string | undefined>();
+      for (const s of stored) {
+        if (s.injected === true) injectedKeys.set(keyOf(s), s.injectedAt);
+      }
+      const merged: WidgetSuggestion[] = fresh.map((s) => {
+        const k = keyOf(s);
+        if (injectedKeys.has(k)) {
+          return { ...s, injected: true, injectedAt: injectedKeys.get(k) };
+        }
+        return s;
+      });
+      await db.update(articles).set({ widgetSuggestions: merged, updatedAt: new Date() }).where(eq(articles.id, articleId));
+      res.json(merged);
+    } catch (error) {
+      logger.error("ArticleHub", "Widget suggestions error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente widget-forslag" });
+    }
+  });
+
+  // Task #637 — manuelt injiser ett widget-forslag
+  app.post("/api/admin/article-hub/:articleId/widget-suggestions/inject", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      const { suggestionIndex } = req.body as { suggestionIndex?: number };
+      if (typeof suggestionIndex !== "number") return res.status(400).json({ error: "Mangler suggestionIndex" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const stored = parseStoredWidgetSuggestions(article.widgetSuggestions);
+      const target = stored[suggestionIndex];
+      if (!target) return res.status(404).json({ error: "Widget-forslag ikke funnet" });
+      if (target.injected === true) return res.status(409).json({ error: "Widgeten er allerede satt inn" });
+
+      const { injectWidget } = await import("../engines/widget-recommender");
+      const newContent = injectWidget(article.content || "", target);
+      const now = new Date().toISOString();
+      const updatedSuggestions = stored.map((s, i) => i === suggestionIndex ? { ...s, injected: true, injectedAt: now } : s);
+
+      await db.update(articles).set({
+        content: newContent,
+        widgetSuggestions: updatedSuggestions,
+        updatedAt: new Date(),
+      }).where(eq(articles.id, articleId));
+
+      await db.insert(aiAuditLogs).values({
+        articleId,
+        action: "widget_inject",
+        userMessage: null,
+        aiResponse: `Satt inn ${target.widgetType} (${target.position})`,
+        suggestionType: "widget",
+        suggestionPreview: target.reason,
+        wasApplied: true,
+        metadata: JSON.stringify(target),
+      });
+
+      res.json({ success: true, suggestion: updatedSuggestions[suggestionIndex] });
+    } catch (error) {
+      logger.error("ArticleHub", "Widget inject error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke sette inn widgeten" });
+    }
+  });
+
   app.post("/api/admin/article-hub/:articleId/fix-segment", requireAdmin, async (req, res) => {
     try {
       const { articleId } = req.params;
       if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
 
-      const { weakness, instruction, target, sectionIndex } = req.body as {
+      const { weakness, instruction, target: rawTarget, sectionIndex: rawSectionIndex } = req.body as {
         weakness?: string;
         instruction?: string;
-        target?: "title" | "excerpt" | "metaTitle" | "metaDescription" | "shortAnswer" | "section";
+        target?: "title" | "excerpt" | "metaTitle" | "metaDescription" | "shortAnswer" | "section" | "intro" | "conclusion";
         sectionIndex?: number;
       };
 
-      if (!target) return res.status(400).json({ error: "Mangler felt 'target'" });
+      if (!rawTarget) return res.status(400).json({ error: "Mangler felt 'target'" });
       const directive = instruction || weakness || "Forbedre dette segmentet basert på identifisert svakhet";
 
       const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
       if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      // Task #637 — `intro`/`conclusion` mapper til første/siste seksjon. Brukes
+      // av NoveltyPanel når novelty-rapporten flagger høy likhet på et segment.
+      let target: "title" | "excerpt" | "metaTitle" | "metaDescription" | "shortAnswer" | "section" = rawTarget as never;
+      let sectionIndex: number | undefined = rawSectionIndex;
+      if (rawTarget === "intro" || rawTarget === "conclusion") {
+        const allSections = parseSections(article.content || "");
+        if (allSections.length === 0) {
+          return res.status(400).json({ error: "Artikkelen har ingen seksjoner å skrive om" });
+        }
+        target = "section";
+        sectionIndex = rawTarget === "intro" ? allSections[0].index : allSections[allSections.length - 1].index;
+      }
 
       let revised: string | null = null;
       let updateField: string | null = null;

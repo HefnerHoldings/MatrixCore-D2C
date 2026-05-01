@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { z } from "zod";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
 import {
@@ -28,7 +28,12 @@ const suggestionSchema = z.object({
 });
 
 const acceptSchema = z.object({
+  // Det NYE schedule_runs-id-en wizard nettopp opprettet (fremtidig kjøring).
   scheduleRunId: z.string().min(1),
+  // Task #637 — id-er på de tidligere kjøringene som forslagene ble BEREGNET
+  // fra. Aksepterte forslag persisteres på disse for å bevare semantikken
+  // "siste kjøring som leverte data → forslag akseptert".
+  analyzedRunIds: z.array(z.string().min(1)).max(3).optional(),
   suggestions: z.array(suggestionSchema).min(0).max(8),
 });
 
@@ -61,10 +66,11 @@ export function registerAutomationSuggestionRoutes(app: Express): void {
       if (!parsed.success) {
         return res.status(400).json({ error: "Ugyldig payload", details: parsed.error.flatten() });
       }
-      const { scheduleRunId, suggestions } = parsed.data;
+      const { scheduleRunId, analyzedRunIds, suggestions } = parsed.data;
       if (!isValidId(scheduleRunId)) {
         return res.status(400).json({ error: "Ugyldig scheduleRunId" });
       }
+      const cleanAnalyzed = (analyzedRunIds ?? []).filter(id => isValidId(id));
 
       const [run] = await db
         .select({ id: scheduleRuns.id })
@@ -79,10 +85,15 @@ export function registerAutomationSuggestionRoutes(app: Express): void {
       let settingsSnapshot: Record<string, unknown> | null = null;
 
       for (const suggestion of suggestions) {
-        if (suggestion.type === "rule_manual_edit") {
+        // Task #637 — strategi-regler (manuell redigering ELLER novelty-diversifisering)
+        // lagres som AI-regel i ai_feedback_rules.
+        if (suggestion.type === "rule_manual_edit" || suggestion.type === "rule_novelty_diversify") {
           const ruleText = String(suggestion.payload.ruleText ?? suggestion.label);
           const category = typeof suggestion.payload.category === "string" ? suggestion.payload.category : null;
           const weight = typeof suggestion.payload.weight === "number" ? suggestion.payload.weight : 5;
+          const ruleType = suggestion.type === "rule_novelty_diversify"
+            ? "strategy"
+            : category === "tone" ? "tone" : "style";
 
           const existing = await db
             .select({ id: aiFeedbackRules.id })
@@ -98,7 +109,7 @@ export function registerAutomationSuggestionRoutes(app: Express): void {
             .insert(aiFeedbackRules)
             .values({
               rule: ruleText,
-              ruleType: category === "tone" ? "tone" : "style",
+              ruleType,
               sourceType: "run_suggestion",
               sourceId: scheduleRunId,
               category,
@@ -107,8 +118,9 @@ export function registerAutomationSuggestionRoutes(app: Express): void {
             })
             .returning({ id: aiFeedbackRules.id, rule: aiFeedbackRules.rule });
           if (created) createdRules.push(created);
-        } else if (suggestion.type === "config_image_variants") {
-          const settingKey = String(suggestion.payload.settingKey ?? "visualEngineV2Variants");
+        } else if (suggestion.type === "config_image_variants" || suggestion.type === "config_novelty_threshold") {
+          const settingKey = String(suggestion.payload.settingKey ?? "");
+          if (!settingKey) continue;
           const toValue = Number(suggestion.payload.toValue);
           if (!Number.isFinite(toValue)) continue;
 
@@ -123,16 +135,32 @@ export function registerAutomationSuggestionRoutes(app: Express): void {
         // they are surfaced to the wizard and persisted via suggestionsAccepted below.
       }
 
+      // Task #637 — skriv aksepterte forslag både til den NYE kjøringen
+      // (slik at fremtidig kjøring vet hvilke forslag den er konfigurert
+      // med) og til de ANALYSERTE kjøringene (slik at vi har en gyldig
+      // bevisbane: "denne kjøringen leverte data → forslag akseptert").
       await db
         .update(scheduleRuns)
         .set({ suggestionsAccepted: suggestions as ScheduleRunSuggestion[] })
         .where(eq(scheduleRuns.id, scheduleRunId));
+      const persistedToAnalyzed: string[] = [];
+      if (cleanAnalyzed.length > 0) {
+        const targetIds = cleanAnalyzed.filter(id => id !== scheduleRunId);
+        if (targetIds.length > 0) {
+          await db
+            .update(scheduleRuns)
+            .set({ suggestionsAccepted: suggestions as ScheduleRunSuggestion[] })
+            .where(inArray(scheduleRuns.id, targetIds));
+          persistedToAnalyzed.push(...targetIds);
+        }
+      }
 
       res.json({
         ok: true,
         createdRules,
         settingsSnapshot,
         acceptedCount: suggestions.length,
+        persistedToAnalyzed,
       });
     } catch (err: unknown) {
       logger.error("AutomationSuggestions", "Failed to accept suggestions", { error: String(err) });

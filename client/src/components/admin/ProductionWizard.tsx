@@ -57,6 +57,8 @@ export function ProductionWizard({
     researchEnabled: true,
     pillarFrequency: 2,
     researchFrequency: 1,
+    promptNoveltyThreshold: 0.85,
+    articleNoveltyThreshold: 0.82,
   });
 
   const { data: recs, isLoading: recsLoading } = useQuery<WizardRecommendations>({
@@ -65,6 +67,28 @@ export function ProductionWizard({
     enabled: open,
     staleTime: 60000,
   });
+
+  // Task #637 — hydrer novelty-tersklene fra lagrede pipeline_settings når
+  // wizard åpnes, slik at "Lagre" ikke uforvarende overskriver eksisterende
+  // verdier med default-verdiene 0.85/0.82.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      setHydrated(false);
+      return;
+    }
+    if (hydrated || !recs?.current) return;
+    setState(prev => ({
+      ...prev,
+      promptNoveltyThreshold: typeof recs.current!.promptNoveltyThreshold === "number"
+        ? recs.current!.promptNoveltyThreshold
+        : prev.promptNoveltyThreshold,
+      articleNoveltyThreshold: typeof recs.current!.articleNoveltyThreshold === "number"
+        ? recs.current!.articleNoveltyThreshold
+        : prev.articleNoveltyThreshold,
+    }));
+    setHydrated(true);
+  }, [open, recs, hydrated]);
 
   const completeMutation = useMutation({
     mutationFn: (data: WizardState) =>

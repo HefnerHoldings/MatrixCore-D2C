@@ -91,6 +91,10 @@ export interface WizardRecommendations {
     avgRecentSeoScore: number;
     missingRequirements: string[];
   };
+  current?: {
+    promptNoveltyThreshold: number | null;
+    articleNoveltyThreshold: number | null;
+  };
 }
 
 export interface WizardState {
@@ -112,6 +116,9 @@ export interface WizardState {
   researchEnabled: boolean;
   pillarFrequency: number;
   researchFrequency: number;
+  // Task #637 — novelty-tersklene speiler `pipeline_settings.{prompt,article}_novelty_threshold`.
+  promptNoveltyThreshold: number;
+  articleNoveltyThreshold: number;
 }
 
 export const DAYS_OF_WEEK = [

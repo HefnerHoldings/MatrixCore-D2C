@@ -1162,3 +1162,60 @@ Alle tre flater renderer felles forklarings-banner og krysslenker fra
 ser hvordan de tre systemene henger sammen og kan hoppe direkte mellom
 dem. Datamodellene er ikke slått sammen — flata er rent organisatorisk +
 en ny system_settings-nøkkel for AI-stemme-overstyringer.
+
+## Task #637 — Smartere auto-publisering (Mai 2026)
+Innholds-pipelinen får et nytt novelty- og widget-lag som beskytter auto-publiserte
+artikler mot å gjenta seg selv og styrker layouten uten ekstra LLM-kall.
+
+**Schema (`shared/schema/{content,core}.ts`):**
+- Nye felt `articles.novelty_report` (jsonb) og `articles.widget_suggestions` (jsonb).
+- `article_blueprints.novelty_report` (jsonb) — beregnes ved upsert av brief.
+- `pipeline_settings.prompt_novelty_threshold` (default `0.85`) og
+  `article_novelty_threshold` (default `0.82`) — terskler for når status går
+  fra grønn → gul → rød.
+- Nye tabeller `prompt_embeddings` og `article_embeddings` lagrer
+  `text-embedding-3-small`-vektorer pr. brief / artikkel-seksjon
+  (`kind ∈ {full,intro,conclusion}`) for cosine-sammenligning.
+- Delte typer: `NoveltyReport`, `NoveltyNeighbor`, `WidgetSuggestion`,
+  `WIDGET_TYPES`, `WidgetPosition` i `shared/schema/content.ts`.
+
+**Motorer (`server/engines/`):**
+- `novelty-engine.ts` — `computePromptNovelty`, `computeArticleNovelty`,
+  `persistArticleNovelty`, `getBlueprintNoveltyReport`,
+  `buildBlueprintPromptText`. Bygger embeddings via
+  `getEmbedding`/`cosineSimilarity` fra `visual-engine-v2` og produserer
+  status + topp-3 naboer + Bokmål-forslag.
+- `widget-recommender.ts` — heuristisk regelmotor (ingen LLM) som matcher
+  artikkel-strukturen mot de 12 eksisterende widget-typene
+  (toc, stats, accordion, pros-cons, callout, checklist, cta,
+  related-content, testimonial, image-gallery, embed, column-layout).
+  `recommendWidgets` returnerer forslag med konfidens, og
+  `autoInjectHighConfidence` (terskel `0.8`) injiserer trygt der widgeten
+  ikke allerede finnes.
+
+**Pipeline-kroker:**
+- `server/routes/blueprints.ts` POST upsert → `computePromptNovelty` lagres
+  på blueprintet. Ny `GET /api/admin/blueprints/:id/novelty?refresh=`.
+- `server/scheduler/content-generation.ts` — etter bilder, før SEO-scoring:
+  beregner novelty + widget-forslag, persisterer embeddings/rapport, og
+  hvis status=red kjøres `reviseArticleSection` på første `<p>` (intro) og
+  siste `<p>` (konklusjon), embeddinger regnes på nytt og
+  `autoRegenAttempted`-flagget settes (én forsøk pr. kjøring).
+- `server/routes/article-hub.ts` eksponerer `GET /novelty`,
+  `GET /widget-suggestions` og `POST /widget-suggestions/inject`
+  (med `aiAuditLogs`-rad for hver injeksjon).
+
+**Wizard-UI:**
+- `AutomationWizard.tsx` Step2Brief — viser et fargekodet novelty-banner
+  (grønn/gul/rød med likhets-%) når et planpunkt har en blueprint.
+- `ProductionWizard-steps.tsx` Step "Innholdsstrategi" — to nye slidere
+  for `promptNoveltyThreshold` og `articleNoveltyThreshold` (50–99 %),
+  speilet til `pipeline_settings` via `/api/admin/pipeline/wizard/complete`.
+- `client/src/components/admin/article-hub/NoveltyPanel.tsx` viser
+  novelty-status, naboer og widget-forslag i Tools-sidepanelet.
+
+**Forslagsmotor:**
+- `server/services/automation/suggestions.ts` får
+  `suggestNoveltyThresholdAdjust` (`type: "config_novelty_threshold"`) +
+  `loadNoveltyAggregate` som teller røde rapporter pr. siste schedule-run
+  og foreslår å senke artikkel-terskelen 0.03 om gangen ned til `0.7`.

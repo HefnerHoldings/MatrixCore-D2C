@@ -290,10 +290,138 @@ export const pipelineSettings = pgTable("pipeline_settings", {
   useVisualEngineV2: boolean("use_visual_engine_v2").default(false),
   visualEngineV2Variants: integer("visual_engine_v2_variants").default(3),
   visualEngineV2SimilarityThreshold: real("visual_engine_v2_similarity_threshold").default(0.85),
+  // Task #637 — text novelty thresholds. Verdier i [0,1]. Score over rød terskel
+  // utløser auto-regen av intro+konklusjon. Score mellom gul og rød markeres
+  // for visning. Samme cosine-skala som visualEngineV2SimilarityThreshold.
+  promptNoveltyThreshold: real("prompt_novelty_threshold").default(0.85),
+  articleNoveltyThreshold: real("article_novelty_threshold").default(0.82),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
 export type PipelineSettings = typeof pipelineSettings.$inferSelect;
+
+// ----------------------------------------------------------------------------
+// Task #637 — Novelty engine + smart widget recommender
+// ----------------------------------------------------------------------------
+
+export interface NoveltyNeighbor {
+  /** ID of either an article or an article_blueprint depending on context */
+  id: string;
+  /** Display title for the neighbor (article title eller blueprint angle/topic) */
+  title: string;
+  /** Cosine similarity (0–1) — høyere = likere */
+  similarity: number;
+  /** Hva slags embedding ble sammenliknet */
+  kind?: "prompt" | "article" | "intro" | "conclusion";
+  /** Optional URL/slug for at frontend kan dyplinke til naboen */
+  slug?: string | null;
+}
+
+export type NoveltyStatus = "green" | "yellow" | "red";
+
+export interface NoveltyReport {
+  /** Maksimal cosine similarity mot historiske embeddings (0–1) */
+  score: number;
+  /** Trafikk-lys-status. Bestemmes av tersklene i pipeline_settings */
+  status: NoveltyStatus;
+  /** Tersklene som ble brukt da rapporten ble beregnet */
+  thresholds: { yellow: number; red: number };
+  /** Hva slags rapport: prompt-nivå (blueprint) eller artikkel-nivå */
+  scope: "prompt" | "article";
+  /** Topp 5 nærmeste naboer i historisk korpus */
+  nearestNeighbors: NoveltyNeighbor[];
+  /** Konkrete forslag på bokmål — hva brukeren bør endre */
+  suggestion: string | null;
+  /** Hvis scope === 'article', brytt ned per segment slik at vi kan vise
+   *  "Skriv om intro/konklusjon" CTA på riktig sted */
+  segments?: {
+    intro: { score: number; status: NoveltyStatus };
+    conclusion: { score: number; status: NoveltyStatus };
+  };
+  /** Om auto-regen ble forsøkt etter rød rapport (kun artikkel-scope) */
+  autoRegenAttempted?: boolean;
+  computedAt: string;
+}
+
+/** Hva slags Tiptap-widget anbefaleren foreslår.
+ *  Bruker samme `data-type`-verdier som editor-widgets/*.tsx eksporterer. */
+export const WIDGET_TYPES = [
+  "toc-widget",
+  "stats-widget",
+  "accordion-widget",
+  "pros-cons-widget",
+  "callout",
+  "checklist-widget",
+  "cta-widget",
+  "related-content-widget",
+  "testimonial-widget",
+  "image-gallery-widget",
+  "embed-widget",
+  "column-layout",
+] as const;
+export type WidgetType = typeof WIDGET_TYPES[number];
+
+/** Hvor i artikkel-HTML widgeten skal injiseres. */
+export type WidgetPosition =
+  | "before-first-h2"
+  | "after-first-h2"
+  | "before-h2-index"
+  | "after-h2-index"
+  | "end-of-article";
+
+export interface WidgetSuggestion {
+  widgetType: WidgetType;
+  position: WidgetPosition;
+  /** For *-h2-index posisjoner: hvilken H2 (0-basert). Ignoreres ellers. */
+  h2Index?: number;
+  /** 0–1, høyere = sterkere anbefaling. >0.8 auto-injiseres. */
+  confidence: number;
+  /** Menneskelig forklaring på bokmål */
+  reason: string;
+  /** Tiptap data-attributter som widgeten trenger (varierer per type) */
+  attrs?: Record<string, string>;
+  /** Indre HTML (li, dt etc.) — ferdig generert ved injeksjon */
+  bodyHtml?: string;
+  injected: boolean;
+  injectedAt?: string;
+}
+
+export const promptEmbeddings = pgTable("prompt_embeddings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  blueprintId: varchar("blueprint_id").references(() => articleBlueprints.id, { onDelete: "cascade" }).notNull(),
+  /** Råteksten embeddingen ble laget av (topic + angle + hook + outline-headers).
+   *  Lagres slik at vi kan re-validere ved threshold-endring. */
+  promptText: text("prompt_text").notNull(),
+  embedding: jsonb("embedding").$type<number[]>().notNull(),
+  model: text("model").notNull().default("text-embedding-3-small"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("prompt_embeddings_blueprint_idx").on(table.blueprintId),
+  index("prompt_embeddings_created_idx").on(table.createdAt),
+]);
+
+export type PromptEmbedding = typeof promptEmbeddings.$inferSelect;
+
+export const ARTICLE_EMBEDDING_KINDS = ["full", "intro", "conclusion"] as const;
+export type ArticleEmbeddingKind = typeof ARTICLE_EMBEDDING_KINDS[number];
+
+export const articleEmbeddings = pgTable("article_embeddings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").references(() => articles.id, { onDelete: "cascade" }).notNull(),
+  /** "full" = hele teksten, "intro"/"conclusion" = første/siste 800 tegn */
+  kind: text("kind").notNull(),
+  /** Tekst-snutten embeddingen ble laget av (debug + reprosessering) */
+  sourceText: text("source_text").notNull(),
+  embedding: jsonb("embedding").$type<number[]>().notNull(),
+  model: text("model").notNull().default("text-embedding-3-small"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("article_embeddings_article_idx").on(table.articleId),
+  index("article_embeddings_kind_idx").on(table.kind),
+  index("article_embeddings_created_idx").on(table.createdAt),
+]);
+
+export type ArticleEmbedding = typeof articleEmbeddings.$inferSelect;
 
 export const articleVersions = pgTable("article_versions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -588,6 +716,8 @@ export const articleBlueprints = pgTable("article_blueprints", {
   status: text("status").default("draft").notNull(),
   approvedAt: timestamp("approved_at"),
   usedAt: timestamp("used_at"),
+  // Task #637 — novelty rapport for selve blueprintet (prompt-nivå)
+  noveltyReport: jsonb("novelty_report").$type<NoveltyReport>(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

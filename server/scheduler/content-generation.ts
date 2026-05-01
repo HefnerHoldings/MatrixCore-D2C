@@ -2,9 +2,9 @@ import { storage } from "../storage";
 import { generateArticle, generateArticleCTA, generateArticleComplete, generatePerformanceInsights, generateArticleRefresh, enhanceWithInternalLinks } from "../anthropic";
 import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
 import type { ContentSchedule } from "@shared/schema";
+import { contentPlanItems, articles, magicLinks, pipelineSettings, users, aiFeedbackRules, pageViews } from "@shared/schema";
 import { db } from "../db";
 import { eq, and, lte, sql, gte, inArray, lt } from "drizzle-orm";
-import { contentPlanItems, articles, magicLinks, pipelineSettings, users, aiFeedbackRules, pageViews } from "@shared/schema";
 import { sendReviewEmail } from "../email";
 import crypto from "crypto";
 import { logger } from "../logger";
@@ -257,6 +257,20 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
       : featuredImageOk || contextualImagesOk ? "partial"
       : "failed";
     await storage.updateArticle(article.id, { imageStatus });
+
+    // Task #637 — novelty-sjekk + smart widget-anbefaler. Felles helper
+    // brukes av både denne flyten og auto-pipelinen i content-pipeline.ts
+    // slik at scheduler-genererte artikler ikke omgår kvalitets-laget.
+    {
+      const { runNoveltyAndWidgetPostprocess } = await import("./novelty-widget-postprocess");
+      const result = await runNoveltyAndWidgetPostprocess({
+        articleId: article.id,
+        title: fullArticle.title,
+        content: currentContent,
+        setStage,
+      });
+      currentContent = result.content;
+    }
 
     await setStage("Beregner SEO-score...");
     try {

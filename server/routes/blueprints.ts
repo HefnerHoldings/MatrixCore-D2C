@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { z } from "zod";
-import { eq, and, desc, ne } from "drizzle-orm";
+import { eq, and, desc, ne, inArray, type SQL } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
 import {
@@ -20,6 +20,7 @@ import {
 } from "@shared/schema";
 import { logger } from "../logger";
 import { routeModelCall, parseJsonArray } from "../engines/model-router";
+import { computePromptNovelty, buildBlueprintPromptText, getBlueprintNoveltyReport } from "../engines/novelty-engine";
 
 const SOURCE_LIBRARY: Array<{ name: string; url: string; authority: number; tags: string[] }> = [
   { name: "PubMed", url: "https://pubmed.ncbi.nlm.nih.gov", authority: 95, tags: ["betakaroten", "vitamin", "carotenoid", "klinisk", "studie", "forskning"] },
@@ -558,6 +559,69 @@ export function registerBlueprintRoutes(app: Express): void {
     }
   });
 
+  // Task #637 — aggregert novelty-status for et batch (weekly/campaign-modus i wizard)
+  // VIKTIG: Må deklareres FØR `/:id`-rutene, ellers vil Express matche
+  // "aggregate-novelty" som en :id-parameter.
+  app.get("/api/admin/blueprints/aggregate-novelty", requireAdmin, async (req, res) => {
+    try {
+      const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 5));
+      const clusterId = req.query.clusterId ? String(req.query.clusterId) : null;
+
+      // Hvilke planoppføringer skal vi se på? "Approved" planpunkter som ikke er
+      // publisert ennå. Hvis clusterId er satt (campaign-modus) avgrenses det
+      // via cluster-pilarens planoppføringer (pillarArticleId).
+      const conditions: SQL[] = [eq(contentPlanItems.status, "approved")];
+      if (clusterId) {
+        const [cluster] = await db.select({ pillarArticleId: topicClusters.pillarArticleId })
+          .from(topicClusters).where(eq(topicClusters.id, clusterId)).limit(1);
+        if (cluster?.pillarArticleId) {
+          conditions.push(eq(contentPlanItems.pillarArticleId, cluster.pillarArticleId));
+        }
+      }
+      const items = await db.select({ id: contentPlanItems.id, searchPhrase: contentPlanItems.searchPhrase })
+        .from(contentPlanItems)
+        .where(and(...conditions))
+        .orderBy(desc(contentPlanItems.createdAt))
+        .limit(limit);
+
+      if (items.length === 0) return res.json({ total: 0, green: 0, yellow: 0, red: 0, items: [] });
+
+      const planIds = items.map(i => i.id);
+      const blueprints = await db.select({
+        id: articleBlueprints.id,
+        contentPlanItemId: articleBlueprints.contentPlanItemId,
+        noveltyReport: articleBlueprints.noveltyReport,
+        angleTitle: articleBlueprints.angleTitle,
+      }).from(articleBlueprints)
+        .where(and(
+          inArray(articleBlueprints.contentPlanItemId, planIds),
+          ne(articleBlueprints.status, "archived"),
+        ));
+
+      let green = 0, yellow = 0, red = 0;
+      const out = items.map(item => {
+        const bp = blueprints.find(b => b.contentPlanItemId === item.id);
+        const report = bp?.noveltyReport;
+        if (report?.status === "green") green++;
+        else if (report?.status === "yellow") yellow++;
+        else if (report?.status === "red") red++;
+        return {
+          planItemId: item.id,
+          searchPhrase: item.searchPhrase,
+          blueprintId: bp?.id ?? null,
+          angleTitle: bp?.angleTitle ?? null,
+          status: report?.status ?? null,
+          score: report?.score ?? null,
+        };
+      });
+
+      res.json({ total: items.length, green, yellow, red, items: out });
+    } catch (err: unknown) {
+      logger.error("Blueprints", "Aggregate novelty failed", { error: String(err) });
+      res.status(500).json({ message: "Kunne ikke hente aggregert novelty" });
+    }
+  });
+
   // Get blueprint by id
   app.get("/api/admin/blueprints/:id", requireAdmin, async (req, res) => {
     try {
@@ -567,6 +631,29 @@ export function registerBlueprintRoutes(app: Express): void {
     } catch (err: unknown) {
       logger.error("Blueprints", "Read failed", { error: String(err) });
       res.status(500).json({ message: "Kunne ikke hente blueprint" });
+    }
+  });
+
+  // Task #637 — hent (eller re-beregn) novelty-rapport for blueprint
+  app.get("/api/admin/blueprints/:id/novelty", requireAdmin, async (req, res) => {
+    try {
+      const refresh = req.query.refresh === "1" || req.query.refresh === "true";
+      if (!refresh) {
+        const cached = await getBlueprintNoveltyReport(req.params.id);
+        if (cached) return res.json(cached);
+      }
+      const [bp] = await db.select().from(articleBlueprints).where(eq(articleBlueprints.id, req.params.id)).limit(1);
+      if (!bp) return res.status(404).json({ message: "Blueprint ikke funnet" });
+      const promptText = buildBlueprintPromptText(bp);
+      const report = await computePromptNovelty(bp.id, promptText);
+      if (!report) return res.status(503).json({ message: "Kunne ikke beregne novelty (mangler embedding-tjeneste)" });
+      await db.update(articleBlueprints)
+        .set({ noveltyReport: report, updatedAt: new Date() })
+        .where(eq(articleBlueprints.id, bp.id));
+      res.json(report);
+    } catch (err: unknown) {
+      logger.error("Blueprints", "Novelty fetch failed", { error: String(err) });
+      res.status(500).json({ message: "Kunne ikke hente novelty-rapport" });
     }
   });
 
@@ -616,6 +703,7 @@ export function registerBlueprintRoutes(app: Express): void {
 
       const cost = estimateCost(data.articleLengthOverride || planItem.articleLengthOverride, data.variantsCount || planItem.variantsCount || 1);
 
+      let result: ArticleBlueprint;
       if (existing) {
         const [updated] = await db.update(articleBlueprints).set({
           ...data,
@@ -623,16 +711,37 @@ export function registerBlueprintRoutes(app: Express): void {
           estimatedTimeMinutes: data.estimatedTimeMinutes ?? cost.minutes,
           updatedAt: new Date(),
         }).where(eq(articleBlueprints.id, existing.id)).returning();
-        return res.json(updated);
+        result = updated;
+      } else {
+        const [created] = await db.insert(articleBlueprints).values({
+          ...data,
+          estimatedCostNok: data.estimatedCostNok ?? cost.costNok,
+          estimatedTimeMinutes: data.estimatedTimeMinutes ?? cost.minutes,
+          status: data.status || "draft",
+        }).returning();
+        result = created;
       }
 
-      const [created] = await db.insert(articleBlueprints).values({
-        ...data,
-        estimatedCostNok: data.estimatedCostNok ?? cost.costNok,
-        estimatedTimeMinutes: data.estimatedTimeMinutes ?? cost.minutes,
-        status: data.status || "draft",
-      }).returning();
-      res.json(created);
+      // Task #637 — beregn prompt-novelty asynkront, men vent et øyeblikk så
+      // første kall fra UI får rapport tilgjengelig. Feiler stille om OpenAI
+      // ikke svarer; rapporten kan hentes senere via GET .../novelty.
+      try {
+        const promptText = buildBlueprintPromptText(result);
+        if (promptText.length >= 10) {
+          const report = await computePromptNovelty(result.id, promptText);
+          if (report) {
+            const [withReport] = await db.update(articleBlueprints)
+              .set({ noveltyReport: report, updatedAt: new Date() })
+              .where(eq(articleBlueprints.id, result.id))
+              .returning();
+            result = withReport;
+          }
+        }
+      } catch (err) {
+        logger.warn("Blueprints", "Prompt novelty compute failed", { error: String(err), id: result.id });
+      }
+
+      res.json(result);
     } catch (err: unknown) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: "Ugyldig data", errors: err.errors });
       logger.error("Blueprints", "Create failed", { error: String(err) });

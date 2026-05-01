@@ -458,6 +458,50 @@ export function StepStrategy({
               })}
             </div>
           </div>
+
+          {/* Task #637 — novelty-terskler for auto-publisering */}
+          <div className="border border-stone-200 p-3 bg-stone-50/40 space-y-3">
+            <div>
+              <div className="text-xs font-semibold text-stone-700 mb-0.5">Novelty-terskler (auto-publisering)</div>
+              <p className="text-[11px] text-stone-500">Høyere terskel = strengere krav til unik vinkel før publisering.</p>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-medium text-stone-600">Brief / vinkel</label>
+                <span className="text-[11px] tabular-nums text-stone-700">
+                  {(state.promptNoveltyThreshold * 100).toFixed(0)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={50}
+                max={99}
+                value={Math.round(state.promptNoveltyThreshold * 100)}
+                onChange={(e) => update("promptNoveltyThreshold", Number(e.target.value) / 100)}
+                className="w-full accent-[#D4AF37]"
+                data-testid="slider-prompt-novelty-threshold"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-medium text-stone-600">Ferdig artikkel</label>
+                <span className="text-[11px] tabular-nums text-stone-700">
+                  {(state.articleNoveltyThreshold * 100).toFixed(0)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={50}
+                max={99}
+                value={Math.round(state.articleNoveltyThreshold * 100)}
+                onChange={(e) => update("articleNoveltyThreshold", Number(e.target.value) / 100)}
+                className="w-full accent-[#D4AF37]"
+                data-testid="slider-article-novelty-threshold"
+              />
+            </div>
+          </div>
         </div>
 
         <div className="lg:col-span-2 space-y-3">
