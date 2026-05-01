@@ -295,6 +295,17 @@ export const pipelineSettings = pgTable("pipeline_settings", {
   // for visning. Samme cosine-skala som visualEngineV2SimilarityThreshold.
   promptNoveltyThreshold: real("prompt_novelty_threshold").default(0.85),
   articleNoveltyThreshold: real("article_novelty_threshold").default(0.82),
+  // Task #662 — terskler for daglig kvalitets-varsling.
+  // `noveltyRedAlertPct`: andel røde novelty-rapporter (0–1) i siste 7 dager
+  //   som utløser varsel når den passeres. Default 0.30 (30 %).
+  // `autoRegenSuccessFloor`: min suksessrate (0–1) for auto-regen — varsel
+  //   utløses når raten faller under terskelen og minst én regen ble forsøkt.
+  //   Default 0.50 (50 %).
+  // `noveltyAlertCooldownHours`: cooldown i timer mellom varsler per terskel
+  //   slik at samme advarsel ikke spammer hver dag. Default 24t.
+  noveltyRedAlertPct: real("novelty_red_alert_pct").default(0.30),
+  autoRegenSuccessFloor: real("auto_regen_success_floor").default(0.50),
+  noveltyAlertCooldownHours: integer("novelty_alert_cooldown_hours").default(24),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

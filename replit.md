@@ -1245,3 +1245,41 @@ artikler mot å gjenta seg selv og styrker layouten uten ekstra LLM-kall.
   `suggestNoveltyThresholdAdjust` (`type: "config_novelty_threshold"`) +
   `loadNoveltyAggregate` som teller røde rapporter pr. siste schedule-run
   og foreslår å senke artikkel-terskelen 0.03 om gangen ned til `0.7`.
+
+## Task #662 — Daglig kvalitets-varsel for novelty-rapporter (Mai 2026)
+Quality-stats-endepunktet eksponerer `novelty.percentages.red` og
+`autoRegenSuccess`, men ingenting varslet redaksjonen automatisk når
+kvaliteten droppet. Task #662 legger på en daglig overvåker som leser
+samme datavindu (siste 7 dager) og varsler Orb + admin (e-post via
+Resend) når terskler passeres.
+
+**Schema (`shared/schema/content.ts`, migrasjon `0015_novelty_quality_alerts.sql`):**
+- `pipeline_settings.novelty_red_alert_pct` (real, default `0.30`) —
+  andel røde rapporter som utløser varsel.
+- `pipeline_settings.auto_regen_success_floor` (real, default `0.50`) —
+  min suksessrate for auto-regen før varsel utløses.
+- `pipeline_settings.novelty_alert_cooldown_hours` (integer, default `24`) —
+  cooldown per terskel via `orb_notifications`-tabellen.
+- Migrasjonen er additiv og idempotent.
+
+**Jobb (`server/scheduler/novelty-quality-alerts.ts`):**
+- `processNoveltyQualityAlerts()` registreres i `runDailyTasks` i
+  `server/scheduler/index.ts` og kjører én gang per dag.
+- Pure helper `evaluateNoveltyAlerts(stats, thresholds)` evaluerer
+  `aggregateQualityStats`-output mot tersklene (gjenbruker funksjonen
+  fra `server/routes/article-hub.ts`). Krever et minimum av rapporter
+  (5 røde/grønne/gule) og forsøk (3 auto-regen) for å unngå støy fra
+  små vinduer.
+- Cooldown er tids-basert: spør `orb_notifications` for siste rad av
+  samme `type` innenfor vinduet, uavhengig av om den er lest. Dette
+  gjør at admin kan kvittere ut et varsel uten å åpne for ny dispatch
+  ved neste daglige kjøring.
+- DB-vinduet konstrueres med `buildNoveltyWindow(7)` (samme helper
+  som quality-stats-endepunktet) slik at scheduler-jobben alltid
+  evaluerer på det samme datasettet som UI-en viser.
+- Dispatch sender Orb-varsel + admin-notifikasjon (`article_review`-
+  type, lenker til `/admin/_shell/article-hub`) + e-post via
+  `sendGenericEmail` til `process.env.ADMIN_EMAIL`. E-post hopper over
+  hvis env mangler.
+- Tester i `server/scheduler/novelty-quality-alerts.test.ts` dekker
+  terskel-evalueringen samt at `runDailyTasks` faktisk kaller jobben.

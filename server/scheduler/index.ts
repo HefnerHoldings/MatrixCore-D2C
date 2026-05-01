@@ -330,6 +330,8 @@ async function runDailyTasks(): Promise<void> {
     // (gated til 1.–3. i måneden mot forrige periode for tidlig-i-måned vindu).
     const { runQuotaAlertCheck } = await import("../services/tenant-billing/quota-alerts");
     const { generateMonthlyInvoices } = await import("../services/tenant-billing/invoice-generator");
+    // Task #662 — daglig sjekk av novelty-rød andel + auto-regen-suksessrate.
+    const { processNoveltyQualityAlerts } = await import("./novelty-quality-alerts");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -348,6 +350,7 @@ async function runDailyTasks(): Promise<void> {
       processDisputeSync(),
       runQuotaAlertCheck(),
       tenantInvoiceTask,
+      processNoveltyQualityAlerts(),
     ]);
 
     const tasks = [
@@ -364,6 +367,7 @@ async function runDailyTasks(): Promise<void> {
       "DisputeSync",
       "TenantQuotaAlertCheck",
       "TenantMonthlyInvoices",
+      "NoveltyQualityAlerts",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
