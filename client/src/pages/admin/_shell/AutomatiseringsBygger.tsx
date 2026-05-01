@@ -251,6 +251,53 @@ function computeDragGuides(dragged: CanvasNode, others: CanvasNode[]): DragGuide
   return { vertical: [...vertical], horizontal: [...horizontal] };
 }
 
+// Task #684 — Når en hjelpelinje (computeDragGuides) ville vist seg for
+// venstre/midt/høyre eller topp/midt/bunn, snapper vi posisjonen helt
+// presist til den linjen i stedet for til 24 px-rutenettet. Slik blir
+// rader og kolonner pikselperfekte uten at brukeren må sikte selv.
+// Velger nærmeste guide per akse (innenfor GUIDE_TOLERANCE) og faller
+// tilbake til snapToGrid hvis ingen guide finnes.
+function snapDragPosition(
+  rawX: number,
+  rawY: number,
+  draggedId: string,
+  others: CanvasNode[],
+): { x: number; y: number } {
+  const dragXs = [
+    { offset: 0, value: rawX },
+    { offset: NODE_W / 2, value: rawX + NODE_W / 2 },
+    { offset: NODE_W, value: rawX + NODE_W },
+  ];
+  const dragYs = [
+    { offset: 0, value: rawY },
+    { offset: NODE_H / 2, value: rawY + NODE_H / 2 },
+    { offset: NODE_H, value: rawY + NODE_H },
+  ];
+  let bestX: { dist: number; x: number } | null = null;
+  let bestY: { dist: number; y: number } | null = null;
+  for (const o of others) {
+    if (o.id === draggedId) continue;
+    const oXs = [o.x, o.x + NODE_W / 2, o.x + NODE_W];
+    const oYs = [o.y, o.y + NODE_H / 2, o.y + NODE_H];
+    for (const dx of dragXs) for (const ox of oXs) {
+      const dist = Math.abs(dx.value - ox);
+      if (dist <= GUIDE_TOLERANCE && (!bestX || dist < bestX.dist)) {
+        bestX = { dist, x: ox - dx.offset };
+      }
+    }
+    for (const dy of dragYs) for (const oy of oYs) {
+      const dist = Math.abs(dy.value - oy);
+      if (dist <= GUIDE_TOLERANCE && (!bestY || dist < bestY.dist)) {
+        bestY = { dist, y: oy - dy.offset };
+      }
+    }
+  }
+  return {
+    x: Math.max(0, bestX ? bestX.x : snapToGrid(rawX)),
+    y: Math.max(0, bestY ? bestY.y : snapToGrid(rawY)),
+  };
+}
+
 function newId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
   return `n_${Math.random().toString(36).slice(2, 10)}`;
@@ -664,8 +711,12 @@ function FlowEditor({ flow, onClose, onSaved }: {
     if (!rect) return;
     // Task #658 — snap til 24px-grid (samme som canvas-bakgrunnen) slik at
     // noder klikker visuelt på linjene og JSON-koordinatene er ryddige.
-    const x = snapToGrid(e.clientX - rect.left - dragOffset.current.dx);
-    const y = snapToGrid(e.clientY - rect.top - dragOffset.current.dy);
+    // Task #684 — Hvis en hjelpelinje er aktiv (kant/midt mot annen node
+    // innenfor GUIDE_TOLERANCE) overstyrer vi grid-snap og limer noden
+    // eksakt på linjen, slik at rader/kolonner blir pikselperfekte.
+    const rawX = e.clientX - rect.left - dragOffset.current.dx;
+    const rawY = e.clientY - rect.top - dragOffset.current.dy;
+    const { x, y } = snapDragPosition(rawX, rawY, dragId, nodes);
     updateNode(dragId, { x, y });
   }
   function onPointerUpCanvas() {
