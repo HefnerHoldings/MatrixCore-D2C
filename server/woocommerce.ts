@@ -1,6 +1,8 @@
-const WOOCOMMERCE_URL = process.env.WOOCOMMERCE_URL || "https://royaltan.no";
-const CONSUMER_KEY = process.env.WOOCOMMERCE_CONSUMER_KEY;
-const CONSUMER_SECRET = process.env.WOOCOMMERCE_CONSUMER_SECRET;
+// Woo-credentials hentes nå dynamisk fra `getActiveWooCredentials()` —
+// DB først (sites + connector_secrets vault), env som fallback. Se
+// server/services/woocommerce/credentials.ts for detaljer.
+import { getActiveWooCredentials } from "./services/woocommerce/credentials";
+
 const SUBSCRIPTION_PRODUCT_ID = parseInt(process.env.WOOCOMMERCE_PRODUCT_ID || "0");
 
 const NROP_API_KEY = process.env.NROP_API_KEY;
@@ -45,13 +47,16 @@ export interface OrderData {
 }
 
 async function wooFetch(endpoint: string, options: RequestInit = {}) {
-  if (!CONSUMER_KEY || !CONSUMER_SECRET) {
-    throw new Error("WooCommerce API credentials not configured");
+  const creds = await getActiveWooCredentials();
+  if (!creds) {
+    throw new Error("WooCommerce er ikke koblet til");
   }
 
-  const auth = Buffer.from(`${CONSUMER_KEY}:${CONSUMER_SECRET}`).toString("base64");
-  
-  const response = await fetch(`${WOOCOMMERCE_URL}/wp-json/wc/v3${endpoint}`, {
+  const auth = Buffer.from(
+    `${creds.consumerKey}:${creds.consumerSecret}`,
+  ).toString("base64");
+
+  const response = await fetch(`${creds.baseUrl}/wp-json/wc/v3${endpoint}`, {
     ...options,
     headers: {
       "Authorization": `Basic ${auth}`,

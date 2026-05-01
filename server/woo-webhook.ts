@@ -5,8 +5,7 @@ import { recordFraudSignal, computeAddressHash } from './fraud-engine';
 import type { Request, Response } from 'express';
 import { invalidateOrderCaches } from './cache';
 import { syncOrderItemsFromWoo } from './woocommerce';
-
-const WOO_WEBHOOK_SECRET = process.env.WOOCOMMERCE_WEBHOOK_SECRET || process.env.WOOCOMMERCE_CONSUMER_SECRET || '';
+import { getActiveWooCredentials } from './services/woocommerce/credentials';
 
 const WOO_STATUS_MAP: Record<string, string> = {
   'pending': 'pending',
@@ -19,13 +18,17 @@ const WOO_STATUS_MAP: Record<string, string> = {
   'trash': 'cancelled',
 };
 
-export function verifyWooWebhookSignature(rawBody: Buffer, signature: string): boolean {
-  if (!WOO_WEBHOOK_SECRET) {
+export async function verifyWooWebhookSignature(rawBody: Buffer, signature: string): Promise<boolean> {
+  const creds = await getActiveWooCredentials();
+  // Webhook-secret faller tilbake til consumer-secret hvis det ikke er satt
+  // eksplisitt — det matcher hvordan WooCommerce' egen webhook-konfig fungerer.
+  const secret = creds?.webhookSecret ?? creds?.consumerSecret ?? '';
+  if (!secret) {
     console.error('[WooWebhook] CRITICAL: No webhook secret configured, rejecting request');
     return false;
   }
 
-  const expectedSig = crypto.createHmac('sha256', WOO_WEBHOOK_SECRET)
+  const expectedSig = crypto.createHmac('sha256', secret)
     .update(rawBody)
     .digest('base64');
 
@@ -56,7 +59,7 @@ export async function handleWooWebhook(req: Request, res: Response): Promise<voi
     return;
   }
   const rawBody = req.rawBody as Buffer | undefined;
-  if (!rawBody || !verifyWooWebhookSignature(rawBody, signature)) {
+  if (!rawBody || !(await verifyWooWebhookSignature(rawBody, signature))) {
     console.error(`[WooWebhook] Invalid HMAC signature for delivery ${deliveryId}`);
     res.status(401).json({ error: 'Invalid signature' });
     return;
