@@ -136,6 +136,31 @@ export async function sendGenericSms(params: {
   // Task #486 — front-id for tenant-billing-måling.
   frontId?: string | null;
 }): Promise<{ ok: boolean; error?: string }> {
+  // Task #643 — test-injection-seam. Integrasjonstester for
+  // automation-runtime installerer en stub via test-stubs-registret
+  // for å unngå å sende ekte SMS. No-op i produksjon.
+  //
+  // Vi catch-er BARE selve dynamiske importen — hvis modulen mangler
+  // (f.eks. i en lean prod-bundle) faller vi trygt tilbake til ekte
+  // Twilio-stien. Når stuben først er hentet og kalt, skal en feil i
+  // selve stub-kallet bli kastet videre slik at testen tydelig viser
+  // at stub-en feilet (i stedet for å maskere feilen og late som om
+  // SMS-en faktisk gikk gjennom Twilio).
+  let stub: ReturnType<typeof import("./services/automation/test-stubs").getRuntimeStub<"sms">> = null;
+  try {
+    const mod = await import("./services/automation/test-stubs");
+    stub = mod.getRuntimeStub("sms");
+  } catch { /* registry-modulen kunne ikke lastes — fall through */ }
+  if (stub) {
+    return await stub({
+      to: params.to,
+      body: params.body,
+      type: params.type,
+      relatedEntityType: params.relatedEntityType,
+      relatedEntityId: params.relatedEntityId,
+      frontId: params.frontId,
+    });
+  }
   try {
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();

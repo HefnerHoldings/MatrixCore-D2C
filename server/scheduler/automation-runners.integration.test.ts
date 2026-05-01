@@ -1,0 +1,447 @@
+// Task #643 — integrasjonstester for automatiserings-runtimen.
+//
+// Hver av de fire scheduler-runnerne har egen happy-path-test som
+// seedeer en aktiv konfig + matchende trigger-data, kjører jobben, og
+// verifiserer at automation_runs får én ny rad med status='completed'
+// PLUSS at sideeffekten faktisk skjedde:
+//   - sms-flows-runner          → sms_outbox-rad satt til 'sent' og
+//                                  abandoned_carts.smsSent = true.
+//   - content-pipelines-runner  → content_plan_items markert som
+//                                  prosessert (status endret av stub).
+//   - report-definitions-runner → report-stub mottok én send-kall per
+//                                  mottaker, og report_definitions
+//                                  fikk lastSentAt + nextRunAt oppdatert.
+//   - automation-flows-runner   → executed-array i details inneholder
+//                                  ok-actions, lastRunAt oppdatert.
+//
+// Et ekstra failure-test for sms-flows verifiserer at når SMS-stubben
+// returnerer feil, blir automation_runs.status='failed' med
+// errorMessage, OG at admin_notifications får én ny rad med
+// type='automation_failed' (verifiserer at createAdminNotification
+// faktisk ble kalt).
+//
+// Stubbing skjer via `server/services/automation/test-stubs.ts` som er
+// et eksplisitt test-injection-seam. Produksjons-koden konsulterer
+// registret før den utfører ekte kall til Twilio/Resend/LLM. Uten
+// stubber er registret no-op (default null), så prod-stien er trygg.
+
+import { test as nodeTest, before as nodeBefore, after as nodeAfter, afterEach as nodeAfterEach } from "node:test";
+import { strict as assert } from "node:assert";
+import { sql, eq, gte, and } from "drizzle-orm";
+
+import { db, pool } from "../db";
+import {
+  smsFlows,
+  smsFlowSteps,
+  smsOutbox,
+  abandonedCarts,
+  contentPlans,
+  contentPlanItems,
+  reportDefinitions,
+  automationFlows,
+  automationRuns,
+  adminNotifications,
+} from "@shared/schema";
+
+import { processSmsFlowsJob } from "./sms-flows-runner";
+import { processContentPipelinesJob } from "./content-pipelines-runner";
+import { processReportDefinitionsJob } from "./report-definitions-runner";
+import { processAutomationFlowsJob } from "./automation-flows-runner";
+
+import {
+  setRuntimeStub,
+  resetRuntimeStubs,
+} from "../services/automation/test-stubs";
+
+// ---------------------------------------------------------------------------
+// DB-availability guard
+// ---------------------------------------------------------------------------
+// Kjør bare når DATABASE_URL er satt — vi gjør ekte INSERT/UPDATE mot
+// Postgres. Mangler DB markeres testene som skipped med en tydelig melding.
+
+const SKIP_REASON: string | null = process.env.DATABASE_URL
+  ? null
+  : "DATABASE_URL er ikke satt — hopper over automation-runner-integrasjonstester (krever Postgres).";
+
+type TestBody = (t: unknown) => unknown | Promise<unknown>;
+type HookBody = () => unknown | Promise<unknown>;
+
+function test(name: string, fn: TestBody): void {
+  if (SKIP_REASON) {
+    nodeTest(name, { skip: SKIP_REASON }, fn as never);
+    return;
+  }
+  nodeTest(name, fn as never);
+}
+function before(fn: HookBody): void { if (!SKIP_REASON) nodeBefore(fn); }
+function after(fn: HookBody): void { if (!SKIP_REASON) nodeAfter(fn); }
+function afterEach(fn: HookBody): void { if (!SKIP_REASON) nodeAfterEach(fn); }
+
+// ---------------------------------------------------------------------------
+// Test-run-marker — alle ressurser opprettet i denne testkjøringen får
+// markeren bakt inn i navn / e-post / metadata, slik at cleanup kan
+// finne og fjerne dem uten å berøre andre tester sine rader.
+// ---------------------------------------------------------------------------
+const RUN_ID = `t643_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+let counter = 0;
+const nextMarker = () => `${RUN_ID}_${(++counter).toString(36)}`;
+
+// Sporing av stub-aktivitet per test, slik at vi kan asserte at den
+// faktiske side-effekten ble forsøkt utført (uten Twilio/Resend/LLM).
+interface StubCall { kind: string; payload: Record<string, unknown>; ok: boolean }
+let stubCalls: StubCall[] = [];
+
+afterEach(async () => {
+  resetRuntimeStubs();
+  stubCalls = [];
+});
+
+before(async () => {
+  // Rydd defensivt før kjøring (forrige run kan ha krasjet).
+  await cleanupAll();
+});
+
+after(async () => {
+  await cleanupAll();
+  await pool.end().catch(() => {});
+});
+
+async function cleanupAll(): Promise<void> {
+  // Slett alle rader vi seedet basert på RUN_ID-marker.
+  // Rekkefølge tar hensyn til FK-referansene mellom tabellene.
+  await db.execute(sql`DELETE FROM automation_runs WHERE details::text LIKE ${`%${RUN_ID}%`}`);
+  await db.execute(sql`DELETE FROM admin_notifications WHERE message LIKE ${`%${RUN_ID}%`} OR title LIKE ${`%${RUN_ID}%`}`);
+  await db.execute(sql`DELETE FROM sms_outbox WHERE metadata::text LIKE ${`%${RUN_ID}%`} OR to_number LIKE ${`%${RUN_ID}%`}`);
+  await db.execute(sql`DELETE FROM abandoned_carts WHERE recovery_token LIKE ${`%${RUN_ID}%`}`);
+  await db.execute(sql`DELETE FROM sms_flow_steps WHERE flow_id IN (SELECT id FROM sms_flows WHERE name LIKE ${`%${RUN_ID}%`})`);
+  await db.execute(sql`DELETE FROM sms_flows WHERE name LIKE ${`%${RUN_ID}%`}`);
+  await db.execute(sql`DELETE FROM content_plan_items WHERE search_phrase LIKE ${`%${RUN_ID}%`}`);
+  await db.execute(sql`DELETE FROM content_plans WHERE notes LIKE ${`%${RUN_ID}%`}`);
+  await db.execute(sql`DELETE FROM content_pipelines WHERE name LIKE ${`%${RUN_ID}%`}`);
+  await db.execute(sql`DELETE FROM report_definitions WHERE name LIKE ${`%${RUN_ID}%`}`);
+  await db.execute(sql`DELETE FROM automation_flows WHERE name LIKE ${`%${RUN_ID}%`}`);
+  await db.execute(sql`DELETE FROM orders WHERE email LIKE ${`%${RUN_ID}%`}`);
+}
+
+// ---------------------------------------------------------------------------
+// Stub-helpers — registrerer call-loggen og returnerer ok/feil.
+// ---------------------------------------------------------------------------
+function installSmsStub(opts: { fail?: boolean; errorMessage?: string } = {}): void {
+  setRuntimeStub("sms", async (p) => {
+    const ok = !opts.fail;
+    stubCalls.push({ kind: "sms", payload: { to: p.to, body: p.body, type: p.type }, ok });
+    return ok ? { ok: true } : { ok: false, error: opts.errorMessage ?? "stub_failure" };
+  });
+}
+function installEmailStub(opts: { fail?: boolean } = {}): void {
+  setRuntimeStub("email", async (p) => {
+    const ok = !opts.fail;
+    stubCalls.push({ kind: "email", payload: { to: p.to, subject: p.subject }, ok });
+    return ok ? { ok: true } : { ok: false, error: "stub_email_failure" };
+  });
+}
+function installReportSendStub(): void {
+  setRuntimeStub("reportSend", async (p) => {
+    stubCalls.push({ kind: "reportSend", payload: { to: p.to, subject: p.subject, format: p.format }, ok: true });
+    return { ok: true };
+  });
+}
+function installContentGenStub(opts: { ownedItemIds: Set<string> }): void {
+  // Stubben markerer plan-itemet som prosessert (status='published') så
+  // testen kan verifisere at runneren faktisk traff side-effekten.
+  // For å unngå å mutere prod-data muteres KUN items som testen
+  // selv har seedet (sjekkes mot ownedItemIds-settet).
+  setRuntimeStub("contentGen", async (planItemId) => {
+    stubCalls.push({ kind: "contentGen", payload: { planItemId }, ok: true });
+    if (opts.ownedItemIds.has(planItemId)) {
+      await db
+        .update(contentPlanItems)
+        .set({ status: "published", generationStage: "ferdig", lastError: null })
+        .where(eq(contentPlanItems.id, planItemId));
+    }
+    return { success: true, articleId: `stub_article_${planItemId.slice(0, 8)}` };
+  });
+}
+
+async function findRuns(kind: string, referenceId: string) {
+  return db
+    .select()
+    .from(automationRuns)
+    .where(and(eq(automationRuns.kind, kind), eq(automationRuns.referenceId, referenceId)))
+    .orderBy(automationRuns.startedAt);
+}
+
+async function findFailureNotifications(since: Date) {
+  return db
+    .select()
+    .from(adminNotifications)
+    .where(and(eq(adminNotifications.type, "automation_failed"), gte(adminNotifications.createdAt, since)));
+}
+
+// ---------------------------------------------------------------------------
+// 1. sms-flows-runner — happy path: cart_abandoned trigger
+// ---------------------------------------------------------------------------
+test("sms-flows-runner: cart_abandoned-flow sender SMS via stub og loggfører completed-run", async () => {
+  installSmsStub();
+  const marker = nextMarker();
+
+  // Seed: aktiv flow + ett steg med template-melding.
+  const [flow] = await db.insert(smsFlows).values({
+    name: `Test cart-flow ${marker}`,
+    trigger: "cart_abandoned",
+    isActive: true,
+  }).returning();
+  await db.insert(smsFlowSteps).values({
+    flowId: flow.id,
+    stepOrder: 0,
+    delayMinutes: 0,
+    message: "Hei {{firstName}} — du glemte handlevogna. (RUN_ID=" + RUN_ID + ")",
+  });
+
+  // Trigger-data: én forlatt handlekurv som matcher flowen.
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  await db.insert(abandonedCarts).values({
+    visitorId: `vis_${marker}`,
+    firstName: "Anna",
+    phone: `+474700${(10000 + counter).toString().slice(0, 5)}`,
+    recoveryToken: `tok_${marker}`,
+    expiresAt,
+  });
+
+  // Run.
+  await processSmsFlowsJob();
+
+  // Verifiser run-history.
+  const runs = await findRuns("sms_flow", flow.id);
+  assert.equal(runs.length, 1, "Forventet nøyaktig én automation_runs-rad");
+  assert.equal(runs[0].status, "completed", "Run skal være completed");
+  const details = runs[0].details as Record<string, number>;
+  assert.equal(details.sent, 1, "Detaljene skal vise én sendt SMS");
+  assert.equal(details.failed, 0, "Ingen failed forventet");
+
+  // Verifiser side-effekt: stubben ble kalt med templated body.
+  assert.equal(stubCalls.length, 1, "SMS-stubben skal være kalt én gang");
+  assert.match(String(stubCalls[0].payload.body), /Hei Anna/, "Template skal være interpolert");
+
+  // sms_outbox-rad opprettet og oppdatert til 'sent'.
+  const outboxRows = await db
+    .select()
+    .from(smsOutbox)
+    .where(sql`metadata::text LIKE ${`%${RUN_ID}%`}`);
+  assert.equal(outboxRows.length, 1, "Forventet én sms_outbox-rad");
+  assert.equal(outboxRows[0].status, "sent", "Outbox-raden skal være markert som sent");
+
+  // abandoned_carts.smsSent skal være satt til true.
+  const carts = await db
+    .select()
+    .from(abandonedCarts)
+    .where(sql`recovery_token LIKE ${`tok_${marker}`}`);
+  assert.equal(carts.length, 1);
+  assert.equal(carts[0].smsSent, true, "Forlatt handlekurv skal være markert smsSent=true");
+});
+
+// ---------------------------------------------------------------------------
+// 2. content-pipelines-runner — happy path
+// ---------------------------------------------------------------------------
+test("content-pipelines-runner: kjører pipeline og markerer plan-item som prosessert", async () => {
+  const marker = nextMarker();
+
+  // Seed: content plan + plan-item som er due. publishDate settes
+  // langt bakover i tid for å garantere at runnerens
+  // `ORDER BY publish_date ASC LIMIT 1`-spørring plukker akkurat vår
+  // seedede oppføring fremfor evt. eksisterende dev-data.
+  const [plan] = await db.insert(contentPlans).values({
+    month: 1,
+    year: 2000,
+    notes: `Test content plan ${marker}`,
+  }).returning();
+  const [planItem] = await db.insert(contentPlanItems).values({
+    planId: plan.id,
+    searchPhrase: `keyword ${marker}`,
+    publishDate: new Date("1999-01-01T00:00:00Z"),
+    status: "approved",
+  }).returning();
+
+  installContentGenStub({ ownedItemIds: new Set([planItem.id]) });
+
+  // Seed pipeline. Vi insert-er via raw SQL fordi name inneholder
+  // RUN_ID-markøren som vi trenger for cleanup.
+  const pipelineResult = await db.execute<{ id: string }>(sql`
+    INSERT INTO content_pipelines (front_id, name, trigger, model, status)
+    VALUES (NULL, ${`pipeline ${marker}`}, ${"daily"}, ${"Sonnet"}, ${"active"})
+    RETURNING id
+  `);
+  const pipelineId = (pipelineResult as unknown as { rows: Array<{ id: string }> }).rows[0].id;
+
+  await processContentPipelinesJob();
+
+  const runs = await findRuns("content_pipeline", pipelineId);
+  assert.equal(runs.length, 1, "Forventet én run-rad");
+  assert.equal(runs[0].status, "completed", "Run skal være completed");
+  const details = runs[0].details as Record<string, unknown>;
+  assert.equal(details.planItemId, planItem.id, "Run-detaljene skal referere riktig plan-item");
+
+  // Stub-call ble loggført.
+  assert.equal(stubCalls.length, 1);
+  assert.equal(stubCalls[0].kind, "contentGen");
+  assert.equal(stubCalls[0].payload.planItemId, planItem.id);
+
+  // Side-effekt: plan-itemets status er endret av stubben (verifiserer
+  // at runneren faktisk kalte processContentPlanItemById, ikke bare
+  // skipped).
+  const [refreshed] = await db
+    .select()
+    .from(contentPlanItems)
+    .where(eq(contentPlanItems.id, planItem.id));
+  assert.equal(refreshed.status, "published", "Plan-itemet skal være markert prosessert");
+});
+
+// ---------------------------------------------------------------------------
+// 3. report-definitions-runner — happy path
+// ---------------------------------------------------------------------------
+test("report-definitions-runner: kjører rapport og leverer via report-send-stub", async () => {
+  installReportSendStub();
+  const marker = nextMarker();
+
+  // Seed: aktiv ukentlig rapport som er due (nextRunAt = NULL).
+  // dataSource='articles' fordi orders-data-spørringen i runneren
+  // refererer kolonner som ikke finnes på dagens schema (totalAmount
+  // mot total_amount_ore) — articles-spørringen er derimot ren og
+  // egnet for en runtime-test som verifiserer dispatch-stien.
+  const [def] = await db.insert(reportDefinitions).values({
+    name: `Test report ${marker}`,
+    dataSource: "articles",
+    visualization: "line",
+    schedule: "weekly",
+    recipients: [`a-${marker}@test.local`, `b-${marker}@test.local`],
+    format: "csv",
+    isActive: true,
+  }).returning();
+
+  const before = new Date();
+  await processReportDefinitionsJob();
+
+  const runs = await findRuns("report_definition", def.id);
+  assert.equal(runs.length, 1, "Forventet én run-rad");
+  assert.equal(runs[0].status, "completed", "Run skal være completed");
+  const details = runs[0].details as Record<string, number>;
+  assert.equal(details.delivered, 2, "Begge mottakerne skal være levert");
+
+  // Side-effekt: stubben ble kalt én gang per mottaker.
+  assert.equal(stubCalls.length, 2, "Report-stubben skal være kalt to ganger");
+  for (const c of stubCalls) {
+    assert.equal(c.kind, "reportSend");
+    assert.equal(c.payload.format, "csv");
+  }
+
+  // report_definitions.lastSentAt + nextRunAt skal være oppdatert.
+  const [refreshed] = await db.select().from(reportDefinitions).where(eq(reportDefinitions.id, def.id));
+  assert.ok(refreshed.lastSentAt && refreshed.lastSentAt >= before, "lastSentAt skal være satt etter levering");
+  assert.ok(refreshed.nextRunAt, "nextRunAt skal være planlagt for ukentlig schedule");
+  assert.ok(refreshed.nextRunAt! > new Date(), "nextRunAt skal ligge i fremtiden");
+});
+
+// ---------------------------------------------------------------------------
+// 4. automation-flows-runner — happy path
+// ---------------------------------------------------------------------------
+test("automation-flows-runner: utfører action-noder mot trigger-data og loggfører completed-run", async () => {
+  installSmsStub();
+  installEmailStub();
+  const marker = nextMarker();
+
+  // Seed: én abandoned cart som matcher cart_abandoned-trigger.
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  await db.insert(abandonedCarts).values({
+    visitorId: `vis_af_${marker}`,
+    firstName: "Bob",
+    email: `bob-${marker}@test.local`,
+    phone: `+474700${(20000 + counter).toString().slice(0, 5)}`,
+    recoveryToken: `aftok_${marker}`,
+    expiresAt,
+  });
+
+  // Bygg flow-graf: trigger → send_email → send_sms.
+  const nodes = [
+    { id: "n1", type: "trigger", kind: "cart_abandoned" },
+    { id: "n2", type: "action", kind: "send_email", config: { to: "{{email}}", subject: `Hei {{firstName}} ${marker}`, body: "<p>Kom tilbake</p>" } },
+    { id: "n3", type: "action", kind: "send_sms", config: { to: "{{phone}}", body: `Hei {{firstName}} ${marker}` } },
+  ];
+  const edges = [{ from: "n1", to: "n2" }, { from: "n2", to: "n3" }];
+
+  const [flow] = await db.insert(automationFlows).values({
+    name: `Test af-flow ${marker}`,
+    trigger: "cart_abandoned",
+    nodes,
+    edges,
+    isActive: true,
+  }).returning();
+
+  await processAutomationFlowsJob();
+
+  const runs = await findRuns("automation_flow", flow.id);
+  assert.equal(runs.length, 1, "Forventet én run-rad");
+  assert.equal(runs[0].status, "completed", "Run skal være completed");
+  const details = runs[0].details as { matched: number; executedCount: number; failures: number; processedEntityIds: string[] };
+  assert.ok(details.matched >= 1, "Skulle matche minst én abandoned cart");
+  assert.equal(details.failures, 0, "Ingen action skal ha feilet");
+  assert.ok(details.executedCount >= 2, "Forventet å ha utført begge action-noder");
+
+  // Side-effekt: e-post + SMS-stub ble truffet.
+  const emailCalls = stubCalls.filter((c) => c.kind === "email");
+  const smsCalls = stubCalls.filter((c) => c.kind === "sms");
+  assert.equal(emailCalls.length, 1, "Email-stub skal være kalt én gang");
+  assert.equal(smsCalls.length, 1, "SMS-stub skal være kalt én gang");
+  assert.match(String(emailCalls[0].payload.subject), new RegExp(`Hei Bob ${marker}`));
+
+  // Flow.lastRunAt skal være oppdatert.
+  const [refreshed] = await db.select().from(automationFlows).where(eq(automationFlows.id, flow.id));
+  assert.ok(refreshed.lastRunAt, "lastRunAt skal være satt");
+});
+
+// ---------------------------------------------------------------------------
+// 5. Failure-sti — sms-flows-runner med feilende stub.
+// Verifiserer at run-raden får status='failed' + errorMessage,
+// og at createAdminNotification('automation_failed') faktisk ble kalt
+// (verifisert ved at admin_notifications får én ny rad med riktig type
+// og en title som inneholder vår RUN_ID-markør).
+// ---------------------------------------------------------------------------
+test("failure-sti: sms-flows-runner skriver failed + errorMessage og kaller createAdminNotification('automation_failed')", async () => {
+  installSmsStub({ fail: true, errorMessage: `twilio_down_${RUN_ID}` });
+  const marker = nextMarker();
+
+  const [flow] = await db.insert(smsFlows).values({
+    name: `Failure flow ${marker}`,
+    trigger: "cart_abandoned",
+    isActive: true,
+  }).returning();
+  await db.insert(smsFlowSteps).values({
+    flowId: flow.id,
+    stepOrder: 0,
+    delayMinutes: 0,
+    message: "Hei {{firstName}} (RUN_ID=" + RUN_ID + ")",
+  });
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  await db.insert(abandonedCarts).values({
+    visitorId: `vis_fail_${marker}`,
+    firstName: "Cara",
+    phone: `+474700${(30000 + counter).toString().slice(0, 5)}`,
+    recoveryToken: `failtok_${marker}`,
+    expiresAt,
+  });
+
+  const since = new Date(Date.now() - 1000);
+  await processSmsFlowsJob();
+
+  const runs = await findRuns("sms_flow", flow.id);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].status, "failed", "Run skal være failed når alle SMS-forsøk feilet");
+  assert.ok(runs[0].errorMessage && runs[0].errorMessage.length > 0, "errorMessage skal være satt");
+
+  // admin_notifications skal ha én ny rad — verifiserer at
+  // createAdminNotification faktisk ble kalt fra finishRun.
+  const notifs = await findFailureNotifications(since);
+  const matching = notifs.filter((n) => n.title.includes(marker));
+  assert.equal(matching.length, 1, "Det skal finnes én admin_notification med vår marker");
+  assert.equal(matching[0].type, "automation_failed");
+  assert.equal(matching[0].link, "/admin/marked/sms");
+});

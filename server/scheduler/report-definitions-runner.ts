@@ -183,12 +183,34 @@ async function rowsToPdf(report: ReportRows, title: string): Promise<Buffer> {
 
 async function dispatchReport(def: ReportDefinition, report: ReportRows): Promise<{ delivered: number; skipped: string[] }> {
   if (def.recipients.length === 0) return { delivered: 0, skipped: ["no_recipients"] };
-  const resend = await getResend();
-  if (!resend) return { delivered: 0, skipped: ["resend_not_configured"] };
 
   const safeName = def.name.replace(/[^a-zA-Z0-9_-]+/g, "_");
   const subject = `Rapport: ${def.name}`;
   const format = (def.format ?? "csv").toLowerCase();
+
+  // Task #643 — test-injection-seam. Når en stub er installert hopper
+  // vi over Resend-oppslag og leverer via stubben i stedet. Catch-en
+  // dekker BARE selve dynamiske importen — feil i stub-kallet skal
+  // kastes videre, ellers ville en flaky stub stille bytte til ekte
+  // Resend-stien og skjule problemet.
+  let stub: ReturnType<typeof import("../services/automation/test-stubs").getRuntimeStub<"reportSend">> = null;
+  try {
+    const mod = await import("../services/automation/test-stubs");
+    stub = mod.getRuntimeStub("reportSend");
+  } catch { /* registry-modulen kunne ikke lastes — fall through */ }
+  if (stub) {
+    let delivered = 0;
+    const skipped: string[] = [];
+    for (const to of def.recipients) {
+      const r = await stub({ to, subject, html: `<p>Stubbed: ${escapeHtml(def.name)}</p>`, format });
+      if (r.ok) delivered++;
+      else skipped.push(`${to}: ${r.error ?? "unknown"}`);
+    }
+    return { delivered, skipped };
+  }
+
+  const resend = await getResend();
+  if (!resend) return { delivered: 0, skipped: ["resend_not_configured"] };
 
   // Bygg innhold + ev. vedlegg basert på valgt format.
   let html: string;

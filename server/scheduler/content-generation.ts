@@ -18,6 +18,18 @@ import {
 } from "./content-pipeline";
 
 export async function processContentPlanItemById(itemId: string): Promise<{ success: boolean; articleId?: string; error?: string }> {
+  // Task #643 — test-injection-seam. Integrasjonstester for
+  // content-pipelines-runner installerer en stub via test-stubs-
+  // registret slik at vi kan verifisere runner-glue uten å invokere
+  // ekte LLM-kall. Catch-en dekker BARE selve dynamiske importen —
+  // feil i stub-kallet skal forplante seg videre slik at testen
+  // tydelig viser at stuben feilet.
+  let stub: ReturnType<typeof import("../services/automation/test-stubs").getRuntimeStub<"contentGen">> = null;
+  try {
+    const mod = await import("../services/automation/test-stubs");
+    stub = mod.getRuntimeStub("contentGen");
+  } catch { /* registry-modulen kunne ikke lastes — fall through */ }
+  if (stub) return await stub(itemId);
   const [item] = await db.select().from(contentPlanItems).where(eq(contentPlanItems.id, itemId)).limit(1);
   if (!item) return { success: false, error: "Planoppføring ikke funnet" };
 

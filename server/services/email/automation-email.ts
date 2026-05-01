@@ -44,6 +44,24 @@ export interface SendAutomationEmailArgs {
 }
 
 export async function sendAutomationEmail(args: SendAutomationEmailArgs): Promise<{ ok: boolean; error?: string }> {
+  // Task #643 — test-injection-seam. Integrasjonstester installerer en
+  // stub via test-stubs-registret for å unngå ekte e-post-utsending.
+  // Catch-en dekker BARE selve dynamiske importen — feil i stub-kallet
+  // skal kastes videre slik at en flaky stub ikke maskeres som en
+  // ekte Resend-feil.
+  let stub: ReturnType<typeof import("../automation/test-stubs").getRuntimeStub<"email">> = null;
+  try {
+    const mod = await import("../automation/test-stubs");
+    stub = mod.getRuntimeStub("email");
+  } catch { /* registry-modulen kunne ikke lastes — fall through */ }
+  if (stub) {
+    return await stub({
+      to: args.to,
+      subject: args.subject,
+      html: args.html,
+      attachments: args.attachments,
+    });
+  }
   const r = await loadResend();
   if (!r) return { ok: false, error: "resend_not_configured" };
   try {
