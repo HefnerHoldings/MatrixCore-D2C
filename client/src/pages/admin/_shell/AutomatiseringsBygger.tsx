@@ -457,6 +457,17 @@ function FlowEditor({ flow, onClose, onSaved }: {
   const runsQ = useAutomationRuns({ kind: "automation_flow", referenceId: flow.id, limit: 50 });
   const flowRuns = runsQ.data?.rows ?? [];
   const selectedRun = flowRuns.find((r) => r.id === selectedRunId) ?? flowRuns[0] ?? null;
+  // Task #671 — Zoom/pan i flow-canvas. Vi transformer en indre "world"-
+  // div via translate+scale slik at SVG-edges, noder og rutenettet beveger
+  // seg sammen. Pan: hold mellomromstast + drag eller middle-mouse-knapp.
+  // Snap-til-grid og koble-funksjonen virker uendret fordi vi konverterer
+  // viewport-koordinater til world-koordinater før vi bruker dem.
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [spaceDown, setSpaceDown] = useState(false);
+  const spaceDownRef = useRef(false);
+  useEffect(() => { spaceDownRef.current = spaceDown; }, [spaceDown]);
+  const panStateRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
   // Baseline-snapshot for dirty-deteksjon. Oppdateres etter vellykket
   // lagring slik at "Save → Run nå" kan kjøres uten å lukke editoren.
   const [baseline, setBaseline] = useState<string>(() => JSON.stringify(initial));
@@ -680,21 +691,34 @@ function FlowEditor({ flow, onClose, onSaved }: {
     window.setTimeout(() => {
       setFlashId((cur) => (cur === nodeId ? null : cur));
     }, 1800);
-    // Vent et tick slik at canvas-en er rendret før vi scroller.
+    // Vent et tick slik at canvas-en er rendret før vi panner. Etter
+    // Task #671 har canvas overflow-hidden + transform, så vi kan ikke
+    // bruke scrollTo lenger. I stedet sentrerer vi noden i viewporten
+    // ved å regne ut nytt pan-offset basert på gjeldende zoom.
     window.setTimeout(() => {
       const el = canvasRef.current;
       if (!el) return;
-      const left = Math.max(0, node.x - Math.max(80, (el.clientWidth - NODE_W) / 2));
-      const top = Math.max(0, node.y - Math.max(60, (el.clientHeight - NODE_H) / 2));
-      el.scrollTo({ left, top, behavior: "smooth" });
+      const cx = el.clientWidth / 2;
+      const cy = el.clientHeight / 2;
+      setPan({
+        x: cx - (node.x + NODE_W / 2) * zoom,
+        y: cy - (node.y + NODE_H / 2) * zoom,
+      });
     }, 60);
   }
 
   function onPointerDownNode(e: React.PointerEvent, n: CanvasNode) {
     if ((e.target as HTMLElement).closest("[data-no-drag]")) return;
+    // Når brukeren panner (mellomrom eller middle-mouse) skal node-drag
+    // ikke starte — la canvas-handleren ta over via bobling.
+    if (spaceDownRef.current || e.button === 1) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
-    dragOffset.current = { dx: e.clientX - rect.left - n.x, dy: e.clientY - rect.top - n.y };
+    // Task #671 — Konverter viewport-koordinater til world-koordinater
+    // (kompenser for pan/zoom) slik at offset blir riktig uansett zoom-nivå.
+    const worldX = (e.clientX - rect.left - pan.x) / zoom;
+    const worldY = (e.clientY - rect.top - pan.y) / zoom;
+    dragOffset.current = { dx: worldX - n.x, dy: worldY - n.y };
     // Task #669 — snapshot posisjonene FØR dragingen starter, slik at vi
     // pusher én undo-entry per slipp (ikke én per pointermove).
     dragStartNodesRef.current = snapshotNodes(nodes);
@@ -705,21 +729,43 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setSelectedId(n.id);
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   }
+  function onPointerDownCanvas(e: React.PointerEvent) {
+    // Pan-gest: middle-mouse, eller venstre museknapp + mellomromstast.
+    const isPan = e.button === 1 || (e.button === 0 && spaceDownRef.current);
+    if (!isPan) return;
+    e.preventDefault();
+    panStateRef.current = { startX: e.clientX, startY: e.clientY, panX: pan.x, panY: pan.y };
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  }
   function onPointerMoveCanvas(e: React.PointerEvent) {
+    if (panStateRef.current) {
+      const ps = panStateRef.current;
+      setPan({ x: ps.panX + (e.clientX - ps.startX), y: ps.panY + (e.clientY - ps.startY) });
+      return;
+    }
     if (!dragId) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     // Task #658 — snap til 24px-grid (samme som canvas-bakgrunnen) slik at
     // noder klikker visuelt på linjene og JSON-koordinatene er ryddige.
+    // Task #671 — kompenser for pan/zoom før snap, ellers driver noder
+    // vekk når admin har zoomet eller pannet canvas.
     // Task #684 — Hvis en hjelpelinje er aktiv (kant/midt mot annen node
-    // innenfor GUIDE_TOLERANCE) overstyrer vi grid-snap og limer noden
-    // eksakt på linjen, slik at rader/kolonner blir pikselperfekte.
-    const rawX = e.clientX - rect.left - dragOffset.current.dx;
-    const rawY = e.clientY - rect.top - dragOffset.current.dy;
+    // innenfor GUIDE_TOLERANCE) overstyrer snapDragPosition grid-snap og
+    // limer noden eksakt på linjen, slik at rader/kolonner blir
+    // pikselperfekte. Vi konverterer viewport→world-koords FØRST slik at
+    // hjelpelinje-snap virker også når canvas er zoomet/pannet.
+    const worldX = (e.clientX - rect.left - pan.x) / zoom;
+    const worldY = (e.clientY - rect.top - pan.y) / zoom;
+    const rawX = worldX - dragOffset.current.dx;
+    const rawY = worldY - dragOffset.current.dy;
     const { x, y } = snapDragPosition(rawX, rawY, dragId, nodes);
     updateNode(dragId, { x, y });
   }
   function onPointerUpCanvas() {
+    // Task #671 — Avslutt evt. pan-gest. panStateRef nulles uansett
+    // (billig), og hvis admin ikke faktisk pannet er det en no-op.
+    panStateRef.current = null;
     // Task #685 — Avvis drop som overlapper en annen node. Vi prøver
     // først å bumpe noden til nærmeste ledige grid-celle; hvis ingen
     // er innenfor søke-radiusen, ruller vi tilbake til posisjonen vi
@@ -798,6 +844,70 @@ function FlowEditor({ flow, onClose, onSaved }: {
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [undoStack, redoStack, nodes]);
+
+  // Task #671 — Mellomromstast aktiverer pan-modus. Vi ignorerer keypress
+  // i input/textarea slik at admin kan skrive mellomrom i konfig-felt.
+  useEffect(() => {
+    const isFormField = (el: EventTarget | null): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === "Space" && !e.repeat && !isFormField(e.target)) {
+        e.preventDefault();
+        setSpaceDown(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") setSpaceDown(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, []);
+
+  // Task #671 — Zoom-grenser: 25 % til 200 %. 25 % er nok til å se
+  // virkelig store grafer, 200 % er nok til presis edge-klikking på
+  // små skjermer.
+  const ZOOM_MIN = 0.25;
+  const ZOOM_MAX = 2;
+  function clampZoom(z: number): number {
+    return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+  }
+  function zoomTo(next: number) {
+    const clamped = clampZoom(next);
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect || clamped === zoom) { setZoom(clamped); return; }
+    // Behold sentrum av viewporten visuelt fast under zoom.
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+    setPan((p) => ({
+      x: cx - ((cx - p.x) / zoom) * clamped,
+      y: cy - ((cy - p.y) / zoom) * clamped,
+    }));
+    setZoom(clamped);
+  }
+  function onFitToScreen() {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    if (nodes.length === 0) { setZoom(1); setPan({ x: 0, y: 0 }); return; }
+    const minX = Math.min(...nodes.map((n) => n.x));
+    const minY = Math.min(...nodes.map((n) => n.y));
+    const maxX = Math.max(...nodes.map((n) => n.x + NODE_W));
+    const maxY = Math.max(...nodes.map((n) => n.y + NODE_H));
+    const padding = 48;
+    const contentW = (maxX - minX) + padding * 2;
+    const contentH = (maxY - minY) + padding * 2;
+    const scale = clampZoom(Math.min(rect.width / contentW, rect.height / contentH));
+    const offsetX = (rect.width - (maxX - minX) * scale) / 2 - minX * scale;
+    const offsetY = (rect.height - (maxY - minY) * scale) / 2 - minY * scale;
+    setZoom(scale);
+    setPan({ x: offsetX, y: offsetY });
+  }
 
   async function onSave() {
     setSaving(true); setError(null);
@@ -913,6 +1023,29 @@ function FlowEditor({ flow, onClose, onSaved }: {
             data-testid="btn-auto-layout-flow"
             title="Plasser trigger til venstre og handlinger utover via BFS"
           >Auto-layout</button>
+          {/* Task #671 — Zoom-kontroller. Tips om mellomromstast/middle-mouse i title. */}
+          <div className="flex items-center border border-slate-200 rounded-md overflow-hidden" title="Hold mellomromstast eller bruk midtre musknapp for å panne">
+            <button
+              onClick={() => zoomTo(zoom - 0.1)}
+              disabled={zoom <= ZOOM_MIN + 0.001}
+              className="text-sm text-slate-700 px-2 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+              data-testid="btn-flow-zoom-out"
+              title="Zoom ut"
+            >−</button>
+            <button
+              onClick={onFitToScreen}
+              className="text-[11px] text-slate-700 px-2 py-1.5 hover:bg-slate-50 border-x border-slate-200 tabular-nums min-w-[52px]"
+              data-testid="btn-flow-fit-to-screen"
+              title="Tilpass til vindu"
+            >{Math.round(zoom * 100)}%</button>
+            <button
+              onClick={() => zoomTo(zoom + 0.1)}
+              disabled={zoom >= ZOOM_MAX - 0.001}
+              className="text-sm text-slate-700 px-2 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+              data-testid="btn-flow-zoom-in"
+              title="Zoom inn"
+            >+</button>
+          </div>
           <button onClick={onRun} disabled={running || nodes.length === 0} className="text-sm border border-cyan-200 text-cyan-700 rounded-md px-3 py-1.5 hover:bg-cyan-50 disabled:opacity-50" data-testid="btn-run-flow-now">{running ? "Kjører…" : "Kjør nå"}</button>
           <button onClick={onSave} disabled={saving || !dirty} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5 disabled:opacity-50`} data-testid="btn-save-flow-graph">{saving ? "Lagrer…" : "Lagre"}</button>
         </div>
@@ -969,16 +1102,33 @@ function FlowEditor({ flow, onClose, onSaved }: {
         {/* Canvas */}
         <div
           ref={canvasRef}
+          onPointerDown={onPointerDownCanvas}
           onPointerMove={onPointerMoveCanvas}
           onPointerUp={onPointerUpCanvas}
           onPointerLeave={onPointerUpCanvas}
           onClick={(e) => { if (e.target === e.currentTarget) { setSelectedId(null); setConnect(null); } }}
-          className="col-span-7 relative overflow-auto bg-[radial-gradient(circle,_#e2e8f0_1px,_transparent_1px)] [background-size:24px_24px]"
-          style={{ minHeight: 0 }}
+          className="col-span-7 relative overflow-hidden bg-slate-50"
+          style={{
+            minHeight: 0,
+            cursor: panStateRef.current ? "grabbing" : spaceDown ? "grab" : "default",
+          }}
           data-testid="flow-canvas"
         >
+          {/* Task #671 — World-laget transformeres med translate+scale.
+              SVG-edges, noder og bakgrunnsruter ligger inni og følger pan/zoom. */}
+          <div
+            onClick={(e) => { if (e.target === e.currentTarget) { setSelectedId(null); setConnect(null); } }}
+            className="absolute top-0 left-0 bg-[radial-gradient(circle,_#e2e8f0_1px,_transparent_1px)] [background-size:24px_24px]"
+            style={{
+              width: 10000,
+              height: 10000,
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transformOrigin: "0 0",
+            }}
+            data-testid="flow-canvas-world"
+          >
           {/* Edges */}
-          <svg className="absolute inset-0 pointer-events-none" width="100%" height="100%" style={{ minWidth: "100%", minHeight: "100%" }}>
+          <svg className="absolute inset-0 pointer-events-none" width="10000" height="10000">
             <defs>
               <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
                 <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8" />
@@ -1136,12 +1286,19 @@ function FlowEditor({ flow, onClose, onSaved }: {
             );
           })}
 
+          </div>
           {nodes.length === 0 && (
-            <div className="absolute inset-0 grid place-items-center">
+            <div className="absolute inset-0 grid place-items-center pointer-events-none">
               <div className="text-center text-slate-500" data-testid="empty-flow-canvas">
                 <div className="text-sm font-medium text-slate-700">Tom flow.</div>
                 <div className="text-[12px] mt-1">Velg en trigger eller handling i panelet til venstre for å starte.</div>
               </div>
+            </div>
+          )}
+          {/* Pan-hint nede til venstre når mellomromstast holdes inne. */}
+          {spaceDown && (
+            <div className="absolute bottom-3 left-3 text-[11px] bg-slate-900/85 text-white px-2 py-1 rounded shadow pointer-events-none" data-testid="hint-flow-pan">
+              Pan-modus — drag for å flytte canvas
             </div>
           )}
         </div>
