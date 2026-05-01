@@ -129,6 +129,11 @@ type CanvasNode = {
   config?: Record<string, unknown>;
   x: number;
   y: number;
+  // Task #689 — Per-node størrelse. Når satt overstyrer disse NODE_W/NODE_H
+  // i UI-rendring, edge-tegning og overlap-/snap-beregninger. Lagres på
+  // automation_flows.nodes som vanlig — engine ignorerer dem.
+  w?: number;
+  h?: number;
 };
 // `branch` på edge: kun satt for kanter ut av branch-noder. Engine
 // følger bare den grenen som matcher evalueringsresultatet.
@@ -149,6 +154,17 @@ const TRIGGER_LABELS: Record<string, string> = {
 };
 const NODE_W = 220;
 const NODE_H = 92;
+// Task #689 — Min-størrelse for resize. Holder etiketten lesbar og
+// hindrer at handle-knappen bommer på node-kortet selv på små skjermer.
+// 24-deler (3·24 = 72) sikrer at min-verdien fortsatt er på grid.
+const MIN_NODE_W = 168;  // 7 * GRID_SIZE
+const MIN_NODE_H = 72;   // 3 * GRID_SIZE
+// Task #689 — Hjelpere som leser per-node størrelse med fallback til
+// standard NODE_W/NODE_H. Brukes i overlap-, snap-, edge- og render-
+// beregningene slik at samme kall fungerer for både gamle (uten w/h)
+// og nye resizede noder.
+function nodeW(n: { w?: number }): number { return n.w ?? NODE_W; }
+function nodeH(n: { h?: number }): number { return n.h ?? NODE_H; }
 // Task #658 — Snap-til-rutenett. Matcher background-size:24px_24px på
 // canvas-en, så noder klikker visuelt mot bakgrunnen og JSON-en holdes ren
 // (heltall på 24-grid i stedet for vilkårlige musekoordinater).
@@ -169,9 +185,16 @@ function snapToGrid(v: number): number {
 // kan to noder fortsatt havne i overlappende celler hvis brukeren har
 // dratt en node nærme en annen — vi bruker dette til både statisk rød
 // ring (overlap finnes) og live drag-feedback.
-function nodesOverlap(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
-  return a.x < b.x + NODE_W && b.x < a.x + NODE_W
-      && a.y < b.y + NODE_H && b.y < a.y + NODE_H;
+// Task #689 — Bruker nå per-node w/h med fallback til NODE_W/NODE_H slik
+// at også resizede noder oppdager kollisjon korrekt.
+function nodesOverlap(
+  a: { x: number; y: number; w?: number; h?: number },
+  b: { x: number; y: number; w?: number; h?: number },
+): boolean {
+  const aw = nodeW(a), ah = nodeH(a);
+  const bw = nodeW(b), bh = nodeH(b);
+  return a.x < b.x + bw && b.x < a.x + aw
+      && a.y < b.y + bh && b.y < a.y + ah;
 }
 
 // Task #685 — Når en node slippes oppå en annen, prøver vi å flytte
@@ -235,17 +258,49 @@ type DragGuides = { vertical: number[]; horizontal: number[] };
 function computeDragGuides(dragged: CanvasNode, others: CanvasNode[]): DragGuides {
   const vertical = new Set<number>();
   const horizontal = new Set<number>();
-  const dragXs = [dragged.x, dragged.x + NODE_W / 2, dragged.x + NODE_W];
-  const dragYs = [dragged.y, dragged.y + NODE_H / 2, dragged.y + NODE_H];
+  const dw = nodeW(dragged), dh = nodeH(dragged);
+  const dragXs = [dragged.x, dragged.x + dw / 2, dragged.x + dw];
+  const dragYs = [dragged.y, dragged.y + dh / 2, dragged.y + dh];
   for (const o of others) {
     if (o.id === dragged.id) continue;
-    const oXs = [o.x, o.x + NODE_W / 2, o.x + NODE_W];
-    const oYs = [o.y, o.y + NODE_H / 2, o.y + NODE_H];
+    const ow = nodeW(o), oh = nodeH(o);
+    const oXs = [o.x, o.x + ow / 2, o.x + ow];
+    const oYs = [o.y, o.y + oh / 2, o.y + oh];
     for (const dx of dragXs) for (const ox of oXs) {
       if (Math.abs(dx - ox) <= GUIDE_TOLERANCE) vertical.add(ox);
     }
     for (const dy of dragYs) for (const oy of oYs) {
       if (Math.abs(dy - oy) <= GUIDE_TOLERANCE) horizontal.add(oy);
+    }
+  }
+  return { vertical: [...vertical], horizontal: [...horizontal] };
+}
+
+// Task #689 — Hjelpelinjer mens en node resizes. I motsetning til
+// computeDragGuides (som flytter hele bbox-en) holder vi venstre/topp-
+// kanten fast og lar høyre/midt/bunn være "justerbar". Vi viser derfor
+// kun guides der den justerbare kanten ligger nær en nabos kant/midte —
+// venstre/topp-kanten beveger seg ikke og er ikke interessant her.
+function computeResizeGuides(resized: CanvasNode, others: CanvasNode[]): DragGuides {
+  const vertical = new Set<number>();
+  const horizontal = new Set<number>();
+  const w = nodeW(resized), h = nodeH(resized);
+  const rightX = resized.x + w;
+  const midX = resized.x + w / 2;
+  const bottomY = resized.y + h;
+  const midY = resized.y + h / 2;
+  for (const o of others) {
+    if (o.id === resized.id) continue;
+    const ow = nodeW(o), oh = nodeH(o);
+    const oXs = [o.x, o.x + ow / 2, o.x + ow];
+    const oYs = [o.y, o.y + oh / 2, o.y + oh];
+    for (const ox of oXs) {
+      if (Math.abs(rightX - ox) <= GUIDE_TOLERANCE) vertical.add(ox);
+      if (Math.abs(midX - ox) <= GUIDE_TOLERANCE) vertical.add(ox);
+    }
+    for (const oy of oYs) {
+      if (Math.abs(bottomY - oy) <= GUIDE_TOLERANCE) horizontal.add(oy);
+      if (Math.abs(midY - oy) <= GUIDE_TOLERANCE) horizontal.add(oy);
     }
   }
   return { vertical: [...vertical], horizontal: [...horizontal] };
@@ -263,22 +318,28 @@ function snapDragPosition(
   draggedId: string,
   others: CanvasNode[],
 ): { x: number; y: number } {
+  // Task #689 — Bruker den dratte nodens egen w/h så snap-offsetene til
+  // midt/høyre/bunn matcher faktisk størrelse hvis noden er resized.
+  const dragged = others.find((n) => n.id === draggedId);
+  const dw = dragged ? nodeW(dragged) : NODE_W;
+  const dh = dragged ? nodeH(dragged) : NODE_H;
   const dragXs = [
     { offset: 0, value: rawX },
-    { offset: NODE_W / 2, value: rawX + NODE_W / 2 },
-    { offset: NODE_W, value: rawX + NODE_W },
+    { offset: dw / 2, value: rawX + dw / 2 },
+    { offset: dw, value: rawX + dw },
   ];
   const dragYs = [
     { offset: 0, value: rawY },
-    { offset: NODE_H / 2, value: rawY + NODE_H / 2 },
-    { offset: NODE_H, value: rawY + NODE_H },
+    { offset: dh / 2, value: rawY + dh / 2 },
+    { offset: dh, value: rawY + dh },
   ];
   let bestX: { dist: number; x: number } | null = null;
   let bestY: { dist: number; y: number } | null = null;
   for (const o of others) {
     if (o.id === draggedId) continue;
-    const oXs = [o.x, o.x + NODE_W / 2, o.x + NODE_W];
-    const oYs = [o.y, o.y + NODE_H / 2, o.y + NODE_H];
+    const ow = nodeW(o), oh = nodeH(o);
+    const oXs = [o.x, o.x + ow / 2, o.x + ow];
+    const oYs = [o.y, o.y + oh / 2, o.y + oh];
     for (const dx of dragXs) for (const ox of oXs) {
       const dist = Math.abs(dx.value - ox);
       if (dist <= GUIDE_TOLERANCE && (!bestX || dist < bestX.dist)) {
@@ -295,6 +356,61 @@ function snapDragPosition(
   return {
     x: Math.max(0, bestX ? bestX.x : snapToGrid(rawX)),
     y: Math.max(0, bestY ? bestY.y : snapToGrid(rawY)),
+  };
+}
+
+// Task #689 — Snap for resize. Venstre/topp-kanten er fast (resized.x/y),
+// kun bredde og høyde justeres. Vi prøver å snappe høyre kant + midt-x
+// til naboers venstre/midt/høyre, og bunn-kant + midt-y til naboers
+// topp/midt/bunn — innenfor samme GUIDE_TOLERANCE som drag-snap. Faller
+// tilbake til 24px-grid hvis ingen guide treffer. Klemmer mot
+// MIN_NODE_W/MIN_NODE_H slik at noden aldri kollapser.
+function snapResizeSize(
+  rawW: number,
+  rawH: number,
+  resized: CanvasNode,
+  others: CanvasNode[],
+): { w: number; h: number } {
+  const left = resized.x;
+  const top = resized.y;
+  // Hver kandidat har en `value` (faktisk pixel-koordinat for kanten)
+  // og en omregner som gir tilbake bredden/høyden hvis vi snapper til
+  // ox/oy. For midt-aksen: midt = left + w/2, så w = (target - left) * 2.
+  const wCandidates: Array<{ value: number; widthIfSnapped: (target: number) => number }> = [
+    { value: left + rawW, widthIfSnapped: (t) => t - left },
+    { value: left + rawW / 2, widthIfSnapped: (t) => (t - left) * 2 },
+  ];
+  const hCandidates: Array<{ value: number; heightIfSnapped: (target: number) => number }> = [
+    { value: top + rawH, heightIfSnapped: (t) => t - top },
+    { value: top + rawH / 2, heightIfSnapped: (t) => (t - top) * 2 },
+  ];
+  let bestW: { dist: number; w: number } | null = null;
+  let bestH: { dist: number; h: number } | null = null;
+  for (const o of others) {
+    if (o.id === resized.id) continue;
+    const ow = nodeW(o), oh = nodeH(o);
+    const oXs = [o.x, o.x + ow / 2, o.x + ow];
+    const oYs = [o.y, o.y + oh / 2, o.y + oh];
+    for (const c of wCandidates) for (const ox of oXs) {
+      const dist = Math.abs(c.value - ox);
+      if (dist > GUIDE_TOLERANCE) continue;
+      const w = c.widthIfSnapped(ox);
+      // Avvis snap-mål som ville gått under min-størrelsen — ellers ville
+      // en nabo-kant til venstre for resized.x kollapset noden til 0/neg.
+      if (w < MIN_NODE_W) continue;
+      if (!bestW || dist < bestW.dist) bestW = { dist, w };
+    }
+    for (const c of hCandidates) for (const oy of oYs) {
+      const dist = Math.abs(c.value - oy);
+      if (dist > GUIDE_TOLERANCE) continue;
+      const h = c.heightIfSnapped(oy);
+      if (h < MIN_NODE_H) continue;
+      if (!bestH || dist < bestH.dist) bestH = { dist, h };
+    }
+  }
+  return {
+    w: Math.max(MIN_NODE_W, bestW ? bestW.w : snapToGrid(rawW)),
+    h: Math.max(MIN_NODE_H, bestH ? bestH.h : snapToGrid(rawH)),
   };
 }
 
@@ -381,6 +497,11 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
     const hasX = typeof n.x === "number";
     const hasY = typeof n.y === "number";
     if (!hasX || !hasY) needsAutoLayout = true;
+    // Task #689 — Bevar lagret w/h hvis present og innenfor min-grensen.
+    // Eldre rader uten w/h fortsetter å rendres i NODE_W/NODE_H via
+    // nodeW/nodeH-fallbacken, så ingen migrasjon trengs.
+    const rawW = typeof n.w === "number" && n.w >= MIN_NODE_W ? (n.w as number) : undefined;
+    const rawH = typeof n.h === "number" && n.h >= MIN_NODE_H ? (n.h as number) : undefined;
     return {
       id: typeof n.id === "string" ? n.id : `n_${i}`,
       type,
@@ -389,6 +510,8 @@ function normaliseGraph(flow: AutomationFlowRow): { nodes: CanvasNode[]; edges: 
       config: (n.config && typeof n.config === "object") ? (n.config as Record<string, unknown>) : {},
       x: hasX ? (n.x as number) : 0,
       y: hasY ? (n.y as number) : 0,
+      ...(rawW !== undefined ? { w: rawW } : {}),
+      ...(rawH !== undefined ? { h: rawH } : {}),
     };
   });
   const validIds = new Set(nodes.map((n) => n.id));
@@ -442,6 +565,12 @@ function FlowEditor({ flow, onClose, onSaved }: {
   const [error, setError] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const dragOffset = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  // Task #689 — Resize-state. resizeId er id-en på noden som er under
+  // aktiv resize; resizeStartRef holder pointer-startposisjon + nodens
+  // start-størrelse, slik at vi kan beregne ny w/h og rulle tilbake hvis
+  // resultatet overlapper en nabo.
+  const [resizeId, setResizeId] = useState<string | null>(null);
+  const resizeStartRef = useRef<{ id: string; w: number; h: number; pointerX: number; pointerY: number } | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   // Task #657 — Kjørings-logg-fane. Per-flow runs leses via samme
   // /api/admin/automation/runs-endepunkt (limit=50, referenceId=flow.id).
@@ -488,9 +617,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // Task #685 — Kort, transient melding som forklarer hvorfor vi flyttet
   // eller rullet tilbake et drop. Vises som en badge i topplinjen og
   // ryddes opp av en timer (~3s). null = ingen melding.
-  const [bumpInfo, setBumpInfo] = useState<{ kind: "snapped" | "rolledback"; ts: number } | null>(null);
+  const [bumpInfo, setBumpInfo] = useState<{ kind: "snapped" | "rolledback" | "resize-rolledback"; ts: number } | null>(null);
   const bumpTimerRef = useRef<number | null>(null);
-  function flashBump(kind: "snapped" | "rolledback") {
+  function flashBump(kind: "snapped" | "rolledback" | "resize-rolledback") {
     setBumpInfo({ kind, ts: Date.now() });
     if (bumpTimerRef.current !== null) window.clearTimeout(bumpTimerRef.current);
     bumpTimerRef.current = window.setTimeout(() => {
@@ -564,15 +693,22 @@ function FlowEditor({ flow, onClose, onSaved }: {
     return out;
   }, [nodes]);
 
-  // dragGuides beregnes kun mens en node faktisk dras — ellers vises
-  // ingen stiplede linjer. Bruker dragId + nodes som dependencies, så
-  // linjene oppdateres på hver pointer-move (updateNode trigger rerender).
+  // dragGuides beregnes mens en node faktisk dras — ellers vises ingen
+  // stiplede linjer. Task #689: gjelder også for resize. Hvis resizeId er
+  // satt prioriterer vi resize-guides (kun høyre/midt/bunn-kanten flytter
+  // seg under resize). Bruker dragId/resizeId + nodes som dependencies,
+  // så linjene oppdateres på hver pointer-move.
   const dragGuides = useMemo<DragGuides | null>(() => {
+    if (resizeId) {
+      const r = nodes.find((n) => n.id === resizeId);
+      if (!r) return null;
+      return computeResizeGuides(r, nodes);
+    }
     if (!dragId) return null;
     const dragged = nodes.find((n) => n.id === dragId);
     if (!dragged) return null;
     return computeDragGuides(dragged, nodes);
-  }, [dragId, nodes]);
+  }, [dragId, resizeId, nodes]);
 
   // Forhåndshent siste run for å vise besøkte noder fra forrige kjøring.
   useEffect(() => {
@@ -743,6 +879,22 @@ function FlowEditor({ flow, onClose, onSaved }: {
       setPan({ x: ps.panX + (e.clientX - ps.startX), y: ps.panY + (e.clientY - ps.startY) });
       return;
     }
+    // Task #689 — Resize har prioritet over drag (de er gjensidig
+    // utelukkende: onPointerDownResize stopper bubbling så drag aldri
+    // starter). Vi beregner ny w/h fra delta i pekerposisjon, dividert
+    // på zoom (task #671) slik at resize-hastigheten matcher world-space
+    // mens admin har zoomet inn/ut, og kjører snapResizeSize for å lime
+    // høyre/bunn-kanten til naboers linjer.
+    if (resizeId) {
+      const start = resizeStartRef.current;
+      const target = nodes.find((n) => n.id === resizeId);
+      if (!start || !target) return;
+      const rawW = start.w + (e.clientX - start.pointerX) / zoom;
+      const rawH = start.h + (e.clientY - start.pointerY) / zoom;
+      const { w, h } = snapResizeSize(rawW, rawH, target, nodes);
+      updateNode(resizeId, { w, h });
+      return;
+    }
     if (!dragId) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -761,6 +913,27 @@ function FlowEditor({ flow, onClose, onSaved }: {
     const rawY = worldY - dragOffset.current.dy;
     const { x, y } = snapDragPosition(rawX, rawY, dragId, nodes);
     updateNode(dragId, { x, y });
+  }
+
+  // Task #689 — Resize-handle starter en separat interaksjon. Vi stopper
+  // event-propagering så onPointerDownNode ikke også starter en drag, og
+  // tar pointer-capture på handle-elementet selv. dragStartNodesRef
+  // gjenbrukes som undo-snapshot — én entry per resize-operasjon, slik
+  // som drag — så Ctrl+Z ruller størrelsen tilbake.
+  function onPointerDownResize(e: React.PointerEvent, n: CanvasNode) {
+    e.stopPropagation();
+    e.preventDefault();
+    setResizeId(n.id);
+    setSelectedId(n.id);
+    resizeStartRef.current = {
+      id: n.id,
+      w: nodeW(n),
+      h: nodeH(n),
+      pointerX: e.clientX,
+      pointerY: e.clientY,
+    };
+    dragStartNodesRef.current = snapshotNodes(nodes);
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   }
   function onPointerUpCanvas() {
     // Task #671 — Avslutt evt. pan-gest. panStateRef nulles uansett
@@ -793,19 +966,42 @@ function FlowEditor({ flow, onClose, onSaved }: {
         }
       }
     }
+    // Task #689 — Resize-slipp. Hvis snap-resultatet vokser noden inn i
+    // en nabo, ruller vi størrelsen tilbake til start-w/h fra
+    // resizeStartRef. Vi gjør IKKE auto-bump-til-ledig-celle her — for
+    // resize gir det mening kun å beholde brukerens venstre/topp-anker.
+    if (resizeId) {
+      const start = resizeStartRef.current;
+      const target = resolvedNodes.find((n) => n.id === resizeId);
+      const overlaps = target
+        ? resolvedNodes.some((other) => other.id !== resizeId && nodesOverlap(target, other))
+        : false;
+      if (target && overlaps && start && start.id === resizeId) {
+        resolvedNodes = resolvedNodes.map((n) =>
+          n.id === resizeId ? { ...n, w: start.w, h: start.h } : n,
+        );
+        setNodes(resolvedNodes);
+        flashBump("resize-rolledback");
+      }
+    }
     // Task #669 — Push pre-drag snapshot til undo-stacken kun hvis
     // brukeren faktisk flyttet noden (ellers blir et rent klikk en
     // "tom" undo-entry som er forvirrende). Sammenligner posisjoner
     // mot snapshotet vi tok i onPointerDownNode. Bruker resolvedNodes
     // (etter eventuell anti-overlap-justering) slik at en rollback til
     // origo ikke blir registrert som en flytting.
-    if (dragId && dragStartNodesRef.current) {
+    // Task #689 — Sammenligner også w/h slik at en ren resize (uten å
+    // flytte) også blir undo-bar.
+    if ((dragId || resizeId) && dragStartNodesRef.current) {
       const before = dragStartNodesRef.current;
-      const moved = resolvedNodes.some((n) => {
+      const changed = resolvedNodes.some((n) => {
         const b = before.find((x) => x.id === n.id);
-        return !b || b.x !== n.x || b.y !== n.y;
+        return !b
+          || b.x !== n.x || b.y !== n.y
+          || (b.w ?? NODE_W) !== (n.w ?? NODE_W)
+          || (b.h ?? NODE_H) !== (n.h ?? NODE_H);
       });
-      if (moved) {
+      if (changed) {
         setUndoStack((s) => {
           const next = [...s, before];
           if (next.length > UNDO_LIMIT) next.splice(0, next.length - UNDO_LIMIT);
@@ -816,7 +1012,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
     }
     dragStartNodesRef.current = null;
     dragOriginRef.current = null;
+    resizeStartRef.current = null;
     setDragId(null);
+    setResizeId(null);
   }
 
   // Task #669 — Globale keyboard-snarveier. Ctrl/Cmd+Z = angre,
@@ -976,7 +1174,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
             >
               {bumpInfo.kind === "snapped"
                 ? "Plassen var opptatt — flyttet til nærmeste ledige celle"
-                : "Plassen var opptatt — rullet tilbake"}
+                : bumpInfo.kind === "resize-rolledback"
+                  ? "Ny størrelse overlappet en nabo — rullet tilbake"
+                  : "Plassen var opptatt — rullet tilbake"}
             </span>
           )}
           {/* Task #657 — fane-bryter mellom Canvas og Kjørings-logg. */}
@@ -1141,10 +1341,12 @@ function FlowEditor({ flow, onClose, onSaved }: {
               const a = nodes.find((n) => n.id === e.from);
               const b = nodes.find((n) => n.id === e.to);
               if (!a || !b) return null;
-              const x1 = a.x + NODE_W;          // høyre kant av kilde
-              const y1 = a.y + NODE_H / 2;
-              const x2 = b.x;                    // venstre kant av mål
-              const y2 = b.y + NODE_H / 2;
+              // Task #689 — Bruk per-node størrelse slik at edges treffer
+              // høyre kant og vertikal midte korrekt også på resizede noder.
+              const x1 = a.x + nodeW(a);          // høyre kant av kilde
+              const y1 = a.y + nodeH(a) / 2;
+              const x2 = b.x;                     // venstre kant av mål
+              const y2 = b.y + nodeH(b) / 2;
               const c1x = x1 + Math.max(40, (x2 - x1) / 2);
               const c2x = x2 - Math.max(40, (x2 - x1) / 2);
               const path = `M ${x1} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2}`;
@@ -1236,15 +1438,22 @@ function FlowEditor({ flow, onClose, onSaved }: {
                   ? "bg-purple-50 border-purple-200"
                   : "bg-white border-slate-200";
             const isBranch = n.type === "branch";
+            const nw = nodeW(n);
+            const nh = nodeH(n);
+            const isResizing = resizeId === n.id;
             return (
               <div
                 key={n.id}
                 onPointerDown={(e) => onPointerDownNode(e, n)}
                 onClick={(e) => { e.stopPropagation(); if (connect) tryFinishConnect(n.id); else setSelectedId(n.id); }}
                 className={`absolute select-none rounded-lg border shadow-sm ${accentBg} ${ring}`}
-                style={{ left: n.x, top: n.y, width: NODE_W, minHeight: NODE_H, cursor: dragId === n.id ? "grabbing" : "grab" }}
+                // Task #689 — `width`/`height` (ikke minHeight) slik at
+                // resize faktisk endrer kortets faktiske bbox; flex-content
+                // inni krymper/vokser tilsvarende.
+                style={{ left: n.x, top: n.y, width: nw, height: nh, cursor: dragId === n.id ? "grabbing" : "grab" }}
                 data-testid={`flow-node-${n.id}`}
                 data-overlapping={isOverlapping ? "true" : undefined}
+                data-resizing={isResizing ? "true" : undefined}
               >
                 <div className="px-3 py-2 flex items-center gap-2 border-b border-slate-100">
                   <span className="w-6 h-6 grid place-items-center rounded bg-white border border-slate-200 text-slate-700 text-[13px]">{nodeIcon(n)}</span>
@@ -1282,6 +1491,18 @@ function FlowEditor({ flow, onClose, onSaved }: {
                     <button onClick={(e) => { e.stopPropagation(); removeNode(n.id); }} className="text-rose-600 hover:underline" data-testid={`btn-flow-delete-node-${n.id}`}>slett</button>
                   </div>
                 </div>
+                {/* Task #689 — Resize-handle nederst-til-høyre. data-no-drag
+                    hindrer at onPointerDownNode starter en parallell drag;
+                    onPointerDownResize stopper også propagation eksplisitt. */}
+                <div
+                  data-no-drag
+                  onPointerDown={(e) => onPointerDownResize(e, n)}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute bottom-0 right-0 w-3.5 h-3.5 ${isResizing ? "bg-cyan-500" : "bg-slate-300 hover:bg-slate-500"}`}
+                  style={{ cursor: "nwse-resize", borderTopLeftRadius: 4, borderBottomRightRadius: 6 }}
+                  title="Dra for å endre størrelse"
+                  data-testid={`flow-resize-handle-${n.id}`}
+                />
               </div>
             );
           })}
