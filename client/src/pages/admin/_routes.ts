@@ -231,6 +231,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #481 — universelt connector-fundament (BaseConnector +
       // SecretStore + webhook-ingestor + mapping-editor).
       integrasjoner: "Integrasjoner",
+      // Task #704 — "Skru på tracking"-veiviser (Meta CAPI, GA4, VAPID,
+      // PostNord/Bring) med live-status og "Test nå"-handlere.
+      "tracking-veiviser": "TrackingVeiviser",
     },
   },
 };

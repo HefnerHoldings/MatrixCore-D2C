@@ -176,6 +176,8 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     tjenester: { kind: "hubPage", hub: "koblinger", page: "tjenester" },
     // Task #392 — dedikert GA4-oppkoblingsflate (standalone-side).
     ga4: { kind: "hubPage", hub: "koblinger", page: "ga4" },
+    // Task #704 — Tracking-konfig-veiviser (standalone-side).
+    "tracking-veiviser": { kind: "hubPage", hub: "koblinger", page: "tracking-veiviser" },
     webhooks: { kind: "hubPage", hub: "koblinger", page: "webhooks" },
     apinokler: { kind: "hubPage", hub: "koblinger", page: "apinokler" },
     synclog: { kind: "hubPage", hub: "koblinger", page: "synclog" },

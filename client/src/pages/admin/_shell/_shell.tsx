@@ -329,6 +329,10 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
       label: "INFRASTRUKTUR",
       items: [
         { id: "tjenester", label: "Tjenester",          icon: <span>◉</span>,  active: isActive("tjenester") },
+        // Task #704 — "Skru på tracking"-veiviser. Samler Meta CAPI, GA4,
+        // VAPID og PostNord/Bring på én flate så admin slipper å gjette
+        // hvilken miljøvariabel som mangler.
+        { id: "tracking-veiviser", label: "Tracking-veiviser", icon: <span>⊙</span>, active: isActive("tracking-veiviser") },
         // Task #392 — dedikert GA4-oppkoblingsflate (OAuth, property-velger,
         // sync-historikk og frakobling) under Koblinger-hub.
         { id: "ga4",       label: "GA4-kobling",        icon: <span>📈</span>, active: isActive("ga4") },
