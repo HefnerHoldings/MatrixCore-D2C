@@ -56,6 +56,46 @@ export interface StorefrontClientOptions {
   validate?: boolean;
 }
 
+/**
+ * Form på `window.__MATRIXCORE__` — runtime-config injisert av
+ * storefront-serveren (`server/storefront-server.ts`) i `index.html` ved
+ * oppstart, slik at admin-URL kan byttes uten ny Vite-build (Task #568).
+ */
+export interface StorefrontRuntimeConfig {
+  baseUrl: string;
+  frontSlug: string;
+}
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+  interface Window {
+    __MATRIXCORE__?: Partial<StorefrontRuntimeConfig>;
+  }
+}
+
+/**
+ * Leser runtime-config fra `window.__MATRIXCORE__` om vi er i en
+ * nettleser og objektet er injisert. Returnerer `undefined` ellers
+ * (SSR / node / objektet ikke satt). Kun `baseUrl` og `frontSlug`
+ * passerer — alt annet ignoreres så injeksjonen ikke kan smugle inn
+ * felter SDK-en ikke kjenner.
+ */
+export function readRuntimeStorefrontConfig(): Partial<StorefrontRuntimeConfig> | undefined {
+  if (typeof globalThis === "undefined") return undefined;
+  const w = (globalThis as { window?: Window }).window;
+  if (!w) return undefined;
+  const raw = w.__MATRIXCORE__;
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Partial<StorefrontRuntimeConfig> = {};
+  if (typeof raw.baseUrl === "string" && raw.baseUrl.length > 0) {
+    out.baseUrl = raw.baseUrl;
+  }
+  if (typeof raw.frontSlug === "string" && raw.frontSlug.length > 0) {
+    out.frontSlug = raw.frontSlug;
+  }
+  return out;
+}
+
 export class FeatureDisabledError extends Error {
   readonly feature: string;
   readonly front: string;

@@ -4,16 +4,30 @@
 // Hvis noe i UI-en trenger data som SDK-en ikke eksponerer, så er det en
 // indikator om at kontrakten i `shared/contracts/storefront-v1.ts` skal
 // utvides — IKKE at man skal sneake inn et `fetch("/api/...")`-kall.
-import { createStorefrontClient } from "@matrixcore/storefront-sdk";
+//
+// Konfig-rekkefølge (Task #568):
+//   1. `window.__MATRIXCORE__` — runtime-injisert av storefront-serveren
+//      i `index.html` ved oppstart. Dette gjør at admin-URL kan byttes
+//      ved bare å restarte storefront-prosessen med en ny env-variabel,
+//      uten å bygge bundlen på nytt.
+//   2. `import.meta.env.VITE_*` — build-tids fallback for vanlig
+//      `npm run dev` der ingen runtime-injektor er aktiv.
+// Hvis hverken finnes feiler vi tydelig så hverken admin-URL eller
+// front-slug kan ende opp som "undefined" i SDK-kallene.
+import { createStorefrontClient, readRuntimeStorefrontConfig } from "@matrixcore/storefront-sdk";
 
 const env = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
+const runtime = readRuntimeStorefrontConfig() ?? {};
 
-const baseUrl = env.VITE_MATRIXCORE_BASE_URL;
-const frontSlug = env.VITE_FRONT_SLUG ?? "royal-tan";
+const baseUrl = runtime.baseUrl ?? env.VITE_MATRIXCORE_BASE_URL;
+const frontSlug = runtime.frontSlug ?? env.VITE_FRONT_SLUG ?? "royal-tan";
 
 if (!baseUrl) {
   throw new Error(
-    "VITE_MATRIXCORE_BASE_URL er ikke satt. Kopier .env.example til .env.",
+    "MatrixCORE admin-base-URL mangler — verken `window.__MATRIXCORE__.baseUrl` " +
+      "(runtime-injeksjon fra storefront-serveren) eller `VITE_MATRIXCORE_BASE_URL` " +
+      "(build-tid via .env) er satt. Sett `STOREFRONT_ADMIN_BASE_URL` på " +
+      "storefront-prosessen i prod, eller kopier .env.example til .env i dev.",
   );
 }
 

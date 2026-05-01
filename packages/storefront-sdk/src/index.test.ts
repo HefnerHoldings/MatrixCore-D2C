@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FeatureDisabledError,
   StorefrontApiError,
   createStorefrontClient,
   isFeatureDisabled,
+  readRuntimeStorefrontConfig,
 } from "./index";
 
 describe("isFeatureDisabled", () => {
@@ -54,6 +55,59 @@ describe("isFeatureDisabled", () => {
     expect(
       isFeatureDisabled({ name: "SomethingElse", feature: "reviews" }),
     ).toBe(false);
+  });
+});
+
+describe("readRuntimeStorefrontConfig (Task #568)", () => {
+  afterEach(() => {
+    delete (globalThis as { window?: unknown }).window;
+  });
+
+  function setWindow(matrixcore: unknown): void {
+    (globalThis as { window?: unknown }).window = { __MATRIXCORE__: matrixcore };
+  }
+
+  it("returnerer undefined når window mangler (node/SSR)", () => {
+    expect(readRuntimeStorefrontConfig()).toBeUndefined();
+  });
+
+  it("returnerer undefined når window.__MATRIXCORE__ ikke er satt", () => {
+    (globalThis as { window?: unknown }).window = {};
+    expect(readRuntimeStorefrontConfig()).toBeUndefined();
+  });
+
+  it("plukker baseUrl og frontSlug fra window.__MATRIXCORE__", () => {
+    setWindow({ baseUrl: "https://admin.example", frontSlug: "royal-tan" });
+    expect(readRuntimeStorefrontConfig()).toEqual({
+      baseUrl: "https://admin.example",
+      frontSlug: "royal-tan",
+    });
+  });
+
+  it("ignorerer ukjente felter — bare baseUrl/frontSlug eksponeres", () => {
+    setWindow({
+      baseUrl: "https://admin.example",
+      frontSlug: "royal-tan",
+      adminPassword: "skal_ikke_lekke",
+    });
+    const out = readRuntimeStorefrontConfig();
+    expect(out).toEqual({
+      baseUrl: "https://admin.example",
+      frontSlug: "royal-tan",
+    });
+    expect(out).not.toHaveProperty("adminPassword");
+  });
+
+  it("dropper tomstreng / ikke-string-verdier", () => {
+    setWindow({ baseUrl: "", frontSlug: 42 });
+    expect(readRuntimeStorefrontConfig()).toEqual({});
+  });
+
+  it("returnerer delvis config når bare ett felt er satt", () => {
+    setWindow({ baseUrl: "https://admin.example" });
+    expect(readRuntimeStorefrontConfig()).toEqual({
+      baseUrl: "https://admin.example",
+    });
   });
 });
 

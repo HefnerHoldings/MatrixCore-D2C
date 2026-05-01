@@ -207,19 +207,47 @@ npm run build
 NODE_ENV=production \
   STOREFRONT_DIST_DIR=./dist/royal-tan \
   STOREFRONT_ADMIN_BASE_URL=https://admin.matrixcore.no \
+  STOREFRONT_FRONT_SLUG=royal-tan \
   PORT=8080 \
   node dist/storefront-royal-tan.cjs
 ```
 
 `STOREFRONT_DIST_DIR` er valgfri — fronten leter etter `./royal-tan/`
-ved siden av seg som default. `STOREFRONT_ADMIN_BASE_URL` er informativ
-(rapporteres i `/healthz`); selve admin-URL-en er allerede bundlet inn
-i Royal Tan-bundlen via `VITE_MATRIXCORE_BASE_URL` på build-tid. Hvis
-admin må byttes uten ny build, sett SDK-baseURL via runtime-injeksjon
-i `index.html` i stedet.
+ved siden av seg som default. `STOREFRONT_FRONT_SLUG` defaulter til
+`"royal-tan"`.
 
-`/healthz` returnerer `{ ok, service, distDir, adminBaseUrl, time }` så
-orchestratoren kan helsesjekke uten å ramme statiske filer.
+**`STOREFRONT_ADMIN_BASE_URL` er kritisk fra og med Task #568.** Den
+brukes til **runtime-injeksjon** av `window.__MATRIXCORE__` i
+`index.html`, slik at SDK-en i bundlen leser admin-URL-en derfra i
+stedet for fra en `VITE_MATRIXCORE_BASE_URL` på build-tid. Konsekvenser:
+
+- Admin kan flyttes til staging / blue-green / nytt domene ved å bare
+  endre env-variabelen og **restarte storefront-prosessen** — ingen
+  rebuild av `dist/royal-tan/` er nødvendig.
+- Hvis env-en ikke er satt, dropper serveren `baseUrl` ut av snippet,
+  og SDK-en (`artifacts/storefront-royal-tan/src/lib/sdk.ts`) feiler
+  tydelig med en melding som peker på både runtime- og build-tid-
+  konfig — ingen "stille" `fetch("undefined/...")`-kall.
+
+`/healthz` returnerer `{ ok, service, distDir, adminBaseUrl, frontSlug,
+time }`, og `/config.json` speiler runtime-config (`{ baseUrl,
+frontSlug }`) så drift kan verifisere injeksjonen uten å parse HTML.
+
+#### 8.2.1 Hvordan injeksjonen fungerer
+
+Ved hver request på `/`, `/index.html` og SPA-fallback:
+
+1. Serveren leser `dist/royal-tan/index.html` (cachet etter første
+   read — bundlen endrer seg uansett ikke uten en restart, og restart
+   plukker opp ny env).
+2. Inni `<head>` settes `<script>window.__MATRIXCORE__={
+   "frontSlug":"…","baseUrl":"…"};</script>` før Vite-modulen.
+3. SDK-init-koden i `sdk.ts` leser `window.__MATRIXCORE__` først, og
+   faller tilbake til `import.meta.env.VITE_*` i ren `npm run dev`-
+   modus. Hvis hverken finnes — kast.
+
+Snippet-en JSON-koder verdier og escaper `<` til `\u003c` slik at en
+admin-URL aldri kan bryte ut av `<script>`-blokken.
 
 ### 8.3 Slik snakker fronten med admin (CORS)
 
@@ -269,6 +297,6 @@ ekistererer nå utelukkende som artefakt for storefront-deploymenten.
 
 | Drift / TODO                                                                | Anbefalt neste-steg                                                |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `dist/royal-tan/`-bundlen leser `VITE_MATRIXCORE_BASE_URL` på build-tid     | Bytt til runtime-injeksjon (window.__MATRIXCORE__) for fleksibel deploy |
+| ~~`dist/royal-tan/`-bundlen leser `VITE_MATRIXCORE_BASE_URL` på build-tid~~ | **Løst i Task #568** — runtime-injeksjon via `window.__MATRIXCORE__` (se §8.2) |
 | Replit deployment-targetet i `.replit` peker fortsatt på admin-bundlen      | Plattform-konfig — krever en separat deployment-config-task        |
 | Admin-shell og legacy `client/src/`-fronten serveres fortsatt fra samme bundle | Avhengig av at den «store» fronten fysisk flyttes ut av `client/src/` |

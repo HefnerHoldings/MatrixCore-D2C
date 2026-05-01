@@ -53,10 +53,56 @@ const DIST_DIR = process.env.STOREFRONT_DIST_DIR
 
 // Hvilken admin-instans vi tillater å være eneste backend for fronten.
 // Vises i `/healthz` så drift kan se hvem fronten "tror" den prater med.
+// Brukes også som runtime-config injisert i index.html (Task #568) slik
+// at SDK-en i bundlen leser admin-URL fra `window.__MATRIXCORE__` i
+// stedet for en build-tids env-variabel.
 const ADMIN_BASE_URL = process.env.STOREFRONT_ADMIN_BASE_URL || "";
+
+// Hvilken front denne instansen serverer. Sendes med i runtime-config
+// så SDK-en bruker riktig `X-Front-Slug` uten å være fast-bundlet inn.
+const FRONT_SLUG = process.env.STOREFRONT_FRONT_SLUG || "royal-tan";
 
 function timestamp(): string {
   return new Date().toISOString();
+}
+
+// Bygger den lille `<script>`-snutten som setter `window.__MATRIXCORE__`
+// før resten av Vite-bundlen kjører. Vi sender bare felter som SDK-en
+// (`packages/storefront-sdk/src/index.ts`) faktisk leser, og JSON-koder
+// verdiene så vi slipper escape-bugs ved spesielle tegn i URL-en.
+//
+// Sikkerhet:
+//   - `</` blir til `\u003c/` så en URL aldri kan bryte ut av script-
+//     blokken med f.eks. `</script>`. Linjeseparatorer (U+2028/U+2029)
+//     er ulovlige i JS-strenger og må også escapes.
+//   - Vi tomstrenger og dropper `baseUrl` om env ikke er satt — da skal
+//     SDK-en feile tydelig på klienten i stedet for å sende kall til
+//     "undefined".
+export function buildRuntimeConfigScript(opts: {
+  adminBaseUrl: string;
+  frontSlug: string;
+}): string {
+  const payload: Record<string, string> = { frontSlug: opts.frontSlug };
+  if (opts.adminBaseUrl) payload.baseUrl = opts.adminBaseUrl;
+  const json = JSON.stringify(payload)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  return `<script>window.__MATRIXCORE__=${json};</script>`;
+}
+
+// Setter snippet inn i `<head>` slik at den evalueres FØR Vite-modulen
+// (`<script type="module">` defererer til DOMContentLoaded). Idempotent:
+// re-injekterer ikke om HTML-en allerede har en `__MATRIXCORE__`-blokk.
+export function injectRuntimeConfig(html: string, snippet: string): string {
+  if (html.includes("window.__MATRIXCORE__")) return html;
+  if (html.includes("</head>")) {
+    return html.replace("</head>", `    ${snippet}\n  </head>`);
+  }
+  if (/<body[\s>]/.test(html)) {
+    return html.replace(/<body([\s>])/, `${snippet}<body$1`);
+  }
+  return snippet + html;
 }
 
 function log(msg: string): void {
@@ -75,9 +121,12 @@ function securityHeaders(_req: Request, res: Response, next: NextFunction): void
   next();
 }
 
-export function createStorefrontApp(opts: { distDir?: string; adminBaseUrl?: string } = {}) {
+export function createStorefrontApp(
+  opts: { distDir?: string; adminBaseUrl?: string; frontSlug?: string } = {},
+) {
   const distDir = opts.distDir ? path.resolve(opts.distDir) : DIST_DIR;
   const adminBaseUrl = opts.adminBaseUrl ?? ADMIN_BASE_URL;
+  const frontSlug = opts.frontSlug ?? FRONT_SLUG;
 
   const app = express();
 
@@ -90,19 +139,67 @@ export function createStorefrontApp(opts: { distDir?: string; adminBaseUrl?: str
     }),
   );
 
+  // Runtime-config (Task #568). Vi cacher den ferdig-injiserte HTML-en
+  // i prosess-minnet siden bundlen aldri endrer seg uten en restart, og
+  // alle restarts plukker uansett opp ny env-variabel. Dette holder oss
+  // unna en disk-read per request.
+  const configScript = buildRuntimeConfigScript({ adminBaseUrl, frontSlug });
+  let cachedIndexHtml: string | null = null;
+  function readIndexHtml(): string | null {
+    if (cachedIndexHtml !== null) return cachedIndexHtml;
+    const indexPath = path.join(distDir, "index.html");
+    if (!fs.existsSync(indexPath)) return null;
+    cachedIndexHtml = injectRuntimeConfig(fs.readFileSync(indexPath, "utf8"), configScript);
+    return cachedIndexHtml;
+  }
+
+  function sendIndex(res: Response): void {
+    const html = readIndexHtml();
+    if (html === null) {
+      const indexPath = path.join(distDir, "index.html");
+      res.status(500).send(
+        `Storefront-bundlen mangler: ${indexPath}. Kjør \`npm run build\` først.`,
+      );
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.send(html);
+  }
+
   app.get("/healthz", (_req, res) => {
     const indexExists = fs.existsSync(path.join(distDir, "index.html"));
     res.json({
       ok: indexExists,
       service: "storefront-royal-tan",
       adminBaseUrl: adminBaseUrl || null,
+      frontSlug,
       distDir,
       time: timestamp(),
     });
   });
 
+  // /config.json — samme runtime-config som injiseres i index.html, men
+  // hentbar separat. Lar drift verifisere "hvilken admin tror fronten
+  // den prater med?" uten å parse HTML, og fungerer som åpen rømnings-
+  // luke om vi senere bytter til lazy fetch i SDK-en.
+  app.get("/config.json", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.json({
+      baseUrl: adminBaseUrl || null,
+      frontSlug,
+    });
+  });
+
+  // index.html må behandles av oss (med config-injeksjon), ikke av
+  // express.static. Vi fanger derfor `/` og `/index.html` eksplisitt
+  // FØR static-middlewaren, og setter `index: false` slik at static
+  // ikke prøver å autoservere index.html for `/`.
+  app.get(["/", "/index.html"], (_req, res) => sendIndex(res));
+
   app.use(
     express.static(distDir, {
+      index: false,
       maxAge: "1y",
       etag: true,
       lastModified: true,
@@ -122,20 +219,11 @@ export function createStorefrontApp(opts: { distDir?: string; adminBaseUrl?: str
   );
 
   // SPA-fallback: alle ukjente paths skal returnere index.html slik at
-  // wouter-rutene fungerer ved direkte-link / refresh.
-  app.use("*", (_req, res) => {
-    const indexPath = path.join(distDir, "index.html");
-    if (!fs.existsSync(indexPath)) {
-      res.status(500).send(
-        `Storefront-bundlen mangler: ${indexPath}. Kjør \`npm run build\` først.`,
-      );
-      return;
-    }
-    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    res.sendFile(indexPath);
-  });
+  // wouter-rutene fungerer ved direkte-link / refresh. Denne går også
+  // gjennom config-injeksjonen.
+  app.use("*", (_req, res) => sendIndex(res));
 
-  return { app, distDir, adminBaseUrl };
+  return { app, distDir, adminBaseUrl, frontSlug };
 }
 
 export function startStorefrontServer(): void {
@@ -147,14 +235,16 @@ export function startStorefrontServer(): void {
     );
     process.exit(1);
   }
-  const { app, distDir, adminBaseUrl } = createStorefrontApp();
+  const { app, distDir, adminBaseUrl, frontSlug } = createStorefrontApp();
   const server = app.listen(PORT, "0.0.0.0", () => {
     log(`serving ${distDir} on port ${PORT}`);
+    log(`front slug (runtime-injected): ${frontSlug}`);
     if (adminBaseUrl) {
-      log(`admin API base: ${adminBaseUrl}`);
+      log(`admin API base (runtime-injected): ${adminBaseUrl}`);
     } else {
       log(
-        "STOREFRONT_ADMIN_BASE_URL er ikke satt — fronten må selv vite hvilken admin den prater med.",
+        "STOREFRONT_ADMIN_BASE_URL er ikke satt — fronten har ingen admin å prate med " +
+          "og SDK-en vil feile ved første kall. Sett env-variabelen og restart prosessen.",
       );
     }
   });
