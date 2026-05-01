@@ -87,6 +87,35 @@ export default function Returbehandling() {
     },
   });
 
+  // Task #611 — retry fraktlapp-bestilling når PostNord/Bring var nede
+  // under create-flyt eller ordren manglet adresse. Idempotent på server.
+  const retryLabelMut = useMutation({
+    mutationFn: async (vars: { id: string }): Promise<{ withdrawal: unknown; retried: boolean; isStub?: boolean; reason?: string }> => {
+      const res = await fetch(`/api/admin/withdrawals/${vars.id}/retry-label`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
+      }
+      return res.json();
+    },
+    onSuccess: (data) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals?limit=50"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/withdrawals"] });
+      toast({
+        title: data.retried ? "Fraktlapp bestilt" : "Fraktlapp finnes allerede",
+        description: data.isStub ? "Stub-modus aktiv (ingen carrier-nøkler satt)." : undefined,
+      });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Kunne ikke bestille fraktlapp", description: err.message, variant: "destructive" });
+    },
+  });
+
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
 
@@ -198,7 +227,22 @@ export default function Returbehandling() {
                       <td className="pl-4"><StatusPill tone={withdrawalStatusTone[w.status] || "neutral"}>{withdrawalStatusLabel[w.status] || w.status}</StatusPill></td>
                       <td className="text-[11px] text-slate-600 font-mono" data-testid={`text-tracking-${w.id}`}>
                         {w.trackingNumber ? (
-                          <span title={w.carrierState || ""}>{(w.carrier || "PostNord").toUpperCase()} {w.trackingNumber}</span>
+                          <div className="flex flex-col gap-0.5">
+                            <span title={w.carrierState || ""}>{(w.carrier || "PostNord").toUpperCase()} {w.trackingNumber}</span>
+                            {w.shippingLabelUrl && (
+                              <a
+                                href={w.shippingLabelUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={`${accent.text} text-[10px] hover:underline`}
+                                data-testid={`link-label-${w.id}`}
+                              >
+                                Last ned fraktlapp
+                              </a>
+                            )}
+                          </div>
+                        ) : w.carrierState === "label_failed" ? (
+                          <span className="text-rose-600 text-[10px]" data-testid={`text-label-failed-${w.id}`}>Bestilling feilet</span>
                         ) : "—"}
                       </td>
                       <td className="text-slate-600 text-[12px] max-w-[200px] truncate" title={w.reason || ""}>{w.reason || "—"}</td>
@@ -270,6 +314,16 @@ export default function Returbehandling() {
                               )}
                               {(w.status === "refunded" || w.status === "rejected") && (
                                 <span className="text-[11px] text-slate-500 italic">Saken er ferdigbehandlet.</span>
+                              )}
+                              {(w.carrierState === "label_failed" || (!w.trackingNumber && w.status !== "rejected")) && (
+                                <button
+                                  disabled={retryLabelMut.isPending && retryLabelMut.variables?.id === w.id}
+                                  onClick={() => retryLabelMut.mutate({ id: w.id })}
+                                  className="text-[11px] border border-blue-300 text-blue-700 rounded px-3 py-1.5 hover:bg-blue-50 disabled:opacity-50"
+                                  data-testid={`btn-retry-label-${w.id}`}
+                                >
+                                  {retryLabelMut.isPending && retryLabelMut.variables?.id === w.id ? "Bestiller…" : "Hent ny fraktlapp"}
+                                </button>
                               )}
                             </div>
                           </div>

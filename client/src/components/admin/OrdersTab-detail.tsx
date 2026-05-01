@@ -19,6 +19,8 @@ import {
   ChevronDown,
   ChevronRight,
   History,
+  Truck,
+  Download,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
@@ -223,6 +225,63 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
       return res.profiles?.[0] ?? null;
     },
     enabled: open && !!order.visitorId,
+  });
+
+  // Task #611 — fraktintegrasjon. Henter eksisterende shipments-rad for
+  // ordren slik at admin ser tracking + label-link før knappen trykkes.
+  type ShipmentInfo = {
+    shipment: {
+      id: string;
+      trackingNumber: string | null;
+      carrier: string | null;
+      status: string;
+      shippedAt: string | null;
+      labelUrl: string | null;
+      labelId: string | null;
+      serviceCode: string | null;
+      weightGrams: number | null;
+    } | null;
+    trackingUrl: string | null;
+    carriers?: Record<string, { configured: boolean }>;
+  };
+  const shipmentQueryKey = ["order-shipment", order.id] as const;
+  const { data: shipmentInfo } = useQuery<ShipmentInfo>({
+    queryKey: shipmentQueryKey,
+    queryFn: () => apiRequest<ShipmentInfo>(`/api/admin/orders/${order.id}/shipment`),
+    enabled: open,
+  });
+
+  const generateLabelMutation = useMutation({
+    mutationFn: async (vars: { carrier?: "postnord" | "bring" }) => {
+      return apiRequest<{
+        shipment: { id: string; trackingNumber: string | null; carrier: string | null };
+        trackingUrl: string | null;
+        labelUrl?: string;
+        isStub?: boolean;
+        created: boolean;
+      }>(`/api/admin/orders/${order.id}/shipping-label`, {
+        method: "POST",
+        body: JSON.stringify(vars.carrier ? { carrier: vars.carrier } : {}),
+      });
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: shipmentQueryKey });
+      const parts: string[] = [];
+      if (data.shipment.trackingNumber) parts.push(`Sporing: ${data.shipment.trackingNumber}`);
+      if (data.isStub) parts.push("Stub-modus aktiv (ingen carrier-nøkler satt).");
+      if (data.labelUrl && !data.isStub) parts.push("Fraktlapp er klar — bruk lenken i Frakt-panelet for å laste ned.");
+      toast({
+        title: data.created ? "Fraktlapp generert" : "Fraktlapp finnes allerede",
+        description: parts.join(" · ") || undefined,
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: "Kunne ikke generere fraktlapp",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
   });
 
   const labelMutation = useMutation({
@@ -718,6 +777,93 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                 )}
             </div>
           ) : null}
+
+          {/* Task #611 — fraktlapp-panel. Viser eksisterende lapp/sporing
+              eller "Generer fraktlapp"-knapp når ordren ennå ikke er sendt. */}
+          <div className="bg-stone-50 p-4" data-testid="panel-shipping">
+            <h4 className="font-medium text-stone-800 mb-3 text-sm flex items-center gap-2">
+              <Truck size={16} className="text-[#D4AF37]" />
+              Frakt
+            </h4>
+            {shipmentInfo?.shipment && shipmentInfo.shipment.trackingNumber ? (
+              <div className="space-y-2 text-sm" data-testid="panel-shipping-existing">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-stone-500 text-xs uppercase tracking-wider">{shipmentInfo.shipment.carrier ?? "ukjent"}</span>
+                  <span className="font-mono text-stone-800" data-testid="text-tracking-number">{shipmentInfo.shipment.trackingNumber}</span>
+                  <span className="text-[11px] px-1.5 py-0.5 bg-stone-100 border border-stone-200 text-stone-600">{shipmentInfo.shipment.status}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  {shipmentInfo.trackingUrl && (
+                    <a
+                      href={shipmentInfo.trackingUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[12px] text-[#D4AF37] hover:underline"
+                      data-testid="link-tracking"
+                    >
+                      <ExternalLink size={12} /> Spor sending
+                    </a>
+                  )}
+                  {shipmentInfo.shipment.labelUrl && (
+                    <a
+                      href={shipmentInfo.shipment.labelUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[12px] text-[#D4AF37] hover:underline"
+                      data-testid="link-shipping-label"
+                    >
+                      <Download size={12} /> Last ned fraktlapp (PDF)
+                    </a>
+                  )}
+                </div>
+                {shipmentInfo.shipment.weightGrams !== null && (
+                  <div className="text-[11px] text-stone-500" data-testid="text-shipment-weight">
+                    Vekt: {shipmentInfo.shipment.weightGrams} g
+                    {shipmentInfo.shipment.serviceCode ? ` · ${shipmentInfo.shipment.serviceCode}` : ""}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2" data-testid="panel-shipping-empty">
+                <p className="text-stone-500 text-sm">Ingen fraktlapp er bestilt for denne ordren ennå.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => generateLabelMutation.mutate({ carrier: "postnord" })}
+                    disabled={generateLabelMutation.isPending}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-[#D4AF37] text-white border-[#D4AF37] hover:brightness-95 disabled:opacity-50"
+                    data-testid="button-generate-label-postnord"
+                  >
+                    {generateLabelMutation.isPending && generateLabelMutation.variables?.carrier === "postnord" ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Download size={12} />
+                    )}
+                    Generer fraktlapp (PostNord)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => generateLabelMutation.mutate({ carrier: "bring" })}
+                    disabled={generateLabelMutation.isPending}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border bg-white text-stone-700 border-stone-200 hover:bg-stone-50 disabled:opacity-50"
+                    data-testid="button-generate-label-bring"
+                  >
+                    {generateLabelMutation.isPending && generateLabelMutation.variables?.carrier === "bring" ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Truck size={12} />
+                    )}
+                    Bring
+                  </button>
+                </div>
+                {shipmentInfo?.carriers && (
+                  <div className="text-[10px] text-stone-400" data-testid="text-carrier-status">
+                    PostNord: {shipmentInfo.carriers.postnord?.configured ? "konfigurert" : "stub-modus"} · Bring: {shipmentInfo.carriers.bring?.configured ? "konfigurert" : "stub-modus"}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="bg-stone-50 p-4" data-testid="panel-customer-journey">
             <h4 className="font-medium text-stone-800 mb-3 text-sm flex items-center gap-2">

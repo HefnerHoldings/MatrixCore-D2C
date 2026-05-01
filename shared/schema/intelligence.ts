@@ -12,6 +12,11 @@ export const products = pgTable("products", {
   description: text("description"),
   economicsId: varchar("economics_id").references(() => productEconomics.id),
   status: text("status").notNull().default("active"),
+  weightGrams: integer("weight_grams"),
+  lengthCm: integer("length_cm"),
+  widthCm: integer("width_cm"),
+  heightCm: integer("height_cm"),
+  shippingServiceCode: text("shipping_service_code"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

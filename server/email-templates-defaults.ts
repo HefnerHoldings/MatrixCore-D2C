@@ -423,13 +423,14 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "withdrawal_received",
     name: "Angrerett mottatt",
     subject: "Vi har mottatt din angremelding — Royal Tan",
-    variables: ["firstName", "orderNumber", "minSideUrl"],
+    variables: ["firstName", "orderNumber", "minSideUrl", "trackingSection"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
     Vi har mottatt din melding om bruk av angreretten for ordre <strong>{{orderNumber}}</strong>.
     Vi behandler saken og kommer tilbake til deg så snart vi har mer informasjon — vanligvis innen 1–2 virkedager.
   </p>
+  {{trackingSection}}
   <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:16px 20px;margin:0 0 20px">
     <p style="color:#1C1C1C;margin:0 0 6px;font-size:13px;font-weight:600">Hva skjer nå?</p>
     <ol style="color:#666;font-size:12px;line-height:1.7;margin:0;padding-left:18px">

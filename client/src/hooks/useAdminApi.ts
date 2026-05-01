@@ -2627,6 +2627,7 @@ export interface WithdrawalRow {
     proposedRefundAmount: number | null;
     customerPhotoPath: string | null;
     shippingLabelId: string | null;
+    shippingLabelUrl: string | null;
     trackingNumber: string | null;
     carrier: string | null;
     carrierState: string | null;

@@ -567,6 +567,140 @@ export function registerOrderRoutes(app: Express) {
     }
   });
 
+  // GET /api/admin/orders/:id/shipment — Task #611. Henter eksisterende
+  // fraktlapp + sporing for ordren slik at admin-dialogen kan vise status
+  // før knappen trykkes. Returnerer null hvis ingen lapp er bestilt ennå.
+  app.get("/api/admin/orders/:id/shipment", requireAdmin, async (req, res) => {
+    try {
+      const { shipments } = await import("@shared/schema/billing");
+      const { shippingService } = await import("../services/shipping");
+      const rows = await db.select().from(shipments)
+        .where(eq(shipments.orderId, req.params.id))
+        .orderBy(sql`${shipments.createdAt} DESC`)
+        .limit(1);
+      const ship = rows[0] ?? null;
+      res.json({
+        shipment: ship,
+        trackingUrl: ship?.carrier && ship.trackingNumber
+          ? shippingService.buildTrackingUrl(ship.carrier as "postnord" | "bring", ship.trackingNumber)
+          : null,
+        carriers: shippingService.carrierStatus(),
+      });
+    } catch (err: unknown) {
+      logger.error("Orders", "shipment GET failed", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
+  // POST /api/admin/orders/:id/shipping-label — Task #611. Genererer
+  // utgående fraktlapp via PostNord/Bring og lagrer en shipments-rad.
+  // Idempotent: returnerer eksisterende shipments-rad hvis vi allerede
+  // har et tracking-nummer på ordren. Krever et lager-/avsenderoppsett
+  // (env: SHIPPING_FROM_*) — uten konfig brukes adapterens stub-modus
+  // så admin-flyten fortsatt kan testes lokalt.
+  app.post("/api/admin/orders/:id/shipping-label", requireAdmin, async (req, res) => {
+    try {
+      const orderId = req.params.id;
+      const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+      if (!order) { res.status(404).json({ error: "Ordre finnes ikke" }); return; }
+
+      const { shipments } = await import("@shared/schema/billing");
+      const { shippingService, getDefaultFromAddress, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
+      const { buildParcelForOrder } = await import("../services/shipping/parcel");
+      const { ShippingError } = await import("../services/shipping/types");
+
+      const existing = await db.select().from(shipments)
+        .where(and(eq(shipments.orderId, orderId), sql`${shipments.trackingNumber} IS NOT NULL`))
+        .limit(1);
+      if (existing[0]) {
+        const ex = existing[0];
+        res.json({
+          shipment: ex,
+          trackingUrl: ex.trackingUrl ?? (ex.carrier && ex.trackingNumber
+            ? shippingService.buildTrackingUrl(ex.carrier as "postnord" | "bring", ex.trackingNumber)
+            : null),
+          labelUrl: ex.labelUrl ?? null,
+          created: false,
+        });
+        return;
+      }
+
+      const toAddress = orderAddressToShippingAddress({
+        firstName: order.firstName,
+        lastName: order.lastName,
+        email: order.email,
+        phone: order.phone,
+        address: order.address,
+        zipCode: order.zipCode,
+        city: order.city,
+      });
+      if (!toAddress) {
+        res.status(409).json({ error: "Ordren mangler leveringsadresse" });
+        return;
+      }
+
+      const requestedCarrier = (req.body?.carrier as string | undefined)?.toLowerCase();
+      const carrier: "postnord" | "bring" = requestedCarrier === "bring"
+        ? "bring"
+        : requestedCarrier === "postnord"
+          ? "postnord"
+          : getDefaultCarrier();
+
+      const aggregated = await buildParcelForOrder(order.id);
+
+      try {
+        const label = await shippingService.createLabel({
+          carrier,
+          fromAddress: getDefaultFromAddress(),
+          toAddress,
+          parcel: { ...aggregated.parcel, description: aggregated.parcel.description ?? `Ordre ${order.wooOrderId ?? order.id}` },
+          reference: `ord-${order.id}`,
+          serviceCode: aggregated.serviceCode ?? undefined,
+        });
+        const [created] = await db.insert(shipments).values({
+          orderId: order.id,
+          frontId: order.frontId ?? null,
+          providerRef: label.labelId,
+          trackingNumber: label.trackingNumber,
+          trackingUrl: label.trackingUrl,
+          labelUrl: label.labelUrl,
+          labelId: label.labelId,
+          serviceCode: label.serviceCode,
+          weightGrams: aggregated.parcel.weightGrams,
+          carrier: label.carrier,
+          status: "shipped",
+          shippedAt: new Date(),
+        }).returning();
+        if (aggregated.itemsMissingWeight > 0) {
+          logger.warn("Orders", "shipping-label brukte fallback-vekt for noen produkter", {
+            orderId, itemsMissingWeight: aggregated.itemsMissingWeight, weightGrams: aggregated.parcel.weightGrams,
+          });
+        }
+        res.json({
+          shipment: created,
+          trackingUrl: label.trackingUrl,
+          labelUrl: label.labelUrl,
+          isStub: label.isStub,
+          created: true,
+          parcel: {
+            weightGrams: aggregated.parcel.weightGrams,
+            itemsAggregated: aggregated.itemsAggregated,
+            itemsMissingWeight: aggregated.itemsMissingWeight,
+          },
+        });
+      } catch (err: unknown) {
+        const isShipping = err instanceof ShippingError;
+        const code = isShipping ? err.code : "unknown";
+        const httpStatus = isShipping ? err.httpStatus : undefined;
+        logger.error("Orders", "shipping-label failed", { orderId, code, httpStatus, error: String(err) });
+        res.status(502).json({ error: "Kunne ikke bestille fraktlapp", code });
+      }
+    } catch (err: unknown) {
+      logger.error("Orders", "shipping-label handler error", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
   // Orders - Get single order (admin only)
   app.get("/api/orders/:id", requireAdmin, async (req, res) => {
     try {

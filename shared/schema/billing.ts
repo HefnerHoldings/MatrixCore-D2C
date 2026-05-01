@@ -121,6 +121,11 @@ export const shipments = pgTable("shipments", {
   partnerId: text("partner_id"),         // matcher system_settings.threepl_partners.{id}
   providerRef: text("provider_ref"),      // 3PL-side idempotency-key
   trackingNumber: text("tracking_number"),
+  trackingUrl: text("tracking_url"),
+  labelUrl: text("label_url"),
+  labelId: text("label_id"),
+  serviceCode: text("service_code"),
+  weightGrams: integer("weight_grams"),
   carrier: text("carrier"),               // 'postnord' | 'bring' | 'helthjem'
   status: text("status").notNull().default("pending"), // pending|picking|shipped|delivered|returned|cancelled
   events: jsonb("events").default(sql`'[]'::jsonb`),

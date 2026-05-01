@@ -129,4 +129,59 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
       res.status(500).json({ error: String(err) });
     }
   });
+
+  // POST /api/admin/withdrawals/:id/retry-label — Task #611. Brukes når
+  // returlapp-bestillingen feilet under create-flyt eller når PostNord/
+  // Bring var nede. Idempotent: returnerer eksisterende label hvis vi
+  // allerede har en trackingNumber på raden.
+  app.post("/api/admin/withdrawals/:id/retry-label", requireAdmin, async (req, res) => {
+    try {
+      const [row] = await db.select().from(withdrawalRequests).where(eq(withdrawalRequests.id, req.params.id)).limit(1);
+      if (!row) { res.status(404).json({ error: "not found" }); return; }
+      if (row.trackingNumber && row.shippingLabelUrl && row.carrierState !== "label_failed") {
+        res.json({ withdrawal: row, retried: false, reason: "already_issued" });
+        return;
+      }
+      const [order] = await db.select().from(orders).where(eq(orders.id, row.orderId)).limit(1);
+      if (!order) { res.status(409).json({ error: "Tilknyttet ordre finnes ikke" }); return; }
+
+      const { shippingService, getDefaultFromAddress, getDefaultCarrier, orderAddressToShippingAddress } = await import("../services/shipping");
+      const toAddress = orderAddressToShippingAddress(order);
+      if (!toAddress) {
+        await db.update(withdrawalRequests).set({ carrierState: "label_failed", carrierUpdatedAt: new Date() }).where(eq(withdrawalRequests.id, row.id));
+        res.status(409).json({ error: "Ordren mangler leveringsadresse" });
+        return;
+      }
+      const carrier = (row.carrier as "postnord" | "bring" | null) ?? getDefaultCarrier();
+      const safeCarrier: "postnord" | "bring" = carrier === "bring" ? "bring" : "postnord";
+      try {
+        const label = await shippingService.createLabel({
+          carrier: safeCarrier,
+          fromAddress: toAddress,
+          toAddress: getDefaultFromAddress(),
+          parcel: { weightGrams: 500, description: "Retur" },
+          reference: `ret-${row.id}-r${Date.now()}`,
+          isReturn: true,
+        });
+        const [updated] = await db.update(withdrawalRequests).set({
+          shippingLabelId: label.labelId,
+          shippingLabelUrl: label.labelUrl,
+          trackingNumber: label.trackingNumber,
+          carrier: label.carrier,
+          carrierState: label.isStub ? "label_issued_stub" : "label_issued",
+          carrierUpdatedAt: new Date(),
+          updatedAt: new Date(),
+        }).where(eq(withdrawalRequests.id, row.id)).returning();
+        res.json({ withdrawal: updated, retried: true, isStub: label.isStub });
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        await db.update(withdrawalRequests).set({ carrierState: "label_failed", carrierUpdatedAt: new Date() }).where(eq(withdrawalRequests.id, row.id));
+        logger.error(TAG, "retry label failed", { withdrawalId: row.id, error: message });
+        res.status(502).json({ error: "Kunne ikke bestille fraktlapp", detail: message });
+      }
+    } catch (err: unknown) {
+      logger.error(TAG, "retry-label failed", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
 }
