@@ -174,6 +174,57 @@ function nodesOverlap(a: { x: number; y: number }, b: { x: number; y: number }):
       && a.y < b.y + NODE_H && b.y < a.y + NODE_H;
 }
 
+// Task #685 — Når en node slippes oppå en annen, prøver vi å flytte
+// den til nærmeste ledige (kolonne, rad)-celle på auto-layout-griddet
+// før vi gir opp og ruller tilbake. BFS-søker utover fra dropp-cellen
+// (samme rutenett som autoLayoutNodes bruker), slik at admin ikke får
+// en uleselig overlapping graf bare fordi pekeren havnet litt skjevt.
+// MAX_BUMP_RADIUS holder søket innenfor 6 celler i hver retning så vi
+// ikke kaster noden langt vekk fra der admin hadde tenkt seg.
+const MAX_BUMP_RADIUS = 6;
+function findFreeGridCell(
+  dragged: CanvasNode,
+  others: CanvasNode[],
+): { x: number; y: number } | null {
+  const peers = others.filter((n) => n.id !== dragged.id);
+  // Start fra cellen som er nærmest dropp-posisjonen — runder opp/ned
+  // til nærmeste auto-layout-celle. Vi tillater negativ kolonne/rad i
+  // søket, men klemmer kandidaten til (>= 0, >= 0) før vi sjekker.
+  const col0 = Math.round((dragged.x - AUTO_X0) / AUTO_COL_W);
+  const row0 = Math.round((dragged.y - AUTO_Y0) / AUTO_ROW_H);
+  for (let r = 0; r <= MAX_BUMP_RADIUS; r++) {
+    // Sjekker celler i en kvadratisk «ring» med Chebyshev-radius r,
+    // sortert slik at vi prøver de nærmeste først (r=0 er bare den
+    // ene cellen vi opprinnelig landet i).
+    const candidates: Array<{ dc: number; dr: number }> = [];
+    if (r === 0) {
+      candidates.push({ dc: 0, dr: 0 });
+    } else {
+      for (let dc = -r; dc <= r; dc++) {
+        for (let dr = -r; dr <= r; dr++) {
+          if (Math.max(Math.abs(dc), Math.abs(dr)) === r) candidates.push({ dc, dr });
+        }
+      }
+      // Prøv nær-aksene først (mindre Manhattan-avstand) for et mer
+      // intuitivt resultat — admin oppfatter små horisontale/vertikale
+      // bump som mer naturlige enn diagonale.
+      candidates.sort((a, b) => (Math.abs(a.dc) + Math.abs(a.dr)) - (Math.abs(b.dc) + Math.abs(b.dr)));
+    }
+    for (const { dc, dr } of candidates) {
+      // Klemmer (col, row) — ikke (x, y) — slik at kandidaten alltid
+      // havner på en faktisk auto-layout-anker; ellers kunne (0,0)
+      // havne off-grid nær canvas-kanten.
+      const col = Math.max(0, col0 + dc);
+      const row = Math.max(0, row0 + dr);
+      const x = AUTO_X0 + col * AUTO_COL_W;
+      const y = AUTO_Y0 + row * AUTO_ROW_H;
+      const probe = { x, y };
+      if (peers.every((p) => !nodesOverlap(probe, p))) return probe;
+    }
+  }
+  return null;
+}
+
 // Toleranse for snap-guides under drag. Når den dratte nodens kant/midte
 // er innenfor disse pikselene fra en annen nodes kant/midte, viser vi
 // en stiplet hjelpelinje. 4px gir lett "lim" uten falske positiver.
@@ -372,6 +423,26 @@ function FlowEditor({ flow, onClose, onSaved }: {
   // Snapshot av `nodes` ved drag-start. Brukes til å pushe ÉN entry per
   // dra-operasjon (i stedet for én per pointermove) når brukeren slipper.
   const dragStartNodesRef = useRef<CanvasNode[] | null>(null);
+  // Task #685 — Origo-posisjon for noden vi drar. Holder vi dette adskilt
+  // fra dragStartNodesRef sparer vi en lookup når vi må rulle tilbake et
+  // overlapp-drop, og det dokumenterer intensjonen.
+  const dragOriginRef = useRef<{ id: string; x: number; y: number } | null>(null);
+  // Task #685 — Kort, transient melding som forklarer hvorfor vi flyttet
+  // eller rullet tilbake et drop. Vises som en badge i topplinjen og
+  // ryddes opp av en timer (~3s). null = ingen melding.
+  const [bumpInfo, setBumpInfo] = useState<{ kind: "snapped" | "rolledback"; ts: number } | null>(null);
+  const bumpTimerRef = useRef<number | null>(null);
+  function flashBump(kind: "snapped" | "rolledback") {
+    setBumpInfo({ kind, ts: Date.now() });
+    if (bumpTimerRef.current !== null) window.clearTimeout(bumpTimerRef.current);
+    bumpTimerRef.current = window.setTimeout(() => {
+      setBumpInfo(null);
+      bumpTimerRef.current = null;
+    }, 3000);
+  }
+  useEffect(() => () => {
+    if (bumpTimerRef.current !== null) window.clearTimeout(bumpTimerRef.current);
+  }, []);
   // Resync baseline hvis flow.id endres (åpne en annen flow uten unmount).
   // Stacken nullstilles også, ellers ville Ctrl+Z fra én flow snikt seg
   // inn i en annen.
@@ -580,6 +651,9 @@ function FlowEditor({ flow, onClose, onSaved }: {
     // Task #669 — snapshot posisjonene FØR dragingen starter, slik at vi
     // pusher én undo-entry per slipp (ikke én per pointermove).
     dragStartNodesRef.current = snapshotNodes(nodes);
+    // Task #685 — husk origo for dragget slik at et overlappende drop
+    // kan rulles tilbake hit hvis vi ikke finner en ledig grid-celle.
+    dragOriginRef.current = { id: n.id, x: n.x, y: n.y };
     setDragId(n.id);
     setSelectedId(n.id);
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -595,13 +669,42 @@ function FlowEditor({ flow, onClose, onSaved }: {
     updateNode(dragId, { x, y });
   }
   function onPointerUpCanvas() {
+    // Task #685 — Avvis drop som overlapper en annen node. Vi prøver
+    // først å bumpe noden til nærmeste ledige grid-celle; hvis ingen
+    // er innenfor søke-radiusen, ruller vi tilbake til posisjonen vi
+    // husket i dragOriginRef. I begge tilfeller flasher vi en kort
+    // forklarende badge i topplinjen slik at admin forstår at noden
+    // hoppet av seg selv. Auto-layout-knappen er fortsatt tilgjengelig
+    // for å rydde opp eldre lagrede grafer som allerede har overlapp.
+    let resolvedNodes = nodes;
+    if (dragId) {
+      const dragged = nodes.find((n) => n.id === dragId);
+      const overlaps = dragged
+        ? nodes.some((other) => other.id !== dragId && nodesOverlap(dragged, other))
+        : false;
+      if (dragged && overlaps) {
+        const free = findFreeGridCell(dragged, nodes);
+        const origin = dragOriginRef.current;
+        const fallback = origin && origin.id === dragId ? { x: origin.x, y: origin.y } : null;
+        const target = free ?? fallback;
+        if (target) {
+          resolvedNodes = nodes.map((n) =>
+            n.id === dragId ? { ...n, x: target.x, y: target.y } : n,
+          );
+          setNodes(resolvedNodes);
+          flashBump(free ? "snapped" : "rolledback");
+        }
+      }
+    }
     // Task #669 — Push pre-drag snapshot til undo-stacken kun hvis
     // brukeren faktisk flyttet noden (ellers blir et rent klikk en
     // "tom" undo-entry som er forvirrende). Sammenligner posisjoner
-    // mot snapshotet vi tok i onPointerDownNode.
+    // mot snapshotet vi tok i onPointerDownNode. Bruker resolvedNodes
+    // (etter eventuell anti-overlap-justering) slik at en rollback til
+    // origo ikke blir registrert som en flytting.
     if (dragId && dragStartNodesRef.current) {
       const before = dragStartNodesRef.current;
-      const moved = nodes.some((n) => {
+      const moved = resolvedNodes.some((n) => {
         const b = before.find((x) => x.id === n.id);
         return !b || b.x !== n.x || b.y !== n.y;
       });
@@ -615,6 +718,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
       }
     }
     dragStartNodesRef.current = null;
+    dragOriginRef.current = null;
     setDragId(null);
   }
 
@@ -702,6 +806,18 @@ function FlowEditor({ flow, onClose, onSaved }: {
           <StatusPill tone={flow.isActive ? "ok" : "neutral"}>{flow.isActive ? "Aktiv" : "Pauset"}</StatusPill>
           <span className="text-[11px] text-slate-500">Trigger: {TRIGGER_LABELS[flow.trigger] ?? flow.trigger}</span>
           {dirty && <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5" data-testid="text-flow-dirty">Ulagrede endringer</span>}
+          {/* Task #685 — Forklarer hvorfor en node hoppet etter et drop. */}
+          {bumpInfo && (
+            <span
+              key={bumpInfo.ts}
+              className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5"
+              data-testid="badge-flow-bump"
+            >
+              {bumpInfo.kind === "snapped"
+                ? "Plassen var opptatt — flyttet til nærmeste ledige celle"
+                : "Plassen var opptatt — rullet tilbake"}
+            </span>
+          )}
           {/* Task #657 — fane-bryter mellom Canvas og Kjørings-logg. */}
           <div className="ml-2 flex items-stretch border border-slate-200 rounded-md overflow-hidden">
             <button
