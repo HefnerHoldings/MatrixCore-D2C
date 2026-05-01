@@ -6,6 +6,7 @@ import * as content from "./storage/content";
 import * as marketing from "./storage/marketing";
 import * as system from "./storage/system";
 import * as frontsModule from "./storage/fronts";
+import * as storefront from "./storage/storefront";
 import { statsCache, CACHE_KEYS } from "./cache";
 
 export class DatabaseStorage implements IStorage {
@@ -435,6 +436,11 @@ export class DatabaseStorage implements IStorage {
   setDefaultFront = frontsModule.setDefaultFront;
   deleteFront = frontsModule.deleteFront;
   ensureDefaultFront = frontsModule.ensureDefaultFront;
+  // Task #610 — storefront-v1 lese-helpers.
+  getStorefrontProducts = storefront.getStorefrontProducts;
+  getStorefrontProductBySlug = storefront.getStorefrontProductBySlug;
+  getStorefrontLandingPageBySlug = storefront.getStorefrontLandingPageBySlug;
+  getStorefrontReviews = storefront.getStorefrontReviews;
 }
 
 export const storage = new DatabaseStorage();

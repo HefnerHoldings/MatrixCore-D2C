@@ -1038,6 +1038,17 @@ katalog-konsistens), `server/routes/storefront-v1.test.ts` (404 ved
 av-feature, 200 ved på), `server/services/front-features.test.ts`
 (katalog + default-fallback). 21/21 grønne.
 
+**Task #610 (Mai 2026) — V1-stubber erstattet med ekte data:**
+`GET /products`, `GET /products/:slug`, `GET /landing/:slug` og
+`GET /reviews` leverer nå data fra Postgres via nye lese-helpers i
+`server/storage/storefront.ts` (joiner `products` × `productInventory`
+× `productEconomics`; bygger landing-hero fra `subscriptionCampaigns`;
+aggregerer `productReviews` med snitt). Helperne eksponeres på
+`storage.getStorefront*` og kontrakten i `shared/contracts/storefront-v1`
+er uendret. Testet i `server/routes/storefront-v1.stubs.test.ts`
+(empty + populerte datasett per rute). `POST /checkout/drafts` forblir
+stub (ikke en del av #610).
+
 ## Tester (Apr 2026 — task #548)
 **Én samlet kommando for alle testene.** Both backend (`server/**/*.test.ts`,
 node:test via tsx) og storefront-frontens Vitest-suite

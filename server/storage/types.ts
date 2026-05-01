@@ -590,4 +590,45 @@ export interface IStorage {
   setDefaultFront(id: string): Promise<unknown | undefined>;
   deleteFront(id: string): Promise<boolean>;
   ensureDefaultFront(): Promise<{ frontId: string; created: boolean }>;
+
+  // Task #610 — storefront-v1 lese-helpers (se server/storage/storefront.ts).
+  getStorefrontProducts(opts?: { limit?: number }): Promise<Array<{
+    id: string;
+    slug: string;
+    name: string;
+    description: string | null;
+    status: string;
+    priceMinor: number;
+    comparePriceMinor: number | null;
+    inStock: boolean;
+  }>>;
+  getStorefrontProductBySlug(slug: string): Promise<{
+    id: string;
+    slug: string;
+    name: string;
+    description: string | null;
+    status: string;
+    priceMinor: number;
+    comparePriceMinor: number | null;
+    inStock: boolean;
+  } | undefined>;
+  getStorefrontLandingPageBySlug(slug: string): Promise<{
+    slug: string;
+    title: string;
+    blocks: Array<{ kind: string; props: Record<string, unknown>; styling?: Record<string, unknown> }>;
+    seo: { metaTitle: string | null; metaDescription: string | null; ogImage: string | null };
+  } | undefined>;
+  getStorefrontReviews(opts?: { limit?: number }): Promise<{
+    reviews: Array<{
+      id: string;
+      customerName: string;
+      rating: number;
+      title: string | null;
+      body: string;
+      isVerifiedBuyer: boolean;
+      publishedAt: string;
+    }>;
+    total: number;
+    averageRating: number;
+  }>;
 }
