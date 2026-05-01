@@ -4391,3 +4391,62 @@ export function useDeleteBlockVariant() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/block-variants"] }),
   });
 }
+
+// ----- AI Pulse (Task #612) ----------------------------------------------
+
+export type AiPulseSeverity = "info" | "warn" | "alert";
+export type AiPulseStatus = "pending" | "shown" | "skipped" | "acted";
+
+export interface AiPulseInsightRow {
+  id: string;
+  dateKey: string;
+  signalType: string;
+  signalScore: number;
+  severity: AiPulseSeverity;
+  title: string;
+  message: string;
+  actionLabel: string | null;
+  actionTab: string | null;
+  actionHub: string | null;
+  status: AiPulseStatus;
+  createdAt: string;
+  shownAt: string | null;
+  skippedAt: string | null;
+  actedAt: string | null;
+  llmFallbackUsed: boolean;
+}
+
+export interface AiPulseTodayResponse {
+  insight: AiPulseInsightRow;
+  fromCache: boolean;
+}
+
+export function useAiPulseToday() {
+  return useQuery<AiPulseTodayResponse>({
+    queryKey: ["/api/admin/ai-pulse/today"],
+    queryFn: () => fetchJson<AiPulseTodayResponse>("/api/admin/ai-pulse/today"),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useSkipAiPulse() {
+  const qc = useQueryClient();
+  return useMutation<{ insight: AiPulseInsightRow }, Error, string>({
+    mutationFn: async (id) => {
+      const res = await apiRequest("POST", `/api/admin/ai-pulse/${id}/skip`);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/ai-pulse/today"] }),
+  });
+}
+
+export function useActAiPulse() {
+  const qc = useQueryClient();
+  return useMutation<{ insight: AiPulseInsightRow }, Error, string>({
+    mutationFn: async (id) => {
+      const res = await apiRequest("POST", `/api/admin/ai-pulse/${id}/act`);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/ai-pulse/today"] }),
+  });
+}

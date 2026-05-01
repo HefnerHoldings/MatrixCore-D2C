@@ -1116,3 +1116,20 @@ mot en flyktig lokal Postgres: det bruker `generateMigration` for å regenerere
 skjuler symbolet) for å introspektere mellomtilstandene. Skriptet er
 resumable — hopper over allerede skrevne snapshot-filer og gjenbruker
 eksisterende `id`-er.
+
+## AI-pulsen / Insights-motor (Task #612)
+
+PulseToppen 1C viser nå en daglig anbefaling generert av
+`server/services/insights-engine.ts`. Motoren kjører et katalog av signaler
+(stock_out, stock_low, roas_drop, conversion_drop, tracking_failure,
+sync_failure, content_gap), scorer dem (0–100), velger toppkandidaten,
+laster brandbook-tone, og lar `callAI` formulere én norsk anbefaling.
+Resultatet caches per (front, dag) i `ai_pulse_insights` slik at LLM kun
+kjøres én gang per dag per front. API-er ligger på
+`/api/admin/ai-pulse/today | regenerate | :id/skip | :id/act` — alle
+under `requireAdmin`. Klient-hooks (`useAiPulseToday`,
+`useSkipAiPulse`, `useActAiPulse`) ligger i
+`client/src/hooks/useAdminApi.ts`. Vist/avvist/handlet logges til
+`marketing_knowledge_base` (kategori `ai_pulse`) for fremtidig
+lærings­sløyfe. Fall-back: hvis LLM feiler, brukes regelmotorens egen
+formulering og raden flagges med `llmFallbackUsed=true`.
