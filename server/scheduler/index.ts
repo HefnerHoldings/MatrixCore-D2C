@@ -283,6 +283,11 @@ async function runHourlyTasks(): Promise<void> {
     // Task #615 — tracking-poller flyttes til hourly slik at vi ikke
     // hamrer PostNord/Bring hvert 5. minutt. Kravspec: 30–60 min.
     const { pollAllShipmentTracking } = await import("../services/threepl/tracking-poller");
+    // Task #706 — daglig natt-rapport per front kjører i 06:00-vinduet
+    // (Europe/Oslo). Selve funksjonen no-op'er utenfor 06:xx, så å kalle
+    // den hver time er trygt og garanterer at vi treffer vinduet uten å
+    // være avhengig av når runDailyTasks (UTC-basert) faktisk kjører.
+    const { processDailyNightReport } = await import("./daily-night-report");
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
@@ -291,9 +296,10 @@ async function runHourlyTasks(): Promise<void> {
       processPayoutSync(),
       pollAllShipmentTracking(),
       runAiPulsePrewarm(),
+      processDailyNightReport(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller", "AiPulsePrewarm", "DailyNightReport"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

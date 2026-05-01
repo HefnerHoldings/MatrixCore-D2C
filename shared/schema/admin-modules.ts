@@ -186,7 +186,7 @@ export type ReportDefinition = typeof reportDefinitions.$inferSelect;
 // ---------------------------------------------------------------------
 export const automationRuns = pgTable("automation_runs", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  // 'sms_flow' | 'content_pipeline' | 'report_definition' | 'automation_flow' | 'ai_pulse'
+  // 'sms_flow' | 'content_pipeline' | 'report_definition' | 'automation_flow' | 'ai_pulse' | 'daily_night_report'
   kind: text("kind").notNull(),
   // Foreign id fra tilhørende tabell (smsFlows.id, contentPipelines.id osv.).
   referenceId: varchar("reference_id").notNull(),

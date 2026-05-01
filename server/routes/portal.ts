@@ -474,6 +474,7 @@ export function registerPortalRoutes(app: Express) {
         email: portalUsers.email,
         name: portalUsers.name,
         active: portalUsers.active,
+        nightReportSubscribed: portalUsers.nightReportSubscribed,
         lastLoginAt: portalUsers.lastLoginAt,
         createdAt: portalUsers.createdAt,
       }).from(portalUsers).orderBy(desc(portalUsers.createdAt));
@@ -497,6 +498,7 @@ export function registerPortalRoutes(app: Express) {
         email: z.string().email("Ugyldig e-post"),
         password: z.string().min(6, "Passord må være minst 6 tegn"),
         name: z.string().min(1, "Navn er påkrevd"),
+        nightReportSubscribed: z.boolean().optional(),
         modules: z.array(z.object({
           module: z.enum(["kampanjer", "artikler", "salg", "svindel", "varsler"]),
           campaignId: z.string().nullable().optional(),
@@ -522,6 +524,7 @@ export function registerPortalRoutes(app: Express) {
         email: parsed.email,
         passwordHash,
         name: parsed.name,
+        nightReportSubscribed: parsed.nightReportSubscribed ?? false,
       }).returning();
 
       if (parsed.modules.length > 0) {
@@ -542,6 +545,7 @@ export function registerPortalRoutes(app: Express) {
         email: user.email,
         name: user.name,
         active: user.active,
+        nightReportSubscribed: user.nightReportSubscribed,
         createdAt: user.createdAt,
         modules,
       });
@@ -561,6 +565,7 @@ export function registerPortalRoutes(app: Express) {
         name: z.string().min(1).optional(),
         active: z.boolean().optional(),
         password: z.string().min(6).optional(),
+        nightReportSubscribed: z.boolean().optional(),
         modules: z.array(z.object({
           module: z.enum(["kampanjer", "artikler", "salg", "svindel", "varsler"]),
           campaignId: z.string().nullable().optional(),
@@ -577,9 +582,10 @@ export function registerPortalRoutes(app: Express) {
         }
       }
 
-      const updates: Partial<{ name: string; active: boolean; passwordHash: string }> = {};
+      const updates: Partial<{ name: string; active: boolean; passwordHash: string; nightReportSubscribed: boolean }> = {};
       if (parsed.name !== undefined) updates.name = parsed.name;
       if (parsed.active !== undefined) updates.active = parsed.active;
+      if (parsed.nightReportSubscribed !== undefined) updates.nightReportSubscribed = parsed.nightReportSubscribed;
       if (parsed.password) updates.passwordHash = await bcrypt.hash(parsed.password, 12);
 
       if (Object.keys(updates).length > 0) {
@@ -604,6 +610,7 @@ export function registerPortalRoutes(app: Express) {
         email: portalUsers.email,
         name: portalUsers.name,
         active: portalUsers.active,
+        nightReportSubscribed: portalUsers.nightReportSubscribed,
         createdAt: portalUsers.createdAt,
       }).from(portalUsers).where(eq(portalUsers.id, id)).limit(1);
 

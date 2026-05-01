@@ -746,6 +746,9 @@ export const portalUsers = pgTable("portal_users", {
   passwordHash: text("password_hash").notNull(),
   name: text("name").notNull(),
   active: boolean("active").notNull().default(true),
+  // Task #706 — abonnerer på daglig 06:00 Oslo natt-rapport per front.
+  // Brukeren får kun seksjoner for moduler de har tilgang til.
+  nightReportSubscribed: boolean("night_report_subscribed").notNull().default(false),
   lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
