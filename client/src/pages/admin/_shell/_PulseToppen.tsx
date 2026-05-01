@@ -23,7 +23,17 @@ const SEV_STYLES: Record<Severity, { wrap: string; icon: string; label: string }
   neutral: { wrap: "border-slate-200 bg-white hover:bg-slate-50",           icon: "text-slate-400",   label: "text-slate-700" },
 };
 
-function PulseLineGraph({ values, targetPerDay }: { values: number[]; targetPerDay: number | null }) {
+function PulseLineGraph({
+  values,
+  priorValues,
+  targetPerDay,
+  targetLabel,
+}: {
+  values: number[];
+  priorValues: number[] | null;
+  targetPerDay: number | null;
+  targetLabel: string;
+}) {
   if (values.length === 0) {
     return (
       <div className="h-full flex items-center justify-center text-[12px] text-slate-400">
@@ -34,13 +44,26 @@ function PulseLineGraph({ values, targetPerDay }: { values: number[]; targetPerD
   const w = 760;
   const h = 200;
   const pad = 24;
-  const maxRaw = Math.max(...values, targetPerDay ?? 0, 1);
+  const priorAlignedRaw = priorValues && priorValues.length > 0 ? priorValues : null;
+  const priorAligned = priorAlignedRaw
+    ? priorAlignedRaw.length === values.length
+      ? priorAlignedRaw
+      : priorAlignedRaw.length > values.length
+      ? priorAlignedRaw.slice(priorAlignedRaw.length - values.length)
+      : [...Array(values.length - priorAlignedRaw.length).fill(0), ...priorAlignedRaw]
+    : null;
+  const priorMax = priorAligned ? Math.max(...priorAligned, 0) : 0;
+  const maxRaw = Math.max(...values, priorMax, targetPerDay ?? 0, 1);
   const maxY = maxRaw * 1.15;
   const xStep = values.length > 1 ? (w - pad * 2) / (values.length - 1) : 0;
   const toY = (v: number) => h - pad - (v / maxY) * (h - pad * 2);
-  const path = values
-    .map((v, i) => `${i === 0 ? "M" : "L"} ${pad + i * xStep} ${toY(v)}`)
-    .join(" ");
+  const buildPath = (vals: number[]) =>
+    vals.map((v, i) => `${i === 0 ? "M" : "L"} ${pad + i * xStep} ${toY(v)}`).join(" ");
+  const path = buildPath(values);
+  const priorPath = priorAligned ? buildPath(priorAligned) : null;
+  const priorAreaPath = priorPath
+    ? `${priorPath} L ${pad + (priorAligned!.length - 1) * xStep} ${h - pad} L ${pad} ${h - pad} Z`
+    : null;
 
   const targetY = targetPerDay != null ? toY(targetPerDay) : null;
   const last = values[values.length - 1];
@@ -60,6 +83,20 @@ function PulseLineGraph({ values, targetPerDay }: { values: number[]; targetPerD
           strokeWidth={1}
         />
       ))}
+      {priorAreaPath && (
+        <path d={priorAreaPath} fill={GOLD} fillOpacity={0.08} data-testid="pulse-prior-area" />
+      )}
+      {priorPath && (
+        <path
+          d={priorPath}
+          fill="none"
+          stroke={GOLD}
+          strokeOpacity={0.45}
+          strokeWidth={1.5}
+          strokeDasharray="4 3"
+          data-testid="pulse-prior-line"
+        />
+      )}
       {targetY !== null && (
         <>
           <line
@@ -72,7 +109,7 @@ function PulseLineGraph({ values, targetPerDay }: { values: number[]; targetPerD
             strokeDasharray="2 4"
           />
           <text x={w - pad - 6} y={targetY - 4} fontSize="10" fill="#16a34a" textAnchor="end" fontWeight={600}>
-            Snitt 30d: kr {formatNok(targetPerDay!)}/dag
+            {targetLabel}
           </text>
         </>
       )}
@@ -81,8 +118,21 @@ function PulseLineGraph({ values, targetPerDay }: { values: number[]; targetPerD
       <circle cx={lastX} cy={lastY} r={9} fill="#1c1917" fillOpacity={0.15} />
       <g transform={`translate(${pad}, ${h - 6})`}>
         <line x1={0} x2={14} y1={-2} y2={-2} stroke="#1c1917" strokeWidth={2.5} />
-        <text x={18} y={1} fontSize="10" fill="#57534e">Faktisk omsetning per dag</text>
-        <text x={170} y={1} fontSize="10" fill="#a8a29e" fontStyle="italic">Fjorår-sammenligning kommer</text>
+        <text x={18} y={1} fontSize="10" fill="#57534e">Faktisk per dag</text>
+        {priorPath && (
+          <>
+            <line
+              x1={110}
+              x2={124}
+              y1={-2}
+              y2={-2}
+              stroke={GOLD}
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+            />
+            <text x={128} y={1} fontSize="10" fill="#57534e">I fjor</text>
+          </>
+        )}
       </g>
     </svg>
   );
@@ -155,22 +205,57 @@ export default function PulseToppen() {
 
   const orderStats30 = useOrderStats(30);
   const dailySnap = useDailySnapshot(30);
+  // Fjorårs-snapshot: samme 30-dagers kalendervindu et år bakover.
+  // Bruker setFullYear(-1) i stedet for "today - 365 dager" for å unngå
+  // skuddår-skliing (29. feb i skuddår mappes til 28. feb forrige år).
+  const priorEndDateIso = (() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    const month = d.getMonth();
+    d.setFullYear(d.getFullYear() - 1);
+    if (d.getMonth() !== month) {
+      // Eks: 29. feb -> Date ruller over til 1. mars; klamp til siste dag i forrige måned (28. feb).
+      d.setDate(0);
+    }
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
+  const dailySnapPrior = useDailySnapshot(30, priorEndDateIso);
   const autopilot = useAutopilotDashboard();
   const adCampaigns = useAdCampaigns();
   const aiVisibility = useAiVisibility();
   const unread = useAdminNotificationsUnreadCount();
 
-  // Salgs-pulsen: header summary
-  const totalRevenue30 = orderStats30.data?.totalRevenue ?? 0;
+  // Salgs-pulsen: header summary. Revenue tas fra dailySnap.buckets-summen
+  // for å holde teller/nevner i YoY-kalkulasjonen identiske (samme periode,
+  // samme service, samme datofilter). orderStats(30) brukes kun til AOV og
+  // ordreantall som er supplerende kontekst.
+  const dailyRevenue = dailySnap.data?.buckets.map((b) => b.revenue) ?? [];
+  const priorDailyRevenue = dailySnapPrior.data?.buckets.map((b) => b.revenue) ?? [];
+  const currentTotalRevenue = dailyRevenue.reduce((a, b) => a + b, 0);
+  const priorTotalRevenue = priorDailyRevenue.reduce((a, b) => a + b, 0);
+  // Skiller dataset-tilstedeværelse (vist som skygge) fra revenue > 0 (vist som badge).
+  const hasPriorDataset = priorDailyRevenue.length > 0;
+  const hasPriorRevenue = priorTotalRevenue > 0;
+  const yoyDeltaPct = hasPriorRevenue
+    ? Math.round(((currentTotalRevenue - priorTotalRevenue) / priorTotalRevenue) * 100)
+    : null;
+
   const totalOrders30 = orderStats30.data?.totalOrders ?? 0;
   const aov = orderStats30.data?.averageOrderValue ?? 0;
 
-  const dailyRevenue = dailySnap.data?.buckets.map((b) => b.revenue) ?? [];
-  // Baseline-strek: snitt omsetning per dag over perioden. Vises som referanse
-  // til ekte mål er koblet inn. Hopper over når vi mangler data.
-  const targetPerDay = dailyRevenue.length > 0
-    ? Math.round(dailyRevenue.reduce((a, b) => a + b, 0) / dailyRevenue.length)
+  // Målstrek: hvis vi har fjorårs-omsetning, bruk fjorårets snitt per dag som
+  // benchmark. Ellers: fall tilbake til løpende periodes snitt (visuell horisont
+  // selv uten sammenligningsgrunnlag). Begge er ekte tall, ikke gjettet mål.
+  const targetPerDay = hasPriorRevenue
+    ? Math.round(priorTotalRevenue / priorDailyRevenue.length)
+    : dailyRevenue.length > 0
+    ? Math.round(currentTotalRevenue / dailyRevenue.length)
     : null;
+  const targetLabel = hasPriorRevenue
+    ? `Fjorårs-snitt: kr ${formatNok(targetPerDay!)}/dag`
+    : targetPerDay != null
+    ? `Snitt 30d: kr ${formatNok(targetPerDay)}/dag`
+    : "";
 
   // Driftspuls — inndata
   const pendingReview = autopilot.data?.pendingReviewCount ?? 0;
@@ -225,12 +310,31 @@ export default function PulseToppen() {
                 <span className="text-[10px] px-1.5 py-0.5 bg-slate-100 text-slate-600 uppercase tracking-wider font-medium">
                   30 dager
                 </span>
+                {yoyDeltaPct != null && (
+                  <span
+                    data-testid="pulse-yoy-badge"
+                    className={`text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium ${
+                      yoyDeltaPct >= 0
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-rose-100 text-rose-800"
+                    }`}
+                  >
+                    {yoyDeltaPct >= 0 ? "+" : ""}{yoyDeltaPct} % vs i fjor
+                  </span>
+                )}
               </div>
-              <p className="text-[11px] text-slate-500">Omsetning per dag · {dailyRevenue.length} dagsbøtter</p>
+              <p className="text-[11px] text-slate-500">
+                Omsetning per dag · {dailyRevenue.length} dagsbøtter
+                {hasPriorRevenue
+                  ? " · sammenlignet med i fjor"
+                  : hasPriorDataset
+                  ? " · ingen omsetning i samme periode i fjor"
+                  : " · venter på fjorårs-data"}
+              </p>
             </div>
             <div className="text-right">
               <div className="text-2xl font-semibold text-slate-900 leading-none tabular-nums" data-testid="pulse-revenue-30d">
-                kr {formatNok(totalRevenue30)}
+                kr {formatNok(currentTotalRevenue)}
               </div>
               <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
                 {totalOrders30} ordrer · snitt kr {formatNok(Math.round(aov))}
@@ -238,7 +342,12 @@ export default function PulseToppen() {
             </div>
           </div>
           <div className="h-[200px]">
-            <PulseLineGraph values={dailyRevenue} targetPerDay={targetPerDay} />
+            <PulseLineGraph
+              values={dailyRevenue}
+              priorValues={hasPriorDataset ? priorDailyRevenue : null}
+              targetPerDay={targetPerDay}
+              targetLabel={targetLabel}
+            />
           </div>
         </div>
         <div className="col-span-4 bg-white">

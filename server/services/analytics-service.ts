@@ -1,6 +1,6 @@
 import { db } from "../db";
 import { pageViews, sessions, conversions, orders } from "@shared/schema";
-import { gte, and, sql, desc, count, inArray } from "drizzle-orm";
+import { gte, lte, and, sql, desc, count, inArray } from "drizzle-orm";
 
 export { getSourceAttribution, getRetention, getCustomerIntelligence, getDemographics, getOrderJourney } from "./analytics-advanced-service";
 
@@ -659,11 +659,21 @@ export async function getBehavior(days: number) {
 }
 
 
-export async function getDailySnapshot(days: number = 7) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const weekStart = new Date(today);
-  weekStart.setDate(weekStart.getDate() - (days - 1));
+export async function getDailySnapshot(days: number = 7, endDate?: Date) {
+  const reference = endDate ? new Date(endDate) : new Date();
+  reference.setHours(0, 0, 0, 0);
+  const periodStart = new Date(reference);
+  periodStart.setDate(periodStart.getDate() - (days - 1));
+  const periodEnd = new Date(reference);
+  periodEnd.setHours(23, 59, 59, 999);
+
+  // Symmetrisk vindu: alltid både start og slutt-grense, både med og uten
+  // eksplisitt endDate. Sikrer at YoY-sammenligning bruker identisk SQL-shape
+  // for nåtid og fjorår, og hindrer at klokke-skew-rader fra fremtiden teller med.
+  const whereClause = and(
+    gte(orders.createdAt, periodStart),
+    lte(orders.createdAt, periodEnd),
+  );
 
   const rows = await db
     .select({
@@ -675,7 +685,7 @@ export async function getDailySnapshot(days: number = 7) {
       cancelled: sql<number>`COUNT(*) FILTER (WHERE ${orders.status} IN ('cancelled','refunded','fraud_held','failed','woo_failed','woo_failed_permanent'))`,
     })
     .from(orders)
-    .where(gte(orders.createdAt, weekStart))
+    .where(whereClause)
     .groupBy(sql`TO_CHAR(${orders.createdAt}, 'YYYY-MM-DD')`);
 
   const dayNames = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
@@ -683,7 +693,7 @@ export async function getDailySnapshot(days: number = 7) {
 
   const buckets: { day: string; label: string; revenue: number; orders: number; completed: number; pending: number; cancelled: number }[] = [];
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today);
+    const d = new Date(reference);
     d.setDate(d.getDate() - i);
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const r = map.get(key);

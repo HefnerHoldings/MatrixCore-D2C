@@ -234,8 +234,10 @@ export interface DailySnapshot {
   days: number;
 }
 
-export function useDailySnapshot(days = 7) {
-  const url = `/api/analytics/daily-snapshot?days=${days}`;
+export function useDailySnapshot(days = 7, endDate?: string) {
+  const params = new URLSearchParams({ days: String(days) });
+  if (endDate) params.set("endDate", endDate);
+  const url = `/api/analytics/daily-snapshot?${params.toString()}`;
   return useQuery<DailySnapshot>({
     queryKey: [url],
     queryFn: () => fetchJson<DailySnapshot>(url),
