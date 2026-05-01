@@ -7,12 +7,37 @@
 # Begge suitene kjøres alltid — slik at en feilende server-test ikke
 # maskerer en feilende front-test (eller motsatt). Skriptet ender med
 # exit-koden til den siste feilende suiten, eller 0 hvis alt er grønt.
+#
+# Pre-step (Task #571): synker test-DB-schemaet mot `shared/schema/*` før
+# vi kjører testene. Integration-testene (f.eks.
+# `server/services/payments/webhook-handlers.integration.test.ts`)
+# bruker Drizzle `.returning()` mot `orders` og krasjer med
+# `column "kind" does not exist` hvis DATABASE_URL peker på en DB der
+# nye kolonner ikke er pushet. Vi kjører en ikke-interaktiv `db:push`
+# (driven via `scripts/db-push-pty.py`) slik at validation-flowen er
+# selv-helbredende. Kan skippes med `SKIP_DB_SYNC=1` lokalt hvis du
+# kjenner DB-en er i synk og vil spare ~10s.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 OVERALL_EXIT=0
+
+if [ -z "${DATABASE_URL:-}" ]; then
+  echo "DATABASE_URL not set — skipping schema-sync pre-step. Tests that need DB will skip themselves."
+elif [ "${SKIP_DB_SYNC:-0}" = "1" ]; then
+  echo "SKIP_DB_SYNC=1 — hopper over schema-sync."
+else
+  echo "Synker test-DB-schema mot shared/schema/* (db-push-noninteractive)..."
+  bash "$REPO_ROOT/scripts/db-push-noninteractive.sh"
+  DB_SYNC_EXIT=$?
+  if [ "$DB_SYNC_EXIT" -ne 0 ]; then
+    echo "::: schema-sync FAILED (exit $DB_SYNC_EXIT). Fortsetter likevel — tester kan rapportere mer presise schema-feil."
+    OVERALL_EXIT=$DB_SYNC_EXIT
+  fi
+  echo
+fi
 
 mapfile -t TEST_FILES < <(find server -name '*.test.ts' -not -path '*/node_modules/*' | sort)
 
