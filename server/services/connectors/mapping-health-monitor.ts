@@ -24,7 +24,7 @@
 //     env-variabler uten kodeendring.
 
 import { db } from "../../db";
-import { and, eq, desc, inArray } from "drizzle-orm";
+import { and, eq, desc, inArray, sql } from "drizzle-orm";
 import {
   connectorsInstalled,
   webhookInbox,
@@ -39,6 +39,41 @@ import { logger } from "../../logger";
 const TAG = "MappingHealthMonitor";
 
 const SAMPLE_WINDOW = 100;
+
+// Task #580 — selv-helbredende schema-sjekk for `connector_mapping_alerts`.
+// Insert-en under bruker `onConflictDoNothing({ target: mappingId })`, som
+// krever at det finnes et unikt index/constraint på `mapping_id`. Schemaet i
+// `shared/schema/connectors.ts` deklarerer
+// `uniqueIndex("connector_mapping_alerts_mapping_uq").on(mappingId)`, men i
+// miljøer der `drizzle-kit push` enten ikke har rukket å opprette indeksen
+// (f.eks. fordi en tidligere prompt blokkerte) feiler ON CONFLICT med
+// "there is no unique or exclusion constraint matching the ON CONFLICT
+// specification" og INGEN alarmer blir skrevet. Vi sikrer derfor selv at
+// index-en finnes før første monitor-kjøring i prosessen. `IF NOT EXISTS`
+// gjør operasjonen idempotent og trygg å repetere.
+let schemaEnsured = false;
+async function ensureMappingAlertsSchema(): Promise<void> {
+  if (schemaEnsured) return;
+  try {
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS connector_mapping_alerts_mapping_uq
+      ON connector_mapping_alerts (mapping_id)
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS connector_mapping_alerts_connector_idx
+      ON connector_mapping_alerts (connector_id)
+    `);
+    schemaEnsured = true;
+  } catch (err) {
+    // Ikke fatal — DB kan f.eks. mangle tabellen helt i et nyoppsatt miljø,
+    // og da vil de senere insert-ene uansett feile på en mer talende måte.
+    // Vi logger og lar runMappingHealthMonitor fortsette så feilen blir
+    // synlig i samme telemetri som før.
+    logger.warn(TAG, "ensureMappingAlertsSchema feilet", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
 
 function envFloat(key: string, fallback: number, min = 0, max = 1): number {
   const raw = process.env[key];
@@ -137,6 +172,10 @@ export async function runMappingHealthMonitor(): Promise<MonitorRunSummary> {
     stillAlerting: 0,
     config,
   };
+
+  // Task #580 — sørg for at unik-indeksen for ON CONFLICT-mål eksisterer
+  // før vi gjør den første insert-en. Idempotent og memoisert.
+  await ensureMappingAlertsSchema();
 
   const connectors = await db
     .select({
