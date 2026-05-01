@@ -14,7 +14,9 @@
     "allowImportingTsExtensions": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@matrixcore/storefront-sdk": ["../../packages/storefront-sdk/src/index.ts"],
+      "@shared/*": ["../../shared/*"]
     }
   },
   "include": ["src/**/*"]

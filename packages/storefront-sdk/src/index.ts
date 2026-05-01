@@ -178,11 +178,11 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     }
   }
 
-  async function request<T>(
+  async function request<S extends z.ZodTypeAny>(
     path: string,
     init: RequestInit,
-    schema: z.ZodType<T>,
-  ): Promise<T> {
+    schema: S,
+  ): Promise<z.output<S>> {
     const res = await fetcher(url(path), {
       ...init,
       headers: buildHeaders(init.headers as Record<string, string> | undefined),
@@ -198,7 +198,7 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
       }
       throw new StorefrontApiError(res.status, body);
     }
-    if (res.status === 204) return undefined as T;
+    if (res.status === 204) return undefined as z.output<S>;
     const json = (await res.json()) as unknown;
     if (validate) {
       const parsed = schema.safeParse(json);
@@ -211,20 +211,20 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
       }
       return parsed.data;
     }
-    return json as T;
+    return json as z.output<S>;
   }
 
-  function get<T>(path: string, schema: z.ZodType<T>): Promise<T> {
+  function get<S extends z.ZodTypeAny>(path: string, schema: S): Promise<z.output<S>> {
     return request(path, { method: "GET" }, schema);
   }
 
-  function post<TIn, TOut>(
+  function post<TIn, SOut extends z.ZodTypeAny>(
     path: string,
     body: TIn,
     inSchema: z.ZodType<TIn>,
-    outSchema: z.ZodType<TOut>,
+    outSchema: SOut,
     extraHeaders?: Record<string, string>,
-  ): Promise<TOut> {
+  ): Promise<z.output<SOut>> {
     const validatedBody = inSchema.parse(body);
     return request(
       path,
