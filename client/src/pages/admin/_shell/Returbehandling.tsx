@@ -1,8 +1,38 @@
 import { Fragment, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Donut, Sparkline, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { useOrders, useOrderStats, useWithdrawals, formatNok, formatRelative, fetchJson, type OrderRow } from "@/hooks/useAdminApi";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+import { TrackingTimeline, type TrackingTimelineEvent } from "@/components/admin/TrackingTimeline";
+
+// Task #615 — laster sporings-events for én angrerett-sak når den
+// utvides. Egen komponent så vi unngår Hooks-i-loop-problemet og
+// holder fetch billig (kun ekspanderte rader).
+function WithdrawalTrackingPanel({ withdrawalId }: { withdrawalId: string }) {
+  const q = useQuery<{ events: TrackingTimelineEvent[] }>({
+    queryKey: ["/api/admin/withdrawals", withdrawalId, "events"],
+    queryFn: async () => {
+      const res = await fetchJson<{ events: TrackingTimelineEvent[] }>(`/api/admin/withdrawals/${withdrawalId}`);
+      return { events: res.events ?? [] };
+    },
+    staleTime: 60_000,
+  });
+  if (q.isLoading) {
+    return <div className="text-[11px] text-slate-500" data-testid={`tracking-loading-${withdrawalId}`}>Henter sporings­logg…</div>;
+  }
+  if (q.isError) {
+    return <div className="text-[11px] text-rose-600" data-testid={`tracking-error-${withdrawalId}`}>Klarte ikke å hente sporing.</div>;
+  }
+  return (
+    <div className="mt-2">
+      <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-2">Sporings­logg fra fraktselskap</div>
+      <TrackingTimeline
+        events={q.data?.events ?? []}
+        testIdPrefix={`withdrawal-tracking-${withdrawalId}`}
+      />
+    </div>
+  );
+}
 
 const accent = ACCENTS.blue;
 const nav = nettbutikkNav("rma");
@@ -278,6 +308,8 @@ export default function Returbehandling() {
                                 <div><span className="text-slate-400">Frakt-status:</span> {w.carrierState}{w.carrierUpdatedAt ? ` (${formatRelative(w.carrierUpdatedAt)})` : ""}</div>
                               )}
                             </div>
+                            {/* Task #615 — visuell sporings-tidslinje for retur-pakka. */}
+                            {w.trackingNumber && <WithdrawalTrackingPanel withdrawalId={w.id} />}
                             <div className="flex gap-2 pt-1">
                               {isPending && (
                                 <>

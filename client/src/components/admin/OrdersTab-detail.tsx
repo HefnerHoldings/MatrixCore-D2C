@@ -46,6 +46,7 @@ import {
 } from "./OrdersTab-types";
 import { formatKr } from "@/lib/admin-utils";
 import { BehaviorScoreWhyPopover } from "./BehaviorScoreWhyPopover";
+import { TrackingTimeline } from "./TrackingTimeline";
 
 // Task #301 — adferds-score farger samkjørt med /admin/fraud/profiles.
 function compositeScoreClass(score: number): string {
@@ -243,6 +244,14 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
     } | null;
     trackingUrl: string | null;
     carriers?: Record<string, { configured: boolean }>;
+    // Task #615 — sporings-events for tidslinjen.
+    events?: Array<{
+      type: string;
+      status: string | null;
+      occurredAt: string;
+      location: string | null;
+      description: string | null;
+    }>;
   };
   const shipmentQueryKey = ["order-shipment", order.id] as const;
   const { data: shipmentInfo } = useQuery<ShipmentInfo>({
@@ -822,6 +831,14 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                     {shipmentInfo.shipment.serviceCode ? ` · ${shipmentInfo.shipment.serviceCode}` : ""}
                   </div>
                 )}
+                {/* Task #615 — visuell sporings-tidslinje. */}
+                <div className="mt-3 pt-3 border-t border-stone-200">
+                  <h5 className="text-xs font-medium text-stone-700 mb-2 uppercase tracking-wider">Sporings­logg</h5>
+                  <TrackingTimeline
+                    events={shipmentInfo.events ?? []}
+                    testIdPrefix="shipment-tracking-timeline"
+                  />
+                </div>
               </div>
             ) : (
               <div className="space-y-2" data-testid="panel-shipping-empty">

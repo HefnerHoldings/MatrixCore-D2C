@@ -162,6 +162,42 @@ export interface TrackingEvent {
 }
 
 // =====================================================================
+// shipment_tracking_events — Task #615. Normalisert hendelses-logg for
+// PostNord/Bring-sporing. Polymorf på "subject" slik at både utgående
+// shipments og inngående retur-pakker (withdrawal_requests) deler samme
+// timeline-tabell. Dedup på (subjectType, subjectId, rawId) sikrer at
+// gjentatte poller ikke blåser opp tabellen. shipments.events JSONB
+// beholdes parallelt for back-compat med eksisterende callers.
+// =====================================================================
+export const shipmentTrackingEvents = pgTable("shipment_tracking_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // 'shipment' | 'withdrawal'
+  subjectType: text("subject_type").notNull(),
+  subjectId: varchar("subject_id").notNull(),
+  carrier: text("carrier"), // 'postnord' | 'bring' | 'helthjem'
+  // Normalisert event-type — pickup | in_transit | out_for_delivery |
+  // delivered | returned | failed | label_issued | event
+  type: text("type").notNull(),
+  status: text("status"), // raw status-tekst fra carrier
+  occurredAt: timestamp("occurred_at").notNull(),
+  location: text("location"),
+  description: text("description"),
+  rawId: text("raw_id"), // dedup-id fra carrier
+  raw: jsonb("raw"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("shipment_tracking_events_subject_idx").on(table.subjectType, table.subjectId, table.occurredAt),
+  uniqueIndex("shipment_tracking_events_dedup_uq").on(table.subjectType, table.subjectId, table.rawId),
+]);
+
+export const insertShipmentTrackingEventSchema = createInsertSchema(shipmentTrackingEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertShipmentTrackingEvent = z.infer<typeof insertShipmentTrackingEventSchema>;
+export type ShipmentTrackingEvent = typeof shipmentTrackingEvents.$inferSelect;
+
+// =====================================================================
 // customer_documents — Task #224 (T3). Hver PDF eller dokument-asset
 // vi har sendt til kunden. Driver Kunde-360 (T6) sin dokument-historikk
 // og gjør at innloggede kunder kan re-laste fakturaer / angrerett-

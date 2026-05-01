@@ -10,8 +10,10 @@
 
 import { db } from "../../db";
 import { eq, and, sql, inArray } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import {
-  orders, shipments, invoices, invoiceExtra, type Order, type Shipment,
+  orders, shipments, invoices, invoiceExtra, shipmentTrackingEvents,
+  type Order, type Shipment,
 } from "@shared/schema";
 import { logger } from "../../logger";
 import { issueInvoice } from "../billing/invoice-service";
@@ -23,6 +25,36 @@ import { customers, termsVersions } from "@shared/schema";
 import { desc } from "drizzle-orm";
 
 const TAG = "ShipmentService";
+
+/**
+ * Task #615 — deterministisk fingerprint for tracking-events som
+ * mangler stabil rawId fra carrier (f.eks. Bring v2 returnerer ikke
+ * id pr. event). Brukes som rawId slik at UNIQUE-indeksen
+ * `(subject_type, subject_id, raw_id)` deduplerer mellom polls —
+ * Postgres dedupliserer ikke NULL.
+ */
+export function buildTrackingEventFingerprint(args: {
+  subjectType: "shipment" | "withdrawal";
+  subjectId: string;
+  carrier?: string | null;
+  type: string;
+  occurredAt: string;
+  location?: string | null;
+  description?: string | null;
+}): string {
+  const h = createHash("sha1");
+  const parts = [
+    args.subjectType,
+    args.subjectId,
+    args.carrier ?? "",
+    args.type,
+    args.occurredAt,
+    args.location ?? "",
+    args.description ?? "",
+  ];
+  h.update(parts.join("|"));
+  return `fp_${h.digest("hex").slice(0, 24)}`;
+}
 
 export class ShipmentError extends Error {
   constructor(message: string, public code: string = "shipment_error") {
@@ -299,10 +331,13 @@ export async function markCancelled(args: MarkCancelledArgs): Promise<Shipment> 
 
 export interface AppendTrackingArgs {
   shipmentId: string;
+  carrier?: string | null;
   events: Array<{
     type: string;
     occurredAt: string;
     location?: string;
+    description?: string;
+    status?: string;
     rawId?: string;
     raw?: unknown;
   }>;
@@ -311,26 +346,79 @@ export interface AppendTrackingArgs {
 /**
  * Append tracking-events idempotent (dedup på rawId). Hvis 'delivered',
  * oppdater status og ordre.
+ *
+ * Task #615: Skriver i tillegg til normalisert
+ * `shipment_tracking_events`-tabell slik at kunde-portalen og admin
+ * kan vise en visuell tidslinje uten å parse JSONB. Den gamle
+ * `shipments.events` JSONB-kolonnen beholdes for back-compat.
  */
 export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Shipment> {
   const [ship] = await db.select().from(shipments).where(eq(shipments.id, args.shipmentId));
   if (!ship) throw new ShipmentError("shipment not found", "not_found");
+  const carrier = args.carrier ?? ship.carrier ?? null;
+  // Task #615 — sørg for at hver event har en stabil rawId. Carriers
+  // som Bring sender ikke id pr. event, så vi bygger en fingerprint
+  // basert på subject + felter. Dette lar både JSONB-dedupen under og
+  // UNIQUE-indeksen i shipment_tracking_events fange duplikater.
+  const normalized = args.events.map((ev) => ({
+    ...ev,
+    rawId: ev.rawId ?? buildTrackingEventFingerprint({
+      subjectType: "shipment",
+      subjectId: ship.id,
+      carrier,
+      type: ev.type,
+      occurredAt: ev.occurredAt,
+      location: ev.location ?? null,
+      description: ev.description ?? null,
+    }),
+  }));
   const existing = (ship.events as Array<{ rawId?: string; type: string }>) ?? [];
   const seen = new Set(existing.filter((e) => e.rawId).map((e) => e.rawId as string));
   const merged = [...existing];
+  const newEvents: typeof normalized = [];
   let delivered = false;
-  for (const ev of args.events) {
-    if (ev.rawId && seen.has(ev.rawId)) continue;
+  for (const ev of normalized) {
+    if (seen.has(ev.rawId)) continue;
+    seen.add(ev.rawId);
     merged.push(ev);
+    newEvents.push(ev);
     if (ev.type === "delivered") delivered = true;
   }
 
-  const updates: Record<string, unknown> = { events: merged, updatedAt: new Date() };
-  if (delivered && ship.status !== "delivered") {
-    updates.status = "delivered";
-    updates.deliveredAt = new Date();
+  // Skip DB-update om alle events var duplikater (ingen nye + ingen
+  // status-endring) — sparer skriv-trafikk for shipments som pollas
+  // hver time uten å få ny carrier-info.
+  let updated: Shipment = ship;
+  if (newEvents.length > 0 || (delivered && ship.status !== "delivered")) {
+    const updates: Record<string, unknown> = { events: merged, updatedAt: new Date() };
+    if (delivered && ship.status !== "delivered") {
+      updates.status = "delivered";
+      updates.deliveredAt = new Date();
+    }
+    [updated] = await db.update(shipments).set(updates).where(eq(shipments.id, args.shipmentId)).returning();
   }
-  const [updated] = await db.update(shipments).set(updates).where(eq(shipments.id, args.shipmentId)).returning();
+
+  // Persister normaliserte events (best-effort — feiler vi her må vi
+  // ikke rulle tilbake JSONB-oppdateringen, og dedup-uniqueIndex tar
+  // race-conditions hvis to pollere kjører samtidig).
+  if (newEvents.length > 0) {
+    try {
+      await db.insert(shipmentTrackingEvents).values(newEvents.map((ev) => ({
+        subjectType: "shipment",
+        subjectId: ship.id,
+        carrier,
+        type: ev.type,
+        status: ev.status ?? null,
+        occurredAt: new Date(ev.occurredAt),
+        location: ev.location ?? null,
+        description: ev.description ?? null,
+        rawId: ev.rawId,
+        raw: ev.raw ?? null,
+      }))).onConflictDoNothing();
+    } catch (err: unknown) {
+      logger.warn(TAG, "shipment_tracking_events insert failed", { shipmentId: ship.id, error: String(err) });
+    }
+  }
 
   if (delivered) {
     await db.update(orders).set({ status: "completed", updatedAt: new Date() })

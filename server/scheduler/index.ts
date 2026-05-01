@@ -180,7 +180,6 @@ async function runQuickTasks(): Promise<void> {
     }
 
     const { processSubscriptionRenewals } = await import("./subscription-renewals");
-    const { pollAllShipmentTracking } = await import("../services/threepl/tracking-poller");
     const { processBehavioralSessionAggregation } = await import("./behavior-jobs");
     const { processSourceHealthChecks } = await import("../jobs/source-health-check");
     const { processDriftskoAlerts } = await import("../services/notifications/driftsko-alerts");
@@ -194,7 +193,6 @@ async function runQuickTasks(): Promise<void> {
       processReviewRequests(),
       processScheduledRuns(),
       processSubscriptionRenewals(new Date(), { triggerSource: "scheduler" }),
-      pollAllShipmentTracking(),
       processBehavioralSessionAggregation(),
       processSourceHealthChecks(),
       processDriftskoAlerts(),
@@ -205,7 +203,7 @@ async function runQuickTasks(): Promise<void> {
       processSslIssuanceQueue(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "TrackingPoller", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -226,15 +224,19 @@ async function runHourlyTasks(): Promise<void> {
 
   try {
     const { processPayoutSync } = await import("../services/payments/payouts-service");
+    // Task #615 — tracking-poller flyttes til hourly slik at vi ikke
+    // hamrer PostNord/Bring hvert 5. minutt. Kravspec: 30–60 min.
+    const { pollAllShipmentTracking } = await import("../services/threepl/tracking-poller");
     const results = await Promise.allSettled([
       processCustomerMatchJobPolling(),
       processAdSync(),
       processCustomerHistorySync(false),
       processInventorySync(),
       processPayoutSync(),
+      pollAllShipmentTracking(),
     ]);
 
-    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync"];
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync", "InventorySync", "PayoutSync", "TrackingPoller"];
     const ran: string[] = [];
     const failed: string[] = [];
     results.forEach((r, i) => {

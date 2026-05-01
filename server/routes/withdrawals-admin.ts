@@ -9,7 +9,9 @@ import { db } from "../db";
 import { eq, desc, and, inArray, sql } from "drizzle-orm";
 import {
   withdrawalRequests, orders, customers, customerDocuments, fronts,
+  shipmentTrackingEvents,
 } from "@shared/schema";
+import { asc } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { sendOrderEmail } from "../services/email/dispatcher";
 import { logger } from "../logger";
@@ -60,7 +62,26 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
         ? (await db.select().from(customers).where(eq(customers.id, row.customerId)).limit(1))[0]
         : null;
       const docs = await db.select().from(customerDocuments).where(eq(customerDocuments.relatedOrderId, row.orderId)).orderBy(desc(customerDocuments.createdAt));
-      res.json({ withdrawal: row, order, customer, documents: docs });
+      // Task #615 — tracking-events for retur-pakka.
+      const events = await db.select().from(shipmentTrackingEvents)
+        .where(and(
+          eq(shipmentTrackingEvents.subjectType, "withdrawal"),
+          eq(shipmentTrackingEvents.subjectId, row.id),
+        ))
+        .orderBy(asc(shipmentTrackingEvents.occurredAt));
+      res.json({
+        withdrawal: row,
+        order,
+        customer,
+        documents: docs,
+        events: events.map((ev) => ({
+          type: ev.type,
+          status: ev.status,
+          occurredAt: ev.occurredAt,
+          location: ev.location,
+          description: ev.description,
+        })),
+      });
     } catch (err: unknown) {
       logger.error(TAG, "detail failed", { error: String(err) });
       res.status(500).json({ error: String(err) });

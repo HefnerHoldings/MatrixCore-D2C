@@ -790,7 +790,8 @@ export function registerCustomerPortalRoutes(app: Express) {
     if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
     const { order } = owned;
 
-    const { customerDocuments, withdrawalRequests, shipments, communicationLogs } = await import("@shared/schema");
+    const { customerDocuments, withdrawalRequests, shipments, communicationLogs, shipmentTrackingEvents } = await import("@shared/schema");
+    const { asc } = await import("drizzle-orm");
 
     const [items, docs, withdrawal, shipRows, commLogs] = await Promise.all([
       db.select().from(orderItems).where(eq(orderItems.orderId, order.id)),
@@ -799,6 +800,36 @@ export function registerCustomerPortalRoutes(app: Express) {
       db.select().from(shipments).where(eq(shipments.orderId, order.id)).orderBy(desc(shipments.createdAt)),
       db.select().from(communicationLogs).where(and(eq(communicationLogs.relatedEntityType, "order"), eq(communicationLogs.relatedEntityId, order.id))).orderBy(desc(communicationLogs.createdAt)).limit(20),
     ]);
+
+    // Task #615 — hent normaliserte tracking-events for shipments + retur.
+    const shipmentIds = shipRows.map((s) => s.id);
+    const withdrawalIds = withdrawal[0] ? [withdrawal[0].id] : [];
+    type Ev = typeof shipmentTrackingEvents.$inferSelect;
+    const allEvents: Ev[] = (shipmentIds.length === 0 && withdrawalIds.length === 0)
+      ? []
+      : await db.select().from(shipmentTrackingEvents)
+        .where(and(
+          // OR: (shipment, in shipmentIds) ELLER (withdrawal, in withdrawalIds)
+          ((): ReturnType<typeof and> => {
+            const conds = [];
+            if (shipmentIds.length > 0) {
+              conds.push(and(eq(shipmentTrackingEvents.subjectType, "shipment"), inArray(shipmentTrackingEvents.subjectId, shipmentIds)));
+            }
+            if (withdrawalIds.length > 0) {
+              conds.push(and(eq(shipmentTrackingEvents.subjectType, "withdrawal"), inArray(shipmentTrackingEvents.subjectId, withdrawalIds)));
+            }
+            return or(...conds);
+          })(),
+        ))
+        .orderBy(asc(shipmentTrackingEvents.occurredAt));
+    const eventsByShipment = new Map<string, Ev[]>();
+    const eventsByWithdrawal = new Map<string, Ev[]>();
+    for (const ev of allEvents) {
+      const map = ev.subjectType === "withdrawal" ? eventsByWithdrawal : eventsByShipment;
+      const arr = map.get(ev.subjectId) ?? [];
+      arr.push(ev);
+      map.set(ev.subjectId, arr);
+    }
 
     // Angrerett-nedtelling — hvis withdrawalDeadline finnes og er i fremtiden.
     let withdrawalCountdownDays: number | null = null;
@@ -837,6 +868,13 @@ export function registerCustomerPortalRoutes(app: Express) {
           : null),
         shippedAt: s.shippedAt,
         deliveredAt: s.deliveredAt,
+        events: (eventsByShipment.get(s.id) ?? []).map((ev) => ({
+          type: ev.type,
+          status: ev.status,
+          occurredAt: ev.occurredAt,
+          location: ev.location,
+          description: ev.description,
+        })),
       })),
       documents: docs.map((d) => ({
         id: d.id,
@@ -859,6 +897,17 @@ export function registerCustomerPortalRoutes(app: Express) {
         refundedAt: withdrawal[0].refundedAt,
         refundAmount: withdrawal[0].refundAmount,
         adminNote: withdrawal[0].adminNote,
+        carrier: withdrawal[0].carrier,
+        trackingNumber: withdrawal[0].trackingNumber,
+        carrierState: withdrawal[0].carrierState,
+        carrierUpdatedAt: withdrawal[0].carrierUpdatedAt,
+        events: (eventsByWithdrawal.get(withdrawal[0].id) ?? []).map((ev) => ({
+          type: ev.type,
+          status: ev.status,
+          occurredAt: ev.occurredAt,
+          location: ev.location,
+          description: ev.description,
+        })),
       } : null,
     });
   });

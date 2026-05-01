@@ -572,19 +572,36 @@ export function registerOrderRoutes(app: Express) {
   // før knappen trykkes. Returnerer null hvis ingen lapp er bestilt ennå.
   app.get("/api/admin/orders/:id/shipment", requireAdmin, async (req, res) => {
     try {
-      const { shipments } = await import("@shared/schema/billing");
+      const { shipments, shipmentTrackingEvents } = await import("@shared/schema/billing");
       const { shippingService } = await import("../services/shipping");
+      const { asc } = await import("drizzle-orm");
       const rows = await db.select().from(shipments)
         .where(eq(shipments.orderId, req.params.id))
         .orderBy(sql`${shipments.createdAt} DESC`)
         .limit(1);
       const ship = rows[0] ?? null;
+      // Task #615 — last normaliserte tracking-events for visuell timeline.
+      const events = ship
+        ? await db.select().from(shipmentTrackingEvents)
+            .where(and(
+              eq(shipmentTrackingEvents.subjectType, "shipment"),
+              eq(shipmentTrackingEvents.subjectId, ship.id),
+            ))
+            .orderBy(asc(shipmentTrackingEvents.occurredAt))
+        : [];
       res.json({
         shipment: ship,
         trackingUrl: ship?.carrier && ship.trackingNumber
           ? shippingService.buildTrackingUrl(ship.carrier as "postnord" | "bring", ship.trackingNumber)
           : null,
         carriers: shippingService.carrierStatus(),
+        events: events.map((ev) => ({
+          type: ev.type,
+          status: ev.status,
+          occurredAt: ev.occurredAt,
+          location: ev.location,
+          description: ev.description,
+        })),
       });
     } catch (err: unknown) {
       logger.error("Orders", "shipment GET failed", { error: String(err) });
