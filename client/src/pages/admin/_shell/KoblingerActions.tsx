@@ -5,12 +5,60 @@ import { useEscClose } from "./_shell";
 import { adminModulesApi, SourceHealthTestResult } from "@/hooks/useAdminApi";
 
 // Felles overlay-bakgrunn brukt av begge dialogene. Klikk utenfor lukker.
+// Fokus-håndtering: når dialogen åpnes flyttes tastatur-fokus inn i panelet,
+// Tab/Shift+Tab holdes innenfor (focus trap), og ved lukking returnerer fokus
+// til elementet som åpnet dialogen. Dette gjør modal-oppførselen konsistent
+// med `aria-modal="true"` for tastatur- og skjermleser-brukere.
 function Overlay({ onClose, children, label }: { onClose: () => void; children: React.ReactNode; label: string }) {
   useEscClose(onClose);
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    // Husk hvilket element som hadde fokus før dialogen åpnet, så vi kan
+    // returnere dit ved lukking (anbefalt mønster for tilgjengelige modaler).
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+
+    // Flytt fokus inn i dialogen: foretrekk lukkeknappen, fall tilbake på
+    // selve panelet (som har tabIndex=-1 for å være fokuserbart).
+    const panel = panelRef.current;
+    if (panel) {
+      const lukk = panel.querySelector<HTMLElement>('[data-testid="btn-dialog-close"]');
+      (lukk ?? panel).focus();
+    }
+
+    return () => {
+      previouslyFocusedRef.current?.focus?.();
+    };
+  }, []);
+
+  // Fang Tab/Shift+Tab så fokus aldri forlater dialogen mens den er åpen.
+  function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "Tab") return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const fokuserbare = panel.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    if (fokuserbare.length === 0) {
+      e.preventDefault();
+      panel.focus();
+      return;
+    }
+    const first = fokuserbare[0];
+    const last = fokuserbare[fokuserbare.length - 1];
+    const aktiv = document.activeElement as HTMLElement | null;
+    if (e.shiftKey && aktiv === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && aktiv === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   return (
     <div
-      ref={overlayRef}
       className="fixed inset-0 z-[110] flex items-start justify-center pt-[10vh] px-4"
       style={{ background: "rgba(5,5,8,0.62)", backdropFilter: "blur(6px)" }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
@@ -19,7 +67,10 @@ function Overlay({ onClose, children, label }: { onClose: () => void; children: 
       aria-label={label}
     >
       <div
-        className="w-full max-w-[760px] rounded-xl overflow-hidden"
+        ref={panelRef}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        className="w-full max-w-[760px] rounded-xl overflow-hidden outline-none"
         style={{
           background: "linear-gradient(180deg, #0e0e13 0%, #08080c 100%)",
           boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08), 0 30px 80px -20px rgba(0,0,0,0.8)",
@@ -109,19 +160,22 @@ const KATALOG: KoblingsType[] = [
     status: "kommer",
   },
   {
+    // CSV-import er IKKE implementert i nåværende build — KilderPane viser
+    // banner "CSV-import er ikke aktivert / Det finnes ingen CSV-importør i
+    // nåværende build". Denne oppføringen må derfor være "kommer", ikke
+    // "manuell", ellers lover vi noe brukeren ikke kan fullføre.
     id: "custom-csv",
-    navn: "CSV-import / egen URL",
-    beskrivelse: "Importer ordre og produkter manuelt fra CSV eller egen kilde.",
+    navn: "CSV-import",
+    beskrivelse: "Last opp ordre og produkter fra en CSV-fil.",
     kategori: "Nettbutikk",
-    status: "manuell",
-    navigateTo: "/admin/koblinger/import",
+    status: "kommer",
   },
 
   // --- Markedsføring ---
   {
     id: "meta",
     navn: "Meta — Facebook & Instagram",
-    beskrivelse: "Annonse-konto, Pixel og hendelses-API for Meta-plattformene.",
+    beskrivelse: "Koble annonse-konto og spor kjøp fra Facebook og Instagram.",
     kategori: "Markedsføring",
     status: "manuell",
     navigateTo: "/admin/koblinger?hub=marked&source=meta",
@@ -129,7 +183,7 @@ const KATALOG: KoblingsType[] = [
   {
     id: "google",
     navn: "Google Ads & Analytics",
-    beskrivelse: "Annonse-konto, GA4-stream og konverterings-import.",
+    beskrivelse: "Koble annonse-konto og besøks-statistikk fra Google.",
     kategori: "Markedsføring",
     status: "manuell",
     navigateTo: "/admin/koblinger?hub=marked&source=google",
@@ -137,7 +191,7 @@ const KATALOG: KoblingsType[] = [
   {
     id: "tiktok",
     navn: "TikTok Ads",
-    beskrivelse: "Annonse-konto, Pixel og hendelses-API for TikTok.",
+    beskrivelse: "Koble annonse-konto og spor kjøp fra TikTok.",
     kategori: "Markedsføring",
     status: "manuell",
     navigateTo: "/admin/koblinger?hub=marked&source=tiktok",
@@ -145,7 +199,7 @@ const KATALOG: KoblingsType[] = [
   {
     id: "klaviyo",
     navn: "Klaviyo",
-    beskrivelse: "E-post- og SMS-automasjon med segment-synkronisering.",
+    beskrivelse: "Send automatiske e-poster og SMS basert på kundeadferd.",
     kategori: "Markedsføring",
     status: "kommer",
   },
@@ -154,7 +208,7 @@ const KATALOG: KoblingsType[] = [
   {
     id: "webhook",
     navn: "Webhook",
-    beskrivelse: "Motta sanntids-hendelser fra eksterne plattformer (ordre, abonnementer, refusjoner osv).",
+    beskrivelse: "La eksterne plattformer varsle matrixCORE umiddelbart når noe skjer (ny ordre, refusjon, osv).",
     kategori: "Infrastruktur",
     status: "klar",
     navigateTo: "/admin/koblinger/webhooks",
@@ -162,7 +216,7 @@ const KATALOG: KoblingsType[] = [
   {
     id: "apinokkel",
     navn: "API-nøkkel",
-    beskrivelse: "Generér nøkler for tilgang til matrixCORE-API utenfra (server-til-server).",
+    beskrivelse: "Generér nøkler så andre systemer kan hente data fra matrixCORE.",
     kategori: "Infrastruktur",
     status: "klar",
     navigateTo: "/admin/koblinger/apinokler",
@@ -402,8 +456,8 @@ export function TestAlleDialog({
         title="Test alle syncer"
         subtitle={
           kilder.length === 0
-            ? "Ingen testbare kilder funnet — legg til en butikk eller markedsføringskobling først."
-            : `Vil teste ${kilder.length} kilde${kilder.length === 1 ? "" : "r"} sekvensielt mot eksterne API.`
+            ? "Ingen kilder å teste — legg til en butikk eller markedsføringskobling først."
+            : `Vil sjekke ${kilder.length} kilde${kilder.length === 1 ? "" : "r"} én etter én.`
         }
         onClose={onClose}
       />
@@ -412,8 +466,7 @@ export function TestAlleDialog({
         {state.fase === "venter" && (
           <>
             <div className="text-[12px] text-zinc-400">
-              Hver kilde testes ved at vi kaller helse-sjekken serveren bruker hver 10. minutt automatisk —
-              men nå med øyeblikkelig svar. Resultater lagres i sync-loggen.
+              Vi kontakter hver kilde og sjekker at den svarer som den skal. Resultatet lagres i hendelsesloggen.
             </div>
             {kilder.length > 0 && (
               <div className="border border-white/5 rounded-md p-3 max-h-[28vh] overflow-y-auto">
