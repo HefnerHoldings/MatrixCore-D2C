@@ -15,6 +15,7 @@ import { strict as assert } from "node:assert";
 import {
   aggregateQualityStats,
   buildClusterArticleIds,
+  buildNoveltyWindow,
   type QualityStatsRow,
   type QualityStatsFilters,
 } from "./article-hub";
@@ -292,4 +293,96 @@ test("aggregateQualityStats: ugyldige widget-poster i jsonb hoppes over uten å 
   assert.deepEqual(result.widgets.topTypes, [
     { widgetType: "toc-widget", injected: 1, suggested: 1 },
   ]);
+});
+
+// ---------------------------------------------------------------------------
+// Task #649 — buildNoveltyWindow + buckets-aggregering
+// Vi bruker en fast `now` (UTC midnatt) slik at vinduet er deterministisk
+// og ikke avhenger av når testene kjører.
+// ---------------------------------------------------------------------------
+
+test("buildNoveltyWindow: returnerer nøyaktig N dagsnøkler, sortert stigende, siste = `now` UTC", () => {
+  const now = new Date("2026-05-01T12:34:56.000Z");
+  const w = buildNoveltyWindow(7, now);
+  assert.equal(w.dayKeys.length, 7, "skal alltid være presis N bøtter");
+  assert.deepEqual(w.dayKeys, [
+    "2026-04-25",
+    "2026-04-26",
+    "2026-04-27",
+    "2026-04-28",
+    "2026-04-29",
+    "2026-04-30",
+    "2026-05-01",
+  ]);
+  assert.equal(w.endUtcMs, Date.UTC(2026, 4, 1));
+  assert.equal(w.startUtcMs, Date.UTC(2026, 3, 25));
+});
+
+test("buildNoveltyWindow: ugyldig/negativ days faller tilbake til 7, og bound oppad til 365", () => {
+  const now = new Date("2026-05-01T00:00:00.000Z");
+  assert.equal(buildNoveltyWindow(0, now).dayKeys.length, 7);
+  assert.equal(buildNoveltyWindow(-3, now).dayKeys.length, 7);
+  assert.equal(buildNoveltyWindow(Number.NaN, now).dayKeys.length, 7);
+  assert.equal(buildNoveltyWindow(10_000, now).dayKeys.length, 365);
+});
+
+test("buildNoveltyWindow: krysser DST-overgang uten å miste/duplisere dager", () => {
+  // Europe/Oslo går fra sommer- til vintertid 26. okt 2025. Vi sjekker at
+  // bøttene fortsatt er nøyaktig 7 unike UTC-dager rundt overgangen.
+  const now = new Date("2025-10-28T00:00:00.000Z");
+  const w = buildNoveltyWindow(7, now);
+  assert.equal(w.dayKeys.length, 7);
+  assert.equal(new Set(w.dayKeys).size, 7, "alle dagsnøkler må være unike");
+  assert.equal(w.dayKeys[w.dayKeys.length - 1], "2025-10-28");
+});
+
+test("aggregateQualityStats: produserer nøyaktig `days` bøtter, sortert stigende på dato", () => {
+  const now = new Date("2026-05-01T00:00:00.000Z");
+  const result = aggregateQualityStats([], BASE_FILTERS, now);
+  assert.equal(result.buckets.length, 7);
+  for (let i = 1; i < result.buckets.length; i++) {
+    assert.ok(
+      result.buckets[i - 1].date < result.buckets[i].date,
+      "bøttene må være sortert stigende på dato",
+    );
+  }
+  assert.equal(result.buckets[result.buckets.length - 1].date, "2026-05-01");
+  for (const b of result.buckets) {
+    assert.deepEqual(
+      { green: b.green, yellow: b.yellow, red: b.red },
+      { green: 0, yellow: 0, red: 0 },
+      "tomme rader → alle bøtter er 0/0/0",
+    );
+  }
+});
+
+test("aggregateQualityStats: bøtter teller pr UTC-dag basert på computedAt, med fallback til row.updatedAt", () => {
+  const now = new Date("2026-05-01T00:00:00.000Z");
+  const greenWithComputed: NoveltyReport = {
+    ...makeNovelty("green"),
+    computedAt: "2026-04-29T10:00:00.000Z",
+  };
+  const yellowWithComputed: NoveltyReport = {
+    ...makeNovelty("yellow"),
+    computedAt: "2026-05-01T01:00:00.000Z",
+  };
+  const redNoComputed: NoveltyReport = {
+    ...makeNovelty("red"),
+    computedAt: undefined as unknown as string,
+  };
+  const rows: QualityStatsRow[] = [
+    { id: "a1", noveltyReport: greenWithComputed, widgetSuggestions: null },
+    { id: "a2", noveltyReport: yellowWithComputed, widgetSuggestions: null },
+    {
+      id: "a3",
+      noveltyReport: redNoComputed,
+      widgetSuggestions: null,
+      updatedAt: new Date("2026-04-30T23:30:00.000Z"),
+    },
+  ];
+  const result = aggregateQualityStats(rows, BASE_FILTERS, now);
+  const byDate = Object.fromEntries(result.buckets.map((b) => [b.date, b]));
+  assert.equal(byDate["2026-04-29"].green, 1);
+  assert.equal(byDate["2026-04-30"].red, 1, "fallback til updatedAt-dagen");
+  assert.equal(byDate["2026-05-01"].yellow, 1);
 });

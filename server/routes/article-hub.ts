@@ -155,12 +155,22 @@ export type QualityStatsRow = {
   id: string;
   noveltyReport: NoveltyReport | null;
   widgetSuggestions: unknown;
+  /** Brukes som fallback-bøtte-dato når novelty-rapporten mangler
+   *  `computedAt` (eldre rapporter). Aggregeringen tåler null. */
+  updatedAt?: Date | null;
 };
 
 export type QualityStatsFilters = {
   days: number;
   clusterId: string | null;
   categoryId: string | null;
+};
+
+export type NoveltyTimeseriesBucket = {
+  date: string;
+  green: number;
+  yellow: number;
+  red: number;
 };
 
 export type QualityStatsResponse = {
@@ -174,12 +184,48 @@ export type QualityStatsResponse = {
     autoRegenAttempted: number;
     autoRegenSuccess: number;
   };
+  /** Task #649 — daglig fordeling av grønn/gul/rød i samme vindu som
+   *  `filters.days` definerer. Alltid nøyaktig `filters.days` bøtter,
+   *  sortert stigende på dato (UTC), siste bøtte = dagens UTC-dato. */
+  buckets: NoveltyTimeseriesBucket[];
   widgets: {
     totalSuggestions: number;
     totalInjected: number;
     topTypes: Array<{ widgetType: string; suggested: number; injected: number }>;
   };
 };
+
+// Task #649 — pure helper: byggvinduet for den daglige novelty-tidsserien.
+// Returnerer nøyaktig `days` UTC-baserte kalenderdager, der den siste alltid
+// er dagens UTC-dato. Brukes både til å filtrere artikler i DB og til å
+// bygge bøttene som returneres til frontend, slik at filter og bøtter
+// alltid er samkjørte.
+export function buildNoveltyWindow(days: number, now: Date = new Date()): {
+  startUtcMs: number;
+  endUtcMs: number;
+  dayKeys: string[];
+} {
+  const safeDays = Number.isFinite(days) && days > 0 ? Math.min(Math.floor(days), 365) : 7;
+  const endUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const startUtcMs = endUtcMs - (safeDays - 1) * 24 * 60 * 60 * 1000;
+  const dayKeys: string[] = [];
+  for (let t = startUtcMs; t <= endUtcMs; t += 24 * 60 * 60 * 1000) {
+    const d = new Date(t);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(d.getUTCDate()).padStart(2, "0");
+    dayKeys.push(`${y}-${m}-${day}`);
+  }
+  return { startUtcMs, endUtcMs, dayKeys };
+}
+
+function ymdUtc(d: Date): string {
+  if (!Number.isFinite(d.getTime())) return "";
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 /** Aggregerer quality-stats for en allerede DB-filtrert rad-liste.
  *  - Prosenter rundes til én desimal (Math.round((n/total) * 1000)/10).
@@ -194,6 +240,7 @@ export type QualityStatsResponse = {
 export function aggregateQualityStats(
   rows: QualityStatsRow[],
   filters: QualityStatsFilters,
+  now: Date = new Date(),
 ): QualityStatsResponse {
   const noveltyCounts: Record<NoveltyStatus, number> = { green: 0, yellow: 0, red: 0 };
   let scoreSum = 0;
@@ -204,6 +251,12 @@ export function aggregateQualityStats(
   const widgetTypeAgg = new Map<string, { suggested: number; injected: number }>();
   let totalSuggestions = 0;
   let totalInjected = 0;
+
+  // Task #649 — daglige bøtter (UTC) for grønn/gul/rød. Bruker
+  // `noveltyReport.computedAt` når det finnes, ellers faller vi tilbake
+  // til artikkelens `updatedAt` slik at gamle rapporter uten timestamp
+  // fortsatt vises.
+  const bucketMap = new Map<string, { green: number; yellow: number; red: number }>();
 
   for (const row of rows) {
     const nr = row.noveltyReport;
@@ -216,6 +269,15 @@ export function aggregateQualityStats(
       if (nr.autoRegenAttempted) {
         autoRegenAttempted += 1;
         if (nr.status !== "red") autoRegenSuccess += 1;
+      }
+      const computed = nr.computedAt ? new Date(nr.computedAt) : null;
+      const bucketDate =
+        computed && Number.isFinite(computed.getTime()) ? computed : row.updatedAt ?? null;
+      const key = bucketDate instanceof Date ? ymdUtc(bucketDate) : "";
+      if (key) {
+        const b = bucketMap.get(key) ?? { green: 0, yellow: 0, red: 0 };
+        b[nr.status] += 1;
+        bucketMap.set(key, b);
       }
     }
     const suggestions = parseStoredWidgetSuggestions(row.widgetSuggestions);
@@ -237,6 +299,15 @@ export function aggregateQualityStats(
     .sort((a, b) => (b.injected - a.injected) || (b.suggested - a.suggested))
     .slice(0, 5);
 
+  // Bygg en sammenhengende serie på `filters.days` UTC-dager (start..end inkl.),
+  // slik at frontend får nøyaktig N stolper og kan tegne tomme dager
+  // uten ekstra logikk.
+  const { dayKeys } = buildNoveltyWindow(filters.days, now);
+  const buckets: NoveltyTimeseriesBucket[] = dayKeys.map((key) => {
+    const b = bucketMap.get(key) ?? { green: 0, yellow: 0, red: 0 };
+    return { date: key, green: b.green, yellow: b.yellow, red: b.red };
+  });
+
   return {
     filters,
     articlesAnalyzed: rows.length,
@@ -252,6 +323,7 @@ export function aggregateQualityStats(
       autoRegenAttempted,
       autoRegenSuccess,
     },
+    buckets,
     widgets: {
       totalSuggestions,
       totalInjected,
@@ -277,8 +349,12 @@ export function registerArticleHubRoutes(app: Express): void {
       const clusterId = clusterIdRaw && isValidId(clusterIdRaw) ? clusterIdRaw : null;
       const categoryId = categoryIdRaw && isValidId(categoryIdRaw) ? categoryIdRaw : null;
 
-      const since = new Date();
-      since.setDate(since.getDate() - days);
+      // Task #649 — DB-vinduet er kalenderbasert i UTC og samkjørt med
+      // bøttene som `aggregateQualityStats` produserer (begge bruker
+      // `buildNoveltyWindow`). Dermed får redaksjonen alltid presist
+      // `days` stolper og bøtte-summer som matcher novelty-totalene.
+      const { startUtcMs } = buildNoveltyWindow(days);
+      const since = new Date(startUtcMs);
 
       // Klyngefilter: en artikkel "tilhører" en klynge enten ved å være selve
       // pillaren eller ved å peke på pillaren via pillarArticleId.
@@ -310,6 +386,9 @@ export function registerArticleHubRoutes(app: Express): void {
       if (clusterArticleIds !== null) {
         if (clusterArticleIds.length === 0) {
           // Ingen artikler i klyngen → tomt resultat uten ekstra DB-runde.
+          // `aggregateQualityStats([], filters)` gir også tomme `buckets`-rader
+          // (fyllt med 0/0/0) for hele vinduet, slik at frontend-grafen
+          // håndterer tom-tilstanden uten ekstra spesial-logikk.
           return res.json(aggregateQualityStats([], filters));
         }
         conditions.push(inArray(articles.id, clusterArticleIds));
@@ -318,6 +397,7 @@ export function registerArticleHubRoutes(app: Express): void {
       const rows = await db
         .select({
           id: articles.id,
+          updatedAt: articles.updatedAt,
           noveltyReport: articles.noveltyReport,
           widgetSuggestions: articles.widgetSuggestions,
         })
@@ -330,6 +410,7 @@ export function registerArticleHubRoutes(app: Express): void {
           id: r.id,
           noveltyReport: r.noveltyReport as NoveltyReport | null,
           widgetSuggestions: r.widgetSuggestions,
+          updatedAt: r.updatedAt ?? null,
         })),
         filters,
       ));

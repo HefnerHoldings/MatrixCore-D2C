@@ -1,6 +1,16 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RTooltip,
+  Legend,
+} from "recharts";
 import { NerveShell, KpiCard, Card, StatusPill, ACCENTS, innholdNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
 
@@ -24,6 +34,7 @@ interface QualityStats {
     autoRegenAttempted: number;
     autoRegenSuccess: number;
   };
+  buckets?: { date: string; green: number; yellow: number; red: number }[];
   widgets: {
     totalSuggestions: number;
     totalInjected: number;
@@ -91,6 +102,44 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
   return (
     <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>
       {children}
+    </div>
+  );
+}
+
+// Task #649 — formatter ISO-dato (YYYY-MM-DD) til kort norsk visning, f.eks. "12. mar".
+const NB_MONTHS = ["jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "des"];
+function formatBucketLabel(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return iso;
+  const month = NB_MONTHS[Math.max(0, Math.min(11, Number(m[2]) - 1))];
+  return `${Number(m[3])}. ${month}`;
+}
+
+interface NoveltyBucketChartTooltipProps {
+  active?: boolean;
+  payload?: Array<{ name?: string; value?: number; color?: string; dataKey?: string }>;
+  label?: string;
+}
+
+function NoveltyBucketTooltip({ active, payload, label }: NoveltyBucketChartTooltipProps) {
+  if (!active || !payload || payload.length === 0) return null;
+  const total = payload.reduce((sum, p) => sum + (typeof p.value === "number" ? p.value : 0), 0);
+  return (
+    <div className="rounded-md border border-slate-200 bg-white shadow-sm px-3 py-2 text-[12px]" data-testid="tooltip-novelty-bucket">
+      <div className="font-medium text-slate-700 mb-1">{label ? formatBucketLabel(label) : ""}</div>
+      <ul className="space-y-0.5">
+        {payload.map((p) => (
+          <li key={p.dataKey} className="flex items-center gap-2">
+            <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: p.color }} />
+            <span className="text-slate-600">{p.name}</span>
+            <span className="ml-auto tabular-nums text-slate-800">{p.value ?? 0}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-1 pt-1 border-t border-slate-100 flex items-center text-slate-500">
+        <span>Totalt</span>
+        <span className="ml-auto tabular-nums">{total}</span>
+      </div>
     </div>
   );
 }
@@ -189,6 +238,9 @@ export default function KvalitetsDashboard() {
 
   const widgetTopTypes = stats?.widgets.topTypes ?? [];
   const maxWidgetCount = widgetTopTypes.reduce((m, t) => Math.max(m, t.suggested), 0) || 1;
+
+  const buckets = stats?.buckets ?? [];
+  const bucketsHaveData = buckets.some((b) => b.green + b.yellow + b.red > 0);
 
   const headerActions = (
     <div className="flex items-center gap-2">
@@ -323,6 +375,60 @@ export default function KvalitetsDashboard() {
         )}
         {statsQ.isSuccess && noveltyTotal > 0 && (
           <NoveltyBar percentages={noveltyPct} counts={noveltyCounts} />
+        )}
+      </Card>
+
+      <Card
+        title="Tidsutvikling"
+        subtitle={`Daglig fordeling av novelty-status siste ${days} dager`}
+        action={statsQ.isLoading ? <span className="text-[11px] text-slate-400">Henter…</span> : null}
+      >
+        {statsQ.isLoading && <StateNote testId="state-timeseries-loading">Henter tidsserie…</StateNote>}
+        {statsQ.isError && (
+          <StateNote testId="state-timeseries-error" tone="warn">
+            Kunne ikke hente tidsserien.
+          </StateNote>
+        )}
+        {statsQ.isSuccess && !bucketsHaveData && (
+          <div className="py-8 text-center" data-testid="empty-timeseries">
+            <div className="text-sm text-slate-700 font-medium">Ingen rapporter i valgt periode.</div>
+            <div className="text-[12px] text-slate-500 mt-1">
+              Det er ikke registrert novelty-rapporter i de siste {days} dagene med gjeldende filter. Prøv å utvide tidsrommet eller fjerne filtrene.
+            </div>
+          </div>
+        )}
+        {statsQ.isSuccess && bucketsHaveData && (
+          <div className="h-64 w-full" data-testid="chart-novelty-timeseries">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={buckets} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
+                <CartesianGrid stroke="#f1f5f9" vertical={false} />
+                <XAxis
+                  dataKey="date"
+                  tickFormatter={formatBucketLabel}
+                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  axisLine={{ stroke: "#e2e8f0" }}
+                  tickLine={false}
+                  minTickGap={12}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={{ fontSize: 11, fill: "#64748b" }}
+                  axisLine={{ stroke: "#e2e8f0" }}
+                  tickLine={false}
+                  width={32}
+                />
+                <RTooltip content={<NoveltyBucketTooltip />} cursor={{ fill: "rgba(148, 163, 184, 0.12)" }} />
+                <Legend
+                  wrapperStyle={{ fontSize: 11, paddingTop: 8 }}
+                  iconType="square"
+                  iconSize={8}
+                />
+                <Bar dataKey="green" name="Unik" stackId="novelty" fill="#10b981" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="yellow" name="Noe likhet" stackId="novelty" fill="#f59e0b" />
+                <Bar dataKey="red" name="Høy likhet" stackId="novelty" fill="#f43f5e" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         )}
       </Card>
 
