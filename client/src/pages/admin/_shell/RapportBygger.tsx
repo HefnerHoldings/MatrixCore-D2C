@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, runStatusPill } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
 import {
   useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok,
   useReportDefinitions, useAutomationRuns, adminModulesApi,
+  useReportColumnsManifest,
   type ReportDefinitionRow, type AutomationRunRow,
+  type ReportColumnsManifestRow,
   useGa4ByChannel,
 } from "@/hooks/useAdminApi";
 
@@ -31,6 +33,16 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
 
 const FORMAT_TONE: Record<string, "info" | "ok" | "neutral" | "warn"> = { pdf: "info", html: "ok", csv: "neutral" };
 
+// Task #653 — leser eksisterende `filters.columns` (kan være null/missing
+// på gamle rader) og returnerer kun strenger. Brukes for å forhåndsutfylle
+// drawer-en når admin redigerer en rapport.
+function readColumnsFromFilters(filters: unknown): string[] {
+  if (!filters || typeof filters !== "object") return [];
+  const c = (filters as Record<string, unknown>).columns;
+  if (!Array.isArray(c)) return [];
+  return c.filter((v): v is string => typeof v === "string");
+}
+
 function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
   open: boolean; onClose: () => void; onSaved: () => void; editing: ReportDefinitionRow | null; accentBg: string;
 }) {
@@ -40,8 +52,32 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
   const [schedule, setSchedule] = useState(editing?.schedule ?? "weekly");
   const [recipients, setRecipients] = useState((editing?.recipients ?? []).join(", "));
   const [format, setFormat] = useState(editing?.format ?? "pdf");
+  // Task #653 — kolonne-valg pr. dataSource. Map dataSource → kolonneliste,
+  // slik at valg ikke tapes når admin bytter datakilde og bytter tilbake.
+  const [columnsByDs, setColumnsByDs] = useState<Record<string, string[]>>(() =>
+    editing ? { [editing.dataSource]: readColumnsFromFilters(editing.filters) } : {},
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const manifestQ = useReportColumnsManifest();
+  const manifestRow: ReportColumnsManifestRow | undefined = useMemo(
+    () => manifestQ.data?.rows.find((r) => r.dataSource === dataSource),
+    [manifestQ.data, dataSource],
+  );
+  const selectedColumns = columnsByDs[dataSource] ?? [];
+  const toggleColumn = (col: string) => {
+    setColumnsByDs((prev) => {
+      const cur = prev[dataSource] ?? [];
+      const next = cur.includes(col) ? cur.filter((c) => c !== col) : [...cur, col];
+      return { ...prev, [dataSource]: next };
+    });
+  };
+  const clearColumns = () => setColumnsByDs((prev) => ({ ...prev, [dataSource]: [] }));
+  const selectAllColumns = () => {
+    if (!manifestRow) return;
+    setColumnsByDs((prev) => ({ ...prev, [dataSource]: [...manifestRow.columns] }));
+  };
 
   if (!open) return null;
   return (
@@ -92,6 +128,74 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
             <label className="text-[11px] tracking-wider uppercase text-slate-500">Mottakere (komma-separert)</label>
             <input value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="silje@royal-tan.no, marius@royal-tan.no" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-report-recipients" />
           </div>
+
+          {/* Task #653 — kolonne-velger pr. dataSource. Tomt valg = bruk
+              datasettets default-kolonner (slik runneren håndterer det). */}
+          <div>
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] tracking-wider uppercase text-slate-500">Kolonner i rapporten</label>
+              {manifestRow && (
+                <div className="flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={selectAllColumns}
+                    className="text-slate-600 hover:underline"
+                    data-testid="btn-columns-select-all"
+                  >Velg alle</button>
+                  <span className="text-slate-300">·</span>
+                  <button
+                    type="button"
+                    onClick={clearColumns}
+                    className="text-slate-600 hover:underline"
+                    data-testid="btn-columns-clear"
+                  >Bruk default</button>
+                </div>
+              )}
+            </div>
+            {manifestQ.isLoading && (
+              <div className="mt-1 text-[12px] text-slate-500" data-testid="state-columns-loading">Henter kolonner…</div>
+            )}
+            {manifestQ.isError && (
+              <div className="mt-1 text-[12px] text-rose-600" data-testid="state-columns-error">
+                Kunne ikke hente kolonneliste: {(manifestQ.error as Error).message}
+              </div>
+            )}
+            {manifestRow && (
+              <>
+                <div className="mt-2 max-h-56 overflow-y-auto border border-slate-200 rounded-md p-2 grid grid-cols-2 gap-1" data-testid="list-columns">
+                  {manifestRow.columns.map((col) => {
+                    const checked = selectedColumns.includes(col);
+                    const isDefault = manifestRow.defaultColumns.includes(col);
+                    return (
+                      <label
+                        key={col}
+                        className="flex items-center gap-2 text-[12px] text-slate-700 px-1.5 py-1 rounded hover:bg-slate-50 cursor-pointer"
+                        data-testid={`label-column-${col}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleColumn(col)}
+                          className="h-3.5 w-3.5"
+                          data-testid={`checkbox-column-${col}`}
+                        />
+                        <span className="flex-1 truncate font-mono">{col}</span>
+                        {isDefault && (
+                          <span className="text-[9px] tracking-wider px-1 py-0.5 rounded bg-slate-100 text-slate-500">DEF</span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500" data-testid="text-columns-summary">
+                  {selectedColumns.length === 0
+                    ? `Ingen valg — bruker default (${manifestRow.defaultColumns.join(", ")})`
+                    : `${selectedColumns.length} kolonner valgt`}
+                </div>
+              </>
+            )}
+          </div>
+
           {error && <div className="text-[12px] text-rose-600">{error}</div>}
           <div className="flex justify-end gap-2 pt-4 border-t">
             <button onClick={onClose} className="text-sm border border-slate-200 rounded-md px-3 py-1.5">Avbryt</button>
@@ -100,9 +204,22 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
               onClick={async () => {
                 setSaving(true); setError(null);
                 try {
+                  // Task #653 — bygg `filters` ved å bevare evt. eksisterende
+                  // felter i `editing.filters` og overstyre `columns` basert
+                  // på admin-valget. Tom liste = fjern `columns`-nøkkelen
+                  // slik at runneren faller tilbake til default-kolonner.
+                  const baseFilters = (editing?.filters && typeof editing.filters === "object")
+                    ? { ...(editing.filters as Record<string, unknown>) }
+                    : {};
+                  if (selectedColumns.length > 0) {
+                    baseFilters.columns = selectedColumns;
+                  } else {
+                    delete baseFilters.columns;
+                  }
                   const body = {
                     name: name.trim(), dataSource, visualization, schedule, format,
                     recipients: recipients.split(",").map((r) => r.trim()).filter(Boolean),
+                    filters: baseFilters,
                   };
                   if (editing) await adminModulesApi.updateReportDefinition(editing.id, body);
                   else await adminModulesApi.createReportDefinition(body);

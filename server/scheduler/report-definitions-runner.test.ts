@@ -24,6 +24,7 @@ import {
   isKnownDataSource,
   resolveColumns,
   rowsToCsv,
+  getReportColumnsManifest,
   type ReportDataSource,
 } from "./report-definitions-runner";
 
@@ -73,6 +74,31 @@ test("resolveColumns: ignorerer ukjente kolonne-navn og faller tilbake til defau
 test("resolveColumns: filtrerer bort ukjente og beholder de gyldige", () => {
   const cols = resolveColumns("articles", { columns: ["title", "fake_col", "publishedAt"] });
   assert.deepEqual(cols, ["title", "publishedAt"]);
+});
+
+// Task #653 — manifest-funksjonen mater RapportBygger-drawer-ens kolonne-
+// velger. Den må dekke alle støttede dataSource og kun inneholde kolonner
+// som faktisk er kjente i runneren (ellers slipper vi ugyldige valg
+// gjennom UI-en og ender opp med default-fallback uansett).
+test("getReportColumnsManifest: dekker alle dataSources og er konsistent med resolveColumns", () => {
+  const manifest = getReportColumnsManifest();
+  assert.equal(manifest.length, REPORT_DATA_SOURCES.length, "manifest må ha én rad pr. dataSource");
+
+  for (const ds of REPORT_DATA_SOURCES) {
+    const row = manifest.find((m) => m.dataSource === ds);
+    assert.ok(row, `manifest mangler dataSource "${ds}"`);
+    assert.ok(row!.columns.length > 0, `manifest for "${ds}" har ingen kolonner`);
+    assert.ok(row!.defaultColumns.length > 0, `manifest for "${ds}" har ingen default-kolonner`);
+    // Default-kolonnene skal være en delmengde av tilgjengelige kolonner.
+    for (const def of row!.defaultColumns) {
+      assert.ok(row!.columns.includes(def), `default-kolonne "${def}" må finnes i columns for "${ds}"`);
+    }
+    // Hver kolonne i manifestet skal være akseptabel av resolveColumns
+    // (dvs. når admin sender bare den ene, får vi den tilbake).
+    const sample = row!.columns[0];
+    const resolved = resolveColumns(ds, { columns: [sample] });
+    assert.deepEqual(resolved, [sample], `resolveColumns må respektere manifest-kolonnen "${sample}" for "${ds}"`);
+  }
 });
 
 // Mock-rader per dataSource — svarer til kolonnene `__testApi` registrerer

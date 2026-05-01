@@ -370,6 +370,29 @@ export function isKnownDataSource(value: string): value is ReportDataSource {
   return (REPORT_DATA_SOURCES as readonly string[]).includes(value);
 }
 
+/**
+ * Task #653 — UI-manifest over hvilke kolonner hver dataSource støtter.
+ * Brukes av RapportBygger-drawer-en for å bygge multi-select for
+ * `filters.columns`. Holder UI-en i synk med runner-registret uten å
+ * duplisere kolonnelista i frontend-koden.
+ */
+export interface ReportColumnsManifest {
+  dataSource: ReportDataSource;
+  columns: string[];
+  defaultColumns: string[];
+}
+
+export function getReportColumnsManifest(): ReportColumnsManifest[] {
+  return REPORT_DATA_SOURCES.map((ds) => {
+    const def = DATA_SOURCE_REGISTRY[ds];
+    return {
+      dataSource: ds,
+      columns: Object.keys(def.columns),
+      defaultColumns: [...def.defaultColumns],
+    };
+  });
+}
+
 const DEFAULT_RANGE_DAYS = 30;
 
 async function generateReportRows(def: ReportDefinition): Promise<ReportRows> {

@@ -451,6 +451,15 @@ export function registerAdminModulesRoutes(app: Express): void {
   // =================================================================
   // 4. REPORT DEFINITIONS (planlagte rapporter — egen fra AI-rapporter)
   // =================================================================
+  // Task #653 — kolonne-manifest for RapportBygger-drawer-en. Plasseres
+  // FØR /:id-rutene slik at den ikke blir tolket som en id.
+  app.get("/api/admin/report-definitions/columns", requireAdmin, async (_req, res) => {
+    try {
+      const { getReportColumnsManifest } = await import("../scheduler/report-definitions-runner");
+      res.json({ rows: getReportColumnsManifest() });
+    } catch (err) { fail(res, "GET report-definitions/columns", err); }
+  });
+
   app.get("/api/admin/report-definitions", requireAdmin, async (req, res) => {
     try {
       const frontId = getFrontId(req);

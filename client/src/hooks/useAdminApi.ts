@@ -2968,6 +2968,9 @@ export const adminModulesApi = {
   createReportDefinition: (body: Record<string, unknown>) => postJson<ReportDefinitionRow>("/api/admin/report-definitions", body),
   updateReportDefinition: (id: string, body: Record<string, unknown>) => patchJson<ReportDefinitionRow>(`/api/admin/report-definitions/${id}`, body),
   deleteReportDefinition: (id: string) => deleteRequest(`/api/admin/report-definitions/${id}`),
+  // Task #653 — kolonne-manifest pr. dataSource for drawer-en.
+  reportColumnsManifest: () =>
+    fetchJson<{ rows: ReportColumnsManifestRow[] }>("/api/admin/report-definitions/columns"),
 
   // Task #636 — Automation flows + run-history (driver AutomatiseringsBygger
   // og status-pillene i SmsFlows / InnholdsAutomatikk / RapportBygger).
@@ -3221,6 +3224,13 @@ export interface ReportDefinitionRow {
   lastSentAt: string | null; createdAt: string; updatedAt: string;
   isActive?: boolean; nextRunAt?: string | null;
 }
+// Task #653 — kolonne-manifest pr. dataSource (matcher
+// `getReportColumnsManifest()` på server-siden).
+export interface ReportColumnsManifestRow {
+  dataSource: string;
+  columns: string[];
+  defaultColumns: string[];
+}
 // Task #636 — automation runtime types.
 export interface AutomationFlowRow {
   id: string; frontId: string | null; name: string; trigger: string; description: string | null;
@@ -3303,6 +3313,15 @@ export function useReportDefinitions(opts: { page?: number; search?: string } = 
   return useQuery<PageList<ReportDefinitionRow>>({
     queryKey: ["/api/admin/report-definitions", opts],
     queryFn: () => adminModulesApi.reportDefinitions(opts),
+  });
+}
+// Task #653 — manifest brukes av RapportBygger-drawer-en. Cacher i 5 min
+// fordi listen er statisk pr. deploy (komes fra runner-registret).
+export function useReportColumnsManifest() {
+  return useQuery<{ rows: ReportColumnsManifestRow[] }>({
+    queryKey: ["/api/admin/report-definitions/columns"],
+    queryFn: () => adminModulesApi.reportColumnsManifest(),
+    staleTime: 5 * 60 * 1000,
   });
 }
 // Task #636 — automation runtime hooks.
