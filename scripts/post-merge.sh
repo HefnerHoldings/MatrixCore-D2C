@@ -75,6 +75,37 @@ if [ "$push_success" = false ]; then
     ALTER TABLE ad_creative_variants ADD COLUMN IF NOT EXISTS utm_id text;
     ALTER TABLE ad_creative_variants ADD COLUMN IF NOT EXISTS utm_source text;
     ALTER TABLE ad_creative_variants ADD COLUMN IF NOT EXISTS utm_medium text;
+
+    -- Task #598: salgsmotor-kolonner på orders. Drizzle push blokkeres av
+    -- urelatert NOT NULL på tenant_registry, så vi sikrer at orders har
+    -- disse kolonnene uansett — ellers krasjer Klarna/Vipps webhook-
+    -- handlerne og [WooRetry] med "column \"kind\" does not exist".
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'online';
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS country_code text DEFAULT 'NO';
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS vat_rate_override integer;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS oss_scheme text;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS org_number text;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS sales_offer_id varchar;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_by_admin varchar;
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS internal_note text;
+    CREATE INDEX IF NOT EXISTS orders_kind_idx        ON orders (kind);
+    CREATE INDEX IF NOT EXISTS orders_country_idx     ON orders (country_code);
+    CREATE INDEX IF NOT EXISTS orders_oss_idx         ON orders (oss_scheme);
+    CREATE INDEX IF NOT EXISTS orders_orgnr_idx       ON orders (org_number);
+    CREATE INDEX IF NOT EXISTS orders_sales_offer_idx ON orders (sales_offer_id);
+
+    -- Task #598: tilsvarende salgsmotor-kolonner på customers. Uten disse
+    -- krasjer fraud-motoren (getCustomerByPhone) ved hver order/create.
+    ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_type text NOT NULL DEFAULT 'b2c';
+    ALTER TABLE customers ADD COLUMN IF NOT EXISTS company_name text;
+    ALTER TABLE customers ADD COLUMN IF NOT EXISTS org_number text;
+    ALTER TABLE customers ADD COLUMN IF NOT EXISTS default_due_days integer;
+    ALTER TABLE customers ADD COLUMN IF NOT EXISTS price_list_id varchar;
+    ALTER TABLE customers ADD COLUMN IF NOT EXISTS vat_exempt boolean NOT NULL DEFAULT false;
+    ALTER TABLE customers ADD COLUMN IF NOT EXISTS country_code text DEFAULT 'NO';
+    CREATE INDEX IF NOT EXISTS customers_type_idx    ON customers (customer_type);
+    CREATE INDEX IF NOT EXISTS customers_orgnr_idx   ON customers (org_number);
+    CREATE INDEX IF NOT EXISTS customers_country_idx ON customers (country_code);
 EOSQL
 
   echo "[post-merge] Safety DDL completed"
