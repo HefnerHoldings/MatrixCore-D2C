@@ -188,14 +188,28 @@ export default function Fronts() {
       nav={matrixcoreNav("fronts")}
       accent={accent}
       headerActions={
-        <button
-          type="button"
-          onClick={() => setEditingId("new")}
-          className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
-          data-testid="btn-create-front"
-        >
-          + Ny front
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("matrixcore:open-front-wizard", { detail: { frontId: null } }));
+              }
+            }}
+            className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
+            data-testid="btn-create-front"
+          >
+            + Ny front (wizard)
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditingId("new")}
+            className="text-sm border border-slate-300 text-slate-700 rounded-md px-3 py-1.5 hover:bg-slate-50"
+            data-testid="btn-create-front-flat"
+          >
+            Hurtig-opprett
+          </button>
+        </div>
       }
     >
       {fronts.isLoading && <LoadingPanel label="Laster fronter …" />}
@@ -256,6 +270,26 @@ export default function Fronts() {
                       {!f.isActive && <StatusPill tone="neutral">Inaktiv</StatusPill>}
                     </td>
                     <td className="text-right space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof window !== "undefined") {
+                            window.dispatchEvent(new CustomEvent("matrixcore:open-front-wizard", { detail: { frontId: f.id } }));
+                          }
+                        }}
+                        className="text-[11px] border border-cyan-200 text-cyan-700 rounded px-2 py-1 hover:bg-cyan-50"
+                        data-testid={`btn-wizard-${f.id}`}
+                      >
+                        Wizard
+                      </button>
+                      <a
+                        href={`/api/admin/fronts/${f.id}/brand-kit`}
+                        download
+                        className="inline-block text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                        data-testid={`btn-brand-kit-${f.id}`}
+                      >
+                        Brand-kit
+                      </a>
                       <button
                         type="button"
                         onClick={() => setEditingId(f.id)}

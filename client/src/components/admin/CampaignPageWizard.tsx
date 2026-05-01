@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { CampaignPagePreview } from "@/pages/landing/DynamicCampaignPage";
+import { CampaignPagePreview } from "@/components/admin/CampaignPagePreview";
 import {
   FileText, Newspaper, Star, ArrowRight, ArrowLeft, Check, Loader2, Eye,
   Copy, BarChart3, Globe, Pencil, Trash2, ExternalLink, AlertCircle, RefreshCw

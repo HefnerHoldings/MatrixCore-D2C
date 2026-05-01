@@ -234,8 +234,10 @@ export interface DailySnapshot {
   days: number;
 }
 
-export function useDailySnapshot(days = 7) {
-  const url = `/api/analytics/daily-snapshot?days=${days}`;
+export function useDailySnapshot(days = 7, endDate?: string) {
+  const params = new URLSearchParams({ days: String(days) });
+  if (endDate) params.set("endDate", endDate);
+  const url = `/api/analytics/daily-snapshot?${params.toString()}`;
   return useQuery<DailySnapshot>({
     queryKey: [url],
     queryFn: () => fetchJson<DailySnapshot>(url),
@@ -2959,7 +2961,140 @@ export const adminModulesApi = {
   createSnippet: (body: Record<string, unknown>) => postJson<SnippetRow>("/api/admin/snippets", body),
   updateSnippet: (id: string, body: Record<string, unknown>) => patchJson<SnippetRow>(`/api/admin/snippets/${id}`, body),
   deleteSnippet: (id: string) => deleteRequest(`/api/admin/snippets/${id}`),
+
+  // Task #452 — Marketing orchestration: flows, push, publisering, cross-channel.
+  marketingFlows: (q: { search?: string; channel?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (q.search) sp.set("search", q.search);
+    if (q.channel) sp.set("channel", q.channel);
+    return fetchJson<{ rows: MarketingFlowRow[]; total: number }>(`/api/admin/marketing/flows${sp.toString() ? `?${sp}` : ""}`);
+  },
+  marketingFlow: (id: string) => fetchJson<MarketingFlowRow>(`/api/admin/marketing/flows/${id}`),
+  createMarketingFlow: (body: Record<string, unknown>) => postJson<MarketingFlowRow>("/api/admin/marketing/flows", body),
+  updateMarketingFlow: (id: string, body: Record<string, unknown>) => patchJson<MarketingFlowRow>(`/api/admin/marketing/flows/${id}`, body),
+  deleteMarketingFlow: (id: string) => deleteRequest(`/api/admin/marketing/flows/${id}`),
+
+  publishCampaign: (id: string, body: { platforms: string[]; budget?: number; notes?: string }) =>
+    postJson<{ campaignId: string; platforms: string[]; results: MarketingPublishResult[] }>(`/api/admin/marketing/campaigns/${id}/publish`, body),
+  updateCampaignBudget: (id: string, body: { platform?: string; budget: number }) =>
+    postJson<{ campaignId: string; budget: number; results: MarketingPublishResult[] }>(`/api/admin/marketing/campaigns/${id}/budget`, body),
+  campaignPublishLog: (id: string) =>
+    fetchJson<{ rows: MarketingPublishLogRow[] }>(`/api/admin/marketing/campaigns/${id}/publish-log`),
+
+  marketingPushStatus: () =>
+    fetchJson<{ configured: boolean; reason: string | null; publicKey: string | null; activeSubscribers: number }>("/api/admin/marketing/push/status"),
+  sendTestPush: (body: { title: string; body: string; url?: string; endpoint?: string }) =>
+    postJson<{ sent: boolean; endpoint: string }>("/api/admin/marketing/push/test", body),
+
+  crossChannelSends: () => fetchJson<{ rows: CrossChannelSendRow[] }>("/api/admin/marketing/cross-channel"),
+  previewCrossChannel: (body: { audienceSegmentId?: string | null; priority: string[] }) =>
+    postJson<CrossChannelPreview>("/api/admin/marketing/cross-channel/preview", body),
+  sendCrossChannel: (body: Record<string, unknown>) => postJson<CrossChannelSendRow>("/api/admin/marketing/cross-channel/send", body),
 };
+
+export interface MarketingFlowRow {
+  id: string;
+  frontId: string | null;
+  name: string;
+  description: string | null;
+  channels: string[];
+  trigger: string;
+  triggerConfig: Record<string, unknown> | null;
+  definition: { nodes: Array<Record<string, unknown>>; edges?: Array<Record<string, unknown>> };
+  version: number;
+  status: string;
+  isActive: boolean;
+  lastRunAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketingPublishResult {
+  status: string;
+  externalId: string | null;
+  summary: string;
+  error: string | null;
+}
+
+export interface MarketingPublishLogRow {
+  id: string;
+  campaignId: string;
+  platform: string;
+  action: string;
+  status: string;
+  externalId: string | null;
+  requestedBudget: number | null;
+  payload: Record<string, unknown>;
+  responseSummary: string | null;
+  error: string | null;
+  initiatedBy: string | null;
+  createdAt: string;
+}
+
+export interface CrossChannelSendRow {
+  id: string;
+  frontId: string | null;
+  name: string;
+  audienceSegmentId: string | null;
+  message: { push?: { title: string; body: string; url?: string }; email?: { subject: string; html?: string; text?: string }; sms?: { body: string } };
+  priority: string[];
+  status: string;
+  totalReached: number | null;
+  channelStats: Record<string, unknown> | null;
+  initiatedBy: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  updatedAt: string;
+}
+
+export interface CrossChannelPreview {
+  audienceSize: number;
+  reach: { push: number; email: number; sms: number };
+  fanout: { push: number; email: number; sms: number };
+  unreached: number;
+}
+
+export function useMarketingFlows(q: { search?: string; channel?: string } = {}) {
+  return useQuery({
+    queryKey: ["marketing-flows", q],
+    queryFn: () => adminModulesApi.marketingFlows(q),
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useMarketingFlow(id: string | null | undefined) {
+  return useQuery({
+    queryKey: ["marketing-flow", id],
+    queryFn: () => adminModulesApi.marketingFlow(id as string),
+    enabled: !!id,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useMarketingPushStatus() {
+  return useQuery({
+    queryKey: ["marketing-push-status"],
+    queryFn: () => adminModulesApi.marketingPushStatus(),
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useCrossChannelSends() {
+  return useQuery({
+    queryKey: ["marketing-cross-channel"],
+    queryFn: () => adminModulesApi.crossChannelSends(),
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useCampaignPublishLog(id: string | null | undefined) {
+  return useQuery({
+    queryKey: ["campaign-publish-log", id],
+    queryFn: () => adminModulesApi.campaignPublishLog(id as string),
+    enabled: !!id,
+    refetchOnWindowFocus: false,
+  });
+}
 
 export interface LoyaltyProgramRow {
   id: string; frontId: string | null; name: string; description: string | null;
@@ -3982,5 +4117,239 @@ export function useOrgLookupScanMutation() {
       const res = await apiRequest("POST", "/api/admin/org-lookup/scan-website", { url });
       return res.json();
     },
+  });
+}
+
+// =====================================================================
+// Task #482 — Tema- og blokk-system per front
+// =====================================================================
+export type ThemeKind = "built_in" | "custom";
+
+export interface ThemeDefinition {
+  fonts: { heading: string; body: string; scale: number };
+  colors: {
+    primary: string; secondary: string; accent: string;
+    background: string; surface: string; text: string;
+    muted: string; border: string;
+  };
+  radius: { sm: number; md: number; lg: number };
+  shadows: { card: string; button: string };
+  buttons: { style: "rounded" | "pill" | "square"; weight: "regular" | "medium" | "bold" };
+  hero: { style: "fullbleed" | "split" | "minimal" | "magazine"; overlay: number };
+}
+
+export interface ThemeRow {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  kind: ThemeKind;
+  definition: ThemeDefinition;
+  previewImageUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FrontThemeOverrideRow {
+  id: string;
+  frontId: string;
+  themeId: string;
+  overrides: Partial<ThemeDefinition>;
+  blockOverrides: Record<string, { defaultProps?: Record<string, unknown>; defaultStyling?: Record<string, unknown> }>;
+  updatedAt: string;
+}
+
+export interface BlockFieldSpec {
+  key: string;
+  label: string;
+  type: "text" | "textarea" | "url" | "color" | "image" | "select" | "number" | "boolean";
+  options?: string[];
+  default?: unknown;
+}
+
+export interface BlockDefinitionRow {
+  id: string;
+  kind: string;
+  version: number;
+  label: string;
+  icon: string;
+  description: string;
+  schema: BlockFieldSpec[];
+  defaultStyling: Record<string, unknown>;
+  defaultProps: Record<string, unknown>;
+  isCore: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BlockVariantRow {
+  id: string;
+  baseBlockId: string;
+  name: string;
+  description: string | null;
+  overrides: { defaultProps?: Record<string, unknown>; defaultStyling?: Record<string, unknown> };
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useThemes() {
+  return useQuery<ThemeRow[]>({
+    queryKey: ["/api/admin/themes"],
+    queryFn: () => fetchJson<ThemeRow[]>("/api/admin/themes"),
+  });
+}
+
+export function useTheme(id: string | null | undefined) {
+  return useQuery<ThemeRow>({
+    queryKey: ["/api/admin/themes", id],
+    queryFn: () => fetchJson<ThemeRow>(`/api/admin/themes/${id}`),
+    enabled: !!id,
+  });
+}
+
+export function useCreateTheme() {
+  const qc = useQueryClient();
+  return useMutation<ThemeRow, Error, Partial<ThemeRow>>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/themes", body);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/themes"] }),
+  });
+}
+
+export function useUpdateTheme() {
+  const qc = useQueryClient();
+  return useMutation<ThemeRow, Error, { id: string; body: Partial<ThemeRow> }>({
+    mutationFn: async ({ id, body }) => {
+      const res = await apiRequest("PATCH", `/api/admin/themes/${id}`, body);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/themes"] }),
+  });
+}
+
+export function useDeleteTheme() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => {
+      await apiRequest("DELETE", `/api/admin/themes/${id}`);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/themes"] }),
+  });
+}
+
+export function useImportTheme() {
+  const qc = useQueryClient();
+  return useMutation<ThemeRow, Error, { theme: { slug: string; name: string; description?: string | null; definition: Record<string, unknown> }; overwrite?: boolean }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/themes/import", body);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/themes"] }),
+  });
+}
+
+export function useFrontThemeOverride(frontId: string | null | undefined) {
+  return useQuery<FrontThemeOverrideRow | null>({
+    queryKey: ["/api/admin/front-theme-overrides", frontId],
+    queryFn: () => fetchJson<FrontThemeOverrideRow | null>(`/api/admin/front-theme-overrides/${frontId}`),
+    enabled: !!frontId,
+  });
+}
+
+export function useUpsertFrontThemeOverride() {
+  const qc = useQueryClient();
+  return useMutation<FrontThemeOverrideRow, Error, { frontId: string; themeId: string; overrides?: Partial<ThemeDefinition>; blockOverrides?: Record<string, { defaultProps?: Record<string, unknown>; defaultStyling?: Record<string, unknown> }> }>({
+    mutationFn: async ({ frontId, ...body }) => {
+      const res = await apiRequest("PUT", `/api/admin/front-theme-overrides/${frontId}`, body);
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/front-theme-overrides", vars.frontId] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/front-theme-overrides"] });
+    },
+  });
+}
+
+export function useBlockDefinitions(opts?: { activeOnly?: boolean }) {
+  const qs = opts?.activeOnly ? "?active=true" : "";
+  return useQuery<BlockDefinitionRow[]>({
+    queryKey: ["/api/admin/block-definitions", opts?.activeOnly ?? false],
+    queryFn: () => fetchJson<BlockDefinitionRow[]>(`/api/admin/block-definitions${qs}`),
+  });
+}
+
+export function useCreateBlockDefinition() {
+  const qc = useQueryClient();
+  return useMutation<BlockDefinitionRow, Error, Partial<BlockDefinitionRow>>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/block-definitions", body);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/block-definitions"] }),
+  });
+}
+
+export function useUpdateBlockDefinition() {
+  const qc = useQueryClient();
+  return useMutation<BlockDefinitionRow, Error, { id: string; body: Partial<BlockDefinitionRow> }>({
+    mutationFn: async ({ id, body }) => {
+      const res = await apiRequest("PATCH", `/api/admin/block-definitions/${id}`, body);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/block-definitions"] }),
+  });
+}
+
+export function useDeleteBlockDefinition() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => {
+      await apiRequest("DELETE", `/api/admin/block-definitions/${id}`);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/block-definitions"] }),
+  });
+}
+
+export function useBlockVariants(opts?: { baseBlockId?: string }) {
+  const qs = opts?.baseBlockId ? `?baseBlockId=${encodeURIComponent(opts.baseBlockId)}` : "";
+  return useQuery<BlockVariantRow[]>({
+    queryKey: ["/api/admin/block-variants", opts?.baseBlockId ?? null],
+    queryFn: () => fetchJson<BlockVariantRow[]>(`/api/admin/block-variants${qs}`),
+  });
+}
+
+export function useCreateBlockVariant() {
+  const qc = useQueryClient();
+  return useMutation<BlockVariantRow, Error, Partial<BlockVariantRow>>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", "/api/admin/block-variants", body);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/block-variants"] }),
+  });
+}
+
+export function useUpdateBlockVariant() {
+  const qc = useQueryClient();
+  return useMutation<BlockVariantRow, Error, { id: string; body: Partial<BlockVariantRow> }>({
+    mutationFn: async ({ id, body }) => {
+      const res = await apiRequest("PATCH", `/api/admin/block-variants/${id}`, body);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/block-variants"] }),
+  });
+}
+
+export function useDeleteBlockVariant() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => {
+      await apiRequest("DELETE", `/api/admin/block-variants/${id}`);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/block-variants"] }),
   });
 }

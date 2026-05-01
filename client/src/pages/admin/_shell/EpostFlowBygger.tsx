@@ -1,182 +1,488 @@
-import { useEmailTemplates } from "@/hooks/useAdminApi";
-import { useAdminMe } from "@/hooks/useAdminMe";
+// Task #452 — General-purpose flow-bygger for Marked-huben.
+// Erstatter den tidligere mockup-versjonen. Støtter blokkene:
+// Trigger, Vent, Betingelse, E-post, SMS, Push, Splitt, Slutt.
+// Lagrer/leser via /api/admin/marketing/flows og bumper versjon ved aktivering.
+import { useEffect, useMemo, useState } from "react";
+import { adminModulesApi, useMarketingFlow, type MarketingFlowRow } from "@/hooks/useAdminApi";
+import { useToast } from "@/hooks/use-toast";
 
-type Node = {
+type BlockKind = "trigger" | "vent" | "betingelse" | "epost" | "sms" | "push" | "splitt" | "slutt";
+
+type FlowNode = {
   id: string;
-  ikon: string;
-  type: string;
-  navn: string;
-  stats?: string;
-  selected?: boolean;
+  kind: BlockKind;
+  title: string;
+  config: Record<string, unknown>;
 };
 
-const Connector = () => (
-  <div className="flex justify-center" aria-hidden>
-    <div className="w-px h-6 bg-slate-300" />
-  </div>
-);
+type FlowDefinition = { nodes: FlowNode[]; edges?: Array<{ from: string; to: string }> };
 
-function NodeCard({ n }: { n: Node }) {
+const BLOCK_META: Record<BlockKind, { ikon: string; label: string; tone: string }> = {
+  trigger: { ikon: "◉", label: "Trigger", tone: "bg-violet-100 text-violet-700" },
+  vent: { ikon: "◐", label: "Vent", tone: "bg-amber-100 text-amber-700" },
+  betingelse: { ikon: "◇", label: "Betingelse", tone: "bg-sky-100 text-sky-700" },
+  epost: { ikon: "✉", label: "E-post", tone: "bg-pink-100 text-pink-700" },
+  sms: { ikon: "◇", label: "SMS", tone: "bg-emerald-100 text-emerald-700" },
+  push: { ikon: "✦", label: "Push", tone: "bg-indigo-100 text-indigo-700" },
+  splitt: { ikon: "◔", label: "Splitt A/B", tone: "bg-orange-100 text-orange-700" },
+  slutt: { ikon: "■", label: "Slutt", tone: "bg-slate-200 text-slate-700" },
+};
+
+function uid(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function defaultDefinition(): FlowDefinition {
+  return {
+    nodes: [
+      { id: uid(), kind: "trigger", title: "Ny abonnent registrert", config: { event: "subscriber.created" } },
+      { id: uid(), kind: "epost", title: "Velkomst-e-post", config: { subject: "Velkommen til Royal Tan", template: "" } },
+      { id: uid(), kind: "vent", title: "Vent 2 dager", config: { delayHours: 48 } },
+      { id: uid(), kind: "slutt", title: "Slutt", config: {} },
+    ],
+  };
+}
+
+function fromExisting(flow: MarketingFlowRow): FlowDefinition {
+  const def = flow.definition as FlowDefinition | null | undefined;
+  if (!def || !Array.isArray(def.nodes) || def.nodes.length === 0) return defaultDefinition();
+  return { nodes: def.nodes as FlowNode[], edges: def.edges as FlowDefinition["edges"] };
+}
+
+function inferChannels(nodes: FlowNode[]): string[] {
+  const set = new Set<string>();
+  for (const n of nodes) {
+    if (n.kind === "epost") set.add("email");
+    if (n.kind === "sms") set.add("sms");
+    if (n.kind === "push") set.add("push");
+  }
+  if (set.size === 0) set.add("email");
+  return Array.from(set);
+}
+
+function NodeCard({
+  node,
+  selected,
+  onSelect,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onRemove,
+}: {
+  node: FlowNode;
+  selected: boolean;
+  onSelect: () => void;
+  onDragStart: (e: React.DragEvent) => void;
+  onDragOver: (e: React.DragEvent) => void;
+  onDrop: (e: React.DragEvent) => void;
+  onRemove: () => void;
+}) {
+  const meta = BLOCK_META[node.kind];
   return (
     <div
-      className={`bg-white border rounded-lg px-4 py-3 w-72 ${n.selected ? "border-violet-500 ring-2 ring-violet-200" : "border-slate-200"}`}
-      data-testid={`node-${n.id}`}
+      draggable
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onClick={onSelect}
+      className={`bg-white border rounded-lg px-4 py-3 w-72 cursor-grab active:cursor-grabbing transition ${
+        selected ? "border-violet-500 ring-2 ring-violet-200" : "border-slate-200 hover:border-slate-300"
+      }`}
+      data-testid={`node-${node.id}`}
     >
       <div className="flex items-center gap-2">
-        <span className="inline-grid place-items-center w-7 h-7 rounded-md bg-slate-100 text-slate-700 text-sm">{n.ikon}</span>
+        <span className={`inline-grid place-items-center w-7 h-7 rounded-md text-sm ${meta.tone}`}>{meta.ikon}</span>
         <div className="flex-1 min-w-0">
-          <div className="text-[10px] tracking-wider text-slate-500 uppercase">{n.type}</div>
-          <div className="text-[13px] font-medium text-slate-800 truncate">{n.navn}</div>
+          <div className="text-[10px] tracking-wider text-slate-500 uppercase">{meta.label}</div>
+          <div className="text-[13px] font-medium text-slate-800 truncate">{node.title}</div>
         </div>
+        {node.kind !== "trigger" && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onRemove();
+            }}
+            className="text-xs text-slate-400 hover:text-rose-600 px-1"
+            data-testid={`btn-remove-node-${node.id}`}
+            title="Fjern blokk"
+          >
+            ×
+          </button>
+        )}
       </div>
-      {n.stats && <div className="text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100">{n.stats}</div>}
     </div>
   );
 }
 
+function Connector() {
+  return (
+    <div className="flex justify-center" aria-hidden>
+      <div className="w-px h-6 bg-slate-300" />
+    </div>
+  );
+}
+
+function Sidebar({
+  node,
+  flowName,
+  onChange,
+  onAddBlock,
+}: {
+  node: FlowNode | null;
+  flowName: string;
+  onChange: (patch: Partial<FlowNode>) => void;
+  onAddBlock: (kind: BlockKind) => void;
+}) {
+  return (
+    <aside className="col-span-3 border-l border-slate-200 bg-white p-5 space-y-4 min-h-[calc(100vh-57px)]">
+      <div>
+        <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Flow</div>
+        <div className="text-sm font-semibold text-slate-900">{flowName}</div>
+      </div>
+
+      <div>
+        <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-2">Legg til blokk</div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {(Object.keys(BLOCK_META) as BlockKind[]).filter((k) => k !== "trigger").map((k) => (
+            <button
+              key={k}
+              onClick={() => onAddBlock(k)}
+              className="text-[11px] border border-slate-200 rounded-md px-2 py-1.5 hover:bg-slate-50 text-left flex items-center gap-1.5"
+              data-testid={`btn-add-${k}`}
+            >
+              <span className={`inline-grid place-items-center w-5 h-5 rounded ${BLOCK_META[k].tone} text-[10px]`}>{BLOCK_META[k].ikon}</span>
+              {BLOCK_META[k].label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {node ? (
+        <div className="pt-3 border-t border-slate-200 space-y-3">
+          <div className="text-[10px] tracking-wider text-slate-500 uppercase">Valgt blokk</div>
+          <div>
+            <label className="text-[10px] tracking-wider text-slate-500 uppercase">Tittel</label>
+            <input
+              type="text"
+              value={node.title}
+              onChange={(e) => onChange({ title: e.target.value })}
+              className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
+              data-testid="input-node-title"
+            />
+          </div>
+          {node.kind === "vent" && (
+            <div>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase">Vent (timer)</label>
+              <input
+                type="number"
+                min={0}
+                value={Number(node.config.delayHours ?? 0)}
+                onChange={(e) => onChange({ config: { ...node.config, delayHours: Number(e.target.value) } })}
+                className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
+                data-testid="input-node-delay"
+              />
+            </div>
+          )}
+          {node.kind === "betingelse" && (
+            <div>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase">Vilkår</label>
+              <input
+                type="text"
+                value={String(node.config.expression ?? "")}
+                onChange={(e) => onChange({ config: { ...node.config, expression: e.target.value } })}
+                placeholder="f.eks. har_kjopt == true"
+                className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
+                data-testid="input-node-condition"
+              />
+            </div>
+          )}
+          {node.kind === "epost" && (
+            <>
+              <div>
+                <label className="text-[10px] tracking-wider text-slate-500 uppercase">Emne</label>
+                <input
+                  type="text"
+                  value={String(node.config.subject ?? "")}
+                  onChange={(e) => onChange({ config: { ...node.config, subject: e.target.value } })}
+                  className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
+                  data-testid="input-node-subject"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] tracking-wider text-slate-500 uppercase">Mal-navn</label>
+                <input
+                  type="text"
+                  value={String(node.config.template ?? "")}
+                  onChange={(e) => onChange({ config: { ...node.config, template: e.target.value } })}
+                  className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
+                  data-testid="input-node-template"
+                />
+              </div>
+            </>
+          )}
+          {node.kind === "sms" && (
+            <div>
+              <label className="text-[10px] tracking-wider text-slate-500 uppercase">Tekst</label>
+              <textarea
+                value={String(node.config.body ?? "")}
+                onChange={(e) => onChange({ config: { ...node.config, body: e.target.value } })}
+                rows={3}
+                className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
+                data-testid="input-node-sms-body"
+              />
+            </div>
+          )}
+          {node.kind === "push" && (
+            <>
+              <div>
+                <label className="text-[10px] tracking-wider text-slate-500 uppercase">Push-tittel</label>
+                <input
+                  type="text"
+                  value={String(node.config.title ?? "")}
+                  onChange={(e) => onChange({ config: { ...node.config, title: e.target.value } })}
+                  className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
+                  data-testid="input-node-push-title"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] tracking-wider text-slate-500 uppercase">Push-tekst</label>
+                <textarea
+                  value={String(node.config.body ?? "")}
+                  onChange={(e) => onChange({ config: { ...node.config, body: e.target.value } })}
+                  rows={2}
+                  className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
+                  data-testid="input-node-push-body"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] tracking-wider text-slate-500 uppercase">Lenke</label>
+                <input
+                  type="text"
+                  value={String(node.config.url ?? "")}
+                  onChange={(e) => onChange({ config: { ...node.config, url: e.target.value } })}
+                  className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
+                  data-testid="input-node-push-url"
+                />
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="pt-3 border-t border-slate-200 text-[12px] text-slate-500">Velg en blokk for å redigere.</div>
+      )}
+    </aside>
+  );
+}
+
 export default function EpostFlowBygger() {
-  const templates = useEmailTemplates();
-  const { user } = useAdminMe();
-  const avsenderDefault = user ? `${user.name} — ${user.email}` : "—";
+  const { toast } = useToast();
+  const params = new URLSearchParams(window.location.search);
+  const flowId = params.get("id");
+  const flowQuery = useMarketingFlow(flowId);
+
+  const [definition, setDefinition] = useState<FlowDefinition>(defaultDefinition());
+  const [name, setName] = useState<string>("Nytt flow");
+  const [description, setDescription] = useState<string>("");
+  const [trigger, setTrigger] = useState<string>("manual");
+  const [status, setStatus] = useState<string>("draft");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(flowId);
+  const [busy, setBusy] = useState<"save" | "activate" | "test" | null>(null);
+
+  // Last inn eksisterende flow.
+  useEffect(() => {
+    if (flowQuery.data) {
+      const f = flowQuery.data;
+      setName(f.name);
+      setDescription(f.description ?? "");
+      setTrigger(f.trigger);
+      setStatus(f.status);
+      setDefinition(fromExisting(f));
+      setSavedId(f.id);
+    }
+  }, [flowQuery.data]);
+
+  const dragId = useMemo<{ current: string | null }>(() => ({ current: null }), []);
+
+  const selected = useMemo(
+    () => definition.nodes.find((n) => n.id === selectedId) ?? null,
+    [definition.nodes, selectedId],
+  );
+
+  function reorder(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    setDefinition((prev) => {
+      const arr = [...prev.nodes];
+      const fromIdx = arr.findIndex((n) => n.id === fromId);
+      const toIdx = arr.findIndex((n) => n.id === toId);
+      if (fromIdx < 0 || toIdx < 0) return prev;
+      // Trigger holdes alltid på toppen.
+      if (arr[fromIdx].kind === "trigger" || arr[toIdx].kind === "trigger") return prev;
+      const [item] = arr.splice(fromIdx, 1);
+      arr.splice(toIdx, 0, item);
+      return { ...prev, nodes: arr };
+    });
+  }
+
+  function addBlock(kind: BlockKind) {
+    setDefinition((prev) => {
+      const node: FlowNode = {
+        id: uid(),
+        kind,
+        title: BLOCK_META[kind].label,
+        config: {},
+      };
+      // Plasser nye blokker rett før eventuell sluttblokk.
+      const idx = prev.nodes.findIndex((n) => n.kind === "slutt");
+      const arr = [...prev.nodes];
+      if (idx >= 0) arr.splice(idx, 0, node);
+      else arr.push(node);
+      return { ...prev, nodes: arr };
+    });
+  }
+
+  function removeNode(id: string) {
+    setDefinition((prev) => ({ ...prev, nodes: prev.nodes.filter((n) => n.id !== id) }));
+    if (selectedId === id) setSelectedId(null);
+  }
+
+  function patchSelected(patch: Partial<FlowNode>) {
+    if (!selected) return;
+    setDefinition((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((n) => (n.id === selected.id ? { ...n, ...patch } : n)),
+    }));
+  }
+
+  async function persist(activate: boolean) {
+    setBusy(activate ? "activate" : "save");
+    try {
+      const channels = inferChannels(definition.nodes);
+      const payload = {
+        name,
+        description: description || null,
+        trigger,
+        channels,
+        definition,
+        status: activate ? "active" : "draft",
+        isActive: activate,
+      };
+      const saved = savedId
+        ? await adminModulesApi.updateMarketingFlow(savedId, payload)
+        : await adminModulesApi.createMarketingFlow(payload);
+      setSavedId(saved.id);
+      setStatus(saved.status);
+      toast({ title: activate ? "Flow aktivert" : "Lagret som utkast", description: `Versjon ${saved.version}` });
+    } catch (err) {
+      toast({
+        title: "Lagring feilet",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-50" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <div className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between">
         <div className="flex items-center gap-4">
-          <button className="text-sm text-slate-600 hover:text-slate-900" data-testid="btn-tilbake-flows">Tilbake til Flows</button>
+          <button
+            onClick={() => window.history.back()}
+            className="text-sm text-slate-600 hover:text-slate-900"
+            data-testid="btn-tilbake-flows"
+          >
+            Tilbake
+          </button>
           <input
             type="text"
-            defaultValue="Velkomst-flow for nye abonnenter"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
             className="text-sm font-semibold text-slate-900 border border-transparent hover:border-slate-200 focus:border-slate-300 rounded px-2 py-1 focus:outline-none w-80"
             data-testid="input-flow-navn"
           />
           <span className="inline-flex items-center gap-1.5 text-[10px] tracking-wider font-semibold uppercase bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">
-            <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />Utkast
+            <span className={`w-1.5 h-1.5 rounded-full ${status === "active" ? "bg-emerald-500" : "bg-slate-500"}`} />
+            {status === "active" ? "Aktiv" : "Utkast"}
           </span>
+          <select
+            value={trigger}
+            onChange={(e) => setTrigger(e.target.value)}
+            className="text-[12px] border border-slate-200 rounded px-2 py-1"
+            data-testid="select-trigger"
+          >
+            <option value="manual">Manuell trigger</option>
+            <option value="subscriber.created">Ny abonnent</option>
+            <option value="order.completed">Ordre fullført</option>
+            <option value="cart.abandoned">Forlatt handlekurv</option>
+            <option value="schedule">Planlagt</option>
+          </select>
         </div>
         <div className="flex items-center gap-2">
-          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-test-flow">Test flow</button>
-          <button className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5" data-testid="btn-aktiver-flow">Aktiver</button>
+          <button
+            disabled={!!busy}
+            onClick={() => persist(false)}
+            className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+            data-testid="btn-lagre-flow"
+          >
+            {busy === "save" ? "Lagrer …" : "Lagre utkast"}
+          </button>
+          <button
+            disabled={!!busy}
+            onClick={() => persist(true)}
+            className="text-sm bg-emerald-600 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
+            data-testid="btn-aktiver-flow"
+          >
+            {busy === "activate" ? "Aktiverer …" : "Aktiver"}
+          </button>
         </div>
       </div>
 
       <div className="grid grid-cols-12 gap-0">
-        <div className="col-span-9 p-8 min-h-[calc(100vh-57px)] bg-[radial-gradient(circle,_#e2e8f0_1px,_transparent_1px)] [background-size:24px_24px]">
+        <div
+          className="col-span-9 p-8 min-h-[calc(100vh-57px)] bg-[radial-gradient(circle,_#e2e8f0_1px,_transparent_1px)] [background-size:24px_24px]"
+          data-testid="canvas-flow"
+        >
           <div className="flex flex-col items-center space-y-0 max-w-3xl mx-auto">
-            <NodeCard n={{ id: "trigger", ikon: "◉", type: "Trigger", navn: "Ny abonnent registrert" }} />
-            <Connector />
-            <NodeCard n={{ id: "epost-1", ikon: "✉", type: "E-post — valgt", navn: "Velkomst", stats: "Sendes umiddelbart — åpne 78 % — klikk 24 %", selected: true }} />
-            <Connector />
-            <NodeCard n={{ id: "vent-1", ikon: "◐", type: "Vent", navn: "Vent 2 dager" }} />
-            <Connector />
-            <NodeCard n={{ id: "epost-2", ikon: "✉", type: "E-post", navn: "Tips for første bruning", stats: "Sendes dag 2 — åpne 64 % — klikk 19 %" }} />
-            <Connector />
-            <NodeCard n={{ id: "split", ikon: "◔", type: "Avgreining ◇", navn: "Har kjøpt?" }} />
-
-            <div className="flex justify-center w-full mt-2" aria-hidden>
-              <div className="relative w-72 h-6">
-                <div className="absolute left-1/2 top-0 w-px h-3 bg-slate-300" />
-                <div className="absolute left-[18%] right-[18%] top-3 h-px bg-slate-300" />
-                <div className="absolute left-[18%] top-3 w-px h-3 bg-slate-300" />
-                <div className="absolute right-[18%] top-3 w-px h-3 bg-slate-300" />
+            {definition.nodes.map((node, idx) => (
+              <div key={node.id} className="contents">
+                <NodeCard
+                  node={node}
+                  selected={selectedId === node.id}
+                  onSelect={() => setSelectedId(node.id)}
+                  onDragStart={(e) => {
+                    dragId.current = node.id;
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const from = dragId.current;
+                    if (from) reorder(from, node.id);
+                    dragId.current = null;
+                  }}
+                  onRemove={() => removeNode(node.id)}
+                />
+                {idx < definition.nodes.length - 1 && <Connector />}
               </div>
-            </div>
-            <div className="grid grid-cols-2 gap-12 w-full max-w-2xl">
-              <div className="flex flex-col items-center space-y-2">
-                <span className="text-[10px] font-semibold tracking-wider text-emerald-700 uppercase bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">Ja</span>
-                <NodeCard n={{ id: "tagg-kjoper", ikon: "★", type: "Tagg", navn: "Tagg: Ny kjøper" }} />
+            ))}
+            {definition.nodes.length === 0 && (
+              <div className="text-sm text-slate-500 border border-dashed border-slate-300 rounded-md px-6 py-12">
+                Ingen blokker enda — legg til via panelet til høyre.
               </div>
-              <div className="flex flex-col items-center space-y-2">
-                <span className="text-[10px] font-semibold tracking-wider text-amber-700 uppercase bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">Nei</span>
-                <NodeCard n={{ id: "epost-3", ikon: "✉", type: "E-post", navn: "Påminnelse + 10 % rabatt" }} />
-              </div>
-            </div>
+            )}
           </div>
         </div>
-
-        <aside className="col-span-3 border-l border-slate-200 bg-white p-5 space-y-4 min-h-[calc(100vh-57px)]">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="inline-grid place-items-center w-7 h-7 rounded-md bg-violet-100 text-violet-700 text-sm">✉</span>
-            <div>
-              <div className="text-[10px] tracking-wider text-slate-500 uppercase">Valgt node</div>
-              <div className="text-sm font-semibold text-slate-900">E-post 1: Velkomst</div>
-            </div>
-          </div>
-
-          <div>
-            <label className="text-[10px] tracking-wider text-slate-500 uppercase">Emne</label>
-            <input
-              type="text"
-              defaultValue="Velkommen til Royal Tan, Anna ★"
-              className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
-              data-testid="input-emne"
-            />
-          </div>
-          <div>
-            <label className="text-[10px] tracking-wider text-slate-500 uppercase">Avsender</label>
-            <input
-              type="text"
-              defaultValue={avsenderDefault}
-              key={avsenderDefault}
-              className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
-              data-testid="input-avsender"
-            />
-          </div>
-          <div>
-            <label className="text-[10px] tracking-wider text-slate-500 uppercase" htmlFor="select-mal">Mal</label>
-            {templates.isLoading && (
-              <div className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 bg-slate-50 text-slate-400" data-testid="text-mal-loading">
-                Henter maler …
-              </div>
-            )}
-            {templates.isError && (
-              <div className="mt-1 w-full text-[12px] border border-rose-200 rounded-md px-2.5 py-1.5 bg-rose-50 text-rose-600" data-testid="text-mal-error">
-                Kunne ikke hente e-post-maler.
-              </div>
-            )}
-            {templates.isSuccess && templates.data.length === 0 && (
-              <div className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 bg-slate-50 text-slate-500" data-testid="text-mal-empty">
-                Ingen maler tilgjengelig ennå.
-              </div>
-            )}
-            {templates.isSuccess && templates.data.length > 0 && (
-              <select
-                id="select-mal"
-                className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5 bg-white"
-                defaultValue={templates.data[0]?.type}
-                data-testid="select-mal"
-              >
-                {templates.data.map((t) => (
-                  <option key={t.type} value={t.type}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-          <div>
-            <label className="text-[10px] tracking-wider text-slate-500 uppercase">Sendetid</label>
-            <input
-              type="text"
-              defaultValue="Umiddelbart"
-              className="mt-1 w-full text-[12px] border border-slate-200 rounded-md px-2.5 py-1.5"
-              data-testid="input-sendetid"
-            />
-          </div>
-
-          <div className="bg-slate-50 border border-slate-200 rounded-md p-3">
-            <div className="text-[10px] tracking-wider text-slate-500 uppercase mb-1">Ytelse siste 30d</div>
-            <ul className="text-[11px] space-y-1">
-              <li className="flex justify-between"><span className="text-slate-500">Sendt</span><span className="tabular-nums font-semibold text-slate-800">1 248</span></li>
-              <li className="flex justify-between"><span className="text-slate-500">Åpnerate</span><span className="tabular-nums font-semibold text-emerald-600">78 %</span></li>
-              <li className="flex justify-between"><span className="text-slate-500">Klikkrate</span><span className="tabular-nums font-semibold text-emerald-600">24 %</span></li>
-            </ul>
-          </div>
-
-          <div className="pt-3 border-t border-slate-200 space-y-2">
-            <button className="w-full text-[12px] bg-slate-900 text-white rounded-md py-2" data-testid="btn-legg-steg">Legg til steg ⊕</button>
-            <button className="w-full text-[12px] border border-slate-200 text-rose-600 rounded-md py-2 hover:bg-rose-50" data-testid="btn-slett-valgt">Slett valgt</button>
-          </div>
-        </aside>
+        <Sidebar
+          node={selected}
+          flowName={name}
+          onChange={patchSelected}
+          onAddBlock={addBlock}
+        />
       </div>
     </div>
   );

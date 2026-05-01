@@ -184,6 +184,7 @@ async function runQuickTasks(): Promise<void> {
     const { processBehavioralSessionAggregation } = await import("./behavior-jobs");
     const { processSourceHealthChecks } = await import("../jobs/source-health-check");
     const { processDriftskoAlerts } = await import("../services/notifications/driftsko-alerts");
+    const { processSslIssuanceQueue } = await import("../services/ssl-issuance-worker");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -197,9 +198,14 @@ async function runQuickTasks(): Promise<void> {
       processBehavioralSessionAggregation(),
       processSourceHealthChecks(),
       processDriftskoAlerts(),
+      // Task #515 — plukker opp ssl_issuance_queue og kjører ACME-utstedelse.
+      // Bevisst lav batchSize her — store batcher tar tid og blokkerer ikke
+      // resten av schedule-passet (Promise.allSettled), men holder allikevel
+      // CPU/nettverk lett.
+      processSslIssuanceQueue(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "TrackingPoller", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "TrackingPoller", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -261,6 +267,14 @@ async function runDailyTasks(): Promise<void> {
     const { processSignaturePromotion, processSupervisedTraining } = await import("./behavior-jobs");
     const { processAccountingConnectorSync } = await import("./accounting-sync");
     const { processDisputeSync } = await import("../services/payments/disputes-service");
+    // Task #486 — daglig kvote-sjekk + månedlig plattform-fakturering
+    // (gated til 1.–3. i måneden mot forrige periode for tidlig-i-måned vindu).
+    const { runQuotaAlertCheck } = await import("../services/tenant-billing/quota-alerts");
+    const { generateMonthlyInvoices } = await import("../services/tenant-billing/invoice-generator");
+    const dayOfMonth = new Date().getDate();
+    const tenantInvoiceTask = dayOfMonth <= 3
+      ? generateMonthlyInvoices()
+      : Promise.resolve({ generated: 0, skipped: 0, failed: 0, invoiceIds: [] });
     const results = await Promise.allSettled([
       processDropoutAnalysis(),
       processAutomatedAudienceSync(),
@@ -273,6 +287,8 @@ async function runDailyTasks(): Promise<void> {
       processSupervisedTraining(),
       processAccountingConnectorSync(),
       processDisputeSync(),
+      runQuotaAlertCheck(),
+      tenantInvoiceTask,
     ]);
 
     const tasks = [
@@ -287,6 +303,8 @@ async function runDailyTasks(): Promise<void> {
       "BehaviorSupervisedTraining",
       "AccountingConnectorSync",
       "DisputeSync",
+      "TenantQuotaAlertCheck",
+      "TenantMonthlyInvoices",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

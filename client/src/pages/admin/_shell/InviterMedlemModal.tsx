@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEscClose } from "./_shell";
 
 const ROLES: { value: string; label: string; sub: string }[] = [
@@ -9,6 +9,18 @@ const ROLES: { value: string; label: string; sub: string }[] = [
   { value: "admin", label: "Admin", sub: "Full tilgang" },
   { value: "superadmin", label: "Superadmin", sub: "Bruker- og rollestyring" },
 ];
+
+// Task #480 — per-front rolletyper
+const FRONT_ROLES: { value: "owner" | "editor" | "viewer" | "custom"; label: string }[] = [
+  { value: "owner", label: "Eier" },
+  { value: "editor", label: "Redaktør" },
+  { value: "viewer", label: "Lese" },
+  { value: "custom", label: "Tilpasset" },
+];
+
+type FrontRoleEntry = { frontId: string; role: "owner" | "editor" | "viewer" | "custom"; customLabel?: string };
+type FrontMeta = { id: string; slug: string; name: string };
+type FrontsResponse = { activeFrontId: string | null; fronts: FrontMeta[] };
 
 interface InviteResult {
   invite: { id: string; email: string; role: string; status: string };
@@ -28,8 +40,24 @@ export function InviterMedlemModal({
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("viewer");
   const [displayName, setDisplayName] = useState("");
+  const [frontRoles, setFrontRoles] = useState<FrontRoleEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<InviteResult | null>(null);
+
+  // Task #480 — hent fronter for per-front-rolle-tildeling
+  const frontsQuery = useQuery<FrontsResponse>({
+    queryKey: ["/api/admin/me/fronts"],
+    staleTime: 30_000,
+  });
+  const fronts = frontsQuery.data?.fronts ?? [];
+
+  function setFrontRole(frontId: string, role: FrontRoleEntry["role"] | null) {
+    setFrontRoles((prev) => {
+      const next = prev.filter((r) => r.frontId !== frontId);
+      if (role) next.push({ frontId, role });
+      return next;
+    });
+  }
 
   const inviteMutation = useMutation<InviteResult, Error>({
     mutationFn: async () => {
@@ -37,7 +65,12 @@ export function InviterMedlemModal({
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), role, displayName: displayName.trim() || undefined }),
+        body: JSON.stringify({
+          email: email.trim(),
+          role,
+          displayName: displayName.trim() || undefined,
+          frontRoles: frontRoles.length > 0 ? frontRoles : undefined,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || "Kunne ikke sende invitasjon");
@@ -129,6 +162,35 @@ export function InviterMedlemModal({
                   })}
                 </div>
               </div>
+
+              {/* Task #480 — per-front rolle-tildeling. Tom = ingen front-tilgang. */}
+              {fronts.length > 0 && (
+                <div data-testid="section-invite-front-roles">
+                  <span className="text-[11px] tracking-wider text-slate-500 uppercase">Front-tilgang (valgfritt)</span>
+                  <div className="text-[10px] text-slate-400 mt-0.5 mb-2">Velg hvilke fronter brukeren skal ha tilgang til, og rolle per front.</div>
+                  <div className="border border-slate-200 rounded-md divide-y divide-slate-100">
+                    {fronts.map((f) => {
+                      const current = frontRoles.find((r) => r.frontId === f.id)?.role ?? "";
+                      return (
+                        <div key={f.id} className="flex items-center gap-3 px-3 py-2" data-testid={`row-front-role-${f.slug}`}>
+                          <div className="text-sm text-slate-800 flex-1 truncate">{f.name}</div>
+                          <select
+                            value={current}
+                            onChange={(e) => setFrontRole(f.id, (e.target.value || null) as FrontRoleEntry["role"] | null)}
+                            className="text-[12px] border border-slate-200 rounded px-2 py-1 bg-white"
+                            data-testid={`select-front-role-${f.slug}`}
+                          >
+                            <option value="">Ingen tilgang</option>
+                            {FRONT_ROLES.map((r) => (
+                              <option key={r.value} value={r.value}>{r.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {error && (
                 <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded-md p-2" data-testid="text-invite-form-error">

@@ -1,0 +1,312 @@
+// @matrixcore/storefront-sdk — Task #487.
+//
+// Tynt HTTP-wrapper rundt kontrakt-laget i `shared/contracts/storefront-v1.ts`.
+// Eier ingen forretningslogikk og ingen UI — bare:
+//   1. baser URL
+//   2. setter `X-Front-Slug` header (front-resolver i admin støtter dette
+//      som fallback til Host-header)
+//   3. håndterer `feature_disabled`-respons deterministisk
+//   4. Zod-validerer responsen i dev-modus
+//
+// Dette er det eneste pakken er — én funksjon, én klient, deg fri til å
+// bruke vanlig `fetch` for alt utenfor kontrakten.
+
+import { z } from "zod";
+import {
+  STOREFRONT_API_BASE,
+  STOREFRONT_ROUTES,
+  productListResponse,
+  product,
+  categoryListResponse,
+  category,
+  articleListResponse,
+  article,
+  theme,
+  frontCapabilities,
+  checkoutDraftRequest,
+  checkoutDraftResponse,
+  checkoutSubmitRequest,
+  checkoutSubmitResponse,
+  orderConfirmationResponse,
+  reviewListResponse,
+  reviewSubmitRequest,
+  consentRequest,
+  trackingEventRequest,
+  cookieBannerConfig,
+  type CheckoutDraftRequest,
+  type CheckoutSubmitRequest,
+  type ReviewSubmitRequest,
+  type ConsentRequest,
+  type TrackingEventRequest,
+  type ErrorResponse,
+} from "../../../shared/contracts/storefront-v1";
+
+export * from "../../../shared/contracts/storefront-v1";
+
+export interface StorefrontClientOptions {
+  /** Origin der admin-API-et lever, f.eks. "https://admin.matrixcore.no". */
+  baseUrl: string;
+  /** Slug for fronten denne klienten snakker på vegne av. */
+  frontSlug: string;
+  /** Ekstra headers (auth osv). */
+  headers?: Record<string, string>;
+  /** Override hvis du må sende egne fetch-options (timeout, signal, …). */
+  fetchImpl?: typeof fetch;
+  /** Sett til false for å skru av Zod-validering i prod (default: NODE_ENV !== "production"). */
+  validate?: boolean;
+}
+
+/**
+ * Form på `window.__MATRIXCORE__` — runtime-config injisert av
+ * storefront-serveren (`server/storefront-server.ts`) i `index.html` ved
+ * oppstart, slik at admin-URL kan byttes uten ny Vite-build (Task #568).
+ *
+ * `adminPreview` (Task #583) er et valgfritt flagg som admin-iframen
+ * setter til `true` når den rendrer storefront-en innenfor admin-skall.
+ * Live storefront-prosessen lar feltet være `false`/usatt slik at
+ * sluttkunder aldri ser admin-spesifikke tomt-tilstands-bannere. Kompo-
+ * nenter (f.eks. `CookieBanner`) leser flagget via `useAdminPreview()`
+ * uten å vite hvor de kjører.
+ */
+export interface StorefrontRuntimeConfig {
+  baseUrl: string;
+  frontSlug: string;
+  /** Valgfri — settes til `true` av admin-iframen som rendrer storefront-
+   *  preview, og er usatt i live-fronten. Se `useAdminPreview()` i
+   *  storefront-template for konsumentflyten (Task #583). */
+  adminPreview?: boolean;
+}
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+  interface Window {
+    __MATRIXCORE__?: Partial<StorefrontRuntimeConfig>;
+  }
+}
+
+/**
+ * Leser runtime-config fra `window.__MATRIXCORE__` om vi er i en
+ * nettleser og objektet er injisert. Returnerer `undefined` ellers
+ * (SSR / node / objektet ikke satt). Kun `baseUrl` og `frontSlug`
+ * passerer — alt annet ignoreres så injeksjonen ikke kan smugle inn
+ * felter SDK-en ikke kjenner.
+ */
+export function readRuntimeStorefrontConfig(): Partial<StorefrontRuntimeConfig> | undefined {
+  if (typeof globalThis === "undefined") return undefined;
+  const w = (globalThis as { window?: Window }).window;
+  if (!w) return undefined;
+  const raw = w.__MATRIXCORE__;
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Partial<StorefrontRuntimeConfig> = {};
+  if (typeof raw.baseUrl === "string" && raw.baseUrl.length > 0) {
+    out.baseUrl = raw.baseUrl;
+  }
+  if (typeof raw.frontSlug === "string" && raw.frontSlug.length > 0) {
+    out.frontSlug = raw.frontSlug;
+  }
+  // Strict boolean-sjekk: bare `true` slår på admin-preview-modus.
+  // Andre verdier (false, undefined, "true", 1, ...) holder default
+  // av — sluttkunder skal aldri havne i admin-modus ved et uhell.
+  if (raw.adminPreview === true) {
+    out.adminPreview = true;
+  }
+  return out;
+}
+
+export class FeatureDisabledError extends Error {
+  readonly feature: string;
+  readonly front: string;
+  constructor(feature: string, front: string, message?: string) {
+    super(message ?? `Funksjon "${feature}" er ikke aktivert for "${front}".`);
+    this.name = "FeatureDisabledError";
+    this.feature = feature;
+    this.front = front;
+  }
+}
+
+/**
+ * Diskriminator for catch-blokker i UI: returnerer true når feilen kommer
+ * fra at admin har skrudd av en funksjon for fronten (404 +
+ * `feature_disabled`). UI-en kan da vise et tomt-tilstands-banner i stedet
+ * for en generell feilmelding.
+ *
+ * Bruker name-sjekk i tillegg til `instanceof` slik at det fungerer
+ * deterministisk også om SDK-en bundles flere ganger (ulike klasse-
+ * identiteter på tvers av bundle-grenser).
+ *
+ * Valgfritt `feature`-argument lar deg snevre inn til én konkret feature,
+ * f.eks. `isFeatureDisabled(err, "reviews")`.
+ */
+export function isFeatureDisabled(
+  error: unknown,
+  feature?: string,
+): error is FeatureDisabledError {
+  const isMatch =
+    error instanceof FeatureDisabledError ||
+    (typeof error === "object" &&
+      error !== null &&
+      (error as { name?: unknown }).name === "FeatureDisabledError" &&
+      typeof (error as { feature?: unknown }).feature === "string");
+  if (!isMatch) return false;
+  if (feature && (error as FeatureDisabledError).feature !== feature) return false;
+  return true;
+}
+
+export class StorefrontApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: unknown;
+  constructor(status: number, body: ErrorResponse) {
+    super(body.message ?? body.error ?? `HTTP ${status}`);
+    this.name = "StorefrontApiError";
+    this.status = status;
+    this.code = body.error ?? "unknown_error";
+    this.details = body.details;
+  }
+}
+
+export type StorefrontClient = ReturnType<typeof createStorefrontClient>;
+
+export function createStorefrontClient(opts: StorefrontClientOptions) {
+  const fetcher = opts.fetchImpl ?? fetch;
+  const validate =
+    opts.validate ??
+    (typeof process !== "undefined" && process.env?.NODE_ENV !== "production");
+
+  function url(path: string): string {
+    const trimmed = opts.baseUrl.replace(/\/$/, "");
+    return `${trimmed}${STOREFRONT_API_BASE}${path}`;
+  }
+
+  function buildHeaders(extra?: Record<string, string>): Record<string, string> {
+    return {
+      Accept: "application/json",
+      "X-Front-Slug": opts.frontSlug,
+      ...(opts.headers ?? {}),
+      ...(extra ?? {}),
+    };
+  }
+
+  async function readError(res: Response): Promise<ErrorResponse> {
+    try {
+      return (await res.json()) as ErrorResponse;
+    } catch {
+      return { error: "non_json_response", message: res.statusText };
+    }
+  }
+
+  async function request<S extends z.ZodTypeAny>(
+    path: string,
+    init: RequestInit,
+    schema: S,
+  ): Promise<z.output<S>> {
+    const res = await fetcher(url(path), {
+      ...init,
+      headers: buildHeaders(init.headers as Record<string, string> | undefined),
+    });
+    if (!res.ok) {
+      const body = await readError(res);
+      if (res.status === 404 && body.error === "feature_disabled" && body.feature) {
+        throw new FeatureDisabledError(
+          body.feature,
+          body.front ?? opts.frontSlug,
+          body.message,
+        );
+      }
+      throw new StorefrontApiError(res.status, body);
+    }
+    if (res.status === 204) return undefined as z.output<S>;
+    const json = (await res.json()) as unknown;
+    if (validate) {
+      const parsed = schema.safeParse(json);
+      if (!parsed.success) {
+        throw new StorefrontApiError(res.status, {
+          error: "contract_mismatch",
+          message: "Respons matcher ikke storefront-kontrakt v1",
+          details: parsed.error.issues.slice(0, 3),
+        });
+      }
+      return parsed.data;
+    }
+    return json as z.output<S>;
+  }
+
+  function get<S extends z.ZodTypeAny>(path: string, schema: S): Promise<z.output<S>> {
+    return request(path, { method: "GET" }, schema);
+  }
+
+  function post<TIn, SOut extends z.ZodTypeAny>(
+    path: string,
+    body: TIn,
+    inSchema: z.ZodType<TIn>,
+    outSchema: SOut,
+    extraHeaders?: Record<string, string>,
+  ): Promise<z.output<SOut>> {
+    const validatedBody = inSchema.parse(body);
+    return request(
+      path,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(extraHeaders ?? {}) },
+        body: JSON.stringify(validatedBody),
+      },
+      outSchema,
+    );
+  }
+
+  return {
+    /** Den underliggende rute-katalogen — nyttig for debugging. */
+    routes: STOREFRONT_ROUTES,
+
+    // ---- Visnings-data ----
+    listProducts: () => get(STOREFRONT_ROUTES.productList.path, productListResponse),
+    getProduct: (slug: string) =>
+      get(STOREFRONT_ROUTES.productBySlug.path.replace(":slug", encodeURIComponent(slug)), product),
+    listCategories: () => get(STOREFRONT_ROUTES.categoryList.path, categoryListResponse),
+    getCategory: (slug: string) =>
+      get(STOREFRONT_ROUTES.categoryBySlug.path.replace(":slug", encodeURIComponent(slug)), category),
+    listArticles: (limit = 50) =>
+      get(`${STOREFRONT_ROUTES.articleList.path}?limit=${limit}`, articleListResponse),
+    getArticle: (slug: string) =>
+      get(STOREFRONT_ROUTES.articleBySlug.path.replace(":slug", encodeURIComponent(slug)), article),
+    getTheme: () => get(STOREFRONT_ROUTES.theme.path, theme),
+    getCapabilities: () => get(STOREFRONT_ROUTES.capabilities.path, frontCapabilities),
+    getCookieBanner: () => get(STOREFRONT_ROUTES.cookieBanner.path, cookieBannerConfig),
+
+    // ---- Checkout / ordre ----
+    createCheckoutDraft: (body: CheckoutDraftRequest, idempotencyKey?: string) =>
+      post(
+        STOREFRONT_ROUTES.checkoutDraft.path,
+        body,
+        checkoutDraftRequest,
+        checkoutDraftResponse,
+        idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      ),
+    submitCheckout: (body: CheckoutSubmitRequest, idempotencyKey?: string) =>
+      post(
+        STOREFRONT_ROUTES.checkoutSubmit.path,
+        body,
+        checkoutSubmitRequest,
+        checkoutSubmitResponse,
+        idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      ),
+    getOrderConfirmation: (orderId: string) =>
+      get(
+        STOREFRONT_ROUTES.orderConfirmation.path.replace(":orderId", encodeURIComponent(orderId)),
+        orderConfirmationResponse,
+      ),
+
+    // ---- Anmeldelser ----
+    listReviews: () => get(STOREFRONT_ROUTES.reviewList.path, reviewListResponse),
+    submitReview: (body: ReviewSubmitRequest) =>
+      post(STOREFRONT_ROUTES.reviewSubmit.path, body, reviewSubmitRequest, z.unknown()),
+
+    // ---- Samtykker ----
+    submitConsent: (body: ConsentRequest) =>
+      post(STOREFRONT_ROUTES.consentSubmit.path, body, consentRequest, z.unknown()),
+
+    // ---- Tracking ----
+    trackEvent: (body: TrackingEventRequest) =>
+      post(STOREFRONT_ROUTES.trackingEvent.path, body, trackingEventRequest, z.unknown()),
+  };
+}

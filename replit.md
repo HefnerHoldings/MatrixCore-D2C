@@ -254,7 +254,32 @@ Selvbetjenings-portal for abonnenter på `/min-side/*` (lazy-rute, mobile-first 
 ### Schema/DB-sync (Apr 28, 2026 — task #201)
 Hele `shared/schema/*` og prod-DB-en ble reconciled i én pass: 17 manglende tabeller (subscription_plans, subscription_plan_phases, subscription_events, subscription_renewal_keys, loyalty_tiers, order_items, customer_login_codes, customer_login_attempts, product_inventory, image_variants, topic_clusters, video_render_jobs, article_blueprints, campaign_article_links, campaign_landing_pages, click_events, ga4_daily_cache) opprettet, ~80 manglende kolonner lagt til på 16 tabeller (orders.parent_order_id/source_kind/subscription_id/is_renewal, subscriptions.engine/plan_id/paused_until/cancel_at_period_end/next_billing_at/cycle_frequency_*/quantity_per_delivery/current_cycle_number/source_order_id/next_price_override, pipeline_settings.use_visual_engine_v2/*, schedule_runs.mode/*, articles.pillar_article_id/cluster_role, content_plan_items.*, image_log.embedding/*, ad_*-tabeller, m.fl.). 24 foreldreløse kolonner (verifisert ubrukt via `rg`) droppet (orders.review_token/review_token_expires, autopilot_config.mode/daily_budget/auto_publish/etc., admarket_sync_log eldre kolonner, product_reviews norske felt). 3 fortsatt-aktive legacy-kolonner (`brand_gallery_assets.is_canonical_reference/reference_angle/reference_type` — brukt av `server/routes/creative-intelligence.ts`) tatt inn i schemaet med kommentar.
 
-**Verifisert sluttilstand:** `npm run db:push -- --force` kjører til ferdig uten interaktive prompter og uten endringer (ingen diff). Ingen "column X does not exist"/"relation Y does not exist" i app-loggene. Et lite hjelpe-skript `scripts/db-push-noninteractive.sh` driver `db:push --force` via `script(1)`-pty hvis fremtidig schema-drift skulle gjøre at TUI-en igjen ber om rename-bekreftelse — det velger alltid "+ create column" (default highlighted) for rename-prompter og "No, add the constraint without truncating" for unique-constraint-prompter, så det er trygt å bruke i automatisering. Hvis du faktisk vil rename en kolonne (ikke bare add+drop), bruk `npm run db:push` interaktivt direkte.
+**Verifisert sluttilstand:** `npm run db:push -- --force` kjører til ferdig uten interaktive prompter og uten endringer (ingen diff). Ingen "column X does not exist"/"relation Y does not exist" i app-loggene. Et lite hjelpe-skript `scripts/db-push-noninteractive.sh` driver `db:push --force` uten reell tty hvis fremtidig schema-drift skulle gjøre at TUI-en igjen ber om rename-bekreftelse — det velger alltid "+ create column" (default highlighted) for rename-prompter og "No, add the constraint without truncating" for unique-constraint-prompter, så det er trygt å bruke i automatisering. Hvis du faktisk vil rename en kolonne (ikke bare add+drop), bruk `npm run db:push` interaktivt direkte. Task #571 byttet implementasjonen til en Python-pty-wrapper (`scripts/db-push-pty.py`) — den gamle `script(1)`-baserte versjonen leverte aldri tastetrykk inn i drizzle-kit sin raw-mode-stdin og lot derfor TUI-en blokkere; den nye sender Enter når "❯"-cursoren er stabil og lar `db:push --force` faktisk fullføre uten manuell intervensjon.
+
+### Site-switcher + Network-admin (Apr 30, 2026 — task #480)
+Multi-front platform-admin: en bruker kan ha forskjellig rolle per front, super-admin får network-oversikt.
+
+**Ny tabell (`shared/schema/fronts.ts`):** `front_users` (`userId`, `frontId`, `role` enum owner/editor/viewer/custom, `customLabel`, `grantedAt`, `grantedBy` + unik `(user_id, front_id)`-index). Backfill ved oppstart (`backfillFrontUsersForExistingAdmins` i `server/storage/fronts.ts`) gir alle aktive admin-brukere `owner`-rolle på alle eksisterende fronter — idempotent via `ON CONFLICT DO NOTHING`.
+
+**Endret tabell:** `user_invites.front_roles` (jsonb, nullable) lagrer `[{frontId, role, customLabel?}]` så invitasjoner kan konfigureres med per-front-tilganger som påføres ved aksept.
+
+**Backend (`server/routes/admin-me.ts`):**
+- `GET /api/admin/me/fronts` — fronter brukeren har tilgang til (alle aktive for super-admin), m/ rolle og `activeFrontId` fra sesjonen.
+- `POST /api/admin/me/active-front` — bytter aktiv front i sesjonen etter tilgangs-sjekk via `userCanAccessFront`.
+- `GET /api/admin/network/fronts` (super-admin) — KPIer (ordre/omsetning siste 30d via `orders.orderValue`, totalt antall kunder, antall admins), helse-status (computeFrontHealth: `down` hvis inaktiv, `warn` uten admin eller uten innlogging siste 14 dager, ellers `ok`), sist-innlogget per front.
+- `GET/POST/DELETE /api/admin/network/fronts/:frontId/users` — front_users-administrasjon (super-admin).
+- `getAdminMe` i `server/auth.ts` returnerer nå `req.session.frontId` (tidligere hardkodet null).
+
+**Invite-utvidelse (`server/routes/admin-invites.ts`):** `POST /api/admin/invites` aksepterer valgfritt `frontRoles: [{frontId, role, customLabel?}]`. Ved aksept (`POST /api/auth/invites/:token/accept`) påføres rollene via `grantFrontAccess`.
+
+**Frontend:**
+- `client/src/pages/admin/_shell/_shell.tsx` — site-switcher i top-bar henter ekte fronter fra `/api/admin/me/fronts` (mock fallback hvis tom). `switchActiveFront()` POSTer til `/api/admin/me/active-front` og invaliderer queries. Footer "Ny front"/"Administrer" lenker til `/admin/matrixcore/fronts` og `/admin/matrixcore/network`. Ny nav-item `network` under `MULTI-FRONT`-gruppen.
+- `client/src/pages/admin/_shell/NetworkAdmin.tsx` (ny) — super-admin-side med KPI-kort + tabell (Front | Helse | Ordre 30d | Omsetning 30d | Kunder | Admins | Sist innlogget). Viser "Kun for super-admin" for andre roller.
+- `client/src/pages/admin/_shell/InviterMedlemModal.tsx` — ny seksjon "Front-tilgang (valgfritt)" med dropdown per front (Eier/Redaktør/Lese/Tilpasset eller "Ingen tilgang").
+
+**Tester (`server/routes/admin-me.test.ts`):** 7 unit-tester for `computeFrontHealth` som dekker hele regel-matrisen (down/warn/ok), inkludert grenseverdier.
+
+**Drift:** `front_users` og `user_invites.front_roles` opprettet via direkte SQL (`ALTER TABLE … ADD COLUMN IF NOT EXISTS`) siden `npm run db:push` blokkerer på interaktiv prompt for urelaterte tabeller (cross_channel_sends rename). Schema-filen er kanonisk.
 
 ### Multi-front-fundament + Setup-wizard (Apr 29, 2026 — task #222)
 T1 av ordre-arkitekturen: bygget grunnlaget for at matrixcore-hub kan drive flere kunde-vendte fronter (vita-pura, royal-tan, winter-glow, …) fra én admin med én kunde-graf. Se `docs/architecture/00-overview.md` og `01-multi-front.md` for fullt bilde, `02-data-model.md` for skjema-detaljene, `08-fraud-cross-front.md` for *hvorfor* `customers` ikke får `front_id`.
@@ -774,3 +799,280 @@ seeder default `oslo-3pl` warehouse. Memoiseres som promise.
 **Ikke i scope:** auto-reorder/EDI mot leverandør, bin-locations, og
 leverandør-portal-login. Disse kan legges til senere — skjemaet har
 allerede slack-felt (notes, status enums) som understøtter utvidelse.
+
+### Ad-orkestrering — Marked-hub (Apr 30, 2026 — Task #452)
+
+Marked-huben har fått en samlet "ad-orkestrerings-pakke" som binder
+sammen ekstern kampanje-publisering, drag-and-drop flow-bygger, push
+som ny kanal og kryss-kanal-utsendelser.
+
+**Nye DB-tabeller** (`shared/schema/marketing.ts`):
+- `marketing_flows` — versjonert flow-definisjon (jsonb), kanaler (text[]),
+  trigger-type, isActive, lastRunAt.
+- `push_subscriptions` — endpoint + p256dh/auth, valgfri kunde-kobling.
+- `marketing_publish_log` — audit av publiseringsforsøk per
+  campaignId × platform (meta/google/tiktok) med externalId og budsjett.
+- `cross_channel_sends` — push/e-post/SMS-utsendelse mot et segment med
+  prioritert kanal-fallback og channelStats jsonb.
+
+**Backend** (`server/routes/marketing-orchestration.ts`, wired etter
+`registerAdminModulesRoutes` i `server/routes.ts`):
+- `GET/POST/PATCH/DELETE /api/admin/marketing/flows` (+ single GET).
+- `POST /api/admin/marketing/flows/:id/run` — kjører e-post/SMS/push-noder
+  i flow-definisjonen mot mottakerne (manuell trigger).
+- `POST /api/admin/marketing/campaigns/:id/publish` — kaller faktisk
+  Meta Marketing API (`graph.facebook.com/v19.0/act_*/campaigns`) og
+  TikTok Business API (`/open_api/v1.3/campaign/create/`). Google Ads
+  markeres `queued` siden den krever developer-token + OAuth-refresh
+  (egen oppgave #471). Hvert utfall logges i `marketing_publish_log`
+  med faktisk HTTP-svar i `payload.response`.
+- `POST /api/admin/marketing/campaigns/:id/budget` — slår opp siste
+  externalId per platform fra publish-loggen og kaller Meta
+  (`daily_budget` i øre) eller TikTok (`/campaign/update/`) for å
+  endre budsjettet på platformen i sanntid.
+- `GET /api/admin/marketing/campaigns/:id/publish-log`.
+- `POST /api/admin/marketing/push/subscribe` (kunde, ingen admin-auth).
+- `GET /api/admin/marketing/push/status` — VAPID-status + abonnement-tall.
+- `POST /api/admin/marketing/push/test` — sender via `web-push`-pakken.
+- `POST /api/admin/marketing/cross-channel/preview` — reach per kanal
+  basert på valgt segment.
+- `GET/POST /api/admin/marketing/cross-channel` — `send` itererer
+  over hver mottaker og prøver kanaler i prioritets-rekkefølge
+  (push→email→sms eller egendefinert). Første kanal hvor mottakeren
+  har kontaktinfo (push-subscription / email / phone) wins; resten
+  hoppes over for den mottakeren. `channelStats` teller sent/failed/
+  skipped pr kanal og `totalReached` teller unike mottakere.
+
+Generiske send-helpers ble eksportert fra `server/email.ts`
+(`sendGenericEmail`) og `server/sms.ts` (`sendGenericSms`) slik at
+orkestrering kan sende vilkårlig HTML/tekst uten template-lookup.
+Alle utgående meldinger logges i `communication_logs` med
+type=`marketing_cross_channel` (eller `marketing_generic`).
+
+**Frontend:**
+- `client/public/sw.js` — service worker for `push`/`notificationclick`.
+- `client/src/lib/pushClient.ts` — subscribe/unsubscribe-helper, henter
+  VAPID public-key fra `VITE_VAPID_PUBLIC_KEY` eller fallback til
+  `/api/admin/marketing/push/status`.
+- `client/src/hooks/useAdminApi.ts` — nye hooks `useMarketingFlows`,
+  `useMarketingFlow`, `useMarketingPushStatus`, `useCrossChannelSends`,
+  `useCampaignPublishLog`, samt `adminModulesApi`-metoder.
+- `EpostFlowBygger.tsx` — generell drag-and-drop flow-canvas med
+  blokker: Trigger, Vent, Betingelse, E-post, SMS, Push, Splitt, Slutt.
+- `KampanjeDetaljDrawer.tsx` — Publiser til Meta/Google/TikTok-knapper,
+  budsjett-slider med debounced PATCH og publiserings-logg.
+- `PushFlows.tsx` — VAPID-status-banner, KPI, flows med kanal=push,
+  "Send test-push"-knapp.
+- `CrossChannel.tsx` + `CrossChannelWizard.tsx` — fire-trinns wizard
+  (segment → meldinger → kanal-prioritet → forhåndsvisning + send).
+
+**Routing & nav:**
+- `_routes.ts` marked.pages: `epost-bygger`, `push`, `kryss`.
+- `_shell.tsx` markedNav: gruppen "E-POST & SMS" omdøpt til
+  "MELDINGER" og utvidet med "Push-flows" og "Kryss-kanal".
+- "Send på flere kanaler"-knapp i header på `MarkedsPlassen`.
+
+**Hemmeligheter:** `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`,
+`VAPID_SUBJECT` (mailto:) brukes server-side for web-push. Frontend
+leser `VITE_VAPID_PUBLIC_KEY` ved build, eller faller tilbake til
+status-endepunktet ved runtime hvis env-var mangler. Uten konfigurert
+VAPID viser PushFlows en gul banner og test-send-knappen er disabled.
+
+**Avgrenset:** Bid-AI, native iOS/Android-push og
+Snapchat/Pinterest/LinkedIn er ikke implementert (out-of-scope for #452).
+
+### Visuell workflow-builder — iPaaS-motor (Apr 30, 2026 — task #484)
+
+`MatrixCore → Workflows` er et visuelt iPaaS-motor-bygger-verktøy som lar
+admin koble sammen triggere, connector-actions, betingelser, A/B-splitter,
+filtre og transformeringer i en node-graf — uten kode.
+
+**Tre nye admin-sider:**
+- `client/src/pages/admin/_shell/Workflows.tsx` — liste over alle workflows,
+  med versjon, aktiv/pauset-status og «Ny workflow»-knapp.
+- `client/src/pages/admin/_shell/WorkflowBygger.tsx` — selve byggeren.
+  Tre-kolonne layout: node-bibliotek (venstre) · `@xyflow/react`-canvas
+  (midten) · inspektør / test-run-output (høyre). Lagre/Test-kjør/Aktiver-
+  knapper i topp-baren. Test-kjør viser per-node input/output og varighet.
+- `client/src/pages/admin/_shell/WorkflowKjoringer.tsx` — kjøre-historikk
+  (siste 100 på tvers av alle workflows) med drilldown-drawer som viser
+  per-node input/output/feilmelding.
+
+**Routing/nav:** Tre nye `matrixcore`-slugs (`workflows`, `workflows-bygger`,
+`workflows-kjoringer`) i `_routes.ts`. Sidebar-entry «Workflows» under
+VERKTØY i `matrixcoreNav` (`_shell.tsx`).
+
+**Backend:**
+- `server/services/workflow-engine/{types,engine}.ts` — graf-walker som
+  støtter `trigger`, `action`, `condition`, `split`, `filter`,
+  `transform_map`, `transform_enrich`, `transform_aggregate`. Dry-run
+  bruker sample-output i stedet for å kalle live `action.run()`. Cycle-
+  beskyttelse via visited-set + `MAX_NODES_PER_RUN=200`.
+- `server/services/connectors/base-connector.ts` — `ConnectorAction`-
+  interface (key/label/inputFields/run/sampleOutput) + valgfri
+  `actions: ConnectorAction[]` på `BaseConnector`. Helpers
+  `listConnectorActions()` / `getConnectorAction()` i `registry.ts`.
+- `server/routes/workflows.ts` — CRUD + `/activate`/`/pause`/`/test-run`/
+  `/trigger`/`/runs`/`/workflow-actions`-katalog. Failing real-runs
+  oppretter admin-notifikasjon med driftsko-lenke til run-drilldown.
+
+**Persistens (4 nye tabeller i `shared/schema/system.ts`):**
+- `workflows` — siste-versjon-aktiv (navn, beskrivelse, graf, versjon,
+  isActive, frontId).
+- `workflow_versions` — append-only kopi av grafen ved hvert lagre.
+- `workflow_runs` — én rad per kjøring (test/manual/webhook/schedule),
+  med trigger-payload, status, varighet og feilmelding.
+- `workflow_node_runs` — én rad per node-kjøring i en run, med
+  input/output/varighet/feil for drilldown.
+
+**Tester:** `server/services/workflow-engine/engine.test.ts` (11 tester:
+condition true/false, split-vekting, filter pass-through, transform_map,
+transform_aggregate, action error path, cycle-beskyttelse).
+
+**Avhengighet:** `@xyflow/react` (reactflow v12).
+
+---
+
+## Front vs Admin — kontrakt-skille (Apr 30, 2026 — Task #487)
+
+For å skille storefront-fronter (Royal Tan, demo, fremtidige) fra
+admin-plattformen er det etablert et formelt kontrakt-lag som fronter
+skal snakke gjennom — i stedet for direkte mot interne admin-API-er.
+
+**Kontrakten:**
+- `shared/contracts/storefront-v1.ts` — Zod-skjemaer + types for
+  produkter, kategorier, artikler, theme/branding, checkout-draft,
+  ordre-status, kunde-portal, anmeldelser, samtykker og tracking.
+  Eksporterer `STOREFRONT_API_BASE = "/api/storefront/v1"`,
+  `STOREFRONT_ROUTES`-katalog og `ROUTE_FEATURE_GATES`.
+- `server/routes/storefront-v1.ts` — implementasjonen, montert i
+  `server/routes.ts` etter `frontMiddleware`.
+- `packages/storefront-sdk/` — internt npm-paket
+  `@matrixcore/storefront-sdk` med `createStorefrontClient()`. Re-
+  eksporterer alle kontrakt-typer.
+
+**Per-front feature-toggling:**
+- `front_feature_flags`-tabellen (front_id, feature_key, is_enabled) i
+  `shared/schema/fronts.ts`. Katalog: `STOREFRONT_FEATURE_KEYS` /
+  `STOREFRONT_FEATURE_CATALOG` (reviews, articles, customer_portal,
+  loyalty, consent, tracking, checkout_submit).
+- `server/services/front-features.ts` — `isFrontFeatureEnabled()`,
+  `setFrontFeatureFlag()`, `bulkSetFrontFeatureFlags()` med 60s cache.
+- `server/middleware/storefront-feature.ts` — `requireFrontFeature(key)`
+  returnerer **404** + `{ error: "feature_disabled", feature, front,
+  message }` når av (eksplisitt valg, ikke 403/501, slik at fronter ser
+  ruten "ikke finnes").
+- Admin-side `client/src/pages/admin/_shell/FunksjonerPerFront.tsx`
+  («Funksjoner per front» i `MULTI-FRONT`-seksjonen) krysser av/på
+  features per front. Backend: `server/routes/front-features-admin.ts`.
+
+**Mal-skjelett + Royal Tan:**
+- `artifacts/storefront-template/` — ekte Vite/React-skeleton som
+  konsumerer SDK-en. Sider: Home, Product, Category, Checkout, Takk,
+  Portal, Vilkar.
+- `artifacts/storefront-royal-tan/` — **fysisk separert (Apr 30, 2026 —
+  Task #528):** egen Vite-app med eget `package.json`, `vite.config.ts`,
+  `tsconfig.json`, `index.html` og `src/` (main, App, lib/sdk, theme,
+  pages/). 15 SDK-drevne sider implementert: Home, SlikFungererDet,
+  Virkestoffer, Teknologi, Bestill, Takk, Vilkar, Integritetspolicy,
+  AngrerettRetur, Blogg, Article, Category, MinSide, Anmeldelse,
+  NotFound. Ingen `/api/*`-fetch — kun `sdk.*`. Vite-config aliasser
+  `react`/`react-dom`/`wouter`/`zod`/`@shared` mot repo-rotens
+  `node_modules` så man slipper egen `npm install` i dev. Bygger til
+  `dist/royal-tan/` (~390 KB vs admin-bundlens 6.6 MB).
+- **Build-pipeline:** `script/build.ts` bygger nå admin
+  (`buildAdmin()` → `dist/public/`) og royal-tan (`buildRoyalTan()` →
+  `dist/royal-tan/`) parallelt via `Promise.all([...])` før
+  esbuild-server-buildet. Etter Task #539 produserer `npm run build`
+  fire artefakter: `dist/public/`, `dist/royal-tan/`,
+  `dist/index.cjs` (admin-Express) og `dist/storefront-royal-tan.cjs`
+  (frittstående Royal Tan-server, ~860 KB) — bygget fra
+  `server/storefront-server-entry.ts` og delt logikk i
+  `server/storefront-server.ts`. Royal Tan-deploymenten kjører:
+  `NODE_ENV=production STOREFRONT_DIST_DIR=./dist/royal-tan node dist/storefront-royal-tan.cjs`.
+  Admin-Express i `server/routes.ts` har en eksplisitt CORS-håndterer
+  for `/api/storefront/v1/*` (allow-list via `STOREFRONT_ALLOWED_ORIGINS`,
+  speilet Origin, dev speiler alt) og hopper CSRF-vernet for samme sti
+  siden kontrakten er stateless og bruker `X-Front-Slug` istedenfor
+  cookies. Se `docs/architecture/14-front-vs-admin.md` §8 for full
+  drift-historie.
+- **Admin-rute-trim:** `client/src/App.tsx` har ingen public-sider
+  lenger. Beholdte ruter: `/admin`, `/admin/innlogging`,
+  `/admin/p/:component`, `/admin/artikkel/:articleId`,
+  `/admin/fraud/*`, `/admin/blueprint/:planItemId`, `/admin/:hub`,
+  `/admin/:hub/:page`, pluss staff-/token-ruter (`/status`,
+  `/csat/:token`, `/rapport/:token`, `/accept-invite/:token`) og
+  partner-portalen (`/portal/*`). Ny `MovedToStorefront`-fallback (410-
+  stilt melding) håndterer alle public-baner i dev så ingen lenker
+  knekker stille. `VisitorScoreProvider`/`ExitIntentChat` fjernet fra
+  admin-shellet siden de bare trengtes på public-fronten.
+- **Fysisk slettet fra `client/src/pages/`:** home, blogg, article,
+  artikkel, bestill, takk, vilkar, integritetspolicy, angrerett-retur,
+  virkestoffer, teknologi, slik-fungerer-det, maksimal-opptak,
+  retarget, erfaringer, videoomtale, vilkar-produktomtaler, support,
+  anmeldelse, historier, story-lene, case-study, logos, category,
+  kategori, hele `customer-facade/`, `min-side/`, `portal/`, samt
+  `landing/{FilmPage,FilmPage-overlays,FilmPage-scenes,FilmPage-sections,
+  NaturligGlodPage,SolklarPage,TilbudPage,VGArtikelPage,VGVideoPage,
+  VitenskapPage}`. Beholdt: `landing/DynamicCampaignPage.tsx` (admin
+  Studio sin `CampaignPagePreview` importerer den), `partner/` (egen
+  brukergruppe, separat oppgave senere), staff-/token-rutene over.
+
+**Demo-front:**
+- `server/seed-storefront-demo.ts` — `ensureStorefrontDemoFront()` som
+  kalles fra `server/index.ts` etter `registerRoutes()`. Idempotent.
+  Slug: `storefront-demo-merke`.
+
+**Arkitektur-dok:** `docs/architecture/14-front-vs-admin.md` —
+ansvarsfordeling, kontrakt-tabell, 5-stegs ny-front-oppskrift,
+toggling, test-strategi, audit-tabell over hva som er flyttet vs.
+fortsatt drift.
+
+**Drift (med vilje, dokumentert):** Vi har IKKE flyttet 100+ public
+sider/endepunkter eller alias-et hele det eksisterende public-API-et.
+Følgende kontrakt-ruter returnerer 501 i v1 inntil videre:
+`POST /checkout/submit`, `/portal/*`, `POST /reviews`, `POST /consent`.
+
+**Tester:** `server/contracts-storefront-v1.test.ts` (Zod-roundtrip,
+katalog-konsistens), `server/routes/storefront-v1.test.ts` (404 ved
+av-feature, 200 ved på), `server/services/front-features.test.ts`
+(katalog + default-fallback). 21/21 grønne.
+
+## Tester (Apr 2026 — task #548)
+**Én samlet kommando for alle testene.** Both backend (`server/**/*.test.ts`,
+node:test via tsx) og storefront-frontens Vitest-suite
+(`artifacts/storefront-template/src/**/*.test.{ts,tsx}` + `packages/
+storefront-sdk/src/**/*.test.ts`) kjøres nå av `scripts/run-tests.sh`
+— altså av `test`-validationen. Det betyr at en vanlig "kjør testene"-
+runde fanger regresjoner i fronten uten at man må huske den separate
+`test-storefront`-validationen.
+
+**Kjør lokalt:**
+- Alt: `bash scripts/run-tests.sh`
+- Bare server-tester: `npx tsx --test $(find server -name '*.test.ts' -not -path '*/node_modules/*')`
+- Bare storefront-front: `cd artifacts/storefront-template && npx vitest run`
+  (eller én fil: `npx vitest run src/pages/Product.test.tsx`)
+- Watch-modus i fronten: `cd artifacts/storefront-template && npx vitest`
+
+`test-storefront`-validationen er beholdt som en raskere snarvei som
+hopper over server-tester når man kun jobber i fronten.
+
+
+## Schema-deploy (Mai 2026 — task #603)
+**`drizzle-kit push` er grønn igjen.** `tenant_registry.api_key_hash` har
+nå en eksplisitt sentinel-default ("64 nuller"-hashen som `seedTenantRegistry`
+bruker for tenants uten API-tilgang) i `shared/schema/behavioral.ts`. Det
+gjør at push kan ALTER TABLE inn kolonnen idempotent uavhengig av om
+DB-en er fersk eller har gamle rader uten verdi. `scripts/db-push-noninteractive.sh`
+backfyller fortsatt eksisterende NULL-rader før push for ekstra sikkerhet.
+
+**Boot-runnerne fjernet.** `server/orders-invoicing-migration.ts`,
+`server/ore-to-kroner-migration.ts` og tilhørende test ble slettet —
+schema-endringer pushes nå via `npm run db:push` i deploy-pipelinen
+i stedet for ad-hoc idempotent SQL ved hver server-oppstart. Den manuelle
+admin-ruten `POST /api/admin/fix-ore-to-kroner` er beholdt som nødutgang
+for éngangs øre/kroner-data-korreksjon.
+
+**Migrasjons-journal komplett.** `migrations/meta/_journal.json` lister
+nå alle migrasjoner 0000–0011, inkludert `0011_orders_invoicing_columns`
+som tidligere bare lå som SQL-fil uten journal-spor.

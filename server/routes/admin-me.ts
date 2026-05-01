@@ -1,0 +1,384 @@
+// Task #480 — admin-me-endepunkter: lister fronter brukeren har tilgang til
+// (for site-switcher i top-bar), bytter aktiv front i sesjonen, og leverer
+// network-admin-data for super-admin.
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { db } from "../db";
+import { users, fronts, frontUsers, orders, subscriptions, providerDisputes } from "@shared/schema";
+import { eq, and, sql, inArray } from "drizzle-orm";
+import { requireAdmin, requireSuperAdmin } from "../auth";
+import * as frontsStore from "../storage/fronts";
+import { logger } from "../logger";
+import { logAudit } from "../audit";
+
+// Helsestatus for en front. Pure funksjon — eksportert for testing.
+// `down`  = front er deaktivert
+// `warn`  = mangler admin-tildeling, ingen innlogging siste 14 dager,
+//           åpne disputer, eller betalings-feilrate ≥ 5% siste 30 dager
+// `ok`    = aktiv + minst én admin + nylig innlogging + ingen åpne disputer
+//           + betalings-feilrate < 5%
+export const FRONT_HEALTH_LOGIN_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+export const FRONT_HEALTH_PAYMENT_FAILURE_THRESHOLD = 0.05;
+export type FrontHealth = "ok" | "warn" | "down";
+export function computeFrontHealth(input: {
+  isActive: boolean;
+  adminCount: number;
+  lastLoginAt: Date | null;
+  now: Date;
+  // Task #480 — utvidede operative helse-signaler.
+  openDisputes?: number;
+  orders30d?: number;
+  paymentFailures30d?: number;
+}): FrontHealth {
+  if (!input.isActive) return "down";
+  if (input.adminCount <= 0) return "warn";
+  if (!input.lastLoginAt) return "warn";
+  const recent = input.now.getTime() - input.lastLoginAt.getTime() <= FRONT_HEALTH_LOGIN_WINDOW_MS;
+  if (!recent) return "warn";
+  if ((input.openDisputes ?? 0) > 0) return "warn";
+  // Drift-status: andel ordre med payment_status='failed' siste 30d.
+  const orders = input.orders30d ?? 0;
+  const failures = input.paymentFailures30d ?? 0;
+  if (orders > 0 && failures / orders >= FRONT_HEALTH_PAYMENT_FAILURE_THRESHOLD) return "warn";
+  return "ok";
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/admin/me/fronts — fronter brukeren har tilgang til, m/ rolle.
+// Superadmin får ALLE aktive fronter (rolle "owner").
+// ---------------------------------------------------------------------------
+async function listMyFronts(req: Request, res: Response) {
+  try {
+    if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
+    const userId = req.session.userId;
+    const role = req.session.role;
+
+    const allFronts = await frontsStore.getFronts();
+
+    // Superadmin har implisitt eier-tilgang til alt.
+    if (role === "superadmin") {
+      const list = allFronts
+        .filter((f) => f.isActive !== false)
+        .map((f) => ({
+          id: f.id,
+          slug: f.slug,
+          name: f.name,
+          domain: f.domain,
+          primaryColor: f.primaryColor,
+          logoUrl: f.logoUrl,
+          isDefault: f.isDefault,
+          role: "owner" as const,
+          customLabel: null as string | null,
+        }));
+      return res.json({ activeFrontId: req.session.frontId ?? null, fronts: list });
+    }
+
+    const grants = await frontsStore.listFrontUsersByUser(userId);
+    const grantsByFront = new Map(grants.map((g) => [g.frontId, g]));
+    const list = allFronts
+      .filter((f) => grantsByFront.has(f.id) && f.isActive !== false)
+      .map((f) => {
+        const g = grantsByFront.get(f.id)!;
+        return {
+          id: f.id,
+          slug: f.slug,
+          name: f.name,
+          domain: f.domain,
+          primaryColor: f.primaryColor,
+          logoUrl: f.logoUrl,
+          isDefault: f.isDefault,
+          role: g.role as "owner" | "editor" | "viewer" | "custom",
+          customLabel: g.customLabel,
+        };
+      });
+
+    res.json({ activeFrontId: req.session.frontId ?? null, fronts: list });
+  } catch (error) {
+    logger.error("AdminMe", "Kunne ikke hente fronter", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke hente fronter" });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// POST /api/admin/me/active-front — bytt aktiv front i sesjonen.
+// Body: { frontId: string }
+// ---------------------------------------------------------------------------
+const setActiveFrontSchema = z.object({
+  frontId: z.string().min(1, "frontId er påkrevd"),
+});
+
+async function setActiveFront(req: Request, res: Response) {
+  try {
+    if (!req.session.userId) return res.status(401).json({ error: "Ikke autorisert" });
+    const parsed = setActiveFrontSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+    }
+    const { frontId } = parsed.data;
+    const front = await frontsStore.getFrontById(frontId);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+
+    // Superadmin kan bytte fritt; alle andre må ha en front_users-rad.
+    const role = req.session.role;
+    if (role !== "superadmin") {
+      const hasAccess = await frontsStore.userHasFrontAccess(req.session.userId, frontId);
+      if (!hasAccess) return res.status(403).json({ error: "Ingen tilgang til denne fronten" });
+    }
+
+    req.session.frontId = frontId;
+    await new Promise<void>((resolve, reject) =>
+      req.session.save((err) => (err ? reject(err) : resolve())),
+    );
+    logAudit(req, "update", "session_active_front", frontId, { frontSlug: front.slug });
+    res.json({ ok: true, frontId, slug: front.slug, name: front.name });
+  } catch (error) {
+    logger.error("AdminMe", "Kunne ikke bytte aktiv front", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke bytte aktiv front" });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/admin/network/fronts — super-admin: liste alle fronter med KPIer
+// (ordre siste 30 dager, kunder, helse-status, sist innloggede admin).
+// ---------------------------------------------------------------------------
+async function networkFrontsOverview(_req: Request, res: Response) {
+  try {
+    const allFronts = await frontsStore.getFronts();
+    if (allFronts.length === 0) return res.json({ fronts: [] });
+
+    const frontIds = allFronts.map((f) => f.id);
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+    // Ordre-aggregat siste 30 dager per front (count + sum orderValue).
+    const orderAgg = await db
+      .select({
+        frontId: orders.frontId,
+        count: sql<number>`count(*)::int`,
+        totalSum: sql<number>`coalesce(sum(${orders.orderValue}),0)::float`,
+      })
+      .from(orders)
+      .where(and(inArray(orders.frontId, frontIds), sql`${orders.createdAt} >= ${since}`))
+      .groupBy(orders.frontId);
+    const orderMap = new Map(orderAgg.map((r) => [r.frontId!, r]));
+
+    // Betalings-feilrate siste 30 dager — `payment_status='failed'`.
+    const failureAgg = await db
+      .select({
+        frontId: orders.frontId,
+        failed: sql<number>`count(*) filter (where ${orders.paymentStatus} = 'failed')::int`,
+      })
+      .from(orders)
+      .where(and(inArray(orders.frontId, frontIds), sql`${orders.createdAt} >= ${since}`))
+      .groupBy(orders.frontId);
+    const failureMap = new Map(failureAgg.map((r) => [r.frontId!, r.failed]));
+
+    // Aktive abonnementer per front (engine='internal' eller 'woo' med status='active').
+    const subAgg = await db
+      .select({
+        frontId: subscriptions.frontId,
+        active: sql<number>`count(*) filter (where ${subscriptions.status} = 'active')::int`,
+        total: sql<number>`count(*)::int`,
+      })
+      .from(subscriptions)
+      .where(inArray(subscriptions.frontId, frontIds))
+      .groupBy(subscriptions.frontId);
+    const subMap = new Map(subAgg.map((r) => [r.frontId!, r]));
+
+    // Åpne disputer per front — alt som ikke er lukket eller vunnet.
+    const disputeAgg = await db
+      .select({
+        frontId: providerDisputes.frontId,
+        open: sql<number>`count(*) filter (where ${providerDisputes.status} not in ('won','lost','warning_closed'))::int`,
+      })
+      .from(providerDisputes)
+      .where(inArray(providerDisputes.frontId, frontIds))
+      .groupBy(providerDisputes.frontId);
+    const disputeMap = new Map(disputeAgg.map((r) => [r.frontId!, r.open]));
+
+    // Kunder-aggregat — totalt antall kunder per front (gjennom orders).
+    const customerAgg = await db
+      .select({
+        frontId: orders.frontId,
+        customers: sql<number>`count(distinct ${orders.customerId})::int`,
+      })
+      .from(orders)
+      .where(inArray(orders.frontId, frontIds))
+      .groupBy(orders.frontId);
+    const customerMap = new Map(customerAgg.map((r) => [r.frontId!, r.customers]));
+
+    // Sist innloggede admin per front via front_users join users.
+    const allGrants = await frontsStore.listAllFrontUsers();
+    const userIds = Array.from(new Set(allGrants.map((g) => g.userId)));
+    const userRows = userIds.length
+      ? await db
+          .select({ id: users.id, email: users.email, displayName: users.displayName, lastLoginAt: users.lastLoginAt })
+          .from(users)
+          .where(inArray(users.id, userIds))
+      : [];
+    const usersById = new Map(userRows.map((u) => [u.id, u]));
+
+    const lastLoginByFront = new Map<string, { email: string; displayName: string | null; lastLoginAt: Date | null }>();
+    for (const g of allGrants) {
+      const u = usersById.get(g.userId);
+      if (!u || !u.lastLoginAt) continue;
+      const cur = lastLoginByFront.get(g.frontId);
+      if (!cur || (cur.lastLoginAt && u.lastLoginAt > cur.lastLoginAt) || !cur.lastLoginAt) {
+        lastLoginByFront.set(g.frontId, { email: u.email, displayName: u.displayName, lastLoginAt: u.lastLoginAt });
+      }
+    }
+
+    const adminCountByFront = new Map<string, number>();
+    for (const g of allGrants) {
+      adminCountByFront.set(g.frontId, (adminCountByFront.get(g.frontId) ?? 0) + 1);
+    }
+
+    const out = allFronts.map((f) => {
+      const orderRow = orderMap.get(f.id);
+      const lastLogin = lastLoginByFront.get(f.id) ?? null;
+      const sub = subMap.get(f.id);
+      const failures = failureMap.get(f.id) ?? 0;
+      const openDisputes = disputeMap.get(f.id) ?? 0;
+      const orders30d = orderRow?.count ?? 0;
+      const health = computeFrontHealth({
+        isActive: f.isActive !== false,
+        adminCount: adminCountByFront.get(f.id) ?? 0,
+        lastLoginAt: lastLogin?.lastLoginAt ?? null,
+        now: new Date(),
+        openDisputes,
+        orders30d,
+        paymentFailures30d: failures,
+      });
+
+      return {
+        id: f.id,
+        slug: f.slug,
+        name: f.name,
+        domain: f.domain,
+        primaryColor: f.primaryColor,
+        logoUrl: f.logoUrl,
+        isDefault: !!f.isDefault,
+        isActive: f.isActive !== false,
+        health,
+        kpi: {
+          orders30d,
+          revenue30d: orderRow?.totalSum ?? 0,
+          customersTotal: customerMap.get(f.id) ?? 0,
+          adminCount: adminCountByFront.get(f.id) ?? 0,
+          subscriptionsActive: sub?.active ?? 0,
+          subscriptionsTotal: sub?.total ?? 0,
+          paymentFailures30d: failures,
+          openDisputes,
+        },
+        lastLogin: lastLogin
+          ? {
+              email: lastLogin.email,
+              displayName: lastLogin.displayName,
+              at: lastLogin.lastLoginAt?.toISOString() ?? null,
+            }
+          : null,
+      };
+    });
+
+    res.json({ fronts: out });
+  } catch (error) {
+    logger.error("AdminMe", "Network-oversikt feilet", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke hente network-oversikt" });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Front-users administrasjon (super-admin).
+// ---------------------------------------------------------------------------
+async function listFrontUsersForFront(req: Request, res: Response) {
+  try {
+    const { frontId } = req.params;
+    const front = await frontsStore.getFrontById(frontId);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    const grants = await frontsStore.listFrontUsersByFront(frontId);
+    if (grants.length === 0) return res.json({ frontId, users: [] });
+    const userIds = grants.map((g) => g.userId);
+    const userRows = await db
+      .select({ id: users.id, email: users.email, displayName: users.displayName, role: users.role, active: users.active })
+      .from(users)
+      .where(inArray(users.id, userIds));
+    const usersById = new Map(userRows.map((u) => [u.id, u]));
+    const out = grants
+      .map((g) => {
+        const u = usersById.get(g.userId);
+        if (!u) return null;
+        return {
+          userId: u.id,
+          email: u.email,
+          displayName: u.displayName,
+          systemRole: u.role,
+          active: u.active,
+          frontRole: g.role,
+          customLabel: g.customLabel,
+          grantedAt: g.grantedAt,
+          grantedBy: g.grantedBy,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => !!x);
+    res.json({ frontId, users: out });
+  } catch (error) {
+    logger.error("AdminMe", "Front-users-liste feilet", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke hente front-brukere" });
+  }
+}
+
+const grantFrontAccessSchema = z.object({
+  userId: z.string().min(1),
+  role: z.enum(["owner", "editor", "viewer", "custom"]),
+  customLabel: z.string().max(60).optional().nullable(),
+});
+
+async function grantAccess(req: Request, res: Response) {
+  try {
+    const { frontId } = req.params;
+    const front = await frontsStore.getFrontById(frontId);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    const parsed = grantFrontAccessSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+    }
+    const { userId, role, customLabel } = parsed.data;
+    const [user] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) return res.status(404).json({ error: "Bruker ikke funnet" });
+    const grant = await frontsStore.grantFrontAccess({
+      userId,
+      frontId,
+      role,
+      customLabel: role === "custom" ? customLabel ?? null : null,
+      grantedBy: req.session.userId ?? null,
+    });
+    logAudit(req, "create", "front_user", grant.id, { userId, frontId, role });
+    res.json({ grant });
+  } catch (error) {
+    logger.error("AdminMe", "Tildeling av front-tilgang feilet", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke tildele tilgang" });
+  }
+}
+
+async function revokeAccess(req: Request, res: Response) {
+  try {
+    const { frontId, userId } = req.params;
+    const ok = await frontsStore.revokeFrontAccess(userId, frontId);
+    logAudit(req, "delete", "front_user", `${userId}:${frontId}`, { ok });
+    res.json({ ok });
+  } catch (error) {
+    logger.error("AdminMe", "Fjerning av front-tilgang feilet", { error: String(error) });
+    res.status(500).json({ error: "Kunne ikke fjerne tilgang" });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Routes-registrering.
+// ---------------------------------------------------------------------------
+export function registerAdminMeRoutes(app: Express) {
+  app.get("/api/admin/me/fronts", requireAdmin, listMyFronts);
+  app.post("/api/admin/me/active-front", requireAdmin, setActiveFront);
+  app.get("/api/admin/network/fronts", requireSuperAdmin, networkFrontsOverview);
+  app.get("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, listFrontUsersForFront);
+  app.post("/api/admin/network/fronts/:frontId/users", requireSuperAdmin, grantAccess);
+  app.delete("/api/admin/network/fronts/:frontId/users/:userId", requireSuperAdmin, revokeAccess);
+}

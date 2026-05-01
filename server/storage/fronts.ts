@@ -14,6 +14,10 @@ import {
   paymentMethods, type PaymentMethod, type InsertPaymentMethod,
   invoices, type Invoice, type InsertInvoice,
   emailOutbox, type EmailOutbox, type InsertEmailOutbox,
+  themes, type Theme, type InsertTheme,
+  frontThemeOverrides, type FrontThemeOverride, type InsertFrontThemeOverride,
+  blockDefinitions, type BlockDefinition, type InsertBlockDefinition,
+  blockVariants, type BlockVariant, type InsertBlockVariant,
   SYSTEM_SETTING_KEYS,
 } from "@shared/schema";
 
@@ -106,6 +110,73 @@ export async function setDefaultFront(id: string): Promise<Front | undefined> {
     await tx.update(fronts).set({ isDefault: true, updatedAt: new Date() }).where(eq(fronts.id, id));
   });
   return getFrontById(id);
+}
+
+// Task #483 — Sørg for at Task #483-kolonnene finnes på `fronts`. Idempotent
+// (bruker IF NOT EXISTS). Kalles ved oppstart fra `registerRoutes`.
+export async function ensureFrontProvisioningColumns(): Promise<void> {
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS custom_admin_domain TEXT`);
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS ssl_status TEXT DEFAULT 'pending'`);
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS ssl_cert_expires_at TIMESTAMP`);
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS provisioning_progress JSONB DEFAULT '{}'::jsonb`);
+  await db.execute(sql`ALTER TABLE fronts ADD COLUMN IF NOT EXISTS white_label_config JSONB DEFAULT '{}'::jsonb`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS fronts_admin_domain_idx ON fronts (custom_admin_domain)`);
+}
+
+// Task #483 — Patch provisjonerings-progress for én front. Merger inn de nye
+// stegene over eksisterende (én SQL-operasjon med jsonb_set er overkill når
+// vi uansett må lese for å vite hva som ligger der).
+export async function patchFrontProvisioning(
+  id: string,
+  steps: Record<string, unknown>,
+): Promise<Front | undefined> {
+  const existing = await getFrontById(id);
+  if (!existing) return undefined;
+  const merged = {
+    ...((existing.provisioningProgress as Record<string, unknown> | null) ?? {}),
+    ...steps,
+  };
+  const [row] = await db.update(fronts)
+    .set({ provisioningProgress: merged, updatedAt: new Date() })
+    .where(eq(fronts.id, id))
+    .returning();
+  return row;
+}
+
+// Task #483 — Patch hvit-merket admin-config for én front (delvis merge).
+export async function patchFrontWhiteLabel(
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<Front | undefined> {
+  const existing = await getFrontById(id);
+  if (!existing) return undefined;
+  const merged = {
+    ...((existing.whiteLabelConfig as Record<string, unknown> | null) ?? {}),
+    ...patch,
+  };
+  const [row] = await db.update(fronts)
+    .set({ whiteLabelConfig: merged, updatedAt: new Date() })
+    .where(eq(fronts.id, id))
+    .returning();
+  return row;
+}
+
+// Task #483 — Sett SSL-status og evt. utløpsdato.
+export async function setFrontSslStatus(
+  id: string,
+  status: string,
+  expiresAt?: Date | null,
+): Promise<Front | undefined> {
+  const update: Record<string, unknown> = {
+    sslStatus: status,
+    updatedAt: new Date(),
+  };
+  if (expiresAt !== undefined) update.sslCertExpiresAt = expiresAt;
+  const [row] = await db.update(fronts)
+    .set(update)
+    .where(eq(fronts.id, id))
+    .returning();
+  return row;
 }
 
 // ----- company_profiles -----
@@ -309,4 +380,235 @@ export async function ensureDefaultFront(): Promise<{ frontId: string; created: 
   await setSystemSetting(SYSTEM_SETTING_KEYS.DEFAULT_FRONT_ID, { id: front.id, slug: front.slug });
 
   return { frontId: front.id, created };
+}
+
+// ----- front_users (Task #480: per-front rolle-tilordning) -----
+import { frontUsers, type FrontUser, type InsertFrontUser } from "@shared/schema";
+import { users } from "@shared/schema";
+
+export async function listFrontUsersByUser(userId: string): Promise<FrontUser[]> {
+  return db.select().from(frontUsers).where(eq(frontUsers.userId, userId));
+}
+
+export async function listFrontUsersByFront(frontId: string): Promise<FrontUser[]> {
+  return db.select().from(frontUsers).where(eq(frontUsers.frontId, frontId));
+}
+
+export async function listAllFrontUsers(): Promise<FrontUser[]> {
+  return db.select().from(frontUsers);
+}
+
+export async function getFrontUser(userId: string, frontId: string): Promise<FrontUser | undefined> {
+  const [row] = await db.select().from(frontUsers)
+    .where(and(eq(frontUsers.userId, userId), eq(frontUsers.frontId, frontId)))
+    .limit(1);
+  return row;
+}
+
+export async function grantFrontAccess(data: InsertFrontUser): Promise<FrontUser> {
+  const [row] = await db.insert(frontUsers)
+    .values(data)
+    .onConflictDoUpdate({
+      target: [frontUsers.userId, frontUsers.frontId],
+      set: { role: data.role, customLabel: data.customLabel ?? null, grantedBy: data.grantedBy ?? null },
+    })
+    .returning();
+  return row;
+}
+
+export async function revokeFrontAccess(userId: string, frontId: string): Promise<boolean> {
+  const result = await db.delete(frontUsers)
+    .where(and(eq(frontUsers.userId, userId), eq(frontUsers.frontId, frontId)));
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function userHasFrontAccess(userId: string, frontId: string): Promise<boolean> {
+  const [row] = await db.select({ id: frontUsers.id }).from(frontUsers)
+    .where(and(eq(frontUsers.userId, userId), eq(frontUsers.frontId, frontId)))
+    .limit(1);
+  return !!row;
+}
+
+// Backfill: gi eksisterende admin/superadmin-brukere "owner"-rolle på alle
+// fronter. Kjøres som EN-GANG-migrasjon (sett system_settings-flagg når ferdig
+// så vi aldri oppgraderer fremtidige roller utilsiktet).
+//
+// Sikkerhetshensyn (Task #480 code-review):
+// - Begrenset til admin/superadmin (IKKE viewer/editor/marketer — disse skal
+//   ha eksplisitte per-front-tildelinger fra invites for å unngå
+//   privilegie-eskalering på senere oppstart).
+// - `onConflictDoNothing` forhindrer at eksisterende ikke-owner-grants
+//   oppgraderes til owner.
+// - Idempotent flagg i system_settings (`front_users_backfill_done_at`)
+//   hindrer re-kjøring etter første vellykket gjennomgang.
+export async function backfillFrontUsersForExistingAdmins(): Promise<{ inserted: number; skipped: boolean }> {
+  // Allerede kjørt? Hopp over for å unngå utilsiktede privilegie-endringer.
+  const flag = await getSystemSetting<string>("front_users_backfill_done_at");
+  if (flag) return { inserted: 0, skipped: true };
+
+  const allFronts = await db.select({ id: fronts.id }).from(fronts);
+  if (allFronts.length === 0) return { inserted: 0, skipped: false };
+
+  // KUN admin/superadmin — andre roller får per-front-tildeling via invites.
+  const adminUsers = await db.select({ id: users.id, role: users.role })
+    .from(users)
+    .where(and(eq(users.active, true), sql`${users.role} IN ('admin','superadmin')`));
+  let inserted = 0;
+  for (const u of adminUsers) {
+    for (const f of allFronts) {
+      const result = await db.insert(frontUsers)
+        .values({ userId: u.id, frontId: f.id, role: "owner", grantedBy: null })
+        .onConflictDoNothing({ target: [frontUsers.userId, frontUsers.frontId] })
+        .returning({ id: frontUsers.id });
+      if (result.length > 0) inserted++;
+    }
+  }
+  // Marker som ferdig — heretter kreves manuell handling for nye tildelinger.
+  await setSystemSetting("front_users_backfill_done_at", new Date().toISOString());
+  return { inserted, skipped: false };
+}
+
+// =====================================================================
+// THEMES & BLOCKS — Task #482
+// =====================================================================
+
+// ----- themes -----
+export async function getThemes(): Promise<Theme[]> {
+  return db.select().from(themes).orderBy(desc(themes.kind), themes.name);
+}
+
+export async function getThemeById(id: string): Promise<Theme | undefined> {
+  const [row] = await db.select().from(themes).where(eq(themes.id, id));
+  return row;
+}
+
+export async function getThemeBySlug(slug: string): Promise<Theme | undefined> {
+  const [row] = await db.select().from(themes).where(eq(themes.slug, slug));
+  return row;
+}
+
+export async function createTheme(data: InsertTheme): Promise<Theme> {
+  const [row] = await db.insert(themes).values(data).returning();
+  return row;
+}
+
+export async function updateTheme(id: string, data: Partial<InsertTheme>): Promise<Theme | undefined> {
+  const [row] = await db.update(themes)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(themes.id, id))
+    .returning();
+  return row;
+}
+
+export async function deleteTheme(id: string): Promise<boolean> {
+  const existing = await getThemeById(id);
+  if (!existing) return false;
+  if (existing.kind === "built_in") return false;
+  await db.delete(themes).where(eq(themes.id, id));
+  return true;
+}
+
+// ----- front_theme_overrides -----
+export async function getFrontThemeOverrides(): Promise<FrontThemeOverride[]> {
+  return db.select().from(frontThemeOverrides);
+}
+
+export async function getFrontThemeOverrideByFrontId(frontId: string): Promise<FrontThemeOverride | undefined> {
+  const [row] = await db.select().from(frontThemeOverrides).where(eq(frontThemeOverrides.frontId, frontId));
+  return row;
+}
+
+export async function upsertFrontThemeOverride(data: InsertFrontThemeOverride): Promise<FrontThemeOverride> {
+  const [row] = await db.insert(frontThemeOverrides)
+    .values(data)
+    .onConflictDoUpdate({
+      target: frontThemeOverrides.frontId,
+      set: {
+        themeId: data.themeId,
+        overrides: data.overrides ?? {},
+        blockOverrides: data.blockOverrides ?? {},
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+  return row;
+}
+
+export async function deleteFrontThemeOverride(frontId: string): Promise<boolean> {
+  const existing = await getFrontThemeOverrideByFrontId(frontId);
+  if (!existing) return false;
+  await db.delete(frontThemeOverrides).where(eq(frontThemeOverrides.frontId, frontId));
+  return true;
+}
+
+// ----- block_definitions -----
+export async function getBlockDefinitions(opts?: { activeOnly?: boolean }): Promise<BlockDefinition[]> {
+  const rows = await db.select().from(blockDefinitions).orderBy(desc(blockDefinitions.isCore), blockDefinitions.label);
+  if (opts?.activeOnly) return rows.filter((r) => r.isActive);
+  return rows;
+}
+
+export async function getBlockDefinitionById(id: string): Promise<BlockDefinition | undefined> {
+  const [row] = await db.select().from(blockDefinitions).where(eq(blockDefinitions.id, id));
+  return row;
+}
+
+export async function getBlockDefinitionByKind(kind: string): Promise<BlockDefinition | undefined> {
+  // Henter høyeste versjon for en gitt kind.
+  const rows = await db.select().from(blockDefinitions).where(eq(blockDefinitions.kind, kind)).orderBy(desc(blockDefinitions.version));
+  return rows[0];
+}
+
+export async function createBlockDefinition(data: InsertBlockDefinition): Promise<BlockDefinition> {
+  const [row] = await db.insert(blockDefinitions).values(data).returning();
+  return row;
+}
+
+export async function updateBlockDefinition(id: string, data: Partial<InsertBlockDefinition>): Promise<BlockDefinition | undefined> {
+  const [row] = await db.update(blockDefinitions)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(blockDefinitions.id, id))
+    .returning();
+  return row;
+}
+
+export async function deleteBlockDefinition(id: string): Promise<boolean> {
+  const existing = await getBlockDefinitionById(id);
+  if (!existing) return false;
+  if (existing.isCore) return false;
+  await db.delete(blockDefinitions).where(eq(blockDefinitions.id, id));
+  return true;
+}
+
+// ----- block_variants -----
+export async function getBlockVariants(opts?: { baseBlockId?: string }): Promise<BlockVariant[]> {
+  if (opts?.baseBlockId) {
+    return db.select().from(blockVariants).where(eq(blockVariants.baseBlockId, opts.baseBlockId)).orderBy(blockVariants.name);
+  }
+  return db.select().from(blockVariants).orderBy(blockVariants.name);
+}
+
+export async function getBlockVariantById(id: string): Promise<BlockVariant | undefined> {
+  const [row] = await db.select().from(blockVariants).where(eq(blockVariants.id, id));
+  return row;
+}
+
+export async function createBlockVariant(data: InsertBlockVariant): Promise<BlockVariant> {
+  const [row] = await db.insert(blockVariants).values(data).returning();
+  return row;
+}
+
+export async function updateBlockVariant(id: string, data: Partial<InsertBlockVariant>): Promise<BlockVariant | undefined> {
+  const [row] = await db.update(blockVariants)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(blockVariants.id, id))
+    .returning();
+  return row;
+}
+
+export async function deleteBlockVariant(id: string): Promise<boolean> {
+  const existing = await getBlockVariantById(id);
+  if (!existing) return false;
+  await db.delete(blockVariants).where(eq(blockVariants.id, id));
+  return true;
 }

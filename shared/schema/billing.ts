@@ -407,6 +407,12 @@ export type DsarRequest = typeof dsarRequests.$inferSelect;
 // `purposes` er et map kategori → boolean (necessary alltid true).
 // Lagres både per innlogget kunde (customerId) OG per anonym besøkende
 // (visitorHash, en stabil hash av session-cookie + UA).
+//
+// Task #565 — `isCurrent` markerer den siste/aktive raden for et gitt
+// (customerId|visitorHash, frontId)-par. Eldre rader beholdes for audit
+// (GDPR krever historikk), men admin-rapporter kan filtrere på
+// `isCurrent = true` for å få ett gjeldende svar per besøkende uten å
+// måtte deduplisere mellom banner-skriv og SDK-skriv.
 // =====================================================================
 export const consentLog = pgTable("consent_log", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -421,12 +427,16 @@ export const consentLog = pgTable("consent_log", {
   source: text("source").notNull().default("banner"),
   ip: text("ip"),
   userAgent: text("user_agent"),
+  // Task #565 — true for siste rad per (customerId|visitorHash, frontId).
+  // Settes til false når en nyere rad skrives for samme identitet+front.
+  isCurrent: boolean("is_current").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("consent_log_customer_idx").on(table.customerId),
   index("consent_log_visitor_idx").on(table.visitorHash),
   index("consent_log_front_idx").on(table.frontId),
   index("consent_log_created_idx").on(table.createdAt),
+  index("consent_log_current_idx").on(table.isCurrent),
 ]);
 
 export const insertConsentLogSchema = createInsertSchema(consentLog).omit({

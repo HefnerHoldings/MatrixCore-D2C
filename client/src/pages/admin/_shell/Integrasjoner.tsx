@@ -1,0 +1,2023 @@
+// Task #481 — Integrasjoner. Universell admin-flate for connector-fundamentet.
+// Lister alle registrerte connectors fra base-registry-en, viser installerte
+// instanser, lar admin lagre konfig + secrets (kryptert via SecretStore),
+// kjøre "Test tilkobling" og redigere webhook-mappinger (JSONPath → intern
+// event-type/feltsti).
+
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { ACCENTS, Card, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { ErrorBanner, LoadingPanel } from "./_states";
+
+const accent = ACCENTS.cyan;
+
+// ---------- Backend-typer (speil av server/services/connectors/) ----------
+type ConnectorKind =
+  | "accounting" | "payment" | "email" | "sms" | "crm"
+  | "shipping" | "email_marketing" | "notification" | "data" | "esign" | "storage";
+
+interface ConnectorField {
+  key: string;
+  label: string;
+  type: "text" | "password" | "secret" | "select" | "boolean" | "number" | "json";
+  required: boolean;
+  helpText?: string;
+  placeholder?: string;
+  options?: Array<{ value: string; label: string }>;
+  isSecret?: boolean;
+}
+
+interface AvailableConnector {
+  kind: ConnectorKind;
+  provider: string;
+  displayName: string;
+  description: string;
+  category?: string;
+  supportsWebhooks: boolean;
+  supportsTest: boolean;
+  requiredConfigFields: ConnectorField[];
+}
+
+interface InstalledConnector {
+  id: string;
+  frontId: string | null;
+  kind: ConnectorKind;
+  provider: string;
+  displayName: string | null;
+  status: "inactive" | "active" | "error" | "pending_test";
+  config: Record<string, unknown>;
+  lastTestAt: string | null;
+  lastTestOk: boolean | null;
+  lastTestMessage: string | null;
+  // Task #506: serveren sender med status for kryptert hvelv per rad.
+  vault?: {
+    allInVault: boolean;
+    requiredKeys: string[];
+    vaultedKeys: string[];
+    missingKeys: string[];
+  };
+}
+
+// Task #506. Resultat-typer for `migrateExistingSecrets`-rapporten som
+// vises i toast-feedback under raden etter at admin har klikket
+// "Migrer nå".
+interface MigrationFieldResult {
+  table: string;
+  rowId: string;
+  provider: string;
+  storeKey: string;
+  status: "migrated" | "already" | "empty" | "failed";
+  errorMessage?: string;
+}
+interface MigrationReport {
+  scannedRows: number;
+  migratedFields: number;
+  alreadyMigratedFields: number;
+  emptyFields: number;
+  failedFields: number;
+  details: MigrationFieldResult[];
+}
+
+interface SecretSummary { key: string; lastRotatedAt: string; preview: string; }
+
+interface WebhookMapping {
+  id: string;
+  connectorId: string;
+  sourceEventType: string;
+  sourcePath: string;
+  targetEvent: string;
+  transform: string;
+  isActive: boolean;
+}
+
+// Task #495 — produksjons-helse for én mapping mot siste 100 webhooks.
+interface MappingHealthRow {
+  mappingId: string;
+  evaluated: number;          // antall innbokser hvor regelens event-type matchet
+  hits: number;               // antall som ga en non-null/undefined verdi
+  hitRate: number | null;     // hits/evaluated, eller null når evaluated=0
+  failureExample: {
+    inboxId: string;
+    eventType: string | null;
+    createdAt: string;
+    reason: "undefined" | "error";
+    errorMessage?: string;
+    payloadPreview: string;
+  } | null;
+}
+
+// Task #532 — oppsummert helse pr. connector (hvilke mappinger som
+// for øyeblikket har en aktiv alarm-rad i `connector_mapping_alerts`).
+interface ConnectorHealthAlert {
+  mappingId: string;
+  sourceEventType: string | null;
+  sourcePath: string | null;
+  targetEvent: string | null;
+  transform: string | null;
+  isActive: boolean | null;
+  hitRate: number;
+  threshold: number;
+  evaluated: number;
+  hits: number;
+  triggeredAt: string;
+}
+interface ConnectorHealthSummary {
+  connectorId: string;
+  alertCount: number;
+  alerts: ConnectorHealthAlert[];
+}
+
+interface InboxItem {
+  id: string;
+  connectorId: string;
+  kind: ConnectorKind;
+  provider: string;
+  status: string;
+  retries: number;
+  eventType: string | null;
+  externalEventId: string | null;
+  lastError: string | null;
+  rawHeaders?: Record<string, unknown>;
+  rawPayload?: unknown;
+  createdAt: string;
+}
+
+type InboxStatusFilter = "all" | "pending" | "processing" | "processed" | "failed" | "dead";
+type IntegrasjonerTab = "connectors" | "inbox";
+
+const KIND_LABEL: Record<ConnectorKind, string> = {
+  accounting: "Regnskap",
+  payment: "Betaling",
+  email: "E-post (transaksjon)",
+  sms: "SMS",
+  crm: "CRM",
+  shipping: "Frakt",
+  email_marketing: "E-post-marketing",
+  notification: "Varsler",
+  data: "Data / analyse",
+  esign: "E-signering",
+  storage: "Lagring",
+};
+
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, { credentials: "include", ...init });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+export function Integrasjoner() {
+  const qc = useQueryClient();
+  const [selectedConnectorId, setSelectedConnectorId] = useState<string | null>(null);
+  const [tab, setTab] = useState<IntegrasjonerTab>("connectors");
+
+  const availableQ = useQuery<{ connectors: AvailableConnector[] }>({
+    queryKey: ["/api/admin/connectors/available"],
+    queryFn: () => api("/api/admin/connectors/available"),
+  });
+  const installedQ = useQuery<{ installed: InstalledConnector[] }>({
+    queryKey: ["/api/admin/connectors/installed"],
+    queryFn: () => api("/api/admin/connectors/installed"),
+  });
+
+  // Task #532 — helse-oppsummering pr. connector. Ikonet ved hver rad
+  // baserer seg på antall aktive alarmer her. Refresh hvert 30s slik at
+  // ikonet automatisk slår om til grønt når alarmer ryddes uten at admin
+  // må laste siden på nytt.
+  const healthSummaryQ = useQuery<{ summaries: ConnectorHealthSummary[] }>({
+    queryKey: ["/api/admin/connectors/mappings/health-summary"],
+    queryFn: () => api("/api/admin/connectors/mappings/health-summary"),
+    refetchInterval: 30_000,
+  });
+  const healthByConnector = useMemo(() => {
+    const m = new Map<string, ConnectorHealthSummary>();
+    for (const s of healthSummaryQ.data?.summaries ?? []) m.set(s.connectorId, s);
+    return m;
+  }, [healthSummaryQ.data]);
+
+  const installM = useMutation({
+    mutationFn: (body: { kind: string; provider: string; displayName: string }) =>
+      api("/api/admin/connectors/install", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/connectors/installed"] }),
+  });
+
+  const grouped = useMemo(() => {
+    const out = new Map<string, AvailableConnector[]>();
+    for (const c of availableQ.data?.connectors ?? []) {
+      const key = c.category ?? KIND_LABEL[c.kind];
+      const arr = out.get(key) ?? [];
+      arr.push(c);
+      out.set(key, arr);
+    }
+    return Array.from(out.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [availableQ.data]);
+
+  const selectedRow = installedQ.data?.installed.find((i) => i.id === selectedConnectorId) ?? null;
+  const selectedAvailable = selectedRow
+    ? availableQ.data?.connectors.find((c) => c.kind === selectedRow.kind && c.provider === selectedRow.provider) ?? null
+    : null;
+
+  const installedById = useMemo(() => {
+    const m = new Map<string, InstalledConnector>();
+    for (const r of installedQ.data?.installed ?? []) m.set(r.id, r);
+    return m;
+  }, [installedQ.data]);
+
+  return (
+    <NerveShell
+      activeHub="koblinger"
+      brand="MatrixCore"
+      productName="MATRIXCORE"
+      pageCrumbs={["Koblinger", "Integrasjoner"]}
+      pageTitle="Integrasjoner"
+      pageSubtitle="Connectors, secrets, webhook-mappinger og innboks"
+      nav={koblingerNav("integrasjoner")}
+      accent={accent}
+    >
+      <div style={{ display: "grid", gap: 16 }} data-testid="page-integrasjoner">
+        {/* ---------- Tab-meny ---------- */}
+        <div style={{ display: "flex", gap: 0, borderBottom: "1px solid #1f2d3d" }}>
+          <TabButton active={tab === "connectors"} onClick={() => setTab("connectors")} testId="tab-connectors">
+            Connectors
+          </TabButton>
+          <TabButton active={tab === "inbox"} onClick={() => setTab("inbox")} testId="tab-webhook-inbox">
+            Webhook-innboks
+          </TabButton>
+        </div>
+
+        {tab === "inbox" ? (
+          <WebhookInboxPanel installed={installedQ.data?.installed ?? []} installedById={installedById} />
+        ) : (
+          <ConnectorsTab
+            grouped={grouped}
+            installedQ={installedQ}
+            availableQ={availableQ}
+            selectedConnectorId={selectedConnectorId}
+            setSelectedConnectorId={setSelectedConnectorId}
+            installM={installM}
+            selectedRow={selectedRow}
+            selectedAvailable={selectedAvailable}
+            healthByConnector={healthByConnector}
+            healthError={healthSummaryQ.isError}
+          />
+        )}
+      </div>
+    </NerveShell>
+  );
+}
+
+function TabButton({ active, onClick, testId, children }: {
+  active: boolean; onClick: () => void; testId: string; children: ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      data-testid={testId}
+      style={{
+        padding: "8px 16px",
+        background: "transparent",
+        border: "none",
+        borderBottom: active ? "2px solid #4aa3c7" : "2px solid transparent",
+        color: active ? "#cde3ee" : "#8aa3b3",
+        cursor: "pointer",
+        fontWeight: active ? 600 : 400,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+type ConnectorsTabProps = {
+  grouped: Array<[string, AvailableConnector[]]>;
+  installedQ: ReturnType<typeof useQuery<{ installed: InstalledConnector[] }>>;
+  availableQ: ReturnType<typeof useQuery<{ connectors: AvailableConnector[] }>>;
+  selectedConnectorId: string | null;
+  setSelectedConnectorId: (id: string | null) => void;
+  installM: ReturnType<typeof useMutation<unknown, Error, { kind: string; provider: string; displayName: string }>>;
+  selectedRow: InstalledConnector | null;
+  selectedAvailable: AvailableConnector | null;
+  healthByConnector: Map<string, ConnectorHealthSummary>;
+  healthError: boolean;
+};
+
+function ConnectorsTab({
+  grouped, installedQ, availableQ, selectedConnectorId, setSelectedConnectorId,
+  installM, selectedRow, selectedAvailable, healthByConnector, healthError,
+}: ConnectorsTabProps) {
+  return (
+    <>
+      {availableQ.isError ? <ErrorBanner detail="Kunne ikke laste connector-katalog." /> : null}
+      {availableQ.isLoading ? <LoadingPanel label="Laster connectors…" /> : null}
+
+      {/* ---------- Installerte ---------- */}
+        <Card title="Installerte">
+          <div style={{ display: "grid", gap: 8 }}>
+            {(installedQ.data?.installed ?? []).map((row) => (
+              <InstalledRow
+                key={row.id}
+                row={row}
+                isSelected={row.id === selectedConnectorId}
+                onSelect={() => setSelectedConnectorId(row.id)}
+                health={healthByConnector.get(row.id) ?? null}
+                healthError={healthError}
+              />
+            ))}
+            {(installedQ.data?.installed ?? []).length === 0 ? (
+              <span style={{ opacity: 0.6 }}>Ingen connectors installert ennå.</span>
+            ) : null}
+          </div>
+        </Card>
+
+        {/* ---------- Detalj-panel ---------- */}
+        {selectedRow && selectedAvailable ? (
+          <ConnectorDetail key={selectedRow.id} connector={selectedRow} schema={selectedAvailable} />
+        ) : null}
+
+        {/* ---------- Katalog ---------- */}
+        {grouped.map(([category, items]) => (
+          <Card key={category} title={category}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 12 }}>
+              {items.map((c) => (
+                <div
+                  key={`${c.kind}:${c.provider}`}
+                  data-testid={`card-available-${c.kind}-${c.provider}`}
+                  style={{ padding: 12, background: "#0e1620", border: "1px solid #1f2d3d", borderRadius: 6 }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <strong>{c.displayName}</strong>
+                    {c.supportsWebhooks ? <StatusPill tone="ok">webhooks</StatusPill> : null}
+                  </div>
+                  <p style={{ margin: "8px 0 12px", opacity: 0.75, fontSize: 13 }}>{c.description}</p>
+                  <button
+                    data-testid={`button-install-${c.kind}-${c.provider}`}
+                    onClick={() => installM.mutate({ kind: c.kind, provider: c.provider, displayName: c.displayName })}
+                    disabled={installM.isPending}
+                    style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee", cursor: "pointer" }}
+                  >Installer</button>
+                </div>
+              ))}
+            </div>
+          </Card>
+        ))}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------
+// InstalledRow — én rad i listen over installerte connectors. Viser
+// status-pill, "Hvelv"-merke når alle påkrevde hemmeligheter ligger i
+// `connector_secrets`, eller "Migrer nå"-knapp som trigger
+// `migrateExistingSecrets` for radens id (Task #506). Audit-loggen på
+// serveren registrerer hvem som klikket knappen.
+// ------------------------------------------------------------------
+function InstalledRow({ row, isSelected, onSelect, health, healthError }: {
+  row: InstalledConnector;
+  isSelected: boolean;
+  onSelect: () => void;
+  health: ConnectorHealthSummary | null;
+  healthError: boolean;
+}) {
+  const qc = useQueryClient();
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [healthOpen, setHealthOpen] = useState(false);
+
+  const migrateM = useMutation({
+    mutationFn: () => api<{ ok: boolean; report?: MigrationReport; error?: string }>(
+      `/api/admin/connectors/${row.id}/migrate-secrets`,
+      { method: "POST" },
+    ),
+    onSuccess: (r) => {
+      if (r.ok && r.report) {
+        const m = r.report.migratedFields;
+        const a = r.report.alreadyMigratedFields;
+        const f = r.report.failedFields;
+        const scanned = r.report.scannedRows;
+        if (scanned === 0) {
+          setFeedback({ ok: true, text: "Ingen legacy-rader funnet for denne integrasjonen — den er allerede ren." });
+        } else if (f > 0) {
+          setFeedback({ ok: false, text: `${m} migrert, ${a} allerede i hvelv, ${f} feilet.` });
+        } else {
+          setFeedback({ ok: true, text: `${m} migrert, ${a} allerede i hvelv.` });
+        }
+      } else {
+        setFeedback({ ok: false, text: r.error ?? "Ukjent feil" });
+      }
+      qc.invalidateQueries({ queryKey: ["/api/admin/connectors/installed"] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${row.id}/secrets`] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${row.id}/audit`] });
+    },
+    onError: (err) => setFeedback({ ok: false, text: String((err as Error)?.message ?? err) }),
+  });
+
+  const vault = row.vault;
+  const showVaultBadge = vault?.allInVault === true && (vault?.requiredKeys.length ?? 0) > 0;
+  const showVaultEmpty = vault?.allInVault === true && (vault?.requiredKeys.length ?? 0) === 0;
+  const showMigrateButton = vault && !vault.allInVault;
+  const missingSummary = vault && vault.missingKeys.length > 0
+    ? `Mangler i hvelv: ${vault.missingKeys.join(", ")}`
+    : undefined;
+
+  return (
+    <div
+      data-testid={`row-installed-${row.id}`}
+      style={{
+        display: "grid", gap: 4,
+        background: isSelected ? "#1a2a35" : "#0e1620",
+        border: "1px solid #1f2d3d", borderRadius: 6,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px" }}>
+        <button
+          onClick={onSelect}
+          data-testid={`button-select-installed-${row.id}`}
+          style={{
+            flex: 1, textAlign: "left", background: "transparent",
+            border: "none", color: "#cde3ee", cursor: "pointer", padding: 0, font: "inherit",
+          }}
+        >
+          <strong>{row.displayName ?? row.provider}</strong>
+          <span style={{ marginLeft: 8, opacity: 0.7 }}>{KIND_LABEL[row.kind]} · {row.provider}</span>
+        </button>
+
+        {showVaultBadge ? (
+          <span
+            data-testid={`badge-vault-${row.id}`}
+            title={`Alle påkrevde hemmeligheter (${vault!.vaultedKeys.join(", ")}) ligger i den krypterte hvelven.`}
+            style={{
+              fontSize: 11, padding: "2px 8px", borderRadius: 10,
+              border: "1px solid #2d5e4a", background: "#143a2e", color: "#a3e0c7",
+              display: "inline-flex", alignItems: "center", gap: 4,
+            }}
+          >🔒 Hvelv</span>
+        ) : null}
+
+        {showVaultEmpty ? (
+          <span
+            data-testid={`badge-vault-empty-${row.id}`}
+            title="Ingen påkrevde hemmeligheter for denne connectoren."
+            style={{
+              fontSize: 11, padding: "2px 8px", borderRadius: 10,
+              border: "1px solid #2d4a5e", background: "#0a1218", color: "#8aa3b3",
+            }}
+          >Ingen secrets</span>
+        ) : null}
+
+        {showMigrateButton ? (
+          <>
+            <span
+              data-testid={`badge-vault-missing-${row.id}`}
+              title={missingSummary}
+              style={{
+                fontSize: 11, padding: "2px 8px", borderRadius: 10,
+                border: "1px solid #5e4a2d", background: "#3a2e14", color: "#e0c7a3",
+              }}
+            >Legacy</span>
+            <button
+              data-testid={`button-migrate-secrets-${row.id}`}
+              onClick={(e) => { e.stopPropagation(); migrateM.mutate(); }}
+              disabled={migrateM.isPending}
+              title="Flytt legacy-hemmeligheter inn i den krypterte hvelven"
+              style={{
+                padding: "4px 10px", borderRadius: 4, fontSize: 12,
+                border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee",
+                cursor: migrateM.isPending ? "wait" : "pointer",
+              }}
+            >{migrateM.isPending ? "Migrerer…" : "Migrer nå"}</button>
+          </>
+        ) : null}
+
+        <ConnectorHealthIcon
+          connectorId={row.id}
+          health={health}
+          open={healthOpen}
+          onToggle={() => setHealthOpen((v) => !v)}
+          error={healthError}
+        />
+
+        <StatusPill tone={row.status === "active" ? "ok" : row.status === "error" ? "crit" : "warn"}>
+          {row.status}
+        </StatusPill>
+      </div>
+
+      {healthOpen && health && health.alertCount > 0 ? (
+        <ConnectorHealthDetails connectorId={row.id} health={health} />
+      ) : null}
+
+      {feedback ? (
+        <div
+          data-testid={`text-migrate-result-${row.id}`}
+          style={{
+            padding: "0 12px 8px", fontSize: 11,
+            color: feedback.ok ? "#7be07b" : "#ef9c9c",
+          }}
+        >{feedback.ok ? "✓" : "✗"} {feedback.text}</div>
+      ) : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------
+// Task #532 — Helse-ikon (grønn/gul/rød) for én connector basert på antall
+// aktive alarm-rader fra `connector_mapping_alerts`. Hover gir kort-tekst,
+// klikk åpner detaljblokken under raden med listen over mappinger som er
+// ute av synk.
+// ------------------------------------------------------------------
+function healthTone(alertCount: number): "ok" | "warn" | "crit" {
+  if (alertCount <= 0) return "ok";
+  if (alertCount === 1) return "warn";
+  return "crit";
+}
+
+const HEALTH_TONE_STYLE: Record<"ok" | "warn" | "crit" | "unknown", { bg: string; border: string; fg: string; emoji: string; label: string }> = {
+  ok:      { bg: "#143a2e", border: "#2d5e4a", fg: "#a3e0c7", emoji: "●", label: "Frisk" },
+  warn:    { bg: "#3a2e14", border: "#5e4a2d", fg: "#e0c7a3", emoji: "●", label: "Advarsel" },
+  crit:    { bg: "#3a1414", border: "#5e2d2d", fg: "#e0a3a3", emoji: "●", label: "Kritisk" },
+  unknown: { bg: "#1a1a1a", border: "#3d3d3d", fg: "#a8a8a8", emoji: "?", label: "Ukjent" },
+};
+
+function ConnectorHealthIcon({ connectorId, health, open, onToggle, error }: {
+  connectorId: string;
+  health: ConnectorHealthSummary | null;
+  open: boolean;
+  onToggle: () => void;
+  error: boolean;
+}) {
+  if (error) {
+    const style = HEALTH_TONE_STYLE.unknown;
+    return (
+      <span
+        data-testid={`badge-mapping-health-${connectorId}`}
+        data-health-tone="unknown"
+        title="Klarte ikke å hente helse-status. Prøver igjen automatisk."
+        style={{
+          fontSize: 11, padding: "2px 8px", borderRadius: 10,
+          border: `1px solid ${style.border}`, background: style.bg, color: style.fg,
+          display: "inline-flex", alignItems: "center", gap: 4,
+        }}
+      >{style.emoji} Helse ukjent</span>
+    );
+  }
+  const alertCount = health?.alertCount ?? 0;
+  const tone = healthTone(alertCount);
+  const style = HEALTH_TONE_STYLE[tone];
+
+  const summaryText = alertCount === 0
+    ? "Alle mappinger treffer over terskel."
+    : alertCount === 1
+      ? "1 mapping er ute av synk. Klikk for detaljer."
+      : `${alertCount} mappinger er ute av synk. Klikk for detaljer.`;
+
+  // Når det ikke er alarmer trenger vi ingen klikkbar popover — vis bare
+  // det grønne ikonet med tooltip slik at det ikke skjuler andre kontroller.
+  if (alertCount === 0) {
+    return (
+      <span
+        data-testid={`badge-mapping-health-${connectorId}`}
+        data-health-tone={tone}
+        title={summaryText}
+        style={{
+          fontSize: 11, padding: "2px 8px", borderRadius: 10,
+          border: `1px solid ${style.border}`, background: style.bg, color: style.fg,
+          display: "inline-flex", alignItems: "center", gap: 4,
+        }}
+      >{style.emoji} Helse OK</span>
+    );
+  }
+
+  return (
+    <button
+      data-testid={`button-mapping-health-${connectorId}`}
+      data-health-tone={tone}
+      aria-expanded={open}
+      onClick={(e) => { e.stopPropagation(); onToggle(); }}
+      title={summaryText}
+      style={{
+        fontSize: 11, padding: "2px 8px", borderRadius: 10,
+        border: `1px solid ${style.border}`, background: style.bg, color: style.fg,
+        display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer",
+      }}
+    >{style.emoji} {alertCount} ute av synk{open ? " ▾" : " ▸"}</button>
+  );
+}
+
+function ConnectorHealthDetails({ connectorId, health }: {
+  connectorId: string;
+  health: ConnectorHealthSummary;
+}) {
+  return (
+    <div
+      data-testid={`details-mapping-health-${connectorId}`}
+      style={{
+        padding: "0 12px 10px",
+        display: "grid", gap: 6,
+      }}
+    >
+      <div style={{ fontSize: 11, opacity: 0.75 }}>
+        Disse mapping-reglene treffer under terskelen og må sees over:
+      </div>
+      {health.alerts.map((a) => {
+        const sourceLabel = a.sourcePath ?? "(slettet regel)";
+        const targetLabel = a.targetEvent ?? "(ukjent target)";
+        const eventLabel = a.sourceEventType && a.sourceEventType !== "*"
+          ? a.sourceEventType
+          : "alle events";
+        const triggeredLabel = formatTriggeredAt(a.triggeredAt);
+        return (
+          <div
+            key={a.mappingId}
+            data-testid={`alert-mapping-${a.mappingId}`}
+            style={{
+              padding: "8px 10px", borderRadius: 4,
+              border: "1px solid #5e2d2d", background: "#1a0e0e",
+              display: "grid", gap: 2, fontSize: 12,
+            }}
+          >
+            <div style={{ color: "#e0a3a3" }}>
+              <strong>{sourceLabel}</strong> → <strong>{targetLabel}</strong>
+            </div>
+            <div style={{ opacity: 0.8 }}>
+              Treffrate {(a.hitRate * 100).toFixed(0)}% av {a.evaluated} webhooks
+              {" "}(terskel {(a.threshold * 100).toFixed(0)}%) · event-type: {eventLabel}
+            </div>
+            <div style={{ opacity: 0.6, fontSize: 11 }}>
+              Utløst {triggeredLabel}
+              {a.isActive === false ? " · regel deaktivert" : ""}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function formatTriggeredAt(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString("nb-NO", { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return d.toISOString();
+  }
+}
+
+// ------------------------------------------------------------------
+// ConnectorDetail — konfig-form (fra requiredConfigFields), secrets,
+// test-knapp, og mapping-editor.
+// ------------------------------------------------------------------
+function ConnectorDetail({ connector, schema }: { connector: InstalledConnector; schema: AvailableConnector }) {
+  const qc = useQueryClient();
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [configDraft, setConfigDraft] = useState<Record<string, unknown>>(connector.config);
+  const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({});
+
+  const secretsQ = useQuery<{ secrets: SecretSummary[] }>({
+    queryKey: [`/api/admin/connectors/${connector.id}/secrets`],
+    queryFn: () => api(`/api/admin/connectors/${connector.id}/secrets`),
+  });
+  const mappingsQ = useQuery<{ mappings: WebhookMapping[] }>({
+    queryKey: [`/api/admin/connectors/${connector.id}/mappings`],
+    queryFn: () => api(`/api/admin/connectors/${connector.id}/mappings`),
+  });
+  const mappingHealthQ = useQuery<{ totalInbox: number; health: MappingHealthRow[] }>({
+    queryKey: [`/api/admin/connectors/${connector.id}/mappings/health`],
+    queryFn: () => api(`/api/admin/connectors/${connector.id}/mappings/health`),
+    // Drift-tall — refresh hvert 30s slik at admin ser nye webhooks "live".
+    refetchInterval: 30_000,
+  });
+  const inboxQ = useQuery<{ inbox: InboxItem[] }>({
+    queryKey: [`/api/admin/connectors/${connector.id}/inbox`],
+    queryFn: () => api(`/api/admin/connectors/${connector.id}/inbox`),
+  });
+
+  const saveConfigM = useMutation({
+    mutationFn: () => api(`/api/admin/connectors/${connector.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ config: configDraft }),
+    }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/connectors/installed"] }),
+  });
+
+  const saveSecretM = useMutation({
+    mutationFn: ({ key, value }: { key: string; value: string }) =>
+      api(`/api/admin/connectors/${connector.id}/secrets/${encodeURIComponent(key)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ value }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connector.id}/secrets`] }),
+  });
+
+  const testM = useMutation({
+    mutationFn: () => api<{ ok: boolean; message: string }>(`/api/admin/connectors/${connector.id}/test`, { method: "POST" }),
+    onSuccess: (r) => { setTestResult(r); qc.invalidateQueries({ queryKey: ["/api/admin/connectors/installed"] }); },
+    onError: () => setTestResult({ ok: false, message: "Test feilet (uventet)" }),
+  });
+
+  const uninstallM = useMutation({
+    mutationFn: () => api(`/api/admin/connectors/${connector.id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/connectors/installed"] }),
+  });
+
+  return (
+    <Card title={`Detaljer · ${connector.displayName ?? connector.provider}`}>
+      <div style={{ display: "grid", gap: 12 }} data-testid={`detail-connector-${connector.id}`}>
+        {/* Konfig-form */}
+        <div>
+          <h4 style={{ margin: "0 0 8px" }}>Konfig</h4>
+          {schema.requiredConfigFields.filter((f) => !f.isSecret).map((f) => (
+            <ConfigFieldInput
+              key={f.key}
+              field={f}
+              value={configDraft[f.key]}
+              onChange={(v) => setConfigDraft((d) => ({ ...d, [f.key]: v }))}
+            />
+          ))}
+          <button
+            data-testid="button-save-config"
+            onClick={() => saveConfigM.mutate()}
+            disabled={saveConfigM.isPending}
+            style={{ marginTop: 8, padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee" }}
+          >Lagre konfig</button>
+        </div>
+
+        {/* Secrets */}
+        <div>
+          <h4 style={{ margin: "0 0 8px" }}>Hemmeligheter (krypteres)</h4>
+          {schema.requiredConfigFields.filter((f) => f.isSecret).map((f) => {
+            const existing = secretsQ.data?.secrets.find((s) => s.key === f.key);
+            return (
+              <div key={f.key} style={{ display: "grid", gridTemplateColumns: "200px 1fr auto", gap: 8, alignItems: "center", marginBottom: 6 }}>
+                <label>{f.label}</label>
+                <input
+                  type="password"
+                  data-testid={`input-secret-${f.key}`}
+                  placeholder={existing ? existing.preview : "skriv inn ny verdi"}
+                  value={secretDrafts[f.key] ?? ""}
+                  onChange={(e) => setSecretDrafts((d) => ({ ...d, [f.key]: e.target.value }))}
+                  style={{ padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4 }}
+                />
+                <button
+                  data-testid={`button-save-secret-${f.key}`}
+                  onClick={() => {
+                    const v = secretDrafts[f.key];
+                    if (v) saveSecretM.mutate({ key: f.key, value: v }, { onSuccess: () => setSecretDrafts((d) => ({ ...d, [f.key]: "" })) });
+                  }}
+                  style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee" }}
+                >Lagre</button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Test + uninstall */}
+        <div style={{ display: "flex", gap: 8 }}>
+          {schema.supportsTest ? (
+            <button
+              data-testid="button-test-connection"
+              onClick={() => testM.mutate()}
+              disabled={testM.isPending}
+              style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee" }}
+            >Test tilkobling</button>
+          ) : null}
+          <button
+            data-testid="button-uninstall"
+            onClick={() => { if (confirm("Avinstaller denne connectoren?")) uninstallM.mutate(); }}
+            style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid #5e2d2d", background: "#3a1414", color: "#eecdcd" }}
+          >Avinstaller</button>
+          {testResult ? (
+            <span data-testid="text-test-result" style={{ color: testResult.ok ? "#7be07b" : "#ef9c9c" }}>
+              {testResult.ok ? "✓" : "✗"} {testResult.message}
+            </span>
+          ) : null}
+        </div>
+
+        {/* Mapping-editor (kun for connectors med webhooks) */}
+        {schema.supportsWebhooks ? (
+          <MappingEditor
+            connectorId={connector.id}
+            mappings={mappingsQ.data?.mappings ?? []}
+            health={mappingHealthQ.data?.health ?? []}
+            totalInbox={mappingHealthQ.data?.totalInbox ?? 0}
+            inbox={inboxQ.data?.inbox ?? []}
+          />
+        ) : null}
+
+        {/* Inbox */}
+        {schema.supportsWebhooks ? (
+          <div>
+            <h4 style={{ margin: "0 0 8px" }}>Webhook-innboks (siste 100)</h4>
+            <div style={{ display: "grid", gap: 4, fontSize: 12 }}>
+              {(inboxQ.data?.inbox ?? []).map((it) => (
+                <div key={it.id} data-testid={`row-inbox-${it.id}`} style={{ display: "flex", gap: 12, padding: 6, background: "#0e1620", borderRadius: 4 }}>
+                  <span style={{ width: 90 }}>{it.status}</span>
+                  <span style={{ width: 200, opacity: 0.8 }}>{it.eventType ?? "—"}</span>
+                  <span style={{ flex: 1, opacity: 0.6 }}>{it.lastError ?? ""}</span>
+                  <span>retries: {it.retries}</span>
+                </div>
+              ))}
+              {(inboxQ.data?.inbox ?? []).length === 0 ? <span style={{ opacity: 0.6 }}>Ingen mottatte events ennå.</span> : null}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
+function ConfigFieldInput({ field, value, onChange }: {
+  field: ConnectorField;
+  value: unknown;
+  onChange: (v: unknown) => void;
+}) {
+  const inputStyle = { padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4, width: "100%" } as const;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "200px 1fr", gap: 8, alignItems: "center", marginBottom: 6 }}>
+      <label title={field.helpText}>{field.label}{field.required ? " *" : ""}</label>
+      {field.type === "select" && field.options ? (
+        <select
+          data-testid={`select-config-${field.key}`}
+          value={String(value ?? "")}
+          onChange={(e) => onChange(e.target.value)}
+          style={inputStyle}
+        >
+          <option value="">— velg —</option>
+          {field.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      ) : field.type === "boolean" ? (
+        <input
+          type="checkbox"
+          data-testid={`checkbox-config-${field.key}`}
+          checked={Boolean(value)}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+      ) : field.type === "json" ? (
+        <textarea
+          data-testid={`textarea-config-${field.key}`}
+          value={typeof value === "string" ? value : value ? JSON.stringify(value, null, 2) : ""}
+          onChange={(e) => onChange(e.target.value)}
+          rows={5}
+          style={{ ...inputStyle, fontFamily: "monospace" }}
+        />
+      ) : (
+        <input
+          type="text"
+          data-testid={`input-config-${field.key}`}
+          value={String(value ?? "")}
+          placeholder={field.placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          style={inputStyle}
+        />
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------
+// MappingEditor — visuell editor for webhook-mappinger.
+//
+// Admin limer inn en eksempel-payload (eller bruker en av de innebygde
+// presetene), klikker i payload-treet for å plukke et felt, og UI
+// foreslår JSONPath + viser uttrukket verdi via backend-evaluatoren
+// (`/api/admin/connectors/mappings/evaluate-path`). Knappen "Test alle"
+// kjører hele settet (lagrede + utkast) mot test-payloaden og rendrer
+// per-regel-rapport pluss det sammenslåtte event-objektet.
+// ------------------------------------------------------------------
+const TRANSFORM_OPTIONS = ["identity", "uppercase", "lowercase", "trim", "to_int", "to_bool", "iso_date"] as const;
+type TransformName = typeof TRANSFORM_OPTIONS[number];
+
+interface DraftRule {
+  sourceEventType: string;
+  sourcePath: string;
+  targetEvent: string;
+  transform: TransformName;
+}
+
+interface PerRuleResult {
+  id?: string;
+  source: "stored" | "draft";
+  sourceEventType: string;
+  sourcePath: string;
+  targetEvent: string;
+  transform: TransformName;
+  raw?: unknown;
+  value?: unknown;
+  skipped?: boolean;
+  reason?: string;
+  error?: string;
+}
+
+const SAMPLE_PAYLOADS: Array<{ label: string; value: string }> = [
+  {
+    label: "Resend e-post",
+    value: JSON.stringify(
+      {
+        type: "email.delivered",
+        created_at: "2026-04-30T10:00:00Z",
+        data: { email_id: "em_abc123", to: ["kunde@matrixcore.no"], subject: "Velkommen" },
+      },
+      null,
+      2,
+    ),
+  },
+  {
+    label: "Shopify ordre",
+    value: JSON.stringify(
+      {
+        id: 4711,
+        email: "Kunde@Eksempel.NO",
+        total_price: "1499.00",
+        line_items: [
+          { sku: "MX-001", quantity: 2 },
+          { sku: "MX-002", quantity: 1 },
+        ],
+      },
+      null,
+      2,
+    ),
+  },
+];
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+// Bygg JSONPath-segment for en property-key. Bruker dot-notasjon hvis
+// nøkkelen er en gyldig identifier, ellers bracket-notasjon.
+function pathSegmentForKey(key: string): string {
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return `.${key}`;
+  return `["${key.replace(/"/g, '\\"')}"]`;
+}
+
+function MappingEditor({
+  connectorId,
+  mappings,
+  health,
+  totalInbox,
+  inbox,
+}: {
+  connectorId: string;
+  mappings: WebhookMapping[];
+  health: MappingHealthRow[];
+  totalInbox: number;
+  inbox: InboxItem[];
+}) {
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<DraftRule>({ sourceEventType: "*", sourcePath: "$", targetEvent: "", transform: "identity" });
+  const [payloadText, setPayloadText] = useState<string>(SAMPLE_PAYLOADS[0].value);
+  const [parsedPayload, setParsedPayload] = useState<unknown>(() => {
+    try { return JSON.parse(SAMPLE_PAYLOADS[0].value); } catch { return null; }
+  });
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [eventTypeForTest, setEventTypeForTest] = useState<string>("*");
+  const [testReport, setTestReport] = useState<{ result: Record<string, unknown>; perRule: PerRuleResult[] } | null>(null);
+  // Task #514 — admin åpner full payload-debugger fra helse-merkelappen.
+  const [debugTarget, setDebugTarget] = useState<{ mapping: WebhookMapping; inboxId: string } | null>(null);
+
+  function applyPayloadText(text: string) {
+    setPayloadText(text);
+    try {
+      const obj = JSON.parse(text);
+      setParsedPayload(obj);
+      setParseError(null);
+    } catch (err) {
+      setParseError(String((err as Error).message));
+      setParsedPayload(null);
+    }
+  }
+
+  function loadInboxItem(item: InboxItem) {
+    const text = JSON.stringify(item.rawPayload, null, 2);
+    applyPayloadText(text);
+    // Sett event-type fra raden om vi har en, ellers tilbakestill til "*"
+    // så vi ikke arver et stale filter fra forrige valg.
+    setEventTypeForTest(item.eventType ?? "*");
+  }
+
+  // Begrens til de 10 nyeste innboks-radene som faktisk har en payload
+  // — admin kan da spille av en ekte hendelse og bygge mappinger mot den
+  // istedenfor å lime inn syntetisk JSON.
+  const recentInbox = useMemo(
+    () => inbox.filter((i) => i.rawPayload !== null && i.rawPayload !== undefined).slice(0, 10),
+    [inbox],
+  );
+
+  // Live evaluator: kall backend hver gang sti / payload / transform endres.
+  const liveQ = useQuery<{ ok: boolean; raw?: unknown; value?: unknown; error?: string }>({
+    queryKey: ["mapping-evaluate", draft.sourcePath, draft.transform, payloadText],
+    queryFn: () => api("/api/admin/connectors/mappings/evaluate-path", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ payload: parsedPayload, path: draft.sourcePath, transform: draft.transform }),
+    }),
+    enabled: parsedPayload !== null && draft.sourcePath.length > 0 && draft.sourcePath !== "$",
+    staleTime: 0,
+    retry: false,
+  });
+
+  const createM = useMutation({
+    mutationFn: () => api(`/api/admin/connectors/${connectorId}/mappings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...draft, isActive: true }),
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connectorId}/mappings`] });
+      setDraft({ sourceEventType: "*", sourcePath: "$", targetEvent: "", transform: "identity" });
+    },
+  });
+  const deleteM = useMutation({
+    mutationFn: (id: string) => api(`/api/admin/connectors/mappings/${id}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connectorId}/mappings`] }),
+  });
+  const testAllM = useMutation({
+    mutationFn: (body: { payload: unknown; eventType: string; draftRules?: DraftRule[] }) =>
+      api<{ ok: boolean; result: Record<string, unknown>; perRule: PerRuleResult[] }>(
+        `/api/admin/connectors/${connectorId}/mappings/test`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      ),
+    onSuccess: (r) => setTestReport({ result: r.result, perRule: r.perRule }),
+  });
+
+  const liveValueText = useMemo(() => {
+    if (parsedPayload === null) return "— lim inn gyldig JSON-payload først —";
+    if (draft.sourcePath === "$" || draft.sourcePath.length === 0) return "— velg felt i treet —";
+    if (liveQ.isLoading) return "evaluerer…";
+    if (!liveQ.data) return "";
+    if (!liveQ.data.ok) return `feil: ${liveQ.data.error ?? "ukjent"}`;
+    const v = liveQ.data.value;
+    if (v === undefined) return "undefined";
+    if (v === null) return "null";
+    if (typeof v === "string") return JSON.stringify(v);
+    if (Array.isArray(v) || typeof v === "object") return JSON.stringify(v);
+    return String(v);
+  }, [parsedPayload, draft.sourcePath, liveQ.isLoading, liveQ.data]);
+
+  return (
+    <div data-testid="section-mapping-editor">
+      <h4 style={{ margin: "0 0 8px" }}>Webhook-mappinger (visuell editor)</h4>
+
+      {/* ------ Last fra innboks ------ */}
+      <div
+        data-testid="section-inbox-replay"
+        style={{ padding: 8, background: "#0e1620", border: "1px solid #1f2d3d", borderRadius: 4, marginBottom: 12 }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+          <strong style={{ fontSize: 13 }}>Last fra innboks (siste 10 med payload)</strong>
+          <span style={{ fontSize: 11, opacity: 0.6 }}>
+            Klikk en rad for å laste rå payload + event-type inn i test-feltet
+          </span>
+        </div>
+        {recentInbox.length === 0 ? (
+          <span style={{ fontSize: 12, opacity: 0.6 }} data-testid="text-inbox-empty">
+            Ingen mottatte webhooks ennå — bruk presetene under inntil ekte trafikk kommer inn.
+          </span>
+        ) : (
+          <div style={{ display: "grid", gap: 4 }}>
+            {recentInbox.map((it) => (
+              <button
+                key={it.id}
+                type="button"
+                data-testid={`button-load-inbox-${it.id}`}
+                onClick={() => loadInboxItem(it)}
+                style={{
+                  textAlign: "left", display: "grid",
+                  gridTemplateColumns: "180px 90px 1fr 130px", gap: 8,
+                  padding: "4px 6px", fontSize: 12,
+                  background: "#0a1218", border: "1px solid #1f2d3d", borderRadius: 3,
+                  color: "#cde3ee", cursor: "pointer", fontFamily: "inherit",
+                }}
+                title={`Last payload fra ${it.id}`}
+              >
+                <span style={{ opacity: 0.85 }}>{it.eventType ?? "—"}</span>
+                <span style={{ opacity: 0.7 }}>{it.status}</span>
+                <span style={{ opacity: 0.6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {it.externalEventId ?? it.id}
+                </span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>
+                  {new Date(it.createdAt).toLocaleString("nb-NO")}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ------ Test-payload ------ */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+        <div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+            <strong style={{ fontSize: 13 }}>Test-payload (JSON)</strong>
+            <select
+              data-testid="select-sample-payload"
+              onChange={(e) => { if (e.target.value) applyPayloadText(e.target.value); }}
+              defaultValue=""
+              style={{ padding: 4, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4, fontSize: 11 }}
+            >
+              <option value="">Last preset…</option>
+              {SAMPLE_PAYLOADS.map((p) => (
+                <option key={p.label} value={p.value}>{p.label}</option>
+              ))}
+            </select>
+          </div>
+          <textarea
+            data-testid="textarea-test-payload"
+            value={payloadText}
+            onChange={(e) => applyPayloadText(e.target.value)}
+            rows={12}
+            spellCheck={false}
+            style={{ width: "100%", padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4, fontFamily: "monospace", fontSize: 12 }}
+          />
+          {parseError ? (
+            <span data-testid="text-payload-parse-error" style={{ color: "#ef9c9c", fontSize: 11 }}>JSON-feil: {parseError}</span>
+          ) : null}
+        </div>
+
+        {/* ------ Klikkbart tre ------ */}
+        <div>
+          <strong style={{ fontSize: 13, display: "block", marginBottom: 4 }}>
+            Klikk i treet for å bygge sti
+          </strong>
+          <div
+            data-testid="json-tree"
+            style={{ padding: 8, background: "#0a1218", border: "1px solid #1f2d3d", borderRadius: 4, fontFamily: "monospace", fontSize: 12, maxHeight: 280, overflow: "auto" }}
+          >
+            {parsedPayload === null ? (
+              <span style={{ opacity: 0.5 }}>— ingen gyldig payload —</span>
+            ) : (
+              <JsonTreeNode
+                value={parsedPayload}
+                path="$"
+                selectedPath={draft.sourcePath}
+                onSelect={(p) => setDraft((d) => ({ ...d, sourcePath: p }))}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ------ Utkast: bygg én mapping ------ */}
+      <div style={{ padding: 10, background: "#0e1620", border: "1px solid #1f2d3d", borderRadius: 4, marginBottom: 12 }}>
+        <strong style={{ fontSize: 13, display: "block", marginBottom: 6 }}>Ny mapping</strong>
+        <div style={{ display: "grid", gridTemplateColumns: "180px 1fr 1fr 120px auto", gap: 8, marginBottom: 6 }}>
+          <input data-testid="input-mapping-source-event" placeholder="event-type (* = alle)" value={draft.sourceEventType} onChange={(e) => setDraft((d) => ({ ...d, sourceEventType: e.target.value }))} style={{ padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4 }} />
+          <input data-testid="input-mapping-source-path" placeholder="$.data.email_id" value={draft.sourcePath} onChange={(e) => setDraft((d) => ({ ...d, sourcePath: e.target.value }))} style={{ padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4, fontFamily: "monospace" }} />
+          <input data-testid="input-mapping-target" placeholder="order.created.id" value={draft.targetEvent} onChange={(e) => setDraft((d) => ({ ...d, targetEvent: e.target.value }))} style={{ padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4 }} />
+          <select data-testid="select-mapping-transform" value={draft.transform} onChange={(e) => setDraft((d) => ({ ...d, transform: e.target.value as TransformName }))} style={{ padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4 }}>
+            {TRANSFORM_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+          <button data-testid="button-add-mapping" onClick={() => createM.mutate()} disabled={!draft.targetEvent || draft.sourcePath === "$" || draft.sourcePath.length === 0} style={{ padding: "6px 12px", border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee", borderRadius: 4 }}>Legg til</button>
+        </div>
+        <div style={{ fontSize: 12, opacity: 0.85 }}>
+          <span style={{ opacity: 0.6 }}>Live verdi: </span>
+          <code data-testid="text-live-value" style={{ color: "#7be07b" }}>{liveValueText}</code>
+        </div>
+      </div>
+
+      {/* ------ Lagrede mappinger ------ */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
+        <strong style={{ fontSize: 13 }}>
+          Lagrede mappinger ({mappings.length})
+        </strong>
+        <span data-testid="text-mapping-health-summary" style={{ fontSize: 11, opacity: 0.7 }}>
+          Drift-helse basert på siste {totalInbox} webhook{totalInbox === 1 ? "" : "s"}
+        </span>
+      </div>
+      <div style={{ display: "grid", gap: 4, marginBottom: 12 }}>
+        {mappings.length === 0 ? (
+          <span style={{ opacity: 0.6, fontSize: 12 }}>Ingen mappinger lagret ennå.</span>
+        ) : null}
+        {mappings.map((m) => {
+          const report = testReport?.perRule.find((r) => r.id === m.id);
+          const h = health.find((row) => row.mappingId === m.id);
+          return (
+            <div key={m.id} data-testid={`row-mapping-${m.id}`} style={{ display: "grid", gridTemplateColumns: "180px 1fr 1fr 110px 140px 1fr auto", gap: 8, fontSize: 12, padding: 6, background: "#0e1620", borderRadius: 4, alignItems: "center" }}>
+              <span>{m.sourceEventType}</span>
+              <code>{m.sourcePath}</code>
+              <code>→ {m.targetEvent}</code>
+              <span>{m.transform}</span>
+              <MappingHealthBadge
+                mappingId={m.id}
+                health={h}
+                onOpenDebug={(inboxId) => setDebugTarget({ mapping: m, inboxId })}
+              />
+              <span data-testid={`text-mapping-result-${m.id}`} style={{ fontFamily: "monospace", fontSize: 11, color: report?.error ? "#ef9c9c" : report?.skipped ? "#c0c0a0" : "#7be07b" }}>
+                {report?.error ? `feil: ${report.error}` : report?.skipped ? `skip: ${report.reason}` : report ? formatValue(report.value) : ""}
+              </span>
+              <button data-testid={`button-delete-mapping-${m.id}`} onClick={() => deleteM.mutate(m.id)} style={{ padding: "2px 8px", border: "1px solid #5e2d2d", background: "#3a1414", color: "#eecdcd", borderRadius: 3 }}>Slett</button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* ------ Test alle mappinger ------ */}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
+        <label style={{ fontSize: 12, opacity: 0.8 }}>Innkommende event-type:</label>
+        <input
+          data-testid="input-test-event-type"
+          value={eventTypeForTest}
+          onChange={(e) => setEventTypeForTest(e.target.value)}
+          placeholder="* eller f.eks. order.created"
+          style={{ padding: 4, width: 220, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4, fontSize: 12 }}
+        />
+        <button
+          data-testid="button-test-all-mappings"
+          disabled={parsedPayload === null || testAllM.isPending}
+          onClick={() => testAllM.mutate({
+            payload: parsedPayload,
+            eventType: eventTypeForTest || "*",
+            // Inkluder utkastet hvis det har en sti satt og target — så
+            // admin kan teste regelen før den lagres.
+            draftRules: draft.targetEvent && draft.sourcePath !== "$" ? [draft] : undefined,
+          })}
+          style={{ padding: "6px 12px", border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee", borderRadius: 4 }}
+        >Test alle mappinger</button>
+        {testAllM.isPending ? <span style={{ opacity: 0.6, fontSize: 12 }}>kjører…</span> : null}
+      </div>
+
+      {/* ------ Resultat: sammenslått event-objekt ------ */}
+      {testReport ? (
+        <div data-testid="test-result-panel" style={{ padding: 8, background: "#0a1218", border: "1px solid #2d4a5e", borderRadius: 4 }}>
+          <strong style={{ fontSize: 12, display: "block", marginBottom: 4 }}>
+            Sammenslått event-objekt (det dispatcher ville fått)
+          </strong>
+          <pre data-testid="text-test-result-json" style={{ margin: 0, fontSize: 11, color: "#cde3ee", maxHeight: 200, overflow: "auto" }}>
+            {JSON.stringify(testReport.result, null, 2)}
+          </pre>
+          {testReport.perRule.some((r) => r.source === "draft") ? (
+            <div style={{ marginTop: 6, fontSize: 11, opacity: 0.8 }}>
+              Inkluderer utkast-regelen ({testReport.perRule.filter((r) => r.source === "draft").length} stk) som ennå ikke er lagret.
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {debugTarget ? (
+        <FailurePayloadModal
+          connectorId={connectorId}
+          mapping={debugTarget.mapping}
+          inboxId={debugTarget.inboxId}
+          onClose={() => setDebugTarget(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// Task #495 — Drift-helse-merkelapp pr. mapping. Viser hits/total + prosent
+// og fargelegger basert på terskler. Tooltip (title-attribute) gir et
+// klipp av en payload hvor regelen feilet.
+function MappingHealthBadge({
+  mappingId,
+  health,
+  onOpenDebug,
+}: {
+  mappingId: string;
+  health: MappingHealthRow | undefined;
+  // Task #514 — kalles når admin klikker på en feilet helse-merkelapp
+  // for å åpne full payload-debugger.
+  onOpenDebug?: (inboxId: string) => void;
+}) {
+  const baseStyle: CSSProperties = {
+    fontSize: 11,
+    fontFamily: "monospace",
+    padding: "2px 6px",
+    borderRadius: 3,
+    border: "1px solid",
+    cursor: "help",
+    whiteSpace: "nowrap",
+    textAlign: "center",
+  };
+  if (!health) {
+    return (
+      <span
+        data-testid={`text-mapping-health-${mappingId}`}
+        style={{ ...baseStyle, color: "#7d8a96", borderColor: "#1f2d3d", background: "#0a1218" }}
+        title="Drift-helse lastes…"
+      >
+        …
+      </span>
+    );
+  }
+  if (health.evaluated === 0) {
+    return (
+      <span
+        data-testid={`text-mapping-health-${mappingId}`}
+        style={{ ...baseStyle, color: "#9bb0c0", borderColor: "#2d3d4f", background: "#101820" }}
+        title="Ingen webhooks med matchende event-type i utvalget — ikke nok data til å vurdere drift-helse."
+      >
+        ingen data
+      </span>
+    );
+  }
+  const pct = Math.round((health.hitRate ?? 0) * 100);
+  const isWarn = pct < 50;
+  const isPerfect = pct === 100;
+  const color = isWarn ? "#ef9c9c" : isPerfect ? "#7be07b" : "#e0c97b";
+  const border = isWarn ? "#5e2d2d" : isPerfect ? "#2d5e3a" : "#5e4f2d";
+  const bg = isWarn ? "#3a1414" : isPerfect ? "#10241a" : "#2a2210";
+
+  // Bygg tooltip — mest verdifullt: et eksempel på en payload som feilet,
+  // slik at admin raskt ser hvorfor regelen ikke matcher.
+  const tooltipParts: string[] = [
+    `${health.hits} av ${health.evaluated} webhooks ga en verdi (${pct}%).`,
+  ];
+  if (isWarn) tooltipParts.push("⚠ Under 50% — sjekk om sourcePath er ute av synk med leverandørens payload.");
+  if (health.failureExample) {
+    const fe = health.failureExample;
+    tooltipParts.push("");
+    tooltipParts.push(`Eksempel på webhook som feilet (${fe.createdAt}):`);
+    if (fe.eventType) tooltipParts.push(`  event-type: ${fe.eventType}`);
+    tooltipParts.push(
+      fe.reason === "error"
+        ? `  feil: ${fe.errorMessage ?? "ukjent"}`
+        : "  regelen returnerte undefined for denne payloaden",
+    );
+    tooltipParts.push(`  payload: ${fe.payloadPreview}`);
+    tooltipParts.push("");
+    tooltipParts.push("Klikk for å åpne full payload-debugger.");
+  }
+
+  // Task #514 — gjør merkelappen klikkbar når vi har et failureExample
+  // å vise. Bruk button-element så det er tilgjengelig via tastatur, men
+  // bevar det visuelle uttrykket fra span-varianten.
+  const inboxId = health.failureExample?.inboxId;
+  if (inboxId && onOpenDebug) {
+    return (
+      <button
+        type="button"
+        data-testid={`button-mapping-health-${mappingId}`}
+        data-warn={isWarn ? "true" : "false"}
+        onClick={() => onOpenDebug(inboxId)}
+        style={{
+          ...baseStyle,
+          color,
+          borderColor: border,
+          background: bg,
+          cursor: "pointer",
+          font: "inherit",
+          fontSize: 11,
+          fontFamily: "monospace",
+        }}
+        title={tooltipParts.join("\n")}
+      >
+        {isWarn ? "⚠ " : ""}{pct}% ({health.hits}/{health.evaluated})
+      </button>
+    );
+  }
+
+  return (
+    <span
+      data-testid={`text-mapping-health-${mappingId}`}
+      data-warn={isWarn ? "true" : "false"}
+      style={{ ...baseStyle, color, borderColor: border, background: bg }}
+      title={tooltipParts.join("\n")}
+    >
+      {isWarn ? "⚠ " : ""}{pct}% ({health.hits}/{health.evaluated})
+    </span>
+  );
+}
+
+function formatValue(v: unknown): string {
+  if (v === undefined) return "undefined";
+  if (v === null) return "null";
+  if (typeof v === "string") return JSON.stringify(v);
+  if (Array.isArray(v) || typeof v === "object") {
+    const s = JSON.stringify(v);
+    return s.length > 60 ? s.slice(0, 57) + "…" : s;
+  }
+  return String(v);
+}
+
+// Rekursiv tre-render for JSON. Klikk på en node setter sourcePath på utkastet.
+function JsonTreeNode({
+  value,
+  path,
+  selectedPath,
+  onSelect,
+  defaultOpen = true,
+}: {
+  value: unknown;
+  path: string;
+  selectedPath: string;
+  onSelect: (path: string) => void;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const isSelected = path === selectedPath;
+  const isLeaf = !isPlainObject(value) && !Array.isArray(value);
+
+  const baseRowStyle: CSSProperties = {
+    padding: "1px 4px",
+    borderRadius: 3,
+    cursor: "pointer",
+    background: isSelected ? "#1a3a4a" : "transparent",
+    display: "inline-block",
+  };
+
+  if (isLeaf) {
+    return (
+      <span
+        data-testid={`tree-leaf-${path}`}
+        onClick={() => onSelect(path)}
+        title={`Velg ${path}`}
+        style={baseRowStyle}
+      >
+        <span style={{ color: typeof value === "string" ? "#a0d0a0" : typeof value === "number" ? "#d0c080" : "#c0a0d0" }}>
+          {value === null ? "null" : typeof value === "string" ? `"${value}"` : String(value)}
+        </span>
+      </span>
+    );
+  }
+
+  if (Array.isArray(value)) {
+    return (
+      <span>
+        <span
+          data-testid={`tree-node-${path}`}
+          onClick={(e) => { e.stopPropagation(); onSelect(path); setOpen((o) => !o); }}
+          style={baseRowStyle}
+        >
+          [{open ? "" : `${value.length}`}]
+        </span>
+        {value.length > 0 ? (
+          <span
+            data-testid={`tree-wildcard-${path}`}
+            onClick={(e) => { e.stopPropagation(); onSelect(`${path}[*]`); }}
+            style={{ marginLeft: 6, padding: "1px 4px", fontSize: 10, background: selectedPath === `${path}[*]` ? "#1a3a4a" : "#142028", border: "1px solid #2d4a5e", borderRadius: 3, cursor: "pointer", color: "#9bd0e0" }}
+            title={`Bruk ${path}[*] (alle elementer)`}
+          >
+            [*]
+          </span>
+        ) : null}
+        {open ? (
+          <div style={{ marginLeft: 16 }}>
+            {value.map((item, i) => {
+              const childPath = `${path}[${i}]`;
+              return (
+                <div key={i}>
+                  <span style={{ opacity: 0.6 }}>{i}: </span>
+                  <JsonTreeNode value={item} path={childPath} selectedPath={selectedPath} onSelect={onSelect} defaultOpen={false} />
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </span>
+    );
+  }
+
+  // Plain object
+  const entries = Object.entries(value as Record<string, unknown>);
+  return (
+    <span>
+      <span
+        data-testid={`tree-node-${path}`}
+        onClick={(e) => { e.stopPropagation(); onSelect(path); setOpen((o) => !o); }}
+        style={baseRowStyle}
+      >
+        {`{${open ? "" : `${entries.length}`}}`}
+      </span>
+      {open ? (
+        <div style={{ marginLeft: 16 }}>
+          {entries.map(([k, v]) => {
+            const childPath = `${path}${pathSegmentForKey(k)}`;
+            return (
+              <div key={k}>
+                <span
+                  data-testid={`tree-key-${childPath}`}
+                  onClick={(e) => { e.stopPropagation(); onSelect(childPath); }}
+                  style={{ color: "#9bd0e0", cursor: "pointer", padding: "1px 2px", borderRadius: 2, background: selectedPath === childPath ? "#1a3a4a" : "transparent" }}
+                  title={`Velg ${childPath}`}
+                >
+                  {k}
+                </span>
+                <span style={{ opacity: 0.5 }}>: </span>
+                <JsonTreeNode value={v} path={childPath} selectedPath={selectedPath} onSelect={onSelect} defaultOpen={typeof v !== "object" || v === null} />
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
+// ------------------------------------------------------------------
+// Task #490 — WebhookInboxPanel: global oversikt over alle innkomne
+// webhooks på tvers av connectors. Filter på connector og status,
+// utvidbar rad for rå payload + last_error, "Prøv igjen"-knapp.
+// ------------------------------------------------------------------
+function WebhookInboxPanel({ installed, installedById }: {
+  installed: InstalledConnector[];
+  installedById: Map<string, InstalledConnector>;
+}) {
+  const qc = useQueryClient();
+  const [connectorFilter, setConnectorFilter] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<InboxStatusFilter>("all");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [replayResult, setReplayResult] = useState<Record<string, { ok: boolean; message: string }>>({});
+
+  const queryKey = ["/api/admin/connectors/inbox", { connectorId: connectorFilter, status: statusFilter }];
+  const inboxQ = useQuery<{ inbox: InboxItem[] }>({
+    queryKey,
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (connectorFilter) params.set("connectorId", connectorFilter);
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      const qs = params.toString();
+      return api(`/api/admin/connectors/inbox${qs ? `?${qs}` : ""}`);
+    },
+  });
+
+  const replayM = useMutation({
+    mutationFn: (inboxId: string) =>
+      api<{ status: "processed" | "failed" | "dead" }>(`/api/admin/connectors/inbox/${inboxId}/replay`, { method: "POST" }),
+    onSuccess: (res, inboxId) => {
+      setReplayResult((prev) => ({
+        ...prev,
+        [inboxId]: { ok: res.status === "processed", message: `Resultat: ${res.status}` },
+      }));
+      qc.invalidateQueries({ queryKey: ["/api/admin/connectors/inbox"] });
+    },
+    onError: (_err, inboxId) => {
+      setReplayResult((prev) => ({ ...prev, [inboxId]: { ok: false, message: "Replay feilet" } }));
+    },
+  });
+
+  const rows = inboxQ.data?.inbox ?? [];
+  const counts = useMemo(() => {
+    const byStatus: Record<string, number> = {};
+    for (const r of rows) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
+    return byStatus;
+  }, [rows]);
+
+  return (
+    <Card title="Webhook-innboks (på tvers av connectors)">
+      <div style={{ display: "grid", gap: 12 }} data-testid="panel-webhook-inbox">
+        {/* Filter-rad */}
+        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+            <span style={{ opacity: 0.75 }}>Connector:</span>
+            <select
+              data-testid="select-inbox-connector-filter"
+              value={connectorFilter}
+              onChange={(e) => setConnectorFilter(e.target.value)}
+              style={{ padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4 }}
+            >
+              <option value="">Alle</option>
+              {installed.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.displayName ?? i.provider} ({i.provider})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+            <span style={{ opacity: 0.75 }}>Status:</span>
+            <select
+              data-testid="select-inbox-status-filter"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as InboxStatusFilter)}
+              style={{ padding: 6, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 4 }}
+            >
+              <option value="all">Alle</option>
+              <option value="pending">pending</option>
+              <option value="processing">processing</option>
+              <option value="processed">processed</option>
+              <option value="failed">failed</option>
+              <option value="dead">dead</option>
+            </select>
+          </label>
+          <button
+            data-testid="button-inbox-refresh"
+            onClick={() => qc.invalidateQueries({ queryKey: ["/api/admin/connectors/inbox"] })}
+            style={{ padding: "6px 12px", borderRadius: 4, border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee", cursor: "pointer" }}
+          >Oppdater</button>
+          <span data-testid="text-inbox-summary" style={{ marginLeft: "auto", fontSize: 12, opacity: 0.75 }}>
+            {rows.length} rader
+            {Object.keys(counts).length > 0 ? (
+              <> · {Object.entries(counts).map(([s, n]) => `${s}: ${n}`).join(" · ")}</>
+            ) : null}
+          </span>
+        </div>
+
+        {inboxQ.isLoading ? <LoadingPanel label="Laster webhook-innboks…" /> : null}
+        {inboxQ.isError ? <ErrorBanner detail="Kunne ikke laste webhook-innboks." /> : null}
+
+        {/* Rad-liste */}
+        <div style={{ display: "grid", gap: 4 }}>
+          {/* Header */}
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "100px 180px 200px 1fr 60px 140px 110px",
+            gap: 8, padding: "6px 8px", fontSize: 11, textTransform: "uppercase",
+            opacity: 0.6, borderBottom: "1px solid #1f2d3d",
+          }}>
+            <span>Status</span>
+            <span>Connector</span>
+            <span>Event-type</span>
+            <span>Last error</span>
+            <span>Retries</span>
+            <span>Mottatt</span>
+            <span></span>
+          </div>
+
+          {rows.map((it) => {
+            const conn = installedById.get(it.connectorId);
+            const isExpanded = expandedId === it.id;
+            const isFailed = it.status === "failed" || it.status === "dead";
+            const replayState = replayResult[it.id];
+            return (
+              <div key={it.id} data-testid={`row-inbox-${it.id}`} style={{ background: "#0e1620", borderRadius: 4 }}>
+                <div style={{
+                  display: "grid",
+                  gridTemplateColumns: "100px 180px 200px 1fr 60px 140px 110px",
+                  gap: 8, padding: "8px", fontSize: 12, alignItems: "center",
+                }}>
+                  <StatusPill tone={it.status === "processed" ? "ok" : isFailed ? "crit" : "warn"}>
+                    {it.status}
+                  </StatusPill>
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {conn?.displayName ?? conn?.provider ?? it.provider}
+                    <span style={{ opacity: 0.6 }}> · {it.kind}</span>
+                  </span>
+                  <span style={{ opacity: 0.85, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {it.eventType ?? "—"}
+                  </span>
+                  <span
+                    style={{ color: isFailed ? "#ef9c9c" : "#cde3ee", opacity: it.lastError ? 0.9 : 0.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                    title={it.lastError ?? undefined}
+                    data-testid={`text-inbox-error-${it.id}`}
+                  >
+                    {it.lastError ?? "—"}
+                  </span>
+                  <span data-testid={`text-inbox-retries-${it.id}`}>{it.retries}</span>
+                  <span style={{ opacity: 0.7 }}>{new Date(it.createdAt).toLocaleString("nb-NO")}</span>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <button
+                      data-testid={`button-inbox-toggle-${it.id}`}
+                      onClick={() => setExpandedId(isExpanded ? null : it.id)}
+                      style={{ padding: "4px 8px", border: "1px solid #2d4a5e", background: "#0a1218", color: "#cde3ee", borderRadius: 3, fontSize: 11, cursor: "pointer" }}
+                    >{isExpanded ? "Skjul" : "Vis"}</button>
+                    {it.status !== "processed" ? (
+                      <button
+                        data-testid={`button-inbox-retry-${it.id}`}
+                        onClick={() => replayM.mutate(it.id)}
+                        disabled={replayM.isPending && replayM.variables === it.id}
+                        style={{ padding: "4px 8px", border: "1px solid #2d4a5e", background: "#143047", color: "#cde3ee", borderRadius: 3, fontSize: 11, cursor: "pointer" }}
+                      >Prøv igjen</button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {replayState ? (
+                  <div
+                    data-testid={`text-inbox-replay-result-${it.id}`}
+                    style={{ padding: "0 8px 6px", fontSize: 11, color: replayState.ok ? "#7be07b" : "#ef9c9c" }}
+                  >
+                    {replayState.ok ? "✓" : "✗"} {replayState.message}
+                  </div>
+                ) : null}
+
+                {isExpanded ? (
+                  <div style={{ padding: "8px 8px 12px", display: "grid", gap: 8, borderTop: "1px solid #1f2d3d" }}>
+                    {it.lastError ? (
+                      <div>
+                        <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>Feilmelding</div>
+                        <pre style={{
+                          margin: 0, padding: 8, background: "#1a0e0e", border: "1px solid #3a1414",
+                          color: "#eecdcd", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap", maxHeight: 160, overflow: "auto",
+                        }} data-testid={`pre-inbox-error-${it.id}`}>{it.lastError}</pre>
+                      </div>
+                    ) : null}
+                    <div>
+                      <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>
+                        Rå payload {it.externalEventId ? `(external_event_id: ${it.externalEventId})` : ""}
+                      </div>
+                      <pre
+                        data-testid={`pre-inbox-payload-${it.id}`}
+                        style={{
+                          margin: 0, padding: 8, background: "#0a1218", border: "1px solid #1f2d3d",
+                          color: "#cde3ee", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap",
+                          maxHeight: 320, overflow: "auto", fontFamily: "monospace",
+                        }}
+                      >{formatJson(it.rawPayload)}</pre>
+                    </div>
+                    {it.rawHeaders && Object.keys(it.rawHeaders).length > 0 ? (
+                      <div>
+                        <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>Headers</div>
+                        <pre style={{
+                          margin: 0, padding: 8, background: "#0a1218", border: "1px solid #1f2d3d",
+                          color: "#cde3ee", borderRadius: 3, fontSize: 11, whiteSpace: "pre-wrap",
+                          maxHeight: 160, overflow: "auto", fontFamily: "monospace",
+                        }}>{formatJson(it.rawHeaders)}</pre>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+
+          {!inboxQ.isLoading && rows.length === 0 ? (
+            <span style={{ opacity: 0.6, padding: 12, textAlign: "center" }} data-testid="text-inbox-empty">
+              Ingen webhook-events {connectorFilter || statusFilter !== "all" ? "med valgte filter" : "mottatt ennå"}.
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function formatJson(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+// Task #514 — Modal som viser hele payloaden bak en feilet mapping. Lar
+// admin klikke i JSON-treet for å plukke ny sourcePath, kopiere stien,
+// oppdatere eksisterende mapping, eller lagre den som en ny mapping ved
+// siden av den gamle (nyttig hvis leverandøren støtter to varianter).
+function FailurePayloadModal({
+  connectorId,
+  mapping,
+  inboxId,
+  onClose,
+}: {
+  connectorId: string;
+  mapping: WebhookMapping;
+  inboxId: string;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const [pickedPath, setPickedPath] = useState<string>(mapping.sourcePath);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const inboxQ = useQuery<{ inbox: InboxItem }>({
+    queryKey: [`/api/admin/connectors/inbox/${inboxId}`],
+    queryFn: () => api(`/api/admin/connectors/inbox/${inboxId}`),
+  });
+  const inbox = inboxQ.data?.inbox;
+  const payload = inbox?.rawPayload ?? null;
+
+  // Live-eval for valgt sti mot full payload — gir umiddelbar feedback
+  // på om den nye stien faktisk gir en verdi før admin lagrer.
+  const liveQ = useQuery<{ ok: boolean; raw?: unknown; value?: unknown; error?: string }>({
+    queryKey: ["mapping-evaluate", pickedPath, mapping.transform, inboxId],
+    queryFn: () => api("/api/admin/connectors/mappings/evaluate-path", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ payload, path: pickedPath, transform: mapping.transform }),
+    }),
+    enabled: payload !== null && pickedPath.length > 0 && pickedPath !== "$",
+    staleTime: 0,
+    retry: false,
+  });
+
+  const updateM = useMutation({
+    mutationFn: () => api(`/api/admin/connectors/mappings/${mapping.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sourcePath: pickedPath }),
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connectorId}/mappings`] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connectorId}/mappings/health`] });
+      onClose();
+    },
+    onError: (err) => setActionError(`Kunne ikke oppdatere: ${(err as Error).message}`),
+  });
+
+  const createM = useMutation({
+    mutationFn: () => api(`/api/admin/connectors/${connectorId}/mappings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        sourceEventType: mapping.sourceEventType,
+        sourcePath: pickedPath,
+        targetEvent: mapping.targetEvent,
+        transform: mapping.transform,
+        isActive: true,
+      }),
+    }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connectorId}/mappings`] });
+      qc.invalidateQueries({ queryKey: [`/api/admin/connectors/${connectorId}/mappings/health`] });
+      onClose();
+    },
+    onError: (err) => setActionError(`Kunne ikke lagre: ${(err as Error).message}`),
+  });
+
+  async function copyPath() {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(pickedPath);
+      } else {
+        // Fallback for usikre kontekster — bruk en midlertidig textarea.
+        const ta = document.createElement("textarea");
+        ta.value = pickedPath;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setCopyState("copied");
+      window.setTimeout(() => setCopyState("idle"), 1500);
+    } catch {
+      setCopyState("error");
+      window.setTimeout(() => setCopyState("idle"), 1500);
+    }
+  }
+
+  const liveValueText = (() => {
+    if (payload === null) return "— ingen payload —";
+    if (pickedPath === "$" || pickedPath.length === 0) return "— velg felt i treet —";
+    if (liveQ.isLoading) return "evaluerer…";
+    if (!liveQ.data) return "";
+    if (!liveQ.data.ok) return `feil: ${liveQ.data.error ?? "ukjent"}`;
+    const v = liveQ.data.value;
+    if (v === undefined) return "undefined";
+    if (v === null) return "null";
+    if (typeof v === "string") return JSON.stringify(v);
+    if (Array.isArray(v) || typeof v === "object") return JSON.stringify(v);
+    return String(v);
+  })();
+
+  const pathChanged = pickedPath !== mapping.sourcePath && pickedPath !== "$" && pickedPath.length > 0;
+  const liveValueOk = liveQ.data?.ok && liveQ.data.value !== undefined && liveQ.data.value !== null;
+
+  return (
+    <div
+      data-testid="modal-failure-payload"
+      onClick={onClose}
+      style={{
+        position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)",
+        display: "flex", alignItems: "center", justifyContent: "center",
+        zIndex: 1000, padding: 24,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "#0e1620", border: "1px solid #2d4a5e", borderRadius: 6,
+          width: "min(960px, 100%)", maxHeight: "90vh", display: "flex",
+          flexDirection: "column", color: "#cde3ee",
+        }}
+      >
+        {/* Header */}
+        <div style={{
+          display: "flex", justifyContent: "space-between", alignItems: "flex-start",
+          padding: "12px 16px", borderBottom: "1px solid #1f2d3d",
+        }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: 14 }}>Debug feilet mapping</h3>
+            <div style={{ fontSize: 12, opacity: 0.75, marginTop: 4 }}>
+              <code>{mapping.sourceEventType}</code> →{" "}
+              <code>{mapping.targetEvent}</code> · transform:{" "}
+              <code>{mapping.transform}</code>
+            </div>
+            <div style={{ fontSize: 11, opacity: 0.6, marginTop: 2 }}>
+              Inbox-id: <code>{inboxId}</code>
+              {inbox?.eventType ? <> · event-type: <code>{inbox.eventType}</code></> : null}
+              {inbox?.createdAt ? <> · mottatt: {new Date(inbox.createdAt).toLocaleString("nb-NO")}</> : null}
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="button-close-failure-payload"
+            onClick={onClose}
+            style={{
+              padding: "4px 10px", border: "1px solid #2d4a5e", background: "#0a1218",
+              color: "#cde3ee", borderRadius: 3, fontSize: 12, cursor: "pointer",
+            }}
+          >Lukk</button>
+        </div>
+
+        {/* Body */}
+        <div style={{ padding: 16, overflow: "auto", display: "grid", gap: 12 }}>
+          {inboxQ.isLoading ? <LoadingPanel label="Henter full payload…" /> : null}
+          {inboxQ.isError ? <ErrorBanner detail="Kunne ikke laste inbox-rad." /> : null}
+
+          {payload !== null ? (
+            <>
+              <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 8, alignItems: "start" }}>
+                <div style={{ fontSize: 12, opacity: 0.7 }}>Nåværende sourcePath</div>
+                <code data-testid="text-current-source-path" style={{ fontSize: 12 }}>{mapping.sourcePath}</code>
+
+                <div style={{ fontSize: 12, opacity: 0.7 }}>Valgt ny sourcePath</div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <input
+                    data-testid="input-picked-source-path"
+                    value={pickedPath}
+                    onChange={(e) => setPickedPath(e.target.value)}
+                    style={{
+                      flex: 1, padding: 6, background: "#0a1218", border: "1px solid #1f2d3d",
+                      color: "#cde3ee", borderRadius: 4, fontFamily: "monospace", fontSize: 12,
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-testid="button-copy-source-path"
+                    onClick={copyPath}
+                    title="Kopier valgt sti til utklippstavla"
+                    style={{
+                      padding: "6px 10px", border: "1px solid #2d4a5e", background: "#143047",
+                      color: "#cde3ee", borderRadius: 4, fontSize: 12, cursor: "pointer", whiteSpace: "nowrap",
+                    }}
+                  >
+                    {copyState === "copied" ? "✓ Kopiert" : copyState === "error" ? "✗ Feil" : "Kopier sti"}
+                  </button>
+                </div>
+
+                <div style={{ fontSize: 12, opacity: 0.7 }}>Live verdi</div>
+                <code data-testid="text-failure-live-value" style={{ fontSize: 12, color: liveValueOk ? "#7be07b" : "#e0c97b" }}>
+                  {liveValueText}
+                </code>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 4 }}>
+                  Full payload — klikk i treet for å bygge sti
+                </div>
+                <div
+                  data-testid="failure-json-tree"
+                  style={{
+                    padding: 8, background: "#0a1218", border: "1px solid #1f2d3d", borderRadius: 4,
+                    fontFamily: "monospace", fontSize: 12, maxHeight: 360, overflow: "auto",
+                  }}
+                >
+                  <JsonTreeNode
+                    value={payload}
+                    path="$"
+                    selectedPath={pickedPath}
+                    onSelect={(p) => setPickedPath(p)}
+                  />
+                </div>
+              </div>
+            </>
+          ) : null}
+
+          {actionError ? (
+            <div data-testid="text-failure-action-error" style={{ color: "#ef9c9c", fontSize: 12 }}>
+              {actionError}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Footer-handlinger */}
+        <div style={{
+          display: "flex", justifyContent: "flex-end", gap: 8,
+          padding: "10px 16px", borderTop: "1px solid #1f2d3d",
+        }}>
+          <button
+            type="button"
+            data-testid="button-update-mapping-from-debug"
+            onClick={() => { setActionError(null); updateM.mutate(); }}
+            disabled={!pathChanged || updateM.isPending || createM.isPending}
+            style={{
+              padding: "6px 12px", border: "1px solid #2d4a5e",
+              background: pathChanged ? "#143047" : "#0a1218",
+              color: "#cde3ee", borderRadius: 4, fontSize: 12,
+              cursor: pathChanged ? "pointer" : "not-allowed", opacity: pathChanged ? 1 : 0.5,
+            }}
+          >
+            {updateM.isPending ? "Oppdaterer…" : "Oppdater eksisterende mapping"}
+          </button>
+          <button
+            type="button"
+            data-testid="button-create-mapping-from-debug"
+            onClick={() => { setActionError(null); createM.mutate(); }}
+            disabled={!pathChanged || updateM.isPending || createM.isPending}
+            style={{
+              padding: "6px 12px", border: "1px solid #2d5e3a",
+              background: pathChanged ? "#10241a" : "#0a1218",
+              color: "#cde3ee", borderRadius: 4, fontSize: 12,
+              cursor: pathChanged ? "pointer" : "not-allowed", opacity: pathChanged ? 1 : 0.5,
+            }}
+          >
+            {createM.isPending ? "Lagrer…" : "Lagre som ny mapping"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default Integrasjoner;

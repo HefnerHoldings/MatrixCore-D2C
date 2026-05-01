@@ -1,4 +1,4 @@
-import type { Express, Request } from "express";
+import type { Express, Request, Response } from "express";
 import { storage } from "../storage";
 import { requireAdmin, requireSuperAdmin } from "../auth";
 import { db } from "../db";
@@ -10,15 +10,75 @@ import crypto from "node:crypto";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
 import { sendUserInviteEmail } from "../email";
+import { grantFrontAccess, listFrontUsersByUser } from "../storage/fronts";
+
+// Task #480 — owner-eller-superadmin guard for invite-flyt.
+// Front-eiere må kunne invitere medlemmer til sine egne fronter.
+// Returnerer settet av frontIds inviter har owner-rolle på (Set<string>),
+// eller "*" som sentinel for super-admin (alle fronter).
+async function getInviterScope(userId: string, isSuper: boolean): Promise<Set<string> | "*"> {
+  if (isSuper) return "*";
+  const grants = await listFrontUsersByUser(userId);
+  return new Set(grants.filter((g) => g.role === "owner").map((g) => g.frontId));
+}
+
+// Pure validator for invite-payload mot inviters scope.
+// Eksportert for unit-tester (server/routes/admin-invites.test.ts).
+export type InviteAuthCheck =
+  | { ok: true }
+  | { ok: false; status: 403; reason: "role_not_allowed" | "front_outside_scope"; detail?: string };
+
+export function checkInviteAuth(input: {
+  scope: Set<string> | "*";
+  role: string;
+  frontRoles?: { frontId: string }[];
+}): InviteAuthCheck {
+  if (input.scope === "*") return { ok: true };
+  if (input.role === "superadmin" || input.role === "admin") {
+    return { ok: false, status: 403, reason: "role_not_allowed" };
+  }
+  if (input.frontRoles && input.frontRoles.length > 0) {
+    const outside = input.frontRoles.filter((fr) => !(input.scope as Set<string>).has(fr.frontId));
+    if (outside.length > 0) {
+      return { ok: false, status: 403, reason: "front_outside_scope", detail: String(outside.length) };
+    }
+  }
+  return { ok: true };
+}
+
+async function requireInviter(req: Request, res: Response): Promise<{ userId: string; scope: Set<string> | "*" } | null> {
+  const userId = req.session?.userId;
+  if (!userId) {
+    res.status(401).json({ error: "Ikke innlogget" });
+    return null;
+  }
+  const isSuper = req.session?.role === "superadmin";
+  const scope = await getInviterScope(userId, isSuper);
+  if (scope !== "*" && scope.size === 0) {
+    res.status(403).json({ error: "Bare super-admin eller front-eiere kan invitere medlemmer" });
+    return null;
+  }
+  return { userId, scope };
+}
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const inviteRoles = ["admin", "superadmin", "viewer", "editor", "marketer"] as const;
 
+// Task #480 — per-front rolle-tildelinger som påføres ved aksept.
+const frontRoleEnum = ["owner", "editor", "viewer", "custom"] as const;
+const frontRoleEntrySchema = z.object({
+  frontId: z.string().min(1),
+  role: z.enum(frontRoleEnum),
+  customLabel: z.string().max(100).optional(),
+});
+type FrontRoleEntry = z.infer<typeof frontRoleEntrySchema>;
+
 const createInviteSchema = z.object({
   email: z.string().email("Ugyldig e-postadresse"),
   role: z.enum(inviteRoles).default("viewer"),
   displayName: z.string().max(100).optional(),
+  frontRoles: z.array(frontRoleEntrySchema).optional(),
 });
 
 const acceptInviteSchema = z.object({
@@ -58,25 +118,55 @@ function publicInvite(invite: Awaited<ReturnType<typeof storage.getUserInviteByT
 }
 
 export function registerAdminInviteRoutes(app: Express) {
-  // Liste over alle invitasjoner (siste først)
-  app.get("/api/admin/invites", requireAdmin, async (_req, res) => {
+  // Liste over invitasjoner — super-admin ser alle. Front-eiere ser kun
+  // invitasjoner de selv har sendt eller som dekker en av deres egne fronter.
+  app.get("/api/admin/invites", requireAdmin, async (req, res) => {
     try {
+      const inviter = await requireInviter(req, res);
+      if (!inviter) return;
       const invites = await storage.listUserInvites();
-      res.json(invites.map(publicInvite));
+      const filtered = inviter.scope === "*"
+        ? invites
+        : invites.filter((inv) => {
+            if (inv.invitedByUserId === inviter.userId) return true;
+            const fronts = ((inv.frontRoles as FrontRoleEntry[] | null) ?? []).map((fr) => fr.frontId);
+            return fronts.some((f) => (inviter.scope as Set<string>).has(f));
+          });
+      res.json(filtered.map(publicInvite));
     } catch (error) {
       logger.error("Admin", "Kunne ikke hente invitasjoner", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente invitasjoner" });
     }
   });
 
-  // Opprett ny invitasjon — kun superadmin (matcher admin-users-endpoint)
-  app.post("/api/admin/invites", requireSuperAdmin, async (req, res) => {
+  // Opprett ny invitasjon — super-admin eller front-eier.
+  // Front-eiere kan kun gi roller til fronter de selv eier (server-side
+  // validering nedenfor). Super-admin kan invitere til hva som helst og
+  // bruke globale roller (admin/superadmin); ikke-super-admin er begrenset
+  // til viewer/editor/marketer for å unngå privilegie-eskalering.
+  app.post("/api/admin/invites", requireAdmin, async (req, res) => {
     try {
+      const inviter = await requireInviter(req, res);
+      if (!inviter) return; // already wrote response
       const parsed = createInviteSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
-      const { email, role, displayName } = parsed.data;
+      const { email, role, displayName, frontRoles } = parsed.data;
+
+      // Privilegie-tak for ikke-super-admin: kan ikke utstede admin/superadmin
+      if (inviter.scope !== "*" && (role === "superadmin" || role === "admin")) {
+        return res.status(403).json({ error: "Bare super-admin kan invitere admins" });
+      }
+      // Per-front roller må være innenfor inviters scope
+      if (inviter.scope !== "*" && frontRoles && frontRoles.length > 0) {
+        const outside = frontRoles.filter((fr) => !(inviter.scope as Set<string>).has(fr.frontId));
+        if (outside.length > 0) {
+          return res.status(403).json({
+            error: `Du har ikke owner-tilgang til ${outside.length} av valgte fronter`,
+          });
+        }
+      }
 
       // Bruker finnes allerede?
       const existing = await db.select().from(users).where(eq(users.email, email)).limit(1);
@@ -107,6 +197,8 @@ export function registerAdminInviteRoutes(app: Express) {
         invitedByUserId: req.session.userId ?? null,
         invitedByEmail: inviterEmail,
         expiresAt,
+        // Task #480 — per-front roller påføres ved aksept
+        frontRoles: frontRoles && frontRoles.length > 0 ? frontRoles : null,
       });
 
       const acceptUrl = buildAcceptUrl(req, token);
@@ -135,12 +227,23 @@ export function registerAdminInviteRoutes(app: Express) {
     }
   });
 
-  // Send invitasjons-e-posten på nytt
-  app.post("/api/admin/invites/:id/resend", requireSuperAdmin, async (req, res) => {
+  // Send invitasjons-e-posten på nytt — super-admin eller front-eier
+  // som opprettet den (eller som eier en av invite.frontRoles-frontene).
+  app.post("/api/admin/invites/:id/resend", requireAdmin, async (req, res) => {
     try {
+      const inviter = await requireInviter(req, res);
+      if (!inviter) return;
       const { id } = req.params;
       const invite = await storage.getUserInviteById(id);
       if (!invite) return res.status(404).json({ error: "Invitasjon ikke funnet" });
+      if (inviter.scope !== "*") {
+        const inviteFronts = ((invite.frontRoles as FrontRoleEntry[] | null) ?? []).map((fr) => fr.frontId);
+        const ownsSome = inviteFronts.some((f) => (inviter.scope as Set<string>).has(f));
+        const isInviter = invite.invitedByUserId === inviter.userId;
+        if (!isInviter && !ownsSome) {
+          return res.status(403).json({ error: "Du har ikke tilgang til denne invitasjonen" });
+        }
+      }
       if (invite.acceptedAt) return res.status(400).json({ error: "Invitasjonen er allerede akseptert" });
       if (invite.revokedAt) return res.status(400).json({ error: "Invitasjonen er trukket tilbake" });
 
@@ -168,12 +271,22 @@ export function registerAdminInviteRoutes(app: Express) {
     }
   });
 
-  // Trekk tilbake invitasjon
-  app.delete("/api/admin/invites/:id", requireSuperAdmin, async (req, res) => {
+  // Trekk tilbake invitasjon — super-admin eller front-eier
+  app.delete("/api/admin/invites/:id", requireAdmin, async (req, res) => {
     try {
+      const inviter = await requireInviter(req, res);
+      if (!inviter) return;
       const { id } = req.params;
       const invite = await storage.getUserInviteById(id);
       if (!invite) return res.status(404).json({ error: "Invitasjon ikke funnet" });
+      if (inviter.scope !== "*") {
+        const inviteFronts = ((invite.frontRoles as FrontRoleEntry[] | null) ?? []).map((fr) => fr.frontId);
+        const ownsSome = inviteFronts.some((f) => (inviter.scope as Set<string>).has(f));
+        const isInviter = invite.invitedByUserId === inviter.userId;
+        if (!isInviter && !ownsSome) {
+          return res.status(403).json({ error: "Du har ikke tilgang til denne invitasjonen" });
+        }
+      }
       if (invite.acceptedAt) return res.status(400).json({ error: "Invitasjonen er allerede akseptert" });
       const updated = await storage.revokeUserInvite(id);
       logAudit(req, "delete", "user_invite", id, { email: invite.email });
@@ -246,6 +359,24 @@ export function registerAdminInviteRoutes(app: Express) {
       });
 
       await storage.acceptUserInvite(invite.id, created.id);
+
+      // Task #480 — påfør per-front roller fra invitasjonen.
+      const inviteFrontRoles = (invite.frontRoles as FrontRoleEntry[] | null) ?? null;
+      if (inviteFrontRoles && Array.isArray(inviteFrontRoles)) {
+        for (const fr of inviteFrontRoles) {
+          try {
+            await grantFrontAccess({
+              userId: created.id,
+              frontId: fr.frontId,
+              role: fr.role,
+              customLabel: fr.customLabel ?? null,
+              grantedBy: invite.invitedByUserId,
+            });
+          } catch (err) {
+            logger.error("Auth", "Kunne ikke påføre front-rolle ved aksept", { frontId: fr.frontId, error: String(err) });
+          }
+        }
+      }
 
       // Logg inn brukeren med en gang slik at de havner i admin-panelet
       req.session.userId = created.id;

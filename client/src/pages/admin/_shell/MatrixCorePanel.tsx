@@ -1,4 +1,5 @@
 import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav, useNerveHubSelect, useNerveNavSelect } from "./_shell";
+import FrontOnboardingChecklist from "./FrontOnboardingChecklist";
 import type { HubKey } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError } from "./_states";
 import PulseToppen from "./_PulseToppen";
@@ -345,6 +346,9 @@ export default function MatrixCorePanel() {
       )}
 
       <PulseToppen />
+
+      {/* Task #483 — onboarding-sjekkliste for fronter med åpne provisjonerings-steg. */}
+      <FrontOnboardingChecklist />
 
       <div>
         <div className="flex items-center justify-between mb-3">

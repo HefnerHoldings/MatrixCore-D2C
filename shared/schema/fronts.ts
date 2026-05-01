@@ -94,13 +94,60 @@ export const fronts = pgTable("fronts", {
   defaultCheckoutType: text("default_checkout_type").default("standard"),
   isDefault: boolean("is_default").default(false),
   isActive: boolean("is_active").default(true),
+  // Task #483 — Front-provisjonering.
+  // Eget admin-domene (admin.kunde.no) for hvit-merket admin.
+  customAdminDomain: text("custom_admin_domain"),
+  // SSL-status: "pending" | "verifying" | "active" | "failed".
+  sslStatus: text("ssl_status").default("pending"),
+  // Når sertifikatet utløper (Let's Encrypt = 90 dager).
+  sslCertExpiresAt: timestamp("ssl_cert_expires_at"),
+  // Steg-status fra setup-wizard. Form: { stepId: { done, skipped, completedAt, data? } }
+  provisioningProgress: jsonb("provisioning_progress").default(sql`'{}'::jsonb`),
+  // Hvit-merket admin-konfigurasjon: { adminLogoUrl, adminPrimaryColor, adminFaviconUrl, ... }
+  whiteLabelConfig: jsonb("white_label_config").default(sql`'{}'::jsonb`),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("fronts_slug_idx").on(table.slug),
   index("fronts_domain_idx").on(table.domain),
   index("fronts_active_idx").on(table.isActive),
+  index("fronts_admin_domain_idx").on(table.customAdminDomain),
 ]);
+
+// Task #483 — SSL-status enum (lese-side; kolonnen er en text-kolonne for
+// fleksibilitet, men kode må bruke disse konstantene).
+export const FRONT_SSL_STATUSES = ["pending", "verifying", "active", "failed"] as const;
+export type FrontSslStatus = typeof FRONT_SSL_STATUSES[number];
+
+// Task #483 — Provisjonerings-stegene. ID-er er stabile kontrakter —
+// `provisioningProgress`-jsonb indekseres på dem.
+export const FRONT_PROVISIONING_STEPS = [
+  { id: "company",    label: "Firma",                required: true },
+  { id: "domain",     label: "Domene",               required: false },
+  { id: "design",     label: "Design",               required: false },
+  { id: "payments",   label: "Betalinger",           required: false },
+  { id: "mail",       label: "Mail / SMS",           required: false },
+  { id: "accounting", label: "Kobling til regnskap", required: false },
+] as const;
+export type FrontProvisioningStepId = typeof FRONT_PROVISIONING_STEPS[number]["id"];
+
+// Hvert steg lagrer { done, skipped, completedAt, data } i jsonb.
+export interface FrontProvisioningStepEntry {
+  done: boolean;
+  skipped: boolean;
+  completedAt?: string;
+  data?: Record<string, unknown>;
+}
+export type FrontProvisioningProgress = Partial<Record<FrontProvisioningStepId, FrontProvisioningStepEntry>>;
+
+// Hvit-merket admin-config (alle felt valgfri).
+export interface FrontWhiteLabelConfig {
+  adminLogoUrl?: string | null;
+  adminPrimaryColor?: string | null;
+  adminFaviconUrl?: string | null;
+  // Eventuell egen tagline som vises i admin-shell.
+  adminTagline?: string | null;
+}
 
 export const insertFrontSchema = createInsertSchema(fronts).omit({
   id: true,
@@ -441,3 +488,289 @@ export const insertEmailOutboxSchema = createInsertSchema(emailOutbox).omit({
 });
 export type InsertEmailOutbox = z.infer<typeof insertEmailOutboxSchema>;
 export type EmailOutbox = typeof emailOutbox.$inferSelect;
+
+// =====================================================================
+// front_users — Task #480: Per-front rolle-tilordning. Én rad = én
+// (bruker, front)-tilgang med rolle. Superadmin (users.role === "superadmin")
+// trenger ingen rad — har implisitt tilgang til alle fronter.
+// Roller: "owner" (Eier), "editor" (Redaktør), "viewer" (Leser),
+// "custom" (Tilpasset — fri-tekst i `customLabel`).
+// =====================================================================
+export const FRONT_USER_ROLES = ["owner", "editor", "viewer", "custom"] as const;
+export type FrontUserRole = typeof FRONT_USER_ROLES[number];
+
+export const frontUsers = pgTable("front_users", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  frontId: varchar("front_id").notNull(),
+  role: text("role").notNull().default("owner"),
+  // Fri-tekst rolle-etikett når role === "custom" (vises i UI istedenfor
+  // den faste rollen). Null for standard-roller.
+  customLabel: text("custom_label"),
+  grantedAt: timestamp("granted_at").defaultNow().notNull(),
+  grantedBy: varchar("granted_by"),
+}, (table) => [
+  uniqueIndex("front_users_user_front_uq").on(table.userId, table.frontId),
+  index("front_users_user_idx").on(table.userId),
+  index("front_users_front_idx").on(table.frontId),
+]);
+
+export const insertFrontUserSchema = createInsertSchema(frontUsers).omit({
+  id: true,
+  grantedAt: true,
+});
+export type InsertFrontUser = z.infer<typeof insertFrontUserSchema>;
+export type FrontUser = typeof frontUsers.$inferSelect;
+
+// =====================================================================
+// THEME- OG BLOKK-SYSTEM PER FRONT — Task #482
+//
+// `themes` lagrer gjenbrukbare tema-templater (built_in eller custom). Hver
+// front kan velge ett aktivt tema og overstyre enkeltverdier per front via
+// `front_theme_overrides`. Block-biblioteket er flyttet ut av React-koden
+// til `block_definitions` så nye blokk-typer kan legges til uten release;
+// admin kan lage egne `block_variants` med justerte standardverdier.
+// =====================================================================
+
+export const THEME_KINDS = ["built_in", "custom"] as const;
+export type ThemeKind = typeof THEME_KINDS[number];
+
+// Strukturert form av et tema. JSONB i DB, men typed for TS-konsumenter.
+export interface ThemeDefinition {
+  fonts: {
+    heading: string;     // CSS font-family stack
+    body: string;
+    scale: number;       // 0.875 - 1.25, multiplier på base-font
+  };
+  colors: {
+    primary: string;     // Hex
+    secondary: string;
+    accent: string;
+    background: string;
+    surface: string;
+    text: string;
+    muted: string;
+    border: string;
+  };
+  radius: {
+    sm: number;          // px
+    md: number;
+    lg: number;
+  };
+  shadows: {
+    card: string;        // CSS box-shadow value
+    button: string;
+  };
+  buttons: {
+    style: "rounded" | "pill" | "square";
+    weight: "regular" | "medium" | "bold";
+  };
+  hero: {
+    style: "fullbleed" | "split" | "minimal" | "magazine";
+    overlay: number;     // 0-100, % bg overlay opacity
+  };
+}
+
+export const themes = pgTable("themes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  description: text("description"),
+  kind: text("kind").notNull().default("custom"),  // ThemeKind
+  // Strukturert ThemeDefinition-objekt (se interface over).
+  definition: jsonb("definition").notNull().default(sql`'{}'::jsonb`),
+  previewImageUrl: text("preview_image_url"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("themes_kind_idx").on(table.kind),
+  index("themes_slug_idx").on(table.slug),
+]);
+
+export const insertThemeSchema = createInsertSchema(themes).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertTheme = z.infer<typeof insertThemeSchema>;
+export type Theme = typeof themes.$inferSelect;
+
+// front_theme_overrides — kobling front ↔ tema + per-front overstyringer.
+// `overrides` har samme form som ThemeDefinition men alle felt er valgfrie
+// (deep-merge på frontend). `blockOverrides` er et map { blockKind →
+// { defaultProps?, defaultStyling? } } så samme blokk kan se annerledes ut
+// per front uten å lage en hel ny variant.
+export const frontThemeOverrides = pgTable("front_theme_overrides", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  themeId: varchar("theme_id").notNull(),
+  overrides: jsonb("overrides").notNull().default(sql`'{}'::jsonb`),
+  blockOverrides: jsonb("block_overrides").notNull().default(sql`'{}'::jsonb`),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("front_theme_overrides_front_uq").on(table.frontId),
+  index("front_theme_overrides_theme_idx").on(table.themeId),
+]);
+
+export const insertFrontThemeOverrideSchema = createInsertSchema(frontThemeOverrides).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertFrontThemeOverride = z.infer<typeof insertFrontThemeOverrideSchema>;
+export type FrontThemeOverride = typeof frontThemeOverrides.$inferSelect;
+
+// block_definitions — katalog over blokk-typer. Tilsvarer Gutenberg sitt
+// register_block_type. Hardkodet bibliotek i LandingsBygger er seedet
+// herfra ved oppstart.
+export interface BlockFieldSpec {
+  key: string;
+  label: string;
+  type: "text" | "textarea" | "url" | "color" | "image" | "select" | "number" | "boolean";
+  options?: string[];      // for "select"
+  default?: unknown;
+}
+
+export interface BlockDefaultStyling {
+  background?: string;
+  textColor?: string;
+  paddingY?: number;
+  paddingX?: number;
+  align?: "left" | "center" | "right";
+}
+
+export const blockDefinitions = pgTable("block_definitions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Stabil kind-nøkkel ("hero", "split", "carou", …). LandingsBygger og
+  // resten av kodebasen refererer til denne — IKKE id.
+  kind: text("kind").notNull(),
+  version: integer("version").notNull().default(1),
+  label: text("label").notNull(),
+  icon: text("icon").notNull().default("◧"),
+  description: text("description").notNull().default(""),
+  // BlockFieldSpec[] — hvilke felter blokken eksponerer i editor-panelet.
+  schema: jsonb("schema").notNull().default(sql`'[]'::jsonb`),
+  // BlockDefaultStyling — default farge/padding/etc.
+  defaultStyling: jsonb("default_styling").notNull().default(sql`'{}'::jsonb`),
+  // Default-verdier for hver field-key (key → value).
+  defaultProps: jsonb("default_props").notNull().default(sql`'{}'::jsonb`),
+  // Core-blokker leveres med koden og kan ikke slettes (kun deaktiveres).
+  isCore: boolean("is_core").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("block_definitions_kind_version_uq").on(table.kind, table.version),
+  index("block_definitions_kind_idx").on(table.kind),
+  index("block_definitions_active_idx").on(table.isActive),
+]);
+
+export const insertBlockDefinitionSchema = createInsertSchema(blockDefinitions).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertBlockDefinition = z.infer<typeof insertBlockDefinitionSchema>;
+export type BlockDefinition = typeof blockDefinitions.$inferSelect;
+
+// block_variants — kopi av en eksisterende blokk-definisjon med justerte
+// standardverdier. Vises i bygge-biblioteket sammen med base-blokken.
+export const blockVariants = pgTable("block_variants", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  baseBlockId: varchar("base_block_id").notNull(),
+  name: text("name").notNull(),
+  description: text("description"),
+  // Partial<{ defaultProps, defaultStyling }>.
+  overrides: jsonb("overrides").notNull().default(sql`'{}'::jsonb`),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("block_variants_base_idx").on(table.baseBlockId),
+  index("block_variants_active_idx").on(table.isActive),
+]);
+
+export const insertBlockVariantSchema = createInsertSchema(blockVariants).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertBlockVariant = z.infer<typeof insertBlockVariantSchema>;
+export type BlockVariant = typeof blockVariants.$inferSelect;
+
+// =====================================================================
+// FRONT_FEATURE_FLAGS — Task #487
+//
+// Per-front av/på-toggling av admin-funksjoner som er eksponert via
+// storefront-kontrakten (`/api/storefront/v1/*`). Forskjellig fra
+// `feature_flags`-tabellen i drift-konsollen som gjør gradvis utrulling
+// med segment + rollout-prosent: dette er et enkelt "skru på/av per front"
+// som kontrollerer hva en ny butikk-front faktisk får servert fra
+// kjernen. Når et flagg er av, returnerer kontrakt-API-et 404 med
+// `feature_disabled` i stedet for 500/200.
+//
+// `featureKey` er en av STOREFRONT_FEATURE_KEYS-konstantene. `isEnabled`
+// med null-rad = arve default (alle features på som default).
+// =====================================================================
+
+export const STOREFRONT_FEATURE_KEYS = [
+  "subscriptions",        // abonnementer + auto-fornyelse
+  "loyalty",              // poeng/rabatt-stiger
+  "reviews",              // produktanmeldelser (les + skriv)
+  "customer_portal",      // /min-side
+  "partner_portal",       // /partner
+  "self_service_refunds", // selvbetjent refusjon i portal
+  "ai_recommendations",   // AI-anbefalinger på produkt-/kategori-sider
+  "exit_intent_chat",     // exit-intent chat-bot på checkout
+  "csat",                 // post-purchase CSAT-skjema
+  "return_portal",        // selvbetjent retur (RMA) i portal
+  "cookie_banner",        // CMP/cookie-banner-API
+  "tracking_pixels",      // server-side tracking + pixel-relay
+] as const;
+
+export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
+
+export interface StorefrontFeatureMeta {
+  key: StorefrontFeatureKey;
+  label: string;
+  description: string;
+  defaultEnabled: boolean;
+}
+
+export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = [
+  { key: "subscriptions",         label: "Abonnementer",        description: "Aktiverer abonnement-API: opprette, fornye, pause og avslutte.", defaultEnabled: true },
+  { key: "loyalty",               label: "Lojalitet",           description: "Poeng, ranger og lojalitets-belønninger.",                       defaultEnabled: false },
+  { key: "reviews",               label: "Anmeldelser",         description: "Lesing og innsending av produktanmeldelser.",                   defaultEnabled: true },
+  { key: "customer_portal",       label: "Kunde-portal",        description: "/min-side selvbetjening (ordrer, faktura, abonnement).",        defaultEnabled: true },
+  { key: "partner_portal",        label: "Partner-portal",      description: "Affiliate-/partner-dashbord.",                                  defaultEnabled: false },
+  { key: "self_service_refunds",  label: "Selvbetjent refusjon",description: "La kunder be om refusjon direkte i portalen.",                  defaultEnabled: false },
+  { key: "ai_recommendations",    label: "AI-anbefalinger",     description: "Personaliserte produkt-/innholds-anbefalinger.",                defaultEnabled: false },
+  { key: "exit_intent_chat",      label: "Exit-intent chat",    description: "Chat-bot som tilbyr hjelp før kunden forlater siden.",          defaultEnabled: false },
+  { key: "csat",                  label: "CSAT-skjema",         description: "Post-purchase tilfredshets-undersøkelse.",                       defaultEnabled: false },
+  { key: "return_portal",         label: "Retur-portal",        description: "Selvbetjent RMA / retur-flyt.",                                  defaultEnabled: false },
+  { key: "cookie_banner",         label: "Cookie-banner",       description: "CMP-konfigurasjon og samtykke-API.",                            defaultEnabled: true },
+  { key: "tracking_pixels",       label: "Tracking-pikseler",    description: "Server-side tracking og pixel-relay (Meta CAPI, GA4 osv.).",    defaultEnabled: true },
+];
+
+export const frontFeatureFlags = pgTable("front_feature_flags", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  featureKey: text("feature_key").notNull(),
+  isEnabled: boolean("is_enabled").notNull().default(true),
+  // Task #537 — Valgfri butikk-spesifikk melding som vises på fronten når
+  // featuren er av, i stedet for default-banneret. Null = vis default-tekst.
+  disabledMessage: text("disabled_message"),
+  // Hvem skrudde det av/på sist (admin-bruker-id). Null ved system-default.
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("front_feature_flags_front_key_uq").on(table.frontId, table.featureKey),
+  index("front_feature_flags_front_idx").on(table.frontId),
+  index("front_feature_flags_key_idx").on(table.featureKey),
+]);
+
+export const insertFrontFeatureFlagSchema = createInsertSchema(frontFeatureFlags).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertFrontFeatureFlag = z.infer<typeof insertFrontFeatureFlagSchema>;
+export type FrontFeatureFlag = typeof frontFeatureFlags.$inferSelect;

@@ -43,6 +43,13 @@ export default defineConfig({
     },
     dedupe: ["react", "react-dom"],
   },
+  optimizeDeps: {
+    // @xyflow/react må pre-bundles sammen med react/react-dom så det
+    // ikke ender opp med en separat React-kopi (gir "useState is null"
+    // fra ReactFlowProvider). Listen tvinger Vite til å re-optimalisere
+    // disse som én bundle og dele React med host-appen.
+    include: ["@xyflow/react", "react", "react-dom", "react-dom/client"],
+  },
   css: {
     postcss: {
       plugins: [],

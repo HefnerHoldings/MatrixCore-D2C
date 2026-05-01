@@ -1,5 +1,6 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
+import { bootConnectorRegistry } from "./services/connectors/boot";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import compression from "compression";
@@ -150,6 +151,23 @@ function gracefulShutdown(signal: string) {
 (async () => {
   await registerRoutes(httpServer, app);
 
+  // Task #603 — `runOrdersInvoicingMigration`-boot-stegen ble fjernet etter
+  // at `drizzle-kit push` igjen fungerer grønt. B2B/OSS-kolonnene på
+  // `orders` (tilført i migrasjon 0011 og `shared/schema/orders.ts`)
+  // synkroniseres nå via `npm run db:push` i deploy-pipelinen i stedet
+  // for en idempotent boot-runner.
+
+  // Task #481 — registrer alle bro-baserte connectors i base-registry-en.
+  bootConnectorRegistry();
+
+  // Task #487 — Idempotent demo-front for storefront-kontrakt-testing.
+  try {
+    const { ensureStorefrontDemoFront } = await import("./seed-storefront-demo");
+    await ensureStorefrontDemoFront();
+  } catch (err) {
+    logger.warn("Boot", "Kunne ikke seede storefront-demo-fronten", { error: String(err) });
+  }
+
   // Aktivér PSP billing-adaptere for abo-fornyelser hvis konfigurert.
   // Vi bruker en composite-adapter som per ordre/subscription velger
   // Vipps eller Stripe basert på siste betaling. Stripe er fallback.
@@ -226,12 +244,11 @@ function gracefulShutdown(signal: string) {
       } catch (err: any) {
         logger.info("Startup", `Prediction engine warm-up skipped: ${err.message}`);
       }
-      try {
-        const { runOreMigration } = await import("./ore-to-kroner-migration");
-        await runOreMigration();
-      } catch (err: any) {
-        logger.info("Startup", `Øre-migration skipped: ${err.message}`);
-      }
+      // Task #603 — `runOreMigration`-boot-stegen ble fjernet sammen med
+      // de øvrige ad-hoc boot-runnerne. Den var en éngangs-data-fix for
+      // `order_value > 1000`-rader fra øre/kroner-overgangen og er forlengst
+      // kjørt i prod. Manuell re-kjøring er fortsatt mulig via
+      // `POST /api/admin/fix-ore-to-kroner` (se `server/routes/orders.ts`).
       try {
         const { seedQ2Strategy } = await import("./seed-q2-2026");
         await seedQ2Strategy();

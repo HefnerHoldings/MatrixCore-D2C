@@ -44,14 +44,24 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Multi-front fundament (Task #222)
       setup: "Setup",
       fronts: "Fronts",
+      // Task #480 — Network-admin (super-admin oversikt over alle fronter)
+      network: "NetworkAdmin",
+      // Task #486 — SaaS-økonomi: tenant-fakturering, ressursforbruk, rate-limit
+      "plattform-fakturering": "PlattformFakturering",
       // Regnskaps-rapporter (Task #228)
       "regnskap-rapport": "RegnskapsRapport",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
+      // Task #484 — Visuell workflow-builder (iPaaS-motor)
+      workflows:             "Workflows",
+      "workflows-bygger":    "WorkflowBygger",
+      "workflows-kjoringer": "WorkflowKjoringer",
       // Drift-konsoll (Task #454)
       "feature-flags":     "FeatureFlags",
       "status-incidenter": "StatusIncidenter",
       jobber:              "Jobber",
+      // Task #487 — Per-front feature toggling (storefront-features)
+      "funksjoner-per-front": "FunksjonerPerFront",
       backup:              "Backup",
       "innboks-makroer":   "InnboksMakroer",
       kunnskapsbase:       "Kunnskapsbase",
@@ -116,6 +126,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       art: "Artikler",
       sider: "Sider",
       lp: "LandingsBygger",
+      // Task #482 — Tema- og blokk-system per front
+      tema: "Tema",
+      blokker: "BlokkBibliotek",
       prod: "Artikler",
       media: "Mediebibliotek",
       ko: "Artikler",
@@ -149,6 +162,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       kalender: "Publiseringsplan",
       epost: "EpostFlows",
       sms: "SmsFlows",
+      // Task #452 — flow-bygger åpnes for redigering ved ?id=…
+      "epost-bygger": "EpostFlowBygger",
+      // Task #452 — Push-kanal (web push + PWA).
+      push: "PushFlows",
+      // Task #452 — Cross-channel-utsendelser (push + e-post + SMS).
+      kryss: "CrossChannel",
       mal: "MalBibliotek",
       rapport: "RapportBygger",
       // Task #395 — E-post-utboks (queue/bounce/retry).
@@ -192,6 +211,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #391 — admin-UI for engine-tenants (nøkkelrotasjon, rate-
       // limit, allowed-origins, scoring-vekter).
       "engine-tenants": "EngineTenants",
+      // Task #481 — universelt connector-fundament (BaseConnector +
+      // SecretStore + webhook-ingestor + mapping-editor).
+      integrasjoner: "Integrasjoner",
     },
   },
 };

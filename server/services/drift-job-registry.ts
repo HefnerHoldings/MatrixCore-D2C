@@ -171,6 +171,22 @@ register({
 });
 
 register({
+  key: "fronts.ssl-issuance",
+  label: "SSL-utstedelse (ACME / Let's Encrypt)",
+  description: "Plukker opp jobber fra ssl_issuance_queue og utsteder ekte sertifikater via ACME (Let's Encrypt). Suksess setter sslStatus=active + sslCertExpiresAt; feil retries opp til SSL_QUEUE_MAX_ATTEMPTS før entry forkastes og sslStatus=failed.",
+  schedule: "Hver 5. min (auto via scheduler)",
+  category: "drift",
+  async run() {
+    const { processSslIssuanceQueue } = await import("./ssl-issuance-worker");
+    const r = await processSslIssuanceQueue();
+    return {
+      summary: `${r.scanned} jobb(er) behandlet — ${r.succeeded} ok, ${r.retried} retry, ${r.abandoned} forkastet`,
+      detail: r as unknown as Record<string, unknown>,
+    };
+  },
+});
+
+register({
   key: "inbox.sla-monitor",
   label: "Innboks: SLA-overvåkning",
   description: "Skanner åpne innboks-saker mot konfigurerte SLA-er. Saker som har brutt første-svar eller løsningsfrist (og som har escalateOnBreach=true) får et drift-varsel slik at vakthavende kan plukke dem opp.",

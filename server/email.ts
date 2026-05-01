@@ -25,6 +25,9 @@ interface LogAndSendOptions {
   relatedEntityType?: string;
   relatedEntityId?: string;
   metadata?: Record<string, unknown>;
+  // Task #486 — front-id for tenant-billing-måling. Best-effort: hvis null
+  // (system-mail uten kjent front), telles ikke på noen kvote.
+  frontId?: string | null;
 }
 
 async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<void> {
@@ -53,6 +56,13 @@ async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<v
       relatedEntityId: options.relatedEntityId || null,
       metadata: metaWithId,
     });
+    // Task #486 — tenant-billing-måling (best-effort, kaster aldri).
+    if (options.frontId) {
+      try {
+        const { recordUsage } = await import("./services/tenant-billing/meters");
+        await recordUsage(options.frontId, "emails", 1);
+      } catch { /* ignore */ }
+    }
   } catch (error) {
     await logCommunication({
       channel: "email",
@@ -548,6 +558,45 @@ export async function sendUserInviteEmail(params: {
   } catch (error) {
     console.error('[Email] Failed to send invite email:', error);
     return false;
+  }
+}
+
+// Task #452 — generisk send for cross-channel og marketing-flows.
+// Bruker rå HTML/tekst uten template-lookup. Returnerer ok/feil slik at
+// orkestreringslag kan telle suksess pr kanal.
+export async function sendGenericEmail(params: {
+  to: string;
+  subject: string;
+  html?: string;
+  text?: string;
+  recipientName?: string;
+  type?: string;
+  relatedEntityType?: string;
+  relatedEntityId?: string;
+  metadata?: Record<string, unknown>;
+  // Task #486 — front-id for tenant-billing-måling.
+  frontId?: string | null;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    const from = fromEmail || 'MatrixCORE <noreply@betakaroten.plus>';
+    const html = params.html ?? `<p>${escapeHtml(params.text ?? "")}</p>`;
+    await logAndSend(client, {
+      type: params.type ?? "marketing_generic",
+      to: params.to,
+      from,
+      subject: params.subject,
+      html,
+      recipientName: params.recipientName,
+      relatedEntityType: params.relatedEntityType,
+      relatedEntityId: params.relatedEntityId,
+      metadata: params.metadata,
+      frontId: params.frontId ?? null,
+    });
+    return { ok: true };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return { ok: false, error: msg };
   }
 }
 

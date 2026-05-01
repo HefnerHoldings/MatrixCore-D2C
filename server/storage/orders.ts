@@ -19,6 +19,15 @@ import {
 
 export async function createOrder(order: InsertOrder): Promise<Order> {
   const [newOrder] = await db.insert(orders).values(order).returning();
+  // Task #486 — meter ordrer per front for tenant-billing. Best-effort.
+  if (newOrder?.frontId) {
+    void (async () => {
+      try {
+        const { recordUsage } = await import("../services/tenant-billing/meters");
+        await recordUsage(newOrder.frontId as string, "orders", 1);
+      } catch { /* ignore */ }
+    })();
+  }
   return newOrder;
 }
 

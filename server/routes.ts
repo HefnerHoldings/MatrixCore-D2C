@@ -44,6 +44,7 @@ import { registerAdminUserRoutes } from "./routes/admin-users";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings";
 import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
+import { registerAdminMeRoutes } from "./routes/admin-me";
 import { registerAdminDiscountCodeRoutes } from "./routes/admin-discount-codes";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
 import { registerReviewRoutes } from "./routes/reviews";
@@ -84,8 +85,11 @@ import { registerPortalRoutes } from "./routes/portal";
 import { registerPartnerRoutes } from "./routes/partner";
 import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerAdminServicesRoutes } from "./routes/admin-services";
+import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
+import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
+import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchestration";
 import { registerCheckoutRoutes } from "./routes/checkout";
 import { registerEngineApiRoutes } from "./routes/engine-api";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
@@ -96,6 +100,7 @@ import { registerCreativeIntelligenceRoutes } from "./routes/creative-intelligen
 import { registerCampaignPageRoutes } from "./routes/campaign-pages";
 import { registerAutopilotRoutes } from "./routes/autopilot";
 import { registerAutomationSuggestionRoutes } from "./routes/automation-suggestions";
+import { registerWorkflowRoutes } from "./routes/workflows";
 import { registerScheduleRunRoutes } from "./routes/schedule-runs";
 import { registerDriftskoAlertRoutes } from "./routes/driftsko-alerts";
 import { registerContentExperimentRoutes } from "./routes/content-experiments";
@@ -105,11 +110,84 @@ import { registerCommunicationLogRoutes } from "./routes/communication-log";
 import emailTemplateRoutes from "./routes/email-templates";
 import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
+import { registerThemesRoutes } from "./routes/themes";
+import { registerTenantBillingRoutes } from "./routes/tenant-billing";
+import { registerStorefrontV1Routes } from "./routes/storefront-v1";
+import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
 import { frontMiddleware } from "./middleware/front";
+import { tenantRateLimit } from "./middleware/tenant-rate-limit";
 import { ensureDefaultFront } from "./storage/fronts";
+
+// Task #539 — Storefront kjører på et eget domene/deployment, så
+// `/api/storefront/v1/*` MÅ tåle cross-origin-requests fra fronten.
+// Vi bygger en deterministisk allow-list som leses av både preflight-
+// håndteringen og den per-request response-CORS-headeren.
+//
+// Konfig:
+//   STOREFRONT_ALLOWED_ORIGINS = "https://royal-tan.no,https://staging.royal-tan.no"
+// I dev (NODE_ENV !== "production") tillater vi i tillegg `*` for å
+// gjøre lokal utvikling smertefri. Cookies / credentials eksponeres
+// IKKE — kontrakten er stateless og bruker `X-Front-Slug` istedenfor
+// session, så vi trenger ikke `Access-Control-Allow-Credentials`.
+const STOREFRONT_PATH_PREFIX = "/api/storefront/v1/";
+const STOREFRONT_PATH_EXACT = "/api/storefront/v1";
+
+function parseStorefrontAllowedOrigins(): string[] {
+  const raw = process.env.STOREFRONT_ALLOWED_ORIGINS || "";
+  return raw.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+function isStorefrontRequest(req: Request): boolean {
+  return req.path === STOREFRONT_PATH_EXACT || req.path.startsWith(STOREFRONT_PATH_PREFIX);
+}
+
+function applyStorefrontCorsHeaders(req: Request, res: Response): void {
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
+  const allowList = parseStorefrontAllowedOrigins();
+  const isDev = process.env.NODE_ENV !== "production";
+
+  let allowOrigin: string | null = null;
+  if (origin && allowList.includes(origin)) {
+    allowOrigin = origin;
+  } else if (isDev && origin) {
+    // Dev-modus: speil enhver Origin slik at lokal Vite-front på
+    // f.eks. http://localhost:5181 kan kalle admin på :5000.
+    allowOrigin = origin;
+  } else if (!origin && allowList.length > 0) {
+    // Server-til-server-kall (ingen Origin-header) — la headeren stå
+    // tom, dette er ikke et CORS-scenario.
+  }
+
+  if (allowOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowOrigin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type,X-Front-Slug,X-Front-Id,Authorization",
+  );
+  res.setHeader("Access-Control-Max-Age", "600");
+}
+
+function storefrontCors(req: Request, res: Response, next: NextFunction) {
+  if (!isStorefrontRequest(req)) return next();
+  applyStorefrontCorsHeaders(req, res);
+  if (req.method === "OPTIONS") {
+    res.status(204).end();
+    return;
+  }
+  next();
+}
 
 function csrfProtection(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  // Task #539 — storefront-kontrakten er CORS-eksponert og stateless;
+  // CSRF-vernet (som er bygget for samme-opprinnelses session-cookies)
+  // er ikke relevant og ville blokkert legitime cross-origin POST-er.
+  if (req.path === STOREFRONT_PATH_EXACT || req.path.startsWith(STOREFRONT_PATH_PREFIX)) {
     return next();
   }
   if (req.path.startsWith('/api/woo/webhook') || req.path.startsWith('/api/webhooks/') || req.path.startsWith('/api/v1/') || req.path.startsWith('/api/auth/magic/') || req.path.startsWith('/v1/')) {
@@ -198,6 +276,11 @@ export async function registerRoutes(
 ): Promise<Server> {
 
   setupAuth(app);
+  // Task #539 — CORS for storefront-kontrakten må monteres FØR
+  // csrfProtection slik at OPTIONS-preflighten avsluttes (204) før den
+  // når noen ruter, og slik at JSON-POST fra fronten ikke blokkeres på
+  // origin-mismatch.
+  app.use(storefrontCors);
   app.use(csrfProtection);
 
   await ensureUsersFrontIdColumn();
@@ -205,6 +288,26 @@ export async function registerRoutes(
   await seedAdminKaisa();
   await ensureRetryCountColumn();
   await ensurePerformanceIndexes();
+
+  // Task #483 — Sørg for at provisjonerings-kolonner finnes på `fronts` FØR vi
+  // kjører ensureDefaultFront / front-resolver, ellers feiler select på rader som
+  // refererer kolonnene i shared/schema.
+  try {
+    const frontsStore = await import("./storage/fronts");
+    await frontsStore.ensureFrontProvisioningColumns();
+    logger.info("Fronts", "Provisioning columns verified");
+  } catch (err: unknown) {
+    logger.error("Fronts", "ensureFrontProvisioningColumns failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #537 — Sørg for at `disabled_message`-kolonnen finnes på
+  // `front_feature_flags`. Idempotent (ADD COLUMN IF NOT EXISTS).
+  try {
+    const { ensureFrontFeatureDisabledMessageColumn } = await import("./services/front-features");
+    await ensureFrontFeatureDisabledMessageColumn();
+  } catch (err: unknown) {
+    logger.error("FrontFeatures", "ensureFrontFeatureDisabledMessageColumn failed", { error: err instanceof Error ? err.message : String(err) });
+  }
 
   // Sett opp default-front + backfill av frontId. Idempotent.
   try {
@@ -214,12 +317,58 @@ export async function registerRoutes(
     logger.error("Fronts", "ensureDefaultFront failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #480 — EN-GANG backfill av front_users for eksisterende admin/superadmin.
+  // Beskyttet av system_settings-flagg (`front_users_backfill_done_at`) slik at
+  // re-oppstart ikke kan eskalere senere opprettede viewer/editor/marketer
+  // til "owner". Se `backfillFrontUsersForExistingAdmins` for sikkerhetsdetaljer.
+  try {
+    const frontsStore = await import("./storage/fronts");
+    const { inserted, skipped } = await frontsStore.backfillFrontUsersForExistingAdmins();
+    if (skipped) {
+      logger.info("FrontUsers", "Backfill allerede kjørt — hopper over (en-gang-migrasjon)");
+    } else if (inserted > 0) {
+      logger.info("FrontUsers", `Backfilled ${inserted} admin↔front-tildelinger (en-gang)`);
+    }
+  } catch (err: unknown) {
+    logger.error("FrontUsers", "backfillFrontUsersForExistingAdmins failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Per-request front-resolver. Setter `req.front`. Må komme før routes.
   app.use(frontMiddleware);
+
+  // Task #486 — per-front rate-limit (token-bucket / 60s) på admin-API.
+  // Returnerer 429 + Retry-After. Hopper over for superadmin (ingen frontId
+  // i session) og uautentiserte forespørsler.
+  app.use("/api/admin", tenantRateLimit);
+
+  // Task #527 — deprecation-warning forwarders. Vi merker legacy public-
+  // endepunktene som er dekket av kontrakt v1 med RFC 8594-headere
+  // (`Deprecation: true`, `Sunset`, `Link: rel="successor-version"`) og
+  // logger en throttlet warning per (ip, path). Selve handler-en kjører
+  // som før — vi BRYTER ingen klienter, vi bare ber dem migrere.
+  {
+    const { deprecationWarning } = await import("./middleware/deprecation");
+    app.use("/api/articles", deprecationWarning({ successor: "/api/storefront/v1/articles" }));
+    app.use("/api/categories", deprecationWarning({ successor: "/api/storefront/v1/categories" }));
+    app.use("/api/cookie-banner", deprecationWarning({ successor: "/api/storefront/v1/cookie-banner" }));
+    app.use("/api/order/create", deprecationWarning({
+      successor: "/api/storefront/v1/checkout/submit",
+      methods: ["POST"],
+    }));
+    app.use("/api/reviews", deprecationWarning({
+      successor: "/api/storefront/v1/reviews",
+      methods: ["POST"],
+    }));
+  }
 
   // Setup-wizard + multi-front CRUD.
   registerSetupRoutes(app);
   registerFrontsRoutes(app);
+  registerThemesRoutes(app);
+
+  // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
+  registerStorefrontV1Routes(app);
+  registerFrontFeaturesAdminRoutes(app);
 
   // Engine SDK — drop-in JS for eksterne tenants (Invoyo m.fl.). Serveres
   // fra `public/sdk/v1/*`. Egen mount så CDN-cache + CORS kan settes
@@ -275,6 +424,22 @@ export async function registerRoutes(
       res.send(xml);
     }));
   }
+
+  // Task #515 — HTTP-01 ACME-challenge respons. Let's Encrypt forventer at
+  // dette responderer på http://<domain>/.well-known/acme-challenge/<token>
+  // med key authorization for tokenet. Ruten er offentlig (ingen auth), og
+  // svarer 404 hvis tokenet ikke gjenkjennes — slik at andre /.well-known/-
+  // ruter ikke fanges opp.
+  app.get("/.well-known/acme-challenge/:token", asyncHandler(async (req, res) => {
+    const { getAcmeChallengeResponse } = await import("./services/ssl-issuance-worker");
+    const token = String(req.params.token ?? "");
+    const keyAuthorization = getAcmeChallengeResponse(token);
+    if (!keyAuthorization) {
+      return res.status(404).type("text/plain").send("Not found");
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.type("text/plain").send(keyAuthorization);
+  }));
 
   app.get("/robots.txt", asyncHandler(async (_req, res) => {
     const cached = getCachedSitemap('robots.txt');
@@ -537,6 +702,7 @@ export async function registerRoutes(
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
   app.get("/api/admin/me", getAdminMe);
+  registerAdminMeRoutes(app);
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
@@ -592,8 +758,11 @@ export async function registerRoutes(
   setupCustomerPortalSession(app);
   registerCustomerPortalRoutes(app);
   registerAdminServicesRoutes(app);
+  registerAdminConnectorRoutes(app);
+  registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);
   registerDriftKonsollRoutes(app);
+  registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);
   await registerEngineApiRoutes(app);
   registerCreativeStudioRoutes(app);
@@ -606,6 +775,7 @@ export async function registerRoutes(
   registerCampaignPageRoutes(app);
   registerAutopilotRoutes(app);
   registerAutomationSuggestionRoutes(app);
+  registerWorkflowRoutes(app);
   registerScheduleRunRoutes(app);
   registerDriftskoAlertRoutes(app);
   registerContentExperimentRoutes(app);
@@ -615,6 +785,8 @@ export async function registerRoutes(
   register3PLRoutes(app);
   registerBillingAdminRoutes(app);
   registerWithdrawalsAdminRoutes(app);
+  // Task #486 — SaaS-økonomi: tenant-fakturering + per-front rate-limit.
+  registerTenantBillingRoutes(app);
   // Task #449 — GDPR/DSAR-køens admin-API + CMP-redaktørens admin/public-API.
   const { registerDsarAdminRoutes } = await import("./routes/dsar-admin");
   registerDsarAdminRoutes(app);

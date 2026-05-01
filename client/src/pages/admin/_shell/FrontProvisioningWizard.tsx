@@ -1,0 +1,1015 @@
+// Task #483 — Front-provisjonerings-wizard.
+//
+// 6-stegs overlay-wizard som åpnes fra "+ Ny front" i site-switcher (eller
+// fra Fronts-siden). Steg 1 (Firma) oppretter en ny inaktiv front; deretter
+// patcher hvert steg fronten + lagrer status i `provisioningProgress`-jsonb.
+//
+// Stegene:
+//   1. Firma     — navn, slug, org-nr (oppretter front + company-profile)
+//   2. Domene    — custom domain + admin-domain m/ DNS-verifisering + SSL-stub
+//   3. Design    — primærfarge, logo-URL, hvit-merket admin-config
+//   4. Betalinger — velg tillatte betalingsmetoder
+//   5. Mail/SMS  — velg avsender-profil
+//   6. Regnskap  — placeholder for kobling til regnskapssystem
+//
+// Når alle steg er fullført eller hoppet over, aktiveres fronten.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchJson } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/queryClient";
+
+type StepId = "company" | "domain" | "design" | "payments" | "mail" | "accounting";
+
+const STEPS: Array<{ id: StepId; label: string; required: boolean }> = [
+  { id: "company",    label: "Firma",                required: true },
+  { id: "domain",     label: "Domene",               required: false },
+  { id: "design",     label: "Design",               required: false },
+  { id: "payments",   label: "Betalinger",           required: false },
+  { id: "mail",       label: "Mail / SMS",           required: false },
+  { id: "accounting", label: "Kobling til regnskap", required: false },
+];
+
+interface FrontRow {
+  id: string;
+  slug: string;
+  name: string;
+  domain: string | null;
+  customAdminDomain: string | null;
+  primaryColor: string | null;
+  logoUrl: string | null;
+  sslStatus: string | null;
+  allowedPaymentMethods: string[] | null;
+  emailSenderProfileId: string | null;
+  smsSenderProfileId: string | null;
+  companyProfileId: string | null;
+  whiteLabelConfig: Record<string, unknown> | null;
+  provisioningProgress: Record<string, { done?: boolean; skipped?: boolean }> | null;
+}
+interface CompanyProfileRow { id: string; name: string; orgNumber?: string | null; isDefault?: boolean | null }
+interface ProfileLite { id: string; name: string }
+interface PaymentMethodLite { id: string; code: string; label: string; isActive: boolean | null }
+
+interface Props {
+  /** Eksisterende front-id (resume-modus), eller null/undefined for ny. */
+  initialFrontId?: string | null;
+  onClose: () => void;
+  /** Kalles når en helt ny front er opprettet, slik at parent kan refetche. */
+  onCreated?: (frontId: string) => void;
+}
+
+function stepProgress(front: FrontRow | null, stepId: StepId): { done: boolean; skipped: boolean } {
+  const map = front?.provisioningProgress ?? {};
+  const entry = map[stepId] ?? {};
+  return { done: Boolean(entry.done), skipped: Boolean(entry.skipped) };
+}
+
+function slugify(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "")
+    .slice(0, 60);
+}
+
+export default function FrontProvisioningWizard({ initialFrontId, onClose, onCreated }: Props) {
+  const qc = useQueryClient();
+  const [stepIndex, setStepIndex] = useState(0);
+  const [frontId, setFrontId] = useState<string | null>(initialFrontId ?? null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Last fronten (kun når frontId finnes).
+  const frontQ = useQuery<FrontRow>({
+    queryKey: ["/api/admin/fronts", frontId, "wizard"],
+    queryFn: () => fetchJson<FrontRow>(`/api/admin/fronts/${frontId}`),
+    enabled: !!frontId,
+  });
+  const front = frontQ.data ?? null;
+
+  const companies = useQuery<CompanyProfileRow[]>({
+    queryKey: ["/api/admin/company-profiles"],
+    queryFn: () => fetchJson<CompanyProfileRow[]>("/api/admin/company-profiles"),
+  });
+  const senders = useQuery<ProfileLite[]>({
+    queryKey: ["/api/admin/email-sender-profiles"],
+    queryFn: () => fetchJson<ProfileLite[]>("/api/admin/email-sender-profiles"),
+  });
+  const paymentMethods = useQuery<PaymentMethodLite[]>({
+    queryKey: ["/api/admin/payment-methods"],
+    queryFn: () => fetchJson<PaymentMethodLite[]>("/api/admin/payment-methods"),
+  });
+
+  // Steg 1: opprett-mutasjon (POST /api/admin/fronts).
+  const [companyForm, setCompanyForm] = useState({ name: "", slug: "", orgNumber: "", companyProfileId: "" });
+  useEffect(() => {
+    if (!companyForm.slug && companyForm.name) {
+      setCompanyForm((p) => ({ ...p, slug: slugify(p.name) }));
+    }
+  }, [companyForm.name]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const createMut = useMutation({
+    mutationFn: async () => {
+      const body = {
+        name: companyForm.name.trim(),
+        slug: companyForm.slug.trim() || slugify(companyForm.name.trim()),
+        companyProfileId: companyForm.companyProfileId || null,
+        isActive: false,
+      };
+      const res = await apiRequest("POST", "/api/admin/fronts", body);
+      const created = (await res.json()) as FrontRow;
+      // Marker steg "company" som done.
+      await apiRequest("PATCH", `/api/admin/fronts/${created.id}/provisioning`, {
+        steps: { company: { done: true, data: { ...body, orgNumber: companyForm.orgNumber || null } } },
+      });
+      return created;
+    },
+    onSuccess: (created) => {
+      setFrontId(created.id);
+      onCreated?.(created.id);
+      qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
+      setStepIndex(1);
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  // Felles patch-mutasjon for steg 2-6.
+  const patchMut = useMutation({
+    mutationFn: async (input: { stepId: StepId; bodyToFront?: Record<string, unknown>; data?: Record<string, unknown>; skipped?: boolean }) => {
+      if (!frontId) throw new Error("Ingen front-id");
+      if (input.bodyToFront) {
+        await apiRequest("PATCH", `/api/admin/fronts/${frontId}`, input.bodyToFront);
+      }
+      await apiRequest("PATCH", `/api/admin/fronts/${frontId}/provisioning`, {
+        steps: { [input.stepId]: { done: !input.skipped, skipped: !!input.skipped, data: input.data } },
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fronts", frontId, "wizard"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const next = () => setStepIndex((i) => Math.min(i + 1, STEPS.length - 1));
+  const prev = () => setStepIndex((i) => Math.max(i - 1, 0));
+
+  // Aktiver fronten når alle steg er ferdig + lukk wizarden.
+  const finalizeMut = useMutation({
+    mutationFn: async () => {
+      if (!frontId) return;
+      await apiRequest("PATCH", `/api/admin/fronts/${frontId}`, { isActive: true });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/fronts"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/me/fronts"] });
+      onClose();
+    },
+  });
+
+  const currentStep = STEPS[stepIndex];
+
+  return (
+    <div
+      className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm grid place-items-center p-4"
+      role="dialog"
+      aria-modal="true"
+      data-testid="modal-front-wizard"
+    >
+      <div className="w-full max-w-3xl bg-white rounded-xl shadow-2xl overflow-hidden flex flex-col" style={{ maxHeight: "92vh" }}>
+        <header className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-cyan-50 to-white">
+          <div>
+            <div className="text-[11px] font-mono tracking-[0.18em] uppercase text-cyan-700">Front-provisjonering</div>
+            <h2 className="text-lg font-semibold text-slate-800 mt-0.5" data-testid="text-wizard-title">
+              {front?.name ?? "Ny front"}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-500 hover:text-slate-800 text-xl leading-none px-2"
+            data-testid="btn-wizard-close"
+            aria-label="Lukk"
+          >
+            ×
+          </button>
+        </header>
+
+        {/* Step indikator */}
+        <nav className="px-6 py-3 border-b border-slate-100 flex items-center gap-2 overflow-x-auto" aria-label="Wizard-steg">
+          {STEPS.map((s, i) => {
+            const p = stepProgress(front, s.id);
+            const active = i === stepIndex;
+            const reachable = i === 0 || frontId !== null;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => reachable && setStepIndex(i)}
+                disabled={!reachable}
+                className={`text-[11px] px-2.5 py-1.5 rounded-md flex items-center gap-1.5 transition ${
+                  active
+                    ? "bg-cyan-600 text-white"
+                    : p.done
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    : p.skipped
+                    ? "bg-slate-100 text-slate-500 border border-slate-200"
+                    : "bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100"
+                } ${!reachable ? "opacity-40 cursor-not-allowed" : ""}`}
+                data-testid={`btn-step-${s.id}`}
+              >
+                <span className="font-mono tabular-nums">{i + 1}</span>
+                <span>{s.label}</span>
+                {p.done && !active && <span aria-hidden>✓</span>}
+                {p.skipped && !active && <span aria-hidden>↷</span>}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="flex-1 overflow-y-auto p-6">
+          {error && (
+            <div className="mb-4 text-[12px] bg-red-50 border border-red-200 text-red-700 rounded p-3" data-testid="text-wizard-error">
+              {error}
+            </div>
+          )}
+
+          {currentStep.id === "company" && (
+            <CompanyStep
+              form={companyForm}
+              setForm={setCompanyForm}
+              companies={companies.data ?? []}
+              existing={front}
+              saving={createMut.isPending || patchMut.isPending}
+              onSubmit={async () => {
+                setError(null);
+                if (!frontId) {
+                  if (!companyForm.name.trim()) { setError("Navn er påkrevd."); return; }
+                  createMut.mutate();
+                } else {
+                  await patchMut.mutateAsync({
+                    stepId: "company",
+                    bodyToFront: { name: companyForm.name.trim() || front!.name, companyProfileId: companyForm.companyProfileId || null },
+                    data: { ...companyForm },
+                  });
+                  next();
+                }
+              }}
+            />
+          )}
+
+          {currentStep.id === "domain" && front && (
+            <DomainStep
+              front={front}
+              saving={patchMut.isPending}
+              onSave={async (data, skipped) => {
+                setError(null);
+                await patchMut.mutateAsync({ stepId: "domain", data, skipped });
+                next();
+              }}
+            />
+          )}
+
+          {currentStep.id === "design" && front && (
+            <DesignStep
+              front={front}
+              saving={patchMut.isPending}
+              onSave={async (data, skipped) => {
+                setError(null);
+                const bodyToFront = skipped ? undefined : {
+                  primaryColor: data.primaryColor,
+                  logoUrl: data.logoUrl,
+                };
+                await patchMut.mutateAsync({ stepId: "design", bodyToFront, data, skipped });
+                if (!skipped && frontId) {
+                  // Patch hvit-merket admin-config separat.
+                  await apiRequest("PATCH", `/api/admin/fronts/${frontId}/white-label`, {
+                    adminPrimaryColor: data.primaryColor ?? null,
+                    adminLogoUrl: data.logoUrl ?? null,
+                    adminTagline: (data.adminTagline as string | undefined) ?? null,
+                  });
+                }
+                next();
+              }}
+            />
+          )}
+
+          {currentStep.id === "payments" && front && (
+            <PaymentsStep
+              front={front}
+              paymentMethods={paymentMethods.data ?? []}
+              saving={patchMut.isPending}
+              onSave={async (selected, skipped) => {
+                setError(null);
+                await patchMut.mutateAsync({
+                  stepId: "payments",
+                  bodyToFront: skipped ? undefined : { allowedPaymentMethods: selected },
+                  data: { selected },
+                  skipped,
+                });
+                next();
+              }}
+            />
+          )}
+
+          {currentStep.id === "mail" && front && (
+            <MailStep
+              front={front}
+              senders={senders.data ?? []}
+              saving={patchMut.isPending}
+              onSave={async (senderId, smsSenderId, skipped) => {
+                setError(null);
+                await patchMut.mutateAsync({
+                  stepId: "mail",
+                  bodyToFront: skipped ? undefined : {
+                    emailSenderProfileId: senderId || null,
+                    smsSenderProfileId: smsSenderId || null,
+                  },
+                  data: { senderId, smsSenderId },
+                  skipped,
+                });
+                next();
+              }}
+            />
+          )}
+
+          {currentStep.id === "accounting" && front && (
+            <AccountingStep
+              front={front}
+              saving={patchMut.isPending || finalizeMut.isPending}
+              onFinish={async (data, skipped) => {
+                setError(null);
+                await patchMut.mutateAsync({ stepId: "accounting", data, skipped });
+                finalizeMut.mutate();
+              }}
+            />
+          )}
+        </div>
+
+        <footer className="px-6 py-3 border-t border-slate-100 flex items-center justify-between bg-slate-50">
+          <button
+            type="button"
+            onClick={prev}
+            disabled={stepIndex === 0}
+            className="text-[12px] text-slate-600 hover:text-slate-900 disabled:opacity-30"
+            data-testid="btn-wizard-prev"
+          >
+            ← Forrige
+          </button>
+          <div className="text-[11px] font-mono text-slate-500">
+            Steg {stepIndex + 1} / {STEPS.length}
+          </div>
+          <div className="text-[11px] text-slate-500">
+            {frontId ? <span className="font-mono">id: {frontId.slice(0, 8)}…</span> : "ikke opprettet ennå"}
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Steg-komponenter
+// ---------------------------------------------------------------------------
+
+interface CompanyForm { name: string; slug: string; orgNumber: string; companyProfileId: string }
+
+function CompanyStep(props: {
+  form: CompanyForm;
+  setForm: React.Dispatch<React.SetStateAction<CompanyForm>>;
+  companies: CompanyProfileRow[];
+  existing: FrontRow | null;
+  saving: boolean;
+  onSubmit: () => void;
+}) {
+  const { form, setForm, companies, existing, saving, onSubmit } = props;
+  return (
+    <div className="space-y-4">
+      <p className="text-[12px] text-slate-500">
+        Start med navnet på fronten din (synlig i admin og som branding-tittel) og en kort slug
+        (brukt i URL-er internt).
+      </p>
+      <Field label="Navn">
+        <input
+          type="text"
+          value={form.name}
+          onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+          className="w-full rounded border border-slate-200 px-3 py-2 text-sm"
+          placeholder="F.eks. Akme Helse"
+          data-testid="input-front-name"
+        />
+      </Field>
+      <Field label="Slug">
+        <input
+          type="text"
+          value={form.slug}
+          onChange={(e) => setForm((p) => ({ ...p, slug: slugify(e.target.value) }))}
+          className="w-full rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+          placeholder="akme-helse"
+          data-testid="input-front-slug"
+        />
+      </Field>
+      <Field label="Org-nr (valgfritt)">
+        <input
+          type="text"
+          value={form.orgNumber}
+          onChange={(e) => setForm((p) => ({ ...p, orgNumber: e.target.value }))}
+          className="w-full rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+          placeholder="999999999"
+          data-testid="input-front-orgnr"
+        />
+      </Field>
+      <Field label="Kobl til eksisterende firma-profil (valgfritt)">
+        <select
+          value={form.companyProfileId}
+          onChange={(e) => setForm((p) => ({ ...p, companyProfileId: e.target.value }))}
+          className="w-full rounded border border-slate-200 px-3 py-2 text-sm"
+          data-testid="select-company-profile"
+        >
+          <option value="">— Bruk default —</option>
+          {companies.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}{c.isDefault ? " (default)" : ""}</option>
+          ))}
+        </select>
+      </Field>
+      <div className="pt-2">
+        <button
+          type="button"
+          onClick={onSubmit}
+          disabled={saving || !form.name.trim()}
+          className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
+          data-testid="btn-step-company-submit"
+        >
+          {existing ? "Lagre & fortsett" : saving ? "Oppretter …" : "Opprett front & fortsett"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Backoff-skjema for DNS-polling. DNS-propagering tar typisk 5–30 min, så vi
+// starter tett og slakker av; alle verdier i ms.
+const DNS_POLL_DELAYS_MS = [5_000, 10_000, 15_000, 20_000, 30_000, 30_000, 60_000, 60_000, 60_000];
+
+interface VerifyResult {
+  status: "verified" | "failed" | "pending";
+  domain?: string;
+  expected: Array<{ type: string; value: string; host?: string }>;
+  reason?: string;
+  found?: { cname?: string[]; a?: string[] };
+}
+
+interface PollState {
+  kind: "front" | "admin";
+  domain: string;
+  attempt: number;     // 0-indeksert antall sjekker fullført
+  nonce: number;       // bumpes for å trigge effekt på nytt
+  startedAt: number;   // Date.now() — for elapsed-visning
+}
+
+function DomainStep(props: {
+  front: FrontRow;
+  saving: boolean;
+  onSave: (data: Record<string, unknown>, skipped: boolean) => Promise<void>;
+}) {
+  const { front, saving, onSave } = props;
+  const [domain, setDomain] = useState(front.domain ?? "");
+  const [adminDomain, setAdminDomain] = useState(front.customAdminDomain ?? "");
+  // Hold styr på HVILKEN av de to inputene som sist ble verifisert, slik at
+  // "Be om SSL"-knappen ber om sertifikat for riktig domene.
+  const [verifiedKind, setVerifiedKind] = useState<"front" | "admin" | null>(null);
+  const [verifiedDomain, setVerifiedDomain] = useState<string | null>(null);
+  const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
+  const [busy, setBusy] = useState<"verify" | "ssl" | null>(null);
+
+  // Live polling-state. Når satt → effekten under fyrer av en POST og scheduler
+  // neste runde med eksponentiell backoff. null = ingen aktiv polling.
+  const [poll, setPoll] = useState<PollState | null>(null);
+  const [nextRunAt, setNextRunAt] = useState<number | null>(null);
+  const timerRef = useRef<number | null>(null);
+  // For å re-rendere countdown ("neste sjekk om Xs"). Tikker hvert sekund så
+  // lenge polling er aktiv.
+  const [, setTicker] = useState(0);
+
+  const stopPolling = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setPoll(null);
+    setNextRunAt(null);
+    // Viktig: nullstill busy også. Den pågående POSTen kan fortsatt være "in
+    // flight" — effektens cleanup setter `cancelled = true` og finally-blokken
+    // hopper derfor over `setBusy(null)` for å unngå å rote til UI etter
+    // unmount. Når brukeren manuelt stopper polling vil det føre til at
+    // verifiser-knappene blir hengende disabled inntil komponenten remountes.
+    // Ved å nullstille busy her unngår vi den deadlocken.
+    setBusy(null);
+  }, []);
+
+  // Rydd opp ved unmount (når brukeren forlater Domene-steget).
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Sekund-ticker for countdown-tekst — kun aktiv mens vi poller.
+  useEffect(() => {
+    if (!poll || nextRunAt === null) return;
+    const id = window.setInterval(() => setTicker((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [poll, nextRunAt]);
+
+  // Hovedeffekten: hver gang `poll` (eller .nonce) endres, kjører vi én
+  // DNS-sjekk og scheduler neste hvis vi ikke ble verifisert.
+  useEffect(() => {
+    if (!poll) return;
+    let cancelled = false;
+    setBusy("verify");
+    setNextRunAt(null);
+
+    (async () => {
+      try {
+        const res = await apiRequest(
+          "POST",
+          `/api/admin/fronts/${front.id}/domain/verify`,
+          { domain: poll.domain, kind: poll.kind },
+        );
+        const json = (await res.json()) as VerifyResult;
+        if (cancelled) return;
+        setVerifyResult(json);
+        if (json?.status === "verified") {
+          setVerifiedKind(poll.kind);
+          setVerifiedDomain(poll.domain);
+          setPoll(null);
+          setNextRunAt(null);
+          return;
+        }
+        // Ikke verifisert ennå — schedule neste runde.
+        const idx = Math.min(poll.attempt, DNS_POLL_DELAYS_MS.length - 1);
+        const delay = DNS_POLL_DELAYS_MS[idx];
+        setNextRunAt(Date.now() + delay);
+        timerRef.current = window.setTimeout(() => {
+          if (cancelled) return;
+          setPoll((p) =>
+            p ? { ...p, attempt: p.attempt + 1, nonce: p.nonce + 1 } : p,
+          );
+        }, delay);
+      } catch (err) {
+        if (cancelled) return;
+        // Hvis kallet feiler hardt (nettverk/etc) — vis som feilet, men la
+        // brukeren manuelt re-verifisere. Ikke schedule auto-retry, for da
+        // kan vi havne i loop ved 500/timeout.
+        setVerifyResult({
+          status: "failed",
+          expected: [],
+          reason: err instanceof Error ? err.message : "Ukjent feil under DNS-sjekk",
+        });
+        setPoll(null);
+        setNextRunAt(null);
+      } finally {
+        if (!cancelled) setBusy(null);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [poll, front.id]);
+
+  // Start (eller restart) DNS-polling for et domene.
+  const startVerify = (which: "front" | "admin") => {
+    const target = which === "admin" ? adminDomain.trim() : domain.trim();
+    if (!target) return;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setVerifiedKind(null);
+    setVerifiedDomain(null);
+    setVerifyResult(null);
+    setPoll({ kind: which, domain: target, attempt: 0, nonce: 0, startedAt: Date.now() });
+  };
+
+  // Manuell "verifiser nå" — hopp over backoff-ventetiden.
+  const verifyNow = () => {
+    if (!poll) return;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    setPoll((p) => (p ? { ...p, nonce: p.nonce + 1 } : p));
+  };
+
+  const requestSsl = async () => {
+    if (!verifiedKind || !verifiedDomain) return;
+    setBusy("ssl");
+    try {
+      await apiRequest("POST", `/api/admin/fronts/${front.id}/domain/ssl-request`, {
+        domain: verifiedDomain,
+        kind: verifiedKind,
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Avled status-badge: når polling er aktiv har vi alltid "Venter på DNS",
+  // ellers reflekterer vi siste verifyResult.
+  const badge: { tone: "pending" | "verified" | "failed" | "neutral"; label: string; sublabel?: string } = (() => {
+    if (poll) {
+      const elapsedSec = Math.floor((Date.now() - poll.startedAt) / 1000);
+      const countdown = nextRunAt ? Math.max(0, Math.ceil((nextRunAt - Date.now()) / 1000)) : null;
+      const sub = busy === "verify"
+        ? `Sjekker ${poll.domain} …`
+        : countdown !== null
+          ? `Neste sjekk om ${countdown}s · ${elapsedSec}s siden start`
+          : `Venter på neste sjekk · ${elapsedSec}s siden start`;
+      return { tone: "pending", label: "Venter på DNS", sublabel: sub };
+    }
+    if (!verifyResult) return { tone: "neutral", label: "Ikke verifisert" };
+    if (verifyResult.status === "verified") {
+      return { tone: "verified", label: "Verifisert", sublabel: verifiedDomain ?? undefined };
+    }
+    if (verifyResult.status === "pending") {
+      return { tone: "pending", label: "Venter på DNS", sublabel: verifyResult.reason };
+    }
+    return { tone: "failed", label: "Feil — sjekk records", sublabel: verifyResult.reason };
+  })();
+
+  const badgeClass =
+    badge.tone === "verified" ? "bg-emerald-50 border-emerald-200 text-emerald-800" :
+    badge.tone === "pending"  ? "bg-amber-50 border-amber-200 text-amber-800" :
+    badge.tone === "failed"   ? "bg-red-50 border-red-200 text-red-800" :
+    "bg-slate-50 border-slate-200 text-slate-600";
+
+  return (
+    <div className="space-y-4">
+      <p className="text-[12px] text-slate-500">
+        Kunde-domenet er nettsiden brukerne dine treffer. Admin-domenet er valgfritt og lar deg
+        gi en hvit-merket admin-URL (f.eks. <code>admin.dittfirma.no</code>).
+        Etter at du har lagt inn CNAME/A-recorden hos domene-leverandøren, sjekker vi automatisk
+        med jevne mellomrom (5–60 sekunder) til DNS er ferdig propagert.
+      </p>
+
+      <Field label="Kunde-domene (front)">
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={domain}
+            onChange={(e) => setDomain(e.target.value)}
+            placeholder="butikk.dittfirma.no"
+            className="flex-1 rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+            data-testid="input-front-domain"
+          />
+          <button type="button" onClick={() => startVerify("front")} disabled={!domain.trim() || busy !== null}
+            className="text-[12px] bg-slate-800 text-white rounded px-3 hover:bg-slate-900 disabled:opacity-40"
+            data-testid="btn-verify-domain">
+            {poll?.kind === "front" ? "Polling …" : "Verifiser DNS"}
+          </button>
+        </div>
+      </Field>
+
+      <Field label="Admin-domene (hvit-merket admin) — valgfritt">
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={adminDomain}
+            onChange={(e) => setAdminDomain(e.target.value)}
+            placeholder="admin.dittfirma.no"
+            className="flex-1 rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+            data-testid="input-admin-domain"
+          />
+          <button type="button" onClick={() => startVerify("admin")} disabled={!adminDomain.trim() || busy !== null}
+            className="text-[12px] bg-slate-800 text-white rounded px-3 hover:bg-slate-900 disabled:opacity-40"
+            data-testid="btn-verify-admin-domain">
+            {poll?.kind === "admin" ? "Polling …" : "Verifiser DNS"}
+          </button>
+        </div>
+      </Field>
+
+      {/* Live status-badge — vises så snart vi har startet en sjekk. */}
+      {(poll || verifyResult) && (
+        <div className={`text-[12px] rounded p-3 border ${badgeClass}`} data-testid="text-verify-result">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2">
+              <span
+                className={`inline-flex h-2.5 w-2.5 mt-1 rounded-full ${
+                  badge.tone === "verified" ? "bg-emerald-500" :
+                  badge.tone === "pending"  ? "bg-amber-500 animate-pulse" :
+                  badge.tone === "failed"   ? "bg-red-500" :
+                  "bg-slate-400"
+                }`}
+                aria-hidden
+                data-testid={`status-dns-${badge.tone}`}
+              />
+              <div>
+                <div className="font-semibold" data-testid="text-dns-status-label">
+                  {badge.label}{badge.tone === "verified" ? " ✓" : ""}
+                </div>
+                {badge.sublabel && (
+                  <div className="mt-0.5 opacity-80" data-testid="text-dns-status-sublabel">
+                    {badge.sublabel}
+                  </div>
+                )}
+              </div>
+            </div>
+            {poll && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={verifyNow}
+                  disabled={busy === "verify"}
+                  className="text-[11px] bg-amber-700 text-white rounded px-2 py-1 hover:bg-amber-800 disabled:opacity-40"
+                  data-testid="btn-verify-now"
+                >
+                  Verifiser nå
+                </button>
+                <button
+                  type="button"
+                  onClick={stopPolling}
+                  className="text-[11px] bg-white border border-amber-300 text-amber-800 rounded px-2 py-1 hover:bg-amber-100"
+                  data-testid="btn-stop-polling"
+                >
+                  Stopp polling
+                </button>
+              </div>
+            )}
+          </div>
+
+          {verifyResult?.expected && verifyResult.expected.length > 0 && (
+            <div className="mt-2">
+              <div className="text-[11px] uppercase tracking-wider opacity-70">Forventede DNS-poster</div>
+              <pre className="mt-1 text-[11px] font-mono whitespace-pre-wrap">
+                {verifyResult.expected.map((e) => `${e.type}  →  ${e.value}`).join("\n")}
+              </pre>
+            </div>
+          )}
+
+          {!poll && verifyResult?.status === "verified" && verifiedKind && verifiedDomain && (
+            <button
+              type="button"
+              onClick={requestSsl}
+              disabled={busy !== null}
+              className="mt-2 text-[12px] bg-emerald-700 text-white rounded px-3 py-1 hover:bg-emerald-800 disabled:opacity-40"
+              data-testid="btn-request-ssl"
+            >
+              Be om SSL for {verifiedKind === "admin" ? "admin-domene" : "front-domene"} ({verifiedDomain}) — status: {front.sslStatus ?? "pending"}
+            </button>
+          )}
+        </div>
+      )}
+
+      <StepFooter
+        canSkip
+        disabled={saving}
+        onSkip={() => { stopPolling(); onSave({ domain, adminDomain }, true); }}
+        onContinue={() => { stopPolling(); onSave({ domain, adminDomain, verifyResult }, false); }}
+      />
+    </div>
+  );
+}
+
+function DesignStep(props: {
+  front: FrontRow;
+  saving: boolean;
+  onSave: (data: Record<string, unknown>, skipped: boolean) => Promise<void>;
+}) {
+  const { front, saving, onSave } = props;
+  const wl = (front.whiteLabelConfig ?? {}) as Record<string, string | null | undefined>;
+  const [primaryColor, setPrimaryColor] = useState<string>(front.primaryColor ?? "#0891B2");
+  const [logoUrl, setLogoUrl] = useState<string>(front.logoUrl ?? "");
+  const [adminTagline, setAdminTagline] = useState<string>(wl.adminTagline ?? "");
+
+  return (
+    <div className="space-y-4">
+      <p className="text-[12px] text-slate-500">
+        Primærfargen brukes på knapper, lenker og branding-aksenter — både i butikken og i hvit-merket admin.
+      </p>
+      <Field label="Primærfarge">
+        <div className="flex items-center gap-2">
+          <input type="color" value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)}
+            className="w-12 h-9 rounded border border-slate-200" data-testid="input-primary-color" />
+          <input type="text" value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)}
+            className="flex-1 rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+            data-testid="input-primary-color-hex" />
+        </div>
+      </Field>
+      <Field label="Logo-URL">
+        <input type="url" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)}
+          placeholder="https://cdn.dittfirma.no/logo.svg"
+          className="w-full rounded border border-slate-200 px-3 py-2 text-sm"
+          data-testid="input-logo-url" />
+      </Field>
+      <Field label="Tagline i hvit-merket admin (valgfritt)">
+        <input type="text" value={adminTagline} onChange={(e) => setAdminTagline(e.target.value)}
+          placeholder="F.eks. Drevet av Akme Helse"
+          maxLength={120}
+          className="w-full rounded border border-slate-200 px-3 py-2 text-sm"
+          data-testid="input-admin-tagline" />
+      </Field>
+
+      {logoUrl && (
+        <div className="border border-slate-200 rounded p-3 bg-slate-50">
+          <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-2">Forhåndsvisning</div>
+          <div className="flex items-center gap-3">
+            <img src={logoUrl} alt="" className="h-8" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+            <span className="text-sm font-medium" style={{ color: primaryColor }}>{front.name}</span>
+          </div>
+        </div>
+      )}
+
+      <StepFooter
+        canSkip
+        disabled={saving}
+        onSkip={() => onSave({ primaryColor, logoUrl, adminTagline }, true)}
+        onContinue={() => onSave({ primaryColor, logoUrl, adminTagline }, false)}
+      />
+    </div>
+  );
+}
+
+function PaymentsStep(props: {
+  front: FrontRow;
+  paymentMethods: PaymentMethodLite[];
+  saving: boolean;
+  onSave: (selected: string[], skipped: boolean) => Promise<void>;
+}) {
+  const { front, paymentMethods, saving, onSave } = props;
+  const [selected, setSelected] = useState<string[]>(front.allowedPaymentMethods ?? []);
+  const toggle = (code: string) => setSelected((p) => p.includes(code) ? p.filter((c) => c !== code) : [...p, code]);
+  const active = paymentMethods.filter((m) => m.isActive);
+
+  return (
+    <div className="space-y-4">
+      <p className="text-[12px] text-slate-500">
+        Velg hvilke betalingsmetoder denne fronten skal tilby. Tom liste = arver default.
+      </p>
+      {active.length === 0 ? (
+        <div className="text-[12px] text-slate-500 py-2">Ingen aktive betalingsmetoder — sett dem opp i bakside-wizarden først.</div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          {active.map((m) => (
+            <label key={m.id} className={`flex items-center gap-2 border rounded p-3 cursor-pointer ${selected.includes(m.code) ? "border-cyan-500 bg-cyan-50" : "border-slate-200"}`}
+              data-testid={`option-payment-${m.code}`}>
+              <input type="checkbox" checked={selected.includes(m.code)} onChange={() => toggle(m.code)} />
+              <span className="text-sm">{m.label}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      <StepFooter
+        canSkip
+        disabled={saving}
+        onSkip={() => onSave(selected, true)}
+        onContinue={() => onSave(selected, false)}
+      />
+    </div>
+  );
+}
+
+function MailStep(props: {
+  front: FrontRow;
+  senders: ProfileLite[];
+  saving: boolean;
+  onSave: (senderId: string, smsSenderId: string, skipped: boolean) => Promise<void>;
+}) {
+  const { front, senders, saving, onSave } = props;
+  const [senderId, setSenderId] = useState<string>(front.emailSenderProfileId ?? "");
+  const [smsSenderId, setSmsSenderId] = useState<string>(front.smsSenderProfileId ?? "");
+  return (
+    <div className="space-y-4">
+      <p className="text-[12px] text-slate-500">
+        Velg hvilken avsender-profil (e-post) som skal brukes når denne fronten sender ordrebekreftelser
+        og påminnelser. SMS-avsender er valgfri og brukes til transaksjonelle SMS-er
+        (f.eks. "pakken er klar til henting").
+      </p>
+      <Field label="E-post avsender-profil">
+        <select value={senderId} onChange={(e) => setSenderId(e.target.value)}
+          className="w-full rounded border border-slate-200 px-3 py-2 text-sm"
+          data-testid="select-sender-profile">
+          <option value="">— Bruk default —</option>
+          {senders.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </Field>
+      <Field label="SMS-avsender (Twilio sender-ID eller alfanumerisk navn) — valgfritt">
+        <input
+          type="text"
+          value={smsSenderId}
+          onChange={(e) => setSmsSenderId(e.target.value)}
+          maxLength={64}
+          placeholder="F.eks. AkmeHelse eller +4799999999"
+          className="w-full rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+          data-testid="input-sms-sender"
+        />
+        <p className="text-[11px] text-slate-500 mt-1">
+          Norske sendere må enten være forhåndsregistrert (alfanumerisk, maks 11 tegn)
+          eller et innkjøpt nummer i Twilio-konsollen.
+        </p>
+      </Field>
+      <StepFooter
+        canSkip
+        disabled={saving}
+        onSkip={() => onSave(senderId, smsSenderId, true)}
+        onContinue={() => onSave(senderId, smsSenderId, false)}
+      />
+    </div>
+  );
+}
+
+function AccountingStep(props: {
+  front: FrontRow;
+  saving: boolean;
+  onFinish: (data: Record<string, unknown>, skipped: boolean) => Promise<void>;
+}) {
+  const { saving, onFinish } = props;
+  const [system, setSystem] = useState<string>("");
+  return (
+    <div className="space-y-4">
+      <p className="text-[12px] text-slate-500">
+        Velg eventuelt regnskapssystem du vil koble til. Selve OAuth-flyten gjøres senere fra
+        Regnskap-modulen — her registrerer vi bare valget.
+      </p>
+      <Field label="Regnskapssystem">
+        <select value={system} onChange={(e) => setSystem(e.target.value)}
+          className="w-full rounded border border-slate-200 px-3 py-2 text-sm"
+          data-testid="select-accounting-system">
+          <option value="">— Ikke koble enda —</option>
+          <option value="tripletex">Tripletex</option>
+          <option value="fiken">Fiken</option>
+          <option value="poweroffice">PowerOffice GO</option>
+          <option value="visma">Visma eAccounting</option>
+        </select>
+      </Field>
+      <div className="pt-2 flex items-center gap-2 justify-end">
+        <button
+          type="button"
+          onClick={() => onFinish({ system }, true)}
+          disabled={saving}
+          className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-2"
+          data-testid="btn-step-accounting-skip"
+        >
+          Hopp over & fullfør
+        </button>
+        <button
+          type="button"
+          onClick={() => onFinish({ system }, false)}
+          disabled={saving}
+          className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
+          data-testid="btn-step-accounting-finish"
+        >
+          {saving ? "Aktiverer …" : "Fullfør & aktiver front"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Helpere
+// ---------------------------------------------------------------------------
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="text-[11px] uppercase tracking-wider text-slate-500 font-medium">{label}</span>
+      <div className="mt-1">{children}</div>
+    </label>
+  );
+}
+
+function StepFooter(props: { canSkip: boolean; disabled: boolean; onSkip: () => void; onContinue: () => void }) {
+  return (
+    <div className="pt-2 flex items-center gap-2 justify-end">
+      {props.canSkip && (
+        <button
+          type="button"
+          onClick={props.onSkip}
+          disabled={props.disabled}
+          className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-2"
+          data-testid="btn-step-skip"
+        >
+          Hopp over
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={props.onContinue}
+        disabled={props.disabled}
+        className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
+        data-testid="btn-step-continue"
+      >
+        Lagre & fortsett
+      </button>
+    </div>
+  );
+}

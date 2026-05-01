@@ -117,7 +117,18 @@ export function registerDsarAdminRoutes(app: Express): void {
           exportPayload.customer = cust ?? null;
           exportPayload.orders = await db.select().from(orders).where(eq(orders.customerId, customerId));
           exportPayload.subscriptions = await db.select().from(subscriptions).where(eq(subscriptions.customerId, customerId));
-          exportPayload.consentHistory = await db.select().from(consentLog).where(eq(consentLog.customerId, customerId));
+          // Task #588 — eksporten skiller nå mellom kundens GJELDENDE
+          // samtykke (én rad per front, basert på `is_current`-flagget) og
+          // hele audit-historikken. Rapport-mottakere kan dermed lese den
+          // dedupert listen direkte uten å gjøre egen filtrering, mens den
+          // fulle historikken fortsatt er tilgjengelig for sporbarhet.
+          const allConsents = await db
+            .select()
+            .from(consentLog)
+            .where(eq(consentLog.customerId, customerId))
+            .orderBy(desc(consentLog.createdAt));
+          exportPayload.consentCurrent = allConsents.filter((c) => c.isCurrent);
+          exportPayload.consentHistory = allConsents.map((c) => ({ ...c, isCurrent: c.isCurrent }));
           exportPayload.dsarHistory = await db.select().from(dsarRequests).where(eq(dsarRequests.customerId, customerId));
         }
         // Lagre som customer_document (vi bruker pdfPath som "logical path",

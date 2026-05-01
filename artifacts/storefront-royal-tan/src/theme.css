@@ -1,0 +1,167 @@
+/* Royal Tan-tema. Hentet fra brand-guiden i admin (samme palett, men
+   eid av denne fronten — ikke importert fra admin-shellet).
+   Tailwind brukes IKKE her: Royal Tan eier sin egen typografi og farger,
+   og vi vil ikke at en endring i admin-tailwind-config skal påvirke
+   butikken. */
+
+:root {
+  --rt-cream: #f5efe6;
+  --rt-cream-soft: #fbf6ee;
+  --rt-bronze: #b08750;
+  --rt-bronze-dark: #8a6638;
+  --rt-ink: #2a1f17;
+  --rt-line: #e6dccc;
+  --rt-muted: #6b5b4a;
+  --rt-error: #b3321f;
+  --rt-radius: 6px;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  background: var(--rt-cream);
+  color: var(--rt-ink);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+h1, h2, h3 {
+  font-family: "Playfair Display", Georgia, serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--rt-bronze-dark);
+}
+
+h1 { font-size: 2.25rem; margin: 0 0 1rem; }
+h2 { font-size: 1.5rem; margin: 1.5rem 0 0.75rem; }
+h3 { font-size: 1.15rem; margin: 1rem 0 0.5rem; }
+
+a { color: var(--rt-bronze-dark); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.rt-shell {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px 20px 80px;
+}
+
+.rt-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 0 24px;
+  border-bottom: 1px solid var(--rt-line);
+  margin-bottom: 32px;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.rt-brand {
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 1.5rem;
+  letter-spacing: 0.04em;
+  color: var(--rt-bronze-dark);
+}
+
+.rt-nav {
+  display: flex;
+  gap: 22px;
+  font-size: 0.95rem;
+  flex-wrap: wrap;
+}
+
+.rt-nav a {
+  color: var(--rt-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.8rem;
+}
+
+.rt-card {
+  background: white;
+  border: 1px solid var(--rt-line);
+  border-radius: var(--rt-radius);
+  padding: 24px;
+  margin-bottom: 16px;
+}
+
+.rt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.rt-button {
+  display: inline-block;
+  background: var(--rt-bronze);
+  color: white;
+  padding: 12px 22px;
+  border-radius: var(--rt-radius);
+  border: none;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+
+.rt-button:hover { background: var(--rt-bronze-dark); }
+.rt-button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.rt-button-secondary {
+  background: transparent;
+  color: var(--rt-bronze-dark);
+  border: 1px solid var(--rt-bronze-dark);
+}
+
+.rt-input, .rt-select, .rt-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--rt-line);
+  border-radius: var(--rt-radius);
+  font-size: 0.95rem;
+  background: white;
+  font-family: inherit;
+}
+
+.rt-form-row { margin-bottom: 12px; }
+.rt-form-row label { display: block; font-size: 0.85rem; margin-bottom: 4px; color: var(--rt-muted); }
+
+.rt-error {
+  color: var(--rt-error);
+  background: #f9e6e2;
+  padding: 10px 14px;
+  border-radius: var(--rt-radius);
+  margin: 12px 0;
+}
+
+.rt-muted { color: var(--rt-muted); font-size: 0.9rem; }
+
+.rt-footer {
+  margin-top: 64px;
+  padding: 32px 0;
+  border-top: 1px solid var(--rt-line);
+  font-size: 0.85rem;
+  color: var(--rt-muted);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.rt-hero {
+  text-align: center;
+  padding: 60px 20px;
+  background: linear-gradient(180deg, var(--rt-cream-soft) 0%, transparent 100%);
+  border-radius: var(--rt-radius);
+  margin-bottom: 32px;
+}
+
+.rt-hero h1 { font-size: 3rem; margin-bottom: 12px; }
+.rt-hero p { font-size: 1.1rem; color: var(--rt-muted); max-width: 580px; margin: 0 auto 24px; }
+
+.rt-article-prose { max-width: 720px; margin: 0 auto; }
+.rt-article-prose img { max-width: 100%; height: auto; border-radius: var(--rt-radius); }
+.rt-article-prose p { margin: 1em 0; }

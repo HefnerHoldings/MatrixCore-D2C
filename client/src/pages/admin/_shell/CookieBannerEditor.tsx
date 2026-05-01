@@ -49,9 +49,11 @@ interface ConsentRow {
   id: string;
   customerId: string | null;
   visitorHash: string | null;
+  frontId: string | null;
   purposes: Record<string, boolean>;
   bannerVersion: number | null;
   source: string;
+  isCurrent: boolean;
   createdAt: string;
 }
 
@@ -93,15 +95,29 @@ export default function CookieBannerEditor() {
   const { toast } = useToast();
   const frontsQ = useFronts();
   const [selectedFrontId, setSelectedFrontId] = useState<string | "">("");
+  // Task #588 — defaulter til "kun gjeldende" så rapport-bruk får et
+  // dedupert bilde direkte. Toggles mellom isCurrent=true (default) og hele
+  // audit-loggen.
+  const [currentOnly, setCurrentOnly] = useState(true);
 
   const listQ = useQuery<{ configs: BannerConfig[] }>({
     queryKey: ["/api/admin/cookie-banner"],
     queryFn: () => fetchJson<{ configs: BannerConfig[] }>("/api/admin/cookie-banner"),
   });
 
+  // Task #588 — server-side filter på `is_current` + valgt front. URL-en er
+  // del av query-key så filter-bytte invaliderer cachen riktig.
+  const consentsUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    params.set("currentOnly", currentOnly ? "true" : "false");
+    if (selectedFrontId) params.set("frontId", selectedFrontId);
+    params.set("limit", "200");
+    return `/api/admin/cookie-banner/_/consents?${params.toString()}`;
+  }, [currentOnly, selectedFrontId]);
+
   const consentsQ = useQuery<{ consents: ConsentRow[] }>({
-    queryKey: ["/api/admin/cookie-banner/_/consents"],
-    queryFn: () => fetchJson<{ consents: ConsentRow[] }>("/api/admin/cookie-banner/_/consents"),
+    queryKey: [consentsUrl],
+    queryFn: () => fetchJson<{ consents: ConsentRow[] }>(consentsUrl),
   });
 
   const configs = listQ.data?.configs ?? [];
@@ -190,7 +206,7 @@ export default function CookieBannerEditor() {
       <div className="grid grid-cols-4 gap-4">
         <KpiCard accent={accent} label="KONFIGURASJONER" value={String(configs.length)} sub="globalt + per front" delta={`v${draft.version}`} deltaTone="neutral" icon="◧" />
         <KpiCard accent={accent} label="KATEGORIER" value={String(draft.purposes.length)} sub="i nåværende config" delta={String(draft.purposes.filter((p) => p.required).length) + " påkrevd"} deltaTone="neutral" icon="≡" />
-        <KpiCard accent={accent} label="SAMTYKKER" value={String(consents.length)} sub="logget totalt (siste 100)" delta={consents.filter((c) => c.purposes?.marketing).length + " ja-marked"} deltaTone="neutral" icon="✓" />
+        <KpiCard accent={accent} label="SAMTYKKER" value={String(consents.length)} sub={currentOnly ? "kun gjeldende vises" : "hele audit-loggen"} delta={consents.filter((c) => c.purposes?.marketing).length + " ja-marked"} deltaTone="neutral" icon="✓" />
         <KpiCard accent={accent} label="STATUS" value={draft.isActive ? "Aktiv" : "Pause"} sub="vises på fronten" delta={draft.placement} deltaTone="neutral" icon="◔" />
       </div>
 
@@ -316,9 +332,44 @@ export default function CookieBannerEditor() {
         )}
       </div>
 
-      <Card title="Samtykke-historikk" subtitle="Siste 100 samtykker logget — viser hvilke kategorier kunden valgte">
+      <Card
+        title="Samtykke-historikk"
+        subtitle={
+          currentOnly
+            ? "Viser kun gjeldende samtykke per besøkende/kunde — ett klikk for full audit-historikk"
+            : "Hele audit-loggen — bytt tilbake til 'kun gjeldende' for et dedupert rapport-bilde"
+        }
+      >
+        {/* Task #588 — "Vis kun gjeldende"-toggle. Default på, slik at
+            rapport-brukere ser én rad per besøker/front uten å skylle
+            gjennom audit-rader. Filteret gjelder også valgt front via
+            "Velg front"-bryterne over. */}
+        <div className="flex flex-wrap items-center gap-3 pb-3 mb-3 border-b border-slate-100">
+          <label className="flex items-center gap-2 text-[12px] text-slate-700" data-testid="label-toggle-current-only">
+            <input
+              type="checkbox"
+              checked={currentOnly}
+              onChange={(e) => setCurrentOnly(e.target.checked)}
+              data-testid="checkbox-consents-current-only"
+            />
+            <span className="font-medium">Vis kun gjeldende samtykker</span>
+            <span className="text-slate-500">(siste rad per besøker/front)</span>
+          </label>
+          <span className="text-[11px] text-slate-500" data-testid="text-consents-front-filter">
+            {selectedFrontId
+              ? `Front: ${(frontsQ.data ?? []).find((f) => f.id === selectedFrontId)?.name ?? selectedFrontId}`
+              : "Front: alle (ingen filter)"}
+          </span>
+          <span className="ml-auto text-[11px] text-slate-500" data-testid="text-consents-count">
+            {consents.length} rad{consents.length === 1 ? "" : "er"} vist
+          </span>
+        </div>
         {consentsQ.isLoading && <StateNote testId="state-consents-loading">Henter samtykker…</StateNote>}
-        {consentsQ.isSuccess && consents.length === 0 && <StateNote testId="state-consents-empty">Ingen samtykker logget ennå.</StateNote>}
+        {consentsQ.isSuccess && consents.length === 0 && (
+          <StateNote testId="state-consents-empty">
+            {currentOnly ? "Ingen gjeldende samtykker for valgt filter." : "Ingen samtykker logget ennå."}
+          </StateNote>
+        )}
         {consents.length > 0 && (
           <table className="w-full text-sm">
             <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
@@ -327,11 +378,12 @@ export default function CookieBannerEditor() {
                 <th className="text-left">Bruker</th>
                 <th className="text-left">Kilde</th>
                 <th className="text-left">Banner-versjon</th>
+                <th className="text-left">Status</th>
                 <th className="text-left">Valgte kategorier</th>
               </tr>
             </thead>
             <tbody>
-              {consents.slice(0, 100).map((c) => {
+              {consents.slice(0, 200).map((c) => {
                 const enabled = Object.entries(c.purposes ?? {}).filter(([, v]) => v).map(([k]) => k);
                 return (
                   <tr key={c.id} className="border-b border-slate-50 last:border-0" data-testid={`row-consent-${c.id}`}>
@@ -339,6 +391,13 @@ export default function CookieBannerEditor() {
                     <td className="text-[12px] text-slate-700 font-mono">{c.customerId ? c.customerId.slice(0, 8) : (c.visitorHash ? `anon-${c.visitorHash.slice(0, 8)}` : "—")}</td>
                     <td><StatusPill tone="info">{c.source}</StatusPill></td>
                     <td className="text-[12px] text-slate-600">v{c.bannerVersion ?? 0}</td>
+                    <td>
+                      <span data-testid={`pill-consent-status-${c.id}`}>
+                        {c.isCurrent
+                          ? <StatusPill tone="ok">Gjeldende</StatusPill>
+                          : <StatusPill tone="neutral">Historisk</StatusPill>}
+                      </span>
+                    </td>
                     <td className="text-[12px] text-slate-700">{enabled.length > 0 ? enabled.join(", ") : <span className="text-slate-400">avvist alle</span>}</td>
                   </tr>
                 );

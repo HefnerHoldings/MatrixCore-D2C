@@ -18,6 +18,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { cookieBannerConfig, consentLog } from "@shared/schema";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
+import { recordConsent } from "../services/consent-log";
 import crypto from "crypto";
 
 const TAG = "CookieBanner";
@@ -151,11 +152,34 @@ export function registerCookieBannerRoutes(app: Express): void {
   });
 
   // GET /api/admin/cookie-banner/:id/consents — historikk for samtykke-loggen.
+  //
+  // Task #588 — admin-rapporter får et "kun gjeldende"-filter slik at
+  // dedupert visning er ett klikk unna. Defaulter til `currentOnly=true`
+  // (rapport-bruk), men passer `currentOnly=false` returnerer hele audit-
+  // historikken (GDPR / sporbarhet). Støtter også per-front og per-kunde
+  // filter slik at samme endepunkt kan brukes fra både CMP-redaktøren og
+  // kunde-detalj-skjermer.
   app.get("/api/admin/cookie-banner/:id/consents", requireAdmin, async (req, res) => {
     try {
       const limit = Math.min(parseInt((req.query.limit as string) ?? "100", 10), 500);
-      const rows = await db.select().from(consentLog).orderBy(desc(consentLog.createdAt)).limit(limit);
-      res.json({ consents: rows });
+      const currentOnly = (req.query.currentOnly as string | undefined)?.toLowerCase() !== "false";
+      const frontId = typeof req.query.frontId === "string" && req.query.frontId.length > 0
+        ? req.query.frontId
+        : undefined;
+      const customerId = typeof req.query.customerId === "string" && req.query.customerId.length > 0
+        ? req.query.customerId
+        : undefined;
+
+      const conds = [] as ReturnType<typeof eq>[];
+      if (currentOnly) conds.push(eq(consentLog.isCurrent, true));
+      if (frontId) conds.push(eq(consentLog.frontId, frontId));
+      if (customerId) conds.push(eq(consentLog.customerId, customerId));
+
+      const rows = await db.select().from(consentLog)
+        .where(conds.length > 0 ? and(...conds) : undefined)
+        .orderBy(desc(consentLog.createdAt))
+        .limit(limit);
+      res.json({ consents: rows, filters: { currentOnly, frontId: frontId ?? null, customerId: customerId ?? null } });
     } catch (err) {
       logger.error(TAG, "consents list failed", { error: String(err) });
       res.status(500).json({ error: String(err) });
@@ -261,7 +285,13 @@ export function registerCookieBannerRoutes(app: Express): void {
             .update(`${ip}|${ua ?? ""}|${parsed.data.frontId ?? ""}`)
             .digest("hex").slice(0, 32);
 
-      const [logged] = await db.insert(consentLog).values({
+      // Task #565 — bruker felles `recordConsent`-helper. Banneret
+      // sender et komplett purposes-map, men helperen håndterer det
+      // identisk med SDKs partial-shape: nye nøkler vinner over
+      // eksisterende, og en ny rad med isCurrent=true skrives mens
+      // forrige rad markeres som ikke-gjeldende. Dette gir et felles
+      // skjema for begge skrivekildene.
+      const logged = await recordConsent({
         customerId,
         visitorHash,
         frontId: parsed.data.frontId ?? null,
@@ -270,7 +300,7 @@ export function registerCookieBannerRoutes(app: Express): void {
         source: parsed.data.source,
         ip,
         userAgent: ua,
-      }).returning();
+      });
       res.json({ id: logged.id, createdAt: logged.createdAt });
     } catch (err) {
       logger.error(TAG, "consent log failed", { error: String(err) });

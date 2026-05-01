@@ -290,7 +290,24 @@ export function registerAnalyticsRoutes(app: Express) {
   app.get("/api/analytics/daily-snapshot", requireAdmin, async (req, res) => {
     try {
       const days = clampInt(req.query.days as string | undefined, 7, 1, 30);
-      const result = await getDailySnapshot(days);
+      const endDateRaw = (req.query.endDate as string | undefined) || undefined;
+      let endDate: Date | undefined;
+      if (endDateRaw) {
+        // Parser eksplisitt som YYYY-MM-DD i lokal tidssone for å unngå
+        // TZ-skliing (new Date("2025-05-01") tolkes som UTC midnatt og kan
+        // ende opp én dag før/etter på ikke-UTC servere).
+        const m = endDateRaw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (m) {
+          const y = Number(m[1]);
+          const mo = Number(m[2]);
+          const d = Number(m[3]);
+          const parsed = new Date(y, mo - 1, d);
+          if (!Number.isNaN(parsed.getTime())) {
+            endDate = parsed;
+          }
+        }
+      }
+      const result = await getDailySnapshot(days, endDate);
       res.json(result);
     } catch (error) {
       console.error("Daily snapshot error:", error);

@@ -20,6 +20,7 @@ import {
   invoices,
 } from "@shared/schema";
 import { getConnector } from "./connectors/registry";
+import { resolveAccountingConnectorConfig } from "./resolve-config";
 import { logger } from "../../logger";
 
 const TAG = "ConnectorAttach";
@@ -128,7 +129,8 @@ export async function attachInvoicePdfToConnector(args: {
     };
   }
 
-  const cfg = (row.config as Record<string, unknown>) ?? {};
+  // SecretStore-rehydrert config (Task #488).
+  const cfg = await resolveAccountingConnectorConfig(row);
   try {
     const result = await conn.attachVoucherFile(
       {
