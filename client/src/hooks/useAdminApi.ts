@@ -234,6 +234,44 @@ export interface DailySnapshot {
   days: number;
 }
 
+// Task #608 — Pulse-toppen: Konverteringsrate
+export interface ConversionRateSnapshot {
+  windowDays: number;
+  ga4Connected: boolean;
+  ga4PropertyId: string | null;
+  sessions: number;
+  completedOrders: number;
+  conversionRate: number | null;
+  awaitingFirstSync: boolean;
+}
+
+export function useConversionRate(days = 30) {
+  const url = `/api/analytics/conversion-rate?days=${days}`;
+  return useQuery<ConversionRateSnapshot>({
+    queryKey: [url],
+    queryFn: () => fetchJson<ConversionRateSnapshot>(url),
+    refetchInterval: 60_000,
+  });
+}
+
+// Task #608 — Pulse-toppen: Gjenkjøpsandel
+export interface RepurchaseSnapshot {
+  windowDays: number;
+  totalCustomers: number;
+  repeatCustomers: number;
+  repurchaseRate: number | null;
+  ordersWithoutCustomerId: number;
+}
+
+export function useRepurchaseRate(days = 90) {
+  const url = `/api/analytics/repurchase-rate?days=${days}`;
+  return useQuery<RepurchaseSnapshot>({
+    queryKey: [url],
+    queryFn: () => fetchJson<RepurchaseSnapshot>(url),
+    refetchInterval: 60_000,
+  });
+}
+
 export function useDailySnapshot(days = 7, endDate?: string) {
   const params = new URLSearchParams({ days: String(days) });
   if (endDate) params.set("endDate", endDate);

@@ -26,6 +26,8 @@ import {
   getCustomerIntelligence,
   getDemographics,
   getOrderJourney,
+  getConversionRateSnapshot,
+  getRepurchaseSnapshot,
 } from "../services/analytics-service";
 import {
   getSalesDashboard,
@@ -312,6 +314,35 @@ export function registerAnalyticsRoutes(app: Express) {
     } catch (error) {
       console.error("Daily snapshot error:", error);
       res.status(500).json({ error: "Kunne ikke hente daglig oversikt" });
+    }
+  });
+
+  // Task #608 — Pulse-toppen: Konverteringsrate
+  // GA4 sessions vs completed orders for siste N dager. Når GA4 ikke
+  // er koblet, returneres `ga4Connected:false` slik at UI kan vise
+  // CTA-en "Koble GA4 nå" i stedet for et tomt tall.
+  app.get("/api/analytics/conversion-rate", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const result = await getConversionRateSnapshot(days);
+      res.json(result);
+    } catch (error: any) {
+      console.error("Conversion rate snapshot error:", error);
+      res.status(500).json({ error: "Kunne ikke hente konverteringsrate" });
+    }
+  });
+
+  // Task #608 — Pulse-toppen: Gjenkjøpsandel
+  // Andel kunder med ≥2 ordre i valgte vindu. Standardvindu 90 dager —
+  // klamper [30..365] for å unngå overraskelser fra rekvirenten.
+  app.get("/api/analytics/repurchase-rate", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 90, 30, 365);
+      const result = await getRepurchaseSnapshot(days);
+      res.json(result);
+    } catch (error: any) {
+      console.error("Repurchase rate snapshot error:", error);
+      res.status(500).json({ error: "Kunne ikke hente gjenkjøpsandel" });
     }
   });
 

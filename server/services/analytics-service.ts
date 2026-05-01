@@ -1,8 +1,189 @@
 import { db } from "../db";
-import { pageViews, sessions, conversions, orders } from "@shared/schema";
-import { gte, lte, and, sql, desc, count, inArray } from "drizzle-orm";
+import { pageViews, sessions, conversions, orders, ga4DailyCache } from "@shared/schema";
+import { gte, lte, and, sql, desc, count, inArray, eq } from "drizzle-orm";
+import { getGA4Status, getSelectedPropertyId } from "../google-analytics";
 
 export { getSourceAttribution, getRetention, getCustomerIntelligence, getDemographics, getOrderJourney } from "./analytics-advanced-service";
+
+// Status-verdier som teller som "ekte" ordre. Brukes både av gjenkjøps-
+// aggregatet og av konverteringsraten — vi vil verken telle annullerte,
+// refunderte eller mislykkede betalinger som en konvertering.
+const VALID_ORDER_STATUSES = [
+  "completed",
+  "processing",
+  "pending",
+  "woo_created",
+  "shipped",
+  "delivered",
+  "fulfilled",
+] as const;
+
+// ---------------------------------------------------------------------------
+// Pulse-toppen: Konverteringsrate (Task #608)
+// ---------------------------------------------------------------------------
+
+export interface ConversionRateSnapshot {
+  windowDays: number;
+  ga4Connected: boolean;
+  ga4PropertyId: string | null;
+  sessions: number;
+  completedOrders: number;
+  conversionRate: number | null;
+  // True hvis GA4 er koblet men cachen er tom for valgte vindu — typisk
+  // før første sync har fullført. Lar UI skille "ikke koblet" fra
+  // "venter på data".
+  awaitingFirstSync: boolean;
+}
+
+/**
+ * Henter konverteringsrate-snapshot for siste N dager. Bruker GA4
+ * sessions-cachen som teller, og COUNT(*) av "completed" ordre som
+ * nevner. Returnerer eksplisitt {ga4Connected:false} når GA4 ikke er
+ * koblet — det er klientens ansvar å vise CTA-en.
+ */
+export async function getConversionRateSnapshot(days: number = 30): Promise<ConversionRateSnapshot> {
+  const status = await getGA4Status();
+  const ga4Connected = status.connected && !!status.propertyId;
+
+  if (!ga4Connected) {
+    return {
+      windowDays: days,
+      ga4Connected: false,
+      ga4PropertyId: null,
+      sessions: 0,
+      completedOrders: 0,
+      conversionRate: null,
+      awaitingFirstSync: false,
+    };
+  }
+
+  const propertyId = await getSelectedPropertyId();
+  const startDate = new Date();
+  startDate.setHours(0, 0, 0, 0);
+  startDate.setDate(startDate.getDate() - (days - 1));
+  const endDate = new Date();
+
+  const [sessionsRow, ordersRow] = await Promise.all([
+    db
+      .select({ total: sql<number>`COALESCE(SUM(${ga4DailyCache.sessions}), 0)` })
+      .from(ga4DailyCache)
+      .where(and(
+        eq(ga4DailyCache.propertyId, propertyId!),
+        gte(ga4DailyCache.date, startDate),
+      )),
+    db
+      .select({ count: count() })
+      .from(orders)
+      .where(and(
+        gte(orders.createdAt, startDate),
+        lte(orders.createdAt, endDate),
+        eq(orders.status, "completed"),
+      )),
+  ]);
+
+  const sessionTotal = Number(sessionsRow[0]?.total ?? 0);
+  const completedOrders = Number(ordersRow[0]?.count ?? 0);
+  const conversionRate = sessionTotal > 0 ? completedOrders / sessionTotal : null;
+  const awaitingFirstSync = sessionTotal === 0;
+
+  return {
+    windowDays: days,
+    ga4Connected: true,
+    ga4PropertyId: propertyId,
+    sessions: sessionTotal,
+    completedOrders,
+    conversionRate,
+    awaitingFirstSync,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pulse-toppen: Gjenkjøpsandel (Task #608)
+// ---------------------------------------------------------------------------
+
+export interface RepurchaseSnapshot {
+  windowDays: number;
+  // Antall unike kunder med ≥1 ordre i vinduet (nevneren).
+  totalCustomers: number;
+  // Antall kunder med ≥2 ordre i vinduet (telleren).
+  repeatCustomers: number;
+  // Andel som er kjøper igjen, [0..1]. null hvis vi ikke har grunnlag
+  // (totalCustomers === 0). Egen flagg sparer klienten for null-checks.
+  repurchaseRate: number | null;
+  // Antall ordrelinjer i vinduet som ble ignorert pga manglende
+  // customer_id. Eksponeres som diagnostikk og inngår ikke i nevneren.
+  ordersWithoutCustomerId: number;
+}
+
+/**
+ * Pure helper: tar inn en liste over ordreantall per kunde og returnerer
+ * gjenkjøpssnapshot. Trekkes ut for å være enhetstestbar uten DB.
+ *
+ * Kontrakt:
+ *  - Tomt input → totalCustomers=0, repeatCustomers=0, repurchaseRate=null
+ *  - Kunder med 0 ordre er ikke gyldig input (skal aldri komme fra SQL-
+ *    gruppe-spørringen, men funksjonen filtrerer dem bort defensivt).
+ *  - Kunder med ≥2 ordre teller som "gjenkjøpere".
+ */
+export function computeRepurchaseRateFromCounts(
+  orderCountsPerCustomer: ReadonlyArray<number>,
+  windowDays: number = 90,
+  ordersWithoutCustomerId: number = 0,
+): RepurchaseSnapshot {
+  const positive = orderCountsPerCustomer.filter((n) => Number.isFinite(n) && n > 0);
+  const totalCustomers = positive.length;
+  const repeatCustomers = positive.filter((n) => n >= 2).length;
+  const repurchaseRate = totalCustomers > 0 ? repeatCustomers / totalCustomers : null;
+  return {
+    windowDays,
+    totalCustomers,
+    repeatCustomers,
+    repurchaseRate,
+    ordersWithoutCustomerId,
+  };
+}
+
+/**
+ * Henter gjenkjøps-snapshot fra DB. Teller antall gyldige ordre per
+ * kunde i vinduet, og bruker `computeRepurchaseRateFromCounts` for selve
+ * kalkulasjonen. Ordre uten customer_id ignoreres (eksponeres som
+ * diagnostikk-tall slik at vi ser når SMS-only checkout uten innlogging
+ * dominerer datasettet).
+ */
+export async function getRepurchaseSnapshot(days: number = 90): Promise<RepurchaseSnapshot> {
+  const startDate = new Date();
+  startDate.setHours(0, 0, 0, 0);
+  startDate.setDate(startDate.getDate() - (days - 1));
+
+  const validStatuses = VALID_ORDER_STATUSES as readonly string[];
+
+  const [perCustomerRows, nullRow] = await Promise.all([
+    db
+      .select({
+        customerId: orders.customerId,
+        orderCount: count(),
+      })
+      .from(orders)
+      .where(and(
+        gte(orders.createdAt, startDate),
+        sql`${orders.customerId} IS NOT NULL`,
+        inArray(orders.status, validStatuses as string[]),
+      ))
+      .groupBy(orders.customerId),
+    db
+      .select({ count: count() })
+      .from(orders)
+      .where(and(
+        gte(orders.createdAt, startDate),
+        sql`${orders.customerId} IS NULL`,
+        inArray(orders.status, validStatuses as string[]),
+      )),
+  ]);
+
+  const counts = perCustomerRows.map((r) => Number(r.orderCount));
+  const ordersWithoutCustomerId = Number(nullRow[0]?.count ?? 0);
+  return computeRepurchaseRateFromCounts(counts, days, ordersWithoutCustomerId);
+}
 
 export async function getComparisonStats(startDate: Date, endDate: Date, prevStartDate: Date, prevEndDate: Date) {
   const getPeriodStats = async (periodStart: Date, periodEnd: Date) => {
