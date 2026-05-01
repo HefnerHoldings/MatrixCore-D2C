@@ -253,27 +253,82 @@ function findFreeGridCell(
 // en stiplet hjelpelinje. 4px gir lett "lim" uten falske positiver.
 const GUIDE_TOLERANCE = 4;
 
-type DragGuides = { vertical: number[]; horizontal: number[] };
+// Task #688 — Vi sporer hvilken kant av den dratte noden som faktisk
+// låste seg mot hver hjelpelinje, slik at vi kan tegne en markør med
+// V/M/H (venstre/midt/høyre) eller T/M/B (topp/midt/bunn) på linjen.
+// Når flere kanter snapper til samme linje samtidig (f.eks. både V og M)
+// signaliserer vi det med en distinkt farge så det er åpenbart hvorfor
+// noden ikke beveger seg lenger.
+type VerticalGuideEdge = "V" | "M" | "H";
+type HorizontalGuideEdge = "T" | "M" | "B";
+type VerticalGuide = { x: number; edges: VerticalGuideEdge[] };
+type HorizontalGuide = { y: number; edges: HorizontalGuideEdge[] };
+type DragGuides = {
+  vertical: VerticalGuide[];
+  horizontal: HorizontalGuide[];
+  draggedX: number;
+  draggedY: number;
+  draggedW: number;
+  draggedH: number;
+};
+
+const VERTICAL_EDGE_ORDER: VerticalGuideEdge[] = ["V", "M", "H"];
+const HORIZONTAL_EDGE_ORDER: HorizontalGuideEdge[] = ["T", "M", "B"];
 
 function computeDragGuides(dragged: CanvasNode, others: CanvasNode[]): DragGuides {
-  const vertical = new Set<number>();
-  const horizontal = new Set<number>();
+  // Task #688 + #689 — Sporer hvilken kant av den dratte noden som låste
+  // seg mot hver hjelpelinje (V/M/H eller T/M/B), og bruker per-node
+  // størrelse via nodeW/nodeH slik at resizable noder også gir korrekte
+  // guides langs sine egne kanter.
+  const vertMap = new Map<number, Set<VerticalGuideEdge>>();
+  const horzMap = new Map<number, Set<HorizontalGuideEdge>>();
   const dw = nodeW(dragged), dh = nodeH(dragged);
-  const dragXs = [dragged.x, dragged.x + dw / 2, dragged.x + dw];
-  const dragYs = [dragged.y, dragged.y + dh / 2, dragged.y + dh];
+  const dragXs: { edge: VerticalGuideEdge; value: number }[] = [
+    { edge: "V", value: dragged.x },
+    { edge: "M", value: dragged.x + dw / 2 },
+    { edge: "H", value: dragged.x + dw },
+  ];
+  const dragYs: { edge: HorizontalGuideEdge; value: number }[] = [
+    { edge: "T", value: dragged.y },
+    { edge: "M", value: dragged.y + dh / 2 },
+    { edge: "B", value: dragged.y + dh },
+  ];
   for (const o of others) {
     if (o.id === dragged.id) continue;
     const ow = nodeW(o), oh = nodeH(o);
     const oXs = [o.x, o.x + ow / 2, o.x + ow];
     const oYs = [o.y, o.y + oh / 2, o.y + oh];
     for (const dx of dragXs) for (const ox of oXs) {
-      if (Math.abs(dx - ox) <= GUIDE_TOLERANCE) vertical.add(ox);
+      if (Math.abs(dx.value - ox) <= GUIDE_TOLERANCE) {
+        let set = vertMap.get(ox);
+        if (!set) { set = new Set(); vertMap.set(ox, set); }
+        set.add(dx.edge);
+      }
     }
     for (const dy of dragYs) for (const oy of oYs) {
-      if (Math.abs(dy - oy) <= GUIDE_TOLERANCE) horizontal.add(oy);
+      if (Math.abs(dy.value - oy) <= GUIDE_TOLERANCE) {
+        let set = horzMap.get(oy);
+        if (!set) { set = new Set(); horzMap.set(oy, set); }
+        set.add(dy.edge);
+      }
     }
   }
-  return { vertical: [...vertical], horizontal: [...horizontal] };
+  const vertical: VerticalGuide[] = [...vertMap.entries()].map(([x, set]) => ({
+    x,
+    edges: VERTICAL_EDGE_ORDER.filter((e) => set.has(e)),
+  }));
+  const horizontal: HorizontalGuide[] = [...horzMap.entries()].map(([y, set]) => ({
+    y,
+    edges: HORIZONTAL_EDGE_ORDER.filter((e) => set.has(e)),
+  }));
+  return {
+    vertical,
+    horizontal,
+    draggedX: dragged.x,
+    draggedY: dragged.y,
+    draggedW: dw,
+    draggedH: dh,
+  };
 }
 
 // Task #689 — Hjelpelinjer mens en node resizes. I motsetning til
@@ -281,29 +336,56 @@ function computeDragGuides(dragged: CanvasNode, others: CanvasNode[]): DragGuide
 // kanten fast og lar høyre/midt/bunn være "justerbar". Vi viser derfor
 // kun guides der den justerbare kanten ligger nær en nabos kant/midte —
 // venstre/topp-kanten beveger seg ikke og er ikke interessant her.
+// Task #688 — Returnerer samme strukturerte form som computeDragGuides
+// slik at badgene viser hvilken kant (M/H eller M/B) som faktisk traff.
 function computeResizeGuides(resized: CanvasNode, others: CanvasNode[]): DragGuides {
-  const vertical = new Set<number>();
-  const horizontal = new Set<number>();
+  const vertMap = new Map<number, Set<VerticalGuideEdge>>();
+  const horzMap = new Map<number, Set<HorizontalGuideEdge>>();
   const w = nodeW(resized), h = nodeH(resized);
-  const rightX = resized.x + w;
-  const midX = resized.x + w / 2;
-  const bottomY = resized.y + h;
-  const midY = resized.y + h / 2;
+  const resizeXs: { edge: VerticalGuideEdge; value: number }[] = [
+    { edge: "M", value: resized.x + w / 2 },
+    { edge: "H", value: resized.x + w },
+  ];
+  const resizeYs: { edge: HorizontalGuideEdge; value: number }[] = [
+    { edge: "M", value: resized.y + h / 2 },
+    { edge: "B", value: resized.y + h },
+  ];
   for (const o of others) {
     if (o.id === resized.id) continue;
     const ow = nodeW(o), oh = nodeH(o);
     const oXs = [o.x, o.x + ow / 2, o.x + ow];
     const oYs = [o.y, o.y + oh / 2, o.y + oh];
-    for (const ox of oXs) {
-      if (Math.abs(rightX - ox) <= GUIDE_TOLERANCE) vertical.add(ox);
-      if (Math.abs(midX - ox) <= GUIDE_TOLERANCE) vertical.add(ox);
+    for (const rx of resizeXs) for (const ox of oXs) {
+      if (Math.abs(rx.value - ox) <= GUIDE_TOLERANCE) {
+        let set = vertMap.get(ox);
+        if (!set) { set = new Set(); vertMap.set(ox, set); }
+        set.add(rx.edge);
+      }
     }
-    for (const oy of oYs) {
-      if (Math.abs(bottomY - oy) <= GUIDE_TOLERANCE) horizontal.add(oy);
-      if (Math.abs(midY - oy) <= GUIDE_TOLERANCE) horizontal.add(oy);
+    for (const ry of resizeYs) for (const oy of oYs) {
+      if (Math.abs(ry.value - oy) <= GUIDE_TOLERANCE) {
+        let set = horzMap.get(oy);
+        if (!set) { set = new Set(); horzMap.set(oy, set); }
+        set.add(ry.edge);
+      }
     }
   }
-  return { vertical: [...vertical], horizontal: [...horizontal] };
+  const vertical: VerticalGuide[] = [...vertMap.entries()].map(([x, set]) => ({
+    x,
+    edges: VERTICAL_EDGE_ORDER.filter((e) => set.has(e)),
+  }));
+  const horizontal: HorizontalGuide[] = [...horzMap.entries()].map(([y, set]) => ({
+    y,
+    edges: HORIZONTAL_EDGE_ORDER.filter((e) => set.has(e)),
+  }));
+  return {
+    vertical,
+    horizontal,
+    draggedX: resized.x,
+    draggedY: resized.y,
+    draggedW: w,
+    draggedH: h,
+  };
 }
 
 // Task #684 — Når en hjelpelinje (computeDragGuides) ville vist seg for
@@ -1386,24 +1468,75 @@ function FlowEditor({ flow, onClose, onSaved }: {
             {/* utelatt for enkelhet; visuell pille på kilde-noden gir tilstrekkelig hint. */}
 
             {/* Task #670 — Stiplede hjelpelinjer mens en node dras. */}
+            {/* Task #688 — En liten badge på linjen viser hvilken kant av */}
+            {/* den dratte noden som låste seg (V/M/H eller T/M/B). Når */}
+            {/* flere kanter snapper samtidig blir linjen + badgen amber */}
+            {/* (i stedet for cyan) så det er tydelig hvorfor noden står */}
+            {/* fast. Badgen sitter på den dratte nodens senter på linjen, */}
+            {/* slik at den følger noden mens den dras og forsvinner med */}
+            {/* hjelpelinjen når brukeren slipper. */}
             {dragGuides && (
               <g data-testid="flow-drag-guides">
-                {dragGuides.vertical.map((x, i) => (
-                  <line
-                    key={`gv-${i}-${x}`}
-                    x1={x} y1={0} x2={x} y2="100%"
-                    stroke="#06b6d4" strokeWidth={1} strokeDasharray="4 4" opacity={0.7}
-                    data-testid={`flow-guide-v-${x}`}
-                  />
-                ))}
-                {dragGuides.horizontal.map((y, i) => (
-                  <line
-                    key={`gh-${i}-${y}`}
-                    x1={0} y1={y} x2="100%" y2={y}
-                    stroke="#06b6d4" strokeWidth={1} strokeDasharray="4 4" opacity={0.7}
-                    data-testid={`flow-guide-h-${y}`}
-                  />
-                ))}
+                {dragGuides.vertical.map((g, i) => {
+                  const multi = g.edges.length > 1;
+                  const color = multi ? "#f59e0b" : "#06b6d4";
+                  const label = g.edges.join("+");
+                  const labelY = Math.max(12, dragGuides.draggedY + dragGuides.draggedH / 2);
+                  const badgeW = 10 + label.length * 7;
+                  return (
+                    <g key={`gv-${i}-${g.x}`}>
+                      <line
+                        x1={g.x} y1={0} x2={g.x} y2="100%"
+                        stroke={color} strokeWidth={multi ? 1.5 : 1}
+                        strokeDasharray="4 4" opacity={multi ? 0.95 : 0.75}
+                        data-testid={`flow-guide-v-${g.x}`}
+                      />
+                      <g data-testid={`flow-guide-v-${g.x}-badge`} pointerEvents="none">
+                        <rect
+                          x={g.x - badgeW / 2} y={labelY - 9}
+                          width={badgeW} height={18} rx={4}
+                          fill={color} stroke="#0b1220" strokeOpacity={0.15}
+                        />
+                        <text
+                          x={g.x} y={labelY + 4} textAnchor="middle"
+                          fontSize={11} fontWeight={700} fill="#0b1220"
+                        >
+                          {label}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })}
+                {dragGuides.horizontal.map((g, i) => {
+                  const multi = g.edges.length > 1;
+                  const color = multi ? "#f59e0b" : "#06b6d4";
+                  const label = g.edges.join("+");
+                  const labelX = Math.max(20, dragGuides.draggedX + dragGuides.draggedW / 2);
+                  const badgeW = 10 + label.length * 7;
+                  return (
+                    <g key={`gh-${i}-${g.y}`}>
+                      <line
+                        x1={0} y1={g.y} x2="100%" y2={g.y}
+                        stroke={color} strokeWidth={multi ? 1.5 : 1}
+                        strokeDasharray="4 4" opacity={multi ? 0.95 : 0.75}
+                        data-testid={`flow-guide-h-${g.y}`}
+                      />
+                      <g data-testid={`flow-guide-h-${g.y}-badge`} pointerEvents="none">
+                        <rect
+                          x={labelX - badgeW / 2} y={g.y - 9}
+                          width={badgeW} height={18} rx={4}
+                          fill={color} stroke="#0b1220" strokeOpacity={0.15}
+                        />
+                        <text
+                          x={labelX} y={g.y + 4} textAnchor="middle"
+                          fontSize={11} fontWeight={700} fill="#0b1220"
+                        >
+                          {label}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })}
               </g>
             )}
           </svg>
