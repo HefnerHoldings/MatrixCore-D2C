@@ -19,10 +19,33 @@
 //     (frontens `domain` brukes når den finnes),
 //   - en bekreftelse + testlenke når featuren er på (eller akkurat satt
 //     til på, men ikke lagret ennå).
+//
+// Task #707 — "Fronter som mangler"-utrullingspanel.
+//
+// Veiviseren over jobber per *valgt* front, men drift trenger også å se
+// hvor mange fronter som har skrudd hver enkelt feature på på tvers. Vi
+// henter derfor `/api/admin/front-features/:frontId` for ALLE fronter
+// parallelt og regner ut "på X / Y fronter" per katalog-rad. Klikk på
+// pillen åpner et drawer som lister fronter som mangler featuren, med en
+// "Aktiver på alle gjenstående"-knapp som PATCHer hver front som er av
+// (med bekreftelse). Eksisterende `disabledMessage` bevares slik at
+// admin-tekst ikke forsvinner ved bulk-utrulling.
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
+import {
+  useQuery,
+  useQueries,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  ACCENTS,
+  NerveShell,
+  Card,
+  StatusPill,
+  matrixcoreNav,
+  useEscClose,
+} from "./_shell";
 import { LoadingPanel, ErrorBanner, describeError, AdminEmptyState } from "./_states";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
@@ -208,6 +231,25 @@ export default function FunksjonerPerFront() {
     enabled: !!selectedFrontId,
   });
 
+  // Task #707 — hent features for alle fronter parallelt slik at vi kan
+  // regne ut "på X / Y fronter" per feature på tvers. Bruker samme
+  // query-key-mønster som single-front-fetchen over (`/api/admin/
+  // front-features/<id>`) slik at react-query deler cache: når admin
+  // endrer en front, slipper vi å re-fetche den.
+  const fronts = frontsQ.data ?? [];
+  const allFrontFeaturesQs = useQueries({
+    queries: fronts.map((f) => ({
+      queryKey: ["/api/admin/front-features", f.id],
+      queryFn: () => fetchJson<FeaturesResponse>(`/api/admin/front-features/${f.id}`),
+      staleTime: 30_000,
+    })),
+  });
+
+  // Task #707 — drawer state. Holder feature-key som åpner drawer-en;
+  // null = lukket. Når key er satt slår vi opp katalog-meta + per-front-
+  // status i `coverageByKey` under.
+  const [rolloutKey, setRolloutKey] = useState<string | null>(null);
+
   // Lokal state per feature-key → valg. Reset når data lastes på nytt.
   const [draft, setDraft] = useState<Record<string, Choice>>({});
   // Task #537 — egen draft for butikk-meldingen per feature.
@@ -278,8 +320,92 @@ export default function FunksjonerPerFront() {
     },
   });
 
-  const fronts = frontsQ.data ?? [];
   const rows = featuresQ.data?.rows ?? [];
+
+  // Task #707 — bygg coverage-map per feature-key.
+  // For hver katalog-rad samler vi hvilke fronter som har featuren *på*
+  // (effektivt) og hvilke som mangler den. "Effektivt på" betyr enten en
+  // override som er på, eller en default-rad der katalog-defaulten er på.
+  // Vi tar bare med fronter der features-fetchen har lykkes — fronter som
+  // fortsatt laster eller har feilet vises som "ukjent" i drawer-en, slik
+  // at admin ikke roller ut basert på halve datasettet.
+  interface CoverageBucket {
+    front: FrontLite;
+    row: FeatureRow | null; // null = ikke lastet ennå / feilet
+  }
+  interface CoverageEntry {
+    enabled: CoverageBucket[];
+    missing: CoverageBucket[]; // effektivt av
+    unknown: CoverageBucket[]; // ikke lastet / feilet
+  }
+  const coverageByKey = useMemo(() => {
+    const map = new Map<string, CoverageEntry>();
+    if (!featuresQ.data) return map;
+    for (const meta of featuresQ.data.rows) {
+      map.set(meta.key, { enabled: [], missing: [], unknown: [] });
+    }
+    fronts.forEach((front, i) => {
+      const q = allFrontFeaturesQs[i];
+      const data = q?.data;
+      for (const [key, entry] of map.entries()) {
+        if (!data) {
+          entry.unknown.push({ front, row: null });
+          continue;
+        }
+        const row = data.rows.find((r) => r.key === key);
+        if (!row) {
+          entry.unknown.push({ front, row: null });
+          continue;
+        }
+        if (row.isEnabled) entry.enabled.push({ front, row });
+        else entry.missing.push({ front, row });
+      }
+    });
+    return map;
+  }, [featuresQ.data, fronts, allFrontFeaturesQs]);
+
+  const coverageLoading = allFrontFeaturesQs.some((q) => q.isLoading);
+
+  // Task #707 — bulk-utrull-mutasjon. Itererer over de fronter admin
+  // bekrefter, og kaller PATCH per front med en update for den valgte
+  // feature-key-en. Bevarer eksisterende `disabledMessage` per front
+  // slik at admin-tekst ikke blir nullet ut når featuren skrus på.
+  const rolloutMutation = useMutation({
+    mutationFn: async ({
+      key,
+      buckets,
+    }: {
+      key: string;
+      buckets: CoverageBucket[];
+    }) => {
+      let okCount = 0;
+      const errors: string[] = [];
+      for (const b of buckets) {
+        try {
+          const existing = b.row?.disabledMessage ?? null;
+          await apiRequest("PATCH", `/api/admin/front-features/${b.front.id}`, {
+            updates: [
+              {
+                key,
+                isEnabled: true,
+                disabledMessage: existing,
+              },
+            ],
+          });
+          okCount += 1;
+        } catch (err) {
+          errors.push(`${b.front.name}: ${describeError(err)}`);
+        }
+      }
+      return { okCount, errors };
+    },
+    onSuccess: () => {
+      // Invalider alle per-front-caches + selve listen, og lukk drawer
+      // når alt er ferdig (med mindre noen fronter feilet — da lar vi
+      // admin lukke selv etter å ha lest feilen).
+      qc.invalidateQueries({ queryKey: ["/api/admin/front-features"] });
+    },
+  });
 
   return (
     <NerveShell
@@ -401,11 +527,62 @@ export default function FunksjonerPerFront() {
                   const frontUrl = guide
                     ? buildFrontUrl(selectedFront?.domain ?? null, guide.frontPath)
                     : null;
+                  // Task #707 — coverage-pille: hvor mange fronter har
+                  // featuren effektivt på? Når data fortsatt laster viser
+                  // vi en dempet "..." for å unngå å hoppe i tall. Klikk
+                  // åpner drawer-en under tabellen.
+                  const cov = coverageByKey.get(r.key);
+                  const enabledN = cov?.enabled.length ?? 0;
+                  const missingN = cov?.missing.length ?? 0;
+                  const unknownN = cov?.unknown.length ?? 0;
+                  const totalN = fronts.length;
+                  const allOn =
+                    !coverageLoading &&
+                    unknownN === 0 &&
+                    missingN === 0 &&
+                    totalN > 0;
                   return (
                     <tr key={r.key} className={`border-b border-slate-100 ${isDirty ? "bg-amber-50" : ""}`} data-testid={`row-feature-${r.key}`}>
                       <td className="py-2 align-top">
                         <div className="font-mono text-[12px]" data-testid={`text-feature-key-${r.key}`}>{r.key}</div>
                         <div className="text-sm font-semibold text-slate-900">{r.label}</div>
+                        <button
+                          type="button"
+                          onClick={() => setRolloutKey(r.key)}
+                          disabled={totalN === 0}
+                          title={
+                            allOn
+                              ? "Aktivert på alle fronter"
+                              : `Klikk for å se ${missingN} front${missingN === 1 ? "" : "er"} som mangler`
+                          }
+                          className={[
+                            "mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition",
+                            "disabled:opacity-50 disabled:cursor-default",
+                            allOn
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-cyan-400 hover:text-cyan-800",
+                          ].join(" ")}
+                          data-testid={`button-rollout-${r.key}`}
+                        >
+                          <span
+                            className="tabular-nums"
+                            data-testid={`text-rollout-count-${r.key}`}
+                          >
+                            {coverageLoading && enabledN === 0 && missingN === 0
+                              ? "…"
+                              : `på ${enabledN} / ${totalN}`}
+                          </span>
+                          <span className="text-[10px] opacity-70">fronter</span>
+                          {unknownN > 0 && (
+                            <span
+                              className="text-[10px] text-amber-700"
+                              title={`${unknownN} fronter laster fortsatt eller fikk feil ved henting`}
+                              data-testid={`text-rollout-unknown-${r.key}`}
+                            >
+                              · ukjent: {unknownN}
+                            </span>
+                          )}
+                        </button>
                       </td>
                       <td className="py-2 align-top text-[12px] text-slate-600 max-w-md">
                         <div>{r.description}</div>
@@ -548,7 +725,305 @@ export default function FunksjonerPerFront() {
           Endringene er lagret. Storefront-API-et bruker nye verdier umiddelbart.
         </div>
       )}
+
+      {/* Task #707 — Utrullings-drawer for "fronter som mangler". */}
+      {rolloutKey && (() => {
+        const meta = rows.find((r) => r.key === rolloutKey);
+        const cov = coverageByKey.get(rolloutKey);
+        if (!meta || !cov) return null;
+        return (
+          <RolloutDrawer
+            featureKey={rolloutKey}
+            featureLabel={meta.label}
+            featureDescription={meta.description}
+            coverage={cov}
+            isPending={rolloutMutation.isPending}
+            result={rolloutMutation.data ?? null}
+            isError={rolloutMutation.isError}
+            errorMessage={
+              rolloutMutation.isError
+                ? describeError(rolloutMutation.error)
+                : null
+            }
+            onClose={() => {
+              setRolloutKey(null);
+              rolloutMutation.reset();
+            }}
+            onActivateAll={(buckets) =>
+              rolloutMutation.mutate({ key: rolloutKey, buckets })
+            }
+          />
+        );
+      })()}
     </NerveShell>
+  );
+}
+
+// Task #707 — Drawer som viser hvilke fronter som mangler featuren og lar
+// admin rulle den ut til alle gjenstående med ett klikk. Holdes som en
+// underkomponent i samme fil for å bo nær koden som åpner den; bruker
+// samme overlay-stil som de andre drawer-ene i admin-shell-en
+// (`fixed inset-0` + bakgrunns-clikk for å lukke).
+interface RolloutBucket {
+  front: FrontLite;
+  row: FeatureRow | null;
+}
+interface RolloutCoverage {
+  enabled: RolloutBucket[];
+  missing: RolloutBucket[];
+  unknown: RolloutBucket[];
+}
+interface RolloutDrawerProps {
+  featureKey: string;
+  featureLabel: string;
+  featureDescription: string;
+  coverage: RolloutCoverage;
+  isPending: boolean;
+  result: { okCount: number; errors: string[] } | null;
+  isError: boolean;
+  errorMessage: string | null;
+  onClose: () => void;
+  onActivateAll: (buckets: RolloutBucket[]) => void;
+}
+
+function RolloutDrawer({
+  featureKey,
+  featureLabel,
+  featureDescription,
+  coverage,
+  isPending,
+  result,
+  isError,
+  errorMessage,
+  onClose,
+  onActivateAll,
+}: RolloutDrawerProps) {
+  useEscClose(onClose);
+  const { enabled, missing, unknown } = coverage;
+  const totalKnown = enabled.length + missing.length;
+  const total = totalKnown + unknown.length;
+
+  const handleActivateAll = () => {
+    if (missing.length === 0) return;
+    const ok = window.confirm(
+      `Aktivere «${featureLabel}» på ${missing.length} ${missing.length === 1 ? "front" : "fronter"}? ` +
+        `Dette overstyrer per-front-flagget umiddelbart og kan reverseres ved å sette ` +
+        `bryteren tilbake til «Default» eller «Av».`,
+    );
+    if (!ok) return;
+    onActivateAll(missing);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50" data-testid="overlay-rollout-drawer">
+      <div
+        className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
+        onClick={onClose}
+        data-testid="backdrop-rollout-drawer"
+      />
+      <div
+        className="absolute right-0 top-0 bottom-0 w-[520px] bg-white shadow-2xl border-l border-slate-200 flex flex-col"
+        data-testid="drawer-rollout"
+      >
+        <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-semibold tracking-wider text-cyan-700 uppercase">
+              Utrullings-status
+            </div>
+            <div
+              className="text-base font-semibold text-slate-900"
+              data-testid="text-rollout-title"
+            >
+              {featureLabel}
+            </div>
+            <div
+              className="font-mono text-[11px] text-slate-500"
+              data-testid="text-rollout-key"
+            >
+              {featureKey}
+            </div>
+            <div className="text-[12px] text-slate-600 mt-1">
+              {featureDescription}
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-sm text-slate-500 hover:text-slate-800 px-2 py-1 rounded hover:bg-slate-100"
+            data-testid="button-close-rollout"
+          >
+            Lukk
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-md bg-emerald-50 border border-emerald-100 p-2">
+              <div className="text-[9px] tracking-wider text-emerald-700 uppercase">
+                Aktivert
+              </div>
+              <div
+                className="text-2xl font-semibold text-emerald-700 tabular-nums"
+                data-testid="kpi-rollout-enabled"
+              >
+                {enabled.length}
+              </div>
+            </div>
+            <div className="rounded-md bg-rose-50 border border-rose-100 p-2">
+              <div className="text-[9px] tracking-wider text-rose-700 uppercase">
+                Mangler
+              </div>
+              <div
+                className="text-2xl font-semibold text-rose-700 tabular-nums"
+                data-testid="kpi-rollout-missing"
+              >
+                {missing.length}
+              </div>
+            </div>
+            <div className="rounded-md bg-slate-50 border border-slate-200 p-2">
+              <div className="text-[9px] tracking-wider text-slate-500 uppercase">
+                Totalt
+              </div>
+              <div
+                className="text-2xl font-semibold text-slate-700 tabular-nums"
+                data-testid="kpi-rollout-total"
+              >
+                {total}
+              </div>
+            </div>
+          </div>
+
+          <section>
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase">
+                Fronter som mangler featuren ({missing.length})
+              </div>
+              <button
+                type="button"
+                disabled={missing.length === 0 || isPending}
+                onClick={handleActivateAll}
+                className="text-[12px] bg-cyan-600 text-white px-3 py-1.5 rounded-md hover:bg-cyan-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                data-testid="button-activate-remaining"
+              >
+                {isPending
+                  ? "Aktiverer …"
+                  : `Aktiver på alle gjenstående (${missing.length})`}
+              </button>
+            </div>
+            {missing.length === 0 ? (
+              <div
+                className="text-[12px] text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-md px-3 py-2"
+                data-testid="text-rollout-all-on"
+              >
+                Featuren er aktivert på alle {totalKnown} fronter. Ingenting å rulle ut.
+              </div>
+            ) : (
+              <ul
+                className="divide-y divide-slate-100 border border-slate-200 rounded-md"
+                data-testid="list-rollout-missing"
+              >
+                {missing.map((b) => (
+                  <li
+                    key={b.front.id}
+                    className="flex items-center justify-between px-3 py-2 text-[12px]"
+                    data-testid={`row-rollout-missing-${b.front.slug}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-800 truncate">
+                        {b.front.name}
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-500">
+                        {b.front.slug}
+                        {b.front.isDefault && (
+                          <span className="ml-2 text-[10px] font-semibold text-emerald-700">
+                            DEFAULT
+                          </span>
+                        )}
+                        {!b.front.isActive && (
+                          <span className="ml-2 text-[10px] font-semibold text-amber-700">
+                            INAKTIV
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-100 px-1.5 py-0.5 rounded">
+                      {b.row?.source === "override" ? "OVERSTYRT AV" : "DEFAULT AV"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {enabled.length > 0 && (
+            <section>
+              <div className="text-[11px] tracking-wider text-slate-500 uppercase mb-2">
+                Allerede aktivert ({enabled.length})
+              </div>
+              <ul
+                className="divide-y divide-slate-100 border border-slate-200 rounded-md"
+                data-testid="list-rollout-enabled"
+              >
+                {enabled.map((b) => (
+                  <li
+                    key={b.front.id}
+                    className="flex items-center justify-between px-3 py-2 text-[12px]"
+                    data-testid={`row-rollout-enabled-${b.front.slug}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-800 truncate">
+                        {b.front.name}
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-500">
+                        {b.front.slug}
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded">
+                      {b.row?.source === "override" ? "OVERSTYRT PÅ" : "DEFAULT PÅ"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {unknown.length > 0 && (
+            <div
+              className="text-[12px] text-amber-800 bg-amber-50 border border-amber-100 rounded-md px-3 py-2"
+              data-testid="text-rollout-unknown"
+            >
+              Status er ukjent for {unknown.length} {unknown.length === 1 ? "front" : "fronter"} (laster fortsatt eller fikk feil ved henting). De inkluderes ikke i utrullingen.
+            </div>
+          )}
+
+          {result && !isPending && (
+            <div
+              className={[
+                "text-[12px] rounded-md px-3 py-2 border",
+                result.errors.length === 0
+                  ? "bg-emerald-50 border-emerald-100 text-emerald-800"
+                  : "bg-amber-50 border-amber-100 text-amber-800",
+              ].join(" ")}
+              data-testid="text-rollout-result"
+            >
+              <div className="font-semibold">
+                Aktiverte featuren på {result.okCount} {result.okCount === 1 ? "front" : "fronter"}.
+              </div>
+              {result.errors.length > 0 && (
+                <ul className="mt-1 list-disc list-inside space-y-0.5">
+                  {result.errors.map((e, i) => (
+                    <li key={i} data-testid={`text-rollout-error-${i}`}>{e}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {isError && errorMessage && (
+            <ErrorBanner detail={errorMessage} />
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
