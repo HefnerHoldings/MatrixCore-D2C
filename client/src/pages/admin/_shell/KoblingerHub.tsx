@@ -14,6 +14,7 @@ import {
   CampaignPageRow,
   formatRelative,
   MarketingConnectionRow,
+  SidebarHubKey,
   SourceHealthSummaryRow,
   SourceHealthTestResult,
   useAdminSites,
@@ -21,6 +22,7 @@ import {
   useCampaignPages,
   useIntegrationsStats,
   useMarketingConnections,
+  useSidebarCounts,
   useSourceHealthSummary,
 } from "@/hooks/useAdminApi";
 
@@ -33,9 +35,24 @@ const PLATFORM_TITLE: Record<string, { crumb: string; title: string; subtitle: s
   tiktok: { crumb: "TikTok-kobling", title: "TikTok Ads", subtitle: "Annonse-konto, Pixel og hendelses-API for TikTok" },
 };
 
-type KoblingerTab = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog";
+// Task #705 — Hub-en eksponerer ni URL-slugger som klikkbare faner inne på
+// selve siden. Tidligere lå hver av disse som en separat sidebar-rad selv om
+// de pekte til samme komponent. Nå ruller sidebar-en dem opp i én "Oversikt"-
+// lenke, og fanene styrer hvilken pane som vises.
+type KoblingerSlug =
+  | "oversikt"
+  | "butikker"
+  | "landings"
+  | "kanaler"
+  | "import"
+  | "webhooks"
+  | "apinokler"
+  | "synclog"
+  | "koblinger-helse-feil";
 
-const TAB_ALIAS: Record<string, KoblingerTab> = {
+type KoblingerPane = "oversikt" | "kilder" | "webhooks" | "apinokler" | "synclog";
+
+const SLUG_PANE: Record<KoblingerSlug, KoblingerPane> = {
   oversikt: "oversikt",
   butikker: "kilder",
   landings: "kilder",
@@ -44,7 +61,84 @@ const TAB_ALIAS: Record<string, KoblingerTab> = {
   webhooks: "webhooks",
   apinokler: "apinokler",
   synclog: "synclog",
+  "koblinger-helse-feil": "oversikt",
 };
+
+const SLUG_ORDER: readonly KoblingerSlug[] = [
+  "oversikt",
+  "butikker",
+  "landings",
+  "kanaler",
+  "import",
+  "webhooks",
+  "apinokler",
+  "synclog",
+  "koblinger-helse-feil",
+];
+
+const SLUG_LABEL: Record<KoblingerSlug, string> = {
+  oversikt: "Oversikt",
+  butikker: "Butikker",
+  landings: "Landingssider",
+  kanaler: "Kanaler",
+  import: "CSV-import",
+  webhooks: "Webhooks",
+  apinokler: "API-nøkler",
+  synclog: "Sync-logg",
+  "koblinger-helse-feil": "Helse-feil",
+};
+
+const SLUG_TITLES: Record<KoblingerSlug, { crumb: string; title: string; subtitle: string }> = {
+  oversikt: {
+    crumb: "Oversikt",
+    title: "Koblinger",
+    subtitle: "Alle kilder, infrastruktur og landingssider — sanntid",
+  },
+  butikker: {
+    crumb: "Butikker",
+    title: "Butikker",
+    subtitle: "Tilkoblede e-handelsbutikker",
+  },
+  landings: {
+    crumb: "Landingssider",
+    title: "Landingssider",
+    subtitle: "Publiserte og kladd-landingssider",
+  },
+  kanaler: {
+    crumb: "Kanaler",
+    title: "Kanaler",
+    subtitle: "Markedsførings-kanaler og kontoer",
+  },
+  import: {
+    crumb: "CSV-import",
+    title: "CSV-import",
+    subtitle: "Importér butikker, kunder og produkter",
+  },
+  webhooks: {
+    crumb: "Webhooks",
+    title: "Webhooks",
+    subtitle: "Sanntids-hendelser fra koblede plattformer — leveringer, latens og feil",
+  },
+  apinokler: {
+    crumb: "API-nøkler",
+    title: "API-nøkler",
+    subtitle: "Tilkoblinger, skopes, bruksvolum og rotasjon på tvers av plattformer",
+  },
+  synclog: {
+    crumb: "Sync-logg",
+    title: "Sync-logg",
+    subtitle: "Sanntids-events fra alle tilkoblede kilder",
+  },
+  "koblinger-helse-feil": {
+    crumb: "Helse-feil",
+    title: "Helse-feil",
+    subtitle: "Kilder med kritisk helse-status — sjekk og rett opp",
+  },
+};
+
+function isKoblingerSlug(value: string): value is KoblingerSlug {
+  return value in SLUG_PANE;
+}
 
 const PLATFORM_COLORS: Record<string, string> = {
   woocommerce: "#7B57AB",
@@ -103,14 +197,6 @@ const platformLogos = [
   { name: "Custom URL", color: "#64748B" },
 ];
 
-const TAB_TITLES: Record<KoblingerTab, { crumb: string; title: string; subtitle: string }> = {
-  oversikt: { crumb: "Oversikt", title: "Koblinger", subtitle: "Alle kilder, infrastruktur og landingssider — sanntid" },
-  kilder: { crumb: "Kilder", title: "Kilder", subtitle: "Butikker, landingssider, CSV-import og domener" },
-  webhooks: { crumb: "Webhooks", title: "Webhooks", subtitle: "Sanntids-hendelser fra koblede plattformer — leveringer, latens og feil" },
-  apinokler: { crumb: "API-nøkler", title: "API-nøkler", subtitle: "Tilkoblinger, skopes, bruksvolum og rotasjon på tvers av plattformer" },
-  synclog: { crumb: "Sync-logg", title: "Sync-logg", subtitle: "Sanntids-events fra alle tilkoblede kilder" },
-};
-
 export default function KoblingerHub() {
   const search = useSearch();
   const params = new URLSearchParams(search);
@@ -149,20 +235,24 @@ function MarkedPlatformView({ source }: { source: string }) {
   );
 }
 
-// Trekker ut siste URL-segment fra `/admin/koblinger[/:page]` slik at
-// hub-en kan initialisere aktiv tab basert på inn-rute. Dette lar
-// sidebar-lenker fra andre hubs (eller dyp-lenker) lande på riktig fane
-// uten å være avhengig av lokal state.
-function tabFromPath(path: string): KoblingerTab {
+// Task #705 — Trekker ut den aktive faner-slug-en fra URL-en. Tidligere
+// returnerte denne én av fem "panes", men siden vi nå viser ni klikkbare
+// faner i selve hub-en (slik at sidebar-en kan rulle dem opp i én lenke)
+// holder vi på den fulle slug-verdien.
+function slugFromPath(path: string): KoblingerSlug {
   const match = path.match(/^\/admin\/koblinger\/([^/?#]+)/);
   if (!match) return "oversikt";
   const slug = match[1];
-  return TAB_ALIAS[slug] ?? "oversikt";
+  return isKoblingerSlug(slug) ? slug : "oversikt";
+}
+
+function slugUrl(slug: KoblingerSlug): string {
+  return slug === "oversikt" ? "/admin/koblinger" : `/admin/koblinger/${slug}`;
 }
 
 function KoblingerHubInner() {
   const [location, setLocation] = useLocation();
-  const [activeTab, setActiveTab] = useState<KoblingerTab>(() => tabFromPath(location));
+  const [activeSlug, setActiveSlug] = useState<KoblingerSlug>(() => slugFromPath(location));
   const parentNavSelect = useNerveNavSelect();
   const qc = useQueryClient();
 
@@ -176,6 +266,15 @@ function KoblingerHubInner() {
   // Vi trenger listen for å vite hvilke kilder som faktisk kan testes.
   const sitesQ = useAdminSites();
   const connQ = useMarketingConnections();
+
+  // Task #705 — Helse-feil-tellen henvises på Helse-feil-fanen som badge.
+  // Bruker samme /api/admin/sidebar-counts som sidebar-en så vi viser
+  // konsistent tall.
+  const sidebarCountsQ = useSidebarCounts("koblinger" as SidebarHubKey);
+  const helseFeilCount =
+    typeof sidebarCountsQ.counts["koblinger-helse-feil"] === "number"
+      ? sidebarCountsQ.counts["koblinger-helse-feil"]
+      : 0;
 
   const testbareKilder = useMemo(() => {
     const kilder: { id: string; navn: string }[] = [];
@@ -192,38 +291,41 @@ function KoblingerHubInner() {
     return kilder.sort((a, b) => a.navn.localeCompare(b.navn, "nb"));
   }, [sitesQ.data, connQ.data]);
 
-  // Hold tab i sync når brukeren navigerer fram/tilbake i nettleseren eller
-  // klikker en sidebar-lenke som endrer URL-en.
+  // Hold fanene i sync når brukeren navigerer fram/tilbake i nettleseren
+  // eller klikker en sidebar-lenke som endrer URL-en.
   useEffect(() => {
-    const next = tabFromPath(location);
-    setActiveTab((prev) => (prev === next ? prev : next));
+    const next = slugFromPath(location);
+    setActiveSlug((prev) => (prev === next ? prev : next));
   }, [location]);
 
-  const nav = useMemo(
-    () => koblingerNav((id: string) => TAB_ALIAS[id] === activeTab),
-    [activeTab],
-  );
+  // Task #705 — Sidebar-en har bare én "Oversikt"-lenke for KoblingerHub
+  // etter rydden. Highlightingen skal forbli på "oversikt" uansett hvilken
+  // intern fane brukeren har åpen.
+  const nav = useMemo(() => koblingerNav("oversikt"), []);
+
+  const switchSlug = (slug: KoblingerSlug) => {
+    setActiveSlug(slug);
+    const target = slugUrl(slug);
+    if (location !== target) setLocation(target);
+  };
 
   const handleNavSelect = (id: string, currentHub?: Parameters<NonNullable<typeof parentNavSelect>>[1]) => {
-    if (id in TAB_ALIAS) {
-      setActiveTab(TAB_ALIAS[id]);
-      // Speil tab-valget i URL så dyp-lenking og back/forward fungerer.
-      const target = id === "oversikt" ? "/admin/koblinger" : `/admin/koblinger/${id}`;
-      if (location !== target) setLocation(target);
+    if (isKoblingerSlug(id)) {
+      switchSlug(id);
       return;
     }
     parentNavSelect?.(id, currentHub);
   };
 
-  const titles = TAB_TITLES[activeTab];
+  const titles = SLUG_TITLES[activeSlug];
+  const pane = SLUG_PANE[activeSlug];
 
   // Når brukeren velger "WooCommerce-tilkobling" i Ny-kobling-dialogen:
   // rull til oversikten der WooConnectionPanel ligger øverst på siden.
   // Panelet har sin egen "Koble til"-knapp som åpner dets interne wizard.
   function handleOpenWooPanel() {
-    if (activeTab !== "oversikt") {
-      setActiveTab("oversikt");
-      setLocation("/admin/koblinger");
+    if (activeSlug !== "oversikt") {
+      switchSlug("oversikt");
     }
     // Vent til oversikten er rendret før vi scroller.
     setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
@@ -263,11 +365,16 @@ function KoblingerHubInner() {
           </>
         }
       >
-        {activeTab === "oversikt" && <OversiktPane />}
-        {activeTab === "kilder" && <KilderPane />}
-        {activeTab === "webhooks" && <WebhooksPanel embedded />}
-        {activeTab === "apinokler" && <ApiNoklerPanel embedded />}
-        {activeTab === "synclog" && <SyncLoggPanel embedded />}
+        <KoblingerTabBar
+          activeSlug={activeSlug}
+          onSelect={switchSlug}
+          helseFeilCount={helseFeilCount}
+        />
+        {pane === "oversikt" && <OversiktPane />}
+        {pane === "kilder" && <KilderPane filter={activeSlug === "kanaler" ? "kanaler" : activeSlug === "landings" ? "landings" : activeSlug === "import" ? "import" : activeSlug === "butikker" ? "butikker" : "alle"} />}
+        {pane === "webhooks" && <WebhooksPanel embedded />}
+        {pane === "apinokler" && <ApiNoklerPanel embedded />}
+        {pane === "synclog" && <SyncLoggPanel embedded />}
       </NerveShell>
 
       {nyKoblingOpen && (
@@ -296,6 +403,61 @@ function KoblingerHubInner() {
         />
       )}
     </NerveNavSelectProvider>
+  );
+}
+
+// Task #705 — Klikkbar fane-bryter inne på selve hub-en. Erstatter de åtte
+// sidebar-snarveiene som tidligere lå under Koblinger og pekte hit. Hver
+// fane navigerer til samme URL som før (`/admin/koblinger/<slug>`) så
+// bookmarks fortsatt virker.
+function KoblingerTabBar({
+  activeSlug,
+  onSelect,
+  helseFeilCount,
+}: {
+  activeSlug: KoblingerSlug;
+  onSelect: (slug: KoblingerSlug) => void;
+  helseFeilCount: number;
+}) {
+  return (
+    <div
+      className="flex flex-wrap gap-1 border-b border-slate-200 -mt-2 mb-4"
+      role="tablist"
+      data-testid="tabs-koblinger"
+    >
+      {SLUG_ORDER.map((slug) => {
+        const isActive = slug === activeSlug;
+        const showHelseBadge = slug === "koblinger-helse-feil" && helseFeilCount > 0;
+        return (
+          <button
+            key={slug}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onSelect(slug)}
+            className={`relative px-3 py-2 text-[12px] font-medium tracking-tight transition border-b-2 ${
+              isActive
+                ? "text-slate-900 border-emerald-600"
+                : "text-slate-500 border-transparent hover:text-slate-800 hover:border-slate-300"
+            }`}
+            data-testid={`tab-${slug}`}
+          >
+            <span className="inline-flex items-center gap-2">
+              {SLUG_LABEL[slug]}
+              {showHelseBadge && (
+                <span
+                  className="text-[9px] px-1.5 py-0.5 rounded-sm font-mono tabular-nums text-white"
+                  style={{ background: "rgb(244 63 94)", boxShadow: "0 0 8px rgba(244,63,94,0.6)" }}
+                  data-testid="badge-tab-koblinger-helse-feil"
+                >
+                  {helseFeilCount}
+                </span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -692,7 +854,12 @@ function OversiktPane() {
   );
 }
 
-function KilderPane() {
+// Task #705 — `filter` styrer hvilken type kilder som vises. Når brukeren
+// klikker på Butikker / Landingssider / Kanaler / CSV-import-fanene speiles
+// valget i URL-en og denne pane-en filtrerer den kombinerte kilde-listen.
+type KilderFilter = "alle" | "butikker" | "landings" | "kanaler" | "import";
+
+function KilderPane({ filter = "alle" }: { filter?: KilderFilter } = {}) {
   const sitesQ = useAdminSites();
   const cpQ = useCampaignPages();
   const connQ = useMarketingConnections();
@@ -701,10 +868,18 @@ function KilderPane() {
   const campaignPages = cpQ.data ?? [];
   const connections = connQ.data ?? [];
 
-  const sources = useMemo(
+  const allSources = useMemo(
     () => buildCombinedSources(sites, campaignPages, connections),
     [sites, campaignPages, connections],
   );
+
+  const sources = useMemo(() => {
+    if (filter === "butikker") return allSources.filter((s) => s.type === "Butikk");
+    if (filter === "landings") return allSources.filter((s) => s.type === "Landingsside");
+    if (filter === "kanaler") return allSources.filter((s) => s.type === "Markedsføring");
+    if (filter === "import") return [];
+    return allSources;
+  }, [allSources, filter]);
 
   const isLoading = sitesQ.isLoading || cpQ.isLoading || connQ.isLoading;
   const error = sitesQ.error || cpQ.error || connQ.error;
@@ -750,13 +925,25 @@ function KilderPane() {
       </div>
 
       <Card
-        title="Alle kilder"
+        title={
+          filter === "butikker"
+            ? "Butikker"
+            : filter === "landings"
+              ? "Landingssider"
+              : filter === "kanaler"
+                ? "Kanaler"
+                : filter === "import"
+                  ? "CSV-import"
+                  : "Alle kilder"
+        }
         subtitle={
           isLoading
             ? "Laster …"
-            : sources.length === 0
-              ? "Ingen kilder registrert"
-              : `${sources.length} kilder — én katalog, én ordre-kø`
+            : filter === "import"
+              ? "CSV-importør er ikke aktivert i denne builden"
+              : sources.length === 0
+                ? "Ingen kilder registrert"
+                : `${sources.length} kilder — én katalog, én ordre-kø`
         }
       >
         {isLoading && (

@@ -86,8 +86,19 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   nettbutikk: ["ordre", "abo", "svindel", "lager", "anm"],
   innhold: ["art", "review"],
   marked: ["kamp", "ann", "utboks", "studio-ko"],
-  koblinger: ["butikker", "webhooks", "synclog", "feil", "koblinger-helse-feil"],
+  // Task #705 — Koblinger-sidebar er ryddet til kun ekte unike sider +
+  // én "Oversikt"-lenke. Helse-feil-snarveien er rullet inn i Oversikt-
+  // badgen, så vi mapper sidebar-id `oversikt` til count-key
+  // `koblinger-helse-feil` via SIDEBAR_BADGE_KEY_REMAP nedenfor.
+  koblinger: ["oversikt", "feil"],
   matrixcore: ["driftsko"],
+};
+
+// Task #705 — Per-hub remap fra nav-item-id til count-key i
+// /api/admin/sidebar-counts. Brukes når sidebar-id ikke matcher
+// backend-key (f.eks. "Oversikt"-lenken viser helse-feil-tellen).
+const SIDEBAR_BADGE_KEY_REMAP: Partial<Record<HubKey, Record<string, string>>> = {
+  koblinger: { oversikt: "koblinger-helse-feil" },
 };
 
 /**
@@ -301,20 +312,17 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
  */
 export function koblingerNav(active?: ActiveMatch): NavSection[] {
   const isActive = matcher(active);
+  // Task #705 — Sidebar-en under Koblinger er ryddet til kun ekte unike
+  // sider + én "Oversikt"-lenke. Filtrene som tidligere lå som åtte egne
+  // sidebar-rader (butikker, landings, kanaler, import, webhooks,
+  // apinokler, synclog, koblinger-helse-feil) bor nå som klikkbare faner
+  // inne på selve KoblingerHub-flaten. URL-ene virker fortsatt, men
+  // navigasjonen lover ikke lenger åtte separate sider.
   return [
     {
       label: "OVERSIKT",
       items: [
-        { id: "oversikt",  label: "Koblinger-hub",      icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
-      ],
-    },
-    {
-      label: "KILDER",
-      items: [
-        { id: "butikker",  label: "Butikker",           icon: <span>$</span>,  active: isActive("butikker") },
-        { id: "landings",  label: "Landingssider",      icon: <span>▦</span>,  active: isActive("landings") },
-        { id: "kanaler",   label: "Kanaler",            icon: <span>⊕</span>,  active: isActive("kanaler") },
-        { id: "import",    label: "CSV-import",         icon: <span>→</span>,  active: isActive("import") },
+        { id: "oversikt",  label: "Oversikt",           icon: <span>⌂</span>, active: isActive("oversikt"), dot: isActive("oversikt") },
       ],
     },
     {
@@ -324,8 +332,6 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
         // Task #392 — dedikert GA4-oppkoblingsflate (OAuth, property-velger,
         // sync-historikk og frakobling) under Koblinger-hub.
         { id: "ga4",       label: "GA4-kobling",        icon: <span>📈</span>, active: isActive("ga4") },
-        { id: "webhooks",  label: "Webhooks",           icon: <span>↻</span>,  active: isActive("webhooks") },
-        { id: "apinokler", label: "API-nøkler",         icon: <span>⌕</span>,  active: isActive("apinokler") },
         { id: "tracking",  label: "Sporings-snippets",  icon: <span>⊙</span>,  active: isActive("tracking") },
         { id: "regnskap",  label: "Regnskaps-system",   icon: <span>∑</span>,  active: isActive("regnskap") },
         { id: "stripe",    label: "Betalinger · Stripe", icon: <span>$</span>, active: isActive("betalinger") || isActive("stripe") },
@@ -346,12 +352,7 @@ export function koblingerNav(active?: ActiveMatch): NavSection[] {
     {
       label: "SYNK & FEIL",
       items: [
-        { id: "synclog",   label: "Sync-logg",          icon: <span>↻</span>,  active: isActive("synclog") },
         { id: "feil",      label: "Feilrapport",        icon: <span>!</span>,  active: isActive("feil") },
-        // Task #393 — live-badge for kilder med siste status `crit` fra
-        // source_health_checks. Klikk fører tilbake til Oversikt der hver
-        // kilde-rad får en HealthDot.
-        { id: "koblinger-helse-feil", label: "Helse-feil", icon: <span>◉</span>, active: isActive("koblinger-helse-feil") },
       ],
     },
   ];
@@ -751,13 +752,17 @@ export function NerveShell({
     () => new Set(SIDEBAR_LIVE_BADGE_IDS[sidebarHubKey] ?? []),
     [sidebarHubKey],
   );
+  const badgeKeyRemap = SIDEBAR_BADGE_KEY_REMAP[sidebarHubKey] ?? {};
   const computeBadge = (
     id: string,
   ): { value: string | number | null; isError: boolean } | null => {
     if (!liveBadgeIds.has(id)) return null;
     if (sidebarCounts.isError) return { value: null, isError: true };
     if (sidebarCounts.isLoading) return { value: "—", isError: false };
-    const n = sidebarCounts.counts[id];
+    // Task #705 — Noen sidebar-id-er bruker en annen count-key (f.eks.
+    // "oversikt"-lenken under Koblinger viser helse-feil-tellen).
+    const lookupKey = badgeKeyRemap[id] ?? id;
+    const n = sidebarCounts.counts[lookupKey];
     return { value: typeof n === "number" ? n : 0, isError: false };
   };
   // Interactive state for hub-strip pop-overs
@@ -1825,10 +1830,27 @@ export function NerveShell({
                         }
                         const value = live ? live.value : it.badge;
                         if (value == null) return null;
+                        // Task #705 — Skjul "0"-tellere på Koblinger-oversikt
+                        // sidebar-lenken; den skal være ren med mindre det
+                        // faktisk finnes uleste helse-feil.
+                        if (
+                          sidebarHubKey === "koblinger" &&
+                          it.id === "oversikt" &&
+                          typeof value === "number" &&
+                          value === 0
+                        ) {
+                          return null;
+                        }
                         // Task #393 — kritiske helse-feil rendres rødt så
                         // driftsteamet ser dem uten å åpne hub-en.
+                        // Task #705 — Etter sidebar-rydding ligger samme
+                        // teller på Koblinger → "Oversikt" i stedet for en
+                        // egen "Helse-feil"-rad. Begge id-ene gir rødt.
                         const isCriticalBadge =
-                          it.id === "koblinger-helse-feil" && typeof value === "number" && value > 0;
+                          (it.id === "koblinger-helse-feil" ||
+                            (sidebarHubKey === "koblinger" && it.id === "oversikt")) &&
+                          typeof value === "number" &&
+                          value > 0;
                         if (isCriticalBadge) {
                           return (
                             <span
