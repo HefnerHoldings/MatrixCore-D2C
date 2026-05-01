@@ -310,6 +310,20 @@ function FlowEditor({ flow, onClose, onSaved }: {
   const [dragId, setDragId] = useState<string | null>(null);
   const dragOffset = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  // Task #657 — Kjørings-logg-fane. Per-flow runs leses via samme
+  // /api/admin/automation/runs-endepunkt (limit=50, referenceId=flow.id).
+  // Parent kaller refresh() → invalidate("/api/admin/automation/runs")
+  // som matcher denne queryn også, så Lagre/Kjør-knappene oppdaterer
+  // listen automatisk uten ekstra wiring.
+  const [tab, setTab] = useState<"canvas" | "runs">("canvas");
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  // Flash-highlight når admin hopper fra log → node i canvas. Auto-
+  // forsvinner etter 1.8s slik at det ikke maskerer normalt selektert-
+  // ring. Ikke samme som `visited` (som er kjøringsspor).
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const runsQ = useAutomationRuns({ kind: "automation_flow", referenceId: flow.id, limit: 50 });
+  const flowRuns = runsQ.data?.rows ?? [];
+  const selectedRun = flowRuns.find((r) => r.id === selectedRunId) ?? flowRuns[0] ?? null;
   // Baseline-snapshot for dirty-deteksjon. Oppdateres etter vellykket
   // lagring slik at "Save → Run nå" kan kjøres uten å lukke editoren.
   const [baseline, setBaseline] = useState<string>(() => JSON.stringify(initial));
@@ -415,6 +429,35 @@ function FlowEditor({ flow, onClose, onSaved }: {
     setEdges((prev) => prev.filter((_, i) => i !== idx));
   }
 
+  // Velg en run i logg-fanen. Speiler også besøkte noder i canvas så
+  // bytt-til-canvas viser sporet for nettopp valgt run (ikke siste).
+  function selectRun(r: AutomationRunRow) {
+    setSelectedRunId(r.id);
+    applyRunDetails(r);
+  }
+
+  // Hopp fra logg-rad til den faktiske noden i canvas-en. Setter
+  // selected + et midlertidig flash-ring, og scroller canvas-en slik at
+  // noden er synlig (best-effort — krever at canvas-grid er montert).
+  function jumpToNode(nodeId: string) {
+    const node = nodes.find((n) => n.id === nodeId);
+    if (!node) return;
+    setTab("canvas");
+    setSelectedId(nodeId);
+    setFlashId(nodeId);
+    window.setTimeout(() => {
+      setFlashId((cur) => (cur === nodeId ? null : cur));
+    }, 1800);
+    // Vent et tick slik at canvas-en er rendret før vi scroller.
+    window.setTimeout(() => {
+      const el = canvasRef.current;
+      if (!el) return;
+      const left = Math.max(0, node.x - Math.max(80, (el.clientWidth - NODE_W) / 2));
+      const top = Math.max(0, node.y - Math.max(60, (el.clientHeight - NODE_H) / 2));
+      el.scrollTo({ left, top, behavior: "smooth" });
+    }, 60);
+  }
+
   function onPointerDownNode(e: React.PointerEvent, n: CanvasNode) {
     if ((e.target as HTMLElement).closest("[data-no-drag]")) return;
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -487,6 +530,19 @@ function FlowEditor({ flow, onClose, onSaved }: {
           <StatusPill tone={flow.isActive ? "ok" : "neutral"}>{flow.isActive ? "Aktiv" : "Pauset"}</StatusPill>
           <span className="text-[11px] text-slate-500">Trigger: {TRIGGER_LABELS[flow.trigger] ?? flow.trigger}</span>
           {dirty && <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5" data-testid="text-flow-dirty">Ulagrede endringer</span>}
+          {/* Task #657 — fane-bryter mellom Canvas og Kjørings-logg. */}
+          <div className="ml-2 flex items-stretch border border-slate-200 rounded-md overflow-hidden">
+            <button
+              onClick={() => setTab("canvas")}
+              className={`text-[11px] px-2.5 py-1 ${tab === "canvas" ? "bg-cyan-50 text-cyan-700 font-medium" : "text-slate-600 hover:bg-slate-50"}`}
+              data-testid="tab-flow-canvas"
+            >Canvas</button>
+            <button
+              onClick={() => setTab("runs")}
+              className={`text-[11px] px-2.5 py-1 border-l border-slate-200 ${tab === "runs" ? "bg-cyan-50 text-cyan-700 font-medium" : "text-slate-600 hover:bg-slate-50"}`}
+              data-testid="tab-flow-runs"
+            >Kjørings-logg ({flowRuns.length})</button>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {error && <span className="text-[12px] text-rose-600 mr-2" data-testid="text-flow-error">{error}</span>}
@@ -502,6 +558,7 @@ function FlowEditor({ flow, onClose, onSaved }: {
         </div>
       </div>
 
+      {tab === "canvas" && (
       <div className="flex-1 grid grid-cols-12 gap-0 min-h-0">
         {/* Palette */}
         <aside className="col-span-2 bg-white border-r border-slate-200 p-3 space-y-3 overflow-y-auto">
@@ -622,7 +679,14 @@ function FlowEditor({ flow, onClose, onSaved }: {
             const isSelected = n.id === selectedId;
             const isSource = connect?.from === n.id;
             const wasVisited = visited.has(n.id);
-            const ring = isSelected ? "ring-2 ring-cyan-500" : isSource ? "ring-2 ring-amber-400" : "";
+            const isFlash = flashId === n.id;
+            // Flash-ringen vinner over andre ringer slik at "Hopp til
+            // node" alltid gir umiddelbar visuell tilbakemelding.
+            const ring = isFlash
+              ? "ring-4 ring-amber-400 animate-pulse"
+              : isSelected
+                ? "ring-2 ring-cyan-500"
+                : isSource ? "ring-2 ring-amber-400" : "";
             const accentBg = wasVisited
               ? "bg-emerald-50 border-emerald-300"
               : n.type === "trigger"
@@ -775,6 +839,224 @@ function FlowEditor({ flow, onClose, onSaved }: {
           </div>
         </aside>
       </div>
+      )}
+
+      {tab === "runs" && (
+        <FlowRunsPanel
+          runs={flowRuns}
+          loading={runsQ.isLoading}
+          isError={runsQ.isError}
+          errorMessage={runsQ.error instanceof Error ? runsQ.error.message : null}
+          selectedRun={selectedRun}
+          selectedRunId={selectedRun?.id ?? null}
+          onSelectRun={selectRun}
+          nodes={nodes}
+          onJumpToNode={jumpToNode}
+        />
+      )}
+    </div>
+  );
+}
+
+// Task #657 — Kjørings-logg-panel. Listen til venstre viser de siste
+// 50 kjøringene for valgt flow; detalj-panelet til høyre viser per-
+// node-resultat (ok/feil + reason) hentet rett fra
+// `automationRuns.details.executed` som runner-en allerede skriver.
+// "Hopp til node" sender admin tilbake til canvas + scroller + flasher
+// noden — slik at debugging av en send_email-feil tar 2 klikk.
+function FlowRunsPanel({
+  runs, loading, isError, errorMessage, selectedRun, selectedRunId,
+  onSelectRun, nodes, onJumpToNode,
+}: {
+  runs: AutomationRunRow[];
+  loading: boolean;
+  isError: boolean;
+  errorMessage: string | null;
+  selectedRun: AutomationRunRow | null;
+  selectedRunId: string | null;
+  onSelectRun: (r: AutomationRunRow) => void;
+  nodes: CanvasNode[];
+  onJumpToNode: (id: string) => void;
+}) {
+  return (
+    <div className="flex-1 grid grid-cols-12 gap-0 min-h-0" data-testid="panel-flow-runs-tab">
+      {/* Liste */}
+      <aside className="col-span-4 bg-white border-r border-slate-200 overflow-y-auto" data-testid="panel-flow-runs-list">
+        <div className="px-4 py-3 border-b border-slate-100">
+          <div className="text-[10px] tracking-wider uppercase text-slate-500">Kjørings-historikk</div>
+          <div className="text-[12px] text-slate-700 mt-0.5">Siste {runs.length} kjøringer for denne flow-en</div>
+        </div>
+        {loading && <div className="p-4 text-[12px] text-slate-500" data-testid="state-flow-runs-loading">Henter kjørings-logg…</div>}
+        {isError && <div className="p-4 text-[12px] text-rose-600" data-testid="state-flow-runs-error">Klarte ikke hente kjørings-logg{errorMessage ? `: ${errorMessage}` : "."}</div>}
+        {!loading && !isError && runs.length === 0 && (
+          <div className="p-4 text-[12px] text-slate-500" data-testid="state-flow-runs-empty">
+            Ingen kjøringer registrert ennå. Klikk «Kjør nå» eller vent på neste scheduler-tick.
+          </div>
+        )}
+        {runs.length > 0 && (
+          <ul className="divide-y divide-slate-100">
+            {runs.map((r) => {
+              const isActive = selectedRunId === r.id;
+              const det = (r.details ?? {}) as {
+                matched?: number; executedCount?: number; failures?: number; manual?: boolean;
+                executed?: Array<{ ok?: boolean }>;
+              };
+              const failures = det.failures ?? det.executed?.filter((x) => !x.ok).length ?? 0;
+              const executedCount = det.executedCount ?? det.executed?.length ?? 0;
+              return (
+                <li key={r.id}>
+                  <button
+                    onClick={() => onSelectRun(r)}
+                    className={`w-full text-left px-4 py-2.5 ${isActive ? "bg-cyan-50" : "hover:bg-slate-50"}`}
+                    data-testid={`row-flow-run-${r.id}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-medium text-slate-800 tabular-nums" data-testid={`text-flow-run-time-${r.id}`}>{fmtDate(r.startedAt)}</span>
+                      <StatusPill tone={statusTone(r.status)}>{r.status}</StatusPill>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      Treff: <span className="tabular-nums">{det.matched ?? 0}</span>
+                      {" · "}Utført: <span className="tabular-nums">{executedCount}</span>
+                      {failures > 0 && <> {" · "}<span className="text-rose-600 font-semibold">Feil: {failures}</span></>}
+                      {det.manual && <> {" · "}<span className="text-amber-700">Manuell</span></>}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </aside>
+
+      {/* Detalj */}
+      <section className="col-span-8 bg-slate-50 overflow-y-auto" data-testid="panel-flow-run-detail">
+        {!selectedRun && !loading && (
+          <div className="p-6 text-[12px] text-slate-500" data-testid="state-flow-run-detail-empty">
+            {runs.length === 0
+              ? "Ingen kjøringer å vise. Når flow-en kjøres, dukker per-node-resultatet opp her."
+              : "Velg en kjøring i listen for å se per-node-resultat."}
+          </div>
+        )}
+        {selectedRun && (() => {
+          const det = (selectedRun.details ?? {}) as {
+            executed?: Array<{ actionId?: string; kind?: string; ok?: boolean; reason?: string }>;
+            visited?: string[];
+            matched?: number;
+            executedCount?: number;
+            failures?: number;
+            trigger?: string;
+            manual?: boolean;
+          };
+          const executed = det.executed ?? [];
+          const visited = Array.isArray(det.visited) ? det.visited : [];
+          const totalDuration = selectedRun.finishedAt
+            ? new Date(selectedRun.finishedAt).getTime() - new Date(selectedRun.startedAt).getTime()
+            : null;
+          return (
+            <div className="p-5 space-y-4">
+              <div className="bg-white border border-slate-200 rounded-lg p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[10px] tracking-wider uppercase text-slate-500">Kjøring</div>
+                    <div className="text-[14px] font-semibold text-slate-800 tabular-nums" data-testid="text-flow-run-detail-time">{fmtDate(selectedRun.startedAt)}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {det.manual && <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">Manuell</span>}
+                    <StatusPill tone={statusTone(selectedRun.status)}>{selectedRun.status}</StatusPill>
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-3 mt-3 text-[12px]">
+                  <div><div className="text-[10px] uppercase text-slate-500">Treff</div><div className="tabular-nums" data-testid="text-flow-run-detail-matched">{det.matched ?? 0}</div></div>
+                  <div><div className="text-[10px] uppercase text-slate-500">Utført</div><div className="tabular-nums" data-testid="text-flow-run-detail-executed">{det.executedCount ?? executed.length}</div></div>
+                  <div><div className="text-[10px] uppercase text-slate-500">Feil</div><div className={`tabular-nums ${(det.failures ?? 0) > 0 ? "text-rose-600 font-semibold" : ""}`} data-testid="text-flow-run-detail-failures">{det.failures ?? 0}</div></div>
+                  <div><div className="text-[10px] uppercase text-slate-500">Varighet</div><div className="tabular-nums">{totalDuration != null && totalDuration >= 0 ? `${(totalDuration / 1000).toFixed(2)}s` : "—"}</div></div>
+                </div>
+                {selectedRun.errorMessage && (
+                  <div className="mt-3 text-[12px] bg-rose-50 border border-rose-100 text-rose-700 rounded px-3 py-2" data-testid="text-flow-run-detail-error">
+                    {selectedRun.errorMessage}
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg">
+                <div className="px-4 py-2.5 border-b border-slate-100 flex items-center justify-between">
+                  <div className="text-[12px] font-semibold text-slate-700">Per-node-resultat</div>
+                  <div className="text-[11px] text-slate-500">{executed.length} action(s) utført · {visited.length} noder besøkt</div>
+                </div>
+                {executed.length === 0 && (
+                  <div className="p-4 text-[12px] text-slate-500" data-testid="state-flow-run-actions-empty">
+                    Ingen action-noder ble utført i denne kjøringen{(det.matched ?? 0) === 0 ? " — trigger-en hadde ingen treff." : "."}
+                  </div>
+                )}
+                {executed.length > 0 && (
+                  <ul className="divide-y divide-slate-100">
+                    {executed.map((ex, i) => {
+                      const node = ex.actionId ? nodes.find((n) => n.id === ex.actionId) : undefined;
+                      const label = node ? nodeLabel(node) : (ex.kind ?? "ukjent");
+                      const ok = !!ex.ok;
+                      return (
+                        <li key={`${ex.actionId ?? "x"}-${i}`} className="px-4 py-2.5" data-testid={`row-flow-run-action-${i}`}>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`w-5 h-5 grid place-items-center rounded text-[11px] ${ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
+                              data-testid={`pill-flow-run-action-status-${i}`}
+                            >{ok ? "✓" : "✕"}</span>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-[12px] font-medium text-slate-800 truncate" data-testid={`text-flow-run-action-label-${i}`}>{label}</div>
+                              <div className="text-[10px] text-slate-500 font-mono">
+                                {ex.kind ?? "ukjent"}{!node && ex.actionId ? " · node ikke lenger i flow" : ""}
+                              </div>
+                            </div>
+                            {node && (
+                              <button
+                                onClick={() => onJumpToNode(node.id)}
+                                className={`text-[11px] rounded px-2 py-0.5 border ${ok ? "border-slate-200 text-slate-600 hover:bg-slate-50" : "border-amber-300 text-amber-700 hover:bg-amber-50"}`}
+                                data-testid={`btn-flow-run-jump-${i}`}
+                              >{ok ? "Vis i canvas" : "Hopp til node"}</button>
+                            )}
+                          </div>
+                          {!ok && ex.reason && (
+                            <div
+                              className="mt-1.5 ml-7 text-[11px] text-rose-700 bg-rose-50 border border-rose-100 rounded px-2 py-1 font-mono break-all"
+                              data-testid={`text-flow-run-reason-${i}`}
+                            >{ex.reason}</div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              {visited.length > 0 && (
+                <div className="bg-white border border-slate-200 rounded-lg">
+                  <div className="px-4 py-2.5 border-b border-slate-100 text-[12px] font-semibold text-slate-700">Besøkt rekkefølge</div>
+                  <ol className="px-4 py-2.5 text-[11px] text-slate-600 space-y-1 list-decimal list-inside">
+                    {visited.map((id, i) => {
+                      const node = nodes.find((n) => n.id === id);
+                      const label = node ? nodeLabel(node) : id;
+                      const typeLbl = node ? nodeTypeLabel(node.type) : "ukjent";
+                      return (
+                        <li key={`${id}-${i}`} className="flex items-center gap-2" data-testid={`row-flow-run-visited-${i}`}>
+                          <span className="text-[10px] uppercase text-slate-500 w-16 shrink-0">{typeLbl}</span>
+                          <span className="flex-1 truncate">{label}</span>
+                          {node && (
+                            <button
+                              onClick={() => onJumpToNode(node.id)}
+                              className="text-[10px] text-cyan-700 hover:underline"
+                              data-testid={`btn-flow-run-visited-jump-${i}`}
+                            >→ canvas</button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </section>
     </div>
   );
 }
