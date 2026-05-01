@@ -22,7 +22,10 @@ else
   echo "Running ${#TEST_FILES[@]} server test file(s):"
   printf '  - %s\n' "${TEST_FILES[@]}"
   echo
-  npx tsx --test "${TEST_FILES[@]}"
+  # --test-force-exit: kreves for integrasjonstester som booter Express +
+  # stubber storage/db. Slike tester etterlater åpne handles (pg pool,
+  # fire-and-forget bakgrunnsjobber) som ellers vil holde prosessen i live.
+  npx tsx --test --test-force-exit "${TEST_FILES[@]}"
   SERVER_EXIT=$?
   if [ "$SERVER_EXIT" -ne 0 ]; then
     OVERALL_EXIT=$SERVER_EXIT
