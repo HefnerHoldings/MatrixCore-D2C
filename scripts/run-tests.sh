@@ -39,7 +39,7 @@ else
   echo
 fi
 
-mapfile -t TEST_FILES < <(find server -name '*.test.ts' -not -path '*/node_modules/*' | sort)
+mapfile -t TEST_FILES < <(find server scripts -name '*.test.ts' -not -path '*/node_modules/*' | sort)
 
 if [ "${#TEST_FILES[@]}" -eq 0 ]; then
   echo "No server test files found under server/"

@@ -32,7 +32,7 @@ import signal
 import sys
 import time
 
-CMD = ["npm", "run", "db:push", "--", "--force"]
+CMD = ["npm", "run", "db:push:raw", "--", "--force", "--verbose"]
 
 # A drizzle-kit prompt always ends with a question-line followed by a
 # highlighted "❯" cursor on the choice line. We treat "❯" as the marker
