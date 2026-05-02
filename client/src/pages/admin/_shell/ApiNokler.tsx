@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
-import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { Redirect } from "wouter";
+import { ACCENTS, AiInsightRow, Card, KpiCard, StatusPill } from "./_shell";
 import { ApiNokkelDetaljDrawerOverlay, ApiNokkelRecord } from "./ApiNokkelDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import {
@@ -314,19 +315,12 @@ export function ApiNoklerPanel({ embedded = false }: { embedded?: boolean } = {}
   );
 }
 
+// Task #731: Standalone-wrapperen er fjernet for å unngå duplisering med
+// hub-fanen i KoblingerHub. Selve siden rendres kun som embedded fane via
+// /admin/koblinger/apinokler. Default-eksporten under er kun en redirect
+// som lar legacy /admin/p/ApiNokler-URL-er fortsatt lande riktig.
+// Query-string blir med slik at f.eks. ?nokkel=… åpner samme detalj-drawer.
 export default function ApiNokler() {
-  return (
-    <NerveShell
-      activeHub="koblinger"
-      brand="Royal Tan"
-      productName="MATRIX"
-      pageCrumbs={["Koblinger", "API-nøkler"]}
-      pageTitle="API-nøkler"
-      pageSubtitle="Tilkoblinger, skopes, bruksvolum og rotasjon på tvers av plattformer"
-      nav={koblingerNav("apinokler")}
-      accent={accent}
-    >
-      <ApiNoklerPanel />
-    </NerveShell>
-  );
+  const search = typeof window !== "undefined" ? window.location.search : "";
+  return <Redirect to={`/admin/koblinger/apinokler${search}`} />;
 }
