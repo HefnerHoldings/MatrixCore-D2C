@@ -7,10 +7,12 @@ import { useProducts, useProductStats, useWooSyncStatus, formatRelative, rowKeyb
 import { AdminEmptyState } from "./_states";
 
 // Task #450 — multi-warehouse matrise + transfer-wizard.
-interface WarehouseRow { id: string; code: string; name: string; isDefault: boolean; isActive: boolean }
+// Task #727 — `frontId` (kobling til en partner-front; null = arves til default).
+interface WarehouseRow { id: string; code: string; name: string; isDefault: boolean; isActive: boolean; frontId: string | null }
 interface InvCell { warehouseId: string; warehouseCode: string; quantity: number; reserved: number }
 interface InvRow { sku: string; productName: string; totalStock: number; priceOre: number | null; threshold: number; perWarehouse: InvCell[] }
 interface MatrixResponse { warehouses: WarehouseRow[]; rows: InvRow[] }
+interface FrontLite { id: string; name: string; slug: string; isDefault: boolean | null; isActive: boolean | null }
 
 interface TransferLine { sku: string; quantity: number }
 function NyTransferOverlay({ warehouses, onClose, onCreated }: { warehouses: WarehouseRow[]; onClose: () => void; onCreated: () => void }) {
@@ -160,6 +162,35 @@ export default function Lager() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/inventory/transfers"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/inventory/by-warehouse"] });
+    },
+  });
+  // Task #727 — Liste over fronter brukes til "Front"-velgeren i Lokasjoner-tabellen.
+  const frontsQ = useQuery<FrontLite[]>({
+    queryKey: ["/api/admin/fronts"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/fronts", { credentials: "include" });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return r.json();
+    },
+  });
+  const frontById = useMemo(() => {
+    const m = new Map<string, FrontLite>();
+    for (const f of frontsQ.data ?? []) m.set(f.id, f);
+    return m;
+  }, [frontsQ.data]);
+  const setFrontMut = useMutation({
+    mutationFn: async ({ warehouseId, frontId }: { warehouseId: string; frontId: string | null }) => {
+      const r = await fetch(`/api/admin/warehouses/${warehouseId}`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ frontId }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/inventory/by-warehouse"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/warehouses"] });
     },
   });
   const matrix = matrixQ.data;
@@ -328,6 +359,78 @@ export default function Lager() {
           )}
         </Card>
       </div>
+
+      {/* Task #727 — Lokasjon × Front-tilordning. Lar admin koble et lager til
+          riktig partner-front så natt-rapporten kan splitte lavt-lager-varsler
+          på rett mottaker. Tomt valg = arves til default-fronten. */}
+      <Card
+        title="Lokasjoner & fronter"
+        subtitle={matrix ? `${matrix.warehouses.length} lokasjon(er) — knytt hver til en partner-front` : "Henter…"}
+        className="col-span-12"
+      >
+        {matrixQ.isLoading && <div className="text-sm text-slate-500 px-3 py-2" data-testid="state-locations-loading">Henter lokasjoner…</div>}
+        {matrix && matrix.warehouses.length === 0 && <AdminEmptyState />}
+        {matrix && matrix.warehouses.length > 0 && (
+          <table className="w-full text-sm">
+            <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
+              <tr>
+                <th className="text-left py-2">Kode</th>
+                <th className="text-left">Navn</th>
+                <th className="text-left">Status</th>
+                <th className="text-left">Front</th>
+              </tr>
+            </thead>
+            <tbody>
+              {matrix.warehouses.map((w) => {
+                const linkedFront = w.frontId ? frontById.get(w.frontId) : null;
+                return (
+                  <tr key={w.id} className="border-b border-slate-50" data-testid={`row-warehouse-${w.code}`}>
+                    <td className="py-2 font-mono text-xs">{w.code}</td>
+                    <td className="font-medium text-slate-800">
+                      {w.name}
+                      {w.isDefault && <span className="ml-2 text-[10px] uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5">default</span>}
+                    </td>
+                    <td>
+                      <StatusPill tone={w.isActive ? "ok" : "neutral"}>{w.isActive ? "Aktiv" : "Inaktiv"}</StatusPill>
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-2">
+                        <select
+                          className="border border-slate-200 px-2 py-1 text-sm min-w-[180px] disabled:opacity-50"
+                          value={w.frontId ?? ""}
+                          disabled={frontsQ.isLoading || (setFrontMut.isPending && setFrontMut.variables?.warehouseId === w.id)}
+                          onChange={(e) => {
+                            const next = e.target.value || null;
+                            setFrontMut.mutate({ warehouseId: w.id, frontId: next });
+                          }}
+                          data-testid={`select-warehouse-front-${w.code}`}
+                        >
+                          <option value="">— Default-front (arves) —</option>
+                          {(frontsQ.data ?? []).map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}{f.isDefault ? " (default)" : ""}{f.isActive === false ? " — inaktiv" : ""}
+                            </option>
+                          ))}
+                        </select>
+                        {linkedFront && (
+                          <span className="text-[11px] text-slate-500" data-testid={`text-warehouse-front-${w.code}`}>
+                            → {linkedFront.slug}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        {setFrontMut.isError && (
+          <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 mt-2" data-testid="error-warehouse-front">
+            Kunne ikke oppdatere front: {(setFrontMut.error as Error).message}
+          </div>
+        )}
+      </Card>
 
       <Card
         title="Lager pr. lokasjon"
