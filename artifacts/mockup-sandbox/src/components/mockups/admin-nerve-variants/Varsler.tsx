@@ -39,7 +39,7 @@ function mapSeverity(raw: string): Severity {
 }
 
 function sourceBadgeClass(source: string): string {
-  const s = source.toLowerCase();
+  const s = (source ?? "").toLowerCase();
   if (s.includes("nett") || s.includes("order")) return "bg-blue-50 text-blue-700";
   if (s.includes("inn") || s.includes("article") || s.includes("content")) return "bg-violet-50 text-violet-700";
   if (s.includes("market") || s.includes("kampanje")) return "bg-pink-50 text-pink-700";
