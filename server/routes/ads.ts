@@ -22,6 +22,20 @@ import {
 import {
   generateCampaignPack, getPack, generatePackZip,
 } from "../services/campaign-pack-service";
+import { db } from "../db";
+import { fronts } from "@shared/schema";
+import { eq } from "drizzle-orm";
+import { logAudit } from "../audit";
+
+// Task #726 — slå opp en frontId i `fronts` for å unngå at klienter
+// sender ukjent eller ugyldig front-id på create/update av kampanjer.
+// Returnerer true hvis fronten finnes, false ellers. null/undefined regnes
+// som "ikke satt" (gyldig — frontId er nullable på adCampaigns).
+async function frontIdExists(id: string | null | undefined): Promise<boolean> {
+  if (!id) return true;
+  const [row] = await db.select({ id: fronts.id }).from(fronts).where(eq(fronts.id, id)).limit(1);
+  return Boolean(row);
+}
 
 export function registerAdsRoutes(app: Express) {
   app.get("/api/admin/ads/campaigns", requireAdmin, async (_req, res) => {
@@ -37,7 +51,24 @@ export function registerAdsRoutes(app: Express) {
   app.post("/api/admin/ads/campaigns", requireAdmin, async (req, res) => {
     try {
       const parsed = insertAdCampaignSchema.parse(req.body);
-      const campaign = await storage.createAdCampaign(parsed);
+      // Task #726 — auto-arve front fra request-konteksten dersom klienten
+      // ikke eksplisitt sendte en `frontId`. Når en admin lager en kampanje
+      // mens hen står på en partner-front (site-switcher) eller på et
+      // partner-domene, vil `req.front` peke på den fronten — slik blir nye
+      // kampanjer riktig attribuert i partner-rapporten uten manuelle steg.
+      // Tom streng normaliseres til null så vi ikke skriver "" til en FK-
+      // kolonne (det ville krasje i Postgres med syntaks-feil snarere enn
+      // en deterministisk 400).
+      const ctxFrontId = req.front?.front?.id ?? null;
+      const rawFrontId = parsed.frontId === "" ? null : parsed.frontId;
+      const data = {
+        ...parsed,
+        frontId: rawFrontId ?? ctxFrontId,
+      };
+      if (data.frontId && !(await frontIdExists(data.frontId))) {
+        return res.status(400).json({ error: "Ugyldig frontId" });
+      }
+      const campaign = await storage.createAdCampaign(data);
       res.status(201).json(campaign);
     } catch (error: any) {
       if (error instanceof z.ZodError) {
@@ -61,18 +92,75 @@ export function registerAdsRoutes(app: Express) {
     }
   });
 
-  app.put("/api/admin/ads/campaigns/:id", requireAdmin, async (req, res) => {
+  // Task #726 — felles handler for PUT (full update) og PATCH (delvis).
+  // KampanjeHub i admin sender PATCH for å bytte status og front, så vi
+  // monterer samme handler under begge metodene for bakoverkompatibilitet.
+  const updateAdCampaignHandler = async (
+    req: import("express").Request,
+    res: import("express").Response,
+  ): Promise<void> => {
     try {
       const { id } = req.params;
-      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
-      const updated = await storage.updateAdCampaign(id, req.body);
-      if (!updated) return res.status(404).json({ error: "Kampanje ikke funnet" });
+      if (!isValidId(id)) {
+        res.status(400).json({ error: "Ugyldig ID" });
+        return;
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+
+      // Hvis frontId er med i payloaden — valider at den finnes (eller er
+      // null = løsne fronten). Dette stenger inngangen for å sette en
+      // dangling FK fra UI / API-misbruk. Vi normaliserer "" → null så
+      // persistens-laget aldri ser tom streng (Postgres-FK ville krasje
+      // ufint på "").
+      const hasFrontIdField = Object.prototype.hasOwnProperty.call(body, "frontId");
+      const incomingFrontId = hasFrontIdField
+        ? (body.frontId === null || body.frontId === "" ? null : String(body.frontId))
+        : undefined;
+      if (incomingFrontId !== undefined && incomingFrontId !== null) {
+        if (!(await frontIdExists(incomingFrontId))) {
+          res.status(400).json({ error: "Ugyldig frontId" });
+          return;
+        }
+      }
+      // Bygg en normalisert payload til storage så vi unngår at "" (eller
+      // andre rare verdier) når frem til Drizzle.
+      const persistBody: Record<string, unknown> = { ...body };
+      if (hasFrontIdField) {
+        persistBody.frontId = incomingFrontId; // null eller validert id
+      }
+
+      // Hent gjeldende rad så vi kan diff'e front-bytte for audit-loggen.
+      const existing = hasFrontIdField ? await storage.getAdCampaign(id) : null;
+
+      const updated = await storage.updateAdCampaign(id, persistBody as Partial<typeof persistBody>);
+      if (!updated) {
+        res.status(404).json({ error: "Kampanje ikke funnet" });
+        return;
+      }
+
+      // Audit: kun når front faktisk endrer seg. null↔null teller ikke som
+      // bytte — vi sammenligner normaliserte verdier (undefined → null).
+      if (hasFrontIdField && existing) {
+        const fromId = existing.frontId ?? null;
+        const toId = incomingFrontId ?? null;
+        if (fromId !== toId) {
+          await logAudit(req, "ad_campaign.front_changed", "ad_campaign", id, {
+            fromFrontId: fromId,
+            toFrontId: toId,
+            campaignName: existing.name,
+          });
+        }
+      }
+
       res.json(updated);
     } catch (error) {
       console.error("Failed to update ad campaign:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere kampanje" });
     }
-  });
+  };
+
+  app.put("/api/admin/ads/campaigns/:id", requireAdmin, updateAdCampaignHandler);
+  app.patch("/api/admin/ads/campaigns/:id", requireAdmin, updateAdCampaignHandler);
 
   app.delete("/api/admin/ads/campaigns/:id", requireAdmin, async (req, res) => {
     try {
@@ -413,7 +501,16 @@ export function registerAdsRoutes(app: Express) {
       if (!variants || variants.length === 0) {
         return res.status(400).json({ error: "Minst én variant er påkrevd" });
       }
-      const result = await saveBuilderCampaign({ editingCampaignId, campaignData, targeting, variants, copyFramework, tone });
+      const result = await saveBuilderCampaign({
+        editingCampaignId,
+        campaignData,
+        targeting,
+        variants,
+        copyFramework,
+        tone,
+        // Task #726 — arve front fra request-konteksten.
+        frontId: req.front?.front?.id ?? null,
+      });
       if (!result) {
         return res.status(404).json({ error: "Kampanje ikke funnet" });
       }
@@ -605,7 +702,8 @@ export function registerAdsRoutes(app: Express) {
         platform: z.string().default("facebook"),
       });
       const { description, platform } = schema.parse(req.body);
-      const result = await quickLaunchCampaign(description, platform);
+      // Task #726 — arve front fra request-konteksten.
+      const result = await quickLaunchCampaign(description, platform, req.front?.front?.id ?? null);
       res.status(201).json(result);
     } catch (error: any) {
       if (error instanceof z.ZodError) {
@@ -1104,6 +1202,9 @@ export function registerAdsRoutes(app: Express) {
       let targetCampaignId = campaignId;
 
       if (createNew || !campaignId) {
+        // Task #726 — arve front-konteksten på pakke-genererte kampanjer
+        // (samme regel som POST /api/admin/ads/campaigns).
+        const ctxFrontId = req.front?.front?.id ?? null;
         const campaign = await storage.createAdCampaign({
           name: `Kampanjepakke — ${pack.brief.campaignGoal}`,
           objective: pack.brief.campaignGoal,
@@ -1114,6 +1215,7 @@ export function registerAdsRoutes(app: Express) {
           totalSpend: 0,
           totalConversions: 0,
           totalRevenue: 0,
+          frontId: ctxFrontId,
         });
         targetCampaignId = campaign.id;
       }
