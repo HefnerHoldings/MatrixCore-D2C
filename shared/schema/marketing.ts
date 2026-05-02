@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, real } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, real, foreignKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { fronts } from "./fronts";
@@ -204,12 +204,19 @@ export type UpdateSubscriptionCampaign = Partial<InsertSubscriptionCampaign> & {
 // best match (path, then UTM, then slug) and falls through if nothing fits.
 export const subscriptionCampaignPages = pgTable("subscription_campaign_pages", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  campaignId: varchar("campaign_id").notNull().references(() => subscriptionCampaigns.id, { onDelete: "cascade" }),
+  // Eksplisitt FK-navn under PostgreSQL-grensa på 63 tegn — auto-navnet
+  // trunkeres ellers og drizzle-kit oppdager aldri en match (drift-loop).
+  campaignId: varchar("campaign_id").notNull(),
   // Stored normalized: lowercase, leading slash, no trailing slash, no query.
   pagePath: text("page_path").notNull(),
   isDefault: boolean("is_default").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
+  foreignKey({
+    columns: [table.campaignId],
+    foreignColumns: [subscriptionCampaigns.id],
+    name: "subscription_campaign_pages_campaign_fk",
+  }).onDelete("cascade"),
   index("subscription_campaign_pages_campaign_idx").on(table.campaignId),
   // Lookup by path (the resolver narrows by status afterwards). Intentionally
   // NOT unique: lifecycle operations like preparing a scheduled replacement

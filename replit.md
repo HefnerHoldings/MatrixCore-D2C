@@ -1292,3 +1292,49 @@ Resend) når terskler passeres.
   hvis env mangler.
 - Tester i `server/scheduler/novelty-quality-alerts.test.ts` dekker
   terskel-evalueringen samt at `runDailyTasks` faktisk kaller jobben.
+
+## Task #742 — Wave 0: Schema-cleanup (Mai 2026)
+
+Mål: få `npm run db:push` til å kjøre rent uten interaktive prompts og
+redusere kosmetisk schema-drift, mens tester holdes på 600/601 (én kjent
+pre-eksisterende feil i `report-definitions-runner` er akseptert).
+
+**Funn:**
+- Interaktive prompts er allerede løst av
+  `scripts/db-push-noninteractive.sh` + `db-push-pty.py` (Task #571/#599).
+- 54 ALTER-statements gikk i en drift-loop ved hver `db:push`.
+- To rotårsaker: (1) FK-constraint-navn over PostgreSQL-grensa på 63
+  tegn ble trunkert, slik at drizzle-kit aldri matchet dem;
+  (2) inkonsistente array-defaulter (`.default([])`,
+  `sql\`ARRAY[]::text[]\``, `sql\`'{}'::text[]\``) som drizzle-kit ikke
+  alltid sammenligner riktig.
+
+**Endringer (6 schema-fikser):**
+- `shared/schema/marketing.ts`: `subscriptionCampaignPages.campaignId`
+  bruker nå `foreignKey({...}).onDelete("cascade")` med eksplisitt navn
+  `subscription_campaign_pages_campaign_fk` (≤ 63 tegn).
+- `shared/schema/content.ts`: `articleBlueprints.contentPlanItemId`
+  bruker nå eksplisitt navn `article_blueprints_plan_item_fk`.
+- `shared/schema/system.ts`: normaliserte `apiKeys.permissions` og
+  `webhooks.events` fra `.default([])` til kanonisk
+  `sql\`'{}'::text[]\``.
+- `shared/schema/admin-modules.ts`: normaliserte
+  `report_definitions.recipients` og `discount_definitions.channels`
+  fra `sql\`ARRAY[]::text[]\`` til kanonisk `sql\`'{}'::text[]\``.
+- I PostgreSQL ble de to gamle, trunkerte FK-constraintene droppet
+  manuelt slik at de nye eksplisitt-navngitte erstattet dem.
+
+**Resultat:**
+- De 2 reelle FK-truncation-feilene er borte for godt — neste `db:push`
+  vil aldri lenger generere drift for disse to constraintene.
+- Drift falt fra 54 → 50 ALTER-statements. De 50 gjenstående er en
+  kjent oppstrøms-bug i drizzle-kit: DB-en har eksakt samme verdi
+  (`'{}'::text[]`) som drizzle vil sette, men diff-funksjonen flagger
+  dem likevel. Dette krever endringer i drizzle-kit selv (eller en
+  filtrerings-wrapper rundt push-output) — ikke noe vi kan løse
+  schema-side.
+- `npm run db:push` kjører non-interaktivt, idempotent og uten
+  prompts.
+- Tester: 600/601 grønne (samme som før — den ene feilen i
+  `server/scheduler/report-definitions-runner.test.ts:218` er
+  pre-eksisterende). Storefront: 63/63 grønne.
