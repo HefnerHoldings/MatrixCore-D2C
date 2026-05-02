@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
-import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { Redirect } from "wouter";
+import { ACCENTS, AiInsightRow, Card, KpiCard, StatusPill } from "./_shell";
 import { WebhookSkaperModalOverlay } from "./WebhookSkaperModal";
 import { WebhookDetaljDrawerOverlay, WebhookRecord } from "./WebhookDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
@@ -392,19 +393,12 @@ function EmptyState({ title, body, testId }: { title: string; body: string; test
   );
 }
 
+// Task #731: Standalone-wrapperen er fjernet for å unngå duplisering med
+// hub-fanen i KoblingerHub. Selve siden rendres kun som embedded fane via
+// /admin/koblinger/webhooks. Default-eksporten under er kun en redirect
+// som lar legacy /admin/p/Webhooks-URL-er fortsatt lande riktig.
+// Query-string blir med slik at f.eks. ?webhook=… åpner samme detalj-drawer.
 export default function Webhooks() {
-  return (
-    <NerveShell
-      activeHub="koblinger"
-      brand="Royal Tan"
-      productName="MATRIX"
-      pageCrumbs={["Koblinger", "Webhooks"]}
-      pageTitle="Webhooks"
-      pageSubtitle="Sanntids-hendelser fra koblede plattformer — leveringer, latens og feil"
-      nav={koblingerNav("webhooks")}
-      accent={accent}
-    >
-      <WebhooksPanel />
-    </NerveShell>
-  );
+  const search = typeof window !== "undefined" ? window.location.search : "";
+  return <Redirect to={`/admin/koblinger/webhooks${search}`} />;
 }

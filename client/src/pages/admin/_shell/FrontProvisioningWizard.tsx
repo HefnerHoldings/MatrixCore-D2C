@@ -340,6 +340,32 @@ export default function FrontProvisioningWizard({ initialFrontId, onClose, onCre
               saving={patchMut.isPending || finalizeMut.isPending}
               onFinish={async (data, skipped) => {
                 setError(null);
+                // Task #727 — Hvis admin har huket av "opprett standardlager",
+                // lager vi det FØR vi finalize-r og aktiverer fronten. Slik
+                // har den nye fronten et lager fra dag én. Vi avbryter
+                // finalize hvis warehouse-opprettelsen feiler så admin kan
+                // korrigere koden (typisk UNIQUE-conflict på `code`).
+                const inv = data.inventory as
+                  | { create: boolean; code: string; name: string }
+                  | undefined;
+                if (inv?.create && frontId) {
+                  const r = await fetch("/api/admin/warehouses", {
+                    method: "POST",
+                    credentials: "include",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      code: inv.code,
+                      name: inv.name,
+                      type: "internal",
+                      isActive: true,
+                      frontId,
+                    }),
+                  });
+                  if (!r.ok) {
+                    setError(`Kunne ikke opprette standardlager: ${await r.text()}`);
+                    return;
+                  }
+                }
                 await patchMut.mutateAsync({ stepId: "accounting", data, skipped });
                 finalizeMut.mutate();
               }}
@@ -931,8 +957,18 @@ function AccountingStep(props: {
   saving: boolean;
   onFinish: (data: Record<string, unknown>, skipped: boolean) => Promise<void>;
 }) {
-  const { saving, onFinish } = props;
+  const { front, saving, onFinish } = props;
   const [system, setSystem] = useState<string>("");
+  // Task #727 — Standardlager for partner-fronten. Default "av"; admin kan
+  // hake av og redigere kode/navn før vi sender med wizard-finalize.
+  const slugBase = front.slug || (front.name ? front.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") : "front");
+  const [createInventory, setCreateInventory] = useState(false);
+  const [invCode, setInvCode] = useState(`${slugBase}-lager`.slice(0, 64));
+  const [invName, setInvName] = useState(`${front.name || "Partner"} – Hovedlager`);
+  const inventoryPayload = createInventory
+    ? { create: true, code: invCode.trim(), name: invName.trim() }
+    : { create: false };
+  const inventoryInvalid = createInventory && (!invCode.trim() || !invName.trim());
   return (
     <div className="space-y-4">
       <p className="text-[12px] text-slate-500">
@@ -950,11 +986,57 @@ function AccountingStep(props: {
           <option value="visma">Visma eAccounting</option>
         </select>
       </Field>
+
+      {/* Task #727 — Standardlager for partner-front. */}
+      <div className="border border-slate-200 rounded p-3 bg-slate-50/40 space-y-3">
+        <label className="flex items-start gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={createInventory}
+            onChange={(e) => setCreateInventory(e.target.checked)}
+            className="mt-0.5"
+            data-testid="checkbox-create-inventory"
+          />
+          <span className="text-[12px] text-slate-700">
+            <span className="font-medium">Opprett standardlager for denne fronten</span>
+            <span className="block text-slate-500 mt-0.5">
+              Lager opprettes med <code className="bg-slate-100 px-1 rounded">front_id</code> satt
+              til denne fronten, så lavt-lager-varsler i nattrapporten splittes på riktig partner
+              istedenfor å arves til default-fronten.
+            </span>
+          </span>
+        </label>
+        {createInventory && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Lager-kode (unik)">
+              <input
+                type="text"
+                value={invCode}
+                onChange={(e) => setInvCode(e.target.value)}
+                maxLength={64}
+                className="w-full rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+                data-testid="input-inventory-code"
+              />
+            </Field>
+            <Field label="Lager-navn">
+              <input
+                type="text"
+                value={invName}
+                onChange={(e) => setInvName(e.target.value)}
+                maxLength={200}
+                className="w-full rounded border border-slate-200 px-3 py-2 text-sm"
+                data-testid="input-inventory-name"
+              />
+            </Field>
+          </div>
+        )}
+      </div>
+
       <div className="pt-2 flex items-center gap-2 justify-end">
         <button
           type="button"
-          onClick={() => onFinish({ system }, true)}
-          disabled={saving}
+          onClick={() => onFinish({ system, inventory: inventoryPayload }, true)}
+          disabled={saving || inventoryInvalid}
           className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-2"
           data-testid="btn-step-accounting-skip"
         >
@@ -962,8 +1044,8 @@ function AccountingStep(props: {
         </button>
         <button
           type="button"
-          onClick={() => onFinish({ system }, false)}
-          disabled={saving}
+          onClick={() => onFinish({ system, inventory: inventoryPayload }, false)}
+          disabled={saving || inventoryInvalid}
           className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
           data-testid="btn-step-accounting-finish"
         >

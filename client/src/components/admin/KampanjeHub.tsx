@@ -78,6 +78,32 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
     onError: () => toast({ title: "Kunne ikke oppdatere status", variant: "destructive" }),
   });
 
+  // Task #726 — Front-velger i Kampanje-Hub. Viser default-fronten + aktive
+  // partner-fronter; admin kan reattribuere kampanjen til riktig front, og
+  // backend audit-logger byttet for sporbarhet.
+  const { data: frontsList } = useQuery<Array<{ id: string; name: string; slug: string; isDefault: boolean | null; isActive: boolean | null }>>({
+    queryKey: ["/api/admin/fronts"],
+    queryFn: () => apiRequest("/api/admin/fronts"),
+  });
+  const frontMutation = useMutation({
+    mutationFn: (newFrontId: string | null) =>
+      apiRequest(`/api/admin/ads/campaigns/${campaignId}`, {
+        method: "PATCH",
+        body: { frontId: newFrontId },
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/marketing-center/campaigns", campaignId, "hub"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+      toast({ title: "Front oppdatert" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Kunne ikke oppdatere front",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      }),
+  });
+
   const duplicateMutation = useMutation({
     mutationFn: () => apiRequest(`/api/admin/ads/campaigns/${campaignId}/duplicate`, { method: "POST" }),
     onSuccess: (res: any) => {
@@ -148,6 +174,29 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Task #726 — Front-velger. Viser default + aktive fronter slik at
+                admin kan reattribuere en kampanje til riktig front (eller
+                løsne den ved å velge "Ingen / arve default"). */}
+            <select
+              value={c.frontId ?? ""}
+              onChange={(e) => {
+                const v = e.target.value;
+                frontMutation.mutate(v === "" ? null : v);
+              }}
+              disabled={frontMutation.isPending}
+              className="border border-stone-200 px-2 py-1 text-xs"
+              data-testid="select-front"
+              title="Hvilken front kampanjen attribueres til i rapporter"
+            >
+              <option value="">Ingen / arve default</option>
+              {(frontsList ?? [])
+                .filter((f) => f.isDefault || f.isActive || f.id === c.frontId)
+                .map((f) => (
+                  <option key={f.id} value={f.id} data-testid={`option-front-${f.id}`}>
+                    {f.name}{f.isDefault ? " (default)" : ""}
+                  </option>
+                ))}
+            </select>
             <select
               value={days}
               onChange={(e) => setDays(parseInt(e.target.value, 10))}

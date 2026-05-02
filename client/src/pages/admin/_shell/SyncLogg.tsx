@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { ACCENTS, AiInsightRow, Bars, Card, KpiCard, LineChart, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { Redirect } from "wouter";
+import { ACCENTS, AiInsightRow, Bars, Card, KpiCard, LineChart, StatusPill } from "./_shell";
 import {
   formatRelative,
   useIntegrationsStats,
@@ -411,19 +412,12 @@ export function SyncLoggPanel({ embedded = false }: { embedded?: boolean } = {})
   );
 }
 
+// Task #731: Standalone-wrapperen er fjernet for å unngå duplisering med
+// hub-fanen i KoblingerHub. Selve siden rendres kun som embedded fane via
+// /admin/koblinger/synclog. Default-eksporten under er kun en redirect
+// som lar legacy /admin/p/SyncLogg-URL-er fortsatt lande riktig.
+// Query-string blir med (filter, søk, etc.).
 export default function SyncLogg() {
-  return (
-    <NerveShell
-      activeHub="koblinger"
-      brand="Royal Tan"
-      productName="MATRIX"
-      pageCrumbs={["Koblinger", "Sync-logg"]}
-      pageTitle="Sync-logg"
-      pageSubtitle="Sanntids-events fra alle tilkoblede kilder"
-      nav={koblingerNav("synclog")}
-      accent={accent}
-    >
-      <SyncLoggPanel />
-    </NerveShell>
-  );
+  const search = typeof window !== "undefined" ? window.location.search : "";
+  return <Redirect to={`/admin/koblinger/synclog${search}`} />;
 }

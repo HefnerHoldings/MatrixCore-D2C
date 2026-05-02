@@ -44,6 +44,7 @@ import {
   stockAdjustments,
   bulkPriceImports,
   productInventory,
+  fronts,
 } from "@shared/schema";
 
 const TAG = "InventoryV2";
@@ -87,7 +88,26 @@ const warehouseInput = z.object({
   isDefault: z.boolean().optional(),
   isActive: z.boolean().optional(),
   notes: z.string().nullish(),
+  // Task #727 — Knytter lager til en spesifikk partner-front. null/undefined
+  // = arves til default-fronten (bakoverkompatibelt med lager opprettet før
+  // front_id ble innført i Task #717).
+  frontId: z.string().min(1).nullish(),
 });
+
+// Slår opp fronten for å validere at frontId faktisk peker på en eksisterende
+// rad. Vi gjør dette eksplisitt i tillegg til FK-constraint så feilmeldingen
+// blir 400 (klient-feil) istedenfor 500 (DB-feil).
+async function assertFrontExistsOrNull(frontId: string | null | undefined): Promise<void> {
+  if (frontId === null || frontId === undefined || frontId === "") return;
+  const [row] = await db.select({ id: fronts.id }).from(fronts).where(eq(fronts.id, frontId)).limit(1);
+  if (!row) {
+    throw new z.ZodError([{
+      code: "custom",
+      path: ["frontId"],
+      message: `Front med id '${frontId}' finnes ikke`,
+    }]);
+  }
+}
 
 const transferInput = z.object({
   fromWarehouseId: z.string().min(1),
@@ -168,6 +188,7 @@ export function registerInventoryV2Routes(app: Express) {
     try {
       const body = warehouseInput.parse(req.body);
       await ensureInventoryExtTables();
+      await assertFrontExistsOrNull(body.frontId ?? null);
       // Hvis isDefault=true skal alle andre defaultes til false (én default).
       if (body.isDefault) {
         await db.update(warehouses).set({ isDefault: false });
@@ -183,6 +204,7 @@ export function registerInventoryV2Routes(app: Express) {
         isDefault: body.isDefault ?? false,
         isActive: body.isActive ?? true,
         notes: body.notes ?? null,
+        frontId: body.frontId ?? null,
       }).returning();
       res.status(201).json(created);
     } catch (err) {
@@ -199,14 +221,26 @@ export function registerInventoryV2Routes(app: Express) {
     try {
       const partial = warehouseInput.partial().parse(req.body);
       await ensureInventoryExtTables();
+      // Bare valider front-eksistens hvis frontId faktisk er sendt inn (ikke
+      // bare partial). Klienten kan eksplisitt sende `null` for å frigjøre
+      // koblingen — det skal fortsatt godtas.
+      if (Object.prototype.hasOwnProperty.call(partial, "frontId")) {
+        await assertFrontExistsOrNull(partial.frontId ?? null);
+      }
       if (partial.isDefault === true) {
         await db.update(warehouses).set({ isDefault: false });
       }
+      const updateValues: Partial<typeof warehouses.$inferInsert> & { updatedAt: Date } = {
+        ...partial,
+        updatedAt: new Date(),
+      };
+      // Normaliser tomme strenger til null så ON DELETE SET NULL-semantikken
+      // fungerer fra UI ("— Default-front —" select option).
+      if (Object.prototype.hasOwnProperty.call(partial, "frontId")) {
+        updateValues.frontId = partial.frontId ? partial.frontId : null;
+      }
       const [updated] = await db.update(warehouses)
-        .set({
-          ...partial,
-          updatedAt: new Date(),
-        })
+        .set(updateValues)
         .where(eq(warehouses.id, req.params.id))
         .returning();
       if (!updated) {

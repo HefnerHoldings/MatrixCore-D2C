@@ -305,8 +305,11 @@ export async function saveBuilderCampaign(params: {
   variants: any[];
   copyFramework?: string;
   tone?: string;
+  // Task #726 — front-arv. Når satt og vi lager en NY kampanje, skriver
+  // vi frontId så natt-rapporten attribuerer riktig til partner-fronten.
+  frontId?: string | null;
 }) {
-  const { editingCampaignId, campaignData, targeting, variants, copyFramework, tone } = params;
+  const { editingCampaignId, campaignData, targeting, variants, copyFramework, tone, frontId } = params;
 
   let campaign;
   if (editingCampaignId) {
@@ -337,6 +340,7 @@ export async function saveBuilderCampaign(params: {
       endDate: campaignData.endDate ? new Date(campaignData.endDate) : null,
       notes: campaignData.notes || null,
       targetAudience: targeting || null,
+      frontId: frontId ?? null,
     });
   }
 
@@ -700,16 +704,18 @@ export async function buildRapportData(token: string): Promise<RapportResponseDa
   };
 }
 
-export async function quickLaunchCampaign(description: string, platform: string) {
+export async function quickLaunchCampaign(description: string, platform: string, frontId?: string | null) {
   const { generateQuickLaunchVariants } = await import("../anthropic");
   const aiVariants = await generateQuickLaunchVariants(description, platform);
 
   const campaignName = `Hurtigtest — ${description.substring(0, 40)}`;
+  // Task #726 — arve front-konteksten på hurtig-launch.
   const campaign = await storage.createAdCampaign({
     name: campaignName,
     objective: "conversions",
     status: "draft",
     platform,
+    frontId: frontId ?? null,
   });
 
   const creative = await storage.createAdCreative({
