@@ -1,3 +1,14 @@
+import { useState } from "react";
+import { useToast } from "@/hooks/use-toast";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
 type Step = { glyph: string; label: string; tone: "done" | "active" | "todo"; note?: string };
 
 const steps: Step[] = [
@@ -9,6 +20,34 @@ const steps: Step[] = [
 ];
 
 export default function Vedlikehold() {
+  const { toast } = useToast();
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [varslerOpen, setVarslerOpen] = useState(false);
+  const [varslerEpost, setVarslerEpost] = useState("");
+  const [varslerPending, setVarslerPending] = useState(false);
+
+  const handleAbonner = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!varslerEpost.trim() || !varslerEpost.includes("@")) {
+      toast({
+        title: "Ugyldig e-post",
+        description: "Skriv inn en gyldig e-postadresse for å motta varsler.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setVarslerPending(true);
+    setTimeout(() => {
+      setVarslerPending(false);
+      setVarslerOpen(false);
+      toast({
+        title: "Du er påmeldt",
+        description: `Vi sender oppdateringer til ${varslerEpost} når systemet er tilbake.`,
+      });
+      setVarslerEpost("");
+    }, 600);
+  };
+
   return (
     <div
       className="min-h-screen grid place-items-center px-4 py-10"
@@ -77,10 +116,20 @@ export default function Vedlikehold() {
           </div>
 
           <div className="mt-7 flex items-center justify-between">
-            <button className="text-[12px] text-slate-600 hover:text-slate-900 hover:underline" data-testid="link-status-side">
+            <button
+              type="button"
+              onClick={() => setStatusOpen(true)}
+              className="text-[12px] text-slate-600 hover:text-slate-900 hover:underline"
+              data-testid="link-status-side"
+            >
               Status-side →
             </button>
-            <button className="text-sm bg-slate-900 hover:bg-black text-white rounded-md px-4 py-2 flex items-center gap-1.5" data-testid="btn-abonner-varsler">
+            <button
+              type="button"
+              onClick={() => setVarslerOpen(true)}
+              className="text-sm bg-slate-900 hover:bg-black text-white rounded-md px-4 py-2 flex items-center gap-1.5"
+              data-testid="btn-abonner-varsler"
+            >
               <span>Abonner på varsler</span>
               <span aria-hidden>✉</span>
             </button>
@@ -92,6 +141,88 @@ export default function Vedlikehold() {
           <div>Følg <span className="font-mono text-slate-700">@royaltan_status</span></div>
         </div>
       </div>
+
+      <Dialog open={statusOpen} onOpenChange={setStatusOpen}>
+        <DialogContent className="max-w-md" data-testid="dialog-status-side">
+          <DialogHeader>
+            <DialogTitle>Status-side</DialogTitle>
+            <DialogDescription>
+              Live oversikt over systemkomponentene.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="space-y-2 text-sm">
+            <li className="flex items-center justify-between border border-slate-200 rounded-md px-3 py-2">
+              <span>Nettbutikk</span>
+              <span className="text-emerald-700 text-[12px] font-medium">Operativ</span>
+            </li>
+            <li className="flex items-center justify-between border border-slate-200 rounded-md px-3 py-2">
+              <span>Kundereise</span>
+              <span className="text-emerald-700 text-[12px] font-medium">Operativ</span>
+            </li>
+            <li className="flex items-center justify-between border border-slate-200 rounded-md px-3 py-2">
+              <span>MatrixCORE Admin</span>
+              <span className="text-amber-600 text-[12px] font-medium">Vedlikehold</span>
+            </li>
+            <li className="flex items-center justify-between border border-slate-200 rounded-md px-3 py-2">
+              <span>Ordre-prosessering</span>
+              <span className="text-amber-600 text-[12px] font-medium">Oppgraderes</span>
+            </li>
+          </ul>
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setStatusOpen(false)}
+              className="text-sm bg-slate-900 hover:bg-black text-white rounded-md px-4 py-2"
+              data-testid="btn-status-lukk"
+            >
+              Lukk
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={varslerOpen} onOpenChange={setVarslerOpen}>
+        <DialogContent className="max-w-md" data-testid="dialog-varsler">
+          <DialogHeader>
+            <DialogTitle>Abonner på varsler</DialogTitle>
+            <DialogDescription>
+              Vi gir deg beskjed på e-post når systemet er tilbake i drift.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleAbonner} className="space-y-3">
+            <label className="text-[12px] font-medium text-slate-700 block">
+              E-postadresse
+              <input
+                type="email"
+                value={varslerEpost}
+                onChange={(e) => setVarslerEpost(e.target.value)}
+                placeholder="navn@firma.no"
+                className="mt-1.5 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                data-testid="input-varsler-epost"
+                autoFocus
+              />
+            </label>
+            <DialogFooter className="gap-2">
+              <button
+                type="button"
+                onClick={() => setVarslerOpen(false)}
+                className="text-sm border border-slate-300 rounded-md px-3.5 py-2 hover:bg-slate-50"
+                data-testid="btn-varsler-avbryt"
+              >
+                Avbryt
+              </button>
+              <button
+                type="submit"
+                disabled={varslerPending}
+                className="text-sm bg-slate-900 hover:bg-black text-white rounded-md px-4 py-2 disabled:opacity-60"
+                data-testid="btn-varsler-bekreft"
+              >
+                {varslerPending ? "Melder på…" : "Meld på"}
+              </button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
