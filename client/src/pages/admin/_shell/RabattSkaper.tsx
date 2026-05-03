@@ -130,6 +130,15 @@ export function RabattSkaperOverlay({
     });
   };
 
+  // Task #793 — RabattSkaper bruker `/api/admin/discount-codes` (legacy
+  // `discount_codes`-tabell) og IKKE den nyere `/api/admin/discounts`
+  // (`discount_definitions`). Begrunnelse: discount_codes er den kanoniske
+  // tabellen for kupongkoder med unik `code`-constraint, audit-logging via
+  // `logAudit`, og role/section-permissions (`requireSection("salg")` +
+  // `requireEditPermission`/`requireDeletePermission`) som vi vil beholde
+  // for kasse-integrasjonen. discount_definitions er en parallell, mer
+  // multi-tenant orientert modell som per nå kun brukes av admin-CRUD og
+  // ikke er koblet inn i checkout-flyten.
   const saveMutation = useMutation({
     mutationFn: async (payload: ReturnType<typeof buildPayload>) => {
       const url = isEdit ? `/api/admin/discount-codes/${record!.id}` : "/api/admin/discount-codes";
