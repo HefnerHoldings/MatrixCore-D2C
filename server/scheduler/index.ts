@@ -350,6 +350,14 @@ async function runDailyTasks(): Promise<void> {
     const { generateReorderInvitations } = await import("../services/reorder-service");
     // Task #821 — daglig ECB-kursoppdatering for multi-valuta.
     const { syncEcbRates } = await import("../services/currency-service");
+    // Task #823 — nattlig inntekts-prognose 30/60/90 dager. Gated på admin_module
+    // toggle `income_forecast` (default off — krever superadmin-aktivering).
+    const { processIncomeForecastTick } = await import("../services/income-forecast");
+    const { evaluateToggle } = await import("../services/feature-toggles");
+    const incomeForecastToggle = await evaluateToggle("admin_module", null, "income_forecast", { isSuperAdmin: false });
+    const incomeForecastTask = incomeForecastToggle.enabled
+      ? processIncomeForecastTick()
+      : Promise.resolve({ fronts: 0, snapshots: 0, failed: 0, skipped: "feature_disabled" as const });
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -372,6 +380,7 @@ async function runDailyTasks(): Promise<void> {
       expireInactivePoints(),
       generateReorderInvitations(),
       syncEcbRates(),
+      incomeForecastTask,
     ]);
 
     const tasks = [
@@ -392,6 +401,7 @@ async function runDailyTasks(): Promise<void> {
       "LoyaltyExpireInactive",
       "ReorderInvitations",
       "EcbRateSync",
+      "IncomeForecast",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

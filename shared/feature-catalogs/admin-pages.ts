@@ -78,6 +78,15 @@ export const ADMIN_PAGE_CATALOG: ReadonlyArray<AdminPageMeta> = [
     defaultEnabled: false,
     requiresSetupKeys: ["klarna.api_keys"],
   },
+  // Task #823 — Inntekts-prognose 30/60/90 dager. Default off; krever
+  // bevisst aktivering siden modellen + AI-tolkningen er ressurskrevende.
+  {
+    key: "page:inntekts-prognose",
+    label: "Inntekts-prognose",
+    description: "30/60/90-dagers omsetnings-prognose med konfidens-bånd og AI-tolkning.",
+    menuId: "inntekts-prognose",
+    defaultEnabled: false,
+  },
 ];
 
 export type AdminPageKey = (typeof ADMIN_PAGE_CATALOG)[number]["key"];

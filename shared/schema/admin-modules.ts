@@ -5,7 +5,7 @@
 // scoped på `front_id` slik resten av plattformen er bygget — null
 // betyr global / system-default.
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, uniqueIndex, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, uniqueIndex, jsonb, real } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -990,3 +990,54 @@ export const insertAdminUserPrefsSchema = createInsertSchema(adminUserPrefs).omi
 });
 export type InsertAdminUserPrefs = z.infer<typeof insertAdminUserPrefsSchema>;
 export type AdminUserPrefs = typeof adminUserPrefs.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #823 — Inntekts-prognose 30/60/90 dager.
+// Snapshot-tabell som lagrer den nattlige forecast-jobben per front +
+// horisont (30/60/90). Prognosen genereres av server/services/income-
+// forecast.ts og leses av admin-siden + CSV/e-post-eksport.
+// ---------------------------------------------------------------------
+export const incomeForecastSnapshots = pgTable("income_forecast_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  horizon: integer("horizon").notNull(),
+  generatedAt: timestamp("generated_at").defaultNow().notNull(),
+  modelVersion: text("model_version").notNull().default("regression-v1"),
+  // Daglige arrays — JSON. historyDates er YYYY-MM-DD-strenger i Europe/Oslo.
+  historyDates: jsonb("history_dates").notNull().default(sql`'[]'::jsonb`),
+  historyOneTime: jsonb("history_one_time").notNull().default(sql`'[]'::jsonb`),
+  historySubscription: jsonb("history_subscription").notNull().default(sql`'[]'::jsonb`),
+  historyAdDriven: jsonb("history_ad_driven").notNull().default(sql`'[]'::jsonb`),
+  forecastDates: jsonb("forecast_dates").notNull().default(sql`'[]'::jsonb`),
+  forecastP10: jsonb("forecast_p10").notNull().default(sql`'[]'::jsonb`),
+  forecastP50: jsonb("forecast_p50").notNull().default(sql`'[]'::jsonb`),
+  forecastP90: jsonb("forecast_p90").notNull().default(sql`'[]'::jsonb`),
+  forecastSubscription: jsonb("forecast_subscription").notNull().default(sql`'[]'::jsonb`),
+  total30P50: integer("total_30_p50").notNull().default(0),
+  total60P50: integer("total_60_p50").notNull().default(0),
+  total90P50: integer("total_90_p50").notNull().default(0),
+  total30P10: integer("total_30_p10").notNull().default(0),
+  total30P90: integer("total_30_p90").notNull().default(0),
+  total60P10: integer("total_60_p10").notNull().default(0),
+  total60P90: integer("total_60_p90").notNull().default(0),
+  total90P10: integer("total_90_p10").notNull().default(0),
+  total90P90: integer("total_90_p90").notNull().default(0),
+  // Per-horisont splitt mellom engangs/abonnement/ad-driven (se buildForecast).
+  // Form: { "30": { oneTime, subscription, adDriven }, "60": ..., "90": ... }
+  totalsSplit: jsonb("totals_split").notNull().default(sql`'{}'::jsonb`),
+  confidencePercent: real("confidence_percent").notNull().default(0),
+  // AI-tolkning. Form: { headline, risks: [{level,title,detail,source}], fallback }
+  aiSummary: jsonb("ai_summary"),
+  aiProvider: text("ai_provider"),
+}, (table) => [
+  index("income_forecast_front_idx").on(table.frontId),
+  index("income_forecast_horizon_idx").on(table.frontId, table.horizon, table.generatedAt),
+  index("income_forecast_generated_idx").on(table.generatedAt),
+]);
+
+export const insertIncomeForecastSnapshotSchema = createInsertSchema(incomeForecastSnapshots).omit({
+  id: true,
+  generatedAt: true,
+});
+export type InsertIncomeForecastSnapshot = z.infer<typeof insertIncomeForecastSnapshotSchema>;
+export type IncomeForecastSnapshot = typeof incomeForecastSnapshots.$inferSelect;

@@ -68,6 +68,16 @@ export const ADMIN_MODULE_CATALOG: ReadonlyArray<AdminModuleMeta> = [
     requiresSetupKeys: ["loyalty.program_configured"],
   },
   {
+    // Task #823 — system-bredt feature-toggle som styrer hele inntekts-prognose-
+    // modulen (admin-side, API-routes og nattlig scheduler-jobb). Default off;
+    // krever superadmin-aktivering før første snapshot kan genereres.
+    key: "income_forecast",
+    label: "Inntekts-prognose",
+    description: "30/60/90-dagers omsetnings-prognose med AI-tolkning. Default off — superadmin må aktivere første gang.",
+    hubId: "matrixcore",
+    defaultEnabled: false,
+  },
+  {
     key: "hub:partner",
     label: "Partner",
     description: "Affiliate-/partner-portal og avtaler.",
