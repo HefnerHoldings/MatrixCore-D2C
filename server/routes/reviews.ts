@@ -4,10 +4,21 @@ import { requireAdmin } from "../auth";
 import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
 import { db } from "../db";
 import { eq, and, sql } from "drizzle-orm";
-import { productEconomics } from "@shared/schema";
+import { productEconomics, customers } from "@shared/schema";
 import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 import { logger } from "../logger";
 import { sendVideoApprovedEmail } from "../email";
+import { awardReviewPoints, awardVideoReviewPoints } from "../services/loyalty-service";
+
+async function findCustomerIdByEmail(email: string | null | undefined): Promise<string | null> {
+  if (!email) return null;
+  const [row] = await db
+    .select({ id: customers.id })
+    .from(customers)
+    .where(eq(customers.email, email.trim().toLowerCase()))
+    .limit(1);
+  return row?.id ?? null;
+}
 
 export function registerReviewRoutes(app: Express) {
 
@@ -367,20 +378,19 @@ export function registerReviewRoutes(app: Express) {
         return res.status(404).json({ error: "Anmeldelse ikke funnet" });
       }
       // Task #748 — utbetal 100 kr i intern kreditt for godkjent tekstanmeldelse.
-      // Idempotent på reviewId så gjentatt godkjenning ikke dobbeltkrediterer.
       try {
         const creditSvc = await import("../services/credit-service");
-        let customerId: string | null = null;
+        let creditCustomerId: string | null = null;
         if (review.orderId) {
           const { db } = await import("../db");
           const { orders } = await import("@shared/schema");
           const { eq } = await import("drizzle-orm");
           const [order] = await db.select({ customerId: orders.customerId }).from(orders).where(eq(orders.id, review.orderId)).limit(1);
-          customerId = order?.customerId ?? null;
+          creditCustomerId = order?.customerId ?? null;
         }
-        if (customerId) {
+        if (creditCustomerId) {
           await creditSvc.addCredit({
-            customerId,
+            customerId: creditCustomerId,
             amount: creditSvc.REVIEW_TEXT_CREDIT,
             kind: "review_text",
             note: `Tekstanmeldelse #${review.id} godkjent`,
@@ -390,6 +400,12 @@ export function registerReviewRoutes(app: Express) {
         }
       } catch (creditErr) {
         logger.error("Reviews", "Kunne ikke utbetale kreditt for anmeldelse", { error: String(creditErr) });
+      }
+      const customerId = await findCustomerIdByEmail(review.customerEmail);
+      if (customerId) {
+        await awardReviewPoints(customerId, review.id).catch((err) =>
+          logger.warn("Reviews", `Loyalty award failed for review ${review.id}: ${String(err)}`),
+        );
       }
       res.json(review);
     } catch (error: unknown) {
@@ -507,7 +523,6 @@ export function registerReviewRoutes(app: Express) {
         }).catch(err => logger.error("Reviews", "Kunne ikke sende video-godkjennings-e-post", { error: String(err) }));
       }
       // Task #748 — utbetal 500 kr i intern kreditt for godkjent videoanmeldelse.
-      // Slår opp customerId via e-post (videoReviews har ikke FK til customers).
       try {
         const creditSvc = await import("../services/credit-service");
         const { db } = await import("../db");
@@ -528,6 +543,12 @@ export function registerReviewRoutes(app: Express) {
         }
       } catch (creditErr) {
         logger.error("Reviews", "Kunne ikke utbetale kreditt for videoanmeldelse", { error: String(creditErr) });
+      }
+      const customerId = await findCustomerIdByEmail(review.email);
+      if (customerId) {
+        await awardVideoReviewPoints(customerId, review.id).catch((err) =>
+          logger.warn("Reviews", `Loyalty award failed for video ${review.id}: ${String(err)}`),
+        );
       }
       res.json(review);
     } catch (error: unknown) {

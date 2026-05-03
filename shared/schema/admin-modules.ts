@@ -17,7 +17,17 @@ export const loyaltyPrograms = pgTable("loyalty_programs", {
   frontId: varchar("front_id"),
   name: text("name").notNull(),
   description: text("description"),
-  pointsPerNok: integer("points_per_nok").notNull().default(10),
+  pointsPerNok: integer("points_per_nok").notNull().default(1),
+  // Task #749 — innløsning og opptjenings-defaults per program.
+  // 100 poeng = 10 kr ⇒ 10 øre per poeng (1:10-forhold). Maks-trekk
+  // begrenser hvor mye av ordreverdien (i prosent) som kan dekkes med
+  // poeng, og expiryMonths styrer 24-måneders inaktivitets-jobben.
+  redeemValueOrePerPoint: integer("redeem_value_ore_per_point").notNull().default(10),
+  maxRedeemPct: integer("max_redeem_pct").notNull().default(50),
+  expiryMonths: integer("expiry_months").notNull().default(24),
+  reviewPoints: integer("review_points").notNull().default(50),
+  videoReviewPoints: integer("video_review_points").notNull().default(200),
+  referralPoints: integer("referral_points").notNull().default(500),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

@@ -210,6 +210,51 @@ export function registerAdminModulesRoutes(app: Express): void {
     } catch (err) { fail(res, "PATCH loyalty/tier-configs", err); }
   });
 
+  app.get("/api/admin/loyalty/customers/:customerId/ledger", requireAdmin, async (req, res) => {
+    try {
+      const customerId = req.params.customerId;
+      const limit = Math.min(500, Math.max(1, parseInt((req.query.limit as string) ?? "100", 10) || 100));
+      const loyaltySvc = await import("../services/loyalty-service");
+      const [snapshot, ledger] = await Promise.all([
+        loyaltySvc.getCustomerSnapshot(customerId),
+        loyaltySvc.getLedger(customerId, limit),
+      ]);
+      res.json({
+        balance: snapshot.pointsBalance,
+        lifetimePoints: snapshot.lifetimePoints,
+        currentTier: snapshot.tier,
+        nextTier: snapshot.nextTier,
+        history: ledger,
+      });
+    } catch (err) { fail(res, "GET loyalty/customers/:id/ledger", err); }
+  });
+
+  app.post("/api/admin/loyalty/customers/:customerId/adjust", requireAdmin, async (req, res) => {
+    try {
+      const customerId = req.params.customerId;
+      const points = Number(req.body?.points);
+      const note = String(req.body?.note ?? "").trim();
+      if (!Number.isFinite(points) || Math.trunc(points) === 0) {
+        return res.status(400).json({ error: "Poeng må være et heltall ulik 0" });
+      }
+      if (!note) {
+        return res.status(400).json({ error: "Notat er påkrevd for manuelle justeringer" });
+      }
+      const loyaltySvc = await import("../services/loyalty-service");
+      const result = await loyaltySvc.manualAdjust({
+        customerId,
+        points: Math.trunc(points),
+        note,
+        adminUserId: req.user?.id ?? null,
+      });
+      res.json({
+        success: true,
+        balanceAfter: result.balanceAfter,
+        ledgerId: result.ledger.id,
+      });
+    } catch (err) { fail(res, "POST loyalty/customers/:id/adjust", err, 400); }
+  });
+
   app.delete("/api/admin/loyalty/tier-configs/:id", requireAdmin, async (req, res) => {
     try {
       await db.delete(loyaltyTierConfigs).where(eq(loyaltyTierConfigs.id, req.params.id));

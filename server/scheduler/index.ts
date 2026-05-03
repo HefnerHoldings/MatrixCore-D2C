@@ -339,6 +339,7 @@ async function runDailyTasks(): Promise<void> {
     const { generateMonthlyInvoices } = await import("../services/tenant-billing/invoice-generator");
     // Task #662 — daglig sjekk av novelty-rød andel + auto-regen-suksessrate.
     const { processNoveltyQualityAlerts } = await import("./novelty-quality-alerts");
+    const { expireInactivePoints } = await import("../services/loyalty-service");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -358,6 +359,7 @@ async function runDailyTasks(): Promise<void> {
       runQuotaAlertCheck(),
       tenantInvoiceTask,
       processNoveltyQualityAlerts(),
+      expireInactivePoints(),
     ]);
 
     const tasks = [
@@ -375,6 +377,7 @@ async function runDailyTasks(): Promise<void> {
       "TenantQuotaAlertCheck",
       "TenantMonthlyInvoices",
       "NoveltyQualityAlerts",
+      "LoyaltyExpireInactive",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

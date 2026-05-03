@@ -1453,6 +1453,36 @@ export function registerCustomerPortalRoutes(app: Express) {
     }
   });
 
+  app.post("/api/customer-portal/loyalty/preview-redemption", requireCustomerSession, async (req, res) => {
+    try {
+      const orderTotalOre = Number(req.body?.orderTotalOre);
+      const requestedPoints = Number(req.body?.points ?? 0);
+      if (!Number.isFinite(orderTotalOre) || orderTotalOre <= 0) {
+        return res.status(400).json({ error: "orderTotalOre må være et positivt tall" });
+      }
+      const preview = await loyaltySvc.previewRedemption({
+        customerId: req.session.customerId!,
+        orderTotalOre: Math.floor(orderTotalOre),
+        requestedPoints: Math.floor(requestedPoints),
+      });
+      if (!preview) {
+        return res.json({
+          available: false,
+          balance: 0,
+          acceptedPoints: 0,
+          discountOre: 0,
+          maxRedeemableOre: 0,
+          maxRedeemPct: 0,
+          valueOrePerPoint: 0,
+        });
+      }
+      res.json({ available: true, ...preview });
+    } catch (err) {
+      logger.error("CustomerPortal", `loyalty preview failed: ${(err as Error).message}`);
+      res.status(500).json({ error: "Kunne ikke beregne rabatt" });
+    }
+  });
+
   app.post("/api/customer-portal/loyalty/redeem", requireCustomerSession, async (req, res) => {
     try {
       const rewardId = String(req.body.rewardId ?? "").trim();

@@ -323,6 +323,56 @@ export function registerOrderRoutes(app: Express) {
         unitPrice: ORDER_TOTAL_KR,
       }];
 
+      let loyaltyRedeem: { pointsToRedeem: number; discountKr: number; ledgerId: string | null } = {
+        pointsToRedeem: 0,
+        discountKr: 0,
+        ledgerId: null,
+      };
+      const requestedRedeemPoints = parsed.data.redeemPoints ?? 0;
+      if (requestedRedeemPoints > 0) {
+        if (wantsSubscription || resolvedOffer || fallbackPlan) {
+          return res.status(400).json({ error: "Poeng kan kun brukes på engangskjøp" });
+        }
+        const sessionCustomerId = (req as any).session?.customerId as string | undefined;
+        if (!sessionCustomerId || sessionCustomerId !== customer.id) {
+          return res.status(401).json({ error: "Du må logge inn for å bruke poeng" });
+        }
+        const { previewRedemption, reserveRedemption } = await import("../services/loyalty-service");
+        const preview = await previewRedemption({
+          customerId: customer.id,
+          orderTotalOre: ORDER_TOTAL_KR * 100,
+          requestedPoints: requestedRedeemPoints,
+        });
+        if (!preview || preview.acceptedPoints <= 0) {
+          return res.status(400).json({
+            error: "Ikke nok poeng til å bruke",
+            available: preview?.balance ?? 0,
+            requested: requestedRedeemPoints,
+          });
+        }
+        const discountKr = Math.floor(preview.discountOre / 100);
+        if (discountKr <= 0 || discountKr >= ORDER_TOTAL_KR) {
+          return res.status(400).json({ error: "Rabatten må være mindre enn ordresum og minst 1 kr" });
+        }
+        try {
+          const reservation = await reserveRedemption({
+            customerId: customer.id,
+            points: preview.acceptedPoints,
+            orderTotalOre: ORDER_TOTAL_KR * 100,
+          });
+          loyaltyRedeem = {
+            pointsToRedeem: preview.acceptedPoints,
+            discountKr,
+            ledgerId: reservation.ledgerId,
+          };
+        } catch (err) {
+          return res.status(400).json({ error: err instanceof Error ? err.message : "Kunne ikke reservere poeng" });
+        }
+        ORDER_TOTAL_KR = ORDER_TOTAL_KR - discountKr;
+        orderInsertValues.orderValue = ORDER_TOTAL_KR;
+        orderItemValues[0].unitPrice = ORDER_TOTAL_KR;
+      }
+
       let localOrder: Awaited<ReturnType<typeof storage.createOrder>>;
       let openedSubscriptionId: string | null = null;
       let openedSubscriptionCampaign: { id: string; slug: string; name: string } | null = null;
@@ -385,12 +435,42 @@ export function registerOrderRoutes(app: Express) {
           logger.error("Order", `Atomic order+subscription transaction failed; nothing was persisted`, {
             error: err instanceof Error ? err.message : String(err),
           });
+          if (loyaltyRedeem.ledgerId) {
+            const { refundReservation } = await import("../services/loyalty-service");
+            await refundReservation({
+              ledgerId: loyaltyRedeem.ledgerId,
+              customerId: customer.id,
+              points: loyaltyRedeem.pointsToRedeem,
+              reason: "Abo-ordre-opprettelse feilet",
+            }).catch((refundErr) => {
+              logger.error("Order", `Refusjon av poeng feilet etter mislykket abo-ordre`, {
+                error: refundErr instanceof Error ? refundErr.message : String(refundErr),
+              });
+            });
+          }
           return res.status(500).json({
             error: "Kunne ikke opprette abonnementet. Bestillingen er ikke registrert. Prøv igjen.",
           });
         }
       } else {
-        localOrder = await storage.createOrder(orderInsertValues);
+        try {
+          localOrder = await storage.createOrder(orderInsertValues);
+        } catch (err) {
+          if (loyaltyRedeem.ledgerId) {
+            const { refundReservation } = await import("../services/loyalty-service");
+            await refundReservation({
+              ledgerId: loyaltyRedeem.ledgerId,
+              customerId: customer.id,
+              points: loyaltyRedeem.pointsToRedeem,
+              reason: "Ordre-opprettelse feilet",
+            }).catch((refundErr) => {
+              logger.error("Order", `Refusjon av poeng feilet etter mislykket ordre-opprettelse`, {
+                error: refundErr instanceof Error ? refundErr.message : String(refundErr),
+              });
+            });
+          }
+          throw err;
+        }
         try {
           await storage.createOrderItems(orderItemValues.map(i => ({ ...i, orderId: localOrder.id })));
         } catch (err) {
@@ -408,6 +488,13 @@ export function registerOrderRoutes(app: Express) {
         // intentionally do NOT block the order here because the visitor saw
         // the regular hardcoded copy as fallback.
         logger.warn("Order", `Subscription hint did not resolve (slug=${parsed.data.subscriptionCampaignSlug}, landing=${parsed.data.subscriptionCampaignLandingPage}); treating as one-shot order`);
+      }
+
+      if (loyaltyRedeem.ledgerId) {
+        const { linkRedemptionToOrder } = await import("../services/loyalty-service");
+        await linkRedemptionToOrder(loyaltyRedeem.ledgerId, localOrder.id).catch((err) => {
+          logger.error("Order", `Kunne ikke lenke poeng-reservasjon ${loyaltyRedeem.ledgerId} til ordre ${localOrder.id}: ${err instanceof Error ? err.message : String(err)}`);
+        });
       }
 
       invalidateOrderCaches();

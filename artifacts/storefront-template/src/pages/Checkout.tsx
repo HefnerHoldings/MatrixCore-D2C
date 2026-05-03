@@ -20,6 +20,16 @@ function fmt(minor: number, currency = "NOK"): string {
   return `${(minor / 100).toFixed(2)} ${currency}`;
 }
 
+interface RedeemPreview {
+  available: boolean;
+  balance: number;
+  acceptedPoints: number;
+  discountOre: number;
+  maxRedeemableOre: number;
+  maxRedeemPct: number;
+  valueOrePerPoint: number;
+}
+
 export default function Checkout() {
   const [draft, setDraft] = useState<CheckoutDraftResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +39,9 @@ export default function Checkout() {
   const { bundles: suggestedBundles } = useBundles();
   const [, setLocation] = useLocation();
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
+  const [points, setPoints] = useState(0);
+  const [preview, setPreview] = useState<RedeemPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   useEffect(() => { setCart(getCart()); }, []);
   useEffect(() => {
@@ -47,6 +60,38 @@ export default function Checkout() {
     caps.features.express_checkout !== false &&
     caps.features.invoice_only !== true;
 
+  const orderTotalOre = cart.totalMinor || 0;
+
+  useEffect(() => {
+    if (orderTotalOre <= 0) {
+      setPreview(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/customer-portal/loyalty/preview-redemption", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderTotalOre, points }),
+        });
+        if (!res.ok) {
+          if (!cancelled) setPreviewError(res.status === 401 ? "Logg inn for å bruke poeng" : "Kunne ikke hente saldo");
+          return;
+        }
+        const data = (await res.json()) as RedeemPreview;
+        if (!cancelled) {
+          setPreview(data);
+          setPreviewError(null);
+        }
+      } catch {
+        if (!cancelled) setPreviewError("Kunne ikke hente saldo");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [points, orderTotalOre]);
+
   async function startDraft() {
     setBusy(true);
     setError(null);
@@ -63,17 +108,13 @@ export default function Checkout() {
         : [{ productId: "demo-product", qty: 1, unitPriceMinor: 19900 }];
       const d = await sdk.createCheckoutDraft({ lines, customer: {} });
       setDraft(d);
-      // Tøm kurven etter vellykket draft-opprettelse.
       if (cart.lines.length > 0) {
         clearCart();
         setCart(getCart());
       }
     } catch (e) {
-      if (isFeatureDisabled(e, "checkout")) {
-        setDisabled(true);
-      } else {
-        setError(String(e));
-      }
+      if (isFeatureDisabled(e, "checkout")) setDisabled(true);
+      else setError(String(e));
     } finally {
       setBusy(false);
     }
@@ -97,8 +138,6 @@ export default function Checkout() {
       })),
     });
     setCart(getCart());
-    // Hold brukeren på kasse-siden; lukk evt. naviger til seg selv for
-    // å rydde query-params.
     setLocation("/kasse");
   }
 
@@ -106,26 +145,17 @@ export default function Checkout() {
     return (
       <section>
         <h1>Kassen</h1>
-        <aside
-          role="status"
-          data-testid="banner-checkout-disabled"
-          style={{
-            border: "1px solid #d9d9d9",
-            background: "#f7f7f5",
-            color: "#444",
-            padding: "0.75rem 1rem",
-            borderRadius: 6,
-            margin: "0.5rem 0",
-          }}
-        >
+        <aside role="status" data-testid="banner-checkout-disabled" style={{ border: "1px solid #d9d9d9", background: "#f7f7f5", color: "#444", padding: "0.75rem 1rem", borderRadius: 6, margin: "0.5rem 0" }}>
           <strong>Kassen er ikke tilgjengelig på denne butikken.</strong>
-          <div style={{ fontSize: "0.9em", opacity: 0.8, marginTop: "0.25rem" }}>
-            Butikken har slått av denne funksjonen.
-          </div>
         </aside>
       </section>
     );
   }
+
+  const maxPts = preview?.available ? Math.floor(preview.maxRedeemableOre / Math.max(1, preview.valueOrePerPoint)) : 0;
+  const accepted = preview?.acceptedPoints ?? 0;
+  const discountOre = preview?.discountOre ?? 0;
+  const totalAfterOre = orderTotalOre - discountOre;
 
   return (
     <section>
@@ -137,11 +167,7 @@ export default function Checkout() {
           <h2>Din kurv</h2>
           <ul data-testid="list-cart-lines" style={{ listStyle: "none", padding: 0, margin: 0 }}>
             {cart.lines.map((l) => (
-              <li
-                key={l.id}
-                data-testid={`row-cart-${l.id}`}
-                style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #eee", padding: "0.4rem 0" }}
-              >
+              <li key={l.id} data-testid={`row-cart-${l.id}`} style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #eee", padding: "0.4rem 0" }}>
                 <span>
                   {l.name ?? l.sku} × {l.qty}
                   {l.fromBundleSku && (
@@ -154,13 +180,7 @@ export default function Checkout() {
                   <span data-testid={`text-cart-line-price-${l.id}`} style={{ marginRight: 12 }}>
                     {fmt((l.unitPriceMinor ?? 0) * l.qty)}
                   </span>
-                  <button
-                    type="button"
-                    data-testid={`button-cart-remove-${l.id}`}
-                    onClick={() => removeLine(l.id)}
-                  >
-                    Fjern
-                  </button>
+                  <button type="button" data-testid={`button-cart-remove-${l.id}`} onClick={() => removeLine(l.id)}>Fjern</button>
                 </span>
               </li>
             ))}
@@ -173,19 +193,65 @@ export default function Checkout() {
         <p data-testid="text-cart-empty"><em>Kurven er tom.</em></p>
       )}
 
-      <button type="button" onClick={startDraft} disabled={busy} data-testid="button-checkout-start">
-        Start checkout-draft
-      </button>
+      {cart.lines.length > 0 && preview?.available ? (
+        <article data-testid="card-loyalty-redeem" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
+          <h2 style={{ margin: 0 }}>Bruk lojalitetspoeng</h2>
+          <p style={{ margin: "0.25rem 0 0.75rem", fontSize: "0.9em", opacity: 0.8 }}>
+            Saldo: <strong data-testid="text-loyalty-balance">{preview.balance} poeng</strong>{" "}
+            · maks {preview.maxRedeemPct}% av ordren
+          </p>
+          <input
+            type="range"
+            min={0}
+            max={Math.min(preview.balance, maxPts)}
+            step={10}
+            value={points}
+            onChange={(e) => setPoints(Number(e.target.value))}
+            style={{ width: "100%" }}
+            data-testid="slider-loyalty-points"
+            aria-label="Poeng å bruke"
+          />
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85em" }}>
+            <span data-testid="text-points-current">
+              {accepted} poeng = {(discountOre / 100).toFixed(2)} kr rabatt
+            </span>
+            <span data-testid="text-points-max">{Math.min(preview.balance, maxPts)}</span>
+          </div>
+        </article>
+      ) : previewError && cart.lines.length > 0 ? (
+        <p data-testid="text-loyalty-unavailable" style={{ fontSize: "0.9em", opacity: 0.7 }}>{previewError}</p>
+      ) : null}
+
+      {cart.lines.length > 0 && (
+        <dl data-testid="list-totals" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <dt>Sum varer</dt>
+            <dd data-testid="text-total-gross">{(orderTotalOre / 100).toFixed(2)} kr</dd>
+          </div>
+          {discountOre > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
+              <dt>Poeng-rabatt</dt>
+              <dd data-testid="text-total-discount">−{(discountOre / 100).toFixed(2)} kr</dd>
+            </div>
+          )}
+          <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, marginTop: "0.25rem" }}>
+            <dt>Å betale</dt>
+            <dd data-testid="text-total-net">{(totalAfterOre / 100).toFixed(2)} kr</dd>
+          </div>
+        </dl>
+      )}
+
+      <p style={{ marginTop: "1rem" }}>
+        <button type="button" onClick={startDraft} disabled={busy} data-testid="button-checkout-start">
+          Start checkout-draft
+        </button>
+      </p>
       {error && <p style={{ color: "crimson" }} data-testid="text-checkout-error">{error}</p>}
       {draft && <pre data-testid="text-checkout-draft">{JSON.stringify(draft, null, 2)}</pre>}
 
       {suggestedBundles.length > 0 && (
         <div data-testid="block-checkout-bundles" style={{ marginTop: 24 }}>
-          <BundleBlock
-            bundles={suggestedBundles}
-            heading="Legg til før du fullfører"
-            onAddBundle={onAddSuggestedBundle}
-          />
+          <BundleBlock bundles={suggestedBundles} heading="Legg til før du fullfører" onAddBundle={onAddSuggestedBundle} />
         </div>
       )}
 

@@ -474,10 +474,11 @@ async function awardLoyaltyForOrderSafe(
     }
     if (!customerId) return;
     const { awardPurchasePoints } = await import("./services/loyalty-service");
+    // `orderValue` er lagret i hele kroner; konverter til øre.
     await awardPurchasePoints({
       customerId,
       orderId: localOrderId,
-      orderTotalOre: Math.round(orderValue),
+      orderTotalOre: Math.round(orderValue * 100),
     });
   } catch (err) {
     logger.error("BackgroundOrder", `Loyalty award failed for order ${ctx.localOrderId}`, {

@@ -278,6 +278,15 @@ async function ensureUsersFrontIdColumn(): Promise<void> {
   }
 }
 
+async function ensureLoyaltySchemaOnce(): Promise<void> {
+  try {
+    const { ensureLoyaltyProgramColumns } = await import("./services/loyalty-ensure");
+    await ensureLoyaltyProgramColumns();
+  } catch {
+    // ensure-funksjonen logger selv
+  }
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -296,6 +305,7 @@ export async function registerRoutes(
   await seedAdminKaisa();
   await ensureRetryCountColumn();
   await ensurePerformanceIndexes();
+  await ensureLoyaltySchemaOnce();
 
   // Task #483 — Sørg for at provisjonerings-kolonner finnes på `fronts` FØR vi
   // kjører ensureDefaultFront / front-resolver, ellers feiler select på rader som

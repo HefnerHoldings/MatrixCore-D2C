@@ -17,6 +17,7 @@ import {
   loyaltyPointsLedger,
   loyaltyTierConfigs,
   loyaltyRewards,
+  orders,
   type LoyaltyTierConfig,
   type LoyaltyPointsLedger,
 } from "@shared/schema";
@@ -34,6 +35,12 @@ export type LoyaltyEventKind =
 export interface ActivePointsContext {
   programId: string;
   pointsPerNok: number;
+  redeemValueOrePerPoint: number;
+  maxRedeemPct: number;
+  expiryMonths: number;
+  reviewPoints: number;
+  videoReviewPoints: number;
+  referralPoints: number;
 }
 
 export interface BalanceSnapshot {
@@ -63,14 +70,23 @@ export interface ResolvedTier {
 // enkelt for callere — vi har alltid ett "default" program å skrive til.
 export async function getActiveProgram(frontId: string | null = null): Promise<ActivePointsContext | null> {
   const rows = await db
-    .select({ id: loyaltyPrograms.id, pointsPerNok: loyaltyPrograms.pointsPerNok })
+    .select()
     .from(loyaltyPrograms)
     .where(eq(loyaltyPrograms.isActive, true))
     .orderBy(desc(loyaltyPrograms.createdAt))
     .limit(1);
   const row = rows[0];
   if (!row) return null;
-  return { programId: row.id, pointsPerNok: row.pointsPerNok ?? 10 };
+  return {
+    programId: row.id,
+    pointsPerNok: row.pointsPerNok ?? 1,
+    redeemValueOrePerPoint: row.redeemValueOrePerPoint ?? 10,
+    maxRedeemPct: row.maxRedeemPct ?? 50,
+    expiryMonths: row.expiryMonths ?? 24,
+    reviewPoints: row.reviewPoints ?? 50,
+    videoReviewPoints: row.videoReviewPoints ?? 200,
+    referralPoints: row.referralPoints ?? 500,
+  };
 }
 
 // Hent eller opprett medlems-saldo i én atomisk insert-on-conflict slik at
@@ -104,23 +120,45 @@ export interface RecordEventInput {
   note?: string | null;
 }
 
-// Atomisk skriv av ledger + oppdatering av balanse. Returnerer den nye
-// saldoen så callere slipper å hente på nytt.
+// Atomisk: enkelt UPDATE med betingelse på saldo for å unngå race-
+// conditions ved samtidige debits. For positive deltas tillater vi
+// alltid; for negative krever vi at saldoen er stor nok i samme SQL.
 export async function recordEvent(input: RecordEventInput): Promise<{ balanceAfter: number; ledger: LoyaltyPointsLedger }> {
   const programId = input.programId ?? (await getActiveProgram())?.programId;
   if (!programId) throw new Error("Ingen aktivt lojalitetsprogram konfigurert");
-  const balance = await ensureBalance(programId, input.customerId);
-  const newBalance = Math.max(0, balance.pointsBalance + input.points);
-  const lifetimeDelta = input.points > 0 ? input.points : 0;
+  await ensureBalance(programId, input.customerId);
+  const delta = Math.trunc(input.points);
+  const lifetimeDelta = delta > 0 ? delta : 0;
 
   return await db.transaction(async (tx) => {
+    const updatedRows = await tx
+      .update(loyaltyMemberBalances)
+      .set({
+        pointsBalance: sql`${loyaltyMemberBalances.pointsBalance} + ${delta}`,
+        lifetimePoints: sql`${loyaltyMemberBalances.lifetimePoints} + ${lifetimeDelta}`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(loyaltyMemberBalances.programId, programId),
+          eq(loyaltyMemberBalances.customerId, input.customerId),
+          delta < 0
+            ? sql`${loyaltyMemberBalances.pointsBalance} + ${delta} >= 0`
+            : sql`true`,
+        ),
+      )
+      .returning({ pointsBalance: loyaltyMemberBalances.pointsBalance });
+    if (updatedRows.length === 0) {
+      throw new InsufficientPointsError(Math.abs(delta), 0);
+    }
+    const newBalance = updatedRows[0].pointsBalance;
     const [ledgerRow] = await tx
       .insert(loyaltyPointsLedger)
       .values({
         programId,
         customerId: input.customerId,
         eventKind: input.eventKind,
-        points: input.points,
+        points: delta,
         balanceAfter: newBalance,
         orderId: input.orderId ?? null,
         referralId: input.referralId ?? null,
@@ -128,14 +166,6 @@ export async function recordEvent(input: RecordEventInput): Promise<{ balanceAft
         note: input.note ?? null,
       })
       .returning();
-    await tx
-      .update(loyaltyMemberBalances)
-      .set({
-        pointsBalance: newBalance,
-        lifetimePoints: balance.lifetimePoints + lifetimeDelta,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(loyaltyMemberBalances.programId, programId), eq(loyaltyMemberBalances.customerId, input.customerId)));
     return { balanceAfter: newBalance, ledger: ledgerRow };
   });
 }
@@ -186,22 +216,59 @@ export async function awardPurchasePoints(args: {
   return { awarded: points, balanceAfter: result.balanceAfter };
 }
 
-// Anmeldelse → fast bonus (default 50p, kan justeres per program i framtiden).
-export async function awardReviewPoints(customerId: string, reviewId: string, points = 50): Promise<{ awarded: number; balanceAfter: number } | null> {
+async function hasReviewAward(customerId: string, note: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: loyaltyPointsLedger.id })
+    .from(loyaltyPointsLedger)
+    .where(
+      and(
+        eq(loyaltyPointsLedger.customerId, customerId),
+        eq(loyaltyPointsLedger.eventKind, "review"),
+        eq(loyaltyPointsLedger.note, note),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+export async function awardReviewPoints(customerId: string, reviewId: string, points?: number): Promise<{ awarded: number; balanceAfter: number } | null> {
   const program = await getActiveProgram();
   if (!program) return null;
+  const note = `Anmeldelse ${reviewId}`;
+  if (await hasReviewAward(customerId, note)) return null;
+  const amount = points ?? program.reviewPoints;
   const result = await recordEvent({
     programId: program.programId,
     customerId,
     eventKind: "review",
-    points,
-    note: `Anmeldelse ${reviewId}`,
+    points: amount,
+    note,
   }).catch((err) => {
     logger.error("Loyalty", `awardReviewPoints failed for ${reviewId}: ${(err as Error).message}`);
     return null;
   });
   if (!result) return null;
-  return { awarded: points, balanceAfter: result.balanceAfter };
+  return { awarded: amount, balanceAfter: result.balanceAfter };
+}
+
+export async function awardVideoReviewPoints(customerId: string, videoReviewId: string, points?: number): Promise<{ awarded: number; balanceAfter: number } | null> {
+  const program = await getActiveProgram();
+  if (!program) return null;
+  const note = `Video-anmeldelse ${videoReviewId}`;
+  if (await hasReviewAward(customerId, note)) return null;
+  const amount = points ?? program.videoReviewPoints;
+  const result = await recordEvent({
+    programId: program.programId,
+    customerId,
+    eventKind: "review",
+    points: amount,
+    note,
+  }).catch((err) => {
+    logger.error("Loyalty", `awardVideoReviewPoints failed for ${videoReviewId}: ${(err as Error).message}`);
+    return null;
+  });
+  if (!result) return null;
+  return { awarded: amount, balanceAfter: result.balanceAfter };
 }
 
 // Innløsning — trekker poeng og returnerer den belønningen kunden valgte.
@@ -326,4 +393,232 @@ export async function getLedger(customerId: string, limit = 50): Promise<Loyalty
     .where(eq(loyaltyPointsLedger.customerId, customerId))
     .orderBy(desc(loyaltyPointsLedger.createdAt))
     .limit(Math.min(200, Math.max(1, limit)));
+}
+
+export interface RedemptionPreview {
+  programId: string;
+  balance: number;
+  requestedPoints: number;
+  acceptedPoints: number;
+  discountOre: number;
+  maxRedeemableOre: number;
+  maxRedeemPct: number;
+  valueOrePerPoint: number;
+}
+
+export async function previewRedemption(args: {
+  customerId: string;
+  orderTotalOre: number;
+  requestedPoints: number;
+}): Promise<RedemptionPreview | null> {
+  const program = await getActiveProgram();
+  if (!program) return null;
+  const balance = await ensureBalance(program.programId, args.customerId);
+  const maxRedeemableOre = Math.floor((args.orderTotalOre * program.maxRedeemPct) / 100);
+  const maxPointsByOrder = Math.floor(maxRedeemableOre / Math.max(1, program.redeemValueOrePerPoint));
+  const maxPointsByBalance = balance.pointsBalance;
+  const requested = Math.max(0, Math.floor(args.requestedPoints));
+  const accepted = Math.min(requested, maxPointsByBalance, maxPointsByOrder);
+  return {
+    programId: program.programId,
+    balance: balance.pointsBalance,
+    requestedPoints: requested,
+    acceptedPoints: accepted,
+    discountOre: accepted * program.redeemValueOrePerPoint,
+    maxRedeemableOre,
+    maxRedeemPct: program.maxRedeemPct,
+    valueOrePerPoint: program.redeemValueOrePerPoint,
+  };
+}
+
+export async function reserveRedemption(args: {
+  customerId: string;
+  points: number;
+  orderTotalOre: number;
+}): Promise<{ pointsSpent: number; discountOre: number; balanceAfter: number; ledgerId: string }> {
+  const preview = await previewRedemption({
+    customerId: args.customerId,
+    orderTotalOre: args.orderTotalOre,
+    requestedPoints: args.points,
+  });
+  if (!preview) throw new Error("Ingen aktivt lojalitetsprogram");
+  if (preview.acceptedPoints <= 0 || preview.acceptedPoints !== Math.floor(args.points)) {
+    throw new InsufficientPointsError(args.points, preview.balance);
+  }
+  const result = await recordEvent({
+    programId: preview.programId,
+    customerId: args.customerId,
+    eventKind: "redeem",
+    points: -preview.acceptedPoints,
+    note: `Innløsning reservert: ${preview.acceptedPoints}p = ${(preview.discountOre / 100).toFixed(2)} kr`,
+  });
+  return {
+    pointsSpent: preview.acceptedPoints,
+    discountOre: preview.discountOre,
+    balanceAfter: result.balanceAfter,
+    ledgerId: result.ledger.id,
+  };
+}
+
+export async function linkRedemptionToOrder(ledgerId: string, orderId: string): Promise<void> {
+  await db.update(loyaltyPointsLedger).set({ orderId }).where(eq(loyaltyPointsLedger.id, ledgerId));
+}
+
+export async function refundReservation(args: {
+  ledgerId: string;
+  customerId: string;
+  points: number;
+  reason: string;
+}): Promise<void> {
+  const program = await getActiveProgram();
+  if (!program) return;
+  await recordEvent({
+    programId: program.programId,
+    customerId: args.customerId,
+    eventKind: "manual_adjust",
+    points: Math.abs(args.points),
+    note: `Refusjon av reservasjon ${args.ledgerId}: ${args.reason}`,
+  });
+}
+
+export class SubscriptionRenewalRedeemError extends Error {
+  constructor() {
+    super("Poeng kan ikke brukes på fornyelse av abonnement");
+    this.name = "SubscriptionRenewalRedeemError";
+  }
+}
+
+// Blokkerer poeng-trekk på abo-fornyelser (source_kind='renewal').
+export async function redeemPointsForOrder(args: {
+  customerId: string;
+  orderId: string;
+  orderTotalOre: number;
+  points: number;
+}): Promise<{ pointsSpent: number; discountOre: number; balanceAfter: number }> {
+  const [order] = await db
+    .select({ id: orders.id, sourceKind: orders.sourceKind })
+    .from(orders)
+    .where(eq(orders.id, args.orderId))
+    .limit(1);
+  if (order && order.sourceKind === "renewal") {
+    throw new SubscriptionRenewalRedeemError();
+  }
+  const preview = await previewRedemption({
+    customerId: args.customerId,
+    orderTotalOre: args.orderTotalOre,
+    requestedPoints: args.points,
+  });
+  if (!preview) throw new Error("Ingen aktivt lojalitetsprogram");
+  if (preview.acceptedPoints <= 0) {
+    throw new InsufficientPointsError(args.points, preview.balance);
+  }
+  // Idempotency — finnes det allerede en redeem for denne ordren?
+  const existing = await db
+    .select({ id: loyaltyPointsLedger.id, points: loyaltyPointsLedger.points })
+    .from(loyaltyPointsLedger)
+    .where(
+      and(
+        eq(loyaltyPointsLedger.customerId, args.customerId),
+        eq(loyaltyPointsLedger.orderId, args.orderId),
+        eq(loyaltyPointsLedger.eventKind, "redeem"),
+      ),
+    )
+    .limit(1);
+  if (existing[0]) {
+    const balance = await ensureBalance(preview.programId, args.customerId);
+    return {
+      pointsSpent: Math.abs(existing[0].points),
+      discountOre: Math.abs(existing[0].points) * preview.valueOrePerPoint,
+      balanceAfter: balance.pointsBalance,
+    };
+  }
+  const result = await recordEvent({
+    programId: preview.programId,
+    customerId: args.customerId,
+    eventKind: "redeem",
+    points: -preview.acceptedPoints,
+    orderId: args.orderId,
+    note: `Innløsning på ordre ${args.orderId}: ${preview.acceptedPoints}p = ${(preview.discountOre / 100).toFixed(2)} kr`,
+  });
+  return {
+    pointsSpent: preview.acceptedPoints,
+    discountOre: preview.discountOre,
+    balanceAfter: result.balanceAfter,
+  };
+}
+
+export async function manualAdjust(args: {
+  customerId: string;
+  points: number;
+  note: string;
+  adminUserId?: string | null;
+}): Promise<{ balanceAfter: number; ledger: LoyaltyPointsLedger }> {
+  const program = await getActiveProgram();
+  if (!program) throw new Error("Ingen aktivt lojalitetsprogram");
+  if (!Number.isFinite(args.points) || args.points === 0) {
+    throw new Error("Poeng må være et heltall ulik 0");
+  }
+  const trimmed = (args.note ?? "").trim();
+  if (!trimmed) throw new Error("Notat er påkrevd for manuelle justeringer");
+  const note = args.adminUserId ? `${trimmed} (admin:${args.adminUserId})` : trimmed;
+  return recordEvent({
+    programId: program.programId,
+    customerId: args.customerId,
+    eventKind: "manual_adjust",
+    points: Math.trunc(args.points),
+    note,
+  });
+}
+
+export async function expireInactivePoints(now: Date = new Date()): Promise<{
+  scanned: number;
+  expired: number;
+  pointsRemoved: number;
+}> {
+  const program = await getActiveProgram();
+  if (!program) return { scanned: 0, expired: 0, pointsRemoved: 0 };
+  const cutoff = new Date(now);
+  cutoff.setMonth(cutoff.getMonth() - program.expiryMonths);
+
+  // Hent alle medlemmer med positiv saldo der siste ledger-event er
+  // eldre enn cutoff (eller mangler — sikkerhetsnett).
+  const candidates = await db
+    .select({
+      customerId: loyaltyMemberBalances.customerId,
+      pointsBalance: loyaltyMemberBalances.pointsBalance,
+      lastEventAt: sql<Date | null>`(
+        SELECT MAX(${loyaltyPointsLedger.createdAt})
+        FROM ${loyaltyPointsLedger}
+        WHERE ${loyaltyPointsLedger.customerId} = ${loyaltyMemberBalances.customerId}
+          AND ${loyaltyPointsLedger.programId} = ${loyaltyMemberBalances.programId}
+      )`,
+    })
+    .from(loyaltyMemberBalances)
+    .where(
+      and(
+        eq(loyaltyMemberBalances.programId, program.programId),
+        sql`${loyaltyMemberBalances.pointsBalance} > 0`,
+      ),
+    );
+
+  let expired = 0;
+  let pointsRemoved = 0;
+  for (const row of candidates) {
+    if (!row.lastEventAt || new Date(row.lastEventAt) <= cutoff) {
+      try {
+        await recordEvent({
+          programId: program.programId,
+          customerId: row.customerId,
+          eventKind: "expire",
+          points: -row.pointsBalance,
+          note: `Inaktiv >${program.expiryMonths} mnd — saldo nullet`,
+        });
+        expired += 1;
+        pointsRemoved += row.pointsBalance;
+      } catch (err) {
+        logger.warn("Loyalty", `expire failed for ${row.customerId}: ${(err as Error).message}`);
+      }
+    }
+  }
+  return { scanned: candidates.length, expired, pointsRemoved };
 }

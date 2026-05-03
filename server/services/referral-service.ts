@@ -13,7 +13,7 @@ import { logger } from "../logger";
 // Default-belønning kan justeres senere via tier-config eller program-settings.
 // Tallene er valgt så de gir en synlig "double-reward"-effekt uten å overstige
 // den vanlige opptjening fra en bestilling.
-export const REFERRAL_REWARD_REFERRER_DEFAULT = 200;
+export const REFERRAL_REWARD_REFERRER_DEFAULT = 500;
 export const REFERRAL_REWARD_REFEREE_DEFAULT = 200;
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
