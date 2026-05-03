@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useRoute } from "wouter";
 import { sdk } from "@/lib/sdk";
+import { DesignSlot } from "@/components/DesignSlot";
 import type { OrderConfirmationResponse } from "@matrixcore/storefront-sdk";
 
 export default function Takk() {
@@ -15,13 +16,21 @@ export default function Takk() {
   if (error) return <div>Fant ikke ordren.</div>;
   if (!order) return <div>Laster ordrebekreftelse …</div>;
   return (
-    <section>
-      <h1>Takk for bestillingen!</h1>
-      <p>Ordrenummer: <strong>{order.orderNumber}</strong></p>
-      <p>Status: {order.status}</p>
-      <p>Total: {(order.totalMinor / 100).toFixed(2)} {order.currency}</p>
+    <section data-testid="page-takk">
+      <DesignSlot id="takk-summary" label="Ordrebekreftelse" hint="Takke-melding + ordre-detaljer.">
+        <h1>Takk for bestillingen!</h1>
+        <p>Ordrenummer: <strong>{order.orderNumber}</strong></p>
+        <p>Status: {order.status}</p>
+        <p>Total: {(order.totalMinor / 100).toFixed(2)} {order.currency}</p>
+      </DesignSlot>
 
-      <SameOrderUpsell currency={order.currency} orderId={order.orderNumber} />
+      <DesignSlot id="takk-next-steps" label="Neste steg" hint="Hva skjer videre — sporing, e-post, kontakt." />
+
+      <DesignSlot id="takk-upsell" label="Same-order-upsell" hint="Forslag som kan legges til samme ordre.">
+        <SameOrderUpsell currency={order.currency} orderId={order.orderNumber} />
+      </DesignSlot>
+
+      <DesignSlot id="takk-share" label="Del / referral" hint="Inviter venner / del på sosiale medier." />
     </section>
   );
 }

@@ -32,6 +32,9 @@ import {
   reviewSubmitRequest,
   consentRequest,
   trackingEventRequest,
+  quizAnswerSubmitRequest,
+  quizAnswerSubmitResponse,
+  type QuizAnswerSubmitRequest,
   cookieBannerConfig,
   bundleListResponse,
   exitIntentConfig,
@@ -342,5 +345,14 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     // ---- Tracking ----
     trackEvent: (body: TrackingEventRequest) =>
       post(STOREFRONT_ROUTES.trackingEvent.path, body, trackingEventRequest, z.unknown()),
+
+    // ---- Quiz (Task #772) ----
+    submitQuizAnswers: (body: QuizAnswerSubmitRequest) =>
+      post(
+        STOREFRONT_ROUTES.quizAnswers.path,
+        body,
+        quizAnswerSubmitRequest,
+        quizAnswerSubmitResponse,
+      ),
   };
 }

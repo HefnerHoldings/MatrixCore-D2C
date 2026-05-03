@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { DesignSlot } from "@/components/DesignSlot";
 import {
   isFeatureDisabled,
   type FrontCapabilities,
@@ -42,22 +43,30 @@ export default function Portal() {
   const loyaltyCustomMessage = caps.disabledMessages?.loyalty?.trim() || undefined;
 
   return (
-    <section>
+    <section data-testid="page-portal">
       <h1>Min side</h1>
-      {!portalEnabled && (
-        <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />
-      )}
-      {portalEnabled && (
-        <>
-          <p>Logg inn med mobilnummer eller e-post:</p>
-          <PortalAuthForm portalCustomMessage={portalCustomMessage} />
-        </>
-      )}
+      <DesignSlot id="portal-auth" label="Innlogging" hint="Logg inn med SMS-kode eller e-post.">
+        {!portalEnabled && (
+          <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />
+        )}
+        {portalEnabled && (
+          <>
+            <p>Logg inn med mobilnummer eller e-post:</p>
+            <PortalAuthForm portalCustomMessage={portalCustomMessage} />
+          </>
+        )}
+      </DesignSlot>
 
-      <h2>Mine poeng</h2>
-      {loyaltyEnabled
-        ? <p data-testid="text-loyalty-placeholder"><em>Lojalitets-saldo og ranger vises her når du er innlogget.</em></p>
-        : <FeatureOffBanner feature="loyalty" title={loyaltyCustomMessage} />}
+      <DesignSlot id="portal-orders" label="Ordrehistorikk" hint="Liste over kundens tidligere ordrer." />
+
+      <DesignSlot id="portal-loyalty" label="Lojalitet" hint="Saldo og rangs-info når lojalitet er på.">
+        <h2>Mine poeng</h2>
+        {loyaltyEnabled
+          ? <p data-testid="text-loyalty-placeholder"><em>Lojalitets-saldo og ranger vises her når du er innlogget.</em></p>
+          : <FeatureOffBanner feature="loyalty" title={loyaltyCustomMessage} />}
+      </DesignSlot>
+
+      <DesignSlot id="portal-subscription" label="Abonnement" hint="Pause/fortsett/oppsigelse av aktivt abonnement." />
     </section>
   );
 }

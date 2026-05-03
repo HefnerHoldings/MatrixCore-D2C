@@ -7,6 +7,7 @@ import {
   type FrontCapabilities,
 } from "@matrixcore/storefront-sdk";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
+import { DesignSlot } from "@/components/DesignSlot";
 import { useBundles } from "@/hooks/useBundles";
 import {
   getCart,
@@ -158,10 +159,16 @@ export default function Checkout() {
   const totalAfterOre = orderTotalOre - discountOre;
 
   return (
-    <section>
+    <section data-testid="page-checkout">
       <h1>Kassen</h1>
-      {expressEnabled && <CheckoutExpressBlock />}
+      <DesignSlot id="checkout-trust" label="Kasse-trust-strip" hint="Trygghets-elementer (sikker betaling, fri retur, kontakt)." />
+      {expressEnabled && (
+        <DesignSlot id="checkout-express" label="Express-betaling" hint="Vipps / Apple Pay-knapper øverst i kassen.">
+          <CheckoutExpressBlock />
+        </DesignSlot>
+      )}
 
+      <DesignSlot id="checkout-cart" label="Kurv" hint="Linjer i kurven med pris og fjern-knapp.">
       {cart.lines.length > 0 ? (
         <div data-testid="block-cart">
           <h2>Din kurv</h2>
@@ -192,7 +199,9 @@ export default function Checkout() {
       ) : (
         <p data-testid="text-cart-empty"><em>Kurven er tom.</em></p>
       )}
+      </DesignSlot>
 
+      <DesignSlot id="checkout-loyalty" label="Lojalitet" hint="Slider for å løse inn poeng som rabatt.">
       {cart.lines.length > 0 && preview?.available ? (
         <article data-testid="card-loyalty-redeem" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
           <h2 style={{ margin: 0 }}>Bruk lojalitetspoeng</h2>
@@ -221,7 +230,9 @@ export default function Checkout() {
       ) : previewError && cart.lines.length > 0 ? (
         <p data-testid="text-loyalty-unavailable" style={{ fontSize: "0.9em", opacity: 0.7 }}>{previewError}</p>
       ) : null}
+      </DesignSlot>
 
+      <DesignSlot id="checkout-totals" label="Totaler" hint="Sum-radene før knappen.">
       {cart.lines.length > 0 && (
         <dl data-testid="list-totals" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -240,24 +251,31 @@ export default function Checkout() {
           </div>
         </dl>
       )}
+      </DesignSlot>
 
-      <p style={{ marginTop: "1rem" }}>
-        <button type="button" onClick={startDraft} disabled={busy} data-testid="button-checkout-start">
-          Start checkout-draft
-        </button>
-      </p>
-      {error && <p style={{ color: "crimson" }} data-testid="text-checkout-error">{error}</p>}
-      {draft && <pre data-testid="text-checkout-draft">{JSON.stringify(draft, null, 2)}</pre>}
+      <DesignSlot id="checkout-submit" label="Send-knapp" hint="Hovedknapp som starter draft og fullføring.">
+        <p style={{ marginTop: "1rem" }}>
+          <button type="button" onClick={startDraft} disabled={busy} data-testid="button-checkout-start">
+            Start checkout-draft
+          </button>
+        </p>
+        {error && <p style={{ color: "crimson" }} data-testid="text-checkout-error">{error}</p>}
+        {draft && <pre data-testid="text-checkout-draft">{JSON.stringify(draft, null, 2)}</pre>}
+      </DesignSlot>
 
-      {suggestedBundles.length > 0 && (
-        <div data-testid="block-checkout-bundles" style={{ marginTop: 24 }}>
-          <BundleBlock bundles={suggestedBundles} heading="Legg til før du fullfører" onAddBundle={onAddSuggestedBundle} />
-        </div>
-      )}
+      <DesignSlot id="checkout-bundles" label="Bundle-upsell" hint="Foreslåtte bundles før fullføring.">
+        {suggestedBundles.length > 0 && (
+          <div data-testid="block-checkout-bundles" style={{ marginTop: 24 }}>
+            <BundleBlock bundles={suggestedBundles} heading="Legg til før du fullfører" onAddBundle={onAddSuggestedBundle} />
+          </div>
+        )}
+      </DesignSlot>
 
-      <p style={{ marginTop: 16 }}>
-        <em>Submit krever fortsatt legacy /api/order/create — se docs/architecture/14-front-vs-admin.md.</em>
-      </p>
+      <DesignSlot id="checkout-legal" label="Juridisk note" hint="Lenker til vilkår, retur, personvern under knappen.">
+        <p style={{ marginTop: 16 }}>
+          <em>Submit krever fortsatt legacy /api/order/create — se docs/architecture/14-front-vs-admin.md.</em>
+        </p>
+      </DesignSlot>
     </section>
   );
 }

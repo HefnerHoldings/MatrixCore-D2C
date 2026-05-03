@@ -446,6 +446,28 @@ export const segmentHeroResponse = z.object({
 export type SegmentHeroResponse = z.infer<typeof segmentHeroResponse>;
 
 // ---------------------------------------------------------------------
+// (l) Quiz — produktquiz med svar-persist (Task #772)
+// ---------------------------------------------------------------------
+export const quizAnswerEntry = z.object({
+  questionId: z.string().min(1).max(120),
+  value: z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+});
+export type QuizAnswerEntry = z.infer<typeof quizAnswerEntry>;
+
+export const quizAnswerSubmitRequest = z.object({
+  quizSlug: slug,
+  sessionToken: z.string().min(1).max(120).nullable().optional(),
+  answers: z.array(quizAnswerEntry).min(1).max(20),
+});
+export type QuizAnswerSubmitRequest = z.infer<typeof quizAnswerSubmitRequest>;
+
+export const quizAnswerSubmitResponse = z.object({
+  ok: z.literal(true),
+  answerId: uuid,
+});
+export type QuizAnswerSubmitResponse = z.infer<typeof quizAnswerSubmitResponse>;
+
+// ---------------------------------------------------------------------
 // Rute-katalog — én sannhet for både SDK og server-routes.
 // ---------------------------------------------------------------------
 export const STOREFRONT_API_BASE = "/api/storefront/v1" as const;
@@ -488,6 +510,9 @@ export const STOREFRONT_ROUTES = {
 
   // Tracking (f)
   trackingEvent:      { method: "POST", path: "/tracking/event" },
+
+  // Quiz (l)
+  quizAnswers:        { method: "POST", path: "/quiz/answers" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
@@ -506,6 +531,7 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   exitIntent:         "exit_intent",
   exitIntentLead:     "exit_intent",
   segmentHero:        "segment_personalization",
+  quizAnswers:        "quiz",
 };
 
 // Exit-intent lead-capture: e-post + valgfri kode-referanse. Server

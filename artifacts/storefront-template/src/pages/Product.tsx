@@ -3,6 +3,7 @@ import { useRoute, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
+import { DesignSlot } from "@/components/DesignSlot";
 import { useBundles } from "@/hooks/useBundles";
 import { addBundleToCart } from "@/lib/cart";
 import {
@@ -61,33 +62,43 @@ export default function Product() {
 
   return (
     <article>
-      <h1 data-testid="text-product-name">{product.name}</h1>
-      <p data-testid="text-product-description">{product.shortDescription}</p>
-      <p><strong data-testid="text-product-price">{(product.priceMinor / 100).toFixed(2)} {product.currency}</strong></p>
+      <DesignSlot id="product-gallery" label="Produkt-galleri" hint="Bilder/video-galleri øverst på siden." />
 
-      {expressEnabled && (
-        <ExpressCheckoutButtons
-          priceText={`${(product.priceMinor / 100).toFixed(2)} ${product.currency}`}
-          productId={product.id}
-        />
-      )}
+      <DesignSlot id="product-summary" label="Produkt-sammendrag" hint="Navn, kort beskrivelse, pris og hovedhandling.">
+        <h1 data-testid="text-product-name">{product.name}</h1>
+        <p data-testid="text-product-description">{product.shortDescription}</p>
+        <p><strong data-testid="text-product-price">{(product.priceMinor / 100).toFixed(2)} {product.currency}</strong></p>
 
-      <h2>Anmeldelser</h2>
-      {reviews === "disabled" && (
-        <FeatureOffBanner feature="reviews" title={reviewsCustomMessage} />
-      )}
-      {reviews && reviews !== "disabled" && (
-        reviews.reviews.length === 0
-          ? <p data-testid="text-reviews-empty">Ingen anmeldelser ennå.</p>
-          : <ul data-testid="list-reviews">{reviews.reviews.map((r) => <li key={r.id} data-testid={`item-review-${r.id}`}>{r.rating}/5 — {r.body}</li>)}</ul>
-      )}
+        {expressEnabled && (
+          <ExpressCheckoutButtons
+            priceText={`${(product.priceMinor / 100).toFixed(2)} ${product.currency}`}
+            productId={product.id}
+          />
+        )}
+      </DesignSlot>
 
-      <BundlesForProduct productId={product.id} />
+      <DesignSlot id="product-reviews" label="Anmeldelser" hint="Liste over kundenes anmeldelser, eller off-banner.">
+        <h2>Anmeldelser</h2>
+        {reviews === "disabled" && (
+          <FeatureOffBanner feature="reviews" title={reviewsCustomMessage} />
+        )}
+        {reviews && reviews !== "disabled" && (
+          reviews.reviews.length === 0
+            ? <p data-testid="text-reviews-empty">Ingen anmeldelser ennå.</p>
+            : <ul data-testid="list-reviews">{reviews.reviews.map((r) => <li key={r.id} data-testid={`item-review-${r.id}`}>{r.rating}/5 — {r.body}</li>)}</ul>
+        )}
+      </DesignSlot>
 
-      <h2>Anbefalt for deg</h2>
-      {caps && caps.features.ai_recommendations === false
-        ? <FeatureOffBanner feature="ai_recommendations" title={aiRecsCustomMessage} />
-        : <p data-testid="text-recommendations-placeholder"><em>Personaliserte produktanbefalinger kommer her.</em></p>}
+      <DesignSlot id="product-bundles" label="Kjøpes ofte sammen" hint="Bundle-blokk med kompatible produkter.">
+        <BundlesForProduct productId={product.id} />
+      </DesignSlot>
+
+      <DesignSlot id="product-recommendations" label="AI-anbefalinger" hint="Personaliserte produktanbefalinger.">
+        <h2>Anbefalt for deg</h2>
+        {caps && caps.features.ai_recommendations === false
+          ? <FeatureOffBanner feature="ai_recommendations" title={aiRecsCustomMessage} />
+          : <p data-testid="text-recommendations-placeholder"><em>Personaliserte produktanbefalinger kommer her.</em></p>}
+      </DesignSlot>
     </article>
   );
 }

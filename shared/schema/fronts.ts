@@ -776,6 +776,7 @@ export const STOREFRONT_FEATURE_KEYS = [
   "bundles",              // "Kjøpes ofte sammen" på produktside og kasse
   "exit_intent",          // exit-intent overlay/popup (rabatt eller AI)
   "segment_personalization", // segment-aware hero-varianter
+  "quiz",                 // produktquiz med svar-persist mot kunde
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -803,6 +804,7 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   { key: "bundles",               label: "Bundles",             description: "«Kjøpes ofte sammen»-blokk på produktside og krysssalg i kassen.", defaultEnabled: true },
   { key: "exit_intent",           label: "Exit-intent-tilbud",  description: "Popup ved utgang (mouse-leave / scroll-up / tilbake-knapp) med rabatt eller AI-handler.", defaultEnabled: false },
   { key: "segment_personalization", label: "Segment-personalisering", description: "Hero-varianter per segment (anonym / returnerende / abonnent).", defaultEnabled: false },
+  { key: "quiz",                  label: "Produktquiz",          description: "Quiz-flyt med 3-7 steg som lagrer svar mot kunden.",            defaultEnabled: false },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {

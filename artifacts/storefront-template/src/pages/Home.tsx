@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { sdk } from "@/lib/sdk";
 import { SegmentHero, DEFAULT_HERO_VARIANTS, type SegmentHeroVariants } from "@/components/SegmentHero";
 import { useSegmentHero } from "@/hooks/useSegmentHero";
+import { DesignSlot } from "@/components/DesignSlot";
 import type { Theme, ArticleSummary } from "@matrixcore/storefront-sdk";
 
 // Task #746 — Message-match-render-laget. Leser UTM-parametere fra
@@ -86,32 +87,43 @@ export default function Home() {
 
   return (
     <div>
-      {heroOverride ? (
-        <h1
-          style={{ color: theme.primaryColor ?? undefined }}
-          data-testid="text-hero-title"
-          data-match-rule={matchedRule?.id}
-        >
-          {heroOverride}
-        </h1>
-      ) : (
-        <SegmentHero variants={variants} forceSegment={forceSegment} />
-      )}
-      <p style={{ color: theme.primaryColor ?? undefined }}>
-        Storefront-template kjører for fronten <code>{theme.frontSlug}</code>.
-      </p>
-      {ctaLabel && (
-        <button type="button" data-testid="button-hero-cta" style={{ padding: "10px 18px", borderRadius: 6, border: 0, background: theme.primaryColor ?? "#1c4f3a", color: "white", fontWeight: 600 }}>
-          {ctaLabel}
-        </button>
-      )}
-      <h2>Siste artikler</h2>
-      <ul>
-        {articles.map((a) => (
-          <li key={a.id}>{a.title}</li>
-        ))}
-        {articles.length === 0 && <li><em>Ingen artikler publisert ennå.</em></li>}
-      </ul>
+      <DesignSlot id="hero" label="Hero-banner" hint="Hovedbudskap øverst på siden — segment-aware når det er konfigurert.">
+        {heroOverride ? (
+          <h1
+            style={{ color: theme.primaryColor ?? undefined }}
+            data-testid="text-hero-title"
+            data-match-rule={matchedRule?.id}
+          >
+            {heroOverride}
+          </h1>
+        ) : (
+          <SegmentHero variants={variants} forceSegment={forceSegment} />
+        )}
+        <p style={{ color: theme.primaryColor ?? undefined }}>
+          Storefront-template kjører for fronten <code>{theme.frontSlug}</code>.
+        </p>
+        {ctaLabel && (
+          <button type="button" data-testid="button-hero-cta" style={{ padding: "10px 18px", borderRadius: 6, border: 0, background: theme.primaryColor ?? "#1c4f3a", color: "white", fontWeight: 600 }}>
+            {ctaLabel}
+          </button>
+        )}
+      </DesignSlot>
+
+      <DesignSlot id="usp-strip" label="USP-stripe" hint="3-5 fordeler (gratis frakt, fri retur, lokalt produsert)." />
+
+      <DesignSlot id="featured-products" label="Fremhevede produkter" hint="3-6 produkter på fronten — manuelt eller AI-kuratert." />
+
+      <DesignSlot id="latest-articles" label="Siste artikler" hint="Liste over nyeste innholds-artikler.">
+        <h2>Siste artikler</h2>
+        <ul>
+          {articles.map((a) => (
+            <li key={a.id}>{a.title}</li>
+          ))}
+          {articles.length === 0 && <li><em>Ingen artikler publisert ennå.</em></li>}
+        </ul>
+      </DesignSlot>
+
+      <DesignSlot id="footer" label="Footer" hint="Lenker, kontakt-info, sosiale medier." />
     </div>
   );
 }

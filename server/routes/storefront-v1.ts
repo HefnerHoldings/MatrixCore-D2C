@@ -70,9 +70,13 @@ import {
   exitIntentLeadResponse,
   segmentHeroResponse,
   segmentKey as segmentKeySchema,
+  quizAnswerSubmitRequest,
+  quizAnswerSubmitResponse,
   type ExitIntentConfig,
   type SegmentHeroVariant,
 } from "@shared/contracts/storefront-v1";
+import { quizAnswers as quizAnswersTable } from "@shared/schema";
+import { ensureQuizAnswersTable } from "../services/quiz-answers-ensure";
 
 const DEFAULT_EXIT_INTENT: ExitIntentConfig = {
   enabled: false,
@@ -1265,6 +1269,44 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Ack uten å logge — vi ønsker å være compatible med beacon-API
       // som krever rask 204 for ikke å blokkere navigasjon.
       res.status(204).end();
+    },
+  );
+
+  // -----------------------------------------------------------------
+  // (l) Quiz — gated på `quiz` (Task #772)
+  //
+  // Klient (storefront Quiz-side) sender hele svar-arrayet på slutten av
+  // flyten. Vi persisterer ett svar-løp som JSON i `quiz_answers` slik
+  // at admin kan lese og analysere senere uten kontrakts-endring. Når
+  // brukeren er innlogget, kobles svaret mot kunden — ellers bruker vi
+  // en valgfri client-side `sessionToken` for å gruppere anonyme svar.
+  // -----------------------------------------------------------------
+  app.post(
+    `${base}/quiz/answers`,
+    requireFrontFeature("quiz"),
+    async (req: Request, res: Response) => {
+      const parsed = quizAnswerSubmitRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig quiz-innsending", parsed.error.issues);
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      try {
+        await ensureQuizAnswersTable();
+        const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId ?? null;
+        const [row] = await db
+          .insert(quizAnswersTable)
+          .values({
+            frontId,
+            quizSlug: parsed.data.quizSlug,
+            customerId,
+            sessionToken: parsed.data.sessionToken ?? null,
+            answers: parsed.data.answers,
+          })
+          .returning({ id: quizAnswersTable.id });
+        ok(res, quizAnswerSubmitResponse, { ok: true, answerId: row.id });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /quiz/answers feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
     },
   );
 }

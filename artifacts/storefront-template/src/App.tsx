@@ -6,9 +6,14 @@ import Checkout from "./pages/Checkout";
 import Takk from "./pages/Takk";
 import Portal from "./pages/Portal";
 import Vilkar from "./pages/Vilkar";
+import Quiz from "./pages/Quiz";
+import Landing from "./pages/Landing";
+import OmOss from "./pages/OmOss";
+import Kontakt from "./pages/Kontakt";
 import { TrackingRoot } from "./components/TrackingRoot";
 import { HelloFrontBanner } from "./components/HelloFrontBanner";
 import { ExitIntentOverlay } from "./components/ExitIntentOverlay";
+import { DesignChecklistOverlay } from "./components/DesignChecklistOverlay";
 
 export default function App() {
   return (
@@ -19,10 +24,15 @@ export default function App() {
           brukeren beveger seg ut av siden. Konfig via admin (mockup:
           DEFAULT_EXIT_INTENT). */}
       <ExitIntentOverlay />
+      {/* Task #772 — Design-checklist øverst, kun aktiv i ?design=1 / dev. */}
+      <DesignChecklistOverlay />
       <header style={{ marginBottom: 24, borderBottom: "1px solid #eee", paddingBottom: 12 }}>
-        <nav style={{ display: "flex", gap: 16, fontSize: 14 }}>
+        <nav style={{ display: "flex", gap: 16, fontSize: 14, flexWrap: "wrap" }}>
           <Link href="/">Hjem</Link>
           <Link href="/portal">Min side</Link>
+          <Link href="/quiz">Quiz</Link>
+          <Link href="/om-oss">Om oss</Link>
+          <Link href="/kontakt">Kontakt</Link>
           <Link href="/vilkar">Vilkår</Link>
         </nav>
       </header>
@@ -35,6 +45,10 @@ export default function App() {
           <Route path="/takk/:orderId" component={Takk} />
           <Route path="/portal" component={Portal} />
           <Route path="/vilkar" component={Vilkar} />
+          <Route path="/quiz" component={Quiz} />
+          <Route path="/landing/:slug" component={Landing} />
+          <Route path="/om-oss" component={OmOss} />
+          <Route path="/kontakt" component={Kontakt} />
           <Route>
             <div>Side ikke funnet.</div>
           </Route>

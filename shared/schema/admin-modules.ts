@@ -681,3 +681,32 @@ export const insertFrontDesignProgressSchema = createInsertSchema(frontDesignPro
 }).omit({ id: true, updatedAt: true });
 export type InsertFrontDesignProgress = z.infer<typeof insertFrontDesignProgressSchema>;
 export type FrontDesignProgress = typeof frontDesignProgress.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #772 — Quiz-svar fra storefront-quiz-flyten.
+//
+// Hver innsending lagrer alle svarene fra ett quiz-løp som JSON-payload
+// (rekkefølge bestemmes av admin-konfigen for fronten). `customerId` er
+// null før kunden har identifisert seg; `sessionToken` er en frivillig
+// klient-side-id (f.eks. cookie/localStorage UUID) som lar admin koble
+// flere svar fra samme anonyme bruker mot hverandre senere.
+// ---------------------------------------------------------------------
+export const quizAnswers = pgTable("quiz_answers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  quizSlug: text("quiz_slug").notNull(),
+  customerId: varchar("customer_id"),
+  sessionToken: text("session_token"),
+  answers: jsonb("answers").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("quiz_answers_front_idx").on(table.frontId),
+  index("quiz_answers_front_slug_idx").on(table.frontId, table.quizSlug),
+  index("quiz_answers_customer_idx").on(table.customerId),
+]);
+export const insertQuizAnswerSchema = createInsertSchema(quizAnswers).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertQuizAnswer = z.infer<typeof insertQuizAnswerSchema>;
+export type QuizAnswer = typeof quizAnswers.$inferSelect;
