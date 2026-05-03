@@ -12,6 +12,8 @@ function discoverEntries(): PreviewEntry[] {
     if (key === "./index.tsx") continue;
     const rel = key.replace(/^\.\//, "").replace(/\.tsx$/, "");
     const parts = rel.split("/");
+    // Hopp over hjelpefiler (filer/mapper som starter med "_").
+    if (parts.some((p) => p.startsWith("_"))) continue;
     const block = parts.length > 1 ? parts[0] : parts[0];
     const variant = parts.length > 1 ? parts.slice(1).join("/") : "placeholder";
     entries.push({ block, variant, path: rel });
@@ -36,10 +38,76 @@ function basePath(): string {
   return import.meta.env.BASE_URL.replace(/\/$/, "");
 }
 
+interface TopSection {
+  id: string;
+  tittel: string;
+  beskrivelse: string;
+  entries: PreviewEntry[];
+}
+
+const SIDE_BLOCK = "sider";
+
+function renderEntryCard(entry: PreviewEntry, iframeHeight: number) {
+  const url = `${basePath()}/preview/${entry.path}`;
+  return (
+    <a
+      key={entry.path}
+      href={url}
+      data-testid={`preview-link-${entry.block}-${entry.variant}`}
+      style={{
+        display: "block",
+        background: "#fff",
+        border: "1px solid #e2e8f0",
+        borderRadius: 8,
+        overflow: "hidden",
+        textDecoration: "none",
+        color: "inherit",
+        boxShadow: "0 1px 2px rgba(15,23,42,0.05)",
+      }}
+    >
+      <iframe
+        src={url}
+        title={`${entry.block} / ${entry.variant}`}
+        style={{
+          display: "block",
+          width: "100%",
+          height: iframeHeight,
+          border: 0,
+          background: "#f8fafc",
+        }}
+      />
+      <div style={{ padding: "8px 12px", fontSize: 13 }}>
+        <strong>{entry.variant}</strong>
+        <div style={{ color: "#64748b", fontSize: 11 }}>
+          /preview/{entry.path}
+        </div>
+      </div>
+    </a>
+  );
+}
+
 export default function PreviewIndex() {
   const entries = discoverEntries();
-  const groups = groupBy(entries);
-  const blockNames = Object.keys(groups);
+  const sideEntries = entries.filter((e) => e.block === SIDE_BLOCK);
+  const blokkEntries = entries.filter((e) => e.block !== SIDE_BLOCK);
+  const blokkGroups = groupBy(blokkEntries);
+  const blokkNames = Object.keys(blokkGroups);
+
+  const topSections: TopSection[] = [];
+  if (sideEntries.length > 0) {
+    topSections.push({
+      id: "sider",
+      tittel: "Sider",
+      beskrivelse: `${sideEntries.length} sammensatte side-skall som setter blokkene sammen til hele forhåndsvisninger.`,
+      entries: sideEntries,
+    });
+  }
+  topSections.push({
+    id: "blokker",
+    tittel: "Blokker",
+    beskrivelse: `${blokkEntries.length} preview-ruter fordelt på ${blokkNames.length} blokker.`,
+    entries: blokkEntries,
+  });
 
   return (
     <main
@@ -53,62 +121,55 @@ export default function PreviewIndex() {
       }}
     >
       <header style={{ marginBottom: 24 }}>
-        <h1 style={{ margin: 0 }}>Blokk-skall</h1>
+        <h1 style={{ margin: 0 }}>Forhåndsvisninger</h1>
         <p style={{ color: "#475569", marginTop: 4 }}>
-          {entries.length} preview-ruter fordelt på {blockNames.length} blokker.
-          Klikk en variant for å åpne den i full størrelse.
+          Sider setter blokkene sammen til hele forhåndsvisninger. Blokker viser
+          hver enkelt blokk i isolasjon. Klikk en variant for å åpne den i full
+          størrelse.
         </p>
       </header>
-      <div style={{ display: "grid", gap: 32 }}>
-        {blockNames.map((block) => (
-          <section key={block} data-testid={`preview-group-${block}`}>
-            <h2 style={{ marginBottom: 12, fontSize: 18 }}>{block}</h2>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-                gap: 16,
-              }}
-            >
-              {groups[block].map((entry) => {
-                const url = `${basePath()}/preview/${entry.path}`;
-                return (
-                  <a
-                    key={entry.path}
-                    href={url}
-                    data-testid={`preview-link-${entry.block}-${entry.variant}`}
-                    style={{
-                      display: "block",
-                      background: "#fff",
-                      border: "1px solid #e2e8f0",
-                      borderRadius: 8,
-                      overflow: "hidden",
-                      textDecoration: "none",
-                      color: "inherit",
-                      boxShadow: "0 1px 2px rgba(15,23,42,0.05)",
-                    }}
-                  >
-                    <iframe
-                      src={url}
-                      title={`${entry.block} / ${entry.variant}`}
+      <div style={{ display: "grid", gap: 40 }}>
+        {topSections.map((section) => (
+          <section
+            key={section.id}
+            data-testid={`preview-section-${section.id}`}
+          >
+            <h2 style={{ margin: 0, fontSize: 22 }}>{section.tittel}</h2>
+            <p style={{ color: "#475569", marginTop: 4, marginBottom: 16 }}>
+              {section.beskrivelse}
+            </p>
+            {section.id === "sider" ? (
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns:
+                    "repeat(auto-fill, minmax(320px, 1fr))",
+                  gap: 16,
+                }}
+              >
+                {section.entries.map((entry) => renderEntryCard(entry, 320))}
+              </div>
+            ) : (
+              <div style={{ display: "grid", gap: 32 }}>
+                {blokkNames.map((block) => (
+                  <div key={block} data-testid={`preview-group-${block}`}>
+                    <h3 style={{ marginBottom: 12, fontSize: 16 }}>{block}</h3>
+                    <div
                       style={{
-                        display: "block",
-                        width: "100%",
-                        height: 220,
-                        border: 0,
-                        background: "#f8fafc",
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(auto-fill, minmax(260px, 1fr))",
+                        gap: 16,
                       }}
-                    />
-                    <div style={{ padding: "8px 12px", fontSize: 13 }}>
-                      <strong>{entry.variant}</strong>
-                      <div style={{ color: "#64748b", fontSize: 11 }}>
-                        /preview/{entry.path}
-                      </div>
+                    >
+                      {blokkGroups[block].map((entry) =>
+                        renderEntryCard(entry, 220),
+                      )}
                     </div>
-                  </a>
-                );
-              })}
-            </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         ))}
       </div>
