@@ -20,6 +20,7 @@ import {
 } from "../auth";
 import { logger } from "../logger";
 import { ensureLiveShoppingTables, frontHasLiveShoppingPsp } from "../services/live-shopping-ensure";
+import { callAI } from "../ai-provider";
 
 const slugRe = /^[a-z0-9][a-z0-9-]{0,159}$/;
 
@@ -434,18 +435,46 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
         `);
         const topProducts = ((topRows as { rows?: unknown[] }).rows ?? topRows as unknown as unknown[]) as Array<{ product_slug: string; clicks: number }>;
 
+        const metricsOut = {
+          views: metrics.view ?? 0,
+          productViews: metrics.product_view ?? 0,
+          productClicks: metrics.product_click ?? 0,
+          buysStarted: metrics.buy_started ?? 0,
+          buysCompleted: metrics.buy_completed ?? 0,
+          revenueMinor,
+        };
+        const topProductsOut = topProducts.map((p) => ({ productSlug: p.product_slug, clicks: Number(p.clicks) }));
+        const fallbackText = `Sendingen «${show.title}» fikk ${metricsOut.views} visninger, ${metricsOut.productClicks} produktklikk og ${metricsOut.buysCompleted} fullførte kjøp (${(revenueMinor / 100).toFixed(2)} kr i omsetning).`;
+
+        // AI-generert oppsummering på norsk. Faller tilbake til den
+        // statistiske teksten hvis AI-kallet feiler eller returnerer tomt.
+        let summaryText = fallbackText;
+        try {
+          const prompt = [
+            `Tittel: ${show.title}`,
+            `Metrics (JSON): ${JSON.stringify(metricsOut)}`,
+            `Omsetning (kr): ${(revenueMinor / 100).toFixed(2)}`,
+            `Topp-produkter (JSON): ${JSON.stringify(topProductsOut)}`,
+          ].join("\n");
+          const ai = await callAI({
+            maxTokens: 350,
+            temperature: 0.4,
+            frontId: show.frontId,
+            system:
+              "Du er en analytiker for live-shopping-sendinger. Skriv en kort oppsummering på norsk (3-5 setninger) som forklarer hva som funket og hvorfor, basert på tall og topp-produkter. Bruk vanlig prosa, ingen punktlister, ingen markdown, ingen overskrifter.",
+            messages: [{ role: "user", content: prompt }],
+          });
+          const text = (ai.text || "").trim();
+          if (text) summaryText = text;
+        } catch (aiErr) {
+          logger.warn("AdminLiveShopping", "AI summary failed, using fallback", { err: String(aiErr) });
+        }
+
         const summary = {
           generatedAt: new Date().toISOString(),
-          metrics: {
-            views: metrics.view ?? 0,
-            productViews: metrics.product_view ?? 0,
-            productClicks: metrics.product_click ?? 0,
-            buysStarted: metrics.buy_started ?? 0,
-            buysCompleted: metrics.buy_completed ?? 0,
-            revenueMinor,
-          },
-          topProducts: topProducts.map((p) => ({ productSlug: p.product_slug, clicks: Number(p.clicks) })),
-          summary: `Sendingen «${show.title}» fikk ${metrics.view ?? 0} visninger, ${metrics.product_click ?? 0} produktklikk og ${metrics.buy_completed ?? 0} fullførte kjøp (${(revenueMinor / 100).toFixed(2)} kr i omsetning).`,
+          metrics: metricsOut,
+          topProducts: topProductsOut,
+          summary: summaryText,
         };
 
         await db.update(liveShows).set({
