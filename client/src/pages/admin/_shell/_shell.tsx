@@ -309,6 +309,15 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
         { id: "affiliates", label: "Affiliates",           icon: <span>$</span>, active: isActive("affiliates") },
       ],
     },
+    {
+      // Task #820 — Live-shopping med ett-klikks-kjøp lever som en
+      // selvstendig modul under marked-huben fordi den deler kampanje-
+      // og rabattkode-flyten.
+      label: "LIVE",
+      items: [
+        { id: "live",     label: "Live-shopping",          icon: <span>◉</span>, active: isActive("live") },
+      ],
+    },
   ];
 }
 

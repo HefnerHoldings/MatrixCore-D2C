@@ -220,6 +220,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       utboks: "EpostOutbox",
       // Task #453 — affiliate-administrasjon (kommisjoner, utbetalinger).
       affiliates: "Affiliates",
+      // Task #820 — Live-shopping med ett-klikks-kjøp.
+      live: "LiveShopping",
     },
   },
   koblinger: {

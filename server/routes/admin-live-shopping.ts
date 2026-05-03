@@ -1,0 +1,483 @@
+// Admin-CRUD for live-shopping under Marked-huben.
+// Endepunkter under /api/admin/live-shopping. Alle skrivinger og lesinger
+// av et konkret show er front-isolert via session-frontId — en marketer
+// scoped til front A kan ikke se eller endre shows for front B selv om
+// han kjenner ID-en.
+
+import type { Express, Request, Response, NextFunction } from "express";
+import { z } from "zod";
+import { db } from "../db";
+import { eq, and, desc, sql } from "drizzle-orm";
+import { liveShows, liveShowProducts, liveShowEvents } from "@shared/schema";
+import { products as productsTable } from "@shared/schema/intelligence";
+import {
+  requireAdmin,
+  requireSection,
+  requireEditPermission,
+  requireDeletePermission,
+  userCanAccessFront,
+  currentSessionFrontId,
+} from "../auth";
+import { logger } from "../logger";
+import { ensureLiveShoppingTables, frontHasLiveShoppingPsp } from "../services/live-shopping-ensure";
+
+const slugRe = /^[a-z0-9][a-z0-9-]{0,159}$/;
+
+// Tillatte vert-mønstre per video-type — hindrer at admin limer inn
+// vilkårlige iframes (XSS / clickjacking) og at HLS peker på lokale
+// adresser eller ikke-https. YouTube/Vimeo må være embed-URLer.
+const HLS_URL_RE = /^https:\/\/[^\s]+\.m3u8(\?.*)?$/i;
+const YOUTUBE_URL_RE = /^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/[A-Za-z0-9_-]{6,}(?:\?.*)?$/i;
+const VIMEO_URL_RE = /^https:\/\/player\.vimeo\.com\/video\/\d+(?:\?.*)?$/i;
+
+function validateVideoUrl(kind: "hls" | "youtube" | "vimeo", url: string): string | null {
+  if (kind === "hls" && !HLS_URL_RE.test(url)) return "videoUrl må være https-URL som ender på .m3u8";
+  if (kind === "youtube" && !YOUTUBE_URL_RE.test(url)) return "videoUrl må være https://www.youtube.com/embed/<id>";
+  if (kind === "vimeo" && !VIMEO_URL_RE.test(url)) return "videoUrl må være https://player.vimeo.com/video/<id>";
+  return null;
+}
+
+const showCreateSchema = z.object({
+  frontId: z.string().min(1),
+  slug: z.string().regex(slugRe, "slug må være lowercase, tall og bindestrek"),
+  title: z.string().min(1).max(200),
+  description: z.string().max(2000).nullable().optional(),
+  videoKind: z.enum(["hls", "youtube", "vimeo"]).default("hls"),
+  videoUrl: z.string().url().max(2000),
+  posterUrl: z.string().url().max(2000).nullable().optional(),
+  startAt: z.string().datetime({ offset: true }).or(z.string()),
+  endAt: z.string().datetime({ offset: true }).or(z.string()),
+  status: z.enum(["draft", "scheduled", "live", "ended", "archived"]).default("draft"),
+  discountCode: z.string().max(50).nullable().optional(),
+});
+
+const showUpdateSchema = showCreateSchema.partial().extend({
+  frontId: z.undefined().optional(),
+  slug: z.undefined().optional(),
+});
+
+// Admin oppgir produktet med slug; navn / pris / bilde leses fra
+// produktkatalogen. Admin kan overstyre cue/varighet/pinned/posisjon, og
+// kan valgfritt overstyre `priceMinor` (f.eks. live-pris) — men aldri
+// trygd via klientsidig `unitPriceMinor` på storefronten.
+const productCreateSchema = z.object({
+  productSlug: z.string().min(1).max(160),
+  cueAtSec: z.number().int().nonnegative().default(0),
+  durationSec: z.number().int().positive().max(7200).default(60),
+  pinned: z.boolean().default(false),
+  position: z.number().int().nonnegative().default(0),
+  priceMinor: z.number().int().nonnegative().optional(),
+});
+
+const productUpdateSchema = z.object({
+  cueAtSec: z.number().int().nonnegative().optional(),
+  durationSec: z.number().int().positive().max(7200).optional(),
+  pinned: z.boolean().optional(),
+  position: z.number().int().nonnegative().optional(),
+  priceMinor: z.number().int().nonnegative().optional(),
+});
+
+function parseDate(input: unknown): Date | null {
+  if (!input) return null;
+  const d = new Date(String(input));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+// Last show og verifiser at innlogget bruker har tilgang til fronten den
+// hører til. Returnerer null + sender feilrespons hvis ikke.
+async function loadShowOrForbid(req: Request, res: Response, id: string) {
+  const [show] = await db.select().from(liveShows).where(eq(liveShows.id, id));
+  if (!show) {
+    res.status(404).json({ error: "not_found" });
+    return null;
+  }
+  if (!userCanAccessFront(req, show.frontId)) {
+    res.status(403).json({ error: "forbidden", message: "Ingen tilgang til denne fronten" });
+    return null;
+  }
+  return show;
+}
+
+function requireFrontAccess(req: Request, res: Response, frontId: string): boolean {
+  if (userCanAccessFront(req, frontId)) return true;
+  res.status(403).json({ error: "forbidden", message: "Ingen tilgang til denne fronten" });
+  return false;
+}
+
+// Lookup product by slug, derive name/price/image. Returner 404 hvis ukjent.
+async function lookupCatalogProduct(slug: string) {
+  const [p] = await db.execute(sql`
+    SELECT id, name, slug FROM products WHERE slug = ${slug} LIMIT 1
+  `).then((r) => ((r as { rows?: unknown[] }).rows ?? r as unknown as unknown[]) as Array<{ id: string; name: string; slug: string }>);
+  return p ?? null;
+}
+
+// Best-effort default pris (øre) fra inventory hvis tilgjengelig.
+async function defaultPriceMinorForProduct(productId: string): Promise<number | null> {
+  try {
+    const rows = await db.execute(sql`
+      SELECT price_ore FROM product_inventory WHERE product_id = ${productId} ORDER BY updated_at DESC NULLS LAST LIMIT 1
+    `);
+    const list = ((rows as { rows?: unknown[] }).rows ?? rows as unknown as unknown[]) as Array<{ price_ore?: number | string | null }>;
+    const v = list[0]?.price_ore;
+    return v == null ? null : Number(v);
+  } catch { return null; }
+}
+
+export function registerAdminLiveShoppingRoutes(app: Express) {
+  app.get(
+    "/api/admin/live-shopping",
+    requireAdmin,
+    requireSection("markedsforing"),
+    async (req: Request, res: Response, _next: NextFunction) => {
+      try {
+        await ensureLiveShoppingTables();
+        const sessionFrontId = currentSessionFrontId(req);
+        const queryFrontId = typeof req.query.frontId === "string" && req.query.frontId.trim()
+          ? req.query.frontId.trim() : null;
+        // Scoped admin kan ALDRI se andre fronter — overstyr query-param.
+        const effectiveFrontId = sessionFrontId ?? queryFrontId;
+        if (sessionFrontId && queryFrontId && queryFrontId !== sessionFrontId) {
+          return res.status(403).json({ error: "forbidden", message: "Ingen tilgang til denne fronten" });
+        }
+        const rows = effectiveFrontId
+          ? await db.select().from(liveShows).where(eq(liveShows.frontId, effectiveFrontId)).orderBy(desc(liveShows.startAt))
+          : await db.select().from(liveShows).orderBy(desc(liveShows.startAt));
+        res.json({ shows: rows });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "list failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    "/api/admin/live-shopping",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const parsed = showCreateSchema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: "bad_request", details: parsed.error.issues });
+        if (!requireFrontAccess(req, parsed.data.frontId)) return;
+        const startAt = parseDate(parsed.data.startAt);
+        const endAt = parseDate(parsed.data.endAt);
+        if (!startAt || !endAt) return res.status(400).json({ error: "ugyldig_dato" });
+        if (endAt <= startAt) return res.status(400).json({ error: "endAt_før_startAt" });
+        const urlErr = validateVideoUrl(parsed.data.videoKind, parsed.data.videoUrl);
+        if (urlErr) return res.status(400).json({ error: "ugyldig_video_url", message: urlErr });
+
+        const hasPsp = await frontHasLiveShoppingPsp(parsed.data.frontId);
+        if (!hasPsp) {
+          return res.status(412).json({
+            error: "psp_missing",
+            message: "Fronten må ha minst én Vipps- eller Apple Pay-konfigurert PSP før live-shopping kan brukes.",
+          });
+        }
+
+        const userId = (req.user as { id?: string } | undefined)?.id ?? null;
+        const [row] = await db.insert(liveShows).values({
+          frontId: parsed.data.frontId,
+          slug: parsed.data.slug,
+          title: parsed.data.title,
+          description: parsed.data.description ?? null,
+          videoKind: parsed.data.videoKind,
+          videoUrl: parsed.data.videoUrl,
+          posterUrl: parsed.data.posterUrl ?? null,
+          startAt,
+          endAt,
+          status: parsed.data.status,
+          discountCode: parsed.data.discountCode ?? null,
+          createdBy: userId,
+        }).returning();
+        res.status(201).json(row);
+      } catch (err) {
+        logger.error("AdminLiveShopping", "create failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.get(
+    "/api/admin/live-shopping/:id",
+    requireAdmin,
+    requireSection("markedsforing"),
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        const productRows = await db.select().from(liveShowProducts)
+          .where(eq(liveShowProducts.showId, show.id))
+          .orderBy(liveShowProducts.cueAtSec, liveShowProducts.position);
+        res.json({ show, products: productRows });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "get failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.patch(
+    "/api/admin/live-shopping/:id",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const parsed = showUpdateSchema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: "bad_request", details: parsed.error.issues });
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        const updates: Record<string, unknown> = {};
+        const d = parsed.data;
+        if (d.title !== undefined) updates.title = d.title;
+        if (d.description !== undefined) updates.description = d.description;
+        if (d.videoKind !== undefined) updates.videoKind = d.videoKind;
+        if (d.videoUrl !== undefined) updates.videoUrl = d.videoUrl;
+        // Re-valider URL hvis enten kind eller url endres.
+        if (d.videoKind !== undefined || d.videoUrl !== undefined) {
+          const effKind = (d.videoKind ?? show.videoKind) as "hls" | "youtube" | "vimeo";
+          const effUrl = d.videoUrl ?? show.videoUrl;
+          const urlErr = validateVideoUrl(effKind, effUrl);
+          if (urlErr) return res.status(400).json({ error: "ugyldig_video_url", message: urlErr });
+        }
+        if (d.posterUrl !== undefined) updates.posterUrl = d.posterUrl;
+        if (d.status !== undefined) updates.status = d.status;
+        if (d.discountCode !== undefined) updates.discountCode = d.discountCode;
+        if (d.startAt !== undefined) {
+          const v = parseDate(d.startAt); if (!v) return res.status(400).json({ error: "ugyldig_startAt" });
+          updates.startAt = v;
+        }
+        if (d.endAt !== undefined) {
+          const v = parseDate(d.endAt); if (!v) return res.status(400).json({ error: "ugyldig_endAt" });
+          updates.endAt = v;
+        }
+        updates.updatedAt = new Date();
+        const [row] = await db.update(liveShows).set(updates).where(eq(liveShows.id, show.id)).returning();
+        res.json(row);
+      } catch (err) {
+        logger.error("AdminLiveShopping", "update failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.delete(
+    "/api/admin/live-shopping/:id",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireDeletePermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        await db.delete(liveShowProducts).where(eq(liveShowProducts.showId, show.id));
+        await db.delete(liveShowEvents).where(eq(liveShowEvents.showId, show.id));
+        await db.delete(liveShows).where(eq(liveShows.id, show.id));
+        res.json({ ok: true });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "delete failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    "/api/admin/live-shopping/:id/products",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const parsed = productCreateSchema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: "bad_request", details: parsed.error.issues });
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        const product = await lookupCatalogProduct(parsed.data.productSlug);
+        if (!product) return res.status(404).json({ error: "product_not_found", productSlug: parsed.data.productSlug });
+
+        const derivedPrice = parsed.data.priceMinor ?? (await defaultPriceMinorForProduct(product.id));
+        if (derivedPrice == null) {
+          return res.status(400).json({ error: "price_unknown", message: "Produktet mangler pris i katalogen — oppgi priceMinor eksplisitt." });
+        }
+
+        const [row] = await db.insert(liveShowProducts).values({
+          showId: show.id,
+          productId: product.id,
+          productSlug: product.slug,
+          productName: product.name,
+          priceMinor: derivedPrice,
+          imageUrl: null,
+          cueAtSec: parsed.data.cueAtSec,
+          durationSec: parsed.data.durationSec,
+          pinned: parsed.data.pinned,
+          position: parsed.data.position,
+        }).returning();
+        res.status(201).json(row);
+      } catch (err) {
+        logger.error("AdminLiveShopping", "add product failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.patch(
+    "/api/admin/live-shopping/:id/products/:pid",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const parsed = productUpdateSchema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: "bad_request", details: parsed.error.issues });
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        const updates: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(parsed.data)) {
+          if (v !== undefined) updates[k] = v;
+        }
+        const [row] = await db.update(liveShowProducts).set(updates)
+          .where(and(eq(liveShowProducts.id, req.params.pid), eq(liveShowProducts.showId, show.id)))
+          .returning();
+        if (!row) return res.status(404).json({ error: "not_found" });
+        res.json(row);
+      } catch (err) {
+        logger.error("AdminLiveShopping", "update product failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.delete(
+    "/api/admin/live-shopping/:id/products/:pid",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireDeletePermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        const result = await db.delete(liveShowProducts)
+          .where(and(eq(liveShowProducts.id, req.params.pid), eq(liveShowProducts.showId, show.id)))
+          .returning();
+        if (result.length === 0) return res.status(404).json({ error: "not_found" });
+        res.json({ ok: true });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "delete product failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.get(
+    "/api/admin/live-shopping/:id/events",
+    requireAdmin,
+    requireSection("markedsforing"),
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+        const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+        const events = await db.select().from(liveShowEvents)
+          .where(eq(liveShowEvents.showId, show.id))
+          .orderBy(desc(liveShowEvents.createdAt))
+          .limit(limit);
+        res.json({ events });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "list events failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    "/api/admin/live-shopping/:id/summary",
+    requireAdmin,
+    requireSection("markedsforing"),
+    requireEditPermission,
+    async (req: Request, res: Response) => {
+      try {
+        await ensureLiveShoppingTables();
+        const show = await loadShowOrForbid(req, res, req.params.id);
+        if (!show) return;
+
+        const aggRows = await db.execute(sql`
+          SELECT kind, COUNT(*)::int AS n, COALESCE(SUM(amount_minor)::bigint, 0) AS revenue
+          FROM live_show_events
+          WHERE show_id = ${show.id}
+          GROUP BY kind
+        `);
+        const rows = ((aggRows as { rows?: unknown[] }).rows ?? aggRows as unknown as unknown[]) as Array<{ kind: string; n: number; revenue: number | string }>;
+        const metrics: Record<string, number> = {};
+        let revenueMinor = 0;
+        for (const r of rows) {
+          metrics[r.kind] = Number(r.n) || 0;
+          if (r.kind === "buy_completed") revenueMinor = Number(r.revenue) || 0;
+        }
+
+        const topRows = await db.execute(sql`
+          SELECT product_slug, COUNT(*)::int AS clicks
+          FROM live_show_events
+          WHERE show_id = ${show.id} AND product_slug IS NOT NULL AND kind IN ('product_click', 'buy_completed')
+          GROUP BY product_slug
+          ORDER BY clicks DESC
+          LIMIT 5
+        `);
+        const topProducts = ((topRows as { rows?: unknown[] }).rows ?? topRows as unknown as unknown[]) as Array<{ product_slug: string; clicks: number }>;
+
+        const summary = {
+          generatedAt: new Date().toISOString(),
+          metrics: {
+            views: metrics.view ?? 0,
+            productViews: metrics.product_view ?? 0,
+            productClicks: metrics.product_click ?? 0,
+            buysStarted: metrics.buy_started ?? 0,
+            buysCompleted: metrics.buy_completed ?? 0,
+            revenueMinor,
+          },
+          topProducts: topProducts.map((p) => ({ productSlug: p.product_slug, clicks: Number(p.clicks) })),
+          summary: `Sendingen «${show.title}» fikk ${metrics.view ?? 0} visninger, ${metrics.product_click ?? 0} produktklikk og ${metrics.buy_completed ?? 0} fullførte kjøp (${(revenueMinor / 100).toFixed(2)} kr i omsetning).`,
+        };
+
+        await db.update(liveShows).set({
+          postShowSummary: summary,
+          status: show.status === "live" ? "ended" : show.status,
+          updatedAt: new Date(),
+        }).where(eq(liveShows.id, show.id));
+
+        res.json({ summary });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "summary failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.get(
+    "/api/admin/live-shopping/_psp-check/:frontId",
+    requireAdmin,
+    requireSection("markedsforing"),
+    async (req: Request, res: Response) => {
+      try {
+        if (!requireFrontAccess(req, req.params.frontId)) return;
+        const ok = await frontHasLiveShoppingPsp(req.params.frontId);
+        res.json({ ok });
+      } catch (err) {
+        logger.error("AdminLiveShopping", "psp-check failed", { err: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // Reference imports for tooling.
+  void productsTable;
+}

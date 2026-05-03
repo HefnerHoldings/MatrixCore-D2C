@@ -7,6 +7,7 @@ import Takk from "./pages/Takk";
 import Portal from "./pages/Portal";
 import Vilkar from "./pages/Vilkar";
 import Quiz from "./pages/Quiz";
+import Live from "./pages/Live";
 import Landing from "./pages/Landing";
 import OmOss from "./pages/OmOss";
 import Kontakt from "./pages/Kontakt";
@@ -47,6 +48,7 @@ export default function App() {
           <Route path="/portal" component={Portal} />
           <Route path="/vilkar" component={Vilkar} />
           <Route path="/quiz" component={Quiz} />
+          <Route path="/live/:slug" component={Live} />
           <Route path="/landing/:slug" component={Landing} />
           <Route path="/om-oss" component={OmOss} />
           <Route path="/kontakt" component={Kontakt} />

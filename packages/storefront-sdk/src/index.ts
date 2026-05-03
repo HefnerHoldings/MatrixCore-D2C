@@ -42,6 +42,10 @@ import {
   tryOnCreateResponse,
   tryOnSessionView,
   type TryOnCreateRequest,
+  liveShowPublic,
+  liveShowEventRequest,
+  liveShowEventResponse,
+  type LiveShowEventRequest,
   cookieBannerConfig,
   bundleListResponse,
   exitIntentConfig,
@@ -396,6 +400,20 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
       get(
         STOREFRONT_ROUTES.tryOnGet.path.replace(":id", encodeURIComponent(id)),
         tryOnSessionView,
+      ),
+
+    // ---- Live-shopping (Task #820) ----
+    getLiveShow: (showSlug: string) =>
+      get(
+        STOREFRONT_ROUTES.liveShowBySlug.path.replace(":slug", encodeURIComponent(showSlug)),
+        liveShowPublic,
+      ),
+    sendLiveShowEvent: (showSlug: string, body: LiveShowEventRequest) =>
+      post(
+        STOREFRONT_ROUTES.liveShowEvent.path.replace(":slug", encodeURIComponent(showSlug)),
+        body,
+        liveShowEventRequest,
+        liveShowEventResponse,
       ),
   };
 }

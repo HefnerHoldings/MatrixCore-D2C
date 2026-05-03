@@ -235,6 +235,11 @@ export const checkoutSubmitRequest = z.object({
   // incrementDiscountCodeUsesAtomic inni samme transaksjon som
   // ordre-inserten. Hvis koden er ugyldig avvises hele submit.
   discountCode: z.string().min(1).max(50).nullable().optional(),
+  // Task #820 — når en ordre starter fra en live-sending forwarder
+  // klienten slug-en hit. Server slår opp showet for samme front,
+  // verifiserer at det er aktivt og skriver `buy_completed` med
+  // verifisert orderId/totalMinor (klienten kan aldri gjøre det selv).
+  liveShowSlug: z.string().min(1).max(160).nullable().optional(),
 });
 export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
 
@@ -632,6 +637,10 @@ export const STOREFRONT_ROUTES = {
   // Try-on / "Se på meg" (m) — Task #785
   tryOnCreate:        { method: "POST", path: "/try-on/session" },
   tryOnGet:           { method: "GET",  path: "/try-on/session/:id" },
+
+  // Live-shopping (n) — Task #820
+  liveShowBySlug:     { method: "GET",  path: "/live/:slug" },
+  liveShowEvent:      { method: "POST", path: "/live/:slug/event" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
@@ -654,6 +663,8 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   quizBySlug:         "quiz",
   tryOnCreate:        "try_on",
   tryOnGet:           "try_on",
+  liveShowBySlug:     "live_shopping",
+  liveShowEvent:      "live_shopping",
 };
 
 // ---------------------------------------------------------------------
@@ -765,3 +776,75 @@ export type TryOnSessionView = z.infer<typeof tryOnSessionView>;
 
 export const tryOnCreateResponse = tryOnSessionView;
 export type TryOnCreateResponse = z.infer<typeof tryOnCreateResponse>;
+
+// ---------------------------------------------------------------------
+// (n) Live-shopping (Task #820)
+//
+// Storefront henter live-show-konfigen via slug, rendrer video-spilleren
+// (HLS / YouTube / Vimeo) og en produkt-overlay-kø. Hvert overlay har
+// `cueAtSec` (offset i sekunder fra `startAt`) og `durationSec` slik at
+// klienten kan time visningen mot den lokale video-tidslinjen. Klienten
+// rapporterer interaksjons-events via `liveShowEvent` slik at admin kan
+// generere en post-show-rapport.
+// ---------------------------------------------------------------------
+export const liveShowVideoKind = z.enum(["hls", "youtube", "vimeo"]);
+export type LiveShowVideoKindContract = z.infer<typeof liveShowVideoKind>;
+
+export const liveShowStatus = z.enum(["draft", "scheduled", "live", "ended", "archived"]);
+export type LiveShowStatusContract = z.infer<typeof liveShowStatus>;
+
+export const liveShowOverlay = z.object({
+  id: uuid,
+  productId: uuid.nullable(),
+  productSlug: slug,
+  productName: z.string(),
+  priceMinor: moneyMinor,
+  imageUrl: z.string().nullable(),
+  cueAtSec: z.number().int().nonnegative(),
+  durationSec: z.number().int().positive(),
+  pinned: z.boolean(),
+});
+export type LiveShowOverlay = z.infer<typeof liveShowOverlay>;
+
+export const liveShowPublic = z.object({
+  id: uuid,
+  slug,
+  title: z.string(),
+  description: z.string().nullable(),
+  videoKind: liveShowVideoKind,
+  videoUrl: z.string(),
+  posterUrl: z.string().nullable(),
+  startAt: isoDate,
+  endAt: isoDate,
+  status: liveShowStatus,
+  // Aktiv rabattkode under sendingen (rå kode — apply-validering kjører
+  // server-side ved checkout). Null = ingen kampanjekode.
+  discountCode: z.string().nullable(),
+  products: z.array(liveShowOverlay),
+});
+export type LiveShowPublic = z.infer<typeof liveShowPublic>;
+
+export const LIVE_SHOW_EVENT_KINDS_CONTRACT = [
+  "view",
+  "product_view",
+  "product_click",
+  "buy_started",
+  "buy_completed",
+] as const;
+export const liveShowEventKind = z.enum(LIVE_SHOW_EVENT_KINDS_CONTRACT);
+export type LiveShowEventKindContract = z.infer<typeof liveShowEventKind>;
+
+export const liveShowEventRequest = z.object({
+  kind: liveShowEventKind,
+  productSlug: slug.nullable().optional(),
+  visitorId: z.string().nullable().optional(),
+  orderId: uuid.nullable().optional(),
+  amountMinor: moneyMinor.nullable().optional(),
+  metadata: z.record(z.unknown()).nullable().optional(),
+});
+export type LiveShowEventRequest = z.infer<typeof liveShowEventRequest>;
+
+export const liveShowEventResponse = z.object({
+  ok: z.literal(true),
+});
+export type LiveShowEventResponse = z.infer<typeof liveShowEventResponse>;

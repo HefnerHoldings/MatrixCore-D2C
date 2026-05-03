@@ -86,6 +86,9 @@ import {
 } from "@shared/contracts/storefront-v1";
 import { quizAnswers as quizAnswersTable } from "@shared/schema";
 import { ensureQuizAnswersTable } from "../services/quiz-answers-ensure";
+import { ensureLiveShoppingTables } from "../services/live-shopping-ensure";
+import { liveShows as liveShowsTable, liveShowProducts as liveShowProductsTable, liveShowEvents as liveShowEventsTable } from "@shared/schema";
+import { liveShowPublic, liveShowEventRequest, liveShowEventResponse } from "@shared/contracts/storefront-v1";
 import {
   referralTrackingEvents,
   REFERRAL_TRACKING_CHANNELS,
@@ -979,6 +982,38 @@ export function registerStorefrontV1Routes(app: Express): void {
     const v1Status: "pending" | "fraud_held" | "confirmed" =
       lb.fraudHeld ? "fraud_held" : "pending";
 
+    // Task #820 — autoritativ live-shopping conversion: hvis ordren ble
+    // initiert fra et live-show, slår vi opp showet på (frontId, slug)
+    // og skriver én `buy_completed`-event med verifisert orderId og
+    // totalMinor. Best-effort — feil her skal aldri blokkere kjøpet.
+    if (v.liveShowSlug && lb.localOrderId) {
+      try {
+        const reqFrontId = frontIdOf(req);
+        if (reqFrontId) {
+          await ensureLiveShoppingTables();
+          const [show] = await db.select({ id: liveShowsTable.id, status: liveShowsTable.status })
+            .from(liveShowsTable)
+            .where(and(eq(liveShowsTable.frontId, reqFrontId), eq(liveShowsTable.slug, v.liveShowSlug)));
+          if (show && show.status !== "draft" && show.status !== "archived") {
+            const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId ?? null;
+            await db.insert(liveShowEventsTable).values({
+              showId: show.id,
+              frontId: reqFrontId,
+              kind: "buy_completed",
+              productSlug: null,
+              visitorId: null,
+              customerId,
+              orderId: lb.localOrderId,
+              amountMinor: totalMinor || null,
+              metadata: null,
+            });
+          }
+        }
+      } catch (err) {
+        logger.warn("StorefrontV1", "live-shopping buy_completed-event feilet", { error: String(err) });
+      }
+    }
+
     ok(res, checkoutSubmitResponse, {
       orderId: lb.localOrderId,
       orderNumber,
@@ -1773,6 +1808,108 @@ export function registerStorefrontV1Routes(app: Express): void {
         }
         logger.error("StorefrontV1", "POST /try-on/session feilet", { error: String(err) });
         return res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // -------------------------------------------------------------------
+  // Task #820 — Live-shopping: storefront-side henting + event-rapport.
+  // -------------------------------------------------------------------
+  app.get(
+    `${base}/live/:slug`,
+    requireFrontFeature("live_shopping"),
+    async (req: Request, res: Response) => {
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      const slug = String(req.params.slug ?? "").trim();
+      if (!slug || slug.length > 160) return badRequest(res, "Ugyldig live-slug");
+      try {
+        await ensureLiveShoppingTables();
+        const [show] = await db.select().from(liveShowsTable)
+          .where(and(eq(liveShowsTable.frontId, frontId), eq(liveShowsTable.slug, slug)));
+        if (!show) return notFound(res, "live_show_not_found");
+        // Skjul drafts og arkiverte sendinger fra publikum.
+        if (show.status === "draft" || show.status === "archived") {
+          return notFound(res, "live_show_not_found");
+        }
+        const products = await db.select().from(liveShowProductsTable)
+          .where(eq(liveShowProductsTable.showId, show.id))
+          .orderBy(liveShowProductsTable.cueAtSec, liveShowProductsTable.position);
+        // Rabattkode er kun aktiv mens sendingen pågår.
+        const now = Date.now();
+        const inWindow = now >= show.startAt.getTime() && now <= show.endAt.getTime();
+        const discountCode = inWindow ? (show.discountCode ?? null) : null;
+        ok(res, liveShowPublic, {
+          id: show.id,
+          slug: show.slug,
+          title: show.title,
+          description: show.description ?? null,
+          videoKind: show.videoKind as "hls" | "youtube" | "vimeo",
+          videoUrl: show.videoUrl,
+          posterUrl: show.posterUrl ?? null,
+          startAt: show.startAt.toISOString(),
+          endAt: show.endAt.toISOString(),
+          status: show.status as "draft" | "scheduled" | "live" | "ended" | "archived",
+          discountCode,
+          products: products.map((p) => ({
+            id: p.id,
+            productId: p.productId ?? null,
+            productSlug: p.productSlug,
+            productName: p.productName,
+            priceMinor: p.priceMinor,
+            imageUrl: p.imageUrl ?? null,
+            cueAtSec: p.cueAtSec,
+            durationSec: p.durationSec,
+            pinned: p.pinned,
+          })),
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /live/:slug feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    `${base}/live/:slug/event`,
+    requireFrontFeature("live_shopping"),
+    async (req: Request, res: Response) => {
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      const slug = String(req.params.slug ?? "").trim();
+      const parsed = liveShowEventRequest.safeParse(req.body ?? {});
+      if (!parsed.success) return badRequest(res, "Ugyldig live-event", parsed.error.issues);
+      // `buy_completed` skal aldri rapporteres fra klient — det skrives
+      // server-side når en faktisk ordre er bekreftet av PSP. Dette
+      // hindrer at klienter spoofer fullførte kjøp og forurenser
+      // omsetningsstatistikk i etter-show-rapporten.
+      if (parsed.data.kind === "buy_completed") {
+        return badRequest(res, "buy_completed kan ikke rapporteres fra klienten");
+      }
+      try {
+        await ensureLiveShoppingTables();
+        const [show] = await db.select({ id: liveShowsTable.id, status: liveShowsTable.status }).from(liveShowsTable)
+          .where(and(eq(liveShowsTable.frontId, frontId), eq(liveShowsTable.slug, slug)));
+        if (!show) return notFound(res, "live_show_not_found");
+        if (show.status === "draft" || show.status === "archived") {
+          return notFound(res, "live_show_not_found");
+        }
+        const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId ?? null;
+        await db.insert(liveShowEventsTable).values({
+          showId: show.id,
+          frontId,
+          kind: parsed.data.kind,
+          productSlug: parsed.data.productSlug ?? null,
+          visitorId: parsed.data.visitorId ?? null,
+          customerId,
+          orderId: null,
+          amountMinor: null,
+          metadata: parsed.data.metadata ?? null,
+        });
+        ok(res, liveShowEventResponse, { ok: true });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /live/:slug/event feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
       }
     },
   );

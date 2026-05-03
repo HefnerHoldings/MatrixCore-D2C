@@ -125,6 +125,8 @@ import { registerDesignProgressAdminRoutes } from "./routes/design-progress-admi
 import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
+import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
+import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
 import { registerI18nRoutes } from "./routes/i18n";
@@ -815,6 +817,12 @@ export async function registerRoutes(
   registerAdminConnectorRoutes(app);
   registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);
+  registerAdminLiveShoppingRoutes(app);
+  void ensureLiveShoppingTables().catch((err) => {
+    // Best-effort — DDL kjøres også lazy ved første request.
+    // eslint-disable-next-line no-console
+    console.warn("ensureLiveShoppingTables failed at boot", err);
+  });
   registerDriftKonsollRoutes(app);
   registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);
