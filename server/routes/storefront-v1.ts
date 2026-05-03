@@ -921,6 +921,9 @@ export function registerStorefrontV1Routes(app: Express): void {
       landingPage: v.utm?.landingPage ?? null,
       gclid: v.utm?.gclid ?? null,
       fbclid: v.utm?.fbclid ?? null,
+      // Rabattkode forwardes rå; legacy /api/order/create slår opp,
+      // re-validerer og innløser usesCount inne i ordre-transaksjonen.
+      discountCode: v.discountCode ?? null,
     };
 
     const legacy = await callLegacy(app, req, {

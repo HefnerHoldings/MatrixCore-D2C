@@ -484,6 +484,14 @@ export const orders = pgTable("orders", {
   createdByAdmin: varchar("created_by_admin"),
   // Internt notat fra admin — vises på faktura-PDF som intern referanse.
   internalNote: text("internal_note"),
+  // Task #813 — anvendt rabattkode (snapshot på ordren). discountCode er
+  // den normaliserte koden (uppercase, uten whitespace) slik den ble lagret
+  // i discount_codes-tabellen. discountAmount er beløpet trukket fra
+  // ordren i øre. freeShipping settes når koden er av type
+  // 'free_shipping' så fraktmotor og kvittering kan respektere flagget.
+  discountCode: text("discount_code"),
+  discountAmount: integer("discount_amount").default(0),
+  freeShipping: boolean("free_shipping").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),

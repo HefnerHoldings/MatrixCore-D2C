@@ -31,6 +31,12 @@ interface RedeemPreview {
   valueOrePerPoint: number;
 }
 
+interface DiscountApplied {
+  code: string;
+  discountAmount: number;
+  freeShipping: boolean;
+}
+
 export default function Checkout() {
   const [draft, setDraft] = useState<CheckoutDraftResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +49,11 @@ export default function Checkout() {
   const [points, setPoints] = useState(0);
   const [preview, setPreview] = useState<RedeemPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  // Rabattkode-state: rå input + preview-resultatet fra /apply.
+  const [discountInput, setDiscountInput] = useState("");
+  const [discount, setDiscount] = useState<DiscountApplied | null>(null);
+  const [discountError, setDiscountError] = useState<string | null>(null);
+  const [discountBusy, setDiscountBusy] = useState(false);
 
   useEffect(() => { setCart(getCart()); }, []);
   useEffect(() => {
@@ -93,6 +104,56 @@ export default function Checkout() {
     return () => { cancelled = true; };
   }, [points, orderTotalOre]);
 
+  // Preview-validering mot /api/discount-codes/apply (ingen innløsning).
+  async function applyDiscount() {
+    const code = discountInput.trim();
+    if (!code) return;
+    setDiscountBusy(true);
+    setDiscountError(null);
+    try {
+      const productIds = cart.lines.map((l) => l.sku).filter((s): s is string => !!s);
+      const res = await fetch("/api/discount-codes/apply", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          orderAmount: orderTotalOre,
+          frontId: caps?.frontId ?? null,
+          productIds,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok: boolean;
+        code?: string;
+        discountAmount?: number;
+        freeShipping?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setDiscount(null);
+        setDiscountError(data.error ?? "Ugyldig rabattkode");
+        return;
+      }
+      setDiscount({
+        code: data.code ?? code.toUpperCase(),
+        discountAmount: data.discountAmount ?? 0,
+        freeShipping: data.freeShipping ?? false,
+      });
+    } catch {
+      setDiscount(null);
+      setDiscountError("Kunne ikke validere rabattkode");
+    } finally {
+      setDiscountBusy(false);
+    }
+  }
+
+  function clearDiscount() {
+    setDiscount(null);
+    setDiscountError(null);
+    setDiscountInput("");
+  }
+
   async function startDraft() {
     setBusy(true);
     setError(null);
@@ -107,7 +168,11 @@ export default function Checkout() {
             bundleInstanceId: l.fromBundleInstanceId ?? null,
           }))
         : [{ productId: "demo-product", qty: 1, unitPriceMinor: 19900 }];
-      const d = await sdk.createCheckoutDraft({ lines, customer: {} });
+      const d = await sdk.createCheckoutDraft({
+        lines,
+        customer: {},
+        discountCode: discount?.code ?? null,
+      });
       setDraft(d);
       if (cart.lines.length > 0) {
         clearCart();
@@ -156,7 +221,8 @@ export default function Checkout() {
   const maxPts = preview?.available ? Math.floor(preview.maxRedeemableOre / Math.max(1, preview.valueOrePerPoint)) : 0;
   const accepted = preview?.acceptedPoints ?? 0;
   const discountOre = preview?.discountOre ?? 0;
-  const totalAfterOre = orderTotalOre - discountOre;
+  const codeDiscountOre = discount?.discountAmount ?? 0;
+  const totalAfterOre = Math.max(0, orderTotalOre - discountOre - codeDiscountOre);
 
   return (
     <section data-testid="page-checkout">
@@ -232,6 +298,53 @@ export default function Checkout() {
       ) : null}
       </DesignSlot>
 
+      <DesignSlot id="checkout-discount" label="Rabattkode" hint="Kunden kan løse inn en kampanjekode.">
+        <article data-testid="card-discount-code" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
+          <h2 style={{ margin: 0 }}>Rabattkode</h2>
+          <div style={{ display: "flex", gap: 8, marginTop: "0.5rem", flexWrap: "wrap" }}>
+            <input
+              type="text"
+              value={discountInput}
+              onChange={(e) => setDiscountInput(e.target.value)}
+              placeholder="F.eks. VELKOMMEN10"
+              data-testid="input-discount-code"
+              aria-label="Rabattkode"
+              disabled={discountBusy || discount !== null}
+              style={{ flex: 1, minWidth: 180, padding: "6px 10px", borderRadius: 4, border: "1px solid #ccc" }}
+            />
+            {discount === null ? (
+              <button
+                type="button"
+                onClick={applyDiscount}
+                disabled={discountBusy || discountInput.trim().length === 0}
+                data-testid="button-apply-discount"
+              >
+                {discountBusy ? "Validerer…" : "Bruk kode"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={clearDiscount}
+                data-testid="button-remove-discount"
+              >
+                Fjern
+              </button>
+            )}
+          </div>
+          {discount && (
+            <p data-testid="text-discount-applied" style={{ color: "#117a3a", marginTop: "0.5rem", marginBottom: 0 }}>
+              Koden <strong>{discount.code}</strong> er anvendt
+              {discount.freeShipping ? " (inkluderer fri frakt)" : ""}.
+            </p>
+          )}
+          {discountError && (
+            <p data-testid="text-discount-error" style={{ color: "crimson", marginTop: "0.5rem", marginBottom: 0 }}>
+              {discountError}
+            </p>
+          )}
+        </article>
+      </DesignSlot>
+
       <DesignSlot id="checkout-totals" label="Totaler" hint="Sum-radene før knappen.">
       {cart.lines.length > 0 && (
         <dl data-testid="list-totals" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem" }}>
@@ -243,6 +356,18 @@ export default function Checkout() {
             <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
               <dt>Poeng-rabatt</dt>
               <dd data-testid="text-total-discount">−{(discountOre / 100).toFixed(2)} kr</dd>
+            </div>
+          )}
+          {discount && codeDiscountOre > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
+              <dt>Rabattkode {discount.code}</dt>
+              <dd data-testid="text-total-code-discount">−{(codeDiscountOre / 100).toFixed(2)} kr</dd>
+            </div>
+          )}
+          {discount?.freeShipping && (
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
+              <dt>Frakt</dt>
+              <dd data-testid="text-total-free-shipping">Fri frakt</dd>
             </div>
           )}
           <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, marginTop: "0.25rem" }}>

@@ -784,8 +784,14 @@ export async function getDiscountCodeById(id: string): Promise<DiscountCode | un
   return code;
 }
 
-export async function getDiscountCodeByCode(code: string): Promise<DiscountCode | undefined> {
-  const [row] = await db.select().from(discountCodes).where(eq(discountCodes.code, code));
+type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type DbOrTx = typeof db | DbTx;
+
+export async function getDiscountCodeByCode(
+  code: string,
+  executor: DbOrTx = db,
+): Promise<DiscountCode | undefined> {
+  const [row] = await executor.select().from(discountCodes).where(eq(discountCodes.code, code));
   return row;
 }
 
@@ -812,12 +818,14 @@ export async function deleteDiscountCode(id: string): Promise<void> {
 
 // Atomisk inkrement av usesCount når en kode innløses i checkout.
 // WHERE-klausulen sikrer at vi ikke overstiger maxUses ved samtidige
-// requests — uten dette ville to parallelle ordrer kunne lese samme
-// usesCount og begge passere maks-grensen. Returnerer `undefined` når
-// koden allerede er oppbrukt eller deaktivert, slik at kalleren kan
-// avvise innløsningen før ordren ferdigstilles.
-export async function incrementDiscountCodeUsesAtomic(id: string): Promise<DiscountCode | undefined> {
-  const [updated] = await db
+// requests. Aksepterer en valgfri tx slik at increment kan kjøre i samme
+// transaksjon som ordre-inserten — hvis ordren ruller tilbake, gjør også
+// usesCount-økningen det.
+export async function incrementDiscountCodeUsesAtomic(
+  id: string,
+  executor: DbOrTx = db,
+): Promise<DiscountCode | undefined> {
+  const [updated] = await executor
     .update(discountCodes)
     .set({ usesCount: sql`${discountCodes.usesCount} + 1`, updatedAt: new Date() })
     .where(sql`${discountCodes.id} = ${id}
@@ -838,6 +846,12 @@ export async function ensureDiscountCodeColumns(): Promise<void> {
   await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`);
   await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS scope_ids TEXT[] DEFAULT '{}'::text[]`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS discount_codes_front_idx ON discount_codes(front_id)`);
+  // Task #813 — snapshot av anvendt rabattkode på ordren. Idempotent ALTER
+  // så deployede miljøer som ikke har kjørt `npm run db:push` ennå ikke
+  // krasjer på INSERT/SELECT mot orders.
+  await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_code TEXT`);
+  await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_amount INTEGER DEFAULT 0`);
+  await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS free_shipping BOOLEAN DEFAULT false`);
 }
 
 // =====================================================================

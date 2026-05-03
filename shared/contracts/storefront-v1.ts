@@ -202,6 +202,11 @@ export const checkoutDraftRequest = z.object({
   customer: customerInput.partial(),
   utm: utmBundle.optional(),
   campaignSlug: slug.nullable().optional(),
+  // Task #813 — rabattkode kunden har skrevet inn i kassen. Kun rå-koden
+  // sendes — discountAmount og freeShipping beregnes alltid server-side
+  // ut fra autoritativ discount_codes-rad. UI bruker
+  // /api/discount-codes/apply for preview-visning av samme verdier.
+  discountCode: z.string().min(1).max(50).nullable().optional(),
 });
 export type CheckoutDraftRequest = z.infer<typeof checkoutDraftRequest>;
 
@@ -220,6 +225,12 @@ export const checkoutSubmitRequest = z.object({
   utm: utmBundle.optional(),
   campaignSlug: slug.nullable().optional(),
   acceptedTermsVersionId: uuid.nullable().optional(),
+  // Task #813 — rabattkode innløses atomisk i checkout-pipelinen, ikke
+  // klient-side. Klienten sender bare den rå koden; server-siden henter
+  // discount_codes-raden, validerer scope/min/max og kaller
+  // incrementDiscountCodeUsesAtomic inni samme transaksjon som
+  // ordre-inserten. Hvis koden er ugyldig avvises hele submit.
+  discountCode: z.string().min(1).max(50).nullable().optional(),
 });
 export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
 

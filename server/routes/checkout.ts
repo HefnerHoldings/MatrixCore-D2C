@@ -69,6 +69,11 @@ const draftSchema = z.object({
     unitPrice: z.number().int().nonnegative(),
   })).default([]),
   orderAmount: z.number().int().nonnegative().default(0),
+  // Task #813 — rabattkode kunden har skrevet inn. Vi snapshotter den i
+  // draften så storefront-facaden kan rendere riktig totalt etter PSP-
+  // redirect. Faktisk innløsning (usesCount-inkrement) skjer først i
+  // /api/checkout/submit-pipelinen, ikke her.
+  discountCode: z.string().min(1).max(50).nullable().optional(),
 });
 
 async function setDraft(id: string, value: unknown): Promise<void> {

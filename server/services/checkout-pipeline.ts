@@ -115,6 +115,9 @@ export const checkoutSubmitSchema = z.object({
   // gjennomfører første ordre konverteres den (idempotent) og 100 kr i
   // intern kreditt utdeles til både verver og vervet kunde.
   referralCode: z.string().min(1).max(40).nullable().optional(),
+  // Rå rabattkode; server slår opp, re-validerer og innløser atomisk
+  // inne i ordre-transaksjonen.
+  discountCode: z.string().min(1).max(50).nullable().optional(),
 });
 
 export type CheckoutSubmitInput = z.infer<typeof checkoutSubmitSchema>;
@@ -472,6 +475,10 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     fbclid: input.fbclid ?? null,
     ipAddress: ctx.ipAddress ?? null,
     userAgent: ctx.userAgent ?? null,
+    // Snapshot-feltene overskrives inne i tx hvis en gyldig kode innløses.
+    discountCode: null,
+    discountAmount: 0,
+    freeShipping: false,
   };
 
   let createdOrderId: string;
@@ -494,7 +501,60 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
         finalOrderValue = input.orderAmount - redeemed;
       }
 
-      const [row] = await tx.insert(orders).values({ ...orderInsert, orderValue: finalOrderValue }).returning({ id: orders.id });
+      let discountSnapshot: { code: string; amount: number; freeShipping: boolean } | null = null;
+      const rawDiscountCode = input.discountCode?.trim();
+      if (rawDiscountCode && rawDiscountCode.length > 0) {
+        const codeN = rawDiscountCode.toUpperCase();
+        const dc = await storage.getDiscountCodeByCode(codeN, tx);
+        if (!dc) {
+          throw Object.assign(new Error("discount_unknown"), { __discountReason: "Ukjent rabatt-kode" });
+        }
+        const now = Date.now();
+        if (!dc.isActive) throw Object.assign(new Error("discount_inactive"), { __discountReason: "Koden er pauset" });
+        if (dc.startsAt && dc.startsAt.getTime() > now) throw Object.assign(new Error("discount_not_started"), { __discountReason: "Koden er ikke aktiv enda" });
+        if (dc.expiresAt && dc.expiresAt.getTime() < now) throw Object.assign(new Error("discount_expired"), { __discountReason: "Koden er utløpt" });
+        if (dc.minOrderValue && finalOrderValue < dc.minOrderValue) {
+          throw Object.assign(new Error("discount_min_order"), { __discountReason: `Krever minst kr ${dc.minOrderValue} i ordre` });
+        }
+        if (dc.frontId && dc.frontId !== (input.frontId ?? null)) {
+          throw Object.assign(new Error("discount_front"), { __discountReason: "Koden gjelder ikke denne fronten" });
+        }
+        const scopeIds = (dc.scopeIds ?? []) as string[];
+        if (dc.scope === "products" && scopeIds.length > 0) {
+          const itemProductIds = input.items.map((i) => i.productId).filter((id): id is string => !!id);
+          if (!itemProductIds.some((id) => scopeIds.includes(id))) {
+            throw Object.assign(new Error("discount_product_scope"), { __discountReason: "Koden gjelder ingen av produktene i kurven" });
+          }
+        }
+        // Fail closed: kategori-scope kan ikke verifiseres server-side uten
+        // produkt→kategori-mapping, så vi avviser slike koder ved submit.
+        if (dc.scope === "categories" && scopeIds.length > 0) {
+          throw Object.assign(new Error("discount_category_scope"), { __discountReason: "Kategori-baserte koder kan ikke innløses i denne kassen" });
+        }
+
+        let amount = 0;
+        if (dc.discountType === "percentage") {
+          amount = Math.round((finalOrderValue * dc.discountValue) / 100);
+        } else if (dc.discountType === "fixed_amount") {
+          amount = Math.min(dc.discountValue, finalOrderValue);
+        }
+        const isFreeShipping = dc.discountType === "free_shipping";
+
+        const incremented = await storage.incrementDiscountCodeUsesAtomic(dc.id, tx);
+        if (!incremented) {
+          throw Object.assign(new Error("discount_exhausted"), { __discountReason: "Koden er ikke lenger tilgjengelig" });
+        }
+        discountSnapshot = { code: dc.code, amount, freeShipping: isFreeShipping };
+        finalOrderValue = Math.max(0, finalOrderValue - amount);
+      }
+
+      const [row] = await tx.insert(orders).values({
+        ...orderInsert,
+        orderValue: finalOrderValue,
+        discountCode: discountSnapshot?.code ?? null,
+        discountAmount: discountSnapshot?.amount ?? 0,
+        freeShipping: discountSnapshot?.freeShipping ?? false,
+      }).returning({ id: orders.id });
       const orderId = row.id;
 
       // Oppdater debit-raden med ekte orderId så ledgeren refererer
@@ -589,6 +649,11 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
       return orderId;
     });
   } catch (err) {
+    const reason = (err as { __discountReason?: string } | null)?.__discountReason;
+    if (typeof reason === "string") {
+      await logAttempt(input, ctx, "rate_limited", `discount_invalid:${(err as Error).message}`);
+      return { ok: false, httpStatus: 400, code: "discount_invalid", message: reason };
+    }
     logger.error("CheckoutPipeline", "Atomic order create failed", {
       error: err instanceof Error ? err.message : String(err),
     });

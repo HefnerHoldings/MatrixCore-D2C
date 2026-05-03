@@ -373,6 +373,78 @@ export function registerOrderRoutes(app: Express) {
         orderItemValues[0].unitPrice = ORDER_TOTAL_KR;
       }
 
+      // Discount-kode: re-valider server-side (orderTotal er i øre i
+      // discount_codes-tabellen, mens orderValue her er i kroner). Faktisk
+      // innløsning (atomisk usesCount-inkrement) skjer inne i ordre-tx.
+      let discountSnapshot: { id: string; code: string; amountKr: number; freeShipping: boolean } | null = null;
+      const rawDiscountCode = parsed.data.discountCode?.trim();
+      if (rawDiscountCode && rawDiscountCode.length > 0) {
+        if (wantsSubscription || resolvedOffer || fallbackPlan) {
+          if (loyaltyRedeem.ledgerId) {
+            const { refundReservation } = await import("../services/loyalty-service");
+            await refundReservation({
+              ledgerId: loyaltyRedeem.ledgerId,
+              customerId: customer.id,
+              points: loyaltyRedeem.pointsToRedeem,
+              reason: "Rabattkode ikke støttet på abonnement",
+            }).catch(() => { /* ignore */ });
+          }
+          return res.status(400).json({ error: "Rabattkoder støttes kun på engangskjøp" });
+        }
+        const codeN = rawDiscountCode.toUpperCase();
+        const dc = await storage.getDiscountCodeByCode(codeN);
+        const orderTotalOre = ORDER_TOTAL_KR * 100;
+        const now = Date.now();
+        const reject = (msg: string) => {
+          if (loyaltyRedeem.ledgerId) {
+            void import("../services/loyalty-service").then(({ refundReservation }) =>
+              refundReservation({
+                ledgerId: loyaltyRedeem.ledgerId!,
+                customerId: customer.id,
+                points: loyaltyRedeem.pointsToRedeem,
+                reason: "Rabattkode avvist",
+              }).catch(() => { /* ignore */ }),
+            );
+          }
+          return res.status(400).json({ error: msg });
+        };
+        if (!dc) return reject("Ukjent rabatt-kode");
+        if (!dc.isActive) return reject("Koden er pauset");
+        if (dc.startsAt && dc.startsAt.getTime() > now) return reject("Koden er ikke aktiv enda");
+        if (dc.expiresAt && dc.expiresAt.getTime() < now) return reject("Koden er utløpt");
+        if (dc.minOrderValue && orderTotalOre < dc.minOrderValue) {
+          return reject(`Krever minst kr ${Math.floor(dc.minOrderValue / 100)} i ordre`);
+        }
+        const scopeIds = (dc.scopeIds ?? []) as string[];
+        if (dc.scope === "products" && scopeIds.length > 0) {
+          if (!lineProduct?.id || !scopeIds.includes(lineProduct.id)) {
+            return reject("Koden gjelder ingen av produktene i kurven");
+          }
+        }
+        // Fail closed på kategori-scope: krever produkt→kategori-mapping
+        // som ikke finnes i denne kassen.
+        if (dc.scope === "categories" && scopeIds.length > 0) {
+          return reject("Kategori-baserte koder kan ikke innløses i denne kassen");
+        }
+        let discountOre = 0;
+        if (dc.discountType === "percentage") {
+          discountOre = Math.round((orderTotalOre * dc.discountValue) / 100);
+        } else if (dc.discountType === "fixed_amount") {
+          discountOre = Math.min(dc.discountValue, orderTotalOre);
+        }
+        const isFreeShipping = dc.discountType === "free_shipping";
+        const discountKr = Math.floor(discountOre / 100);
+        if (discountKr > 0) {
+          ORDER_TOTAL_KR = Math.max(0, ORDER_TOTAL_KR - discountKr);
+          orderInsertValues.orderValue = ORDER_TOTAL_KR;
+          orderItemValues[0].unitPrice = ORDER_TOTAL_KR;
+        }
+        discountSnapshot = { id: dc.id, code: dc.code, amountKr: discountKr, freeShipping: isFreeShipping };
+        (orderInsertValues as Record<string, unknown>).discountCode = dc.code;
+        (orderInsertValues as Record<string, unknown>).discountAmount = discountKr;
+        (orderInsertValues as Record<string, unknown>).freeShipping = isFreeShipping;
+      }
+
       let localOrder: Awaited<ReturnType<typeof storage.createOrder>>;
       let openedSubscriptionId: string | null = null;
       let openedSubscriptionCampaign: { id: string; slug: string; name: string } | null = null;
@@ -454,7 +526,23 @@ export function registerOrderRoutes(app: Express) {
         }
       } else {
         try {
-          localOrder = await storage.createOrder(orderInsertValues);
+          if (discountSnapshot) {
+            // Atomisk: increment usesCount + insert order + items i samme tx
+            // så et eventuelt rollback fjerner usesCount-inkrementet også.
+            localOrder = await db.transaction(async (tx) => {
+              const incremented = await storage.incrementDiscountCodeUsesAtomic(discountSnapshot!.id, tx);
+              if (!incremented) {
+                throw Object.assign(new Error("discount_exhausted"), { __discountReason: "Koden er ikke lenger tilgjengelig" });
+              }
+              const [created] = await tx.insert(orders).values(orderInsertValues).returning();
+              await tx.insert(orderItems).values(
+                orderItemValues.map(i => ({ ...i, orderId: created.id })),
+              );
+              return created;
+            });
+          } else {
+            localOrder = await storage.createOrder(orderInsertValues);
+          }
         } catch (err) {
           if (loyaltyRedeem.ledgerId) {
             const { refundReservation } = await import("../services/loyalty-service");
@@ -469,14 +557,20 @@ export function registerOrderRoutes(app: Express) {
               });
             });
           }
+          const reason = (err as { __discountReason?: string } | null)?.__discountReason;
+          if (typeof reason === "string") {
+            return res.status(400).json({ error: reason });
+          }
           throw err;
         }
-        try {
-          await storage.createOrderItems(orderItemValues.map(i => ({ ...i, orderId: localOrder.id })));
-        } catch (err) {
-          logger.error("Order", `Failed to insert order_items for order ${localOrder.id}`, {
-            error: err instanceof Error ? err.message : String(err),
-          });
+        if (!discountSnapshot) {
+          try {
+            await storage.createOrderItems(orderItemValues.map(i => ({ ...i, orderId: localOrder.id })));
+          } catch (err) {
+            logger.error("Order", `Failed to insert order_items for order ${localOrder.id}`, {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
         }
       }
 
