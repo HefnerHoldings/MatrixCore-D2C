@@ -34,6 +34,7 @@ import {
   trackingEventRequest,
   quizAnswerSubmitRequest,
   quizAnswerSubmitResponse,
+  quizPublicResponse,
   type QuizAnswerSubmitRequest,
   cookieBannerConfig,
   bundleListResponse,
@@ -346,7 +347,12 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     trackEvent: (body: TrackingEventRequest) =>
       post(STOREFRONT_ROUTES.trackingEvent.path, body, trackingEventRequest, z.unknown()),
 
-    // ---- Quiz (Task #772) ----
+    // ---- Quiz (Task #772 + #781) ----
+    getQuiz: (quizSlug: string) =>
+      get(
+        STOREFRONT_ROUTES.quizBySlug.path.replace(":slug", encodeURIComponent(quizSlug)),
+        quizPublicResponse,
+      ),
     submitQuizAnswers: (body: QuizAnswerSubmitRequest) =>
       post(
         STOREFRONT_ROUTES.quizAnswers.path,

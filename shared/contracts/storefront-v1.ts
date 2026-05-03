@@ -446,13 +446,76 @@ export const segmentHeroResponse = z.object({
 export type SegmentHeroResponse = z.infer<typeof segmentHeroResponse>;
 
 // ---------------------------------------------------------------------
-// (l) Quiz — produktquiz med svar-persist (Task #772)
+// (l) Quiz — produktquiz med svar-persist (Task #772) + admin-konfig
+// (Task #781). Spørsmål, svar-alternativer og resultat-mapping styres
+// fra admin-panelet (front_conversion_config.payload).
 // ---------------------------------------------------------------------
 export const quizAnswerEntry = z.object({
   questionId: z.string().min(1).max(120),
   value: z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
 });
 export type QuizAnswerEntry = z.infer<typeof quizAnswerEntry>;
+
+export const quizQuestionOption = z.object({
+  value: z.string().min(1).max(120),
+  label: z.string().min(1).max(200),
+});
+export type QuizQuestionOption = z.infer<typeof quizQuestionOption>;
+
+export const quizQuestion = z.object({
+  id: z.string().min(1).max(120),
+  prompt: z.string().min(1).max(400),
+  options: z.array(quizQuestionOption).min(2).max(10),
+});
+export type QuizQuestion = z.infer<typeof quizQuestion>;
+
+// Resultat-regel: alle "match"-paret i `when` må være sanne for at
+// regelen treffer. Første treff vinner. Bruk tom `when`-array for en
+// generell fallback-regel.
+export const quizResultRule = z.object({
+  when: z.array(z.object({
+    questionId: z.string().min(1).max(120),
+    value: z.string().min(1).max(120),
+  })).max(20),
+  productSlug: slug,
+  headline: z.string().max(200).nullable().optional(),
+  body: z.string().max(800).nullable().optional(),
+});
+export type QuizResultRule = z.infer<typeof quizResultRule>;
+
+export const quizDefinition = z.object({
+  slug,
+  title: z.string().min(1).max(200),
+  intro: z.string().max(800).nullable().optional(),
+  questions: z.array(quizQuestion).min(1).max(20),
+  results: z.array(quizResultRule).max(40),
+  defaultProductSlug: slug.nullable().optional(),
+});
+export type QuizDefinition = z.infer<typeof quizDefinition>;
+
+export const quizConfig = z.object({
+  enabled: z.boolean(),
+  quizzes: z.array(quizDefinition).max(20),
+});
+export type QuizConfig = z.infer<typeof quizConfig>;
+
+// Public storefront-respons for én quiz. `results` er bevisst utelatt —
+// vi vil ikke avsløre mapping-tabellen i klienten. Anbefalingen
+// returneres av POST /quiz/answers etter innsending.
+export const quizPublicResponse = z.object({
+  slug,
+  title: z.string(),
+  intro: z.string().nullable(),
+  questions: z.array(quizQuestion),
+});
+export type QuizPublicResponse = z.infer<typeof quizPublicResponse>;
+
+export const quizRecommendation = z.object({
+  productSlug: slug,
+  headline: z.string().nullable(),
+  body: z.string().nullable(),
+});
+export type QuizRecommendation = z.infer<typeof quizRecommendation>;
 
 export const quizAnswerSubmitRequest = z.object({
   quizSlug: slug,
@@ -464,6 +527,7 @@ export type QuizAnswerSubmitRequest = z.infer<typeof quizAnswerSubmitRequest>;
 export const quizAnswerSubmitResponse = z.object({
   ok: z.literal(true),
   answerId: uuid,
+  recommendation: quizRecommendation.nullable().optional(),
 });
 export type QuizAnswerSubmitResponse = z.infer<typeof quizAnswerSubmitResponse>;
 
@@ -513,6 +577,7 @@ export const STOREFRONT_ROUTES = {
 
   // Quiz (l)
   quizAnswers:        { method: "POST", path: "/quiz/answers" },
+  quizBySlug:         { method: "GET",  path: "/quiz/:slug" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
@@ -532,6 +597,7 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   exitIntentLead:     "exit_intent",
   segmentHero:        "segment_personalization",
   quizAnswers:        "quiz",
+  quizBySlug:         "quiz",
 };
 
 // Exit-intent lead-capture: e-post + valgfri kode-referanse. Server

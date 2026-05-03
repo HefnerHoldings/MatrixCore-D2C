@@ -19,6 +19,46 @@ const submitQuizAnswersMock = vi.fn(async (_body: unknown) => ({
   quizSlug: "skintype",
 }));
 
+const getQuizMock = vi.fn(async (_slug: string) => ({
+  slug: "skintype",
+  title: "Finn riktig produkt",
+  intro: "Test-intro",
+  questions: [
+    {
+      id: "skin-type",
+      prompt: "Hudtype?",
+      options: [
+        { value: "dry", label: "Tørr" },
+        { value: "normal", label: "Normal" },
+      ],
+    },
+    {
+      id: "tan-shade",
+      prompt: "Ønsket tan?",
+      options: [
+        { value: "light", label: "Lys" },
+        { value: "medium", label: "Medium" },
+      ],
+    },
+    {
+      id: "frequency",
+      prompt: "Hvor ofte?",
+      options: [
+        { value: "weekly", label: "Ukentlig" },
+        { value: "monthly", label: "Månedlig" },
+      ],
+    },
+    {
+      id: "scent",
+      prompt: "Med duft?",
+      options: [
+        { value: "yes", label: "Ja" },
+        { value: "no", label: "Nei" },
+      ],
+    },
+  ],
+}));
+
 vi.mock("@/lib/sdk", () => ({
   sdk: {
     getCapabilities: vi.fn(async () => ({
@@ -27,6 +67,7 @@ vi.mock("@/lib/sdk", () => ({
       features: { quiz: true },
       disabledMessages: {},
     })),
+    getQuiz: (slug: string) => getQuizMock(slug),
     submitQuizAnswers: (body: unknown) => submitQuizAnswersMock(body),
   },
 }));
@@ -169,6 +210,9 @@ describe("Quiz-side", () => {
 
     renderAt("/quiz", <Quiz />);
 
+    await waitFor(() => {
+      expect(screen.getByTestId("button-quiz-option-skin-type-dry")).toBeInTheDocument();
+    });
     fireEvent.click(screen.getByTestId("button-quiz-option-skin-type-dry"));
     fireEvent.click(screen.getByTestId("button-quiz-next"));
     fireEvent.click(screen.getByTestId("button-quiz-option-tan-shade-medium"));
@@ -210,6 +254,9 @@ describe("Quiz-side", () => {
     submitQuizAnswersMock.mockRejectedValueOnce(new FeatureDisabledError("quiz", "demo"));
 
     renderAt("/quiz", <Quiz />);
+    await waitFor(() => {
+      expect(screen.getByTestId("button-quiz-option-skin-type-dry")).toBeInTheDocument();
+    });
     fireEvent.click(screen.getByTestId("button-quiz-option-skin-type-dry"));
     fireEvent.click(screen.getByTestId("button-quiz-next"));
     fireEvent.click(screen.getByTestId("button-quiz-option-tan-shade-medium"));

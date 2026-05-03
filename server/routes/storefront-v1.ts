@@ -72,8 +72,12 @@ import {
   segmentKey as segmentKeySchema,
   quizAnswerSubmitRequest,
   quizAnswerSubmitResponse,
+  quizPublicResponse,
   type ExitIntentConfig,
   type SegmentHeroVariant,
+  type QuizConfig,
+  type QuizDefinition,
+  type QuizRecommendation,
 } from "@shared/contracts/storefront-v1";
 import { quizAnswers as quizAnswersTable } from "@shared/schema";
 import { ensureQuizAnswersTable } from "../services/quiz-answers-ensure";
@@ -1273,14 +1277,69 @@ export function registerStorefrontV1Routes(app: Express): void {
   );
 
   // -----------------------------------------------------------------
-  // (l) Quiz — gated på `quiz` (Task #772)
+  // (l) Quiz — gated på `quiz` (Task #772 + #781)
   //
-  // Klient (storefront Quiz-side) sender hele svar-arrayet på slutten av
-  // flyten. Vi persisterer ett svar-løp som JSON i `quiz_answers` slik
-  // at admin kan lese og analysere senere uten kontrakts-endring. Når
-  // brukeren er innlogget, kobles svaret mot kunden — ellers bruker vi
-  // en valgfri client-side `sessionToken` for å gruppere anonyme svar.
+  // GET /quiz/:slug returnerer admin-konfigurert spørsmåls-katalog
+  // (front_conversion_config.payload med config_key="quiz"). Resultat-
+  // mapping (svar → produkt) avsløres ikke i public response — den
+  // brukes server-side i POST /quiz/answers for å regne ut anbefalingen.
+  //
+  // POST /quiz/answers persisterer svar-løpet som før, men returnerer i
+  // tillegg første matchende `result`-regel (`recommendation`) slik at
+  // klienten kan rendre `quiz-result`-sloten uten ekstra round-trip.
   // -----------------------------------------------------------------
+  function findQuizDefinition(cfg: QuizConfig | null, quizSlug: string): QuizDefinition | null {
+    if (!cfg || cfg.enabled === false) return null;
+    return cfg.quizzes.find((q) => q.slug === quizSlug) ?? null;
+  }
+
+  function computeRecommendation(
+    quiz: QuizDefinition,
+    answers: ReadonlyArray<{ questionId: string; value: unknown }>,
+  ): QuizRecommendation | null {
+    const answerMap = new Map<string, string>();
+    for (const a of answers) {
+      if (typeof a.value === "string") answerMap.set(a.questionId, a.value);
+    }
+    for (const rule of quiz.results) {
+      const matches = rule.when.every((cond) => answerMap.get(cond.questionId) === cond.value);
+      if (matches) {
+        return {
+          productSlug: rule.productSlug,
+          headline: rule.headline ?? null,
+          body: rule.body ?? null,
+        };
+      }
+    }
+    if (quiz.defaultProductSlug) {
+      return { productSlug: quiz.defaultProductSlug, headline: null, body: null };
+    }
+    return null;
+  }
+
+  app.get(
+    `${base}/quiz/:slug`,
+    requireFrontFeature("quiz"),
+    async (req: Request, res: Response) => {
+      try {
+        const quizSlug = req.params.slug;
+        if (!quizSlug || quizSlug.length > 160) return badRequest(res, "Ugyldig quiz-slug");
+        const cfg = (await readConversionConfig(frontIdOf(req), "quiz")) as QuizConfig | null;
+        const quiz = findQuizDefinition(cfg, quizSlug);
+        if (!quiz) return notFound(res, "quiz_not_found");
+        ok(res, quizPublicResponse, {
+          slug: quiz.slug,
+          title: quiz.title,
+          intro: quiz.intro ?? null,
+          questions: quiz.questions,
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /quiz/:slug feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
   app.post(
     `${base}/quiz/answers`,
     requireFrontFeature("quiz"),
@@ -1302,7 +1361,21 @@ export function registerStorefrontV1Routes(app: Express): void {
             answers: parsed.data.answers,
           })
           .returning({ id: quizAnswersTable.id });
-        ok(res, quizAnswerSubmitResponse, { ok: true, answerId: row.id });
+
+        let recommendation: QuizRecommendation | null = null;
+        try {
+          const cfg = (await readConversionConfig(frontId, "quiz")) as QuizConfig | null;
+          const quiz = findQuizDefinition(cfg, parsed.data.quizSlug);
+          if (quiz) recommendation = computeRecommendation(quiz, parsed.data.answers);
+        } catch (e) {
+          logger.warn("StorefrontV1", "quiz-recommendation feilet", { error: String(e) });
+        }
+
+        ok(res, quizAnswerSubmitResponse, {
+          ok: true,
+          answerId: row.id,
+          recommendation,
+        });
       } catch (err) {
         logger.error("StorefrontV1", "POST /quiz/answers feilet", { error: String(err) });
         res.status(500).json({ error: "internal_error" });

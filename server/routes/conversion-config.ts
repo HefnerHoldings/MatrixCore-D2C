@@ -10,7 +10,7 @@ import { db } from "../db";
 import { logger } from "../logger";
 import { requireAdmin } from "../auth";
 import { frontConversionConfig } from "@shared/schema";
-import { exitIntentConfig, segmentHeroVariant } from "@shared/contracts/storefront-v1";
+import { exitIntentConfig, segmentHeroVariant, quizConfig } from "@shared/contracts/storefront-v1";
 import { ensureConversionConfigTable } from "../services/conversion-config-ensure";
 import { markSlotConfigured } from "../services/design-progress-scanner";
 
@@ -28,11 +28,12 @@ const segmentHeroPayload = z.object({
 const PAYLOAD_SCHEMAS = {
   exit_intent: exitIntentConfig,
   segment_hero: segmentHeroPayload,
+  quiz: quizConfig,
 } as const;
 type ConfigKey = keyof typeof PAYLOAD_SCHEMAS;
 
 function isConfigKey(s: string): s is ConfigKey {
-  return s === "exit_intent" || s === "segment_hero";
+  return s === "exit_intent" || s === "segment_hero" || s === "quiz";
 }
 
 async function loadConfig(frontId: string | null, key: ConfigKey): Promise<unknown | null> {
@@ -61,7 +62,8 @@ export function registerConversionConfigRoutes(app: Express): void {
       const frontId = (req.query.frontId as string | undefined) || null;
       const exit = await readConversionConfig(frontId, "exit_intent");
       const hero = await readConversionConfig(frontId, "segment_hero");
-      res.json({ frontId, exit_intent: exit, segment_hero: hero });
+      const quiz = await readConversionConfig(frontId, "quiz");
+      res.json({ frontId, exit_intent: exit, segment_hero: hero, quiz });
     } catch (err) {
       logger.error(TAG, "GET conversion-config failed", { err: String(err) });
       res.status(500).json({ error: "internal_error" });

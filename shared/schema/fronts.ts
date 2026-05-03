@@ -883,7 +883,7 @@ export type FrontFeatureFlagEvent = typeof frontFeatureFlagEvents.$inferSelect;
 // payload er fritt strukturert — kontrakt-typene i
 // `shared/contracts/storefront-v1.ts` definerer den faktiske formen.
 // =====================================================================
-export const FRONT_CONVERSION_CONFIG_KEYS = ["exit_intent", "segment_hero"] as const;
+export const FRONT_CONVERSION_CONFIG_KEYS = ["exit_intent", "segment_hero", "quiz"] as const;
 export type FrontConversionConfigKey = typeof FRONT_CONVERSION_CONFIG_KEYS[number];
 
 export const frontConversionConfig = pgTable("front_conversion_config", {
