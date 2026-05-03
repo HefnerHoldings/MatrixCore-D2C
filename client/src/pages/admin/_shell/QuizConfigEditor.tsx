@@ -20,12 +20,26 @@ type QuestionDraft = { id: string; prompt: string; options: OptionDraft[] };
 // Task #824 — Per-regel rabatt-konfig for Quiz-konverterings-trakten.
 // Når feltene er fylt ut og funnel-featuren er på, genererer backend en
 // engangs-kode i `discount_codes` og sender e-post via Resend.
-type DiscountDraft = {
-  enabled: boolean;
-  kind: "percent" | "fixed_ore";
+type DiscountKind = "percent" | "fixed_ore" | "free_shipping";
+// Task #839 — A/B-test-variant per regel. Når `variants` har ≥2 elementer
+// genererer backend en deterministisk hash per session og fordeler kunder
+// etter `weight`. Med ≤1 variant fungerer feltene som en vanlig single-
+// discount (root-feltene brukes).
+type DiscountVariantDraft = {
+  key: string;
+  weight: number;
+  kind: DiscountKind;
   value: number;
   hours: number;
   scope: "recommended_product" | "all";
+};
+type DiscountDraft = {
+  enabled: boolean;
+  kind: DiscountKind;
+  value: number;
+  hours: number;
+  scope: "recommended_product" | "all";
+  variants: DiscountVariantDraft[];
 };
 type RuleDraft = {
   when: Array<{ questionId: string; value: string }>;
@@ -41,6 +55,7 @@ const DEFAULT_DISCOUNT: DiscountDraft = {
   value: 10,
   hours: 24,
   scope: "recommended_product",
+  variants: [],
 };
 type QuizDraft = {
   slug: string;
@@ -101,16 +116,33 @@ function normalizeQuiz(q: Partial<QuizDraft>): QuizDraft {
       options: (qu.options ?? []).map((o) => ({ value: o.value ?? "", label: o.label ?? "" })),
     })),
     results: (q.results ?? []).map((r) => {
-      const rawDiscount = (r as { discount?: Partial<DiscountDraft> | null }).discount;
+      const rawDiscount = (r as { discount?: (Partial<DiscountDraft> & { variants?: Array<Partial<DiscountVariantDraft>> }) | null }).discount;
+      const normalizeKind = (k: unknown): DiscountKind =>
+        k === "fixed_ore" || k === "free_shipping" ? k : "percent";
+      const normalizeScope = (s: unknown): DiscountVariantDraft["scope"] =>
+        s === "all" ? "all" : "recommended_product";
+      const variants: DiscountVariantDraft[] = Array.isArray(rawDiscount?.variants)
+        ? rawDiscount!.variants!
+            .map((v, idx) => ({
+              key: typeof v?.key === "string" && v.key.trim() ? v.key.trim() : `v${idx + 1}`,
+              weight: typeof v?.weight === "number" && v.weight > 0 ? Math.floor(v.weight) : 1,
+              kind: normalizeKind(v?.kind),
+              value: typeof v?.value === "number" ? v.value : DEFAULT_DISCOUNT.value,
+              hours: typeof v?.hours === "number" ? v.hours : DEFAULT_DISCOUNT.hours,
+              scope: normalizeScope(v?.scope),
+            }))
+            .slice(0, 8)
+        : [];
       const discount: DiscountDraft = rawDiscount && typeof rawDiscount === "object"
         ? {
             enabled: true,
-            kind: rawDiscount.kind === "fixed_ore" ? "fixed_ore" : "percent",
+            kind: normalizeKind(rawDiscount.kind),
             value: typeof rawDiscount.value === "number" ? rawDiscount.value : DEFAULT_DISCOUNT.value,
             hours: typeof rawDiscount.hours === "number" ? rawDiscount.hours : DEFAULT_DISCOUNT.hours,
-            scope: rawDiscount.scope === "all" ? "all" : "recommended_product",
+            scope: normalizeScope(rawDiscount.scope),
+            variants,
           }
-        : { ...DEFAULT_DISCOUNT };
+        : { ...DEFAULT_DISCOUNT, variants: [] };
       return {
         when: (r.when ?? []).map((c) => ({ questionId: c.questionId ?? "", value: c.value ?? "" })),
         productSlug: r.productSlug ?? "",
@@ -219,7 +251,7 @@ export function QuizConfigEditor() {
   function addRule() {
     if (!active) return;
     updateActive({
-      results: [...active.results, { when: [], productSlug: "", headline: "", body: "", discount: { ...DEFAULT_DISCOUNT } }],
+      results: [...active.results, { when: [], productSlug: "", headline: "", body: "", discount: { ...DEFAULT_DISCOUNT, variants: [] } }],
     });
   }
 
@@ -227,6 +259,30 @@ export function QuizConfigEditor() {
     if (!active) return;
     const r = active.results[rIdx];
     updateRule(rIdx, { discount: { ...r.discount, ...patch } });
+  }
+
+  function addVariant(rIdx: number) {
+    if (!active) return;
+    const r = active.results[rIdx];
+    if (r.discount.variants.length >= 8) return;
+    const seed: DiscountVariantDraft = r.discount.variants.length === 0
+      ? { key: "kontroll", weight: 1, kind: r.discount.kind, value: r.discount.value, hours: r.discount.hours, scope: r.discount.scope }
+      : { key: `variant-${r.discount.variants.length + 1}`, weight: 1, kind: "percent", value: 10, hours: r.discount.hours, scope: r.discount.scope };
+    updateDiscount(rIdx, { variants: [...r.discount.variants, seed] });
+  }
+
+  function updateVariant(rIdx: number, vIdx: number, patch: Partial<DiscountVariantDraft>) {
+    if (!active) return;
+    const r = active.results[rIdx];
+    updateDiscount(rIdx, {
+      variants: r.discount.variants.map((v, i) => (i === vIdx ? { ...v, ...patch } : v)),
+    });
+  }
+
+  function removeVariant(rIdx: number, vIdx: number) {
+    if (!active) return;
+    const r = active.results[rIdx];
+    updateDiscount(rIdx, { variants: r.discount.variants.filter((_, i) => i !== vIdx) });
   }
 
   function updateRule(rIdx: number, patch: Partial<RuleDraft>) {
@@ -301,12 +357,29 @@ export function QuizConfigEditor() {
             headline: r.headline || null,
             body: r.body || null,
             // Task #824 — kontrakten godtar `null` for ikke-aktiv rabatt.
+            // Task #839 — variants er valgfri; tas kun med når ≥1 ikke-tom
+            // variant er definert. Backend bruker root-feltene som default
+            // når variants mangler eller er tom.
             discount: r.discount.enabled
               ? {
                   kind: r.discount.kind,
                   value: Math.max(0, Math.floor(r.discount.value || 0)),
                   hours: Math.min(168, Math.max(1, Math.floor(r.discount.hours || 1))),
                   scope: r.discount.scope,
+                  ...(r.discount.variants.length > 0
+                    ? {
+                        variants: r.discount.variants
+                          .filter((v) => v.key.trim().length > 0)
+                          .map((v) => ({
+                            key: v.key.trim().slice(0, 60),
+                            weight: Math.max(1, Math.min(1000, Math.floor(v.weight || 1))),
+                            kind: v.kind,
+                            value: Math.max(0, Math.floor(v.value || 0)),
+                            hours: Math.min(168, Math.max(1, Math.floor(v.hours || 1))),
+                            scope: v.scope,
+                          })),
+                      }
+                    : {}),
                 }
               : null,
           })),
@@ -616,11 +689,16 @@ export function QuizConfigEditor() {
                           >
                             <option value="percent">Prosent</option>
                             <option value="fixed_ore">Fast beløp (øre)</option>
+                            <option value="free_shipping">Gratis frakt</option>
                           </select>
                         </div>
                         <div>
                           <Label className="text-[11px]">
-                            {r.discount.kind === "percent" ? "Verdi (%)" : "Verdi (øre)"}
+                            {r.discount.kind === "percent"
+                              ? "Verdi (%)"
+                              : r.discount.kind === "free_shipping"
+                                ? "Verdi (ignoreres)"
+                                : "Verdi (øre)"}
                           </Label>
                           <Input
                             data-testid={`input-rule-discount-value-${rIdx}`}
@@ -628,6 +706,7 @@ export function QuizConfigEditor() {
                             min={0}
                             value={r.discount.value}
                             onChange={(e) => updateDiscount(rIdx, { value: Number(e.target.value) })}
+                            disabled={r.discount.kind === "free_shipping"}
                           />
                         </div>
                         <div>
@@ -652,6 +731,116 @@ export function QuizConfigEditor() {
                             <option value="recommended_product">Kun anbefalt produkt</option>
                             <option value="all">Hele kassen</option>
                           </select>
+                        </div>
+                        <div className="col-span-2 mt-2 border-t pt-2">
+                          <div className="flex items-center justify-between mb-1">
+                            <Label className="text-[11px] font-semibold">
+                              A/B-test-varianter ({r.discount.variants.length})
+                            </Label>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              data-testid={`button-add-variant-${rIdx}`}
+                              onClick={() => addVariant(rIdx)}
+                              disabled={r.discount.variants.length >= 8}
+                            >
+                              + Legg til variant
+                            </Button>
+                          </div>
+                          <p className="text-[10px] text-muted-foreground mb-2">
+                            Trenger ≥2 varianter for å aktivere fordeling. Vekt avgjør sannsynlighet
+                            (deterministisk per session-token).
+                          </p>
+                          {r.discount.variants.map((v, vIdx) => (
+                            <div
+                              key={vIdx}
+                              className="grid grid-cols-12 gap-1 items-end mb-1"
+                              data-testid={`row-variant-${rIdx}-${vIdx}`}
+                            >
+                              <div className="col-span-3">
+                                <Label className="text-[10px]">Nøkkel</Label>
+                                <Input
+                                  className="h-8 text-[11px]"
+                                  data-testid={`input-variant-key-${rIdx}-${vIdx}`}
+                                  value={v.key}
+                                  onChange={(e) => updateVariant(rIdx, vIdx, { key: e.target.value })}
+                                />
+                              </div>
+                              <div className="col-span-1">
+                                <Label className="text-[10px]">Vekt</Label>
+                                <Input
+                                  className="h-8 text-[11px]"
+                                  data-testid={`input-variant-weight-${rIdx}-${vIdx}`}
+                                  type="number"
+                                  min={1}
+                                  value={v.weight}
+                                  onChange={(e) => updateVariant(rIdx, vIdx, { weight: Number(e.target.value) })}
+                                />
+                              </div>
+                              <div className="col-span-2">
+                                <Label className="text-[10px]">Type</Label>
+                                <select
+                                  className="h-8 border rounded px-1 text-[11px] w-full"
+                                  data-testid={`select-variant-kind-${rIdx}-${vIdx}`}
+                                  value={v.kind}
+                                  onChange={(e) => updateVariant(rIdx, vIdx, { kind: e.target.value as DiscountKind })}
+                                >
+                                  <option value="percent">%</option>
+                                  <option value="fixed_ore">øre</option>
+                                  <option value="free_shipping">frakt</option>
+                                </select>
+                              </div>
+                              <div className="col-span-2">
+                                <Label className="text-[10px]">Verdi</Label>
+                                <Input
+                                  className="h-8 text-[11px]"
+                                  data-testid={`input-variant-value-${rIdx}-${vIdx}`}
+                                  type="number"
+                                  min={0}
+                                  value={v.value}
+                                  onChange={(e) => updateVariant(rIdx, vIdx, { value: Number(e.target.value) })}
+                                  disabled={v.kind === "free_shipping"}
+                                />
+                              </div>
+                              <div className="col-span-1">
+                                <Label className="text-[10px]">Timer</Label>
+                                <Input
+                                  className="h-8 text-[11px]"
+                                  data-testid={`input-variant-hours-${rIdx}-${vIdx}`}
+                                  type="number"
+                                  min={1}
+                                  max={168}
+                                  value={v.hours}
+                                  onChange={(e) => updateVariant(rIdx, vIdx, { hours: Number(e.target.value) })}
+                                />
+                              </div>
+                              <div className="col-span-2">
+                                <Label className="text-[10px]">Scope</Label>
+                                <select
+                                  className="h-8 border rounded px-1 text-[11px] w-full"
+                                  data-testid={`select-variant-scope-${rIdx}-${vIdx}`}
+                                  value={v.scope}
+                                  onChange={(e) => updateVariant(rIdx, vIdx, { scope: e.target.value as DiscountVariantDraft["scope"] })}
+                                >
+                                  <option value="recommended_product">prod</option>
+                                  <option value="all">alt</option>
+                                </select>
+                              </div>
+                              <div className="col-span-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-8 px-2 text-[11px]"
+                                  data-testid={`button-remove-variant-${rIdx}-${vIdx}`}
+                                  onClick={() => removeVariant(rIdx, vIdx)}
+                                >
+                                  ✕
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}

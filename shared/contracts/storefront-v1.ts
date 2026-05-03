@@ -501,14 +501,36 @@ export type QuizQuestion = z.infer<typeof quizQuestion>;
 // generell fallback-regel.
 // Task #824 — Per-regel rabatt-konfig for Quiz-konverterings-trakten.
 // `kind=percent` → `value` er prosent (0-100). `kind=fixed_ore` → `value`
-// er øre (heltall). `hours` styrer hvor lenge den auto-genererte koden
-// gjelder fra utstedelse. `scope=recommended_product` snevrer koden inn
-// til det anbefalte produktet; `scope=all` tillater bruk på hele kassen.
-export const quizDiscount = z.object({
-  kind: z.enum(["percent", "fixed_ore"]),
+// er øre (heltall). `kind=free_shipping` → `value` ignoreres (sett 0).
+// `hours` styrer hvor lenge den auto-genererte koden gjelder fra
+// utstedelse. `scope=recommended_product` snevrer koden inn til det
+// anbefalte produktet; `scope=all` tillater bruk på hele kassen.
+//
+// Task #839 — A/B-test av tilbud: hvis `variants` er satt og ikke-tom,
+// velger backend en variant deterministisk basert på sessionToken-hash
+// (vektet etter `weight`). De ytre kind/value/hours/scope-feltene
+// brukes som default når variants mangler. variantKey persisteres på
+// quiz_recommendation_offers.variant_key så admin-rapporten kan bryte
+// ned konverteringen per variant.
+export const quizDiscountKind = z.enum(["percent", "fixed_ore", "free_shipping"]);
+export type QuizDiscountKind = z.infer<typeof quizDiscountKind>;
+
+export const quizDiscountVariant = z.object({
+  key: z.string().min(1).max(60),
+  weight: z.number().int().positive().max(1000),
+  kind: quizDiscountKind,
   value: z.number().int().nonnegative().max(1_000_000),
   hours: z.number().int().min(1).max(168),
   scope: z.enum(["recommended_product", "all"]).default("recommended_product"),
+});
+export type QuizDiscountVariant = z.infer<typeof quizDiscountVariant>;
+
+export const quizDiscount = z.object({
+  kind: quizDiscountKind,
+  value: z.number().int().nonnegative().max(1_000_000),
+  hours: z.number().int().min(1).max(168),
+  scope: z.enum(["recommended_product", "all"]).default("recommended_product"),
+  variants: z.array(quizDiscountVariant).max(8).optional(),
 });
 export type QuizDiscount = z.infer<typeof quizDiscount>;
 
@@ -586,10 +608,13 @@ export type QuizAnswerSubmitRequest = z.infer<typeof quizAnswerSubmitRequest>;
 // regelen som matchet hadde `discount`-konfig + funnel-featuren er på.
 export const quizDiscountAward = z.object({
   code: z.string().min(1).max(64),
-  kind: z.enum(["percent", "fixed_ore"]),
+  kind: quizDiscountKind,
   value: z.number().int().nonnegative(),
   expiresAt: z.string(),
   emailStatus: z.enum(["sent", "skipped", "failed", "queued"]),
+  // Task #839 — variantKey er satt når regelen hadde A/B-varianter.
+  // null/utelatt når fronten kjører single-discount.
+  variantKey: z.string().min(1).max(60).nullable().optional(),
 });
 export type QuizDiscountAward = z.infer<typeof quizDiscountAward>;
 

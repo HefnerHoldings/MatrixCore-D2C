@@ -44,6 +44,7 @@ interface OfferRow {
   discountCode: string;
   discountKind: string;
   discountValue: number;
+  variantKey: string | null;
   customerEmail: string | null;
   marketingConsent: boolean;
   emailStatus: string;
@@ -286,6 +287,116 @@ async function loadAnswerCombinationBreakdown(args: {
     .slice(0, 20);
 }
 
+// Task #839 — A/B-test-rapport per variant. Vi grupperer offers per
+// (quizSlug, variantKey), teller utstedte og innløste, summerer omsetning,
+// og kjører en enkel two-proportion z-test mot baseline-varianten
+// (`isBaseline`). p-verdi < 0.05 → signifikant. Kvinne-tallet er
+// approksimasjon (normal-fordeling) — godt nok som indikator, ikke som
+// klinisk bevis.
+interface VariantRow {
+  quizSlug: string;
+  variantKey: string;
+  offers: number;
+  redeemed: number;
+  revenueOre: number;
+  conversionRate: number;
+  isBaseline: boolean;
+  // Z-statistikk + tosidig p-verdi vs baseline. Null for baseline selv.
+  zScore: number | null;
+  pValue: number | null;
+  significant: boolean;
+}
+
+// Two-proportion z-test (tosidig). Returnerer null hvis varians = 0.
+function twoProportionZ(
+  successA: number, totalA: number,
+  successB: number, totalB: number,
+): { z: number; p: number } | null {
+  if (totalA <= 0 || totalB <= 0) return null;
+  const pA = successA / totalA;
+  const pB = successB / totalB;
+  const pPool = (successA + successB) / (totalA + totalB);
+  const variance = pPool * (1 - pPool) * (1 / totalA + 1 / totalB);
+  if (variance <= 0) return null;
+  const z = (pA - pB) / Math.sqrt(variance);
+  // Tosidig p-verdi via standard-normal-CDF-approksimasjon (Abramowitz/Stegun).
+  const absZ = Math.abs(z);
+  const t = 1 / (1 + 0.2316419 * absZ);
+  const d = 0.3989422804014327 * Math.exp((-absZ * absZ) / 2);
+  const p1 =
+    d *
+    t *
+    (0.319381530 +
+      t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  const p = 2 * p1; // tosidig
+  return { z, p: Math.min(1, Math.max(0, p)) };
+}
+
+function buildVariantBreakdown(
+  offers: OfferRow[],
+  revenueByOfferId: Map<string, number>,
+): VariantRow[] {
+  const grouped = new Map<string, { quizSlug: string; variantKey: string; offers: number; redeemed: number; revenueOre: number }>();
+  for (const o of offers) {
+    if (!o.variantKey) continue;
+    const key = `${o.quizSlug}::${o.variantKey}`;
+    let g = grouped.get(key);
+    if (!g) {
+      g = { quizSlug: o.quizSlug, variantKey: o.variantKey, offers: 0, redeemed: 0, revenueOre: 0 };
+      grouped.set(key, g);
+    }
+    g.offers += 1;
+    if (o.redeemedOrderId) {
+      g.redeemed += 1;
+      g.revenueOre += revenueByOfferId.get(o.id) ?? 0;
+    }
+  }
+  // Velg baseline per quiz: variant med flest tilbud (deterministisk
+  // tiebreak på alfabetisk variantKey). Beregn z/p mot baseline.
+  const byQuiz = new Map<string, Array<{ quizSlug: string; variantKey: string; offers: number; redeemed: number; revenueOre: number }>>();
+  for (const g of grouped.values()) {
+    const list = byQuiz.get(g.quizSlug) ?? [];
+    list.push(g);
+    byQuiz.set(g.quizSlug, list);
+  }
+  const out: VariantRow[] = [];
+  for (const [, list] of byQuiz) {
+    list.sort((a, b) => b.offers - a.offers || a.variantKey.localeCompare(b.variantKey));
+    const baseline = list[0];
+    for (const g of list) {
+      const isBaseline = g.variantKey === baseline.variantKey;
+      const conversionRate = g.offers > 0 ? g.redeemed / g.offers : 0;
+      let zScore: number | null = null;
+      let pValue: number | null = null;
+      if (!isBaseline) {
+        const z = twoProportionZ(g.redeemed, g.offers, baseline.redeemed, baseline.offers);
+        if (z) {
+          zScore = z.z;
+          pValue = z.p;
+        }
+      }
+      out.push({
+        quizSlug: g.quizSlug,
+        variantKey: g.variantKey,
+        offers: g.offers,
+        redeemed: g.redeemed,
+        revenueOre: g.revenueOre,
+        conversionRate,
+        isBaseline,
+        zScore,
+        pValue,
+        significant: pValue !== null && pValue < 0.05,
+      });
+    }
+  }
+  return out.sort(
+    (a, b) =>
+      a.quizSlug.localeCompare(b.quizSlug) ||
+      (b.isBaseline ? 1 : 0) - (a.isBaseline ? 1 : 0) ||
+      b.offers - a.offers,
+  );
+}
+
 function csvEscape(value: unknown): string {
   if (value === null || value === undefined) return "";
   const s = String(value);
@@ -314,6 +425,7 @@ export function registerQuizFunnelReportRoutes(app: Express): void {
       const { offers, startersByQuiz, completionsByQuiz, revenueByOfferId } = await loadFunnelData({ frontId, days });
       const { totals, perQuiz } = aggregate(offers, startersByQuiz, completionsByQuiz, revenueByOfferId);
       const topCombos = await loadAnswerCombinationBreakdown({ frontId, days, redeemedOnly: false });
+      const perVariant = buildVariantBreakdown(offers, revenueByOfferId);
 
       res.json({
         frontId,
@@ -322,6 +434,8 @@ export function registerQuizFunnelReportRoutes(app: Express): void {
         totals: { ...totals, revenueKr: totals.revenueOre / 100 },
         perQuiz: perQuiz.map((p) => ({ ...p, revenueKr: p.revenueOre / 100 })),
         topAnswerCombos: topCombos,
+        // Task #839 — A/B-test-bryt-ned per variant + signifikans.
+        perVariant,
         recent: offers.slice(0, 50).map((r) => ({
           id: r.id,
           quizSlug: r.quizSlug,
@@ -329,6 +443,7 @@ export function registerQuizFunnelReportRoutes(app: Express): void {
           discountCode: r.discountCode,
           discountKind: r.discountKind,
           discountValue: r.discountValue,
+          variantKey: r.variantKey,
           customerEmail: r.customerEmail,
           marketingConsent: r.marketingConsent,
           emailStatus: r.emailStatus,
@@ -361,7 +476,8 @@ export function registerQuizFunnelReportRoutes(app: Express): void {
       const { offers, revenueByOfferId } = await loadFunnelData({ frontId, days });
       const header = [
         "created_at", "quiz_slug", "product_slug", "discount_code",
-        "discount_kind", "discount_value", "customer_email", "marketing_consent",
+        "discount_kind", "discount_value", "variant_key",
+        "customer_email", "marketing_consent",
         "email_status", "reminder_email_status", "redeemed_order_id", "redeemed_at",
         "expires_at", "revenue_ore",
       ];
@@ -370,7 +486,8 @@ export function registerQuizFunnelReportRoutes(app: Express): void {
         lines.push([
           o.createdAt instanceof Date ? o.createdAt.toISOString() : String(o.createdAt),
           o.quizSlug, o.productSlug, o.discountCode,
-          o.discountKind, o.discountValue, o.customerEmail ?? "", o.marketingConsent ? "true" : "false",
+          o.discountKind, o.discountValue, o.variantKey ?? "",
+          o.customerEmail ?? "", o.marketingConsent ? "true" : "false",
           o.emailStatus, o.reminderEmailStatus ?? "", o.redeemedOrderId ?? "",
           o.redeemedAt ? (o.redeemedAt instanceof Date ? o.redeemedAt.toISOString() : String(o.redeemedAt)) : "",
           o.expiresAt instanceof Date ? o.expiresAt.toISOString() : String(o.expiresAt),

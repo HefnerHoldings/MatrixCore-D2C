@@ -12,7 +12,7 @@ import {
 import { logger } from "../logger";
 import { ensureQuizRecommendationOffersTable } from "./quiz-recommendation-offers-ensure";
 import { ensureDiscountCodeColumns } from "../storage/system";
-import type { QuizDiscount } from "@shared/contracts/storefront-v1";
+import type { QuizDiscount, QuizDiscountVariant } from "@shared/contracts/storefront-v1";
 
 const TAG = "QuizFunnel";
 
@@ -100,15 +100,47 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function formatDiscountValue(kind: "percent" | "fixed_ore", value: number): string {
+function formatDiscountValue(kind: "percent" | "fixed_ore" | "free_shipping", value: number): string {
   if (kind === "percent") return `${value} %`;
+  if (kind === "free_shipping") return "gratis frakt";
   return `kr ${(value / 100).toFixed(0)}`;
+}
+
+/**
+ * Task #839 — Velg A/B-variant deterministisk basert på sessionToken.
+ * Samme sessionToken → samme variant, alltid. Vekt-fordelingen følger
+ * `weight`-feltet (heltall) over normaliseringen.
+ *
+ * Hvis sessionToken er null/tom faller vi tilbake til answerId så vi
+ * fortsatt får en deterministisk valg (samme svar = samme variant) i
+ * stedet for ren tilfeldighet — det gir en stabil bruker-opplevelse
+ * også for klienter som ikke setter sessionToken.
+ */
+export function pickQuizDiscountVariant(
+  variants: QuizDiscountVariant[],
+  seed: string,
+): QuizDiscountVariant {
+  if (variants.length === 0) {
+    throw new Error("pickQuizDiscountVariant: tom variant-liste");
+  }
+  if (variants.length === 1) return variants[0];
+  const totalWeight = variants.reduce((sum, v) => sum + Math.max(0, v.weight), 0);
+  if (totalWeight <= 0) return variants[0];
+  // SHA-256 → første 4 byte som unsigned int → mod totalWeight.
+  const digest = crypto.createHash("sha256").update(seed).digest();
+  const bucket = digest.readUInt32BE(0) % totalWeight;
+  let acc = 0;
+  for (const v of variants) {
+    acc += Math.max(0, v.weight);
+    if (bucket < acc) return v;
+  }
+  return variants[variants.length - 1];
 }
 
 function renderEmail(args: {
   brandName: string;
   code: string;
-  kind: "percent" | "fixed_ore";
+  kind: "percent" | "fixed_ore" | "free_shipping";
   value: number;
   productSlug: string;
   expiresAt: Date;
@@ -151,7 +183,7 @@ async function sendOfferEmail(args: {
   recipient: string;
   frontId: string;
   code: string;
-  kind: "percent" | "fixed_ore";
+  kind: "percent" | "fixed_ore" | "free_shipping";
   value: number;
   productSlug: string;
   expiresAt: Date;
@@ -204,24 +236,61 @@ export interface IssueQuizOfferArgs {
    */
   marketingConsent: boolean;
   discount: QuizDiscount;
+  /**
+   * Task #839 — sessionToken (eller annen stabil identifikator) brukt
+   * til å hash-fordele kunder mellom A/B-varianter. Faller tilbake til
+   * answerId hvis null/tom så valget alltid er deterministisk.
+   */
+  sessionToken?: string | null;
 }
 
 export interface IssueQuizOfferResult {
   offer: QuizRecommendationOffer;
   emailStatus: "sent" | "skipped" | "failed" | "queued";
+  // Task #839 — utvalgt variant (null når regelen ikke hadde varianter).
+  variantKey: string | null;
+  // Effektive rabatt-felt (variant overstyrer root når valgt).
+  kind: "percent" | "fixed_ore" | "free_shipping";
+  value: number;
 }
 
 export async function issueQuizOffer(args: IssueQuizOfferArgs): Promise<IssueQuizOfferResult> {
   await ensureDiscountCodeColumns();
   await ensureQuizRecommendationOffersTable();
 
-  const expiresAt = new Date(Date.now() + args.discount.hours * 60 * 60 * 1000);
+  // Task #839 — velg variant deterministisk basert på sessionToken (eller
+  // answerId som fallback). variantKey persisteres så rapporten kan
+  // bryte ned konvertering per variant.
+  const variants = (args.discount.variants ?? []).filter((v) => v && v.key);
+  let variantKey: string | null = null;
+  let effective: { kind: "percent" | "fixed_ore" | "free_shipping"; value: number; hours: number; scope: "recommended_product" | "all" } = {
+    kind: args.discount.kind,
+    value: args.discount.value,
+    hours: args.discount.hours,
+    scope: args.discount.scope,
+  };
+  // ≥2 varianter kreves for å aktivere fordeling — én enslig variant gir
+  // ingen reell A/B-test, så vi faller tilbake til root-feltene (matcher
+  // UI-copy i QuizConfigEditor).
+  if (variants.length >= 2) {
+    const seed = `${args.quizSlug}:${args.sessionToken && args.sessionToken.length > 0 ? args.sessionToken : args.answerId}`;
+    const chosen = pickQuizDiscountVariant(variants, seed);
+    variantKey = chosen.key;
+    effective = {
+      kind: chosen.kind,
+      value: chosen.value,
+      hours: chosen.hours,
+      scope: chosen.scope,
+    };
+  }
+
+  const expiresAt = new Date(Date.now() + effective.hours * 60 * 60 * 1000);
   // Recommended_product-scope MÅ kunne resolve til en konkret produkt-id;
   // ellers ville koden silent åpnet for hele kassen → omsetnings-lekkasje.
   // Vi feiler heller utstedelsen så storefront-handleren returnerer ingen
   // rabatt (se POST /quiz/answers — try/catch logger og fortsetter).
   let productId: string | null = null;
-  if (args.discount.scope === "recommended_product") {
+  if (effective.scope === "recommended_product") {
     productId = await findProductIdBySlug(args.productSlug);
     if (!productId) {
       // Strikt: ikke fall tilbake til scope=all, kunden ville da fått
@@ -231,7 +300,12 @@ export async function issueQuizOffer(args: IssueQuizOfferArgs): Promise<IssueQui
       );
     }
   }
-  const discountType = args.discount.kind === "percent" ? "percentage" : "fixed_amount";
+  const discountType =
+    effective.kind === "percent"
+      ? "percentage"
+      : effective.kind === "free_shipping"
+        ? "free_shipping"
+        : "fixed_amount";
 
   let createdCode: typeof discountCodes.$inferSelect | null = null;
   for (let attempt = 0; attempt < 3 && !createdCode; attempt++) {
@@ -241,7 +315,7 @@ export async function issueQuizOffer(args: IssueQuizOfferArgs): Promise<IssueQui
         code,
         description: `Quiz-trakt: ${args.quizSlug} → ${args.productSlug}`,
         discountType,
-        discountValue: args.discount.value,
+        discountValue: effective.value,
         minOrderValue: 0,
         maxUses: 1,
         maxUsesPerCustomer: 1,
@@ -281,8 +355,8 @@ export async function issueQuizOffer(args: IssueQuizOfferArgs): Promise<IssueQui
       recipient: args.customerEmail,
       frontId: args.frontId,
       code: createdCode.code,
-      kind: args.discount.kind,
-      value: args.discount.value,
+      kind: effective.kind,
+      value: effective.value,
       productSlug: args.productSlug,
       expiresAt,
       reminder: false,
@@ -299,8 +373,9 @@ export async function issueQuizOffer(args: IssueQuizOfferArgs): Promise<IssueQui
     productSlug: args.productSlug,
     discountCodeId: createdCode.id,
     discountCode: createdCode.code,
-    discountKind: args.discount.kind,
-    discountValue: args.discount.value,
+    discountKind: effective.kind,
+    discountValue: effective.value,
+    variantKey,
     customerEmail: args.customerEmail,
     marketingConsent: args.marketingConsent,
     emailStatus,
@@ -309,7 +384,7 @@ export async function issueQuizOffer(args: IssueQuizOfferArgs): Promise<IssueQui
     expiresAt,
   }).returning();
 
-  return { offer, emailStatus };
+  return { offer, emailStatus, variantKey, kind: effective.kind, value: effective.value };
 }
 
 /**
@@ -375,7 +450,7 @@ export async function processQuizOfferReminders(now: Date = new Date()): Promise
       recipient: offer.customerEmail,
       frontId: offer.frontId,
       code: offer.discountCode,
-      kind: (offer.discountKind as "percent" | "fixed_ore"),
+      kind: (offer.discountKind as "percent" | "fixed_ore" | "free_shipping"),
       value: offer.discountValue,
       productSlug: offer.productSlug,
       expiresAt: offer.expiresAt,

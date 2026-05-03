@@ -24,6 +24,18 @@ interface FunnelTotals {
 interface PerQuiz extends FunnelTotals {
   quizSlug: string;
 }
+interface VariantRow {
+  quizSlug: string;
+  variantKey: string;
+  offers: number;
+  redeemed: number;
+  conversionRate: number;
+  revenueOre: number;
+  isBaseline: boolean;
+  zScore: number | null;
+  pValue: number | null;
+  significant: boolean;
+}
 interface RecentOffer {
   id: string;
   quizSlug: string;
@@ -31,6 +43,7 @@ interface RecentOffer {
   discountCode: string;
   discountKind: string;
   discountValue: number;
+  variantKey: string | null;
   customerEmail: string | null;
   marketingConsent: boolean;
   emailStatus: string;
@@ -56,11 +69,13 @@ interface FunnelReport {
   totals: FunnelTotals;
   perQuiz: PerQuiz[];
   topAnswerCombos: ComboRow[];
+  perVariant: VariantRow[];
   recent: RecentOffer[];
 }
 
 function formatDiscount(kind: string, value: number): string {
   if (kind === "percent") return `${value} %`;
+  if (kind === "free_shipping") return "Gratis frakt";
   return `kr ${(value / 100).toFixed(0)}`;
 }
 
@@ -240,6 +255,66 @@ export default function QuizTrakt() {
         </Card>
       )}
 
+      {!featureOff && data && data.perVariant.length > 0 && (
+        <Card
+          title="A/B-test per variant"
+          subtitle="Per quiz: konvertering og signifikans (z-test, p<0.05) vs. baseline"
+          accent={accent}
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12px]" data-testid="table-quiz-trakt-variants">
+              <thead>
+                <tr className="text-left border-b">
+                  <th className="py-1">Quiz</th>
+                  <th className="py-1">Variant</th>
+                  <th className="py-1">Tilbud</th>
+                  <th className="py-1">Kjøpt</th>
+                  <th className="py-1">Konv.</th>
+                  <th className="py-1">Omsetning</th>
+                  <th className="py-1">vs. baseline</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.perVariant.map((v, i) => (
+                  <tr
+                    key={`${v.quizSlug}:${v.variantKey}`}
+                    className="border-b"
+                    data-testid={`row-variant-${v.quizSlug}-${v.variantKey}`}
+                  >
+                    <td className="py-1 font-medium">{v.quizSlug}</td>
+                    <td className="py-1 font-mono">
+                      {v.variantKey}
+                      {v.isBaseline && (
+                        <span className="ml-1 text-[10px] text-stone-500">(baseline)</span>
+                      )}
+                    </td>
+                    <td className="py-1">{v.offers}</td>
+                    <td className="py-1">{v.redeemed}</td>
+                    <td className="py-1">{formatPercent(v.conversionRate)}</td>
+                    <td className="py-1">{formatKr(v.revenueOre)}</td>
+                    <td className="py-1">
+                      {v.isBaseline ? (
+                        <span className="text-stone-400">—</span>
+                      ) : v.pValue !== null ? (
+                        <span
+                          className={v.significant ? "text-emerald-600 font-semibold" : "text-stone-500"}
+                          data-testid={`text-variant-pvalue-${v.quizSlug}-${v.variantKey}-${i}`}
+                        >
+                          {v.significant ? "★ " : ""}p={v.pValue.toFixed(3)}
+                          {v.zScore !== null ? ` (z=${v.zScore.toFixed(2)})` : ""}
+                        </span>
+                      ) : (
+                        <span className="text-stone-400">n/a</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
       {!featureOff && data && data.topAnswerCombos.length > 0 && (
         <Card title="Topp svar-kombinasjoner" subtitle="Hvilke svar konverterer best til kjøp" accent={accent}>
           <div className="overflow-x-auto">
@@ -281,6 +356,7 @@ export default function QuizTrakt() {
                     <th className="py-1">Produkt</th>
                     <th className="py-1">Kode</th>
                     <th className="py-1">Rabatt</th>
+                    <th className="py-1">Variant</th>
                     <th className="py-1">E-post</th>
                     <th className="py-1">Samtykke</th>
                     <th className="py-1">Status</th>
@@ -298,6 +374,7 @@ export default function QuizTrakt() {
                       <td className="py-1">{o.productSlug}</td>
                       <td className="py-1 font-mono">{o.discountCode}</td>
                       <td className="py-1">{formatDiscount(o.discountKind, o.discountValue)}</td>
+                      <td className="py-1 font-mono text-[10px]">{o.variantKey ?? "—"}</td>
                       <td className="py-1">{o.customerEmail ?? "—"}</td>
                       <td className="py-1">{o.marketingConsent ? "Ja" : "Nei"}</td>
                       <td className="py-1">{o.emailStatus}{o.emailError ? ` (${o.emailError})` : ""}</td>

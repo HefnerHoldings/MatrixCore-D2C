@@ -794,6 +794,9 @@ export const quizRecommendationOffers = pgTable("quiz_recommendation_offers", {
   discountCode: text("discount_code").notNull(),
   discountKind: text("discount_kind").notNull(),
   discountValue: integer("discount_value").notNull(),
+  // Task #839 — A/B-test-variant valgt for dette tilbudet (null når
+  // regelen ikke hadde varianter konfigurert).
+  variantKey: text("variant_key"),
   customerEmail: text("customer_email"),
   marketingConsent: boolean("marketing_consent").notNull().default(false),
   emailStatus: text("email_status").notNull().default("queued"),

@@ -1677,13 +1677,17 @@ export function registerStorefrontV1Routes(app: Express): void {
                 customerEmail: parsed.data.customerEmail ?? null,
                 marketingConsent: parsed.data.marketingConsent === true,
                 discount: matchedRule.discount,
+                // Task #839 — bærer sessionToken inn til variant-velgeren
+                // så samme bruker alltid får samme variant.
+                sessionToken: parsed.data.sessionToken ?? null,
               });
               discount = {
                 code: result.offer.discountCode,
-                kind: matchedRule.discount.kind,
-                value: matchedRule.discount.value,
+                kind: result.kind,
+                value: result.value,
                 expiresAt: result.offer.expiresAt.toISOString(),
                 emailStatus: result.emailStatus,
+                variantKey: result.variantKey,
               };
             }
           } catch (e) {
