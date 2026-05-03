@@ -48,6 +48,7 @@ export default function App() {
           <Route path="/kasse" component={Checkout} />
           <Route path="/takk/:orderId" component={Takk} />
           <Route path="/portal" component={Portal} />
+          <Route path="/vilkar/:kind" component={Vilkar} />
           <Route path="/vilkar" component={Vilkar} />
           <Route path="/quiz" component={Quiz} />
           <Route path="/live/:slug" component={Live} />

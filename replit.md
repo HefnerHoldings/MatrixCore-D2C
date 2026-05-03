@@ -1407,3 +1407,53 @@ Etter første kode-review utvidet jeg implementasjonen:
 - **Admin-tabber:** GodkjenningsKo bruker nå tre faner (Bilder / Videoer / Intervju-kandidater) i tillegg til status-filter. Backend støtter `?tab=image|video|interview`.
 - **Storefront-template:** Ny `PortalSurveyOffers`-seksjon i `Portal.tsx` slik at både Royal Tan og storefront-template viser "Mine tilbud" med riktig status-tekst (`Innsendt` / `Godkjent — gavekort utstedt` / `Avvist — sjekk e-post`).
 - Ryddet bort overflødige `Task #844`-kommentarer fra kildefilene.
+
+## Task #845 — Vita Pura kunde-tilfredshets-undersøkelse 2026
+
+End-to-end-implementasjonen av tilfredshets-undersøkelsen for Vita Pura, bygget oppå eksisterende survey-infra (#842/#843/#844).
+
+**Datamodell + tjenester:**
+- `shared/schema/surveys.ts` — ny tabell `survey_question_library` (frontId nullable, category, questionType, options, tags, weight, sourceKey-idempotens). Ensure-blokk i `server/services/surveys-ensure.ts`.
+- `server/services/vita-pura-product-categories.ts` — 6 kategorier (royal_tan, alpha_man, royal_burner, vita_woman, virena, jerngryter), slug- og SKU-prefiks-mapping (RT-/AM-/RB-/VW-/VIR-/JG-), `categoryForProduct()`, `categoriesForOrderItems()`, `categoriesForFrontSlug()`, `loadVitaPuraFronts()`, `frontSlugById()`. `VITA_PURA_FRONT_SLUGS = ["vitapura","virena","jerngryter"]`.
+- `server/services/survey-offers-service.ts` — ny `issueAutoRewardsForResponse()` som walker action-noder med `actionPayload.autoIssueOre` og kaller `issueGiftCard` (idempotent på `survey_response_auto:<responseId>:<nodeId>`, frontScope=`global`). Både `materializeOpenOffersForResponse` og `issueAutoRewardsForResponse` tar nå `visitedNodeIds[]` og bruker `expandVisitedActions()` til å sentiment-gate UGC-tilbud + auto-belønning kun til faktisk besøkt graf-sti (`act_thanks` på positiv branch, `act_followup` på negativ).
+
+**Survey-graf (publisert via seed):**
+- Trigger `post_purchase` (delay 30 dager) → 5 spørsmål (overall★, effekt single, NPS 0-10, fritekst forbedring, fortsette single) → `logic_negative` (overall ≤ 2):
+  - **Negativ branch**: `act_followup` (universalt 100 kr `autoIssueOre=10000` + `supportQueue=true` + `sendTemplate=survey_followup_negative`). Ingen UGC-tilbud.
+  - **Positiv branch** → `logic_very_positive` (overall ≥ 5):
+    - **5★ (veldig positiv)**: `act_thanks_5` (100 kr) → `offer_image_5` (300 kr) → `offer_video` (500 kr) → `offer_interview` (5 000 kr/årsforbruk).
+    - **3-4★ (positiv)**: `act_thanks_3_4` (100 kr) → `offer_image_3_4` (300 kr). Ingen video, intet intervju.
+- Sentiment-gating håndheves i `materializeOpenOffersForResponse` + `issueAutoRewardsForResponse` via `expandVisitedActions(visitedNodeIds)`. Submit-handler i `storefront-surveys.ts` kjører `evaluatePath` på den faktiske respons-stien.
+- Checklist: consentText=true, rewardUnder1000=true, termsPage=true.
+- NPS-spørsmål (`questionType: "nps"`) bruker 0-10-skala — submit-API tar imot verdiene i `starScores`-feltet (utvidet til `min(0).max(10)` i Task #845).
+
+**E-post-maler** (i `server/email-templates-defaults.ts`): `survey_invitation_satisfaction`, `survey_thank_you_satisfaction`, `survey_followup_negative`, `survey_reminder_satisfaction` (7-dagers påminnelse), `survey_reminder_satisfaction_14d` (14-dagers — siste sjanse), `survey_offer_step2_image` (300 kr UGC-bilde), `survey_offer_step2_video` (500 kr UGC-video), `survey_offer_step3_interview` (5 000 kr/årsforbruk), `survey_ugc_image_approved` / `survey_ugc_image_rejected` (300 kr godkjent/avvist), `survey_ugc_video_approved` / `survey_ugc_video_rejected` (500 kr godkjent/avvist), `survey_interview_thank_you` (etter intervju gjennomført). Norsk språk, henviser til `/vilkar/tilfredshets-undersokelse`.
+
+**Trigger sender invitasjons-epost:** scheduleren oppretter invitasjon, lager public-token via `createSurveyToken()`, bygger `surveyUrl = ${STOREFRONT_PUBLIC_URL}/survey/${token}` og kaller `sendCustomerPortalEmail({ templateType: "survey_invitation_satisfaction", … })`. Ved suksess settes invitasjons-status til `sent` (best-effort: ved feil beholdes `pending` slik at retry kan sende på nytt).
+
+**Vilkår-side** på alle 3 fronter: `artifacts/storefront-template/src/pages/Vilkar.tsx` støtter nå `:kind`-rute. `/vilkar/tilfredshets-undersokelse` rendrer dedikert vilkår-tekst (deltakelse, belønninger, bruk av svar, personvern, eksklusjon, endringer). App.tsx-rutingen fanger både `/vilkar` og `/vilkar/:kind`.
+
+**Trigger-jobb:** `server/scheduler/vita-pura-survey-trigger.ts` — kjører i `runDailyTasks` som `processVitaPuraSurveyTrigger`. Skanner ordrer 30-31 dager gamle med status IN (`completed`,`shipped`,`delivered`), joiner mot order_items, krever ≥1 Vita Pura-kategori. Hopper over kunder med refundert/annulert/feilet ordre (DISQUALIFYING_STATUSES) på samme front innen siste 12 mnd. Dedupe-vindu 365 dager på (surveyId, customerId/email). Gated på `vita_pura_satisfaction_survey_2026`-flagget per front.
+
+**Feature-flagg:** `vita_pura_satisfaction_survey_2026` lagt til i `STOREFRONT_FEATURE_KEYS` + `STOREFRONT_FEATURE_CATALOG`. Seed-skriptet aktiverer 4 flagg per Vita Pura-front: `survey_builder`, `survey_ai_assistant`, `gift_card_balance_system`, `vita_pura_satisfaction_survey_2026`.
+
+**Seed-skript:** `scripts/seed-vita-pura-satisfaction-survey.ts` (idempotent, kjørbart via `npx tsx scripts/seed-vita-pura-satisfaction-survey.ts`). Looper over alle 3 Vita Pura-fronter (`vitapura`, `virena`, `jerngryter`) — slår på flagg + publiserer survey-versjon per front som faktisk finnes i DB, logger advarsel og hopper over for fronter som mangler. Seeder 36 spørsmål (6 per kategori) til biblioteket.
+
+**E2E-test:** `server/e2e/satisfaction-survey-flow.e2e.test.ts` — 7 tester (kategori-mapping for alle 6 kategoriene + slug→kategori-helper, seed-idempotens + 6-kategori-sjekk, auto-reward POSITIV branch (100 kr utstedes idempotent på `act_thanks_5`), auto-reward NEGATIV branch (universalt 100 kr på `act_followup` + ingen UGC-tilbud), sentiment-gating (5★ får bilde+video+intervju, 3-4★ får KUN bilde), post-purchase trigger oppretter invitasjon + sender invitasjons-epost + hopper over ikke-match + ekskluderer refunderte kunder + dedupe innen 12 mnd, survey-token round-trip). Plukkes opp av `bash scripts/run-tests.sh` (find-mønsteret `*.test.ts` matcher `*.e2e.test.ts`). Alle grønne.
+
+### Smoke-test-sjekkliste
+
+Etter deploy / ved feilsøking — kjør i denne rekkefølgen mot prod-front:
+
+1. **Seed har kjørt:** `psql ... -c "SELECT COUNT(*) FROM survey_question_library WHERE source_key LIKE 'seed:vita-pura:%';"` → forventet 36.
+2. **Survey publisert:** `psql ... -c "SELECT s.slug, s.status, sv.version FROM surveys s JOIN survey_versions sv ON sv.id = s.current_version_id JOIN fronts f ON f.id = s.front_id WHERE s.slug='tilfredshets-undersokelse-2026' AND f.slug='vitapura';"` → status=published, version≥1.
+3. **Feature-flagg på:** Admin → Funksjoner per front → Vita Pura-fronten — sjekk at alle 4 (`survey_builder`, `survey_ai_assistant`, `gift_card_balance_system`, `vita_pura_satisfaction_survey_2026`) er grønne.
+4. **Vilkår-side svarer:** `curl -fsS https://vitapura.com/vilkar/tilfredshets-undersokelse | grep -q "Tilfredshets-undersøkelse"` → exit 0. Gjenta for virena.no og jerngryter.no.
+5. **Trigger-jobb kjørt:** I scheduler-loggen forrige natt skal `Daily tasks completed:` inneholde `VitaPuraSurveyTrigger`.
+6. **Test-invitasjon:** Som admin, generer en invitasjon manuelt for en testkunde via `/admin/marked/undersokelser` → kopier lenken → åpne i privat fane → submit med overall=5 → sjekk at:
+   - HTTP 200 + `{ ok: true }` på `/api/storefront/v1/survey/:token/submit`
+   - Det opprettes ett gavekort i `gift_cards` med `issue_source='survey_response_auto'`, `initial_balance_ore=10000`, `front_scope='global'`.
+   - Kunden får `survey_thank_you_satisfaction`-e-post med kortkoden.
+7. **Negativt svar:** Gjenta steg 6 med overall=1 → forventer at kortet fortsatt utstedes (auto-belønningen er uavhengig av sentiment), og at customer-care-flyt kan plukke kunden manuelt fra responses-vinduet.
+8. **UGC-tilbud:** Etter submit skal det opprettes 3 rader i `survey_open_offers` (image 30000 ore, video 50000 ore, interview 0 ore) med `status='open'`. Kunden ser disse under "Mine tilbud" på Min side.
+9. **Idempotens:** Re-trigger samme respons-handler (kjør `processVitaPuraSurveyTrigger()` to ganger på rad i quick task) — antall rader i `survey_invitations` for samme (surveyId, email) skal være eksakt 1.

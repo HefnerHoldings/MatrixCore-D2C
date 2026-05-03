@@ -655,8 +655,236 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   },
 ];
 
-// Task #786 — invitasjon til re-bestilling.
+// Task #845 — Vita Pura tilfredshets-undersøkelse 2026.
 DEFAULT_TEMPLATES.push({
+  type: "survey_invitation_satisfaction",
+    name: "Vita Pura — Tilfredshets-undersøkelse 2026 (invitasjon)",
+    subject: "Hei {{firstName}}, vi vil gjerne høre din mening 🌿",
+    variables: ["firstName", "surveyTitle", "surveyUrl", "rewardDescription"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Vi i Vita Pura jobber kontinuerlig for å bli bedre, og vi setter veldig pris på om du vil dele din erfaring med produktene du har prøvd. Det tar bare 2-3 minutter.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:18px 22px;margin-bottom:24px">
+    <p style="color:#D4AF37;margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase">Som takk</p>
+    <p style="color:#555;margin:0;font-size:13px;line-height:1.6">{{rewardDescription}}</p>
+  </div>
+  <div style="text-align:center;margin:24px 0">
+    <a href="{{surveyUrl}}" style="display:inline-block;background:#1C1C1C;color:#fff;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:14px;letter-spacing:0.1em;text-transform:uppercase">Start undersøkelsen</a>
+  </div>
+  <p style="color:#888;font-size:12px;line-height:1.6;margin:0 0 8px">
+    Lenken er personlig og kan kun brukes én gang. Du kan se vilkårene for undersøkelsen <a href="https://vitapura.com/vilkar/tilfredshets-undersokelse" style="color:#C9A432">her</a>.
+  </p>
+  <p style="color:#888;font-size:12px;margin:0">Spørsmål? Svar på denne e-posten eller kontakt <a href="mailto:support@vitapura.com" style="color:#C9A432">support@vitapura.com</a>.</p>
+</div>`),
+  },
+  {
+    type: "survey_thank_you_satisfaction",
+    name: "Vita Pura — Takk for undersøkelsen + 100 kr gavekort",
+    subject: "Takk! Her er ditt 100 kr gavekort 🎁",
+    variables: ["firstName", "giftCardCode", "giftCardAmount", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Tusen takk, {{firstName}}!</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Svaret ditt hjelper oss å forbedre Vita Pura. Som lovet — her er ditt gavekort på <strong>{{giftCardAmount}}</strong> som kan brukes på alle våre fronter (vitapura.com, virena.no og jerngryter.no).
+  </p>
+  <div style="background:#fff;border:2px dashed #D4AF37;border-radius:8px;padding:24px;text-align:center;margin-bottom:24px">
+    <p style="color:#888;margin:0 0 8px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Din gavekort-kode</p>
+    <p style="color:#1C1C1C;font-family:'Courier New',monospace;font-size:22px;letter-spacing:0.15em;margin:0;font-weight:700">{{giftCardCode}}</p>
+  </div>
+  <p style="color:#555;line-height:1.6;font-size:13px;margin:0 0 16px">
+    Vi sender deg snart en oppfølging med valgfrie ekstra-tilbud (300/500 kr for bilder eller video). Følg med i e-postkassen.
+  </p>
+  <div style="text-align:center;margin:16px 0">
+    <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#fff;padding:12px 28px;text-decoration:none;border-radius:6px;font-size:13px;letter-spacing:0.05em">Se saldo på Min side</a>
+  </div>
+</div>`),
+  },
+  {
+    type: "survey_followup_negative",
+    name: "Vita Pura — Oppfølging ved negativt svar",
+    subject: "Vi vil gjerne hjelpe — kan vi ringe deg?",
+    variables: ["firstName", "supportPhone", "supportEmail"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Takk for ærligheten i svarene dine. Vi tar tilbakemeldingen på alvor og vil gjerne høre mer om hva som ikke fungerte for deg, slik at vi kan rette det opp.
+  </p>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    En kunde-rådgiver kontakter deg innen 2 virkedager. Hvis det haster kan du nå oss på <a href="tel:{{supportPhone}}" style="color:#C9A432">{{supportPhone}}</a> eller <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.
+  </p>
+</div>`),
+  },
+  {
+    type: "survey_reminder_satisfaction",
+    name: "Vita Pura — Påminnelse: tilfredshets-undersøkelsen venter",
+    subject: "Vi venter fortsatt på din mening, {{firstName}} 🌿",
+    variables: ["firstName", "surveyUrl", "rewardDescription"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Vi sendte deg en undersøkelse for en uke siden, men har ikke hørt fra deg ennå. Det tar bare 2-3 minutter å svare, og vi setter stor pris på din tilbakemelding.
+  </p>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">{{rewardDescription}}</p>
+  <div style="text-align:center;margin:24px 0">
+    <a href="{{surveyUrl}}" style="display:inline-block;background:#1C1C1C;color:#fff;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:14px;letter-spacing:0.1em;text-transform:uppercase">Svar nå</a>
+  </div>
+</div>`),
+  },
+  {
+    type: "survey_offer_step2_image",
+    name: "Vita Pura — Tilbud: Del bilde og få 300 kr",
+    subject: "Del et bilde — få 300 kr i gavekort 📸",
+    variables: ["firstName", "resumeUrl", "expiresAt"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Tusen takk, {{firstName}}!</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Vil du dele et bilde av resultatene dine med Vita Pura? Vi gir deg <strong>300 kr i gavekort</strong> for ett godkjent bilde som vi kan bruke i markedsføring (etter din godkjenning).
+  </p>
+  <div style="text-align:center;margin:24px 0">
+    <a href="{{resumeUrl}}" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:14px;letter-spacing:0.1em;text-transform:uppercase;font-weight:700">Last opp bilde</a>
+  </div>
+  <p style="color:#888;font-size:12px;margin:0">Tilbudet utløper {{expiresAt}}.</p>
+</div>`),
+  },
+  {
+    type: "survey_offer_step2_video",
+    name: "Vita Pura — Tilbud: Del video og få 500 kr",
+    subject: "Del en kort video — få 500 kr i gavekort 🎬",
+    variables: ["firstName", "resumeUrl", "expiresAt"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    En kort video (15-60 sek) av din erfaring med Vita Pura gir deg <strong>500 kr i gavekort</strong>. Behøver ikke være polert — det viktigste er at det er ekte.
+  </p>
+  <div style="text-align:center;margin:24px 0">
+    <a href="{{resumeUrl}}" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:14px;letter-spacing:0.1em;text-transform:uppercase;font-weight:700">Last opp video</a>
+  </div>
+  <p style="color:#888;font-size:12px;margin:0">Tilbudet utløper {{expiresAt}}.</p>
+</div>`),
+  },
+  {
+    type: "survey_offer_step3_interview",
+    name: "Vita Pura — Tilbud: Intervju (5 000 kr/årsforbruk)",
+    subject: "Vi vil intervjue deg — gavekort tilsvarende ett års forbruk",
+    variables: ["firstName", "resumeUrl", "expiresAt"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Vi vil gjerne intervjue deg (ca. 30 min, video) om din erfaring med Vita Pura. Som takk gir vi deg et gavekort på <strong>5 000 kr eller ett års forbruk</strong> av ditt favorittprodukt — du velger.
+  </p>
+  <div style="text-align:center;margin:24px 0">
+    <a href="{{resumeUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:14px;letter-spacing:0.1em;text-transform:uppercase;font-weight:700">Meld interesse</a>
+  </div>
+  <p style="color:#888;font-size:12px;margin:0">Tilbudet utløper {{expiresAt}}. Vi kontakter deg innen 5 virkedager etter påmelding.</p>
+</div>`),
+  },
+  {
+    type: "survey_ugc_image_approved",
+    name: "Vita Pura — Bilde godkjent (300 kr utstedt)",
+    subject: "Tusen takk! 300 kr gavekort for bilde-bidraget 📸",
+    variables: ["firstName", "giftCardCode", "giftCardAmount", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Tusen takk, {{firstName}}!</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Bildet ditt er godkjent og kan brukes i Vita Puras markedsføring. Som lovet — her er ditt gavekort på <strong>{{giftCardAmount}}</strong>.
+  </p>
+  <div style="background:#fff;border:2px dashed #D4AF37;border-radius:8px;padding:24px;text-align:center;margin-bottom:24px">
+    <p style="color:#888;margin:0 0 8px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Din gavekort-kode</p>
+    <p style="color:#1C1C1C;font-family:'Courier New',monospace;font-size:22px;letter-spacing:0.15em;margin:0;font-weight:700">{{giftCardCode}}</p>
+  </div>
+  <div style="text-align:center;margin:16px 0">
+    <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#fff;padding:12px 28px;text-decoration:none;border-radius:6px;font-size:13px;letter-spacing:0.05em">Se saldo på Min side</a>
+  </div>
+</div>`),
+  },
+  {
+    type: "survey_ugc_image_rejected",
+    name: "Vita Pura — Bilde ikke godkjent",
+    subject: "Bildet ditt — vi måtte dessverre takke nei",
+    variables: ["firstName", "rejectionReason", "supportEmail"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Tusen takk for at du sendte inn et bilde — vi setter pris på engasjementet. Dessverre kunne vi ikke godkjenne dette bidraget.
+  </p>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px"><strong>Begrunnelse:</strong> {{rejectionReason}}</p>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Du er hjertelig velkommen til å sende inn et nytt bilde via samme lenke. Spørsmål? Kontakt <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.
+  </p>
+</div>`),
+  },
+  {
+    type: "survey_ugc_video_approved",
+    name: "Vita Pura — Video godkjent (500 kr utstedt)",
+    subject: "Tusen takk! 500 kr gavekort for video-bidraget 🎬",
+    variables: ["firstName", "giftCardCode", "giftCardAmount", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Tusen takk, {{firstName}}!</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Videoen din er godkjent og kan brukes i Vita Puras markedsføring. Som lovet — her er ditt gavekort på <strong>{{giftCardAmount}}</strong>.
+  </p>
+  <div style="background:#fff;border:2px dashed #D4AF37;border-radius:8px;padding:24px;text-align:center;margin-bottom:24px">
+    <p style="color:#888;margin:0 0 8px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Din gavekort-kode</p>
+    <p style="color:#1C1C1C;font-family:'Courier New',monospace;font-size:22px;letter-spacing:0.15em;margin:0;font-weight:700">{{giftCardCode}}</p>
+  </div>
+  <div style="text-align:center;margin:16px 0">
+    <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#fff;padding:12px 28px;text-decoration:none;border-radius:6px;font-size:13px;letter-spacing:0.05em">Se saldo på Min side</a>
+  </div>
+</div>`),
+  },
+  {
+    type: "survey_ugc_video_rejected",
+    name: "Vita Pura — Video ikke godkjent",
+    subject: "Videoen din — vi måtte dessverre takke nei",
+    variables: ["firstName", "rejectionReason", "supportEmail"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Tusen takk for at du sendte inn en video — vi setter pris på innsatsen. Dessverre kunne vi ikke godkjenne dette bidraget.
+  </p>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px"><strong>Begrunnelse:</strong> {{rejectionReason}}</p>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Du er hjertelig velkommen til å sende inn en ny video via samme lenke. Spørsmål? Kontakt <a href="mailto:{{supportEmail}}" style="color:#C9A432">{{supportEmail}}</a>.
+  </p>
+</div>`),
+  },
+  {
+    type: "survey_reminder_satisfaction_14d",
+    name: "Vita Pura — Påminnelse 14 dager (siste sjanse nærmer seg)",
+    subject: "Vi har ikke hørt fra deg, {{firstName}} — 7 dager igjen",
+    variables: ["firstName", "surveyUrl", "rewardDescription"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Det er to uker siden vi sendte deg undersøkelsen, og lenken utløper om 7 dager. {{rewardDescription}}
+  </p>
+  <div style="text-align:center;margin:24px 0">
+    <a href="{{surveyUrl}}" style="display:inline-block;background:#1C1C1C;color:#fff;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:14px;letter-spacing:0.1em;text-transform:uppercase">Svar nå</a>
+  </div>
+</div>`),
+  },
+  {
+    type: "survey_interview_thank_you",
+    name: "Vita Pura — Takk for intervjuet (5 000 kr utstedt)",
+    subject: "Tusen takk for intervjuet — her er ditt gavekort 🎁",
+    variables: ["firstName", "giftCardCode", "giftCardAmount", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Tusen takk, {{firstName}}!</h2>
+  <p style="color:#555;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Som lovet — her er ditt gavekort på <strong>{{giftCardAmount}}</strong> som takk for at du tok deg tid til intervjuet.
+  </p>
+  <div style="background:#fff;border:2px dashed #D4AF37;border-radius:8px;padding:24px;text-align:center;margin-bottom:24px">
+    <p style="color:#888;margin:0 0 8px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Din gavekort-kode</p>
+    <p style="color:#1C1C1C;font-family:'Courier New',monospace;font-size:22px;letter-spacing:0.15em;margin:0;font-weight:700">{{giftCardCode}}</p>
+  </div>
+  <div style="text-align:center;margin:16px 0">
+    <a href="{{minSideUrl}}" style="display:inline-block;background:#1C1C1C;color:#fff;padding:12px 28px;text-decoration:none;border-radius:6px;font-size:13px;letter-spacing:0.05em">Se saldo på Min side</a>
+  </div>
+</div>`),
+  },
+  {
   type: "reorder_invitation",
   name: "Re-bestilling — invitasjon (e-post)",
   subject: "Det er {{intervalDays}} dager siden — bestill med ett klikk",

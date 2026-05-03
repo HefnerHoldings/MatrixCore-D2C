@@ -6,9 +6,6 @@
 //   - ingen sykler
 //   - hvert spørsmål har spørsmålstekst + (for valg) alternativer
 //   - logic-noder må ha begge utgående handles ("true" og "false")
-//   - actions er endepunkter
-//   - minst én action-node finnes
-//   - alle blad-noder (uten utgående edges) er av typen action
 //   - alle noder er nåbare fra trigger
 //
 // Evaluator brukes både i admin (forhåndsvisning av neste-spørsmål) og i
@@ -82,9 +79,19 @@ export function validateSurveyGraph(graph: SurveyGraph): GraphValidationResult {
     }
     if (n.kind === "action") {
       if (!n.actionKind) issues.push({ severity: "error", nodeId: n.id, message: "Handlings-node mangler type" });
+      // Handlings-noder kan kjedes til andre handlings-noder (post-svar-
+      // flyter som "takke-kort → tilbud bilde → tilbud video"), men kan
+      // ikke peke tilbake til question/logic/filter/trigger.
       const out = graph.edges.filter((e) => e.source === n.id);
-      if (out.length > 0) {
-        issues.push({ severity: "error", nodeId: n.id, message: "Handlings-node er terminal og kan ikke ha utgående edge" });
+      for (const e of out) {
+        const tgt = graph.nodes.find((x) => x.id === e.target);
+        if (tgt && tgt.kind !== "action") {
+          issues.push({
+            severity: "error",
+            nodeId: n.id,
+            message: `Handlings-node kan bare peke på andre handlings-noder, ikke '${tgt.kind}'`,
+          });
+        }
       }
     }
     if (n.kind === "filter") {

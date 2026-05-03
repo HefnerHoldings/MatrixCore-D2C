@@ -785,6 +785,7 @@ export const STOREFRONT_FEATURE_KEYS = [
   "survey_builder",       // Undersøkelse-bygger med storefront-renderer
   "gift_card_balance_system", // Multi-front gavekort-saldo
   "survey_ai_assistant",  // AI-assistent + sentiment-evaluator i undersøkelse-byggeren (Task #843)
+  "vita_pura_satisfaction_survey_2026", // Aktiverer Vita Pura kunde-tilfredshets-undersøkelse 2026 (Task #845)
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -824,6 +825,8 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   // Task #843 — AI-assistent + sentiment-evaluator i undersøkelse-byggeren.
   // Av som default; krever survey_builder for å være meningsfull.
   { key: "survey_ai_assistant", label: "Undersøkelser: AI-assistent", description: "Foreslå spørsmål, generer hele flyter og analyser sentiment i fritekst-svar via AI.", defaultEnabled: false },
+  // Task #845 — Vita Pura tilfredshets-undersøkelse 2026.
+  { key: "vita_pura_satisfaction_survey_2026", label: "Vita Pura tilfredshets-undersøkelse 2026", description: "Aktiverer den publiserte Vita Pura kunde-tilfredshets-undersøkelsen og 30-dagers post-purchase-trigger.", defaultEnabled: false },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {

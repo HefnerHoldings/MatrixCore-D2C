@@ -32,7 +32,11 @@ const stateBody = z.object({
 });
 
 const submitBody = z.object({
-  starScores: z.record(z.string(), z.number().int().min(1).max(5)).default({}),
+  // Task #845 — utvidet maks fra 5 → 10 for å støtte NPS-spørsmål
+  // (0-10-skala) i samme felt som vanlige stjerne-vurderinger (1-5).
+  // Submit-handleren bryr seg ikke om semantikk; node-typen i grafen
+  // (`star` vs `nps`) avgjør hvordan klienten viser/scorer svaret.
+  starScores: z.record(z.string(), z.number().int().min(0).max(10)).default({}),
   freeText: z.record(z.string(), z.string().max(4000)).default({}),
   choices: z.record(z.string(), z.union([z.string(), z.array(z.string())])).default({}),
 });
@@ -146,9 +150,31 @@ export function registerStorefrontSurveysRoutes(app: Express): void {
       // med `actionPayload.openOffer`, og send bekreftelses-e-post med resume-link.
       // Best-effort: feil her må ikke maskere et vellykket survey-svar.
       try {
-        const { materializeOpenOffersForResponse, sendOfferConfirmationEmails } =
-          await import("../services/survey-offers-service");
-        const { surveys: surveysTable } = await import("@shared/schema");
+        const {
+          materializeOpenOffersForResponse,
+          sendOfferConfirmationEmails,
+          issueAutoRewardsForResponse,
+        } = await import("../services/survey-offers-service");
+        const { surveys: surveysTable, surveyVersions: surveyVersionsTable } = await import("@shared/schema");
+        const { evaluatePath } = await import("../services/surveys-graph");
+        const [version] = await db
+          .select()
+          .from(surveyVersionsTable)
+          .where(eq(surveyVersionsTable.id, invitation.versionId))
+          .limit(1);
+        const answers: Record<string, unknown> = {
+          ...(body.starScores as Record<string, unknown>),
+          ...(body.choices as Record<string, unknown>),
+          ...(body.freeText as Record<string, unknown>),
+        };
+        let visitedNodeIds: string[] = [];
+        try {
+          if (version?.graphJson) {
+            visitedNodeIds = evaluatePath(version.graphJson as never, answers as never);
+          }
+        } catch (pathErr) {
+          logger.warn(TAG, "evaluatePath feilet", { e: String(pathErr) });
+        }
         const result = await materializeOpenOffersForResponse({
           responseId: response.id,
           versionId: invitation.versionId,
@@ -158,13 +184,83 @@ export function registerStorefrontSurveysRoutes(app: Express): void {
           customerId: invitation.customerId ?? null,
           customerEmail: invitation.customerEmail ?? null,
           customerPhone: invitation.customerPhone ?? null,
+          visitedNodeIds: visitedNodeIds.length > 0 ? visitedNodeIds : undefined,
         });
+        const graphMeta = (version?.graphJson as { meta?: { campaign?: string } } | undefined)?.meta;
+        const isVitaPura = graphMeta?.campaign === "vita_pura_satisfaction_2026";
         if (result.created.length > 0) {
           const [s] = await db.select().from(surveysTable).where(eq(surveysTable.id, invitation.surveyId)).limit(1);
+          const { VITA_PURA_OFFER_TEMPLATES } = await import("../services/survey-offers-service");
           await sendOfferConfirmationEmails({
             offers: result.created,
             surveyTitle: s?.title ?? "Royal Tan-undersøkelse",
+            // Bare Vita Pura-grafen får kampanje-spesifikke maler;
+            // andre surveys faller tilbake til generic invitasjons-mal.
+            templateByOfferType: isVitaPura ? VITA_PURA_OFFER_TEMPLATES : undefined,
           });
+        }
+        // Persister support-køen for negativ branch: enhver besøkt action-
+        // node med actionPayload.supportQueue=true skal lage en pending
+        // approval-rad slik at admin manuelt følger opp den misfornøyde
+        // kunden. Idempotent på (kind, subject_id).
+        try {
+          const { surveyApprovalQueue: queue } = await import("@shared/schema");
+          const visitedSet = new Set(visitedNodeIds);
+          const supportNodes = ((version?.graphJson as { nodes?: Array<{ id: string; kind: string; actionPayload?: Record<string, unknown> | null }> } | undefined)?.nodes ?? [])
+            .filter((n) => n.kind === "action" && visitedSet.has(n.id) && n.actionPayload?.supportQueue === true);
+          for (const node of supportNodes) {
+            const slaDueAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+            await db
+              .insert(queue)
+              .values({
+                offerId: null,
+                frontId: invitation.frontId,
+                kind: "support_followup",
+                subjectId: response.id,
+                slaDueAt,
+              })
+              .onConflictDoNothing({ target: [queue.kind, queue.subjectId] });
+            logger.info(TAG, `support_followup køet for response ${response.id} (node=${node.id})`);
+          }
+        } catch (queueErr) {
+          logger.warn(TAG, "support_followup queue failed", { e: String(queueErr) });
+        }
+
+        // Auto-utstedte gavekort (f.eks. 100 kr takk-kort).
+        const auto = await issueAutoRewardsForResponse({
+          responseId: response.id,
+          surveyId: invitation.surveyId,
+          versionId: invitation.versionId,
+          frontId: invitation.frontId,
+          invitationId: invitation.id,
+          customerId: invitation.customerId ?? null,
+          customerEmail: invitation.customerEmail ?? null,
+          starScores: body.starScores,
+          freeText: body.freeText,
+          choices: body.choices,
+          visitedNodeIds: visitedNodeIds.length > 0 ? visitedNodeIds : undefined,
+        });
+        if (auto.issued.length > 0 && invitation.customerEmail && isVitaPura) {
+          try {
+            const { sendCustomerPortalEmail } = await import("../email");
+            const { giftCards } = await import("@shared/schema");
+            const first = auto.issued[0];
+            const [card] = await db.select().from(giftCards).where(eq(giftCards.id, first.giftCardId)).limit(1);
+            await sendCustomerPortalEmail({
+              to: invitation.customerEmail,
+              templateType: "survey_thank_you_satisfaction",
+              variables: {
+                firstName: "",
+                giftCardCode: card?.code ?? "",
+                giftCardAmount: `${Math.round(first.amountOre / 100)} kr`,
+                minSideUrl: process.env.STOREFRONT_PUBLIC_URL
+                  ? `${process.env.STOREFRONT_PUBLIC_URL.replace(/\/$/, "")}/portal`
+                  : "/portal",
+              },
+            });
+          } catch (mailErr) {
+            logger.warn(TAG, "thank-you email failed", { e: String(mailErr) });
+          }
         }
       } catch (offerErr) {
         logger.warn(TAG, "materializeOpenOffers feilet", { e: String(offerErr) });

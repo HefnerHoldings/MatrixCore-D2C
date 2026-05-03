@@ -89,6 +89,27 @@ export async function ensureSurveyTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_responses_version_idx ON survey_responses (version_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_responses_invitation_idx ON survey_responses (invitation_id)`);
 
+      // Task #845 — Spørsmåls-bibliotek per produkt-kategori.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS survey_question_library (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          front_id VARCHAR,
+          category TEXT NOT NULL,
+          question_type TEXT NOT NULL,
+          question_text TEXT NOT NULL,
+          question_options JSONB NOT NULL DEFAULT '[]'::jsonb,
+          tags TEXT[] DEFAULT '{}'::text[],
+          weight INTEGER NOT NULL DEFAULT 50,
+          locale TEXT NOT NULL DEFAULT 'nb-NO',
+          source_key TEXT,
+          created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+          updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+        )
+      `);
+      await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS survey_question_library_source_uq ON survey_question_library (source_key)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_question_library_category_idx ON survey_question_library (category)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_question_library_front_idx ON survey_question_library (front_id)`);
+
       logger.info(TAG, "survey-tabeller sikret");
     } catch (err) {
       ensurePromise = null;

@@ -358,6 +358,9 @@ async function runDailyTasks(): Promise<void> {
     const { expireInactivePoints } = await import("../services/loyalty-service");
     // Task #786 — daglig generering av re-bestillingsinvitasjoner.
     const { generateReorderInvitations } = await import("../services/reorder-service");
+    // Task #845 — Vita Pura tilfredshets-undersøkelse 2026: trigger-jobb
+    // som plukker opp ordrer ~30 dager gamle og oppretter invitasjoner.
+    const { processVitaPuraSurveyTrigger } = await import("./vita-pura-survey-trigger");
     // Task #821 — daglig ECB-kursoppdatering for multi-valuta.
     const { syncEcbRates } = await import("../services/currency-service");
     // Task #823 — nattlig inntekts-prognose 30/60/90 dager. Gated på admin_module
@@ -393,6 +396,7 @@ async function runDailyTasks(): Promise<void> {
       processNoveltyQualityAlerts(),
       expireInactivePoints(),
       generateReorderInvitations(),
+      processVitaPuraSurveyTrigger(),
       syncEcbRates(),
       incomeForecastTask,
       generateReplenishmentPredictions({
@@ -420,6 +424,7 @@ async function runDailyTasks(): Promise<void> {
       "NoveltyQualityAlerts",
       "LoyaltyExpireInactive",
       "ReorderInvitations",
+      "VitaPuraSurveyTrigger",
       "EcbRateSync",
       "IncomeForecast",
       "ReplenishmentPredictions",

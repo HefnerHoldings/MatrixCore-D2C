@@ -43,6 +43,34 @@ interface ActionNodeLike {
   actionPayload?: Record<string, unknown> | null;
 }
 
+/**
+ * Utvider den besøkte node-listen til å inkludere alle action-noder som er
+ * lineært nedstrøms fra siste besøkte action (følger edges fra action →
+ * action, hopper over logic/question). Brukes for å la oss også gate
+ * `openOffer`-noder som henger etter takk-noden i grafen.
+ */
+function expandVisitedActions(
+  graph: { nodes: ActionNodeLike[]; edges?: Array<{ source: string; target: string }> },
+  visited: ReadonlyArray<string>,
+): Set<string> {
+  const out = new Set<string>(visited);
+  const nodeById = new Map((graph.nodes ?? []).map((n) => [n.id, n] as const));
+  const edges = graph.edges ?? [];
+  const queue: string[] = visited.filter((id) => nodeById.get(id)?.kind === "action");
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const e of edges) {
+      if (e.source !== cur) continue;
+      const next = nodeById.get(e.target);
+      if (!next || next.kind !== "action") continue;
+      if (out.has(next.id)) continue;
+      out.add(next.id);
+      queue.push(next.id);
+    }
+  }
+  return out;
+}
+
 /** Plukker ut alle åpne-tilbuds-typene fra graf-en for en versjon. */
 export function extractOpenOfferTypes(graph: {
   nodes: Array<ActionNodeLike & Record<string, unknown>>;
@@ -67,7 +95,9 @@ export function extractOpenOfferTypes(graph: {
 
 /**
  * Lager åpne tilbud for en survey-respons. Idempotent på (responseId, offerType):
- * gjentatte kall returnerer eksisterende rader.
+ * gjentatte kall returnerer eksisterende rader. Når `visitedNodeIds` er gitt,
+ * begrenses materialiseringen til action-noder som faktisk ble besøkt i grafen
+ * (sentiment-/branch-gated).
  */
 export async function materializeOpenOffersForResponse(args: {
   responseId: string;
@@ -78,12 +108,17 @@ export async function materializeOpenOffersForResponse(args: {
   customerId: string | null;
   customerEmail: string | null;
   customerPhone: string | null;
+  visitedNodeIds?: string[];
 }): Promise<{ created: SurveyOpenOffer[]; existing: SurveyOpenOffer[] }> {
   await ensureSurveyOfferTables();
   const [version] = await db.select().from(surveyVersions).where(eq(surveyVersions.id, args.versionId)).limit(1);
   if (!version) return { created: [], existing: [] };
-  const graph = (version.graphJson as { nodes: ActionNodeLike[] }) ?? { nodes: [] };
-  const types = extractOpenOfferTypes(graph);
+  const graph = (version.graphJson as { nodes: ActionNodeLike[]; edges?: Array<{ source: string; target: string }> }) ?? { nodes: [], edges: [] };
+  const visited = args.visitedNodeIds ? expandVisitedActions(graph, args.visitedNodeIds) : null;
+  const filteredGraph = visited
+    ? { nodes: (graph.nodes ?? []).filter((n) => visited.has(n.id)) }
+    : graph;
+  const types = extractOpenOfferTypes(filteredGraph);
   if (types.length === 0) return { created: [], existing: [] };
 
   const created: SurveyOpenOffer[] = [];
@@ -243,6 +278,12 @@ export async function listOffersForCustomer(args: {
 export async function sendOfferConfirmationEmails(opts: {
   offers: SurveyOpenOffer[];
   surveyTitle: string;
+  // Optional per-offerType template-override. Når satt, brukes
+  // den spesifiserte templaten i stedet for den generiske
+  // "survey_offer_invitation". Brukes f.eks. av Vita Pura-flyten
+  // for å sende kampanje-spesifikke maler — andre surveys får
+  // fortsatt den generiske invitasjonen.
+  templateByOfferType?: Record<string, string>;
 }): Promise<void> {
   if (opts.offers.length === 0) return;
   const { sendCustomerPortalEmail } = await import("../email");
@@ -250,10 +291,12 @@ export async function sendOfferConfirmationEmails(opts: {
     if (!offer.customerEmail) continue;
     try {
       const resumeUrl = buildResumeUrl(offer.frontId, offer.tokenId);
+      const templateType = opts.templateByOfferType?.[offer.offerType] ?? "survey_offer_invitation";
       await sendCustomerPortalEmail({
         to: offer.customerEmail,
-        templateType: "survey_offer_invitation",
+        templateType,
         variables: {
+          firstName: deriveFirstName(offer.customerEmail),
           surveyTitle: opts.surveyTitle,
           offerType: offer.offerType,
           rewardKr: offer.rewardOre > 0 ? String(Math.round(offer.rewardOre / 100)) : "0",
@@ -265,6 +308,92 @@ export async function sendOfferConfirmationEmails(opts: {
       logger.warn(TAG, "offer confirmation email failed", { offerId: offer.id, e: String(e) });
     }
   }
+}
+
+function deriveFirstName(email: string): string {
+  const local = email.split("@")[0] ?? "kunde";
+  return local.replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+// Vita Pura-spesifikke offer-templates: image=300 kr, video=500 kr,
+// interview=intent-registrering (ingen automatisk gavekort). Eksportert
+// så submit-route-en kan velge å bruke dem kun når graf-en signaliserer
+// Vita Pura-flyt (graphMeta.campaign === "vita_pura_satisfaction_2026").
+export const VITA_PURA_OFFER_TEMPLATES: Record<string, string> = {
+  image: "survey_offer_step2_image",
+  video: "survey_offer_step2_video",
+  interview: "survey_offer_step3_interview",
+};
+
+/**
+ * Task #845 — Auto-utstedelse av "umiddelbar" gavekort-belønning når
+ * en respons treffer en action-node med
+ * `actionPayload.autoIssueOre: number`. Brukes for 100 kr-takk-kortet i
+ * Vita Pura-undersøkelsen. Idempotent på (issueSource, sourceId) der
+ * sourceId = `<responseId>:<nodeId>`.
+ */
+export async function issueAutoRewardsForResponse(args: {
+  responseId: string;
+  surveyId: string;
+  versionId: string;
+  frontId: string;
+  invitationId: string | null;
+  customerId: string | null;
+  customerEmail: string | null;
+  starScores?: Record<string, unknown>;
+  freeText?: Record<string, unknown>;
+  choices?: Record<string, unknown>;
+  visitedNodeIds?: string[];
+}): Promise<{ issued: Array<{ nodeId: string; giftCardId: string; amountOre: number }> }> {
+  const [version] = await db
+    .select()
+    .from(surveyVersions)
+    .where(eq(surveyVersions.id, args.versionId))
+    .limit(1);
+  if (!version) return { issued: [] };
+  const graph = (version.graphJson ?? {}) as {
+    nodes?: Array<{
+      id: string;
+      kind: string;
+      actionPayload?: Record<string, unknown> | null;
+    }>;
+  };
+  const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+  const edges = Array.isArray((graph as { edges?: unknown }).edges) ? (graph as { edges: Array<{ source: string; target: string }> }).edges : [];
+  const visited = args.visitedNodeIds
+    ? expandVisitedActions({ nodes: nodes as ActionNodeLike[], edges }, args.visitedNodeIds)
+    : null;
+  const issued: Array<{ nodeId: string; giftCardId: string; amountOre: number }> = [];
+  const { issueGiftCard } = await import("./gift-card-balance-service");
+  for (const node of nodes) {
+    if (node.kind !== "action") continue;
+    if (visited && !visited.has(node.id)) continue;
+    const payload = (node.actionPayload ?? {}) as Record<string, unknown>;
+    const raw = payload["autoIssueOre"];
+    const ore = typeof raw === "number" ? Math.trunc(raw) : Number(raw);
+    if (!Number.isFinite(ore) || ore <= 0) continue;
+    if (!args.customerEmail && !args.customerId) {
+      logger.warn(TAG, "autoIssue hoppet over: ingen mottaker", { responseId: args.responseId, nodeId: node.id });
+      continue;
+    }
+    try {
+      const card = await issueGiftCard({
+        amountOre: ore,
+        customerId: args.customerId ?? undefined,
+        recipientEmail: args.customerEmail ?? undefined,
+        issueSource: "survey_response_auto",
+        sourceId: `${args.responseId}:${node.id}`,
+        issuedFrontId: args.frontId,
+        frontScope: "global",
+        performedBy: null,
+        note: `Survey-respons auto-belønning (node ${node.id})`,
+      });
+      issued.push({ nodeId: node.id, giftCardId: card.id, amountOre: ore });
+    } catch (err) {
+      logger.error(TAG, "auto issueGiftCard feilet", { err: String(err), nodeId: node.id });
+    }
+  }
+  return { issued };
 }
 
 /** Teller antall pendings >3 dager — brukes av drift-alert. */

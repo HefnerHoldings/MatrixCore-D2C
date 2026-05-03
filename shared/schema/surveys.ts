@@ -177,7 +177,7 @@ export type SurveyResponse = typeof surveyResponses.$inferSelect;
 export const surveyNodeKind = z.enum(["trigger", "filter", "question", "logic", "action"]);
 export type SurveyNodeKind = z.infer<typeof surveyNodeKind>;
 
-export const surveyQuestionType = z.enum(["star", "single_choice", "multi_choice", "free_text"]);
+export const surveyQuestionType = z.enum(["star", "nps", "single_choice", "multi_choice", "free_text"]);
 export type SurveyQuestionType = z.infer<typeof surveyQuestionType>;
 
 export const surveyTriggerKind = z.enum([
@@ -229,6 +229,11 @@ export type SurveyEdge = z.infer<typeof surveyEdge>;
 export const surveyGraph = z.object({
   nodes: z.array(surveyNode).max(200),
   edges: z.array(surveyEdge).max(400),
+  // Valgfri kampanje-metadata. Brukes av submit-handleren til å velge
+  // kampanje-spesifikke e-post-templates uten å koble selve graf-strukturen.
+  meta: z.object({
+    campaign: z.string().max(80).optional(),
+  }).partial().optional(),
 });
 export type SurveyGraph = z.infer<typeof surveyGraph>;
 
@@ -420,7 +425,7 @@ export type SurveyInterviewIntent = typeof surveyInterviewIntents.$inferSelect;
 // `checks` lagrer de tre admin-haker som må alle være true før
 // approve-knappen kan trykkes.
 // ---------------------------------------------------------------------
-export const SURVEY_APPROVAL_KINDS = ["ugc", "interview"] as const;
+export const SURVEY_APPROVAL_KINDS = ["ugc", "interview", "support_followup"] as const;
 export type SurveyApprovalKind = typeof SURVEY_APPROVAL_KINDS[number];
 
 export const SURVEY_APPROVAL_STATUSES = [
@@ -434,9 +439,9 @@ export const surveyApprovalQueue = pgTable(
   "survey_approval_queue",
   {
     id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-    offerId: varchar("offer_id").notNull(),
+    offerId: varchar("offer_id"),         // null for support_followup (no UGC offer)
     frontId: varchar("front_id").notNull(),
-    kind: text("kind").notNull(),         // ugc | interview
+    kind: text("kind").notNull(),         // ugc | interview | support_followup
     subjectId: varchar("subject_id").notNull(),
     status: text("status").notNull().default("pending"),
     checkQuality: boolean("check_quality").notNull().default(false),
@@ -490,3 +495,47 @@ export const insertSurveyApprovalAuditSchema = createInsertSchema(surveyApproval
 });
 export type InsertSurveyApprovalAudit = z.infer<typeof insertSurveyApprovalAuditSchema>;
 export type SurveyApprovalAudit = typeof surveyApprovalAudit.$inferSelect;
+
+// =====================================================================
+// Task #845 — Spørsmåls-bibliotek per produkt-kategori.
+//
+// Bygger et delt bibliotek av spørsmål som AI-assistenten og admin kan
+// hente forslag fra når de bygger en undersøkelse for en gitt
+// produkt-kategori (f.eks. «royal_tan», «alpha_man», «royal_burner»,
+// «vita_woman», «virena», «jerngryter»).
+// `category` er en fri tekst-nøkkel (slug-format) — innholdet styres av
+// seed-skriptet som kjører ved oppstart for fronter som har aktivert
+// `survey_builder`.
+//
+// `questionType` følger samme enum som node-grafen.
+// `weight` (0-100) styrer rekkefølgen — høyest først.
+// =====================================================================
+export const surveyQuestionLibrary = pgTable(
+  "survey_question_library",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    frontId: varchar("front_id"), // null = global, ellers per front
+    category: text("category").notNull(),
+    questionType: text("question_type").notNull(), // star|single_choice|multi_choice|free_text
+    questionText: text("question_text").notNull(),
+    questionOptions: jsonb("question_options").notNull().default(sql`'[]'::jsonb`),
+    tags: text("tags").array().default(sql`'{}'::text[]`),
+    weight: integer("weight").notNull().default(50),
+    locale: text("locale").notNull().default("nb-NO"),
+    sourceKey: text("source_key"), // idempotens-nøkkel for seed
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("survey_question_library_source_uq").on(table.sourceKey),
+    index("survey_question_library_category_idx").on(table.category),
+    index("survey_question_library_front_idx").on(table.frontId),
+  ],
+);
+export const insertSurveyQuestionLibrarySchema = createInsertSchema(surveyQuestionLibrary).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertSurveyQuestionLibrary = z.infer<typeof insertSurveyQuestionLibrarySchema>;
+export type SurveyQuestionLibraryRow = typeof surveyQuestionLibrary.$inferSelect;
