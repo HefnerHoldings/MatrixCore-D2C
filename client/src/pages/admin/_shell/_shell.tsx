@@ -429,6 +429,7 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       label: "OVERSIKT",
       items: [
         { id: "start",     label: "Start",               icon: <span>⌂</span>, active: isActive("start"), dot: isActive("start") },
+        { id: "hjemskjerm-oppsett", label: "Hjemskjerm-oppsett", icon: <span>◫</span>, active: isActive("hjemskjerm-oppsett") },
         { id: "sok",       label: "Global søk",          icon: <span>⌕</span>, active: isActive("sok") },
         { id: "varsler",   label: "Varsler",             icon: <span>◔</span>, active: isActive("varsler") },
         { id: "aktivitet", label: "Aktivitets-strøm",    icon: <span>≡</span>, active: isActive("aktivitet") },

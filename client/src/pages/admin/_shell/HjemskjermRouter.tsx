@@ -1,0 +1,534 @@
+import { useMemo } from "react";
+import { Link } from "wouter";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ACCENTS,
+  Card,
+  NerveShell,
+  StatusPill,
+  matrixcoreNav,
+  useNerveHubSelect,
+  useNerveNavSelect,
+} from "./_shell";
+import type { HubKey } from "./_shell";
+import { useAdminMe } from "@/hooks/useAdminMe";
+import type { ActivityEvent, ChannelSplitRow, InventoryAlert } from "@/hooks/useAdminApi";
+import {
+  fetchJson,
+  formatNok,
+  formatRelative,
+  useActivityStream,
+  useChannelSplit,
+  useContentStats,
+  useIntegrationsStats,
+  useInventoryAlerts,
+  useMarketingStats,
+  useOrderStats,
+} from "@/hooks/useAdminApi";
+import {
+  ADMIN_HOME_WIDGETS,
+  defaultLayoutForRole,
+  widgetsForRole,
+  type AdminHomeWidgetKey,
+  type AdminHomeWidgetMeta,
+  type AdminRole,
+} from "@shared/feature-catalogs/admin-home-widgets";
+import { SmartInboxSection } from "./EcomKommandoSentral";
+
+const accent = ACCENTS.cyan;
+
+type LayoutResponse = {
+  role: AdminRole;
+  frontId: string | null;
+  widgets: AdminHomeWidgetKey[];
+  hidden: AdminHomeWidgetKey[];
+  isDefault: boolean;
+  updatedAt: string | null;
+};
+
+function useHomeLayout(role: AdminRole | null) {
+  return useQuery<LayoutResponse>({
+    queryKey: [`/api/admin/home/layout/${role ?? "viewer"}`],
+    queryFn: () => fetchJson(`/api/admin/home/layout/${role}`),
+    enabled: !!role,
+    staleTime: 30_000,
+  });
+}
+
+type UserPrefsResponse = { recentRoutes: string[]; favorites: string[] };
+function useUserPrefs() {
+  return useQuery<UserPrefsResponse>({
+    queryKey: ["/api/admin/user-prefs"],
+    queryFn: () => fetchJson("/api/admin/user-prefs"),
+    staleTime: 60_000,
+  });
+}
+
+const ROUTE_LABELS: Record<string, string> = {
+  "/admin": "Hjemskjerm",
+  "/admin/nettbutikk": "Nettbutikk",
+  "/admin/innhold": "Innhold & SEO",
+  "/admin/marked": "Markedsføring",
+  "/admin/koblinger": "Koblinger",
+};
+
+function labelForRoute(path: string): string {
+  if (ROUTE_LABELS[path]) return ROUTE_LABELS[path];
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length >= 3) return `${parts[1]} → ${parts[2]}`;
+  if (parts.length === 2) return parts[1];
+  return path;
+}
+
+// ---------------------------------------------------------------------
+// Widget-renderere — små, lett-vekts vinduer som peker på ekte data.
+// Større vidget-r (Smart inbox) gjenbrukes fra EcomKommandoSentral.
+// ---------------------------------------------------------------------
+
+function KpiOmsetningWidget() {
+  const q = useOrderStats(1);
+  const q30 = useOrderStats(30);
+  const value = q.data ? `kr ${formatNok(q.data.totalRevenue)}` : "—";
+  const sub = q.data ? `${q.data.totalOrders} ordre i dag` : q.isLoading ? "Henter…" : "Ingen data";
+  const trend30 = q30.data ? `30 d: kr ${formatNok(q30.data.totalRevenue)}` : "";
+  return (
+    <Card title="Omsetning i dag" subtitle="Siste 24 timer">
+      <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-omsetning">{value}</div>
+      <div className="text-[12px] text-slate-500 mt-1">{sub}</div>
+      <div className="text-[11px] text-slate-400 font-mono mt-2">{trend30}</div>
+    </Card>
+  );
+}
+
+function KpiOrdreWidget() {
+  const q = useOrderStats(1);
+  return (
+    <Card title="Ordre i dag" subtitle="Antall + pending">
+      <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-ordre">
+        {q.data ? q.data.totalOrders : "—"}
+      </div>
+      <div className="text-[12px] text-slate-500 mt-1">
+        {q.data ? `${q.data.pendingOrders} venter behandling` : ""}
+      </div>
+    </Card>
+  );
+}
+
+type ConvSnap = { conversionRate?: number; rate?: number; conversion?: number };
+function KpiKonverteringWidget() {
+  const q = useQuery<ConvSnap>({
+    queryKey: ["/api/admin/conversion?days=7"],
+    queryFn: () => fetchJson("/api/admin/conversion?days=7"),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const rate = q.data?.conversionRate ?? q.data?.rate ?? q.data?.conversion ?? null;
+  return (
+    <Card title="Konvertering 7d" subtitle="Andel besøk → ordre">
+      <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-konvertering">
+        {rate != null ? `${(rate * 100).toFixed(2)}%` : "—"}
+      </div>
+      <div className="text-[12px] text-slate-500 mt-1">Siste 7 dager</div>
+    </Card>
+  );
+}
+
+type AboStats = { active?: number; total?: number };
+function KpiAktiveAbonnementWidget() {
+  const q = useQuery<AboStats>({
+    queryKey: ["/api/admin/subscriptions/stats"],
+    queryFn: () => fetchJson("/api/admin/subscriptions/stats"),
+    staleTime: 60_000,
+    retry: false,
+  });
+  return (
+    <Card title="Aktive abonnement" subtitle="Status: active">
+      <div className="text-3xl font-semibold tabular-nums" data-testid="text-kpi-abonnement">
+        {q.data?.active ?? "—"}
+      </div>
+      <div className="text-[12px] text-slate-500 mt-1">
+        {q.data?.total != null ? `${q.data.total} totalt` : ""}
+      </div>
+    </Card>
+  );
+}
+
+function SmartInboxWidget() {
+  const { user } = useAdminMe();
+  return (
+    <Card title="Smart innboks" subtitle="AI-prioritert handlings-kø">
+      <SmartInboxSection frontId={user?.frontId ?? null} limit={5} />
+    </Card>
+  );
+}
+
+function IssuesInboxWidget() {
+  const onNavSelect = useNerveNavSelect();
+  const inv = useInventoryAlerts();
+  const ordr = useOrderStats(1);
+  const rows: Array<{ id: string; label: string; count: number; tone: "crit" | "warn" | "info"; navId: string }> = [];
+  if (inv.data?.alerts?.length) {
+    rows.push({ id: "lager", label: "Lave SKU-er", count: inv.data.alerts.length, tone: "warn", navId: "prod" });
+  }
+  if (ordr.data?.failedOrders) {
+    rows.push({ id: "ordre-feil", label: "Feilede ordre", count: ordr.data.failedOrders, tone: "crit", navId: "ordre" });
+  }
+  if (ordr.data?.pendingOrders) {
+    rows.push({ id: "ordre-pend", label: "Ordre venter behandling", count: ordr.data.pendingOrders, tone: "info", navId: "ordre" });
+  }
+  return (
+    <Card title="Dagens gjøremål" subtitle="Saker som krever handling">
+      {rows.length === 0 ? (
+        <div className="text-[12px] text-slate-500" data-testid="state-issues-empty">Ingen kritiske saker akkurat nå.</div>
+      ) : (
+        <ul className="divide-y divide-slate-100" data-testid="list-issues">
+          {rows.map((row) => (
+            <li
+              key={row.id}
+              className="flex items-center justify-between gap-3 py-2.5 cursor-pointer hover:bg-slate-50 -mx-2 px-2 rounded"
+              onClick={() => onNavSelect?.(row.navId, "nettbutikk")}
+              data-testid={`row-issue-${row.id}`}
+            >
+              <div className="flex items-center gap-3">
+                <StatusPill tone={row.tone}>{String(row.count)}</StatusPill>
+                <span className="text-[13px] text-slate-800">{row.label}</span>
+              </div>
+              <span className="text-[11px] text-slate-400 font-mono">→</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+type AiInsight = { id: string; title: string; body?: string; severity?: string };
+function AiInsightsWidget() {
+  const q = useQuery<{ insights: AiInsight[] }>({
+    queryKey: ["/api/admin/ai-insights?limit=3"],
+    queryFn: () => fetchJson("/api/admin/ai-insights?limit=3"),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const insights = q.data?.insights ?? [];
+  return (
+    <Card title="AI-innsikt" subtitle="Topp tre anbefalinger">
+      {insights.length === 0 ? (
+        <div className="text-[12px] text-slate-500" data-testid="state-ai-empty">
+          {q.isLoading ? "Henter…" : "Ingen AI-innsikt akkurat nå."}
+        </div>
+      ) : (
+        <ul className="space-y-2" data-testid="list-ai-insights">
+          {insights.map((i) => (
+            <li key={i.id} className="text-[12px]" data-testid={`row-ai-${i.id}`}>
+              <div className="font-medium text-slate-800">{i.title}</div>
+              {i.body && <div className="text-slate-500 mt-0.5">{i.body}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function AktivitetWidget() {
+  const q = useActivityStream(8);
+  const events = q.data ?? [];
+  return (
+    <Card title="Aktivitet" subtitle="Siste handlinger">
+      {events.length === 0 ? (
+        <div className="text-[12px] text-slate-500">{q.isLoading ? "Henter…" : "Ingen aktivitet"}</div>
+      ) : (
+        <ul className="space-y-1.5 text-[12px]" data-testid="list-aktivitet">
+          {events.slice(0, 8).map((e: ActivityEvent) => (
+            <li key={e.id} className="flex items-start gap-2">
+              <span className="text-slate-300 mt-1">•</span>
+              <div className="min-w-0">
+                <div className="text-slate-800 truncate">{e.label}</div>
+                <div className="text-[10px] text-slate-400">{e.sub} · {formatRelative(e.ts)}</div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function LagerVarslerWidget() {
+  const q = useInventoryAlerts();
+  const alerts = q.data?.alerts ?? [];
+  return (
+    <Card title="Lager-varsler" subtitle="Lave / utgåtte SKU-er">
+      {alerts.length === 0 ? (
+        <div className="text-[12px] text-slate-500">Ingen lager-varsler</div>
+      ) : (
+        <ul className="space-y-1.5 text-[12px]" data-testid="list-lager-varsler">
+          {alerts.slice(0, 6).map((a: InventoryAlert) => (
+            <li key={a.productId} className="flex items-center justify-between" data-testid={`row-lager-${a.productId}`}>
+              <span className="truncate text-slate-700">{a.productName}</span>
+              <StatusPill tone={a.severity === "out" ? "crit" : "warn"}>{a.stock}</StatusPill>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function InnholdsStatusWidget() {
+  const q = useContentStats();
+  const stats = q.data;
+  return (
+    <Card title="Innholds-status" subtitle="Artikler i kø, publisert">
+      <div className="grid grid-cols-3 gap-3 text-center" data-testid="grid-innholds-status">
+        <div>
+          <div className="text-2xl font-semibold tabular-nums">{stats?.drafts ?? "—"}</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">Kladd</div>
+        </div>
+        <div>
+          <div className="text-2xl font-semibold tabular-nums">{stats?.queued ?? "—"}</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">I kø</div>
+        </div>
+        <div>
+          <div className="text-2xl font-semibold tabular-nums">{stats?.published ?? "—"}</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">Publisert</div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function MarketingPulsWidget() {
+  const q = useMarketingStats();
+  const stats = q.data;
+  return (
+    <Card title="Marketing-puls" subtitle="Aktive kampanjer + spend">
+      <div className="grid grid-cols-2 gap-3" data-testid="grid-marketing-puls">
+        <div>
+          <div className="text-2xl font-semibold tabular-nums">{stats?.activeCampaigns ?? "—"}</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">Aktive kampanjer</div>
+        </div>
+        <div>
+          <div className="text-2xl font-semibold tabular-nums">{stats?.totalSpend30d != null ? `kr ${formatNok(stats.totalSpend30d)}` : "—"}</div>
+          <div className="text-[10px] text-slate-500 uppercase tracking-wider">Spend 30d</div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function KanalSplitWidget() {
+  const q = useChannelSplit(7);
+  const channels = q.data?.channels ?? [];
+  const total = channels.reduce((s, c) => s + (c.revenue ?? 0), 0);
+  return (
+    <Card title="Kanalsplit 7d" subtitle="Topp kanaler etter omsetning">
+      {channels.length === 0 ? (
+        <div className="text-[12px] text-slate-500">{q.isLoading ? "Henter…" : "Ingen data"}</div>
+      ) : (
+        <ul className="space-y-1.5 text-[12px]" data-testid="list-kanal-split">
+          {channels.slice(0, 5).map((c: ChannelSplitRow) => {
+            const pct = total > 0 ? Math.round((c.revenue / total) * 100) : 0;
+            return (
+              <li key={c.channel} className="flex items-center justify-between" data-testid={`row-kanal-${c.channel}`}>
+                <span className="text-slate-700">{c.channel}</span>
+                <span className="font-mono tabular-nums text-slate-600">{pct}%</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function IntegrationsHelseWidget() {
+  const q = useIntegrationsStats();
+  const counts = q.data?.statusCounts;
+  const live = counts?.live ?? 0;
+  const down = counts?.down ?? 0;
+  const tone = down > 0 ? "crit" : (counts?.warn ?? 0) > 0 ? "warn" : "ok";
+  return (
+    <Card title="Integrasjons-helse" subtitle="Koblinger live / nede">
+      <div className="flex items-baseline gap-3">
+        <div className="text-3xl font-semibold tabular-nums" data-testid="text-integrations-live">{live}</div>
+        <StatusPill tone={tone}>{tone === "crit" ? "kritisk" : tone === "warn" ? "advarsel" : "ok"}</StatusPill>
+      </div>
+      <div className="text-[11px] text-slate-500 mt-2 font-mono">live: {live} · ned: {down} · advarsel: {counts?.warn ?? 0}</div>
+    </Card>
+  );
+}
+
+function HubSnarveierWidget() {
+  const onHubSelect = useNerveHubSelect();
+  const tiles: { id: HubKey; label: string; sub: string; color: string }[] = [
+    { id: "nettbutikk", label: "Nettbutikk", sub: "Daglig drift", color: "#2563EB" },
+    { id: "innhold", label: "Innhold & SEO", sub: "Skap, planlegg", color: "#7C3AED" },
+    { id: "marked", label: "Markedsføring", sub: "Drift trafikk", color: "#DB2777" },
+    { id: "koblinger", label: "Koblinger", sub: "Bygg landingssider", color: "#059669" },
+  ];
+  return (
+    <Card title="Hub-snarveier" subtitle="Hopp direkte til ditt arbeidsområde">
+      <div className="grid grid-cols-2 gap-2" data-testid="grid-hub-snarveier">
+        {tiles.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className="text-left rounded border border-slate-200 hover:bg-slate-50 p-3"
+            onClick={() => onHubSelect?.(t.id)}
+            data-testid={`btn-hub-${t.id}`}
+          >
+            <div className="text-[12px] font-semibold" style={{ color: t.color }}>{t.label}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">{t.sub}</div>
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function FavoritterWidget() {
+  const q = useUserPrefs();
+  const favs = q.data?.favorites ?? [];
+  return (
+    <Card title="Favoritter" subtitle="Stjernemerkede sider">
+      {favs.length === 0 ? (
+        <div className="text-[12px] text-slate-500" data-testid="state-favoritter-empty">
+          Ingen favoritter ennå. Stjernemerk sider via Cmd+K-paletten.
+        </div>
+      ) : (
+        <ul className="space-y-1 text-[12px]" data-testid="list-favoritter">
+          {favs.map((path) => (
+            <li key={path}>
+              <Link href={path} className="text-cyan-700 hover:underline" data-testid={`link-favorite-${path.replace(/\//g, "_")}`}>
+                {labelForRoute(path)}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function NyligBesoktWidget() {
+  const q = useUserPrefs();
+  const recent = q.data?.recentRoutes ?? [];
+  return (
+    <Card title="Nylig besøkt" subtitle="Siste sider du har vært på">
+      {recent.length === 0 ? (
+        <div className="text-[12px] text-slate-500">Ingen besøk registrert ennå.</div>
+      ) : (
+        <ul className="space-y-1 text-[12px]" data-testid="list-nylig">
+          {recent.slice(0, 8).map((path) => (
+            <li key={path}>
+              <Link href={path} className="text-cyan-700 hover:underline" data-testid={`link-recent-${path.replace(/\//g, "_")}`}>
+                {labelForRoute(path)}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+const WIDGET_RENDERERS: Record<AdminHomeWidgetKey, () => JSX.Element> = {
+  "kpi-omsetning": KpiOmsetningWidget,
+  "kpi-ordre": KpiOrdreWidget,
+  "kpi-konvertering": KpiKonverteringWidget,
+  "kpi-aktive-abonnement": KpiAktiveAbonnementWidget,
+  "smart-inbox": SmartInboxWidget,
+  "issues-inbox": IssuesInboxWidget,
+  "ai-insights": AiInsightsWidget,
+  "aktivitet": AktivitetWidget,
+  "lager-varsler": LagerVarslerWidget,
+  "innholds-status": InnholdsStatusWidget,
+  "marketing-puls": MarketingPulsWidget,
+  "kanalsplit": KanalSplitWidget,
+  "integrations-helse": IntegrationsHelseWidget,
+  "hub-snarveier": HubSnarveierWidget,
+  "favoritter": FavoritterWidget,
+  "nylig-besokt": NyligBesoktWidget,
+};
+
+function widgetSpan(meta: AdminHomeWidgetMeta | undefined): string {
+  if (!meta) return "col-span-1";
+  if (meta.size === "lg") return "col-span-1 md:col-span-2 xl:col-span-3";
+  if (meta.size === "md") return "col-span-1 md:col-span-2";
+  return "col-span-1";
+}
+
+export default function HjemskjermRouter() {
+  const { user } = useAdminMe();
+  const role = (user?.role ?? "viewer") as AdminRole;
+  const layoutQ = useHomeLayout(role);
+
+  const widgets: AdminHomeWidgetKey[] = useMemo(() => {
+    const allowed = new Set(widgetsForRole(role).map((w) => w.key));
+    const fromLayout = (layoutQ.data?.widgets ?? defaultLayoutForRole(role));
+    return fromLayout.filter((k) => allowed.has(k));
+  }, [layoutQ.data, role]);
+
+  const metaByKey = useMemo(() => {
+    const map = new Map<AdminHomeWidgetKey, AdminHomeWidgetMeta>();
+    ADMIN_HOME_WIDGETS.forEach((w) => map.set(w.key, w));
+    return map;
+  }, []);
+
+  const nav = useMemo(() => matrixcoreNav("start"), []);
+  const subtitle = layoutQ.data?.isDefault
+    ? `Rolle-tilpasset hjemskjerm — standard oppsett for ${user?.roleLabel ?? role}`
+    : `Rolle-tilpasset hjemskjerm — egen oppsett for ${user?.roleLabel ?? role}`;
+
+  return (
+    <NerveShell
+      brand="matrixCORE"
+      productName="MatrixCore"
+      pageCrumbs={["MatrixCore", "Hjemskjerm"]}
+      pageTitle={`Hei ${user?.name ?? ""}`.trim() || "Hjemskjerm"}
+      pageSubtitle={subtitle}
+      nav={nav}
+      accent={accent}
+      activeHub="matrixcore"
+      headerActions={
+        // Task #819 — kun admin/superadmin kan endre layout, så skjul
+        // editor-lenken for andre roller (de får bare se sin egen layout).
+        role === "admin" || role === "superadmin" ? (
+          <Link
+            href="/admin/matrixcore/hjemskjerm-oppsett"
+            className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+            data-testid="link-hjemskjerm-oppsett"
+          >
+            ◫ Tilpass hjemskjerm
+          </Link>
+        ) : null
+      }
+    >
+      <div className="px-6 py-6" data-testid="hjemskjerm-router">
+        {widgets.length === 0 ? (
+          <Card title="Ingen widgets aktivert" subtitle="Rollen din har ingen aktive hjemskjerm-widgets">
+            <div className="text-[12px] text-slate-500">
+              Be en admin om å konfigurere hjemskjermen for rollen{" "}
+              <span className="font-mono">{role}</span> via <Link className="text-cyan-700 hover:underline" href="/admin/matrixcore/hjemskjerm-oppsett">Hjemskjerm-oppsett</Link>.
+            </div>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="grid-widgets">
+            {widgets.map((key) => {
+              const Renderer = WIDGET_RENDERERS[key];
+              const meta = metaByKey.get(key);
+              if (!Renderer) return null;
+              return (
+                <div key={key} className={widgetSpan(meta)} data-testid={`widget-${key}`}>
+                  <Renderer />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </NerveShell>
+  );
+}

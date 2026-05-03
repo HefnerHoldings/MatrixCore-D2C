@@ -46,6 +46,7 @@ import { registerWooConnectionRoutes } from "./routes/woo-connection";
 import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
 import { registerAdminMeRoutes } from "./routes/admin-me";
+import { registerAdminHomeRoutes } from "./routes/admin-home";
 import { registerAdminDiscountCodeRoutes } from "./routes/admin-discount-codes";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
 import { registerReviewRoutes } from "./routes/reviews";
@@ -750,6 +751,7 @@ export async function registerRoutes(
   app.get("/api/admin/session", checkAdminSession);
   app.get("/api/admin/me", getAdminMe);
   registerAdminMeRoutes(app);
+  registerAdminHomeRoutes(app);
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);

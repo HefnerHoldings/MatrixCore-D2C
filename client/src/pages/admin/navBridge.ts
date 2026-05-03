@@ -105,6 +105,8 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     temaer: { kind: "hubPage", hub: "matrixcore", page: "temaer" },
     "funksjoner-per-front": { kind: "hubPage", hub: "matrixcore", page: "funksjoner-per-front" },
     funksjoner: { kind: "hubPage", hub: "matrixcore", page: "funksjoner" },
+    // Task #819 — Hjemskjerm-oppsett (rolle-basert hjemskjerm-editor).
+    "hjemskjerm-oppsett": { kind: "hubPage", hub: "matrixcore", page: "hjemskjerm-oppsett" },
   },
   nettbutikk: {
     puls: { kind: "hub", hub: "nettbutikk" },

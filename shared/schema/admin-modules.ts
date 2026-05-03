@@ -947,3 +947,46 @@ export const frontBnplConfigEvents = pgTable("front_bnpl_config_events", {
   index("front_bnpl_config_events_created_idx").on(table.createdAt),
 ]);
 export type FrontBnplConfigEvent = typeof frontBnplConfigEvents.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #819 — Hjemskjerm per rolle og globalt søk.
+//
+// `admin_home_layouts` lagrer hvilke widgets en rolle ser, i hvilken
+// rekkefølge, per (front, rolle). En rad pr. (frontId | NULL, role).
+// `admin_user_prefs` lagrer per-bruker UX-preferanser: nylig besøkte
+// admin-ruter (FIFO, max 12) og favoritter (bruker-styrt).
+// ---------------------------------------------------------------------
+export const adminHomeLayouts = pgTable("admin_home_layouts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  role: text("role").notNull(),
+  widgets: text("widgets").array().notNull().default(sql`ARRAY[]::text[]`),
+  hidden: text("hidden").array().notNull().default(sql`ARRAY[]::text[]`),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  updatedBy: varchar("updated_by"),
+}, (table) => [
+  index("admin_home_layouts_front_role_idx").on(table.frontId, table.role),
+  // Task #819 — sikrer at det kun finnes én layout per (front, rolle).
+  // Forhindrer duplikat-rader hvis to admins lagrer samtidig (race).
+  uniqueIndex("admin_home_layouts_front_role_uniq").on(table.frontId, table.role),
+]);
+
+export const insertAdminHomeLayoutSchema = createInsertSchema(adminHomeLayouts).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertAdminHomeLayout = z.infer<typeof insertAdminHomeLayoutSchema>;
+export type AdminHomeLayout = typeof adminHomeLayouts.$inferSelect;
+
+export const adminUserPrefs = pgTable("admin_user_prefs", {
+  userId: varchar("user_id").primaryKey(),
+  recentRoutes: text("recent_routes").array().notNull().default(sql`ARRAY[]::text[]`),
+  favorites: text("favorites").array().notNull().default(sql`ARRAY[]::text[]`),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertAdminUserPrefsSchema = createInsertSchema(adminUserPrefs).omit({
+  updatedAt: true,
+});
+export type InsertAdminUserPrefs = z.infer<typeof insertAdminUserPrefsSchema>;
+export type AdminUserPrefs = typeof adminUserPrefs.$inferSelect;

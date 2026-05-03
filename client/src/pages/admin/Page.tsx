@@ -15,6 +15,7 @@ import {
 } from "./navBridge";
 import { resolveAdminRoute } from "./_routes";
 import { useAdminMe } from "@/hooks/useAdminMe";
+import { recordRecentRoute } from "@/hooks/useAdminApi";
 import { AdminPageNameContext } from "./_shell/_states";
 import { useFeatureMode } from "@/hooks/useFeatureToggle";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
@@ -107,6 +108,19 @@ function AdminUserBoundary({ children }: { children: ReactNode }) {
     const here = location || "/admin";
     setLocation(`/admin/innlogging?return=${encodeURIComponent(here)}`);
   }, [isUnauthorized, location, setLocation]);
+
+  // Task #819 — global registrering av nylig besøkte admin-ruter slik at
+  // Cmd+K-paletten kan vise «Sist besøkt» uavhengig av om brukeren navigerte
+  // via sidefelt, hub-strip eller direkte URL. Hopper over login-siden og
+  // selve hjemskjermen (start = "/admin").
+  useEffect(() => {
+    if (isUnauthorized) return;
+    if (!location.startsWith("/admin")) return;
+    if (location.startsWith("/admin/innlogging")) return;
+    if (location === "/admin" || location === "/admin/") return;
+    const t = setTimeout(() => { void recordRecentRoute(location); }, 400);
+    return () => clearTimeout(t);
+  }, [isUnauthorized, location]);
 
   return <NerveAdminUserProvider value={user}>{children}</NerveAdminUserProvider>;
 }
@@ -287,7 +301,7 @@ function AdminPageBody() {
 export function AdminRootPage() {
   return (
     <AdminAuthGate>
-      <AdminPageRenderer componentName="MatrixCorePanel" hideBackFloater />
+      <AdminPageRenderer componentName="HjemskjermRouter" hideBackFloater />
     </AdminAuthGate>
   );
 }

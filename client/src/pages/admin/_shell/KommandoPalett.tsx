@@ -1,34 +1,55 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  useGlobalSearch,
-  type GlobalSearchOrder,
-  type GlobalSearchArticle,
-  type GlobalSearchCustomer,
+  recordRecentRoute,
+  toggleFavoriteRoute,
+  useAdminUserPrefs,
+  useGlobalSearchV2,
+  type GlobalSearchOrderHit,
+  type GlobalSearchArticleHit,
+  type GlobalSearchCustomerHit,
+  type GlobalSearchProduct,
+  type GlobalSearchSubscription,
+  type GlobalSearchSignal,
 } from "@/hooks/useAdminApi";
+import { useAdminMe } from "@/hooks/useAdminMe";
 
-type PaletteItem = { label: string; sub?: string; shortcut?: string };
+type Role = "superadmin" | "admin" | "marketer" | "editor" | "viewer" | string;
+const QUICK_ACTION_ROLES: Record<string, ReadonlyArray<Role>> = {
+  "act-ny-ordre":    ["superadmin", "admin", "marketer"],
+  "act-ny-kampanje": ["superadmin", "admin", "marketer"],
+  "act-test-mail":   ["superadmin", "admin", "marketer"],
+  "act-pause-front": ["superadmin", "admin"],
+};
+
+type PaletteAction =
+  | { kind: "navigate"; href: string }
+  | { kind: "external"; href: string }
+  | { kind: "command"; run: () => void };
+
+type PaletteItem = {
+  id: string;
+  label: string;
+  sub?: string;
+  shortcut?: string;
+  href?: string;
+  action?: PaletteAction;
+  favoriteKey?: string;
+};
+
 type PaletteGroup = { label: string; items: PaletteItem[] };
 
-const STATIC_GROUPS: PaletteGroup[] = [
-  {
-    label: "SIDER",
-    items: [
-      { label: "Sentralpanel", sub: "MatrixCore — hovedoversikt" },
-      { label: "Ordre", sub: "Nettbutikk" },
-      { label: "Kunder", sub: "Nettbutikk" },
-      { label: "Kampanje-detalj", sub: "Markedsføring" },
-      { label: "Mediebibliotek", sub: "Innhold" },
-    ],
-  },
-  {
-    label: "HANDLINGER",
-    items: [
-      { label: "Ny ordre", sub: "Manuell registrering", shortcut: "Ctrl N" },
-      { label: "Ny kampanje", sub: "Velg kanal og budsjett" },
-      { label: "Last opp filer", sub: "Mediebibliotek — drag & drop" },
-      { label: "Send test-e-post", sub: "Bekreftelse til valgt mottaker" },
-    ],
-  },
+const STATIC_PAGES: PaletteItem[] = [
+  { id: "p-start",      label: "Hjemskjerm",          sub: "MatrixCore — rolle-tilpasset start", href: "/admin" },
+  { id: "p-oppsett",    label: "Hjemskjerm-oppsett",  sub: "MatrixCore — rediger widgets per rolle", href: "/admin/matrixcore/hjemskjerm-oppsett" },
+  { id: "p-ordre",      label: "Ordre",               sub: "Nettbutikk", href: "/admin/nettbutikk/ordre" },
+  { id: "p-kunder",     label: "Kunder",              sub: "Nettbutikk", href: "/admin/nettbutikk/kunder" },
+  { id: "p-prod",       label: "Produkter",           sub: "Nettbutikk", href: "/admin/nettbutikk/prod" },
+  { id: "p-abo",        label: "Abonnement",          sub: "Nettbutikk", href: "/admin/nettbutikk/abo" },
+  { id: "p-kamp",       label: "Kampanjer",           sub: "Markedsføring", href: "/admin/marked/kamp" },
+  { id: "p-art",        label: "Artikler",            sub: "Innhold & SEO", href: "/admin/innhold/art" },
+  { id: "p-media",      label: "Mediebibliotek",      sub: "Innhold & SEO", href: "/admin/innhold/media" },
 ];
 
 function FadedAdminBg() {
@@ -46,20 +67,6 @@ function FadedAdminBg() {
         <div className="flex-1 p-8 space-y-3">
           <div className="h-7 w-72 bg-slate-200 rounded" />
           <div className="h-4 w-96 bg-slate-100 rounded" />
-          <div className="grid grid-cols-4 gap-3 mt-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-20 bg-white rounded border border-slate-200" />
-            ))}
-          </div>
-          <div className="bg-white rounded border border-slate-200 mt-3">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="h-9 border-b border-slate-100 last:border-0 px-3 flex items-center gap-3">
-                <div className="h-3 w-16 bg-slate-100 rounded" />
-                <div className="h-3 w-32 bg-slate-100 rounded" />
-                <div className="h-3 w-20 bg-slate-100 rounded ml-auto" />
-              </div>
-            ))}
-          </div>
         </div>
       </div>
     </div>
@@ -70,74 +77,189 @@ function fullName(first: string | null | undefined, last: string | null | undefi
   const name = `${first || ""} ${last || ""}`.trim();
   return name || fallback;
 }
+function nokFmt(n: number): string { return `kr ${n.toLocaleString("nb-NO")}`; }
 
-function nokFmt(n: number): string {
-  return `kr ${n.toLocaleString("nb-NO")}`;
-}
-
-function customerToItem(c: GlobalSearchCustomer): PaletteItem {
+function customerToItem(c: GlobalSearchCustomerHit): PaletteItem {
   const name = fullName(c.firstName, c.lastName, c.email || c.phone);
-  const sub = `${c.totalOrders} ordre — ${nokFmt(c.totalRevenue || 0)}`;
-  return { label: name, sub };
+  return {
+    id: `cust-${c.id}`,
+    label: name,
+    sub: `${c.totalOrders} ordre — ${nokFmt(c.totalRevenue || 0)}`,
+    href: `/admin/nettbutikk/kunder?focus=${encodeURIComponent(c.id)}`,
+  };
 }
 
-function orderToItem(o: GlobalSearchOrder): PaletteItem {
+function orderToItem(o: GlobalSearchOrderHit): PaletteItem {
   const name = fullName(o.firstName, o.lastName, o.email || o.phone);
   const ordreNr = o.wooOrderId ? `#${o.wooOrderId}` : `#${o.id.slice(0, 6)}`;
   return {
+    id: `ord-${o.id}`,
     label: `Ordre ${ordreNr}`,
     sub: `${name} — ${nokFmt(o.orderValue || 0)} — ${o.status}`,
+    href: `/admin/nettbutikk/ordre?focus=${encodeURIComponent(o.id)}`,
   };
 }
 
-function articleToItem(a: GlobalSearchArticle): PaletteItem {
+function articleToItem(a: GlobalSearchArticleHit): PaletteItem {
   return {
+    id: `art-${a.id}`,
     label: a.title || a.slug,
     sub: `Artikkel — ${a.status}${a.publishedAt ? " — publisert" : ""}`,
+    href: `/admin/artikkel/${a.id}`,
   };
+}
+
+function productToItem(p: GlobalSearchProduct): PaletteItem {
+  return {
+    id: `prod-${p.id}`,
+    label: p.name,
+    sub: `Produkt — ${p.slug} — ${p.status}`,
+    href: `/admin/nettbutikk/prod?focus=${encodeURIComponent(p.id)}`,
+  };
+}
+
+function subscriptionToItem(s: GlobalSearchSubscription): PaletteItem {
+  const id = s.wooSubscriptionId ? `#${s.wooSubscriptionId}` : `#${s.id.slice(0, 6)}`;
+  return {
+    id: `sub-${s.id}`,
+    label: `Abonnement ${id}`,
+    sub: `${s.phone ?? "uten tlf"} — ${s.status}${s.recurringAmount ? ` — ${nokFmt(s.recurringAmount)}` : ""}`,
+    href: `/admin/nettbutikk/abo?focus=${encodeURIComponent(s.id)}`,
+  };
+}
+
+function signalToItem(s: GlobalSearchSignal): PaletteItem {
+  return {
+    id: `sig-${s.id}`,
+    label: s.title,
+    sub: `Smart-inbox · ${s.severity} — ${s.body.slice(0, 80)}`,
+    href: `/admin/nettbutikk/smart-inboks?focus=${encodeURIComponent(s.id)}`,
+  };
+}
+
+const ROUTE_LABELS: Record<string, string> = {
+  "/admin": "Hjemskjerm",
+  "/admin/nettbutikk": "Nettbutikk",
+  "/admin/innhold": "Innhold & SEO",
+  "/admin/marked": "Markedsføring",
+  "/admin/koblinger": "Koblinger",
+};
+function labelForRoute(path: string): string {
+  if (ROUTE_LABELS[path]) return ROUTE_LABELS[path];
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length >= 3) return `${parts[1]} → ${parts[2]}`;
+  if (parts.length === 2) return parts[1];
+  return path;
 }
 
 export default function KommandoPalett() {
+  const [, setLocation] = useLocation();
+  const qc = useQueryClient();
+  const { user } = useAdminMe();
+  const role: Role = user?.role ?? "viewer";
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
+  const [selectedIdx, setSelectedIdx] = useState(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => setDebounced(query.trim()), 200);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+    // 50ms debounce per task spec.
+    debounceRef.current = setTimeout(() => setDebounced(query.trim()), 50);
+    return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
   }, [query]);
 
-  const { data, isFetching } = useGlobalSearch(debounced);
+  const { data, isFetching } = useGlobalSearchV2(debounced);
+  const prefsQ = useAdminUserPrefs();
+  const favorites = prefsQ.data?.favorites ?? [];
+  const recentRoutes = prefsQ.data?.recentRoutes ?? [];
+
+  const quickActions: PaletteItem[] = useMemo(() => {
+    const all: PaletteItem[] = [
+      { id: "act-ny-ordre",    label: "Ny ordre",            sub: "Manuell registrering", href: "/admin/nettbutikk/ordre?action=new", shortcut: "N" },
+      { id: "act-ny-kampanje", label: "Ny kampanje",         sub: "Velg kanal og budsjett", href: "/admin/marked/kamp?action=new" },
+      { id: "act-test-mail",   label: "Send test-e-post",    sub: "Bekreftelse til valgt mottaker", href: "/admin/marked/epost?action=test" },
+      { id: "act-pause-front", label: "Pause front",         sub: "Sett aktiv front i vedlikehold", href: "/admin/matrixcore/fronts?action=pause" },
+    ];
+    // Rolle-filter: hindrer at f.eks. viewer ser «Pause front».
+    return all.filter((a) => {
+      const allowed = QUICK_ACTION_ROLES[a.id];
+      return !allowed || allowed.includes(role);
+    });
+  }, [role]);
 
   const groups = useMemo<PaletteGroup[]>(() => {
-    if (!debounced) return STATIC_GROUPS;
-    const dynamic: PaletteGroup[] = [];
-    if (data?.customers?.length) {
-      dynamic.push({
-        label: "KUNDER",
-        items: data.customers.slice(0, 8).map(customerToItem),
-      });
+    if (!debounced) {
+      const out: PaletteGroup[] = [];
+      if (favorites.length > 0) {
+        out.push({
+          label: "FAVORITTER",
+          items: favorites.map((path, i) => ({
+            id: `fav-${i}`, label: labelForRoute(path), sub: path, href: path, favoriteKey: path,
+          })),
+        });
+      }
+      if (recentRoutes.length > 0) {
+        out.push({
+          label: "NYLIG BESØKT",
+          items: recentRoutes.slice(0, 10).map((path, i) => ({
+            id: `recent-${i}`, label: labelForRoute(path), sub: path, href: path, favoriteKey: path,
+          })),
+        });
+      }
+      out.push({ label: "SIDER", items: STATIC_PAGES });
+      out.push({ label: "HURTIGHANDLINGER", items: quickActions });
+      return out;
     }
-    if (data?.orders?.length) {
-      dynamic.push({
-        label: "ORDRER",
-        items: data.orders.slice(0, 8).map(orderToItem),
-      });
-    }
-    if (data?.articles?.length) {
-      dynamic.push({
-        label: "ARTIKLER",
-        items: data.articles.slice(0, 8).map(articleToItem),
-      });
-    }
-    return dynamic.length ? dynamic : [];
-  }, [debounced, data]);
+    const dyn: PaletteGroup[] = [];
+    if (data?.customers?.length)     dyn.push({ label: "KUNDER",         items: data.customers.slice(0, 5).map(customerToItem) });
+    if (data?.orders?.length)        dyn.push({ label: "ORDRER",         items: data.orders.slice(0, 5).map(orderToItem) });
+    if (data?.products?.length)      dyn.push({ label: "PRODUKTER",      items: data.products.slice(0, 5).map(productToItem) });
+    if (data?.subscriptions?.length) dyn.push({ label: "ABONNEMENT",     items: data.subscriptions.slice(0, 5).map(subscriptionToItem) });
+    if (data?.signals?.length)       dyn.push({ label: "SMART-INBOX",    items: data.signals.slice(0, 5).map(signalToItem) });
+    if (data?.articles?.length)      dyn.push({ label: "ARTIKLER",       items: data.articles.slice(0, 5).map(articleToItem) });
+    // Filtrer hurtighandlinger på fri-tekst-match.
+    const lower = debounced.toLowerCase();
+    const matchingActions = quickActions.filter((a) => a.label.toLowerCase().includes(lower));
+    if (matchingActions.length > 0) dyn.push({ label: "HURTIGHANDLINGER", items: matchingActions });
+    return dyn;
+  }, [debounced, data, favorites, recentRoutes, quickActions]);
 
-  const totalHits = (data?.customers?.length ?? 0) + (data?.orders?.length ?? 0) + (data?.articles?.length ?? 0);
+  // Flat liste for tastatur-navigasjon.
+  const flatItems = useMemo(() => groups.flatMap((g) => g.items.map((it) => ({ ...it, _group: g.label }))), [groups]);
+  useEffect(() => { setSelectedIdx(0); }, [debounced, groups.length]);
+
+  const totalHits =
+    (data?.customers?.length ?? 0) + (data?.orders?.length ?? 0) +
+    (data?.articles?.length ?? 0) + (data?.products?.length ?? 0) +
+    (data?.subscriptions?.length ?? 0) + (data?.signals?.length ?? 0);
   const showEmptyState = debounced.length >= 2 && !isFetching && totalHits === 0;
+
+  const runItem = (it: PaletteItem | undefined) => {
+    if (!it) return;
+    const href = it.href ?? (it.action?.kind === "navigate" ? it.action.href : undefined);
+    if (href && href.startsWith("/admin")) {
+      void recordRecentRoute(href).then(() => qc.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] }));
+      setLocation(href);
+      return;
+    }
+    if (it.action?.kind === "command") it.action.run();
+    if (it.action?.kind === "external") window.location.assign(it.action.href);
+  };
+
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setSelectedIdx((i) => Math.min(i + 1, Math.max(flatItems.length - 1, 0))); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setSelectedIdx((i) => Math.max(i - 1, 0)); }
+    else if (e.key === "Enter") { e.preventDefault(); runItem(flatItems[selectedIdx]); }
+  };
+
+  const toggleFav = async (path: string) => {
+    const has = favorites.includes(path);
+    await toggleFavoriteRoute(path, has ? "remove" : "add");
+    qc.invalidateQueries({ queryKey: ["/api/admin/user-prefs"] });
+  };
+
+  let runningIdx = -1;
 
   return (
     <div className="min-h-screen bg-slate-100 relative" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
@@ -155,8 +277,9 @@ export default function KommandoPalett() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={onKey}
               autoFocus
-              placeholder="Søk eller hopp til"
+              placeholder="Søk i kunder, ordrer, produkter, abonnement, smart-inbox…"
               className="flex-1 bg-transparent text-[14px] text-white placeholder-white/30 outline-none"
               data-testid="input-palette-query"
             />
@@ -167,30 +290,45 @@ export default function KommandoPalett() {
           </div>
 
           <div className="max-h-[60vh] overflow-y-auto py-2">
-            {groups.map((g, gi) => (
+            {groups.map((g) => (
               <div key={g.label} className="px-2 pt-2">
                 <div className="text-[10px] tracking-wider text-white/40 uppercase px-2 pb-1">{g.label}</div>
                 <ul>
-                  {g.items.map((it, ii) => {
-                    const isSel = gi === 0 && ii === 0;
+                  {g.items.map((it) => {
+                    runningIdx += 1;
+                    const isSel = runningIdx === selectedIdx;
+                    const favKey = it.favoriteKey ?? it.href;
+                    const isFav = favKey ? favorites.includes(favKey) : false;
                     return (
-                      <li key={`${g.label}-${ii}`}>
-                        <button
-                          className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-md text-left ${isSel ? "bg-white/10" : "hover:bg-white/5"}`}
-                          data-testid={`btn-palette-${g.label.toLowerCase()}-${ii}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${isSel ? "bg-emerald-400" : "bg-white/20"}`} />
-                          <span className="flex-1 min-w-0">
-                            <span className="block text-[13px] font-medium text-white truncate">{it.label}</span>
-                            {it.sub && <span className="block text-[11px] text-white/40 truncate">{it.sub}</span>}
-                          </span>
-                          {it.shortcut && (
-                            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/15 text-white/60">{it.shortcut}</kbd>
+                      <li key={it.id}>
+                        <div className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-md text-left ${isSel ? "bg-white/10" : "hover:bg-white/5"}`}>
+                          <button
+                            type="button"
+                            className="flex-1 flex items-center gap-3 min-w-0 text-left"
+                            onClick={() => runItem(it)}
+                            data-testid={`btn-palette-item-${it.id}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${isSel ? "bg-emerald-400" : "bg-white/20"}`} />
+                            <span className="flex-1 min-w-0">
+                              <span className="block text-[13px] font-medium text-white truncate">{it.label}</span>
+                              {it.sub && <span className="block text-[11px] text-white/40 truncate">{it.sub}</span>}
+                            </span>
+                            {it.shortcut && (
+                              <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-white/15 text-white/60">{it.shortcut}</kbd>
+                            )}
+                          </button>
+                          {favKey && favKey.startsWith("/admin") && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); void toggleFav(favKey); }}
+                              className={`text-[11px] font-mono px-1.5 py-0.5 rounded border ${isFav ? "border-amber-400/60 text-amber-300" : "border-white/15 text-white/40 hover:text-white/80"}`}
+                              data-testid={`btn-fav-${it.id}`}
+                              title={isFav ? "Fjern fra favoritter" : "Legg til favoritter"}
+                            >
+                              ★
+                            </button>
                           )}
-                          {isSel && (
-                            <span className="text-[12px] text-emerald-400 font-mono" data-testid="text-palette-enter-arrow">→</span>
-                          )}
-                        </button>
+                        </div>
                       </li>
                     );
                   })}
@@ -202,17 +340,17 @@ export default function KommandoPalett() {
                 Ingen treff for «{debounced}»
               </div>
             )}
-            {debounced.length === 0 && (
+            {debounced.length === 0 && favorites.length === 0 && recentRoutes.length === 0 && (
               <div className="px-4 py-3 text-[10px] text-white/30" data-testid="hint-palette-empty">
-                Skriv minst 2 tegn for å søke i kunder, ordrer og artikler.
+                Skriv minst 2 tegn for å søke. Stjernemerk sider for å samle dem under Favoritter.
               </div>
             )}
           </div>
 
           <div className="flex items-center justify-between px-4 py-2.5 border-t border-white/10 text-[10px] text-white/40">
             <div className="flex items-center gap-3">
-              <span><kbd className="font-mono">↶</kbd> naviger</span>
-              <span><kbd className="font-mono">↶</kbd> velg</span>
+              <span><kbd className="font-mono">↑↓</kbd> naviger</span>
+              <span><kbd className="font-mono">↵</kbd> velg</span>
               <span><kbd className="font-mono">esc</kbd> lukk</span>
             </div>
             <span className="font-mono tracking-wider text-white/50">matrixCORE</span>

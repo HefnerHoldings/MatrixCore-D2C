@@ -1344,6 +1344,125 @@ export function useGlobalSearch(q: string) {
   });
 }
 
+// =====================================================================
+// Task #819 — Utvidet globalt søk for Cmd+K-paletten. Spør den nye
+// endepunkten `/api/admin/global-search` som også dekker produkter,
+// abonnement og smart-inbox-signaler i tillegg til ordre/kunder/artikler.
+// =====================================================================
+
+export interface GlobalSearchProduct {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+}
+
+export interface GlobalSearchSubscription {
+  id: string;
+  phone: string | null;
+  status: string;
+  recurringAmount: number | null;
+  wooSubscriptionId: string | null;
+}
+
+export interface GlobalSearchSignal {
+  id: string;
+  title: string;
+  body: string;
+  severity: string;
+  createdAt: string;
+}
+
+// Søk-respons fra /api/admin/global-search bruker en lett variant av
+// GlobalSearchOrder/Customer/Article der rfmSegment/categoryId/totalRevenue
+// kan være null. Vi gir derfor egne typer som speiler det server-laget
+// faktisk returnerer.
+export interface GlobalSearchOrderHit {
+  id: string;
+  wooOrderId: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string;
+  orderValue: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface GlobalSearchCustomerHit {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string;
+  totalOrders: number;
+  totalRevenue: number;
+  rfmSegment: string | null;
+}
+
+export interface GlobalSearchArticleHit {
+  id: string;
+  title: string;
+  slug: string;
+  status: string;
+  publishedAt: string | null;
+  categoryId: string | null;
+}
+
+export interface GlobalSearchV2Response {
+  orders: GlobalSearchOrderHit[];
+  customers: GlobalSearchCustomerHit[];
+  articles: GlobalSearchArticleHit[];
+  products: GlobalSearchProduct[];
+  subscriptions: GlobalSearchSubscription[];
+  signals: GlobalSearchSignal[];
+}
+
+export function useGlobalSearchV2(q: string) {
+  const trimmed = q.trim();
+  const enabled = trimmed.length >= 2;
+  const url = `/api/admin/global-search?q=${encodeURIComponent(trimmed)}`;
+  return useQuery<GlobalSearchV2Response>({
+    queryKey: [url],
+    queryFn: () => fetchJson<GlobalSearchV2Response>(url),
+    enabled,
+    staleTime: 5_000,
+  });
+}
+
+export interface AdminUserPrefs {
+  recentRoutes: string[];
+  favorites: string[];
+}
+
+export function useAdminUserPrefs() {
+  return useQuery<AdminUserPrefs>({
+    queryKey: ["/api/admin/user-prefs"],
+    queryFn: () => fetchJson<AdminUserPrefs>("/api/admin/user-prefs"),
+    staleTime: 30_000,
+  });
+}
+
+export async function recordRecentRoute(route: string): Promise<void> {
+  if (!route || !route.startsWith("/admin")) return;
+  await fetch("/api/admin/user-prefs/recent", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ route }),
+  }).catch(() => undefined);
+}
+
+export async function toggleFavoriteRoute(route: string, action: "add" | "remove"): Promise<void> {
+  if (!route || !route.startsWith("/admin")) return;
+  await fetch("/api/admin/user-prefs/favorite", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ route, action }),
+  }).catch(() => undefined);
+}
+
 export interface AdminTeamMember {
   id: string;
   name: string;

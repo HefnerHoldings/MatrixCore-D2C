@@ -23,9 +23,11 @@ export interface HubRouteDef {
 
 export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
   matrixcore: {
-    start: "MatrixCorePanel",
+    start: "HjemskjermRouter",
     pages: {
-      start: "MatrixCorePanel",
+      start: "HjemskjermRouter",
+      "hjemskjerm-oppsett": "HjemskjermOppsett",
+      "matrixcore-panel": "MatrixCorePanel",
       sok: "GlobalSok",
       varsler: "Varsler",
       aktivitet: "Aktivitet",
