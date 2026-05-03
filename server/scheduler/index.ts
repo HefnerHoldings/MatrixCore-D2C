@@ -348,6 +348,8 @@ async function runDailyTasks(): Promise<void> {
     const { expireInactivePoints } = await import("../services/loyalty-service");
     // Task #786 — daglig generering av re-bestillingsinvitasjoner.
     const { generateReorderInvitations } = await import("../services/reorder-service");
+    // Task #821 — daglig ECB-kursoppdatering for multi-valuta.
+    const { syncEcbRates } = await import("../services/currency-service");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -369,6 +371,7 @@ async function runDailyTasks(): Promise<void> {
       processNoveltyQualityAlerts(),
       expireInactivePoints(),
       generateReorderInvitations(),
+      syncEcbRates(),
     ]);
 
     const tasks = [
@@ -388,6 +391,7 @@ async function runDailyTasks(): Promise<void> {
       "NoveltyQualityAlerts",
       "LoyaltyExpireInactive",
       "ReorderInvitations",
+      "EcbRateSync",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

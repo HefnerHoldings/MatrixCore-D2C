@@ -388,6 +388,8 @@ export const orders = pgTable("orders", {
   city: text("city"),
   orderValue: integer("order_value"),
   currency: text("currency").default("NOK"),
+  // Task #821 — valutaen kunden så i kassen (NOK forblir bokført currency).
+  displayCurrency: text("display_currency"),
   status: text("status").default("pending"),
   utmSource: text("utm_source"),
   utmMedium: text("utm_medium"),

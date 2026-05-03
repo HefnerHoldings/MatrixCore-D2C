@@ -126,6 +126,7 @@ import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
+import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
 import { frontMiddleware } from "./middleware/front";
 import { tenantRateLimit } from "./middleware/tenant-rate-limit";
@@ -405,6 +406,14 @@ export async function registerRoutes(
   registerStorefrontV1Routes(app);
   registerConversionConfigRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
+  // Task #821 — Multi-valuta + multi-locale.
+  try {
+    const { ensureI18nColumns } = await import("./storage/i18n");
+    await ensureI18nColumns();
+  } catch (err: unknown) {
+    logger.error("I18n", "ensureI18nColumns failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+  registerI18nRoutes(app);
   // Task #783 — Funksjons-bryter 2.0 (storefront + admin-hubs + admin-sider).
   registerFeatureTogglesAdminRoutes(app);
 

@@ -80,6 +80,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // sjekkliste over manglende blokker og direkte lenker til mockup-
       // sandbox-preview.
       "designer-oversikt": "DesignerOversikt",
+      // Task #821 — Multi-valuta og multi-locale per front.
+      "valuta-sprak": "ValutaSprak",
       backup:              "Backup",
       "innboks-makroer":   "InnboksMakroer",
       kunnskapsbase:       "Kunnskapsbase",

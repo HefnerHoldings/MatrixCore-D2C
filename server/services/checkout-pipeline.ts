@@ -63,6 +63,10 @@ export const checkoutSubmitSchema = z.object({
   bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
   orderAmount: z.number().int().positive(),
   currency: z.string().default("NOK"),
+  // Task #821 — valutaen kunden så i kassen. Lagres som `display_currency`
+  // på ordren så kvittering/admin kan vise opprinnelig valg, mens
+  // `currency` (ovenfor) forblir bokført regnskapsvaluta.
+  displayCurrency: z.string().nullable().optional(),
   items: z.array(z.object({
     productId: z.string().nullable().optional(),
     productName: z.string(),
@@ -482,6 +486,7 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     city: input.city,
     orderValue: finalOrderValue,
     currency: input.currency,
+    displayCurrency: input.displayCurrency ?? null,
     status: orderStatus,
     paymentMethod: input.paymentMethod,
     paymentStatus: requirePsp ? "psp_pending" : (input.paymentMethod === "invoice" ? "invoice_pending" : "psp_pending"),

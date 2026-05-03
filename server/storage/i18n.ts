@@ -1,0 +1,216 @@
+// Task #821 — Storage-laget for valuta og locale.
+//
+// Tynne CRUD-funksjoner over Drizzle. `ensureI18nColumns()` legger til
+// `display_currency` på orders og oppretter de tre nye tabellene hvis de
+// mangler — kalles fra `registerRoutes()` ved oppstart, idempotent.
+import { db } from "../db";
+import { eq, and, sql, isNull, desc } from "drizzle-orm";
+import {
+  currencyRates, type CurrencyRate, type InsertCurrencyRate,
+  frontLocales, type FrontLocaleRow, type InsertFrontLocale,
+  i18nStrings, type I18nString, type InsertI18nString,
+  frontLocaleConfigSchema, type FrontLocaleConfig,
+  DEFAULT_FRONT_LOCALE_CONFIG,
+} from "@shared/schema";
+
+let columnsEnsured = false;
+
+export async function ensureI18nColumns(): Promise<void> {
+  if (columnsEnsured) return;
+  // Idempotente DDL-statements. Vi bruker raw SQL fordi push-skjema
+  // ikke alltid kjører før første request i en allerede-deployet repl.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS currency_rates (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      base_currency text NOT NULL,
+      quote_currency text NOT NULL,
+      rate text NOT NULL,
+      source text NOT NULL DEFAULT 'ecb',
+      fetched_at timestamp NOT NULL DEFAULT now(),
+      effective_date text NOT NULL,
+      created_at timestamp NOT NULL DEFAULT now()
+    );
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS currency_rates_pair_date_idx ON currency_rates (base_currency, quote_currency, effective_date);`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS currency_rates_pair_idx ON currency_rates (base_currency, quote_currency);`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS front_locales (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      front_id varchar NOT NULL REFERENCES fronts(id) ON DELETE CASCADE,
+      config jsonb NOT NULL,
+      updated_at timestamp NOT NULL DEFAULT now(),
+      updated_by text
+    );
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS front_locales_front_idx ON front_locales (front_id);`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS i18n_strings (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      front_id varchar REFERENCES fronts(id) ON DELETE CASCADE,
+      locale text NOT NULL,
+      key text NOT NULL,
+      value text NOT NULL,
+      updated_at timestamp NOT NULL DEFAULT now(),
+      updated_by text
+    );
+  `);
+  // Per-front: ikke-partiell unik index på (front_id, locale, key) — slik at
+  // Drizzle `onConflictDoUpdate({ target: [...] })` kan inferere constraintet.
+  // (NULL-frontId blir likevel betraktet som distinkt av Postgres her, så
+  //  vi enforced unikhet for global-rader via en separat partiell index.)
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS i18n_strings_front_locale_key_idx ON i18n_strings (front_id, locale, key);`);
+  // Global (front_id IS NULL) unik på (locale, key) — partiell index for
+  // global-fallback-radene.
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS i18n_strings_global_locale_key_idx ON i18n_strings (locale, key) WHERE front_id IS NULL;`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS i18n_strings_locale_key_idx ON i18n_strings (locale, key);`);
+
+  // orders.display_currency — valutaen kunden så i checkout. Eksisterende
+  // `currency`-kolonne tolkes nå som order_currency (autoritativ).
+  await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS display_currency text;`);
+
+  columnsEnsured = true;
+}
+
+// ---- currency_rates ------------------------------------------------------
+
+export async function getLatestRate(base: string, quote: string): Promise<CurrencyRate | null> {
+  const [row] = await db.select().from(currencyRates)
+    .where(and(eq(currencyRates.baseCurrency, base), eq(currencyRates.quoteCurrency, quote)))
+    .orderBy(desc(currencyRates.effectiveDate))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function listLatestRates(base?: string): Promise<CurrencyRate[]> {
+  // Henter siste rad per (base, quote). Bruker DISTINCT ON for ytelse.
+  const where = base ? sql`WHERE base_currency = ${base}` : sql``;
+  const result = await db.execute<CurrencyRate>(sql`
+    SELECT DISTINCT ON (base_currency, quote_currency) *
+    FROM currency_rates
+    ${where}
+    ORDER BY base_currency, quote_currency, effective_date DESC
+  `);
+  return (result.rows ?? result) as unknown as CurrencyRate[];
+}
+
+export async function upsertRate(input: InsertCurrencyRate): Promise<CurrencyRate> {
+  const [row] = await db.insert(currencyRates).values(input)
+    .onConflictDoUpdate({
+      target: [currencyRates.baseCurrency, currencyRates.quoteCurrency, currencyRates.effectiveDate],
+      set: { rate: input.rate, source: input.source ?? "ecb", fetchedAt: new Date() },
+    })
+    .returning();
+  return row;
+}
+
+// Task #821 — ECB-jobben skal aldri overstyre en manuell override for
+// samme par + dato. Returnerer true hvis det allerede finnes en rad med
+// source='manual' for (base, quote, date).
+export async function hasManualOverride(base: string, quote: string, date: string): Promise<boolean> {
+  const [row] = await db.select({ id: currencyRates.id }).from(currencyRates)
+    .where(and(
+      eq(currencyRates.baseCurrency, base),
+      eq(currencyRates.quoteCurrency, quote),
+      eq(currencyRates.effectiveDate, date),
+      eq(currencyRates.source, "manual"),
+    ))
+    .limit(1);
+  return !!row;
+}
+
+// ---- front_locales -------------------------------------------------------
+
+export async function getFrontLocaleConfig(frontId: string): Promise<FrontLocaleConfig> {
+  const [row] = await db.select().from(frontLocales).where(eq(frontLocales.frontId, frontId)).limit(1);
+  if (!row) return DEFAULT_FRONT_LOCALE_CONFIG;
+  const parsed = frontLocaleConfigSchema.safeParse(row.config);
+  return parsed.success ? parsed.data : DEFAULT_FRONT_LOCALE_CONFIG;
+}
+
+export async function setFrontLocaleConfig(
+  frontId: string,
+  config: FrontLocaleConfig,
+  updatedBy: string | null,
+): Promise<FrontLocaleRow> {
+  const validated = frontLocaleConfigSchema.parse(config);
+  const [existing] = await db.select().from(frontLocales).where(eq(frontLocales.frontId, frontId)).limit(1);
+  if (existing) {
+    const [row] = await db.update(frontLocales)
+      .set({ config: validated, updatedAt: new Date(), updatedBy })
+      .where(eq(frontLocales.frontId, frontId))
+      .returning();
+    return row;
+  }
+  const [row] = await db.insert(frontLocales)
+    .values({ frontId, config: validated, updatedBy })
+    .returning();
+  return row;
+}
+
+// ---- i18n_strings --------------------------------------------------------
+
+export async function listI18nStrings(frontId: string | null, locale?: string): Promise<I18nString[]> {
+  const conditions = [
+    frontId ? eq(i18nStrings.frontId, frontId) : isNull(i18nStrings.frontId),
+  ];
+  if (locale) conditions.push(eq(i18nStrings.locale, locale));
+  return db.select().from(i18nStrings).where(and(...conditions)).orderBy(i18nStrings.key);
+}
+
+export async function upsertI18nString(input: InsertI18nString): Promise<I18nString> {
+  // Splitter sti for global vs per-front fordi `front_id IS NULL` håndteres
+  // av en partiell unik index (front_id IS NULL) — kan ikke matches pålitelig
+  // av en composite ON CONFLICT-target som inkluderer front_id.
+  if (input.frontId == null) {
+    const existing = await db.select().from(i18nStrings).where(and(
+      isNull(i18nStrings.frontId),
+      eq(i18nStrings.locale, input.locale),
+      eq(i18nStrings.key, input.key),
+    )).limit(1);
+    if (existing[0]) {
+      const [row] = await db.update(i18nStrings)
+        .set({ value: input.value, updatedAt: new Date(), updatedBy: input.updatedBy ?? null })
+        .where(eq(i18nStrings.id, existing[0].id))
+        .returning();
+      return row;
+    }
+    const [row] = await db.insert(i18nStrings).values(input).returning();
+    return row;
+  }
+  const [row] = await db.insert(i18nStrings).values(input)
+    .onConflictDoUpdate({
+      target: [i18nStrings.frontId, i18nStrings.locale, i18nStrings.key],
+      set: { value: input.value, updatedAt: new Date(), updatedBy: input.updatedBy ?? null },
+    })
+    .returning();
+  return row;
+}
+
+// Slå opp én rad — brukes for ownership/scope-check før delete.
+export async function getI18nStringById(id: string): Promise<I18nString | null> {
+  const [row] = await db.select().from(i18nStrings).where(eq(i18nStrings.id, id)).limit(1);
+  return row ?? null;
+}
+
+export async function deleteI18nString(id: string): Promise<boolean> {
+  const result = await db.delete(i18nStrings).where(eq(i18nStrings.id, id));
+  return (result.rowCount ?? 0) > 0;
+}
+
+// Slå sammen DEFAULT_I18N_STRINGS + global (frontId=NULL) + per-front
+// overrides til én flat map. Brukes av storefront /i18n-endepunktet.
+export async function resolveI18nForFront(
+  frontId: string,
+  locale: string,
+): Promise<Record<string, string>> {
+  const [globalRows, frontRows] = await Promise.all([
+    listI18nStrings(null, locale),
+    listI18nStrings(frontId, locale),
+  ]);
+  const out: Record<string, string> = {};
+  for (const r of globalRows) out[r.key] = r.value;
+  for (const r of frontRows) out[r.key] = r.value; // overrides global
+  return out;
+}
