@@ -1112,6 +1112,9 @@ export const incomeForecastSnapshots = pgTable("income_forecast_snapshots", {
   // AI-tolkning. Form: { headline, risks: [{level,title,detail,source}], fallback }
   aiSummary: jsonb("ai_summary"),
   aiProvider: text("ai_provider"),
+  // Task #831 — A/B-sammenligning mellom regression-v1 og holt-winters-v1.
+  // Form: { selected: string, models: [{ version, p50: number[], totals: {30,60,90}, mape }] }
+  modelComparison: jsonb("model_comparison"),
 }, (table) => [
   index("income_forecast_front_idx").on(table.frontId),
   index("income_forecast_horizon_idx").on(table.frontId, table.horizon, table.generatedAt),

@@ -125,6 +125,7 @@ function serialize(snapshot: ReturnType<typeof getLatestSnapshot> extends Promis
     confidencePercent: snapshot.confidencePercent,
     aiSummary: snapshot.aiSummary,
     aiProvider: snapshot.aiProvider,
+    modelComparison: snapshot.modelComparison,
   };
 }
 

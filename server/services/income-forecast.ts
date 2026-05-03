@@ -23,9 +23,15 @@ import { logger } from "../logger";
 
 export const HORIZONS = [30, 60, 90] as const;
 export type Horizon = (typeof HORIZONS)[number];
-export const MODEL_VERSION = "regression-v1";
+export const MODEL_REGRESSION = "regression-v1";
+export const MODEL_HOLT_WINTERS = "holt-winters-v1";
+export type ModelVersion = typeof MODEL_REGRESSION | typeof MODEL_HOLT_WINTERS;
+// Beholdt for bakoverkompatibilitet — peker på default-modellen (regression).
+export const MODEL_VERSION = MODEL_REGRESSION;
 const HISTORY_DAYS = 90;
 const BOOTSTRAP_ITERATIONS = 200;
+// Backtest-vindu for å velge beste modell per front (siste 30 dagers MAPE).
+const BACKTEST_WINDOW = 30;
 
 // =====================================================================
 // Tabell-bootstrap (idempotent ALTER for fresh DB).
@@ -74,6 +80,11 @@ export function ensureIncomeForecastTables(): Promise<void> {
       await db.execute(sql`
         ALTER TABLE income_forecast_snapshots
         ADD COLUMN IF NOT EXISTS totals_split JSONB NOT NULL DEFAULT '{}'::jsonb
+      `);
+      // Task #831 — A/B-sammenligning kolonne (nullable JSONB).
+      await db.execute(sql`
+        ALTER TABLE income_forecast_snapshots
+        ADD COLUMN IF NOT EXISTS model_comparison JSONB
       `);
       await db.execute(sql`
         CREATE INDEX IF NOT EXISTS income_forecast_front_idx
@@ -238,6 +249,197 @@ export function bootstrapBands(
     p90.push(pick(0.9));
   }
   return { p10, p50, p90 };
+}
+
+// =====================================================================
+// Holt-Winters (eksponentiell utjevning med trend + ukentlig sesong).
+// =====================================================================
+//
+// Multiplikativ sesong-modell:
+//   L_t = α * (y_t / S[dow_t]) + (1-α) * (L_{t-1} + T_{t-1})
+//   T_t = β * (L_t - L_{t-1}) + (1-β) * T_{t-1}
+//   S[dow_t] = γ * (y_t / L_t) + (1-γ) * S[dow_t]
+//   ŷ_{t+h} = (L_t + h*T_t) * S[dow_{t+h}]
+//
+// Sesong-faktorer indekseres på dag-i-uken (0..6) slik at framtidige
+// prediksjoner kan slå opp riktig multiplikator basert på faktisk dato.
+
+export interface HoltWintersModel {
+  level: number;
+  trend: number;
+  seasonals: number[];      // 7 entries indexed by dow (0=Sun..6=Sat)
+  fitted: number[];          // in-sample fits
+  residuals: number[];       // y - ŷ in-sample
+  alpha: number;
+  beta: number;
+  gamma: number;
+}
+
+export function fitHoltWinters(
+  history: number[],
+  dows: number[],
+  alpha: number = 0.3,
+  beta: number = 0.1,
+  gamma: number = 0.3,
+): HoltWintersModel {
+  const n = history.length;
+  if (n === 0) {
+    return { level: 0, trend: 0, seasonals: Array(7).fill(1), fitted: [], residuals: [], alpha, beta, gamma };
+  }
+
+  // Initialisering: gjennomsnittlig nivå, lineær trend over første halvdel,
+  // og dow-multiplikatorer fra forholdet y/baseline per dow.
+  const baseline = history.reduce((s, v) => s + v, 0) / n || 1;
+  let level = baseline;
+  // Trend: sammenlign snitt av siste og første tredjedel.
+  let trend = 0;
+  if (n >= 6) {
+    const third = Math.floor(n / 3);
+    const firstAvg = history.slice(0, third).reduce((s, v) => s + v, 0) / Math.max(third, 1);
+    const lastAvg = history.slice(n - third).reduce((s, v) => s + v, 0) / Math.max(third, 1);
+    trend = (lastAvg - firstAvg) / Math.max(n - third, 1);
+  }
+  // Sesong-init: gjennomsnitt av y[i]/baseline per dow.
+  const dowSums = Array(7).fill(0);
+  const dowCounts = Array(7).fill(0);
+  for (let i = 0; i < n; i++) {
+    if (baseline > 0) {
+      dowSums[dows[i]] += history[i] / baseline;
+      dowCounts[dows[i]] += 1;
+    }
+  }
+  const seasonals = dowSums.map((s, i) => (dowCounts[i] > 0 ? s / dowCounts[i] : 1));
+  // Forhindre 0-multiplikatorer som ville frosset oppdateringen.
+  for (let i = 0; i < 7; i++) if (seasonals[i] <= 0) seasonals[i] = 1;
+
+  const fitted: number[] = [];
+  const residuals: number[] = [];
+  let prevLevel = level;
+  let prevTrend = trend;
+  for (let i = 0; i < n; i++) {
+    const dow = dows[i];
+    const s = seasonals[dow];
+    // 1-stegs prediksjon før observasjon (in-sample fit).
+    const yhat = Math.max(0, (prevLevel + prevTrend) * s);
+    fitted.push(yhat);
+    residuals.push(history[i] - yhat);
+
+    // Oppdater nivå/trend/sesong med faktisk observasjon.
+    const newLevel = alpha * (history[i] / s) + (1 - alpha) * (prevLevel + prevTrend);
+    const newTrend = beta * (newLevel - prevLevel) + (1 - beta) * prevTrend;
+    const newSeasonal = newLevel > 0
+      ? gamma * (history[i] / newLevel) + (1 - gamma) * s
+      : s;
+    seasonals[dow] = Math.max(0.01, newSeasonal);
+    prevLevel = newLevel;
+    prevTrend = newTrend;
+  }
+  return { level: prevLevel, trend: prevTrend, seasonals, fitted, residuals, alpha, beta, gamma };
+}
+
+export function predictHoltWintersDay(model: HoltWintersModel, stepsAhead: number, dow: number): number {
+  const s = model.seasonals[dow] ?? 1;
+  return Math.max(0, (model.level + stepsAhead * model.trend) * s);
+}
+
+export function bootstrapBandsHoltWinters(
+  model: HoltWintersModel,
+  forecastDows: number[],
+  iterations: number = BOOTSTRAP_ITERATIONS,
+  rng: () => number = Math.random,
+): BootstrapBands {
+  const horizon = forecastDows.length;
+  if (horizon === 0) return { p10: [], p50: [], p90: [] };
+  const samples: number[][] = Array.from({ length: horizon }, () => []);
+  const residuals = model.residuals.length > 0 ? model.residuals : [0];
+
+  for (let iter = 0; iter < iterations; iter++) {
+    for (let h = 0; h < horizon; h++) {
+      const base = predictHoltWintersDay(model, h + 1, forecastDows[h]);
+      const noise = residuals[Math.floor(rng() * residuals.length)];
+      samples[h].push(Math.max(0, base + noise));
+    }
+  }
+  const p10: number[] = [];
+  const p50: number[] = [];
+  const p90: number[] = [];
+  for (const dayList of samples) {
+    dayList.sort((a, b) => a - b);
+    const pick = (q: number) => dayList[Math.min(dayList.length - 1, Math.floor(q * dayList.length))];
+    p10.push(pick(0.1));
+    p50.push(pick(0.5));
+    p90.push(pick(0.9));
+  }
+  return { p10, p50, p90 };
+}
+
+/**
+ * MAPE (Mean Absolute Percentage Error) for prediksjon vs faktisk. Hopper
+ * over dager med actual=0 (utdefinert prosent). Returnerer 100 hvis ingen
+ * gyldige dager (worst possible).
+ */
+export function meanAbsolutePercentageError(actual: number[], predicted: number[]): number {
+  let sum = 0;
+  let count = 0;
+  const n = Math.min(actual.length, predicted.length);
+  for (let i = 0; i < n; i++) {
+    const a = actual[i];
+    if (a <= 0) continue;
+    sum += Math.abs(a - predicted[i]) / a;
+    count++;
+  }
+  if (count === 0) return 100;
+  return (sum / count) * 100;
+}
+
+/**
+ * In-sample backtest: tren begge modeller på `history[0..n-window]` og
+ * forecast `window` dager fram. Sammenlign mot faktisk siste-`window`-dager
+ * og returner MAPE per modell. Brukes til å velge best modell per front.
+ */
+export interface BacktestResult {
+  regressionMape: number;
+  holtWintersMape: number;
+  selected: ModelVersion;
+  window: number;
+}
+
+export function backtestModels(
+  history: number[],
+  dows: number[],
+  window: number = BACKTEST_WINDOW,
+): BacktestResult {
+  const n = history.length;
+  // Trenger minst 2x vinduet for meningsfull split. Faller tilbake til
+  // regression hvis vi ikke har nok data.
+  if (n < window * 2) {
+    return {
+      regressionMape: 100,
+      holtWintersMape: 100,
+      selected: MODEL_REGRESSION,
+      window,
+    };
+  }
+  const trainEnd = n - window;
+  const trainHist = history.slice(0, trainEnd);
+  const trainDows = dows.slice(0, trainEnd);
+  const testActual = history.slice(trainEnd);
+  const testDows = dows.slice(trainEnd);
+
+  // Regression: predict each day individually using trend + dow factor.
+  const regModel = fitRegression(trainHist, trainDows, 0.97);
+  const regPred = testDows.map((dow, i) => predictDay(regModel, trainEnd + i, dow));
+  const regMape = meanAbsolutePercentageError(testActual, regPred);
+
+  // Holt-Winters: forecast window-steps ahead.
+  const hwModel = fitHoltWinters(trainHist, trainDows);
+  const hwPred = testDows.map((dow, i) => predictHoltWintersDay(hwModel, i + 1, dow));
+  const hwMape = meanAbsolutePercentageError(testActual, hwPred);
+
+  // Velg lavest MAPE (lavere = bedre). Ved tie velger vi HW siden den
+  // typisk fanger mer struktur.
+  const selected: ModelVersion = hwMape <= regMape ? MODEL_HOLT_WINTERS : MODEL_REGRESSION;
+  return { regressionMape: regMape, holtWintersMape: hwMape, selected, window };
 }
 
 /**
@@ -430,6 +632,24 @@ export interface ForecastSnapshotData {
   forecastSubscription: number[];
   totals: Record<Horizon, { p10: number; p50: number; p90: number; oneTime: number; subscription: number; adDriven: number }>;
   confidencePercent: number;
+  modelComparison: ModelComparison;
+}
+
+// Task #831 — A/B-data lagret per snapshot. Begge modeller forecaster på
+// engangs-salg (oneTime + adDriven). Per-dag `p50` er rent engangs-bånd
+// uten abonnement, mens `totals` summerer engangs + naive sub-MRR per
+// horisont slik at sammenligningen mot "Faktisk siste 30 dager" i UI er
+// epler-mot-epler (totalt omsetnings-P50 inkludert MRR).
+export interface ModelComparisonEntry {
+  version: ModelVersion;
+  p50: number[];                                                                  // P50 engangs per dag
+  totals: Record<Horizon, { p50: number }>;                                       // P50 inkl. abonnement-MRR per horisont
+  mape: number;                                                                   // siste 30 dagers backtest-MAPE (%)
+}
+export interface ModelComparison {
+  selected: ModelVersion;
+  window: number;
+  models: ModelComparisonEntry[];
 }
 
 const DECAY = 0.97; // ~30-dagers halverings-effekt for vektet regresjon
@@ -445,9 +665,8 @@ export async function buildForecast(
   // subscription. Det forhindrer dobbelttelling siden subscription-MRR
   // legges på toppen separat fra projectSubscriptionMrr.
   const oneTimeCombined = history.oneTime.map((v, i) => v + (history.adDriven[i] ?? 0));
-  const model = fitRegression(oneTimeCombined, history.dows, DECAY);
 
-  // Forecast-vindu: alltid 90 dager (slicing per horisont skjer i route/page).
+  // Forecast-vindu: alltid `horizon` dager (slicing per horisont skjer i route/page).
   const today = new Date();
   const forecastDates: string[] = [];
   const forecastDows: number[] = [];
@@ -456,8 +675,40 @@ export async function buildForecast(
     forecastDates.push(osloDateKey(d));
     forecastDows.push(dayOfWeekOslo(d));
   }
-  const bands = bootstrapBands(model, history.dates.length, forecastDows);
+
+  // Task #831 — A/B-velg modell basert på siste 30 dagers MAPE.
+  const backtest = backtestModels(oneTimeCombined, history.dows, BACKTEST_WINDOW);
+
+  // Tren begge modeller på full historikk for å lage A/B-prognoser per dag.
+  const regModel = fitRegression(oneTimeCombined, history.dows, DECAY);
+  const hwModel = fitHoltWinters(oneTimeCombined, history.dows);
+  const regBands = bootstrapBands(regModel, history.dates.length, forecastDows);
+  const hwBands = bootstrapBandsHoltWinters(hwModel, forecastDows);
+
+  // Velg vinner-modellen som driver hovedprognosen (P10/P50/P90 + konfidens).
+  const selected = backtest.selected;
+  const bands = selected === MODEL_HOLT_WINTERS ? hwBands : regBands;
   const subProjection = projectSubscriptionMrr(subs, forecastDates);
+
+  // Bygg A/B-sammenligning. Per-horisont sumer beregnes nedenfor (etter at vi
+  // har båndene); vi fyller P50-tallene først og oppdaterer totals senere.
+  const modelComparison: ModelComparison = {
+    selected,
+    window: backtest.window,
+    models: [
+      { version: MODEL_REGRESSION, p50: regBands.p50.slice(), totals: { 30: { p50: 0 }, 60: { p50: 0 }, 90: { p50: 0 } }, mape: backtest.regressionMape },
+      { version: MODEL_HOLT_WINTERS, p50: hwBands.p50.slice(), totals: { 30: { p50: 0 }, 60: { p50: 0 }, 90: { p50: 0 } }, mape: backtest.holtWintersMape },
+    ],
+  };
+  for (const entry of modelComparison.models) {
+    for (let i = 0; i < entry.p50.length; i++) {
+      const sub = subProjection[i] ?? 0;
+      for (const h of HORIZONS) {
+        if (i < h) entry.totals[h].p50 += entry.p50[i] + sub;
+      }
+    }
+    for (const h of HORIZONS) entry.totals[h].p50 = Math.round(entry.totals[h].p50);
+  }
 
   // Historisk fordeling (siste 90 dager) brukes til "splitt"-tall i totals.
   const histOneTimeShare = history.oneTime.reduce((s, v) => s + v, 0);
@@ -497,7 +748,8 @@ export async function buildForecast(
   return {
     frontId,
     horizon,
-    modelVersion: MODEL_VERSION,
+    modelVersion: selected,
+    modelComparison,
     historyDates: history.dates,
     historyOneTime: history.oneTime,
     historySubscription: history.subscription,
@@ -676,6 +928,7 @@ export async function saveSnapshot(
     confidencePercent: data.confidencePercent,
     aiSummary: ai.summary as unknown as object,
     aiProvider: ai.provider,
+    modelComparison: data.modelComparison as unknown as object,
   }).returning();
   return row;
 }

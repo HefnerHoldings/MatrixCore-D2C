@@ -38,7 +38,22 @@ interface ForecastSnapshot {
     fallback?: boolean;
   } | null;
   aiProvider: string | null;
+  modelComparison: {
+    selected: string;
+    window: number;
+    models: Array<{
+      version: string;
+      p50: number[];
+      totals: Record<string, { p50: number }>;
+      mape: number;
+    }>;
+  } | null;
 }
+
+const MODEL_LABELS: Record<string, string> = {
+  "regression-v1": "Lineær regresjon",
+  "holt-winters-v1": "Holt-Winters",
+};
 
 /**
  * Saniterer en evt. AI-foreslått kilde-URL for "Vis kilde-data"-lenkene.
@@ -329,6 +344,68 @@ export default function InntektsPrognose() {
               </div>
             </div>
           </Card>
+
+          {/* Task #831 — A/B-sammenligning av prognose-modeller. Viser P50 per
+              horisont for begge modeller + faktisk siste 30 dager + MAPE.
+              Vinner-modellen (lavest MAPE) er markert. */}
+          {snap.modelComparison && snap.modelComparison.models.length > 0 && (
+            <Card title="A/B-sammenligning av prognose-modeller" className="mb-4">
+              <div data-testid="ab-comparison">
+                <p className="text-xs text-slate-500 mb-3">
+                  Vinner velges automatisk per front basert på MAPE (Mean Absolute Percentage Error)
+                  over siste {snap.modelComparison.window} dagers backtest. Lavere MAPE er bedre.
+                </p>
+                <table className="w-full text-sm border-collapse">
+                  <thead>
+                    <tr className="text-left text-xs text-slate-500 border-b border-slate-200">
+                      <th className="py-2 pr-4">Modell</th>
+                      <th className="py-2 pr-4 text-right">MAPE (30d)</th>
+                      <th className="py-2 pr-4 text-right">P50 (30d)</th>
+                      <th className="py-2 pr-4 text-right">P50 (60d)</th>
+                      <th className="py-2 pr-4 text-right">P50 (90d)</th>
+                      <th className="py-2 pr-4">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {snap.modelComparison.models.map((m) => {
+                      const isSelected = m.version === snap.modelComparison?.selected;
+                      return (
+                        <tr key={m.version} className="border-b border-slate-100" data-testid={`row-model-${m.version}`}>
+                          <td className="py-2 pr-4 font-medium text-slate-800">
+                            {MODEL_LABELS[m.version] ?? m.version}
+                            <span className="ml-2 text-[10px] text-slate-400">{m.version}</span>
+                          </td>
+                          <td className="py-2 pr-4 text-right tabular-nums" data-testid={`text-mape-${m.version}`}>
+                            {m.mape >= 100 ? "—" : `${m.mape.toFixed(1)} %`}
+                          </td>
+                          <td className="py-2 pr-4 text-right tabular-nums">{formatNok(m.totals["30"]?.p50 ?? 0)}</td>
+                          <td className="py-2 pr-4 text-right tabular-nums">{formatNok(m.totals["60"]?.p50 ?? 0)}</td>
+                          <td className="py-2 pr-4 text-right tabular-nums">{formatNok(m.totals["90"]?.p50 ?? 0)}</td>
+                          <td className="py-2 pr-4">
+                            {isSelected ? (
+                              <StatusPill tone="ok">Valgt</StatusPill>
+                            ) : (
+                              <span className="text-xs text-slate-400">Backup</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    <tr data-testid="row-actual-30">
+                      <td className="py-2 pr-4 font-medium text-slate-800">Faktisk siste 30 dager</td>
+                      <td className="py-2 pr-4 text-right tabular-nums">—</td>
+                      <td className="py-2 pr-4 text-right tabular-nums" data-testid="text-actual-30">
+                        {formatNok(last90Actual.slice(-30).reduce((s, v) => s + v, 0))}
+                      </td>
+                      <td className="py-2 pr-4 text-right tabular-nums text-slate-400">—</td>
+                      <td className="py-2 pr-4 text-right tabular-nums text-slate-400">—</td>
+                      <td className="py-2 pr-4 text-xs text-slate-400">Baseline</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
 
           {/* Splitt engangs / abonnement / ad-drevet for valgt horisont. */}
           <Card title={`Splitt for ${horizon} dager: engangs vs abonnement vs annonse-drevet`} className="mb-4">

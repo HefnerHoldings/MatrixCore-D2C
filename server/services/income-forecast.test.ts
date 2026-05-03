@@ -20,6 +20,13 @@ import {
   escapeHtml,
   isAdDrivenOrder,
   sanitizeAiSourceUrl,
+  fitHoltWinters,
+  predictHoltWintersDay,
+  bootstrapBandsHoltWinters,
+  meanAbsolutePercentageError,
+  backtestModels,
+  MODEL_REGRESSION,
+  MODEL_HOLT_WINTERS,
   type ForecastSnapshotData,
   type SubscriptionLike,
 } from "./income-forecast";
@@ -154,7 +161,7 @@ test("snapshotToCsv har stabil header og radformat", () => {
     },
     total30P50: 0, total60P50: 0, total90P50: 0,
     total30P10: 0, total30P90: 0, total60P10: 0, total60P90: 0, total90P10: 0, total90P90: 0,
-    confidencePercent: 0, aiSummary: null, aiProvider: null,
+    confidencePercent: 0, aiSummary: null, aiProvider: null, modelComparison: null,
   } as never);
   const lines = csv.trim().split("\n");
   assert.equal(lines[0], "dato,p10,p50,p90,abonnement_mrr");
@@ -261,6 +268,78 @@ test("parseAiResponse fjerner farlige source-URLer fra AI-output", () => {
   assert.equal(parsed!.risks[0].source, null);
   assert.equal(parsed!.risks[1].source, "https://example.com/x");
   assert.equal(parsed!.risks[2].source, "/api/admin/foo");
+});
+
+// ---------------------------------------------------------------------------
+// Task #831 — Holt-Winters + A/B-modellvalg.
+// ---------------------------------------------------------------------------
+
+test("fitHoltWinters fanger ukentlig sesong-multiplikator", () => {
+  // Konstruert serie med tydelig ukedag-effekt: weekend=2x baseline.
+  const n = 56; // 8 uker
+  const baseline = 100;
+  const dows = Array.from({ length: n }, (_, i) => i % 7);
+  const history = dows.map((d) => (d === 0 || d === 6 ? baseline * 2 : baseline));
+  const m = fitHoltWinters(history, dows);
+  assert.equal(m.seasonals.length, 7);
+  // Lørdag (6) og søndag (0) skal ha multiplikator > hverdager.
+  const weekdayAvg = (m.seasonals[1] + m.seasonals[2] + m.seasonals[3] + m.seasonals[4] + m.seasonals[5]) / 5;
+  assert.ok(m.seasonals[0] > weekdayAvg * 1.3, `søndag=${m.seasonals[0]} weekday=${weekdayAvg}`);
+  assert.ok(m.seasonals[6] > weekdayAvg * 1.3, `lørdag=${m.seasonals[6]} weekday=${weekdayAvg}`);
+  // Predikering for en lørdag skal være vesentlig høyere enn hverdag.
+  const satPred = predictHoltWintersDay(m, 1, 6);
+  const wedPred = predictHoltWintersDay(m, 1, 3);
+  assert.ok(satPred > wedPred * 1.3, `satPred=${satPred} wedPred=${wedPred}`);
+});
+
+test("predictHoltWintersDay returnerer ikke-negative verdier ved negativ trend", () => {
+  const m = fitHoltWinters([100, 100, 100, 100, 100, 100, 100], [0, 1, 2, 3, 4, 5, 6]);
+  const negModel = { ...m, level: -50, trend: -10, seasonals: Array(7).fill(1) };
+  assert.equal(predictHoltWintersDay(negModel, 100, 0), 0);
+});
+
+test("bootstrapBandsHoltWinters bevarer P10 ≤ P50 ≤ P90", () => {
+  const n = 60;
+  const dows = Array.from({ length: n }, (_, i) => i % 7);
+  const history = dows.map((d, i) => 1000 + i * 5 + (d === 0 ? 200 : 0));
+  const m = fitHoltWinters(history, dows);
+  const fcDows = Array.from({ length: 30 }, (_, i) => (n + i) % 7);
+  const bands = bootstrapBandsHoltWinters(m, fcDows, 200, seededRng(7));
+  assert.equal(bands.p10.length, 30);
+  for (let i = 0; i < 30; i++) {
+    assert.ok(bands.p10[i] <= bands.p50[i] + 1e-9, `dag ${i}`);
+    assert.ok(bands.p50[i] <= bands.p90[i] + 1e-9, `dag ${i}`);
+    assert.ok(bands.p10[i] >= 0);
+  }
+});
+
+test("meanAbsolutePercentageError beregner riktig prosent og hopper over null-actuals", () => {
+  // |10-12|/10=0.2, |20-18|/20=0.1 → snitt 0.15 → 15%
+  assert.ok(Math.abs(meanAbsolutePercentageError([10, 20], [12, 18]) - 15) < 1e-9);
+  // 0-actuals hoppes; bare 100/100 telles → 0%
+  assert.equal(meanAbsolutePercentageError([0, 100], [50, 100]), 0);
+  // Tom / kun-null → 100% (worst case)
+  assert.equal(meanAbsolutePercentageError([], []), 100);
+  assert.equal(meanAbsolutePercentageError([0, 0], [10, 10]), 100);
+});
+
+test("backtestModels velger Holt-Winters når sesong dominerer", () => {
+  // Sterk ukedag-sesong + flat trend → HW skal slå lineær regresjon.
+  const n = 90;
+  const dows = Array.from({ length: n }, (_, i) => i % 7);
+  const history = dows.map((d) => (d === 0 || d === 6 ? 300 : 100));
+  const result = backtestModels(history, dows, 30);
+  assert.equal(result.window, 30);
+  assert.ok(result.holtWintersMape <= result.regressionMape + 1e-6,
+    `HW=${result.holtWintersMape} reg=${result.regressionMape}`);
+  assert.equal(result.selected, MODEL_HOLT_WINTERS);
+});
+
+test("backtestModels faller tilbake til regresjon ved for lite data", () => {
+  const result = backtestModels([1, 2, 3], [0, 1, 2], 30);
+  assert.equal(result.selected, MODEL_REGRESSION);
+  assert.equal(result.regressionMape, 100);
+  assert.equal(result.holtWintersMape, 100);
 });
 
 test("income_forecast feature-toggle finnes i admin-modul-katalogen som default-off", async () => {
