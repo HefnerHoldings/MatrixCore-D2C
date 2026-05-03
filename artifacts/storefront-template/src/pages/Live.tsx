@@ -9,8 +9,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
-import { isFeatureDisabled, type LiveShowPublic, type LiveShowOverlay } from "@matrixcore/storefront-sdk";
+import { isFeatureDisabled, type LiveShowPublic, type LiveShowOverlay, type LiveShowLiveResponse } from "@matrixcore/storefront-sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+
+const REACTION_EMOJIS = ["❤️", "🔥", "👏", "😍", "😂", "🛍️"];
+const CHAT_MAX = 200;
 
 function fmtNok(minor: number): string {
   return `${(minor / 100).toFixed(2)} kr`;
@@ -40,6 +43,12 @@ export default function Live() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const visitorId = useMemo(() => ensureVisitorId(), []);
   const reportedRef = useRef<Set<string>>(new Set());
+  // Task #826 — live deltakerteller, chat, reaksjoner.
+  const [liveState, setLiveState] = useState<LiveShowLiveResponse | null>(null);
+  const [chatDraft, setChatDraft] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const seenReactionsRef = useRef<Set<string>>(new Set());
+  const [floatingReactions, setFloatingReactions] = useState<Array<{ id: string; emoji: string }>>([]);
 
   // Hent konfig.
   useEffect(() => {
@@ -110,6 +119,62 @@ export default function Live() {
     }, 500);
     return () => window.clearInterval(id);
   }, [show]);
+
+  // Task #826 — Poll sanntids-tilstand mens sendingen er åpen.
+  // Sender også en `heartbeat` hvert tikk slik at deltakertelleren
+  // (unike visitorIds siste 60s) holder oss inkludert.
+  useEffect(() => {
+    if (!show) return;
+    let cancelled = false;
+    let timer: number | null = null;
+
+    async function tick() {
+      try {
+        const state = await sdk.getLiveShowLive(slug);
+        if (cancelled) return;
+        setLiveState(state);
+        // Animer nye reaksjoner (de vi ikke har sett før).
+        const fresh: Array<{ id: string; emoji: string }> = [];
+        for (const r of state.reactions) {
+          if (seenReactionsRef.current.has(r.id)) continue;
+          seenReactionsRef.current.add(r.id);
+          fresh.push({ id: r.id, emoji: r.emoji });
+        }
+        if (fresh.length > 0) {
+          setFloatingReactions((prev) => [...prev, ...fresh].slice(-12));
+          window.setTimeout(() => {
+            if (cancelled) return;
+            setFloatingReactions((prev) => prev.filter((p) => !fresh.some((f) => f.id === p.id)));
+          }, 2500);
+        }
+      } catch { /* best-effort */ }
+      // Heartbeat — best-effort, ignorerer feil.
+      sdk.sendLiveShowEvent(slug, { kind: "heartbeat", visitorId }).catch(() => {});
+    }
+    tick();
+    timer = window.setInterval(tick, 5000);
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [show, slug, visitorId]);
+
+  async function sendReaction(emoji: string) {
+    try {
+      await sdk.sendLiveShowEvent(slug, { kind: "reaction", visitorId, metadata: { emoji } });
+    } catch { /* best-effort */ }
+  }
+
+  async function sendChat() {
+    const text = chatDraft.trim().slice(0, CHAT_MAX);
+    if (!text || chatBusy) return;
+    setChatBusy(true);
+    try {
+      await sdk.sendLiveShowEvent(slug, { kind: "chat", visitorId, metadata: { text } });
+      setChatDraft("");
+    } catch { /* best-effort */ }
+    finally { setChatBusy(false); }
+  }
 
   // Aktive overlays: enten pinned, eller cue-vinduet er aktivt.
   const activeOverlays: LiveShowOverlay[] = useMemo(() => {
@@ -191,6 +256,9 @@ export default function Live() {
           {new Date(show.startAt).toLocaleString("no-NO")} – {new Date(show.endAt).toLocaleString("no-NO")} ·
           status: <strong data-testid="text-live-status">{show.status}</strong>
           {show.discountCode && <> · rabattkode: <code data-testid="text-live-discount">{show.discountCode}</code></>}
+          {liveState && (
+            <> · <span data-testid="text-live-participants">👥 {liveState.participants} med nå</span></>
+          )}
         </div>
       </header>
 
@@ -226,6 +294,18 @@ export default function Live() {
             style={{ width: "100%", height: "100%", border: 0 }}
             data-testid="iframe-live-vimeo"
           />
+        )}
+
+        {/* Task #826 — flytende reaksjoner som "spawnes" ut fra høyre side. */}
+        {floatingReactions.length > 0 && (
+          <div
+            style={{ position: "absolute", right: 8, bottom: 80, display: "flex", flexDirection: "column-reverse", gap: 6, pointerEvents: "none" }}
+            data-testid="overlay-floating-reactions"
+          >
+            {floatingReactions.map((r) => (
+              <span key={r.id} style={{ fontSize: 28, textShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>{r.emoji}</span>
+            ))}
+          </div>
         )}
 
         {/* Aktive produktoverlay vises overlappende nederst. */}
@@ -264,6 +344,67 @@ export default function Live() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Task #826 — Chat & reaksjoner. */}
+      <div style={{ marginTop: 16, border: "1px solid #eee", borderRadius: 6 }} data-testid="panel-live-chat">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderBottom: "1px solid #eee" }}>
+          <strong style={{ fontSize: 14 }}>Live chat</strong>
+          <span style={{ fontSize: 12, color: "#666" }} data-testid="text-chat-participants">
+            👥 {liveState?.participants ?? 0} med nå
+          </span>
+        </div>
+
+        <div style={{ display: "flex", gap: 6, padding: "8px 12px", flexWrap: "wrap", borderBottom: "1px solid #f3f3f3" }} data-testid="row-reaction-buttons">
+          {REACTION_EMOJIS.map((e) => (
+            <button
+              key={e}
+              type="button"
+              onClick={() => sendReaction(e)}
+              style={{ fontSize: 18, padding: "4px 8px", border: "1px solid #ddd", background: "white", borderRadius: 999, cursor: "pointer" }}
+              data-testid={`button-react-${e}`}
+            >{e}</button>
+          ))}
+        </div>
+
+        <div style={{ maxHeight: 220, overflowY: "auto", padding: "8px 12px", background: "#fafafa" }} data-testid="list-chat-messages">
+          {(liveState?.messages ?? []).length === 0 && (
+            <p style={{ color: "#888", fontSize: 13, margin: 0 }} data-testid="text-chat-empty">
+              Ingen meldinger ennå — vær den første!
+            </p>
+          )}
+          {(liveState?.messages ?? []).map((m) => (
+            <div key={m.id} style={{ fontSize: 13, padding: "2px 0" }} data-testid={`msg-chat-${m.id}`}>
+              <span style={{ color: "#888", marginRight: 6 }}>
+                {m.visitorId ? `${m.visitorId.slice(-4)}` : "anon"}:
+              </span>
+              <span>{m.text}</span>
+            </div>
+          ))}
+        </div>
+
+        <form
+          onSubmit={(e) => { e.preventDefault(); sendChat(); }}
+          style={{ display: "flex", gap: 6, padding: "8px 12px", borderTop: "1px solid #eee" }}
+          data-testid="form-chat"
+        >
+          <input
+            type="text"
+            value={chatDraft}
+            onChange={(e) => setChatDraft(e.target.value.slice(0, CHAT_MAX))}
+            placeholder="Skriv en melding …"
+            maxLength={CHAT_MAX}
+            disabled={chatBusy}
+            style={{ flex: 1, padding: "6px 10px", border: "1px solid #ddd", borderRadius: 4, fontSize: 13 }}
+            data-testid="input-chat"
+          />
+          <button
+            type="submit"
+            disabled={chatBusy || chatDraft.trim().length === 0}
+            style={{ background: "#222", color: "white", border: 0, borderRadius: 4, padding: "6px 12px", fontSize: 13, fontWeight: 600 }}
+            data-testid="button-send-chat"
+          >Send</button>
+        </form>
       </div>
 
       {/* Liste over alle produkter (også de som ikke er aktive akkurat nå). */}

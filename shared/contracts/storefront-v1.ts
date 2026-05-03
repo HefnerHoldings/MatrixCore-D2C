@@ -641,6 +641,8 @@ export const STOREFRONT_ROUTES = {
   // Live-shopping (n) — Task #820
   liveShowBySlug:     { method: "GET",  path: "/live/:slug" },
   liveShowEvent:      { method: "POST", path: "/live/:slug/event" },
+  // Task #826 — sanntids-tilstand: deltakerteller, reaksjoner, chat.
+  liveShowLive:       { method: "GET",  path: "/live/:slug/live" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
@@ -665,6 +667,7 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   tryOnGet:           "try_on",
   liveShowBySlug:     "live_shopping",
   liveShowEvent:      "live_shopping",
+  liveShowLive:       "live_shopping",
 };
 
 // ---------------------------------------------------------------------
@@ -830,9 +833,16 @@ export const LIVE_SHOW_EVENT_KINDS_CONTRACT = [
   "product_click",
   "buy_started",
   "buy_completed",
+  "heartbeat",
+  "reaction",
+  "chat",
 ] as const;
 export const liveShowEventKind = z.enum(LIVE_SHOW_EVENT_KINDS_CONTRACT);
 export type LiveShowEventKindContract = z.infer<typeof liveShowEventKind>;
+
+// Maks lengder for chat/reaction-payload — håndheves også serverside.
+export const LIVE_SHOW_CHAT_MAX = 200;
+export const LIVE_SHOW_EMOJI_MAX = 8;
 
 export const liveShowEventRequest = z.object({
   kind: liveShowEventKind,
@@ -840,6 +850,7 @@ export const liveShowEventRequest = z.object({
   visitorId: z.string().nullable().optional(),
   orderId: uuid.nullable().optional(),
   amountMinor: moneyMinor.nullable().optional(),
+  // For `chat`: { text: string }. For `reaction`: { emoji: string }.
   metadata: z.record(z.unknown()).nullable().optional(),
 });
 export type LiveShowEventRequest = z.infer<typeof liveShowEventRequest>;
@@ -848,3 +859,30 @@ export const liveShowEventResponse = z.object({
   ok: z.literal(true),
 });
 export type LiveShowEventResponse = z.infer<typeof liveShowEventResponse>;
+
+// Live-tilstand under sending: deltakerteller + ferskeste reaksjoner og
+// chat-meldinger. Polles av storefront og admin under sending.
+export const liveShowChatMessage = z.object({
+  id: z.string(),
+  text: z.string(),
+  visitorId: z.string().nullable(),
+  createdAt: isoDate,
+});
+export type LiveShowChatMessage = z.infer<typeof liveShowChatMessage>;
+
+export const liveShowReactionItem = z.object({
+  id: z.string(),
+  emoji: z.string(),
+  visitorId: z.string().nullable(),
+  createdAt: isoDate,
+});
+export type LiveShowReactionItem = z.infer<typeof liveShowReactionItem>;
+
+export const liveShowLiveResponse = z.object({
+  // Antall unike visitorIds som har sendt en hendelse de siste 60 sek.
+  participants: z.number().int().nonnegative(),
+  messages: z.array(liveShowChatMessage),
+  reactions: z.array(liveShowReactionItem),
+  serverTime: isoDate,
+});
+export type LiveShowLiveResponse = z.infer<typeof liveShowLiveResponse>;

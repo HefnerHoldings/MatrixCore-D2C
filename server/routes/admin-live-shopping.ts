@@ -392,7 +392,21 @@ export function registerAdminLiveShoppingRoutes(app: Express) {
           .where(eq(liveShowEvents.showId, show.id))
           .orderBy(desc(liveShowEvents.createdAt))
           .limit(limit);
-        res.json({ events });
+        // Task #826 — Sanntids deltakerteller scoped til den lastede sendingen
+        // (loadShowOrForbid har allerede front-isolasjon). Admin trenger ikke
+        // gå via det offentlige storefront-endepunktet, som ikke vet hvilken
+        // front admin har valgt i UI.
+        const since60 = new Date(Date.now() - 60_000);
+        const partRows = await db.execute(sql`
+          SELECT COUNT(DISTINCT visitor_id)::int AS n
+          FROM live_show_events
+          WHERE show_id = ${show.id}
+            AND visitor_id IS NOT NULL
+            AND created_at >= ${since60}
+        `);
+        const partList = ((partRows as { rows?: unknown[] }).rows ?? partRows as unknown as unknown[]) as Array<{ n: number | string }>;
+        const participants = Number(partList[0]?.n ?? 0) || 0;
+        res.json({ events, participants });
       } catch (err) {
         logger.error("AdminLiveShopping", "list events failed", { err: String(err) });
         res.status(500).json({ error: "internal_error" });

@@ -45,6 +45,7 @@ import {
   liveShowPublic,
   liveShowEventRequest,
   liveShowEventResponse,
+  liveShowLiveResponse,
   type LiveShowEventRequest,
   cookieBannerConfig,
   bundleListResponse,
@@ -414,6 +415,11 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
         body,
         liveShowEventRequest,
         liveShowEventResponse,
+      ),
+    getLiveShowLive: (showSlug: string) =>
+      get(
+        STOREFRONT_ROUTES.liveShowLive.path.replace(":slug", encodeURIComponent(showSlug)),
+        liveShowLiveResponse,
       ),
   };
 }

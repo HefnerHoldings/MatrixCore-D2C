@@ -43,6 +43,20 @@ interface OverlayRow {
 
 interface FrontOption { id: string; slug: string; name: string }
 
+interface LiveEventRow {
+  id: string;
+  showId: string;
+  frontId: string;
+  kind: string;
+  productSlug: string | null;
+  visitorId: string | null;
+  customerId: string | null;
+  orderId: string | null;
+  amountMinor: number | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
 const emptyForm = {
   slug: "",
   title: "",
@@ -87,6 +101,9 @@ export default function LiveShopping() {
   const [overlayForm, setOverlayForm] = useState({
     productSlug: "", priceMinor: 0, cueAtSec: 0, durationSec: 60, pinned: false, position: 0,
   });
+  // Task #826 — sanntids-feed for valgt show.
+  const [liveEvents, setLiveEvents] = useState<LiveEventRow[]>([]);
+  const [participants, setParticipants] = useState<number>(0);
 
   // Last fronter (bruker eksisterende admin-API).
   useEffect(() => {
@@ -141,8 +158,35 @@ export default function LiveShopping() {
   function selectShow(id: string) {
     setSelectedId(id);
     setOverlays([]);
+    setLiveEvents([]);
+    setParticipants(0);
     loadOverlays(id);
   }
+
+  // Task #826 — Poll sanntids-events + deltakerteller for valgt show.
+  // Vi bruker det autentiserte admin-endepunktet som inkluderer både
+  // events og en front-skopet `participants`-teller. Det offentlige
+  // storefront-endepunktet er ikke egnet her fordi det resolver `front`
+  // fra host/sesjon, og admin-UI kan ha valgt en annen front i sin egen
+  // dropdown.
+  useEffect(() => {
+    if (!selectedId) return;
+    let cancelled = false;
+
+    async function tick() {
+      try {
+        const r = await fetch(`/api/admin/live-shopping/${selectedId}/events?limit=100`, { credentials: "include" });
+        if (!r.ok) return;
+        const data = await r.json();
+        if (cancelled) return;
+        setLiveEvents(Array.isArray(data.events) ? data.events : []);
+        if (typeof data.participants === "number") setParticipants(data.participants);
+      } catch { /* best-effort */ }
+    }
+    tick();
+    const id = window.setInterval(tick, 5000);
+    return () => { cancelled = true; window.clearInterval(id); };
+  }, [selectedId]);
 
   const selectedShow = useMemo(() => shows.find((s) => s.id === selectedId) ?? null, [shows, selectedId]);
 
@@ -408,8 +452,64 @@ export default function LiveShopping() {
                   Slutt: {new Date(selectedShow.endAt).toLocaleString("no-NO")}
                 </div>
               </div>
-              <a href={`/live/${selectedShow.slug}`} target="_blank" rel="noopener noreferrer"
-                 className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid="link-preview">Forhåndsvis</a>
+              <div className="flex items-center gap-2">
+                <span className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 px-2 py-1 rounded" data-testid="text-live-participants">
+                  👥 {participants} med nå
+                </span>
+                <a href={`/live/${selectedShow.slug}`} target="_blank" rel="noopener noreferrer"
+                   className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid="link-preview">Forhåndsvis</a>
+              </div>
+            </div>
+
+            {/* Task #826 — Sanntids-feed: chat, reaksjoner og deltaker-events. */}
+            <div className="border border-slate-100" data-testid="panel-live-feed">
+              <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
+                <div className="text-xs font-semibold text-slate-700">Sanntids-feed</div>
+                <div className="text-[11px] text-slate-500">Oppdateres hvert 5. sek</div>
+              </div>
+              <div className="max-h-64 overflow-y-auto" data-testid="list-live-events">
+                {/* Heartbeats teller mot deltakerteller, men er for støyete
+                    for sanntids-feeden — vi skjuler dem fra visningen. */}
+                {(() => {
+                  const visible = liveEvents.filter((e) => e.kind !== "heartbeat");
+                  if (visible.length === 0) {
+                    return (
+                      <div className="px-3 py-2 text-xs text-slate-500" data-testid="text-feed-empty">
+                        Ingen aktivitet ennå.
+                      </div>
+                    );
+                  }
+                  return visible.map((e) => {
+                  const md = (e.metadata ?? {}) as { text?: string; emoji?: string };
+                  const time = new Date(e.createdAt).toLocaleTimeString("no-NO");
+                  const visitor = e.visitorId ? e.visitorId.slice(-4) : "anon";
+                  let body: React.ReactNode = null;
+                  if (e.kind === "chat") {
+                    body = <span><span className="font-medium">💬 chat</span> · {md.text}</span>;
+                  } else if (e.kind === "reaction") {
+                    body = <span><span className="font-medium">{md.emoji ?? "👍"}</span> reaksjon</span>;
+                  } else if (e.kind === "view") {
+                    body = <span className="text-slate-500">👀 visning</span>;
+                  } else if (e.kind === "heartbeat") {
+                    body = <span className="text-slate-400">⏱ heartbeat</span>;
+                  } else if (e.kind === "product_click") {
+                    body = <span>🛒 klikk på {e.productSlug}</span>;
+                  } else if (e.kind === "buy_completed") {
+                    body = <span className="text-emerald-700">✅ kjøp fullført</span>;
+                  } else {
+                    body = <span className="text-slate-500">{e.kind}{e.productSlug ? ` · ${e.productSlug}` : ""}</span>;
+                  }
+                  return (
+                    <div key={e.id} className="px-3 py-1.5 border-t border-slate-100 text-xs flex items-center gap-2"
+                         data-testid={`row-event-${e.id}`}>
+                      <span className="text-[11px] text-slate-400 w-16 shrink-0">{time}</span>
+                      <span className="text-[11px] text-slate-400 w-12 shrink-0">{visitor}</span>
+                      <span className="flex-1 min-w-0">{body}</span>
+                    </div>
+                  );
+                  });
+                })()}
+              </div>
             </div>
 
             <div className="text-sm font-semibold">Produkt-overlay (timeline)</div>

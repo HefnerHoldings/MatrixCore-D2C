@@ -20,11 +20,14 @@ export const LIVE_SHOW_VIDEO_KINDS = ["hls", "youtube", "vimeo"] as const;
 export type LiveShowVideoKind = (typeof LIVE_SHOW_VIDEO_KINDS)[number];
 
 export const LIVE_SHOW_EVENT_KINDS = [
-  "view",         // bruker åpnet /live/:slug
-  "product_view", // produktoverlay vist
-  "product_click",// klikket på produktoverlay
-  "buy_started",  // trigget ett-klikks-kjøp
-  "buy_completed",// kjøp fullført (server-bekreftet)
+  "view",          // bruker åpnet /live/:slug
+  "product_view",  // produktoverlay vist
+  "product_click", // klikket på produktoverlay
+  "buy_started",   // trigget ett-klikks-kjøp
+  "buy_completed", // kjøp fullført (server-bekreftet)
+  "heartbeat",     // periodisk ping fra åpen sending — brukes for live-deltakerteller
+  "reaction",      // emoji-reaksjon fra seer (metadata.emoji)
+  "chat",          // kort tekst-melding fra seer (metadata.text)
 ] as const;
 export type LiveShowEventKind = (typeof LIVE_SHOW_EVENT_KINDS)[number];
 

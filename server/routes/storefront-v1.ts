@@ -88,7 +88,8 @@ import { quizAnswers as quizAnswersTable } from "@shared/schema";
 import { ensureQuizAnswersTable } from "../services/quiz-answers-ensure";
 import { ensureLiveShoppingTables } from "../services/live-shopping-ensure";
 import { liveShows as liveShowsTable, liveShowProducts as liveShowProductsTable, liveShowEvents as liveShowEventsTable } from "@shared/schema";
-import { liveShowPublic, liveShowEventRequest, liveShowEventResponse } from "@shared/contracts/storefront-v1";
+import { liveShowPublic, liveShowEventRequest, liveShowEventResponse, liveShowLiveResponse, LIVE_SHOW_CHAT_MAX, LIVE_SHOW_EMOJI_MAX } from "@shared/contracts/storefront-v1";
+import { desc, gte } from "drizzle-orm";
 import {
   referralTrackingEvents,
   REFERRAL_TRACKING_CHANNELS,
@@ -1930,6 +1931,19 @@ export function registerStorefrontV1Routes(app: Express): void {
       if (parsed.data.kind === "buy_completed") {
         return badRequest(res, "buy_completed kan ikke rapporteres fra klienten");
       }
+      // Task #826 — valider/sanitiser metadata for chat & reaction.
+      let cleanMetadata: Record<string, unknown> | null = parsed.data.metadata ?? null;
+      if (parsed.data.kind === "chat") {
+        const rawText = typeof cleanMetadata?.text === "string" ? cleanMetadata.text : "";
+        const text = rawText.replace(/[\r\n\t]+/g, " ").trim().slice(0, LIVE_SHOW_CHAT_MAX);
+        if (!text) return badRequest(res, "chat-melding mangler tekst");
+        cleanMetadata = { text };
+      } else if (parsed.data.kind === "reaction") {
+        const rawEmoji = typeof cleanMetadata?.emoji === "string" ? cleanMetadata.emoji : "";
+        const emoji = rawEmoji.trim().slice(0, LIVE_SHOW_EMOJI_MAX);
+        if (!emoji) return badRequest(res, "reaksjon mangler emoji");
+        cleanMetadata = { emoji };
+      }
       try {
         await ensureLiveShoppingTables();
         const [show] = await db.select({ id: liveShowsTable.id, status: liveShowsTable.status }).from(liveShowsTable)
@@ -1948,11 +1962,120 @@ export function registerStorefrontV1Routes(app: Express): void {
           customerId,
           orderId: null,
           amountMinor: null,
-          metadata: parsed.data.metadata ?? null,
+          metadata: cleanMetadata,
         });
         ok(res, liveShowEventResponse, { ok: true });
       } catch (err) {
         logger.error("StorefrontV1", "POST /live/:slug/event feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // Task #826 — Sanntids-tilstand: deltakerteller (unike visitorId siste
+  // 60 sek) + ferskeste reaksjoner (30 sek) og chat-meldinger (5 min).
+  // Polles av storefront og admin under sending. Helt offentlig — ingen
+  // PII lekkes (kun visitorId, som er en lokal anonym streng fra klient).
+  app.get(
+    `${base}/live/:slug/live`,
+    requireFrontFeature("live_shopping"),
+    async (req: Request, res: Response) => {
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      const slug = String(req.params.slug ?? "").trim();
+      if (!slug || slug.length > 160) return badRequest(res, "Ugyldig live-slug");
+      try {
+        await ensureLiveShoppingTables();
+        const [show] = await db.select({ id: liveShowsTable.id, status: liveShowsTable.status }).from(liveShowsTable)
+          .where(and(eq(liveShowsTable.frontId, frontId), eq(liveShowsTable.slug, slug)));
+        if (!show) return notFound(res, "live_show_not_found");
+        if (show.status === "draft" || show.status === "archived") {
+          return notFound(res, "live_show_not_found");
+        }
+
+        const now = Date.now();
+        const since60 = new Date(now - 60_000);
+        const since30 = new Date(now - 30_000);
+        const since5m = new Date(now - 5 * 60_000);
+
+        // Deltakerteller: unike visitorIds med en hvilken som helst event
+        // de siste 60 sek. Inkluderer view, heartbeat, reaction, chat osv.
+        const partRows = await db.execute(sql`
+          SELECT COUNT(DISTINCT visitor_id)::int AS n
+          FROM live_show_events
+          WHERE show_id = ${show.id}
+            AND visitor_id IS NOT NULL
+            AND created_at >= ${since60}
+        `);
+        const partList = ((partRows as { rows?: unknown[] }).rows ?? partRows as unknown as unknown[]) as Array<{ n: number | string }>;
+        const participants = Number(partList[0]?.n ?? 0) || 0;
+
+        const chatRows = await db.select().from(liveShowEventsTable)
+          .where(and(
+            eq(liveShowEventsTable.showId, show.id),
+            eq(liveShowEventsTable.kind, "chat"),
+            gte(liveShowEventsTable.createdAt, since5m),
+          ))
+          .orderBy(desc(liveShowEventsTable.createdAt))
+          .limit(50);
+
+        const reactRows = await db.select().from(liveShowEventsTable)
+          .where(and(
+            eq(liveShowEventsTable.showId, show.id),
+            eq(liveShowEventsTable.kind, "reaction"),
+            gte(liveShowEventsTable.createdAt, since30),
+          ))
+          .orderBy(desc(liveShowEventsTable.createdAt))
+          .limit(50);
+
+        // Vi eksponerer kun siste 4 tegn av visitorId i den offentlige
+        // responsen — UI bruker dette som en kort "navn"-stub. Hele den
+        // anonyme identifikatoren skal ikke lekke til andre besøkende
+        // (data-minimering).
+        const shortId = (v: string | null | undefined): string | null =>
+          v && v.length > 0 ? v.slice(-4) : null;
+
+        const messages = chatRows
+          .map((r) => {
+            const md = (r.metadata ?? {}) as { text?: unknown };
+            const text = typeof md.text === "string" ? md.text : "";
+            if (!text) return null;
+            return {
+              id: r.id,
+              text,
+              visitorId: shortId(r.visitorId),
+              createdAt: r.createdAt.toISOString(),
+            };
+          })
+          .filter((x): x is { id: string; text: string; visitorId: string | null; createdAt: string } => x !== null)
+          // Eldste først så klienter kan appendere.
+          .reverse();
+
+        const reactions = reactRows
+          .map((r) => {
+            const md = (r.metadata ?? {}) as { emoji?: unknown };
+            const emoji = typeof md.emoji === "string" ? md.emoji : "";
+            if (!emoji) return null;
+            return {
+              id: r.id,
+              emoji,
+              visitorId: shortId(r.visitorId),
+              createdAt: r.createdAt.toISOString(),
+            };
+          })
+          .filter((x): x is { id: string; emoji: string; visitorId: string | null; createdAt: string } => x !== null)
+          .reverse();
+
+        // Bevisst short-cache; klient poll-er hvert 5. sek.
+        res.set("Cache-Control", "private, max-age=2");
+        ok(res, liveShowLiveResponse, {
+          participants,
+          messages,
+          reactions,
+          serverTime: new Date(now).toISOString(),
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /live/:slug/live feilet", { error: String(err) });
         res.status(500).json({ error: "internal_error" });
       }
     },
