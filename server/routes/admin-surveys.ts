@@ -28,6 +28,11 @@ import { ensureSurveyTables } from "../services/surveys-ensure";
 import { createSurveyToken } from "../services/survey-token";
 import { validateSurveyGraph, parseSurveyGraph } from "../services/surveys-graph";
 import { isFrontFeatureEnabled } from "../services/front-features";
+import {
+  suggestQuestions,
+  suggestFlow,
+  improveFlow,
+} from "../services/survey-ai-assistant";
 
 const TAG = "AdminSurveys";
 
@@ -291,6 +296,78 @@ export function registerAdminSurveysRoutes(app: Express): void {
     } catch (e) {
       logger.error(TAG, "list invitations failed", { e: String(e) });
       res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #843 — AI-assistent (3 knapper i byggeren).
+  // Krever både `survey_builder` OG `survey_ai_assistant` for fronten.
+  async function ensureAiEnabled(req: Request, res: Response, frontId: string | null): Promise<boolean> {
+    if (!await ensureFeatureEnabled(req, res, frontId)) return false;
+    if (!frontId) return true;
+    try {
+      const enabled = await isFrontFeatureEnabled(frontId, "survey_ai_assistant");
+      if (!enabled) {
+        res.status(403).json({ error: "ai_assistant_disabled" });
+        return false;
+      }
+    } catch {
+      res.status(503).json({ error: "feature_check_failed" });
+      return false;
+    }
+    return true;
+  }
+
+  const aiSuggestQuestionsBody = z.object({
+    productCategory: z.string().min(1).max(120),
+    extraPrompt: z.string().max(1000).nullable().optional(),
+  });
+  app.post("/api/admin/surveys/ai/suggest-questions", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const frontId = frontOf(req);
+      if (!await ensureAiEnabled(req, res, frontId)) return;
+      const body = aiSuggestQuestionsBody.parse(req.body);
+      const result = await suggestQuestions(body.productCategory, body.extraPrompt ?? null, frontId);
+      res.json(result);
+    } catch (e) {
+      if (e instanceof z.ZodError) { res.status(400).json({ error: "invalid_body", details: e.flatten() }); return; }
+      logger.error(TAG, "ai suggest-questions failed", { e: String(e) });
+      res.status(502).json({ error: "ai_call_failed", message: String(e instanceof Error ? e.message : e) });
+    }
+  });
+
+  const aiSuggestFlowBody = z.object({
+    goalDescription: z.string().min(4).max(2000),
+    frontName: z.string().max(120).optional(),
+  });
+  app.post("/api/admin/surveys/ai/suggest-flow", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const frontId = frontOf(req);
+      if (!await ensureAiEnabled(req, res, frontId)) return;
+      const body = aiSuggestFlowBody.parse(req.body);
+      const result = await suggestFlow(body.goalDescription, body.frontName ?? "", frontId);
+      res.json(result);
+    } catch (e) {
+      if (e instanceof z.ZodError) { res.status(400).json({ error: "invalid_body", details: e.flatten() }); return; }
+      logger.error(TAG, "ai suggest-flow failed", { e: String(e) });
+      res.status(502).json({ error: "ai_call_failed", message: String(e instanceof Error ? e.message : e) });
+    }
+  });
+
+  const aiImproveFlowBody = z.object({
+    graph: z.unknown(),
+    focusArea: z.string().max(500).nullable().optional(),
+  });
+  app.post("/api/admin/surveys/ai/improve-flow", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const frontId = frontOf(req);
+      if (!await ensureAiEnabled(req, res, frontId)) return;
+      const body = aiImproveFlowBody.parse(req.body);
+      const result = await improveFlow(body.graph, body.focusArea ?? null, frontId);
+      res.json(result);
+    } catch (e) {
+      if (e instanceof z.ZodError) { res.status(400).json({ error: "invalid_body", details: e.flatten() }); return; }
+      logger.error(TAG, "ai improve-flow failed", { e: String(e) });
+      res.status(502).json({ error: "ai_call_failed", message: String(e instanceof Error ? e.message : e) });
     }
   });
 }

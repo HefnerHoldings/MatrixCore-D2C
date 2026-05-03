@@ -220,6 +220,8 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
     termsPage: false,
   });
   const [recipients, setRecipients] = useState("");
+  // Task #843 — hvilken AI-modal er åpen, om noen.
+  const [aiModal, setAiModal] = useState<"questions" | "flow" | "improve" | null>(null);
 
   // Last graf fra siste versjon (helst draft-versjon=0, ellers nyeste).
   useEffect(() => {
@@ -347,6 +349,19 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
       <div className="flex items-center justify-between border border-stone-200 bg-white px-3 py-2 mb-3">
         <div className="text-[13px]">{survey.title}</div>
         <div className="flex items-center gap-2">
+          {/* Task #843 — AI-assistent (3 knapper). Skjult automatisk bak
+              `survey_ai_assistant`-feature; vi laster knappene alltid og
+              lar serveren returnere 403 hvis featuren er av. */}
+          <button type="button" onClick={() => setAiModal("questions")} className="text-[12px] border border-violet-400 text-violet-700 px-3 py-1.5 hover:bg-violet-50" data-testid="btn-ai-suggest-questions">
+            ✨ Foreslå spørsmål
+          </button>
+          <button type="button" onClick={() => setAiModal("flow")} className="text-[12px] border border-violet-400 text-violet-700 px-3 py-1.5 hover:bg-violet-50" data-testid="btn-ai-suggest-flow">
+            ✨ Foreslå flyt
+          </button>
+          <button type="button" onClick={() => setAiModal("improve")} className="text-[12px] border border-violet-400 text-violet-700 px-3 py-1.5 hover:bg-violet-50" data-testid="btn-ai-improve-flow">
+            ✨ Forbedre flyt
+          </button>
+          <span className="w-px h-4 bg-stone-200" />
           <button type="button" onClick={() => saveDraft.mutate()} disabled={saveDraft.isPending} className="text-[12px] border border-stone-300 px-3 py-1.5 hover:bg-stone-50" data-testid="btn-save-draft">
             {saveDraft.isPending ? "Lagrer…" : "Lagre kladd"}
           </button>
@@ -355,6 +370,66 @@ function EditorInner({ surveyId }: { surveyId: string }): JSX.Element {
           </button>
         </div>
       </div>
+      {aiModal === "questions" ? (
+        <AiSuggestQuestionsModal
+          onClose={() => setAiModal(null)}
+          onAccept={(picked) => {
+            const startX = 200 + 220 * (nodes.length % 4);
+            const startY = 120 + 140 * Math.floor(nodes.length / 4);
+            const newNodes: RFNode[] = picked.map((q, idx) => {
+              const id = newId("question");
+              return toRfNode({
+                id,
+                kind: "question",
+                position: { x: startX + idx * 30, y: startY + idx * 30 },
+                questionType: q.type,
+                questionText: q.text,
+                questionOptions: q.options,
+                required: false,
+                label: q.text.slice(0, 24) || "Spørsmål",
+              } as never);
+            });
+            setNodes((cur) => [...cur, ...newNodes]);
+            setAiModal(null);
+          }}
+        />
+      ) : null}
+      {aiModal === "flow" ? (
+        <AiSuggestFlowModal
+          frontName={survey.title}
+          onClose={() => setAiModal(null)}
+          onApply={(graph, mode) => {
+            const newNodes = graph.nodes.map((n) => toRfNode({
+              ...(n as Record<string, unknown>),
+              id: mode === "merge" ? `${n.id}-${Math.random().toString(36).slice(2, 5)}` : n.id,
+              kind: n.kind,
+              position: n.position,
+            } as never));
+            const idMap = new Map<string, string>();
+            graph.nodes.forEach((n, i) => idMap.set(n.id, newNodes[i]!.id));
+            const newEdges: RFEdge[] = graph.edges.map((e) => ({
+              id: newId("e"),
+              source: idMap.get(e.source) ?? e.source,
+              target: idMap.get(e.target) ?? e.target,
+              sourceHandle: e.sourceHandle ?? undefined,
+            }));
+            if (mode === "replace") {
+              setNodes(newNodes);
+              setEdges(newEdges);
+            } else {
+              setNodes((cur) => [...cur, ...newNodes]);
+              setEdges((cur) => [...cur, ...newEdges]);
+            }
+            setAiModal(null);
+          }}
+        />
+      ) : null}
+      {aiModal === "improve" ? (
+        <AiImproveFlowModal
+          graph={buildGraph()}
+          onClose={() => setAiModal(null)}
+        />
+      ) : null}
       {publish.error ? <div className="text-[12px] text-red-700 mb-2" data-testid="text-publish-error">{describeError(publish.error)}</div> : null}
 
       <div className="grid grid-cols-[220px_1fr_320px] gap-3" style={{ height: "calc(100vh - 280px)" }}>
@@ -560,5 +635,332 @@ export default function UndersokelseBygger(): JSX.Element {
     <ReactFlowProvider>
       <UndersokelseByggerInner />
     </ReactFlowProvider>
+  );
+}
+
+// ===== Task #843 — AI-modaler ============================================
+// Tre lette modaler som kaller /api/admin/surveys/ai/* og lar admin
+// akseptere/forkaste forslagene. Holder UI inline her for å ikke spre
+// builder-spesifikk komponent-tre over flere filer.
+
+interface AiSuggestedQuestion {
+  text: string;
+  type: QuestionType;
+  reason: string;
+  options?: string[];
+}
+
+function AiSuggestQuestionsModal({
+  onClose,
+  onAccept,
+}: {
+  onClose: () => void;
+  onAccept: (picked: AiSuggestedQuestion[]) => void;
+}): JSX.Element {
+  const [productCategory, setProductCategory] = useState("");
+  const [extraPrompt, setExtraPrompt] = useState("");
+  const [picks, setPicks] = useState<Record<number, boolean>>({});
+  const [results, setResults] = useState<AiSuggestedQuestion[] | null>(null);
+
+  const run = useMutation({
+    mutationFn: async () => {
+      const r = await apiRequest("POST", "/api/admin/surveys/ai/suggest-questions", {
+        productCategory: productCategory.trim(),
+        extraPrompt: extraPrompt.trim() || null,
+      });
+      return r.json() as Promise<{ questions: AiSuggestedQuestion[] }>;
+    },
+    onSuccess: (data) => {
+      setResults(data.questions);
+      const init: Record<number, boolean> = {};
+      data.questions.forEach((_, i) => { init[i] = true; });
+      setPicks(init);
+    },
+  });
+
+  return (
+    <ModalShell onClose={onClose} title="AI: Foreslå spørsmål" testId="modal-ai-suggest-questions">
+      {!results ? (
+        <div className="space-y-3">
+          <label className="block text-[12px]">
+            Produkt-kategori
+            <input
+              value={productCategory}
+              onChange={(e) => setProductCategory(e.target.value)}
+              placeholder="f.eks. Royal Tan – selvbruning"
+              className="mt-1 w-full border border-stone-300 px-2 py-1 text-[12px]"
+              data-testid="input-ai-product-category"
+            />
+          </label>
+          <label className="block text-[12px]">
+            Ekstra kontekst (valgfritt)
+            <textarea
+              value={extraPrompt}
+              onChange={(e) => setExtraPrompt(e.target.value)}
+              className="mt-1 w-full border border-stone-300 px-2 py-1 text-[12px] h-20"
+              placeholder="Hva vil du forstå bedre?"
+              data-testid="input-ai-extra-prompt"
+            />
+          </label>
+          {run.error ? <div className="text-[12px] text-red-700" data-testid="text-ai-error">{describeError(run.error)}</div> : null}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">Avbryt</button>
+            <button
+              type="button"
+              onClick={() => run.mutate()}
+              disabled={!productCategory.trim() || run.isPending}
+              className="text-[12px] bg-violet-700 text-white px-3 py-1.5 disabled:opacity-50"
+              data-testid="btn-ai-run-suggest-questions"
+            >
+              {run.isPending ? "Kjører…" : "Foreslå"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="text-[12px] text-stone-600">Velg spørsmål du vil legge til som spørsmål-noder.</div>
+          <div className="space-y-2 max-h-80 overflow-y-auto">
+            {results.length === 0 ? (
+              <div className="text-[12px] italic text-stone-500" data-testid="text-ai-empty">AI returnerte ingen spørsmål.</div>
+            ) : results.map((q, i) => (
+              <label key={i} className="flex items-start gap-2 border border-stone-200 p-2" data-testid={`row-ai-question-${i}`}>
+                <input
+                  type="checkbox"
+                  checked={!!picks[i]}
+                  onChange={(e) => setPicks((p) => ({ ...p, [i]: e.target.checked }))}
+                  className="mt-1"
+                  data-testid={`check-ai-question-${i}`}
+                />
+                <div className="flex-1">
+                  <div className="text-[12px] font-medium" data-testid={`text-ai-question-${i}`}>{q.text}</div>
+                  <div className="text-[11px] text-stone-500">{q.type}{q.options ? ` · ${q.options.join(", ")}` : ""}</div>
+                  {q.reason ? <div className="text-[11px] text-stone-500 italic mt-0.5">{q.reason}</div> : null}
+                </div>
+              </label>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">Lukk</button>
+            <button
+              type="button"
+              onClick={() => onAccept(results.filter((_, i) => picks[i]))}
+              disabled={results.every((_, i) => !picks[i])}
+              className="text-[12px] bg-violet-700 text-white px-3 py-1.5 disabled:opacity-50"
+              data-testid="btn-ai-add-selected"
+            >
+              Legg til valgte
+            </button>
+          </div>
+        </div>
+      )}
+    </ModalShell>
+  );
+}
+
+interface AiSuggestedFlow {
+  graph: {
+    nodes: Array<{ id: string; kind: NodeKind; position: { x: number; y: number }; [k: string]: unknown }>;
+    edges: Array<{ id: string; source: string; target: string; sourceHandle: string | null }>;
+  };
+  rationale: string;
+}
+
+function AiSuggestFlowModal({
+  frontName,
+  onClose,
+  onApply,
+}: {
+  frontName: string;
+  onClose: () => void;
+  onApply: (graph: AiSuggestedFlow["graph"], mode: "replace" | "merge") => void;
+}): JSX.Element {
+  const [goal, setGoal] = useState("");
+  const [result, setResult] = useState<AiSuggestedFlow | null>(null);
+
+  const run = useMutation({
+    mutationFn: async () => {
+      const r = await apiRequest("POST", "/api/admin/surveys/ai/suggest-flow", {
+        goalDescription: goal.trim(),
+        frontName,
+      });
+      return r.json() as Promise<AiSuggestedFlow>;
+    },
+    onSuccess: (data) => setResult(data),
+  });
+
+  return (
+    <ModalShell onClose={onClose} title="AI: Foreslå hel flyt" testId="modal-ai-suggest-flow">
+      {!result ? (
+        <div className="space-y-3">
+          <label className="block text-[12px]">
+            Mål for undersøkelsen
+            <textarea
+              value={goal}
+              onChange={(e) => setGoal(e.target.value)}
+              placeholder="f.eks. forstå hvorfor folk avslutter abonnement etter 2. levering"
+              className="mt-1 w-full border border-stone-300 px-2 py-1 text-[12px] h-24"
+              data-testid="input-ai-goal"
+            />
+          </label>
+          {run.error ? <div className="text-[12px] text-red-700">{describeError(run.error)}</div> : null}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">Avbryt</button>
+            <button
+              type="button"
+              onClick={() => run.mutate()}
+              disabled={goal.trim().length < 4 || run.isPending}
+              className="text-[12px] bg-violet-700 text-white px-3 py-1.5 disabled:opacity-50"
+              data-testid="btn-ai-run-suggest-flow"
+            >
+              {run.isPending ? "Genererer…" : "Foreslå flyt"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {result.rationale ? (
+            <div className="text-[12px] bg-stone-50 border border-stone-200 p-2" data-testid="text-ai-rationale">{result.rationale}</div>
+          ) : null}
+          <div className="text-[12px]">
+            <div className="font-medium mb-1">Forhåndsvisning ({result.graph.nodes.length} noder, {result.graph.edges.length} kanter)</div>
+            <ul className="list-disc pl-5 space-y-0.5 max-h-56 overflow-y-auto">
+              {result.graph.nodes.map((n, i) => (
+                <li key={i} className="text-[11px]" data-testid={`text-ai-flow-node-${i}`}>
+                  <span className="uppercase text-stone-500 mr-1">{n.kind}</span>
+                  {(n.label as string) ?? (n.questionText as string) ?? n.id}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">Avbryt</button>
+            <button
+              type="button"
+              onClick={() => onApply(result.graph, "merge")}
+              className="text-[12px] border border-violet-400 text-violet-700 px-3 py-1.5"
+              data-testid="btn-ai-merge-flow"
+            >
+              Slå sammen med eksisterende
+            </button>
+            <button
+              type="button"
+              onClick={() => onApply(result.graph, "replace")}
+              className="text-[12px] bg-violet-700 text-white px-3 py-1.5"
+              data-testid="btn-ai-replace-flow"
+            >
+              Erstatt eksisterende
+            </button>
+          </div>
+        </div>
+      )}
+    </ModalShell>
+  );
+}
+
+interface AiImprovement {
+  feedback: string;
+  suggestions: Array<{ title: string; description: string; severity: "info" | "warn" | "important" }>;
+}
+
+function AiImproveFlowModal({
+  graph,
+  onClose,
+}: {
+  graph: { nodes: unknown[]; edges: unknown[] };
+  onClose: () => void;
+}): JSX.Element {
+  const [focusArea, setFocusArea] = useState("");
+  const [result, setResult] = useState<AiImprovement | null>(null);
+
+  const run = useMutation({
+    mutationFn: async () => {
+      const r = await apiRequest("POST", "/api/admin/surveys/ai/improve-flow", {
+        graph,
+        focusArea: focusArea.trim() || null,
+      });
+      return r.json() as Promise<AiImprovement>;
+    },
+    onSuccess: (data) => setResult(data),
+  });
+
+  return (
+    <ModalShell onClose={onClose} title="AI: Forbedre eksisterende flyt" testId="modal-ai-improve-flow">
+      {!result ? (
+        <div className="space-y-3">
+          <label className="block text-[12px]">
+            Fokus-område (valgfritt)
+            <input
+              value={focusArea}
+              onChange={(e) => setFocusArea(e.target.value)}
+              placeholder="f.eks. spørsmål-rekkefølge, takk-side"
+              className="mt-1 w-full border border-stone-300 px-2 py-1 text-[12px]"
+              data-testid="input-ai-focus-area"
+            />
+          </label>
+          {run.error ? <div className="text-[12px] text-red-700">{describeError(run.error)}</div> : null}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className="text-[12px] border border-stone-300 px-3 py-1.5">Avbryt</button>
+            <button
+              type="button"
+              onClick={() => run.mutate()}
+              disabled={run.isPending}
+              className="text-[12px] bg-violet-700 text-white px-3 py-1.5 disabled:opacity-50"
+              data-testid="btn-ai-run-improve-flow"
+            >
+              {run.isPending ? "Analyserer…" : "Analyser"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {result.feedback ? (
+            <div className="text-[12px] bg-stone-50 border border-stone-200 p-2" data-testid="text-ai-feedback">{result.feedback}</div>
+          ) : null}
+          <div className="space-y-2 max-h-80 overflow-y-auto">
+            {result.suggestions.length === 0 ? (
+              <div className="text-[12px] italic text-stone-500">Ingen konkrete forslag returnert.</div>
+            ) : result.suggestions.map((s, i) => {
+              const sevColor = s.severity === "important" ? "border-red-400 bg-red-50"
+                : s.severity === "warn" ? "border-amber-400 bg-amber-50"
+                : "border-stone-300 bg-white";
+              return (
+                <div key={i} className={`border ${sevColor} p-2`} data-testid={`row-ai-suggestion-${i}`}>
+                  <div className="text-[12px] font-medium">{s.title}</div>
+                  <div className="text-[11px] text-stone-700 mt-0.5">{s.description}</div>
+                  <div className="text-[10px] text-stone-500 uppercase mt-0.5">{s.severity}</div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex justify-end">
+            <button type="button" onClick={onClose} className="text-[12px] bg-stone-900 text-white px-3 py-1.5" data-testid="btn-ai-close-improve">Lukk</button>
+          </div>
+        </div>
+      )}
+    </ModalShell>
+  );
+}
+
+function ModalShell({
+  title,
+  testId,
+  onClose,
+  children,
+}: {
+  title: string;
+  testId: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}): JSX.Element {
+  return (
+    <div className="fixed inset-0 z-50 bg-stone-900/40 flex items-start justify-center pt-16" data-testid={testId}>
+      <div className="bg-white border border-stone-300 w-full max-w-xl shadow-xl">
+        <div className="flex items-center justify-between border-b border-stone-200 px-4 py-2">
+          <div className="text-[13px] font-medium">{title}</div>
+          <button type="button" onClick={onClose} className="text-[12px] text-stone-500 hover:text-stone-900" data-testid="btn-modal-close">×</button>
+        </div>
+        <div className="p-4">{children}</div>
+      </div>
+    </div>
   );
 }

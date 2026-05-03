@@ -498,6 +498,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       label: "SIKKERHET",
       items: [
         { id: "ai-pol",    label: "AI-policies",         icon: <span>◇</span>, active: isActive("ai-pol") },
+        // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
+        { id: "ai-prompts", label: "AI-prompts",         icon: <span>✎</span>, active: isActive("ai-prompts") },
         { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
         // Task #449 — DSAR-kø (eksport/sletting med 30-dagers SLA).
         { id: "gdpr",      label: "GDPR-saker",          icon: <span>!</span>, active: isActive("gdpr") },

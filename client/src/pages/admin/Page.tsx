@@ -45,6 +45,7 @@ const COMPONENT_TO_PAGE_KEY: Record<string, string> = (() => {
     ["NattRapporter", "page:nattrapporter"],
     ["InntektsPrognose", "page:inntekts-prognose"],
     ["TomtSnart", "page:tomt-snart"],
+    ["AiPrompts", "page:ai-prompts"],
   ];
   for (const [comp, key] of STATIC_LOOKUP) {
     if (ADMIN_PAGE_CATALOG.some((p) => p.key === key)) out[comp] = key;

@@ -104,6 +104,14 @@ export const ADMIN_PAGE_CATALOG: ReadonlyArray<AdminPageMeta> = [
     menuId: "tomt-snart",
     defaultEnabled: false,
   },
+  // Task #843 — AI-prompts redaktør (versjonering, rollback, statistikk).
+  {
+    key: "page:ai-prompts",
+    label: "AI-prompts",
+    description: "Rediger system+user-prompts for survey-AI-assistenten med versjonering og rollback.",
+    menuId: "ai-prompts",
+    defaultEnabled: false,
+  },
 ];
 
 export type AdminPageKey = (typeof ADMIN_PAGE_CATALOG)[number]["key"];

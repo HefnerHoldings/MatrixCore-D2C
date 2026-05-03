@@ -42,6 +42,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       sso: "SsoKonfig",
       team: "TeamRoller",
       "ai-pol": "AiPolicies",
+      // Task #843 — AI-prompts redaktør (versjonering + rollback + stats).
+      "ai-prompts": "AiPrompts",
       audit: "AuditLogg",
       // Task #752 — Agentic-handel via MCP (eksperiment). Onboarding av
       // eksterne AI-klienter (ChatGPT/Copilot/Gemini) + audit-logg av

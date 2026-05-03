@@ -784,6 +784,7 @@ export const STOREFRONT_FEATURE_KEYS = [
   "quiz_conversion_funnel", // Quiz-konverterings-trakt: rabatt-kode + e-post (Task #824)
   "survey_builder",       // Undersøkelse-bygger med storefront-renderer
   "gift_card_balance_system", // Multi-front gavekort-saldo
+  "survey_ai_assistant",  // AI-assistent + sentiment-evaluator i undersøkelse-byggeren (Task #843)
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -820,6 +821,9 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   // Visuell undersøkelse-bygger med storefront-renderer.
   { key: "survey_builder", label: "Undersøkelser", description: "Bygg undersøkelser i node-graf, send signerte engangs-lenker og samle inn svar i storefronten.", defaultEnabled: false },
   { key: "gift_card_balance_system", label: "Gavekort-saldo (multi-front)", description: "Saldo-baserte gavekort som kan brukes på tvers av virena.no, vitapura.com og jerngryter.no.", defaultEnabled: false },
+  // Task #843 — AI-assistent + sentiment-evaluator i undersøkelse-byggeren.
+  // Av som default; krever survey_builder for å være meningsfull.
+  { key: "survey_ai_assistant", label: "Undersøkelser: AI-assistent", description: "Foreslå spørsmål, generer hele flyter og analyser sentiment i fritekst-svar via AI.", defaultEnabled: false },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {
