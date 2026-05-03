@@ -1,0 +1,594 @@
+// Task #786 — Re-bestillings-tjeneste.
+//
+// Tre-i-én service:
+//   1. `generateReorderInvitations()` — kjøres daglig av scheduleren.
+//      Plukker ut (customer, product)-mønstre via reorder-pattern-detector,
+//      throttler mot historiske invitasjoner (maks 1 per kunde+produkt
+//      per 14-dagers vindu), genererer 32-byte nonce, lagrer SHA-256-hash,
+//      og kaller email/SMS-dispatcher med malen `reorder_invitation`.
+//   2. `lookupReorderInvitation(rawNonce)` — slå opp via konstant-tids
+//      sammenligning og bygg cart-payload (produkt, leveringsadresse,
+//      betalingsmetode hvis lagret).
+//   3. `confirmReorder(rawNonce, overrides)` — atomisk merk som brukt
+//      og opprett ny ordre via storage.createOrder. Returnerer 409 hvis
+//      raden allerede er brukt eller har gått ut.
+//
+// Sikkerhet:
+//   - Nonce-er er 32 random bytes (256 bit).
+//   - Vi lagrer SHA-256(nonce) i DB; klar-tekst er kun i lenken.
+//   - Lookup gjør konstant-tids sammenligning på hash før vi sjekker
+//     andre felt, slik at en angriper ikke kan timing-detektere
+//     gyldighet.
+//   - Brukes-én-gang via atomisk `UPDATE ... WHERE used_at IS NULL`.
+
+import crypto from "crypto";
+import { and, eq, gte, isNull, sql, desc } from "drizzle-orm";
+import { db } from "../db";
+import {
+  reorderInvitations,
+  customers,
+  orders,
+  orderItems,
+  products,
+  type ReorderInvitation,
+} from "@shared/schema";
+import { logger } from "../logger";
+import {
+  detectReorderPatterns,
+  type OrderRow,
+  type PatternCandidate,
+} from "./reorder-pattern-detector";
+
+const TAG = "ReorderService";
+
+export const NONCE_BYTES = 32;
+export const INVITE_TTL_DAYS = 7;
+export const THROTTLE_DAYS = 14;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// ---------------------------------------------------------------------
+// Nonce-helpers — eksportert for testing.
+// ---------------------------------------------------------------------
+export function generateNonce(): string {
+  return crypto.randomBytes(NONCE_BYTES).toString("base64url");
+}
+
+export function hashNonce(nonce: string): string {
+  return crypto.createHash("sha256").update(nonce).digest("hex");
+}
+
+/** Konstant-tids sammenligning av to hex-hasher (lik lengde). */
+export function constantTimeEquals(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------
+// 1) Daglig scheduler-jobb.
+// ---------------------------------------------------------------------
+
+export interface GenerateInvitationsResult {
+  scanned: number;
+  candidates: number;
+  created: number;
+  throttled: number;
+  failed: number;
+}
+
+export interface GenerateInvitationsDeps {
+  /** Send selve e-post + SMS. Default: dispatcher-implementasjonen. */
+  sendInvitation?: (args: {
+    invitation: ReorderInvitation;
+    rawNonce: string;
+    customerId: string;
+    productId: string;
+  }) => Promise<void>;
+  /** Tidspunkt vi måler fra (default: now). */
+  now?: Date;
+  /** Overstyrer DB-uthenting (testbarhet). */
+  loadOrders?: () => Promise<OrderRow[]>;
+}
+
+/**
+ * Plukk ut kandidater og send invitasjoner. Idempotent på (customerId,
+ * productId, intervalDays) per kalenderperiode (≤14 dager pga throttle).
+ */
+export async function generateReorderInvitations(
+  deps: GenerateInvitationsDeps = {},
+): Promise<GenerateInvitationsResult> {
+  const now = deps.now ?? new Date();
+  const result: GenerateInvitationsResult = {
+    scanned: 0,
+    candidates: 0,
+    created: 0,
+    throttled: 0,
+    failed: 0,
+  };
+
+  // Hent ordre-historikk for siste 365 dager. Vi trenger nok historie til
+  // å se ≥2 kjøp av samme produkt med konsistent intervall.
+  let orderRows: OrderRow[];
+  try {
+    if (deps.loadOrders) {
+      orderRows = await deps.loadOrders();
+    } else {
+      const since = new Date(now.getTime() - 365 * DAY_MS);
+      const rows = await db
+        .select({
+          customerId: orders.customerId,
+          productId: orderItems.productId,
+          createdAt: orders.createdAt,
+        })
+        .from(orders)
+        .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+        .where(
+          and(
+            gte(orders.createdAt, since),
+            sql`${orders.customerId} IS NOT NULL`,
+            sql`${orderItems.productId} IS NOT NULL`,
+            sql`${orders.status} NOT IN ('cancelled', 'failed', 'refunded', 'pending')`,
+          ),
+        );
+      orderRows = rows
+        .filter((r): r is { customerId: string; productId: string; createdAt: Date } =>
+          !!r.customerId && !!r.productId && !!r.createdAt,
+        )
+        .map((r) => ({ customerId: r.customerId, productId: r.productId, createdAt: r.createdAt }));
+    }
+  } catch (err) {
+    logger.error(TAG, "Klarte ikke laste ordre-historikk", { error: String(err) });
+    return result;
+  }
+
+  result.scanned = orderRows.length;
+  const candidates = detectReorderPatterns(orderRows, { now });
+  result.candidates = candidates.length;
+
+  for (const candidate of candidates) {
+    try {
+      const created = await createInvitationForCandidate(candidate, now);
+      if (!created) {
+        result.throttled++;
+        continue;
+      }
+      result.created++;
+      const sender = deps.sendInvitation ?? defaultSendInvitation;
+      try {
+        await sender({
+          invitation: created.invitation,
+          rawNonce: created.rawNonce,
+          customerId: candidate.customerId,
+          productId: candidate.productId,
+        });
+      } catch (err) {
+        logger.warn(TAG, "Utsending feilet — invitasjonen forblir i DB", {
+          error: String(err),
+          customerId: candidate.customerId,
+          productId: candidate.productId,
+        });
+      }
+    } catch (err) {
+      result.failed++;
+      logger.warn(TAG, "Kandidat-prosessering feilet", { error: String(err) });
+    }
+  }
+
+  if (result.created > 0 || result.throttled > 0) {
+    logger.info(
+      TAG,
+      `generateReorderInvitations: ${result.scanned} ordre, ${result.candidates} kandidater, ${result.created} sendt, ${result.throttled} throttlet${result.failed ? `, ${result.failed} feilet` : ""}`,
+    );
+  }
+  return result;
+}
+
+/**
+ * Opprett en invitasjon hvis throttle-vinduet tillater det. Returnerer
+ * `null` hvis kunden alt har fått en invitasjon på dette produktet
+ * innenfor THROTTLE_DAYS.
+ */
+export async function createInvitationForCandidate(
+  candidate: PatternCandidate,
+  now: Date = new Date(),
+): Promise<{ invitation: ReorderInvitation; rawNonce: string } | null> {
+  const throttleSince = new Date(now.getTime() - THROTTLE_DAYS * DAY_MS);
+  const [recent] = await db
+    .select({ id: reorderInvitations.id })
+    .from(reorderInvitations)
+    .where(
+      and(
+        eq(reorderInvitations.customerId, candidate.customerId),
+        eq(reorderInvitations.productId, candidate.productId),
+        gte(reorderInvitations.createdAt, throttleSince),
+      ),
+    )
+    .limit(1);
+  if (recent) return null;
+
+  const rawNonce = generateNonce();
+  const expiresAt = new Date(now.getTime() + INVITE_TTL_DAYS * DAY_MS);
+  const [inserted] = await db
+    .insert(reorderInvitations)
+    .values({
+      customerId: candidate.customerId,
+      productId: candidate.productId,
+      nonce: hashNonce(rawNonce),
+      intervalDays: candidate.intervalDays,
+      expiresAt,
+    })
+    .returning();
+  return { invitation: inserted, rawNonce };
+}
+
+async function defaultSendInvitation(args: {
+  invitation: ReorderInvitation;
+  rawNonce: string;
+  customerId: string;
+  productId: string;
+}): Promise<void> {
+  const baseUrl = process.env.PUBLIC_STOREFRONT_URL ?? "https://betakaroten.plus";
+  const reorderUrl = `${baseUrl}/rebestill/${args.rawNonce}`;
+  const variables: Record<string, string> = {
+    reorderUrl,
+    intervalDays: String(args.invitation.intervalDays),
+  };
+
+  // E-post — primærkanal.
+  try {
+    const { sendCustomerEmail } = await import("./email/dispatcher");
+    await sendCustomerEmail({
+      kind: "reorder_invitation",
+      customerId: args.customerId,
+      variables,
+    });
+  } catch (err) {
+    logger.warn(TAG, "Email-utsending feilet", { error: String(err) });
+  }
+
+  // SMS — sekundær. Vi rendrer SMS-malen og sender direkte via Twilio
+  // (sendDirectSms) fordi vi ikke har en orderId å idempotens-binde på
+  // ennå. Krever EKSPLISITT marketing-consent (re-bestillings-SMS er
+  // markedsføring per GDPR-tolkning, ikke transaksjonelt) — ellers
+  // hopper vi over.
+  try {
+    const [customer] = await db
+      .select({ phone: customers.phone, firstName: customers.firstName })
+      .from(customers)
+      .where(eq(customers.id, args.customerId))
+      .limit(1);
+    if (!customer?.phone) return;
+
+    // Sjekk gjeldende marketing-consent. Vi krever positiv consent
+    // (purposes.marketing === true) for å sende — i motsetning til
+    // sms/dispatcher.ts som sender transaksjonelle med default-på.
+    const { consentLog } = await import("@shared/schema");
+    const [latestConsent] = await db
+      .select({ purposes: consentLog.purposes })
+      .from(consentLog)
+      .where(and(eq(consentLog.customerId, args.customerId), eq(consentLog.isCurrent, true)))
+      .limit(1);
+    const purposes = (latestConsent?.purposes as Record<string, boolean> | null) ?? {};
+    if (purposes.marketing !== true) {
+      logger.info(TAG, "SMS hoppet over — mangler marketing-consent", {
+        customerId: args.customerId,
+      });
+      return;
+    }
+
+    const { getDefaultSmsTemplate, interpolateSmsTemplate } = await import(
+      "../sms-templates-defaults"
+    );
+    const tpl = getDefaultSmsTemplate("reorder_invitation");
+    if (!tpl) return;
+    const body = interpolateSmsTemplate(tpl.body, {
+      ...variables,
+      firstName: customer.firstName ?? "",
+    });
+    const { sendDirectSms } = await import("./sms/dispatcher");
+    await sendDirectSms({ to: customer.phone, body, kind: "reorder_invitation" });
+  } catch (err) {
+    logger.warn(TAG, "SMS-utsending feilet", { error: String(err) });
+  }
+}
+
+// ---------------------------------------------------------------------
+// 2) Lookup — bygg cart-payload.
+// ---------------------------------------------------------------------
+
+export type LookupErrorCode =
+  | "not_found"
+  | "expired"
+  | "already_used"
+  | "customer_missing"
+  | "product_missing";
+
+export interface LookupResult {
+  invitation: ReorderInvitation;
+  customer: typeof customers.$inferSelect;
+  product: typeof products.$inferSelect;
+  shippingTo: {
+    fullName: string | null;
+    address: string | null;
+    zipCode: string | null;
+    city: string | null;
+    phone: string | null;
+    email: string | null;
+  };
+  paymentMethod: { kind: string; label: string | null; saved: boolean } | null;
+  lastUnitPrice: number;
+}
+
+export async function lookupReorderInvitation(
+  rawNonce: string,
+  now: Date = new Date(),
+): Promise<{ ok: true; data: LookupResult } | { ok: false; error: LookupErrorCode }> {
+  if (!rawNonce || rawNonce.length < 8) return { ok: false, error: "not_found" };
+  const hash = hashNonce(rawNonce);
+  // Unique-indeks på `nonce` ⇒ direkte oppslag. Vi gjør likevel en
+  // konstant-tids sammenligning for å beskytte mot lekkasje hvis indeks-
+  // typen senere endres.
+  const [row] = await db
+    .select()
+    .from(reorderInvitations)
+    .where(eq(reorderInvitations.nonce, hash))
+    .limit(1);
+  if (!row || !constantTimeEquals(row.nonce, hash)) {
+    return { ok: false, error: "not_found" };
+  }
+  if (row.usedAt) return { ok: false, error: "already_used" };
+  if (row.expiresAt.getTime() < now.getTime()) return { ok: false, error: "expired" };
+
+  const [customer] = await db
+    .select()
+    .from(customers)
+    .where(eq(customers.id, row.customerId))
+    .limit(1);
+  if (!customer) return { ok: false, error: "customer_missing" };
+
+  const [product] = await db
+    .select()
+    .from(products)
+    .where(eq(products.id, row.productId))
+    .limit(1);
+  if (!product) return { ok: false, error: "product_missing" };
+
+  // Hent siste leveringsadresse + betalingsmetode + sist betalt pris fra
+  // kundens forrige ordre på dette produktet.
+  const [lastOrder] = await db
+    .select({
+      firstName: orders.firstName,
+      lastName: orders.lastName,
+      address: orders.address,
+      zipCode: orders.zipCode,
+      city: orders.city,
+      phone: orders.phone,
+      email: orders.email,
+      paymentMethod: orders.paymentMethod,
+      unitPrice: orderItems.unitPrice,
+    })
+    .from(orders)
+    .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .where(
+      and(
+        eq(orders.customerId, row.customerId),
+        eq(orderItems.productId, row.productId),
+      ),
+    )
+    .orderBy(desc(orders.createdAt))
+    .limit(1);
+
+  const shippingTo = {
+    fullName: lastOrder
+      ? [lastOrder.firstName, lastOrder.lastName].filter(Boolean).join(" ").trim() || null
+      : (customer.firstName ?? null),
+    address: lastOrder?.address ?? null,
+    zipCode: lastOrder?.zipCode ?? null,
+    city: lastOrder?.city ?? null,
+    phone: lastOrder?.phone ?? customer.phone ?? null,
+    email: lastOrder?.email ?? customer.email ?? null,
+  };
+
+  // Vi vurderer kunden å ha "lagret" betalingsmetode kun hvis siste
+  // ordre brukte en token-basert metode (kort/Vipps Recurring osv.).
+  const pmKind = lastOrder?.paymentMethod ?? null;
+  const paymentMethod = pmKind
+    ? {
+        kind: pmKind,
+        label: pmKind,
+        saved: ["card_token", "vipps_recurring", "stripe_card"].includes(pmKind),
+      }
+    : null;
+
+  return {
+    ok: true,
+    data: {
+      invitation: row,
+      customer,
+      product,
+      shippingTo,
+      paymentMethod,
+      lastUnitPrice: lastOrder?.unitPrice ?? 0,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------
+// 3) Confirm — atomisk bruk + opprett ordre.
+// ---------------------------------------------------------------------
+
+export type ConfirmErrorCode = LookupErrorCode | "already_used_race";
+
+export interface ConfirmOverrides {
+  shippingTo?: Partial<{
+    fullName: string | null;
+    address: string | null;
+    zipCode: string | null;
+    city: string | null;
+    phone: string | null;
+    email: string | null;
+  }>;
+  quantity?: number;
+}
+
+export interface ConfirmResult {
+  orderId: string;
+  orderNumber: string;
+}
+
+export interface ConfirmContext {
+  ipAddress?: string | null;
+  ipCountry?: string | null;
+  userAgent?: string | null;
+}
+
+export interface ConfirmDeps {
+  /**
+   * Overstyr selve ordre-opprettelsen — brukes av integrasjonstester for
+   * å verifisere pipeline-koblingen uten å sette opp hele fraud/identity-
+   * stacken. Default: `createCheckout` fra `checkout-pipeline.ts`.
+   */
+  createCheckout?: (input: unknown, ctx: {
+    ipAddress: string | null;
+    ipCountry: string | null;
+    userAgent: string | null;
+  }) => Promise<
+    | { ok: true; orderId: string }
+    | { ok: false; httpStatus: number; code: string; message: string }
+  >;
+}
+
+/** Map en lagret betalingsmetode til kanonisk pipeline-enum. */
+function mapPaymentMethod(kind: string | null): "invoice" | "vipps" | "card" | "stripe" {
+  if (!kind) return "invoice";
+  if (kind === "vipps" || kind === "vipps_recurring") return "vipps";
+  if (kind === "stripe" || kind === "stripe_card") return "stripe";
+  if (kind === "card" || kind === "card_token") return "card";
+  if (kind === "invoice") return "invoice";
+  return "invoice";
+}
+
+export async function confirmReorder(
+  rawNonce: string,
+  overrides: ConfirmOverrides = {},
+  ctx: ConfirmContext = {},
+  deps: ConfirmDeps = {},
+  now: Date = new Date(),
+): Promise<{ ok: true; data: ConfirmResult } | { ok: false; error: ConfirmErrorCode }> {
+  const lookup = await lookupReorderInvitation(rawNonce, now);
+  if (!lookup.ok) return lookup;
+
+  const {
+    invitation,
+    customer,
+    product,
+    shippingTo: defaultShipping,
+    paymentMethod,
+    lastUnitPrice,
+  } = lookup.data;
+
+  // Hele "marker brukt + opprett ordre"-flyten kjøres i én transaksjon
+  // slik at vi får atomisk rollback hvis pipelinen kaster eller
+  // returnerer en avslags-status. Dette dekker tre scenarier:
+  //   a) Race: parallelle confirms — UPDATE … WHERE used_at IS NULL
+  //      tar radlås på den vinnende transaksjonen; den andre venter
+  //      til lås frigis, ser used_at != null, og returnerer
+  //      `already_used_race`.
+  //   b) Pipeline-avslag (fraud, validering): vi kaster en kontrollert
+  //      feil og lar transaksjonen rulle tilbake — used_at forblir
+  //      null så kunden kan prøve igjen via vanlig kasse.
+  //   c) Uventet exception: outer catch returnerer `not_found` og
+  //      transaksjonen rulles tilbake av Drizzle.
+  const shipping = { ...defaultShipping, ...(overrides.shippingTo ?? {}) };
+  const quantity = Math.max(1, Math.min(10, overrides.quantity ?? 1));
+  const unitPrice = lastUnitPrice ?? 0;
+  const orderValue = unitPrice * quantity;
+  const fullName = (shipping.fullName ?? "").trim();
+  const [firstName, ...rest] = fullName.split(/\s+/).filter(Boolean);
+
+  const checkoutFn =
+    deps.createCheckout ??
+    ((await import("./checkout-pipeline")).createCheckout as ConfirmDeps["createCheckout"]);
+
+  type TxOutcome =
+    | { kind: "ok"; orderId: string; orderNumber: string }
+    | { kind: "race" }
+    | { kind: "checkout_failed"; code: string };
+
+  let outcome: TxOutcome;
+  try {
+    outcome = await db.transaction(async (tx) => {
+      const updated = await tx
+        .update(reorderInvitations)
+        .set({ usedAt: now })
+        .where(and(eq(reorderInvitations.id, invitation.id), isNull(reorderInvitations.usedAt)))
+        .returning({ id: reorderInvitations.id });
+      if (updated.length === 0) {
+        return { kind: "race" } as const;
+      }
+
+      const result = await checkoutFn!(
+        {
+          firstName: firstName ?? customer.firstName ?? "Kunde",
+          lastName: rest.join(" ") || ".",
+          email: shipping.email ?? customer.email ?? "",
+          phone: shipping.phone ?? customer.phone ?? "",
+          address: shipping.address ?? "",
+          zipCode: shipping.zipCode ?? "",
+          city: shipping.city ?? "",
+          productId: product.id,
+          marketCode: "NO",
+          paymentMethod: mapPaymentMethod(paymentMethod?.kind ?? null),
+          orderAmount: orderValue,
+          currency: "NOK",
+          items: [
+            {
+              productId: product.id,
+              productName: product.name,
+              productSlug: product.slug,
+              quantity,
+              unitPrice,
+            },
+          ],
+          submitTimeMs: 5000,
+        },
+        {
+          ipAddress: ctx.ipAddress ?? null,
+          ipCountry: ctx.ipCountry ?? null,
+          userAgent: ctx.userAgent ?? null,
+        },
+      );
+
+      if (!result.ok) {
+        // Kast for å trigge tx-rollback → used_at forblir null.
+        throw new Error(`__reorder_checkout_failed__:${result.code}`);
+      }
+
+      const orderNumber = `RE-${Date.now().toString(36).toUpperCase()}`;
+      await tx
+        .update(orders)
+        .set({ sourceKind: "reorder", wooOrderId: orderNumber })
+        .where(eq(orders.id, result.orderId));
+
+      return { kind: "ok", orderId: result.orderId, orderNumber } as const;
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const m = /^__reorder_checkout_failed__:(.+)$/.exec(msg);
+    if (m) {
+      logger.warn(TAG, "Checkout-pipeline avviste re-bestilling", {
+        code: m[1],
+        customerId: customer.id,
+      });
+      return { ok: false, error: "already_used" };
+    }
+    throw err;
+  }
+
+  if (outcome.kind === "race") return { ok: false, error: "already_used_race" };
+  return { ok: true, data: { orderId: outcome.orderId, orderNumber: outcome.orderNumber } };
+}

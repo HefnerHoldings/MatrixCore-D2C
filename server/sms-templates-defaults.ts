@@ -28,6 +28,16 @@ export const SMS_DEFAULT_TEMPLATES: DefaultSmsTemplate[] = [
     body:
       "Hei {{firstName}}! Returlappen for ordre {{orderNumber}} er klar. Lever pakken hos {{carrierName}}. Spor: {{trackingUrl}}",
   },
+  // Task #786 — re-bestillings-invitasjon. Brukes som SMS-grenen ved
+  // siden av e-post-malen `reorder_invitation`. Telefonnumre er
+  // "tørre"-kanaler — én lenke, ingen markup.
+  {
+    type: "reorder_invitation",
+    name: "Re-bestilling — invitasjon (SMS)",
+    variables: ["firstName", "intervalDays", "reorderUrl"],
+    body:
+      "Hei {{firstName}}! Det er {{intervalDays}} dager siden ditt forrige kjøp — bestill med ett klikk: {{reorderUrl}}",
+  },
 ];
 
 export function getDefaultSmsTemplate(type: string): DefaultSmsTemplate | undefined {

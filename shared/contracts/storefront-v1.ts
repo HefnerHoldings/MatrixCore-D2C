@@ -604,6 +604,10 @@ export const STOREFRONT_ROUTES = {
   referralCardImage:    { method: "GET", path: "/referral/card/:code.png" },
   referralSharePayload: { method: "GET", path: "/referral/share-payload" },
   referralMyCode:       { method: "GET", path: "/referral/me" },
+
+  // Re-bestilling (n) — Task #786
+  reorderLookup:        { method: "GET",  path: "/reorder/:nonce" },
+  reorderConfirm:       { method: "POST", path: "/reorder/:nonce/confirm" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
@@ -625,6 +629,58 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   quizAnswers:        "quiz",
   quizBySlug:         "quiz",
 };
+
+// ---------------------------------------------------------------------
+// Task #786 — Forhåndsutfylt re-bestilling fra e-post / SMS.
+// ---------------------------------------------------------------------
+export const reorderAddress = z.object({
+  fullName: z.string().nullable(),
+  address: z.string().nullable(),
+  zipCode: z.string().nullable(),
+  city: z.string().nullable(),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+});
+export type ReorderAddress = z.infer<typeof reorderAddress>;
+
+export const reorderPaymentMethod = z.object({
+  kind: z.string(),
+  label: z.string().nullable(),
+  saved: z.boolean(),
+});
+export type ReorderPaymentMethod = z.infer<typeof reorderPaymentMethod>;
+
+export const reorderLookupResponse = z.object({
+  ok: z.literal(true),
+  product: z.object({
+    id: uuid,
+    slug,
+    name: z.string(),
+    priceMinor: moneyMinor,
+    currency: z.string().length(3).default("NOK"),
+    imageUrl: z.string().url().nullable(),
+  }),
+  quantity: z.number().int().min(1).max(10).default(1),
+  intervalDays: z.number().int().positive(),
+  shippingTo: reorderAddress,
+  paymentMethod: reorderPaymentMethod.nullable(),
+  expiresAt: isoDate,
+});
+export type ReorderLookupResponse = z.infer<typeof reorderLookupResponse>;
+
+export const reorderConfirmRequest = z.object({
+  // Valgfrie overstyringer fra UI-en (små redigeringsknapper).
+  shippingTo: reorderAddress.partial().optional(),
+  quantity: z.number().int().min(1).max(10).optional(),
+});
+export type ReorderConfirmRequest = z.infer<typeof reorderConfirmRequest>;
+
+export const reorderConfirmResponse = z.object({
+  ok: z.literal(true),
+  orderId: uuid,
+  orderNumber: z.string(),
+});
+export type ReorderConfirmResponse = z.infer<typeof reorderConfirmResponse>;
 
 // Exit-intent lead-capture: e-post + valgfri kode-referanse. Server
 // validerer e-posten, persisterer marketing-samtykke og returnerer den

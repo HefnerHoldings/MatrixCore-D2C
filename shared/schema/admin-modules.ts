@@ -756,3 +756,50 @@ export const insertInboxSignalSchema = createInsertSchema(inboxSignals, {
 }).omit({ id: true, createdAt: true, dismissedBy: true, dismissedAt: true });
 export type InsertInboxSignal = z.infer<typeof insertInboxSignalSchema>;
 export type InboxSignal = typeof inboxSignals.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #786 — Forhåndsutfylt re-bestilling fra e-post / SMS.
+//
+// `reorder_invitations` lagrer signerte engangs-lenker som scheduleren
+// `generateReorderInvitations` produserer for kunder med et tydelig
+// gjenkjøps-mønster (≥2 ordre på samme produkt med konsistent intervall).
+// Hver rad har en hashet nonce (SHA-256) — selve klar-tekst-nonce er kun
+// kjent på utsendingstidspunktet og legges i e-post/SMS-lenken.
+//
+// Tabellen er bevisst tynn: `customerId` + `productId` + `intervalDays`
+// dekker både bruks-én-gang-flyten (atomisk UPDATE WHERE used_at IS NULL)
+// og throttle-sjekken (maks 1 invitasjon per (customer, product) per
+// 14-dagers vindu).
+// ---------------------------------------------------------------------
+export const reorderInvitations = pgTable("reorder_invitations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").notNull(),
+  productId: varchar("product_id").notNull(),
+  // SHA-256-hash av klartekst-nonce. Kolonnen heter `nonce` for å matche
+  // task-spec, men inneholder altså aldri rå nonce.
+  nonce: text("nonce").notNull(),
+  intervalDays: integer("interval_days").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("reorder_invitations_nonce_uq").on(table.nonce),
+  index("reorder_invitations_customer_idx").on(table.customerId, table.createdAt),
+  index("reorder_invitations_customer_product_idx").on(table.customerId, table.productId, table.createdAt),
+  // Task #786 — Idempotens er APP-styrt (se `createInvitationForCandidate`
+  // sin 14-dagers cooldown over `createdAt`). Vi kan ikke lage en
+  // partial unique index for "aktiv og ikke-utløpt" fordi Postgres
+  // partial indexes ikke kan referere `now()`. En index med kun
+  // `WHERE used_at IS NULL` ville blokkert nye invitasjoner permanent
+  // når forrige utløp uten å bli brukt — derfor har vi den ikke.
+  // Race-vern under `confirmReorder` håndteres via UPDATE … WHERE
+  // used_at IS NULL inni en `db.transaction` (radlås).
+]);
+
+export const insertReorderInvitationSchema = createInsertSchema(reorderInvitations).omit({
+  id: true,
+  createdAt: true,
+  usedAt: true,
+});
+export type InsertReorderInvitation = z.infer<typeof insertReorderInvitationSchema>;
+export type ReorderInvitation = typeof reorderInvitations.$inferSelect;

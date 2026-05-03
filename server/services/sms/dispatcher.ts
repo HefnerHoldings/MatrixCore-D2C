@@ -171,6 +171,41 @@ function buildSmsVariables(args: {
 }
 
 /**
+ * Task #786 — direkte SMS uten ordre-binding. Brukes av re-bestillings-
+ * invitasjoner (kanalen er kunde-bundet, ikke ordre-bundet) og andre
+ * fremtidige "kalde" varslingsflyter. Skipper smsOutbox-idempotens og
+ * consent-sjekk — kalleren har ansvar for begge deler.
+ */
+export async function sendDirectSms(args: {
+  to: string;
+  body: string;
+  kind: string;
+}): Promise<SmsDispatchResult> {
+  let recipient: string;
+  try {
+    recipient = formatNorwegianPhone(args.to);
+  } catch {
+    return { outboxId: null, providerSid: null, status: "skipped", reason: "invalid_phone" };
+  }
+  try {
+    const creds = await getTwilioCredentials();
+    if (!creds.phoneNumber) throw new Error("Twilio from-number ikke konfigurert");
+    const client = twilio(creds.apiKey, creds.apiKeySecret, { accountSid: creds.accountSid });
+    const sent = await client.messages.create({
+      body: args.body,
+      from: creds.phoneNumber,
+      to: recipient,
+    });
+    logger.info(TAG, `Direkte SMS sendt (${args.kind}) til ${recipient.slice(0, -4)}****`);
+    return { outboxId: null, providerSid: sent.sid, status: "sent" };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    logger.warn(TAG, "sendDirectSms feilet", { kind: args.kind, error: reason });
+    return { outboxId: null, providerSid: null, status: "failed", reason };
+  }
+}
+
+/**
  * Send en ordre-bundet SMS. Idempotent på (orderId, kind).
  */
 export async function sendOrderSms(args: SendOrderSmsArgs): Promise<SmsDispatchResult> {

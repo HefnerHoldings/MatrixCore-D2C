@@ -655,6 +655,24 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   },
 ];
 
+// Task #786 — invitasjon til re-bestilling.
+DEFAULT_TEMPLATES.push({
+  type: "reorder_invitation",
+  name: "Re-bestilling — invitasjon (e-post)",
+  subject: "Det er {{intervalDays}} dager siden — bestill med ett klikk",
+  variables: ["firstName", "intervalDays", "reorderUrl"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
+    Det er <strong>{{intervalDays}} dager</strong> siden ditt forrige kjøp — kanskje på tide å fylle på? Vi har gjort det enkelt: ett trykk og du får varen sendt til samme adresse, betalt med samme metode som sist.
+  </p>
+  <div style="text-align:center;margin:24px 0">
+    <a href="{{reorderUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:13px 32px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Bestill med ett klikk</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:0;text-align:center">Lenken er personlig og gjelder i 7 dager.</p>
+</div>`),
+});
+
 export function getDefaultTemplate(type: string): DefaultTemplate | undefined {
   return DEFAULT_TEMPLATES.find(t => t.type === type);
 }
@@ -696,4 +714,5 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_rejected: { firstName: "Ola", orderNumber: "RT-1234", rejectionReason: "Vi har ikke mottatt varen i retur innen rimelig tid.", supportEmail: "support@vitapura.com" },
   refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
+  reorder_invitation: { firstName: "Ola", intervalDays: "28", reorderUrl: "https://betakaroten.plus/rebestill/abc123def456" },
 };

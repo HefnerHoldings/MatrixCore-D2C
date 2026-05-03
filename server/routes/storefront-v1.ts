@@ -43,6 +43,9 @@ import {
   orderConfirmationResponse,
   reviewListResponse,
   reviewSubmitRequest,
+  reorderLookupResponse,
+  reorderConfirmRequest,
+  reorderConfirmResponse,
   landingPage as landingPageSchema,
   consentRequest,
   trackingEventRequest,
@@ -1348,6 +1351,74 @@ export function registerStorefrontV1Routes(app: Express): void {
         });
       } catch (err) {
         logger.error("StorefrontV1", "GET /quiz/:slug feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // -------------------------------------------------------------------
+  // Task #786 — Re-bestilling fra forhåndsutfylt nonce-lenke.
+  // -------------------------------------------------------------------
+  app.get(
+    `${base}/reorder/:nonce`,
+    async (req: Request, res: Response) => {
+      try {
+        const { lookupReorderInvitation } = await import("../services/reorder-service");
+        const result = await lookupReorderInvitation(String(req.params.nonce ?? ""));
+        if (!result.ok) {
+          return res.status(result.error === "not_found" ? 404 : 410).json({ error: result.error });
+        }
+        const { product, shippingTo, paymentMethod, invitation, lastUnitPrice } = result.data;
+        ok(res, reorderLookupResponse, {
+          ok: true,
+          product: {
+            id: product.id,
+            slug: product.slug,
+            name: product.name,
+            priceMinor: lastUnitPrice,
+            currency: "NOK",
+            imageUrl: null,
+          },
+          quantity: 1,
+          intervalDays: invitation.intervalDays,
+          shippingTo,
+          paymentMethod,
+          expiresAt: invitation.expiresAt.toISOString(),
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /reorder/:nonce feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    `${base}/reorder/:nonce/confirm`,
+    async (req: Request, res: Response) => {
+      const parsed = reorderConfirmRequest.safeParse(req.body ?? {});
+      if (!parsed.success) return badRequest(res, "Ugyldig re-bestilling", parsed.error.issues);
+      try {
+        const { confirmReorder } = await import("../services/reorder-service");
+        const result = await confirmReorder(
+          String(req.params.nonce ?? ""),
+          parsed.data,
+          {
+            ipAddress: (req.ip ?? req.socket?.remoteAddress ?? null) as string | null,
+            userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
+            ipCountry: (req.headers["cf-ipcountry"] as string | undefined) ?? null,
+          },
+        );
+        if (!result.ok) {
+          const status = result.error === "not_found" ? 404 : 410;
+          return res.status(status).json({ error: result.error });
+        }
+        ok(res, reorderConfirmResponse, {
+          ok: true,
+          orderId: result.data.orderId,
+          orderNumber: result.data.orderNumber,
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /reorder/:nonce/confirm feilet", { error: String(err) });
         res.status(500).json({ error: "internal_error" });
       }
     },
