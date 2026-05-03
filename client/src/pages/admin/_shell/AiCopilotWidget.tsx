@@ -1,0 +1,414 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchJson } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+
+interface AiActionSuggestion {
+  id: string;
+  type: string;
+  title: string;
+  consequenceText: string;
+  context: Record<string, unknown>;
+  score: number;
+  status: string;
+  createdAt: string;
+  executedAt: string | null;
+}
+
+interface WhitelistInfo {
+  type: string;
+  label: string;
+  description: string;
+  defaultRoles: string[];
+  modifiableFields: string[];
+}
+
+interface SuggestionsResponse {
+  suggestions: AiActionSuggestion[];
+  generated: number;
+  skipped: number;
+  revertWindowMs: number;
+}
+
+interface WhitelistResponse {
+  whitelist: WhitelistInfo[];
+  limits: Record<string, unknown>;
+}
+
+interface RecentExecution {
+  suggestionId: string;
+  reversalToken: string;
+  message: string;
+  revertableUntil: string;
+  title: string;
+}
+
+export function AiCopilotWidget() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [recent, setRecent] = useState<RecentExecution[]>([]);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editJson, setEditJson] = useState<string>("");
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const q = useQuery<SuggestionsResponse>({
+    queryKey: ["/api/admin/ai-copilot/suggestions"],
+    queryFn: () => fetchJson<SuggestionsResponse>("/api/admin/ai-copilot/suggestions?limit=5"),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const whitelistQ = useQuery<WhitelistResponse>({
+    queryKey: ["/api/admin/ai-copilot/whitelist"],
+    queryFn: () => fetchJson<WhitelistResponse>("/api/admin/ai-copilot/whitelist"),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const executeMutation = useMutation({
+    mutationFn: async (input: { id: string; overrides?: Record<string, unknown> }) => {
+      const body = input.overrides ? { overrides: input.overrides } : undefined;
+      const res = await apiRequest("POST", `/api/admin/ai-copilot/${input.id}/execute`, body);
+      return res.json() as Promise<{
+        suggestion: AiActionSuggestion;
+        reversalToken: string;
+        message: string;
+        revertableUntil: string;
+      }>;
+    },
+    onSuccess: (data, input) => {
+      const sug = q.data?.suggestions.find((s) => s.id === input.id);
+      setRecent((r) => [
+        {
+          suggestionId: data.suggestion.id,
+          reversalToken: data.reversalToken,
+          message: data.message,
+          revertableUntil: data.revertableUntil,
+          title: sug?.title ?? data.suggestion.title,
+        },
+        ...r,
+      ]);
+      toast({ title: "Handling utført", description: data.message });
+      setEditingId(null);
+      setEditError(null);
+      qc.invalidateQueries({ queryKey: ["/api/admin/ai-copilot/suggestions"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/audit-logs"] });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({ title: "Klarte ikke å utføre", description: msg, variant: "destructive" });
+    },
+    onSettled: () => setBusyId(null),
+  });
+
+  const dismissMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("POST", `/api/admin/ai-copilot/${id}/dismiss`);
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Forslag avvist" });
+      qc.invalidateQueries({ queryKey: ["/api/admin/ai-copilot/suggestions"] });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({ title: "Klarte ikke å avvise", description: msg, variant: "destructive" });
+    },
+    onSettled: () => setBusyId(null),
+  });
+
+  const revertMutation = useMutation({
+    mutationFn: async (input: { id: string; token: string }) => {
+      const res = await apiRequest("POST", `/api/admin/ai-copilot/${input.id}/revert`, {
+        reversalToken: input.token,
+      });
+      return res.json() as Promise<{ message: string }>;
+    },
+    onSuccess: (data, input) => {
+      toast({ title: "Handling reversert", description: data.message });
+      setRecent((r) => r.filter((e) => e.suggestionId !== input.id));
+      qc.invalidateQueries({ queryKey: ["/api/admin/ai-copilot/suggestions"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/audit-logs"] });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({ title: "Klarte ikke å reversere", description: msg, variant: "destructive" });
+    },
+  });
+
+  const handleExecute = (id: string, overrides?: Record<string, unknown>) => {
+    if (busyId) return;
+    setBusyId(id);
+    executeMutation.mutate({ id, overrides });
+  };
+  const handleDismiss = (id: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    dismissMutation.mutate(id);
+  };
+  const openEditor = (s: AiActionSuggestion) => {
+    setEditingId(s.id);
+    setEditError(null);
+    const wl = whitelistQ.data?.whitelist.find((w) => w.type === s.type);
+    const fields = wl?.modifiableFields ?? [];
+    const subset: Record<string, unknown> = {};
+    for (const f of fields) {
+      if (Object.prototype.hasOwnProperty.call(s.context, f)) subset[f] = s.context[f];
+    }
+    setEditJson(JSON.stringify(subset, null, 2));
+  };
+  const submitEdit = () => {
+    if (!editingId) return;
+    let parsed: Record<string, unknown>;
+    try {
+      const obj = JSON.parse(editJson);
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+        throw new Error("Forventet et objekt");
+      }
+      parsed = obj as Record<string, unknown>;
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    handleExecute(editingId, parsed);
+  };
+
+  const suggestions = q.data?.suggestions ?? [];
+
+  if (q.isLoading) {
+    return (
+      <div
+        className="bg-white rounded-xl border border-slate-200 p-5"
+        data-testid="card-ai-copilot-loading"
+      >
+        <div className="text-[10px] tracking-[0.2em] uppercase font-mono text-violet-700">
+          AI-COPILOT
+        </div>
+        <div className="text-sm text-slate-500 mt-2">Henter forslag …</div>
+      </div>
+    );
+  }
+
+  if (q.isError) {
+    return (
+      <div
+        className="bg-white rounded-xl border border-rose-200 p-5"
+        data-testid="card-ai-copilot-error"
+      >
+        <div className="text-[10px] tracking-[0.2em] uppercase font-mono text-rose-700">
+          AI-COPILOT — FEIL
+        </div>
+        <div className="text-sm text-slate-700 mt-2">
+          Kunne ikke hente forslag. Prøv å laste siden på nytt.
+        </div>
+      </div>
+    );
+  }
+
+  if (suggestions.length === 0 && recent.length === 0) {
+    return (
+      <div
+        className="bg-white rounded-xl border border-slate-200 p-5"
+        data-testid="card-ai-copilot-empty"
+        style={{ boxShadow: "inset 4px 0 0 #7C3AED" }}
+      >
+        <div className="text-[10px] tracking-[0.2em] uppercase font-mono text-violet-700">
+          AI-COPILOT — INGEN FORSLAG
+        </div>
+        <div className="text-sm text-slate-700 mt-1.5">
+          Alt ser bra ut akkurat nå. AI-en sjekker kontinuerlig og varsler så
+          snart noe trenger oppmerksomhet.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="bg-white rounded-xl border border-slate-200 p-5"
+      data-testid="card-ai-copilot"
+      style={{ boxShadow: "inset 4px 0 0 #7C3AED" }}
+    >
+      <div className="flex items-start justify-between mb-3">
+        <div>
+          <div className="text-[10px] tracking-[0.2em] uppercase font-mono text-violet-700">
+            ANBEFALTE HANDLINGER
+          </div>
+          <div className="text-base font-semibold text-slate-900 mt-0.5">
+            AI-copilot foreslår {suggestions.length}{" "}
+            {suggestions.length === 1 ? "handling" : "handlinger"}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            Hver handling er reversibel innen 24 timer og logges i audit-loggen.
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => q.refetch()}
+          className="text-[11px] text-violet-700 hover:text-violet-900 font-mono uppercase tracking-wider"
+          data-testid="btn-ai-copilot-refresh"
+        >
+          ↻ Oppdater
+        </button>
+      </div>
+
+      {recent.length > 0 && (
+        <div className="space-y-2 mb-3" data-testid="list-ai-copilot-recent">
+          {recent.map((r) => (
+            <div
+              key={r.suggestionId}
+              className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 flex items-center gap-3"
+              data-testid={`recent-execution-${r.suggestionId}`}
+            >
+              <span className="text-emerald-700 text-base" aria-hidden>
+                ✓
+              </span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[12px] font-medium text-emerald-900 truncate">
+                  {r.title}
+                </div>
+                <div className="text-[11px] text-emerald-800 truncate">{r.message}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  revertMutation.mutate({ id: r.suggestionId, token: r.reversalToken })
+                }
+                disabled={revertMutation.isPending}
+                className="text-[11px] font-mono uppercase tracking-wider text-emerald-700 hover:text-emerald-900 border border-emerald-300 rounded px-2 py-1 disabled:opacity-50"
+                data-testid={`btn-revert-${r.suggestionId}`}
+              >
+                ↶ Reverser
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <ul className="divide-y divide-slate-100">
+        {suggestions.map((s) => (
+          <li
+            key={s.id}
+            className="py-3 first:pt-0 last:pb-0"
+            data-testid={`row-ai-suggestion-${s.id}`}
+          >
+            <div className="flex items-start gap-3">
+              <span
+                className="w-7 h-7 rounded-md bg-violet-50 text-violet-700 grid place-items-center text-sm shrink-0"
+                aria-hidden
+              >
+                ◇
+              </span>
+              <div className="flex-1 min-w-0">
+                <div
+                  className="text-[13px] font-semibold text-slate-900"
+                  data-testid={`text-ai-suggestion-title-${s.id}`}
+                >
+                  {s.title}
+                </div>
+                <div
+                  className="text-[12px] text-slate-600 mt-0.5"
+                  data-testid={`text-ai-suggestion-consequence-${s.id}`}
+                >
+                  {s.consequenceText}
+                </div>
+                <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 mt-1">
+                  {s.type}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleExecute(s.id)}
+                  disabled={busyId === s.id}
+                  className="text-[12px] bg-violet-600 hover:bg-violet-700 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
+                  data-testid={`btn-execute-suggestion-${s.id}`}
+                >
+                  Utfør
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openEditor(s)}
+                  className="text-[12px] border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-md px-3 py-1.5"
+                  data-testid={`btn-modify-suggestion-${s.id}`}
+                >
+                  Endre
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDismiss(s.id)}
+                  disabled={busyId === s.id}
+                  className="text-[12px] text-slate-500 hover:text-slate-800 px-2 py-1.5 disabled:opacity-50"
+                  data-testid={`btn-dismiss-suggestion-${s.id}`}
+                >
+                  Avvis
+                </button>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {editingId && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 grid place-items-center p-4"
+          data-testid="modal-edit-suggestion"
+          onClick={() => setEditingId(null)}
+        >
+          <div
+            className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-lg w-full p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-[10px] tracking-[0.2em] uppercase font-mono text-violet-700">
+              ENDRE FØR UTFØRING
+            </div>
+            <div className="text-sm font-semibold text-slate-900 mt-1 mb-2">
+              {q.data?.suggestions.find((s) => s.id === editingId)?.title ?? "Forslag"}
+            </div>
+            <p className="text-[12px] text-slate-600 mb-2">
+              Du kan justere feltene under før utføring. Bare felter som er
+              eksplisitt markert som endringsbare for denne handlings-typen
+              blir tatt med — andre verdier ignoreres.
+            </p>
+            <textarea
+              value={editJson}
+              onChange={(e) => setEditJson(e.target.value)}
+              rows={8}
+              className="w-full font-mono text-[12px] border border-slate-300 rounded-md p-2"
+              data-testid="textarea-edit-overrides"
+            />
+            {editError && (
+              <div
+                className="text-[12px] text-rose-700 mt-2"
+                data-testid="text-edit-error"
+              >
+                {editError}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 mt-3">
+              <button
+                type="button"
+                onClick={() => setEditingId(null)}
+                className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-1.5"
+                data-testid="btn-edit-cancel"
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                onClick={submitEdit}
+                disabled={busyId !== null}
+                className="text-[12px] bg-violet-600 hover:bg-violet-700 text-white rounded-md px-3 py-1.5 disabled:opacity-50"
+                data-testid="btn-edit-confirm"
+              >
+                Utfør med endringer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

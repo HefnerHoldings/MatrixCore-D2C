@@ -564,6 +564,45 @@ export const insertSiteSettingSchema = createInsertSchema(siteSettings).omit({
 export type InsertSiteSetting = z.infer<typeof insertSiteSettingSchema>;
 export type SiteSetting = typeof siteSettings.$inferSelect;
 
+// AI-copilot forslag. Status-flyt: pending → executing → executed → reverted
+// (eller dismissed/reverting). Reversering kun innen REVERT_WINDOW_MS (24t).
+export const aiActionSuggestions = pgTable("ai_action_suggestions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(),
+  contextKey: text("context_key"),
+  title: text("title").notNull(),
+  context: jsonb("context").notNull().default(sql`'{}'::jsonb`),
+  consequenceText: text("consequence_text").notNull(),
+  score: integer("score").notNull().default(0),
+  status: text("status").notNull().default("pending"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  executedBy: varchar("executed_by"),
+  executedAt: timestamp("executed_at"),
+  dismissedAt: timestamp("dismissed_at"),
+  reversalToken: text("reversal_token"),
+  revertedAt: timestamp("reverted_at"),
+  revertPayload: jsonb("revert_payload"),
+  auditLogId: varchar("audit_log_id"),
+}, (table) => [
+  index("ai_action_suggestions_status_idx").on(table.status),
+  index("ai_action_suggestions_type_idx").on(table.type),
+  uniqueIndex("ai_action_suggestions_pending_uq").on(table.type, table.contextKey).where(sql`status = 'pending'`),
+]);
+
+export const insertAiActionSuggestionSchema = createInsertSchema(aiActionSuggestions).omit({
+  id: true,
+  createdAt: true,
+  executedAt: true,
+  executedBy: true,
+  dismissedAt: true,
+  reversalToken: true,
+  revertedAt: true,
+  revertPayload: true,
+  auditLogId: true,
+});
+export type InsertAiActionSuggestion = z.infer<typeof insertAiActionSuggestionSchema>;
+export type AiActionSuggestion = typeof aiActionSuggestions.$inferSelect;
+
 export const aiContextSnapshots = pgTable("ai_context_snapshots", {
   id: serial("id").primaryKey(),
   snapshotType: text("snapshot_type").notNull(),

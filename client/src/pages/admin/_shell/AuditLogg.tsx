@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import {
@@ -6,6 +7,33 @@ import {
   useAuditLogs,
   type AuditLogEntry,
 } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+
+const REVERT_WINDOW_MS = 24 * 60 * 60 * 1000;
+function aiCopilotMeta(details: Record<string, unknown> | null): {
+  isAiSuggested: boolean;
+  reversalToken: string | null;
+  revertableUntil: number | null;
+  isRevertAction: boolean;
+} {
+  if (!details || typeof details !== "object") {
+    return { isAiSuggested: false, reversalToken: null, revertableUntil: null, isRevertAction: false };
+  }
+  const ai = (details as Record<string, unknown>).aiSuggested === true;
+  const token =
+    typeof (details as Record<string, unknown>).reversalToken === "string"
+      ? ((details as Record<string, unknown>).reversalToken as string)
+      : null;
+  const untilStr = (details as Record<string, unknown>).revertableUntil;
+  const until = typeof untilStr === "string" ? Date.parse(untilStr) : NaN;
+  return {
+    isAiSuggested: ai,
+    reversalToken: token,
+    revertableUntil: Number.isFinite(until) ? until : null,
+    isRevertAction: false,
+  };
+}
 
 const accent = ACCENTS.cyan;
 
@@ -55,6 +83,29 @@ function colorFor(s: string): string {
 }
 
 export default function AuditLogg() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [revertedIds, setRevertedIds] = useState<Set<string>>(new Set());
+  const revertMutation = useMutation({
+    mutationFn: async (input: { suggestionId: string; token: string }) => {
+      const res = await apiRequest(
+        "POST",
+        `/api/admin/ai-copilot/${input.suggestionId}/revert`,
+        { reversalToken: input.token },
+      );
+      return res.json() as Promise<{ message: string }>;
+    },
+    onSuccess: (data, input) => {
+      toast({ title: "Handling reversert", description: data.message });
+      setRevertedIds((s) => new Set(s).add(input.suggestionId));
+      qc.invalidateQueries({ queryKey: ["/api/admin/audit-logs"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/ai-copilot/suggestions"] });
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast({ title: "Klarte ikke å reversere", description: msg, variant: "destructive" });
+    },
+  });
   const [search, setSearch] = useState("");
   const [activeUsers, setActiveUsers] = useState<Set<string> | null>(null);
   const [activeKategorier, setActiveKategorier] = useState<Set<string>>(
@@ -66,14 +117,30 @@ export default function AuditLogg() {
 
   const allLogs = audit.data?.logs ?? [];
   const total = audit.data?.total ?? 0;
+  // Reversert-state utledes fra audit-loggen selv: hvis det finnes en
+  // `ai_copilot.revert`-rad med samme entityId, så er handlingen reversert.
+  // Lokal state brukes i tillegg for optimistisk UI mellom click og refetch.
+  const backendRevertedIds = useMemo(() => {
+    const out = new Set<string>();
+    for (const l of allLogs) {
+      if (l.action === "ai_copilot.revert" && l.entityId) out.add(l.entityId);
+    }
+    return out;
+  }, [allLogs]);
 
   const enriched = useMemo(
     () =>
-      allLogs.map((h) => ({
-        ...h,
-        sev: severityForAction(h.action, h.entityType),
-        kategori: categoryFor(h.action, h.entityType),
-      })),
+      allLogs.map((h) => {
+        const meta = aiCopilotMeta(h.details);
+        const isCopilotAction = h.action.startsWith("ai_copilot.");
+        return {
+          ...h,
+          sev: severityForAction(h.action, h.entityType),
+          kategori: isCopilotAction ? "AI-handling" : categoryFor(h.action, h.entityType),
+          aiCopilot: meta,
+          isCopilotAction,
+        };
+      }),
     [allLogs],
   );
 
@@ -287,9 +354,25 @@ export default function AuditLogg() {
           )}
           {!audit.isLoading && filtered.length > 0 && (
             <ul className="divide-y divide-slate-100">
-              {filtered.map((h: AuditLogEntry & { sev: Sev; kategori: string }, i) => {
+              {filtered.map((h) => {
                 const farge = colorFor(h.adminUsername);
                 const initialer = initialsFor(h.adminUsername);
+                const ai = h.aiCopilot;
+                // Audit-handlinger logges som `ai_copilot.<whitelist-type>` ved utføring
+                // (f.eks. `ai_copilot.pause_low_ctr_campaign`). Avvis og revert har egne
+                // action-strenger og skal ikke vise revert-knapp.
+                const isExecuteAction =
+                  h.action.startsWith("ai_copilot.") &&
+                  h.action !== "ai_copilot.dismiss" &&
+                  h.action !== "ai_copilot.revert" &&
+                  !!h.entityId &&
+                  !!ai.reversalToken;
+                const isAlreadyReverted =
+                  revertedIds.has(h.entityId ?? "") ||
+                  backendRevertedIds.has(h.entityId ?? "");
+                const stillInWindow =
+                  ai.revertableUntil != null && ai.revertableUntil > Date.now();
+                const canRevert = isExecuteAction && stillInWindow && !isAlreadyReverted;
                 return (
                   <li key={h.id} className="py-3 flex items-start gap-3" data-testid={`audit-row-${h.id}`}>
                     <div className="text-[11px] text-slate-500 font-mono whitespace-nowrap w-32 mt-1">
@@ -308,6 +391,14 @@ export default function AuditLogg() {
                         <span className={`text-[10px] px-1.5 py-0.5 rounded ${kategoriBadge[h.kategori] ?? "bg-slate-100 text-slate-600"}`}>
                           {h.kategori}
                         </span>
+                        {ai.isAiSuggested && (
+                          <span
+                            className="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 font-medium"
+                            data-testid={`badge-ai-suggested-${h.id}`}
+                          >
+                            AI-foreslått
+                          </span>
+                        )}
                         <StatusPill tone={h.sev}>{sevLabel[h.sev]}</StatusPill>
                       </div>
                       <div className="text-[12px] text-slate-700">
@@ -317,6 +408,30 @@ export default function AuditLogg() {
                       </div>
                     </div>
                     <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                      {canRevert ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            revertMutation.mutate({
+                              suggestionId: h.entityId as string,
+                              token: ai.reversalToken as string,
+                            })
+                          }
+                          disabled={revertMutation.isPending}
+                          className="text-[11px] font-mono uppercase tracking-wider text-violet-700 hover:text-violet-900 border border-violet-300 rounded px-2 py-1 disabled:opacity-50"
+                          data-testid={`btn-revert-audit-${h.id}`}
+                        >
+                          ↶ Reverser (24t)
+                        </button>
+                      ) : isExecuteAction && !stillInWindow ? (
+                        <span className="text-[10px] text-slate-400" data-testid={`text-revert-expired-${h.id}`}>
+                          Reverserings­vindu utløpt
+                        </span>
+                      ) : isAlreadyReverted ? (
+                        <span className="text-[10px] text-emerald-600" data-testid={`text-reverted-${h.id}`}>
+                          Reversert
+                        </span>
+                      ) : null}
                       <span className="text-[10px] font-mono text-slate-400">{h.ipAddress ?? "—"}</span>
                     </div>
                   </li>
