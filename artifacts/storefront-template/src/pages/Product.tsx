@@ -49,11 +49,28 @@ export default function Product() {
   const reviewsCustomMessage = caps?.disabledMessages?.reviews?.trim() || undefined;
   const aiRecsCustomMessage = caps?.disabledMessages?.ai_recommendations?.trim() || undefined;
 
+  // Task #746 — Express-betaling. Vises kun når fronten har en
+  // betalings-policy som ikke er "kun faktura". Capabilities-flagget
+  // `invoice_only` settes av admin når fronten kun kan ta imot faktura
+  // (f.eks. B2B-fronter); da skal vi falle tilbake til skjema-flyten.
+  // `express_checkout=false` lar admin også slå av eksplisitt.
+  const expressEnabled =
+    caps != null &&
+    caps.features.express_checkout !== false &&
+    caps.features.invoice_only !== true;
+
   return (
     <article>
       <h1 data-testid="text-product-name">{product.name}</h1>
       <p data-testid="text-product-description">{product.shortDescription}</p>
       <p><strong data-testid="text-product-price">{(product.priceMinor / 100).toFixed(2)} {product.currency}</strong></p>
+
+      {expressEnabled && (
+        <ExpressCheckoutButtons
+          priceText={`${(product.priceMinor / 100).toFixed(2)} ${product.currency}`}
+          productId={product.id}
+        />
+      )}
 
       <h2>Anmeldelser</h2>
       {reviews === "disabled" && (
@@ -96,4 +113,101 @@ function BundlesForProduct({ productId }: { productId: string }) {
   };
 
   return <BundleBlock bundles={bundles} onAddBundle={onAddBundle} />;
+}
+
+function ExpressCheckoutButtons({
+  priceText,
+  productId,
+}: {
+  priceText: string;
+  productId: string;
+}) {
+  const [busy, setBusy] = useState<"vipps" | "applepay" | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const applePaySupported =
+    typeof window !== "undefined" &&
+    typeof (window as { ApplePaySession?: { canMakePayments?: () => boolean } })
+      .ApplePaySession?.canMakePayments === "function";
+
+  async function start(provider: "vipps" | "applepay") {
+    setBusy(provider);
+    setMsg(null);
+    setError(null);
+    try {
+      const draft = await sdk.createCheckoutDraft({
+        lines: [{ productId, qty: 1 }],
+        customer: {},
+      });
+      setMsg(
+        provider === "vipps"
+          ? `Vipps hurtigkjøp klar (${priceText}) — draft ${draft.draftId}.`
+          : `Apple Pay klar (${priceText}) — draft ${draft.draftId}.`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <div
+      data-testid="express-checkout"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: "12px 0",
+        borderTop: "1px solid #eee",
+        borderBottom: "1px solid #eee",
+        margin: "12px 0",
+      }}
+    >
+      <div style={{ fontSize: 12, color: "#666", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+        Kjøp nå
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          onClick={() => start("vipps")}
+          disabled={busy !== null}
+          data-testid="button-express-vipps"
+          style={{
+            background: "#FF5B24",
+            color: "white",
+            border: 0,
+            padding: "10px 20px",
+            borderRadius: 6,
+            fontWeight: 600,
+            cursor: busy ? "default" : "pointer",
+            minWidth: 160,
+          }}
+        >
+          {busy === "vipps" ? "Kobler til Vipps…" : "Vipps hurtigkjøp"}
+        </button>
+        {applePaySupported && (
+          <button
+            type="button"
+            onClick={() => start("applepay")}
+            disabled={busy !== null}
+            data-testid="button-express-applepay"
+            style={{
+              background: "black",
+              color: "white",
+              border: 0,
+              padding: "10px 20px",
+              borderRadius: 6,
+              fontWeight: 600,
+              cursor: busy ? "default" : "pointer",
+              minWidth: 160,
+            }}
+          >
+            {busy === "applepay" ? "Apple Pay …" : "Apple Pay"}
+          </button>
+        )}
+      </div>
+      {msg && <p data-testid="text-express-msg" style={{ fontSize: 12, color: "#444", margin: 0 }}>{msg}</p>}
+      {error && <p data-testid="text-express-error" style={{ fontSize: 12, color: "#a33", margin: 0 }}>{error}</p>}
+    </div>
+  );
 }

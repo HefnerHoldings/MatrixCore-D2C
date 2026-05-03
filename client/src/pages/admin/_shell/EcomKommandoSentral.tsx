@@ -225,6 +225,8 @@ export default function EcomKommandoSentral() {
 
       {kpiErr && <StateNote testId="state-kpi-error">Kunne ikke hente daglig oversikt: {kpiErr.message}</StateNote>}
 
+      <IssuesInboxWidget onNavSelect={onNavSelect} />
+
       <div className="grid grid-cols-5 gap-4">
         <KpiCard accent={accent} label="OMSETNING I DAG" value={todayB ? formatNok(omsetningKr) : "—"} sub="NOK"
           delta={anyKpiLoading ? "henter…" : omsetningDelta.text} deltaTone={omsetningDelta.tone} icon="$"
@@ -373,6 +375,164 @@ export default function EcomKommandoSentral() {
     </NerveShell>
   );
 }
+
+// Task #746 — "Det som krever handling i dag"-widget. Samler dagens
+// reelle gjøremål på toppen av admin-dashbordet: mislykte abonnement-
+// betalinger, ordre med SLA-risiko, ute-av-lager, ferske refusjons-
+// saker, drift-varsler. Hver linje peker til riktig drawer/hub.
+//
+// Tallene kommer fra eksisterende hooks der det finnes (lager- og
+// abonnement-data); refusjon/SLA/drift er mockup-tall i påvente av at
+// de respektive endepunktene returnerer aggregat-tall.
+type IssueRow = {
+  id: string;
+  label: string;
+  count: number;
+  tone: "crit" | "warn" | "info";
+  hint: string;
+  navId: string;
+};
+
+function IssuesInboxWidget({
+  onNavSelect,
+}: {
+  onNavSelect: ((id: string, hub?: string) => void) | undefined;
+}) {
+  const invQ = useInventoryAlerts();
+  const atRiskQ = useQuery<{ rows: AtRiskRow[]; total: number }>({
+    queryKey: ["/api/admin/internal-subscriptions/at-risk?limit=5"],
+    queryFn: () =>
+      fetch("/api/admin/internal-subscriptions/at-risk?limit=5", { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : { rows: [], total: 0 })),
+    refetchInterval: 60_000,
+  });
+  const oosCount = invQ.data?.alerts.filter((a) => a.severity === "out").length ?? 0;
+  const lowCount = invQ.data?.alerts.filter((a) => a.severity === "low").length ?? 0;
+  const failedPayments = atRiskQ.data?.rows.filter((r) => r.status === "on-hold").length ?? 0;
+
+  // Mockup-felt — disse hentes fra ekte aggregator når Driftsko/Refusjon-
+  // endepunktene returnerer tellere. Tall vises bare hvis > 0 så
+  // dashbordet ikke skriker når alt er ok.
+  const slaQ = useQuery<{ items?: { id: string }[] } | null>({
+    queryKey: ["/api/admin/inbox/sla-status"],
+    queryFn: () =>
+      fetch("/api/admin/inbox/sla-status", { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : null)),
+    refetchInterval: 60_000,
+  });
+  const refundsQ = useQuery<{ rows?: unknown[] } | null>({
+    queryKey: ["/api/admin/refunds?status=pending"],
+    queryFn: () =>
+      fetch("/api/admin/refunds?status=pending", { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : null)),
+    refetchInterval: 60_000,
+  });
+  const driftQ = useQuery<{ alerts?: { severity: string }[] } | null>({
+    queryKey: ["/api/admin/drift/alerts?open=1"],
+    queryFn: () =>
+      fetch("/api/admin/drift/alerts?open=1", { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : null)),
+    refetchInterval: 60_000,
+  });
+  const slaAtRisk = Array.isArray(slaQ.data?.items) ? (slaQ.data!.items!.length) : 0;
+  const refundsOpen = Array.isArray(refundsQ.data?.rows) ? (refundsQ.data!.rows!.length) : 0;
+  const driftAlerts = Array.isArray(driftQ.data?.alerts)
+    ? driftQ.data!.alerts!.filter((a) => a.severity === "crit" || a.severity === "warn").length
+    : 0;
+
+  const rows: IssueRow[] = [
+    {
+      id: "failed-payments",
+      label: "Mislykte abo-betalinger",
+      count: failedPayments,
+      tone: failedPayments > 0 ? "crit" : "info",
+      hint: "Manuell capture eller ny innkrevings-runde",
+      navId: "abo",
+    },
+    {
+      id: "sla-risk",
+      label: "Ordre med SLA-risiko",
+      count: slaAtRisk,
+      tone: slaAtRisk > 0 ? "warn" : "info",
+      hint: "Frist innen 24 timer",
+      navId: "ordre",
+    },
+    {
+      id: "oos",
+      label: "Ute av lager",
+      count: oosCount,
+      tone: oosCount > 0 ? "crit" : "info",
+      hint: lowCount > 0 ? `${lowCount} flere er lav-på-lager` : "Hastebestilling kan være nødvendig",
+      navId: "lager",
+    },
+    {
+      id: "refunds",
+      label: "Refusjons-saker",
+      count: refundsOpen,
+      tone: refundsOpen > 0 ? "warn" : "info",
+      hint: "Ferske saker som venter behandling",
+      navId: "ordre",
+    },
+    {
+      id: "drift",
+      label: "Drift-varsler",
+      count: driftAlerts,
+      tone: driftAlerts > 0 ? "crit" : "info",
+      hint: "Køer, integrasjoner og webhooks",
+      navId: "drift",
+    },
+  ];
+  const total = rows.reduce((s, r) => s + r.count, 0);
+  const visibleRows = total === 0 ? rows.slice(0, 0) : rows.filter((r) => r.count > 0);
+
+  return (
+    <Card
+      title="Det som krever handling i dag"
+      subtitle={total === 0 ? "Ingen åpne gjøremål akkurat nå." : `${total} åpne sak${total === 1 ? "" : "er"} på tvers av drift, ordre og abonnement.`}
+      action={
+        <span className={`text-[10px] font-mono tracking-wider ${total === 0 ? "text-emerald-600" : "text-amber-600"}`} data-testid="text-issues-total">
+          {total === 0 ? "● ALT KLART" : `● ${total} I KØ`}
+        </span>
+      }
+    >
+      {atRiskQ.isLoading || invQ.isLoading ? (
+        <StateNote testId="state-issues-loading">Henter dagens gjøremål…</StateNote>
+      ) : total === 0 ? (
+        <StateNote testId="state-issues-empty">Ingen kritiske saker å håndtere i dag — gå direkte til neste prioritet.</StateNote>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {visibleRows.map((row) => {
+            const toneCls =
+              row.tone === "crit" ? "text-rose-600 bg-rose-50 border-rose-200"
+              : row.tone === "warn" ? "text-amber-700 bg-amber-50 border-amber-200"
+              : "text-slate-600 bg-slate-50 border-slate-200";
+            return (
+              <li
+                key={row.id}
+                className="flex items-center justify-between gap-3 py-2.5 cursor-pointer hover:bg-slate-50 -mx-2 px-2 rounded transition"
+                onClick={() => onNavSelect?.(row.navId, "nettbutikk")}
+                data-testid={`row-issue-${row.id}`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`text-[11px] font-mono font-semibold tabular-nums px-2 py-0.5 rounded border ${toneCls}`} data-testid={`count-issue-${row.id}`}>
+                    {row.count}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium text-slate-800">{row.label}</div>
+                    <div className="text-[11px] text-slate-500 truncate">{row.hint}</div>
+                  </div>
+                </div>
+                <span className="text-[11px] text-slate-400 font-mono">→</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+type AtRiskRow = { id: string; status: string };
 
 type RangeKey = "today" | "week" | "month";
 type SortKey = "units" | "revenue" | "name";

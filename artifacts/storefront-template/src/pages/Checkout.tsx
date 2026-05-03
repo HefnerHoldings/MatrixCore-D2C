@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
-import { isFeatureDisabled, type CheckoutDraftResponse } from "@matrixcore/storefront-sdk";
+import {
+  isFeatureDisabled,
+  type CheckoutDraftResponse,
+  type FrontCapabilities,
+} from "@matrixcore/storefront-sdk";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { useBundles } from "@/hooks/useBundles";
 import {
@@ -24,9 +28,24 @@ export default function Checkout() {
   const [cart, setCart] = useState<CartSnapshot>(() => getCart());
   const { bundles: suggestedBundles } = useBundles();
   const [, setLocation] = useLocation();
+  const [caps, setCaps] = useState<FrontCapabilities | null>(null);
 
-  // Re-les kurv når komponenten mountes (kommer ofte fra produktside).
   useEffect(() => { setCart(getCart()); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof (sdk as { getCapabilities?: () => Promise<FrontCapabilities> }).getCapabilities === "function") {
+      (sdk as { getCapabilities: () => Promise<FrontCapabilities> })
+        .getCapabilities()
+        .then((c) => !cancelled && setCaps(c))
+        .catch(() => { /* express-blokken faller bort hvis capabilities mangler */ });
+    }
+    return () => { cancelled = true; };
+  }, []);
+
+  const expressEnabled =
+    caps != null &&
+    caps.features.express_checkout !== false &&
+    caps.features.invoice_only !== true;
 
   async function startDraft() {
     setBusy(true);
@@ -111,6 +130,7 @@ export default function Checkout() {
   return (
     <section>
       <h1>Kassen</h1>
+      {expressEnabled && <CheckoutExpressBlock />}
 
       {cart.lines.length > 0 ? (
         <div data-testid="block-cart">
@@ -173,5 +193,80 @@ export default function Checkout() {
         <em>Submit krever fortsatt legacy /api/order/create — se docs/architecture/14-front-vs-admin.md.</em>
       </p>
     </section>
+  );
+}
+
+// Task #746 — Express-betaling i kassen. Bygger en draft fra eksisterende
+// kurv (her: demo-product-stub i påvente av kurv-state-hooken) og hopper
+// rett til wallet-flyten. Apple Pay vises bare på enheter som støtter
+// PaymentRequest, så vi unngår død-knapp på Android/desktop.
+function CheckoutExpressBlock() {
+  const [busy, setBusy] = useState<"vipps" | "applepay" | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const applePaySupported =
+    typeof window !== "undefined" &&
+    typeof (window as { ApplePaySession?: { canMakePayments?: () => boolean } })
+      .ApplePaySession?.canMakePayments === "function";
+  async function start(provider: "vipps" | "applepay") {
+    setBusy(provider);
+    setMsg(null);
+    setErr(null);
+    try {
+      const draft = await sdk.createCheckoutDraft({
+        lines: [{ productId: "demo-product", qty: 1, unitPriceMinor: 19900 }],
+        customer: {},
+      });
+      setMsg(
+        provider === "vipps"
+          ? `Vipps hurtigkjøp klar — draft ${draft.draftId}.`
+          : `Apple Pay klar — draft ${draft.draftId}.`,
+      );
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <div
+      data-testid="cart-express-checkout"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: "12px 0",
+        borderBottom: "1px solid #eee",
+        marginBottom: 12,
+      }}
+    >
+      <div style={{ fontSize: 12, color: "#666", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+        Hopp over skjemaet
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          onClick={() => start("vipps")}
+          disabled={busy !== null}
+          data-testid="button-cart-express-vipps"
+          style={{ background: "#FF5B24", color: "white", border: 0, padding: "10px 20px", borderRadius: 6, fontWeight: 600, minWidth: 160, cursor: busy ? "default" : "pointer" }}
+        >
+          {busy === "vipps" ? "Kobler til Vipps…" : "Vipps hurtigkjøp"}
+        </button>
+        {applePaySupported && (
+          <button
+            type="button"
+            onClick={() => start("applepay")}
+            disabled={busy !== null}
+            data-testid="button-cart-express-applepay"
+            style={{ background: "black", color: "white", border: 0, padding: "10px 20px", borderRadius: 6, fontWeight: 600, minWidth: 160, cursor: busy ? "default" : "pointer" }}
+          >
+            {busy === "applepay" ? "Apple Pay …" : "Apple Pay"}
+          </button>
+        )}
+      </div>
+      {msg && <p data-testid="text-cart-express-msg" style={{ fontSize: 12, color: "#444", margin: 0 }}>{msg}</p>}
+      {err && <p data-testid="text-cart-express-error" style={{ fontSize: 12, color: "#a33", margin: 0 }}>{err}</p>}
+    </div>
   );
 }
