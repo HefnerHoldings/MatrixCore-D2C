@@ -238,6 +238,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // håndterer både liste og editor (?id=…).
       undersokelser: "UndersokelseBygger",
       "undersokelse-bygger": "UndersokelseBygger",
+      // Admin-godkjennings-kø for survey-tilbud (UGC + intervju).
+      "godkjennings-ko": "GodkjenningsKo",
     },
   },
   koblinger: {

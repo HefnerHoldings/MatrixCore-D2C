@@ -134,6 +134,8 @@ import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
 import { registerAdminAiPromptsRoutes } from "./routes/admin-ai-prompts";
 import { registerStorefrontSurveysRoutes } from "./routes/storefront-surveys";
+import { registerStorefrontSurveyOffersRoutes } from "./routes/storefront-survey-offers";
+import { registerAdminSurveyApprovalRoutes } from "./routes/admin-survey-approvals";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
 import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
@@ -419,6 +421,8 @@ export async function registerRoutes(
   registerAdminSurveysRoutes(app);
   registerAdminAiPromptsRoutes(app);
   registerStorefrontSurveysRoutes(app);
+  registerStorefrontSurveyOffersRoutes(app);
+  registerAdminSurveyApprovalRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
   // Task #821 — Multi-valuta + multi-locale.
   try {

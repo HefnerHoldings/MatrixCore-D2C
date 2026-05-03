@@ -1373,3 +1373,37 @@ storefront-UI med månedlig estimat, Vipps Senere som 501-stub inntil Vipps
 - `artifacts/storefront-template/src/pages/Checkout.tsx` — henter `/api/checkout/policy` med `orderTotalMinor`/`orderLines`, viser radioliste i `card-bnpl` med månedlig estimat for `pay_over_time` og «kommer snart»-badge for `vipps_senere`.
 
 **Tester:** `server/services/payments/bnpl.test.ts` — verifiserer at Vipps Senere returnerer 501 og at Klarna sender korrekt `allowed_payment_methods` i checkout-bodyen. Suiten kjører 761/761 grønn (`scripts/run-tests.sh`).
+
+## Tilbake-komme-flyt for survey-tilbud (Task #844)
+
+Når en kunde svarer på en undersøkelse og treffer en `action`-node hvor `actionPayload.openOffer` er satt til `image | video | interview`, materialiseres en åpen tilbuds-rad med en HMAC-signert resume-token. Kunden kan komme tilbake innen 30 dager (link i e-post + "Mine tilbud" på Min side) og enten laste opp UGC (bilde 300 kr / video 500 kr i gavekort) eller melde interesse for intervju. Påminnelser sendes dag 7 / 14 / 21, status settes til `expired` på dag 30. Alle innsendinger havner i admin-godkjennings-køen og må passere en 3-checkbox-checklist (Kvalitet / Representerbart / Relevant) før gavekortet utstedes — issueGiftCard kalles med `issueSource: "survey_ugc_approval"` og `sourceId: queueRow.id` for idempotens. AI-prescreening (gpt-4o vision for bilder, heuristikk for video) gir admin et 0–100-score + label. SLA-bryter (>7 dager) markeres rødt; drift-alert `survey_approval_backlog` fyres når 5+ kø-rader er pending >3 dager.
+
+**Schema** (`shared/schema/surveys.ts`): `surveyOpenOffers`, `surveyUgcSubmissions`, `surveyInterviewIntents`, `surveyApprovalQueue`, `surveyApprovalAudit` — sikret idempotent via `server/services/survey-offers-ensure.ts`.
+
+**Backend:**
+- `server/services/survey-resume-token.ts` — HMAC-signert resume-token (`survey_resume:`-prefix; ulike fra invitasjons-token).
+- `server/services/survey-offers-service.ts` — `materializeOpenOffersForResponse`, `loadOpenOfferByTokenId`, `enqueueUgcForApproval`, `enqueueInterviewForApproval`, `listOffersForCustomer`, `countOverdueApprovals`, `logApprovalAudit`, `OFFER_REWARDS_ORE`.
+- `server/services/survey-ai-prescreen.ts` — `prescreenImage` (gpt-4o vision JSON) + `prescreenVideoHeuristic`. Best-effort: feil i kallet stopper aldri innsending.
+- `server/routes/storefront-survey-offers.ts` — `GET/POST /api/storefront/v1/survey-offer/:token[...]` (token-låst, ingen sesjon).
+- `server/routes/admin-survey-approvals.ts` — `GET/POST /api/admin/survey-approval-queue[...]` — `requireAdmin` + `userCanAccessFront`. Approve er idempotent via `issueGiftCard(sourceId=queueRow.id)`.
+- `server/routes/customer-portal.ts` — `GET /api/account/survey-offers` (krever `requireCustomerSession`), matcher på customerId + lower-cased email.
+- `server/scheduler/survey-offer-reminder-dispatcher.ts` — registrert i `runQuickTasks` (1 t intern guard). Sender Resend-påminnelser, markerer expired, fyrer drift-alert.
+- `server/services/notifications/driftsko-alerts.ts` — utvidet AlertKind med `survey_approval_backlog`.
+- `server/routes/storefront-surveys.ts` — submit-handler kaller `materializeOpenOffersForResponse` etter response-insert (best-effort).
+
+**Admin UI:** `client/src/pages/admin/_shell/GodkjenningsKo.tsx` (registrert i `_routes.ts` som `marked/godkjennings-ko` + nav-item i markedNav INNSIKT-seksjon). Liste + detalj-panel med checklist, approve/reject, AI-prescreen-score, audit-logg, intervju-status-knapper.
+
+**Storefront:** `artifacts/storefront-royal-tan/src/pages/UndersokelseOpplasting.tsx` på `/undersokelse/opplasting/:token` (lazy-rute i `App.tsx`). UGC-flyt: presigned PUT mot Object Storage → `submit-ugc` med base64-imageDataUrl for prescreen. Intervju-flyt: kanal/tilgjengelighet/notat. `MinSide.tsx` har en ny `MineTilbud`-seksjon som bruker `portalFetch("/api/account/survey-offers")` og lenker direkte til opplastings-siden via lagret resumeToken.
+
+**Test:** `server/services/survey-resume-token.test.ts` — 5 tester (roundtrip, tukling, ugyldig format, reconstruct-stabilitet, prefiks-isolasjon mot survey-invitasjons-token). Alle grønne.
+
+## Iterasjon på Task #844 (etter første code-review)
+
+Etter første kode-review utvidet jeg implementasjonen:
+- **Sikkerhet:** Server-side håndhevelse av MIME-type + filstørrelse via ny `UGC_LIMITS`-konstant i `shared/schema/surveys.ts`. Submit-endepunktet sjekker også faktiske `getMetadata()`-verdier fra Object Storage for å hindre at frontend-rapportert metadata kan brukes til å omgå begrensningene. Admin-listing fikk default-deny: en admin uten `frontId` får 0 rader (i stedet for å se alt).
+- **Faste avvisnings-grunner:** Ny `SURVEY_REJECTION_REASONS` enum med `REJECTION_REASON_LABELS`. Reject-endepunktet aksepterer `{ reason, comment? }` og GodkjenningsKo viser dropdown + valgfri kommentar (ikke lenger fri-tekst-prompt).
+- **Moderation-status:** Ny `moderation_status`-kolonne på `survey_ugc_submissions` som settes til `approved`/`rejected` samtidig med kø-raden, slik at kunde-visningen kan vise riktig status.
+- **E-post-flyt:** Ny `sendOfferConfirmationEmails` (mal `survey_offer_invitation`, sendes når et tilbud opprettes), pluss `survey_offer_approved`/`survey_offer_rejected` etter admin-handling.
+- **Admin-tabber:** GodkjenningsKo bruker nå tre faner (Bilder / Videoer / Intervju-kandidater) i tillegg til status-filter. Backend støtter `?tab=image|video|interview`.
+- **Storefront-template:** Ny `PortalSurveyOffers`-seksjon i `Portal.tsx` slik at både Royal Tan og storefront-template viser "Mine tilbud" med riktig status-tekst (`Innsendt` / `Godkjent — gavekort utstedt` / `Avvist — sjekk e-post`).
+- Ryddet bort overflødige `Task #844`-kommentarer fra kildefilene.

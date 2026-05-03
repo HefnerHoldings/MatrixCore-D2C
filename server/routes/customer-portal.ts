@@ -1580,6 +1580,38 @@ export function registerCustomerPortalRoutes(app: Express) {
   app.get("/api/customer-portal/gift-cards", requireCustomerSession, giftCardsHandler);
   app.get("/api/account/gift-cards", requireCustomerSession, giftCardsHandler);
 
+  // Mine tilbud (åpne survey-tilbud / UGC / intervju).
+  const surveyOffersHandler = async (req: Request, res: Response) => {
+    try {
+      const customerId = req.session.customerId!;
+      const [customer] = await db.select().from(customers).where(eq(customers.id, customerId)).limit(1);
+      if (!customer) return res.status(404).json({ error: "Bruker finnes ikke" });
+      const { listOffersForCustomer } = await import("../services/survey-offers-service");
+      const offers = await listOffersForCustomer({
+        customerId,
+        email: customer.email ? customer.email.toLowerCase() : null,
+      });
+      res.json({
+        offers: offers.map((o) => ({
+          id: o.id,
+          surveyTitle: o.surveyTitle,
+          offerType: o.offerType,
+          rewardOre: o.rewardOre,
+          status: o.status,
+          expiresAt: o.expiresAt,
+          createdAt: o.createdAt,
+          submittedAt: o.submittedAt,
+          resumeToken: o.resumeToken,
+        })),
+      });
+    } catch (err) {
+      logger.error("CustomerPortal", `survey-offers fetch failed: ${(err as Error).message}`);
+      res.status(500).json({ error: "Kunne ikke hente tilbud" });
+    }
+  };
+  app.get("/api/customer-portal/survey-offers", requireCustomerSession, surveyOffersHandler);
+  app.get("/api/account/survey-offers", requireCustomerSession, surveyOffersHandler);
+
   app.get("/api/customer-portal/referrals", requireCustomerSession, async (req, res) => {
     try {
       const customerId = req.session.customerId!;

@@ -77,7 +77,72 @@ export default function Portal() {
       <DesignSlot id="portal-referral" label="Inviter en venn" hint="Personlig delbart bilde-kort med verve-kode.">
         <PortalReferralCard />
       </DesignSlot>
+
+      <DesignSlot id="portal-survey-offers" label="Mine tilbud" hint="Åpne survey-tilbud (UGC + intervju) og status på innsendte.">
+        <h2>Mine tilbud</h2>
+        <PortalSurveyOffers />
+      </DesignSlot>
     </section>
+  );
+}
+
+interface PortalSurveyOffer {
+  id: string;
+  surveyTitle: string;
+  offerType: "image" | "video" | "interview";
+  rewardOre: number;
+  status: "open" | "submitted" | "approved" | "rejected" | "expired" | "cancelled";
+  moderationStatus: "pending" | "approved" | "rejected" | null;
+  expiresAt: string;
+  submittedAt: string | null;
+  resumeToken: string | null;
+}
+
+function PortalSurveyOffers() {
+  const [offers, setOffers] = useState<PortalSurveyOffer[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/account/survey-offers", { credentials: "include" })
+      .then(async (r) => {
+        if (r.status === 401) { if (!cancelled) setError("not_logged_in"); return null; }
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((data) => { if (!cancelled && data) setOffers(data.offers ?? []); })
+      .catch((e) => { if (!cancelled) setError(String(e)); });
+    return () => { cancelled = true; };
+  }, []);
+  if (error === "not_logged_in") return <p data-testid="text-survey-offers-need-login"><em>Logg inn for å se tilbudene dine.</em></p>;
+  if (error) return <p data-testid="text-survey-offers-error">Klarte ikke å hente tilbud.</p>;
+  if (offers === null) return <p data-testid="text-survey-offers-loading">Laster …</p>;
+  if (offers.length === 0) return <p data-testid="text-survey-offers-empty">Ingen åpne tilbud akkurat nå.</p>;
+  return (
+    <ul data-testid="list-survey-offers" style={{ listStyle: "none", padding: 0 }}>
+      {offers.map((o) => {
+        const typeLabel = o.offerType === "image" ? "Bilde" : o.offerType === "video" ? "Video" : "Intervju";
+        const reward = o.rewardOre > 0 ? ` — ${Math.round(o.rewardOre / 100)} kr gavekort` : "";
+        return (
+          <li key={o.id} data-testid={`item-survey-offer-${o.id}`} style={{ border: "1px solid #ddd", padding: 12, marginBottom: 8, borderRadius: 6 }}>
+            <strong>{o.surveyTitle} — {typeLabel}{reward}</strong>
+            {o.status === "open" && o.resumeToken && (
+              <div style={{ marginTop: 6 }}>
+                <a href={`/undersokelse/opplasting/${encodeURIComponent(o.resumeToken)}`} data-testid={`link-survey-offer-${o.id}`}>Send inn</a>
+                <span style={{ marginLeft: 8, color: "#666", fontSize: 12 }}>Gyldig til {new Date(o.expiresAt).toLocaleDateString("nb-NO")}</span>
+              </div>
+            )}
+            {(o.status === "submitted" || o.status === "approved" || o.status === "rejected") && (
+              <div data-testid={`text-survey-offer-status-${o.id}`} style={{ marginTop: 6, fontSize: 13, color: "#666" }}>
+                {o.status === "approved" || o.moderationStatus === "approved" ? "Godkjent — gavekort utstedt." :
+                 o.status === "rejected" || o.moderationStatus === "rejected" ? "Avvist — sjekk e-post for begrunnelse." :
+                 "Innsendt — venter på godkjenning."}
+              </div>
+            )}
+            {o.status === "expired" && <div style={{ marginTop: 6, fontSize: 13, color: "#999" }}>Utløpt</div>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

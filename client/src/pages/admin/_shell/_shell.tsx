@@ -325,6 +325,8 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
       label: "INNSIKT",
       items: [
         { id: "undersokelser",       label: "Undersøkelser",           icon: <span>✎</span>, active: isActive("undersokelser") || isActive("undersokelse-bygger") },
+        // Godkjennings-kø for åpne survey-tilbud (UGC + intervju).
+        { id: "godkjennings-ko",     label: "Godkjennings-kø",         icon: <span>◫</span>, active: isActive("godkjennings-ko") },
       ],
     },
   ];

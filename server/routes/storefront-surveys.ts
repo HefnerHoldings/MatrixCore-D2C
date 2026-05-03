@@ -142,6 +142,33 @@ export function registerStorefrontSurveysRoutes(app: Express): void {
         status: "answered",
         answeredAt: new Date(),
       }).where(eq(surveyInvitations.id, invitation.id));
+      // Materialiser åpne tilbud (UGC / intervju) hvis grafen har action-noder
+      // med `actionPayload.openOffer`, og send bekreftelses-e-post med resume-link.
+      // Best-effort: feil her må ikke maskere et vellykket survey-svar.
+      try {
+        const { materializeOpenOffersForResponse, sendOfferConfirmationEmails } =
+          await import("../services/survey-offers-service");
+        const { surveys: surveysTable } = await import("@shared/schema");
+        const result = await materializeOpenOffersForResponse({
+          responseId: response.id,
+          versionId: invitation.versionId,
+          surveyId: invitation.surveyId,
+          frontId: invitation.frontId,
+          invitationId: invitation.id,
+          customerId: invitation.customerId ?? null,
+          customerEmail: invitation.customerEmail ?? null,
+          customerPhone: invitation.customerPhone ?? null,
+        });
+        if (result.created.length > 0) {
+          const [s] = await db.select().from(surveysTable).where(eq(surveysTable.id, invitation.surveyId)).limit(1);
+          await sendOfferConfirmationEmails({
+            offers: result.created,
+            surveyTitle: s?.title ?? "Royal Tan-undersøkelse",
+          });
+        }
+      } catch (offerErr) {
+        logger.warn(TAG, "materializeOpenOffers feilet", { e: String(offerErr) });
+      }
       res.json({ ok: true, responseId: response.id });
     } catch (e) {
       if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });

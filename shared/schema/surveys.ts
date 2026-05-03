@@ -249,3 +249,244 @@ export const SURVEY_INVITATION_STATUSES = [
   "failed",
 ] as const;
 export type SurveyInvitationStatus = typeof SURVEY_INVITATION_STATUSES[number];
+
+// =====================================================================
+// Tilbake-komme-flyt: åpne tilbud + UGC + intervju + admin-kø
+// =====================================================================
+//
+// Når en kunde svarer på en undersøkelse og treffer en action-node med
+// `actionPayload.openOffer = "image" | "video" | "interview"`, lager vi
+// en åpen tilbuds-rad ("survey_open_offers") + en HMAC-signert
+// resume-token som lar kunden komme tilbake senere og enten:
+//   - laste opp UGC (bilde 300 kr / video 500 kr → "survey_ugc_submissions")
+//   - melde interesse for intervju                ("survey_interview_intents")
+// Hvert UGC- / intervju-objekt går inn i `survey_approval_queue` og må
+// godkjennes av admin (3-checkbox-checklist) før gavekortet utstedes.
+
+export const SURVEY_OPEN_OFFER_TYPES = ["image", "video", "interview"] as const;
+export type SurveyOpenOfferType = typeof SURVEY_OPEN_OFFER_TYPES[number];
+
+export const SURVEY_OPEN_OFFER_STATUSES = [
+  "open",       // ikke benyttet enda
+  "submitted",  // kunden har levert UGC / intervju-intent
+  "expired",    // 30 dager passert uten innsending
+  "cancelled",  // admin / kunde avslo manuelt
+] as const;
+export type SurveyOpenOfferStatus = typeof SURVEY_OPEN_OFFER_STATUSES[number];
+
+export const surveyOpenOffers = pgTable(
+  "survey_open_offers",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    responseId: varchar("response_id").notNull(),
+    surveyId: varchar("survey_id").notNull(),
+    versionId: varchar("version_id").notNull(),
+    frontId: varchar("front_id").notNull(),
+    invitationId: varchar("invitation_id"),
+    customerId: varchar("customer_id"),
+    customerEmail: text("customer_email"),
+    customerPhone: text("customer_phone"),
+    offerType: text("offer_type").notNull(),  // image | video | interview
+    rewardOre: integer("reward_ore").notNull().default(0),
+    status: text("status").notNull().default("open"),
+    tokenId: varchar("token_id").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    submittedAt: timestamp("submitted_at"),
+    cancelledAt: timestamp("cancelled_at"),
+    remindersSent: jsonb("reminders_sent").notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("survey_open_offers_token_uq").on(table.tokenId),
+    index("survey_open_offers_status_idx").on(table.status, table.expiresAt),
+    index("survey_open_offers_customer_idx").on(table.customerId),
+    index("survey_open_offers_email_idx").on(table.customerEmail),
+    index("survey_open_offers_response_idx").on(table.responseId),
+  ],
+);
+export const insertSurveyOpenOfferSchema = createInsertSchema(surveyOpenOffers).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSurveyOpenOffer = z.infer<typeof insertSurveyOpenOfferSchema>;
+export type SurveyOpenOffer = typeof surveyOpenOffers.$inferSelect;
+
+// ---------------------------------------------------------------------
+// UGC-innsendinger (bilde / video). Én rad per opplastet fil.
+// ---------------------------------------------------------------------
+export const surveyUgcSubmissions = pgTable(
+  "survey_ugc_submissions",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    offerId: varchar("offer_id").notNull(),
+    kind: text("kind").notNull(),             // image | video
+    objectPath: text("object_path").notNull(), // /objects/.private/...
+    mimeType: text("mime_type"),
+    fileSizeBytes: integer("file_size_bytes"),
+    consentText: boolean("consent_text").notNull().default(false),
+    aiPrescreenScore: integer("ai_prescreen_score"),
+    aiPrescreenLabel: text("ai_prescreen_label"),
+    aiPrescreenNotes: jsonb("ai_prescreen_notes"),
+    moderationStatus: text("moderation_status").notNull().default("pending"), // pending|approved|rejected
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("survey_ugc_submissions_offer_idx").on(table.offerId),
+    index("survey_ugc_submissions_moderation_idx").on(table.moderationStatus),
+  ],
+);
+
+export const SURVEY_REJECTION_REASONS = [
+  "kvalitet_for_lav",
+  "ikke_representerbart",
+  "ikke_relevant",
+  "samtykke_uklart",
+  "duplikat",
+  "annet",
+] as const;
+export type SurveyRejectionReason = typeof SURVEY_REJECTION_REASONS[number];
+
+export const REJECTION_REASON_LABELS: Record<SurveyRejectionReason, string> = {
+  kvalitet_for_lav: "Kvalitet for lav (lys/skarphet/lyd)",
+  ikke_representerbart: "Ikke representerbart for offentlig bruk",
+  ikke_relevant: "Ikke relevant for tema",
+  samtykke_uklart: "Samtykke uklart eller manglende",
+  duplikat: "Duplikat eller tidligere mottatt",
+  annet: "Annet (se kommentar)",
+};
+export const insertSurveyUgcSubmissionSchema = createInsertSchema(surveyUgcSubmissions).omit({
+  id: true,
+  createdAt: true,
+  aiPrescreenScore: true,
+  aiPrescreenLabel: true,
+  aiPrescreenNotes: true,
+  moderationStatus: true,
+});
+
+// Server-side begrensninger for UGC-opplastinger. Disse må håndheves i
+// submit-endepunktet — vi kan ikke stole på frontend-rapportert mime/size.
+export const UGC_LIMITS = {
+  image: {
+    maxBytes: 15 * 1024 * 1024,
+    allowedMimes: ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"] as const,
+  },
+  video: {
+    maxBytes: 200 * 1024 * 1024,
+    allowedMimes: ["video/mp4", "video/quicktime", "video/webm"] as const,
+  },
+} as const;
+export type InsertSurveyUgcSubmission = z.infer<typeof insertSurveyUgcSubmissionSchema>;
+export type SurveyUgcSubmission = typeof surveyUgcSubmissions.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Intervju-intents (kunden har sagt ja til intervju via tilbuds-flyten).
+// ---------------------------------------------------------------------
+export const SURVEY_INTERVIEW_STATUSES = [
+  "new",
+  "contacted",
+  "scheduled",
+  "completed",
+  "declined",
+] as const;
+export type SurveyInterviewStatus = typeof SURVEY_INTERVIEW_STATUSES[number];
+
+export const surveyInterviewIntents = pgTable(
+  "survey_interview_intents",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    offerId: varchar("offer_id").notNull(),
+    preferredChannel: text("preferred_channel"), // phone | video | inperson
+    availability: text("availability"),
+    notes: text("notes"),
+    status: text("status").notNull().default("new"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("survey_interview_intents_offer_idx").on(table.offerId),
+    index("survey_interview_intents_status_idx").on(table.status),
+  ],
+);
+export const insertSurveyInterviewIntentSchema = createInsertSchema(surveyInterviewIntents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSurveyInterviewIntent = z.infer<typeof insertSurveyInterviewIntentSchema>;
+export type SurveyInterviewIntent = typeof surveyInterviewIntents.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Admin-godkjennings-kø.
+// `kind` peker på hva som skal godkjennes (ugc-innsending eller
+// intervju-intent), og `subjectId` er id-en til den raden.
+// `checks` lagrer de tre admin-haker som må alle være true før
+// approve-knappen kan trykkes.
+// ---------------------------------------------------------------------
+export const SURVEY_APPROVAL_KINDS = ["ugc", "interview"] as const;
+export type SurveyApprovalKind = typeof SURVEY_APPROVAL_KINDS[number];
+
+export const SURVEY_APPROVAL_STATUSES = [
+  "pending",   // venter på admin
+  "approved",  // godkjent → gavekort utstedt (for ugc) eller status oppdatert
+  "rejected",
+] as const;
+export type SurveyApprovalStatus = typeof SURVEY_APPROVAL_STATUSES[number];
+
+export const surveyApprovalQueue = pgTable(
+  "survey_approval_queue",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    offerId: varchar("offer_id").notNull(),
+    frontId: varchar("front_id").notNull(),
+    kind: text("kind").notNull(),         // ugc | interview
+    subjectId: varchar("subject_id").notNull(),
+    status: text("status").notNull().default("pending"),
+    checkQuality: boolean("check_quality").notNull().default(false),
+    checkRepresentable: boolean("check_representable").notNull().default(false),
+    checkRelevant: boolean("check_relevant").notNull().default(false),
+    rejectionReason: text("rejection_reason"),
+    issuedGiftCardId: varchar("issued_gift_card_id"),
+    slaDueAt: timestamp("sla_due_at").notNull(),
+    decidedAt: timestamp("decided_at"),
+    decidedBy: varchar("decided_by"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("survey_approval_queue_subject_uq").on(table.kind, table.subjectId),
+    index("survey_approval_queue_status_idx").on(table.status, table.slaDueAt),
+    index("survey_approval_queue_front_idx").on(table.frontId),
+  ],
+);
+export const insertSurveyApprovalQueueSchema = createInsertSchema(surveyApprovalQueue).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  decidedAt: true,
+  issuedGiftCardId: true,
+});
+export type InsertSurveyApprovalQueueRow = z.infer<typeof insertSurveyApprovalQueueSchema>;
+export type SurveyApprovalQueueRow = typeof surveyApprovalQueue.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Aktivitets-logg for godkjennings-kø-en (hvem gjorde hva, når).
+// ---------------------------------------------------------------------
+export const surveyApprovalAudit = pgTable(
+  "survey_approval_audit",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    queueId: varchar("queue_id").notNull(),
+    actorId: varchar("actor_id"),
+    actorName: text("actor_name"),
+    action: text("action").notNull(),  // check | uncheck | approve | reject | reopen
+    details: jsonb("details").notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("survey_approval_audit_queue_idx").on(table.queueId, table.createdAt),
+  ],
+);
+export const insertSurveyApprovalAuditSchema = createInsertSchema(surveyApprovalAudit).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSurveyApprovalAudit = z.infer<typeof insertSurveyApprovalAuditSchema>;
+export type SurveyApprovalAudit = typeof surveyApprovalAudit.$inferSelect;
