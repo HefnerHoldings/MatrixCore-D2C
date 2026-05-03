@@ -134,7 +134,7 @@ function ExportModal({
             <input
               value={recipients}
               onChange={(e) => setRecipients(e.target.value)}
-              placeholder="silje@royal-tan.no"
+              placeholder="navn@firma.no"
               className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2"
               data-testid="input-export-recipients"
             />

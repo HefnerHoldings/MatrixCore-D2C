@@ -130,6 +130,19 @@ export const fronts = pgTable("fronts", {
   contractCheckedAt: timestamp("contract_checked_at"),
   contractStatus: text("contract_status"), // "ok" | "failed" | null
   contractDetail: text("contract_detail"),
+  // Task #753 — Vipps Checkout → Kustom-migrasjon (tvunget Q2-Q4 2026).
+  // `checkoutProvider` styrer hvilken checkout-leverandør front bruker:
+  //   "vipps_checkout" (legacy, default) | "kustom" (ny etter migrasjon).
+  // Settes per front så vi kan migrere én front av gangen og rulle tilbake
+  // ved feil uten kode-endring. NB: dette er KUN Vipps Checkout-laget —
+  // Vipps ePayment / Recurring (server/services/payments/vipps-adapter.ts)
+  // er uberørt og fortsetter via samme kode-sti.
+  checkoutProvider: text("checkout_provider").default("vipps_checkout"),
+  // Tidspunkt + provider for siste vellykkede checkout-transaksjon. Brukes
+  // av admin-helsesjekken (`GET /api/admin/checkout-migration/health`) så
+  // operatør ser at migrasjonen "lever" på en gitt front.
+  checkoutLastSuccessAt: timestamp("checkout_last_success_at"),
+  checkoutLastSuccessProvider: text("checkout_last_success_provider"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -143,6 +156,16 @@ export const fronts = pgTable("fronts", {
 // fleksibilitet, men kode må bruke disse konstantene).
 export const FRONT_SSL_STATUSES = ["pending", "verifying", "active", "failed"] as const;
 export type FrontSslStatus = typeof FRONT_SSL_STATUSES[number];
+
+// Task #753 — Vipps Checkout → Kustom-migrasjon. Stabile koder for
+// `fronts.checkoutProvider`. Lesere/skrivere bruker disse konstantene
+// så feilstaving fanges av TS.
+export const CHECKOUT_PROVIDERS = ["vipps_checkout", "kustom"] as const;
+export type CheckoutProvider = typeof CHECKOUT_PROVIDERS[number];
+export const CHECKOUT_PROVIDER_LABELS: Record<CheckoutProvider, string> = {
+  vipps_checkout: "Vipps Checkout (legacy)",
+  kustom: "Kustom Checkout",
+};
 
 // Task #483 — Provisjonerings-stegene. ID-er er stabile kontrakter —
 // `provisioningProgress`-jsonb indekseres på dem.
@@ -750,6 +773,15 @@ export const STOREFRONT_FEATURE_KEYS = [
   "return_portal",        // selvbetjent retur (RMA) i portal
   "cookie_banner",        // CMP/cookie-banner-API
   "tracking_pixels",      // server-side tracking + pixel-relay
+  "bundles",              // "Kjøpes ofte sammen" på produktside og kasse
+  "exit_intent",          // exit-intent overlay/popup (rabatt eller AI)
+  "segment_personalization", // segment-aware hero-varianter
+  "quiz",                 // produktquiz med svar-persist mot kunde
+  "try_on",               // AR-lett "se på meg"-overlay (Task #785)
+  "bnpl_methods",         // BNPL: Klarna pay_later/pay_over_time + Vipps Senere (Task #822)
+  "live_shopping",        // Live-shopping med ett-klikks-kjøp (Task #820)
+  "replenishment_prediction", // Proaktive ~7-dagers-før-tomt varsler m/ ferdig handlekurv
+  "quiz_conversion_funnel", // Quiz-konverterings-trakt: rabatt-kode + e-post (Task #824)
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -774,6 +806,15 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   { key: "return_portal",         label: "Retur-portal",        description: "Selvbetjent RMA / retur-flyt.",                                  defaultEnabled: false },
   { key: "cookie_banner",         label: "Cookie-banner",       description: "CMP-konfigurasjon og samtykke-API.",                            defaultEnabled: true },
   { key: "tracking_pixels",       label: "Tracking-pikseler",    description: "Server-side tracking og pixel-relay (Meta CAPI, GA4 osv.).",    defaultEnabled: true },
+  { key: "bundles",               label: "Bundles",             description: "«Kjøpes ofte sammen»-blokk på produktside og krysssalg i kassen.", defaultEnabled: true },
+  { key: "exit_intent",           label: "Exit-intent-tilbud",  description: "Popup ved utgang (mouse-leave / scroll-up / tilbake-knapp) med rabatt eller AI-handler.", defaultEnabled: false },
+  { key: "segment_personalization", label: "Segment-personalisering", description: "Hero-varianter per segment (anonym / returnerende / abonnent).", defaultEnabled: false },
+  { key: "quiz",                  label: "Produktquiz",          description: "Quiz-flyt med 3-7 steg som lagrer svar mot kunden.",            defaultEnabled: false },
+  { key: "try_on",                label: "AR-lett «Se på meg»",  description: "Generativ før-/etter-overlay for fargevalg på Royal Tan-produkter.", defaultEnabled: false },
+  { key: "bnpl_methods",          label: "Delbetaling og senere", description: "Klarna pay_later/pay_over_time og Vipps Senere som betalingsvalg i kassen.", defaultEnabled: false },
+  { key: "live_shopping",         label: "Live-shopping",        description: "Live-sendinger med produktoverlay og ett-klikks-kjøp via Vipps/Apple Pay. Krever minst én Vipps- eller Apple Pay-konfigurert PSP.", defaultEnabled: false },
+  { key: "replenishment_prediction", label: "Tomt-snart-prognose",  description: "Proaktive ~7-dagers-før-tomt varsler (e-post/SMS) med ferdig handlekurv-lenke.", defaultEnabled: false },
+  { key: "quiz_conversion_funnel", label: "Quiz-konverterings-trakt", description: "Auto-genererer one-shot-rabatt-kode og e-post når quiz-svar gir treff på regel med rabatt-konfig.", defaultEnabled: false },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {
@@ -842,3 +883,35 @@ export const insertFrontFeatureFlagEventSchema = createInsertSchema(frontFeature
 });
 export type InsertFrontFeatureFlagEvent = z.infer<typeof insertFrontFeatureFlagEventSchema>;
 export type FrontFeatureFlagEvent = typeof frontFeatureFlagEvents.$inferSelect;
+
+// =====================================================================
+// Konverterings-konfig per front (exit-intent, segment-hero).
+//
+// `front_conversion_config` lagrer JSON-payload per (frontId, configKey).
+// frontId = NULL gir global default som arves av alle fronter som ikke
+// har egen rad. configKey er en av "exit_intent" | "segment_hero".
+// payload er fritt strukturert — kontrakt-typene i
+// `shared/contracts/storefront-v1.ts` definerer den faktiske formen.
+// =====================================================================
+export const FRONT_CONVERSION_CONFIG_KEYS = ["exit_intent", "segment_hero", "quiz"] as const;
+export type FrontConversionConfigKey = typeof FRONT_CONVERSION_CONFIG_KEYS[number];
+
+export const frontConversionConfig = pgTable("front_conversion_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  configKey: text("config_key").notNull(),
+  payload: jsonb("payload").notNull(),
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("front_conversion_config_uq").on(table.frontId, table.configKey),
+  index("front_conversion_config_front_idx").on(table.frontId),
+  index("front_conversion_config_key_idx").on(table.configKey),
+]);
+
+export const insertFrontConversionConfigSchema = createInsertSchema(frontConversionConfig).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertFrontConversionConfig = z.infer<typeof insertFrontConversionConfigSchema>;
+export type FrontConversionConfig = typeof frontConversionConfig.$inferSelect;

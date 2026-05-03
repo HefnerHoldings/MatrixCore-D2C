@@ -46,7 +46,9 @@ import { registerWooConnectionRoutes } from "./routes/woo-connection";
 import { registerAdminOrgLookupRoutes } from "./routes/admin-org-lookup";
 import { registerAdminInviteRoutes } from "./routes/admin-invites";
 import { registerAdminMeRoutes } from "./routes/admin-me";
+import { registerAdminHomeRoutes } from "./routes/admin-home";
 import { registerAdminDiscountCodeRoutes } from "./routes/admin-discount-codes";
+import { registerAdminReplenishmentRoutes } from "./routes/admin-replenishment";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
 import { registerReviewRoutes } from "./routes/reviews";
 import { registerPipelineProposalRoutes } from "./routes/pipeline-proposals";
@@ -72,6 +74,8 @@ import { registerSupportRoutes } from "./routes/support";
 import { registerContentIntelligenceRoutes } from "./routes/content-intelligence";
 import { registerDriftslederRoutes } from "./routes/driftsleder";
 import { registerKapteinRoutes } from "./routes/kaptein";
+import { registerAiCopilotRoutes } from "./routes/ai-copilot";
+import { registerInboxAdminRoutes } from "./routes/inbox-admin";
 import { registerArticleAuditRoutes } from "./routes/article-audit";
 import { registerArticleOptimizeRoutes } from "./routes/article-optimize";
 import { registerCommandChatRoutes } from "./routes/command-chat";
@@ -87,13 +91,17 @@ import { registerPartnerRoutes } from "./routes/partner";
 import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerAdminServicesRoutes } from "./routes/admin-services";
 import { registerAdminTrackingConfigRoutes } from "./routes/admin-tracking-config";
+import { registerAdminReferralReportRoutes } from "./routes/admin-referral-report";
 import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
 import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
 import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchestration";
 import { registerCheckoutRoutes } from "./routes/checkout";
+import { registerBnplRoutes } from "./routes/bnpl";
+import { registerCheckoutMigrationRoutes } from "./routes/checkout-migration";
 import { registerEngineApiRoutes } from "./routes/engine-api";
+import { registerMcpRoutes } from "./routes/mcp";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
 import { registerStudioRoutes } from "./routes/studio";
 import { registerAdTrackingRoutes } from "./routes/ad-tracking";
@@ -103,6 +111,7 @@ import { registerCampaignPageRoutes } from "./routes/campaign-pages";
 import { registerAutopilotRoutes } from "./routes/autopilot";
 import { registerAutomationSuggestionRoutes } from "./routes/automation-suggestions";
 import { registerAiPulseRoutes } from "./routes/ai-pulse";
+import { registerIncomeForecastRoutes } from "./routes/income-forecast";
 import { registerWorkflowRoutes } from "./routes/workflows";
 import { registerScheduleRunRoutes } from "./routes/schedule-runs";
 import { registerDriftskoAlertRoutes } from "./routes/driftsko-alerts";
@@ -114,10 +123,17 @@ import emailTemplateRoutes from "./routes/email-templates";
 import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
 import { registerAdminTemaerRoutes } from "./routes/admin-temaer";
+import { registerDesignProgressAdminRoutes } from "./routes/design-progress-admin";
 import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
+import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
+import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
+import { registerConversionConfigRoutes } from "./routes/conversion-config";
+import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
+import { registerI18nRoutes } from "./routes/i18n";
+import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
 import { frontMiddleware } from "./middleware/front";
 import { tenantRateLimit } from "./middleware/tenant-rate-limit";
 import { ensureDefaultFront } from "./storage/fronts";
@@ -274,6 +290,15 @@ async function ensureUsersFrontIdColumn(): Promise<void> {
   }
 }
 
+async function ensureLoyaltySchemaOnce(): Promise<void> {
+  try {
+    const { ensureLoyaltyProgramColumns } = await import("./services/loyalty-ensure");
+    await ensureLoyaltyProgramColumns();
+  } catch {
+    // ensure-funksjonen logger selv
+  }
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -292,6 +317,7 @@ export async function registerRoutes(
   await seedAdminKaisa();
   await ensureRetryCountColumn();
   await ensurePerformanceIndexes();
+  await ensureLoyaltySchemaOnce();
 
   // Task #483 — Sørg for at provisjonerings-kolonner finnes på `fronts` FØR vi
   // kjører ensureDefaultFront / front-resolver, ellers feiler select på rader som
@@ -309,6 +335,15 @@ export async function registerRoutes(
   try {
     const { ensureFrontFeatureDisabledMessageColumn } = await import("./services/front-features");
     await ensureFrontFeatureDisabledMessageColumn();
+    // Task #783 — opprett feature_toggles-tabellene ved oppstart (idempotent).
+    const { ensureFeatureTogglesTables, backfillFromLegacyFrontFlags } = await import("./services/feature-toggles");
+    await ensureFeatureTogglesTables();
+    // Task #783 — engang-migrasjon av front_feature_flags inn i den nye
+    // feature_toggles-tabellen. Idempotent (NOT EXISTS-skjerming).
+    const bf = await backfillFromLegacyFrontFlags();
+    if (bf.migrated > 0) {
+      logger.info("FeatureToggles", `Migrert ${bf.migrated} legacy front-flagg til feature_toggles`);
+    }
   } catch (err: unknown) {
     logger.error("FrontFeatures", "ensureFrontFeatureDisabledMessageColumn failed", { error: err instanceof Error ? err.message : String(err) });
   }
@@ -370,10 +405,24 @@ export async function registerRoutes(
   registerFrontsRoutes(app);
   registerAdminTemaerRoutes(app);
   registerThemesRoutes(app);
+  // Task #774 — Designer-Oversikt: per-front design-fremdrift.
+  registerDesignProgressAdminRoutes(app);
 
   // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
   registerStorefrontV1Routes(app);
+  registerConversionConfigRoutes(app);
+  registerQuizFunnelReportRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
+  // Task #821 — Multi-valuta + multi-locale.
+  try {
+    const { ensureI18nColumns } = await import("./storage/i18n");
+    await ensureI18nColumns();
+  } catch (err: unknown) {
+    logger.error("I18n", "ensureI18nColumns failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+  registerI18nRoutes(app);
+  // Task #783 — Funksjons-bryter 2.0 (storefront + admin-hubs + admin-sider).
+  registerFeatureTogglesAdminRoutes(app);
 
   // Engine SDK — drop-in JS for eksterne tenants (Invoyo m.fl.). Serveres
   // fra `public/sdk/v1/*`. Egen mount så CDN-cache + CORS kan settes
@@ -708,6 +757,7 @@ export async function registerRoutes(
   app.get("/api/admin/session", checkAdminSession);
   app.get("/api/admin/me", getAdminMe);
   registerAdminMeRoutes(app);
+  registerAdminHomeRoutes(app);
 
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
@@ -715,6 +765,7 @@ export async function registerRoutes(
   registerAdminOrgLookupRoutes(app);
   registerAdminInviteRoutes(app);
   registerAdminDiscountCodeRoutes(app);
+  registerAdminReplenishmentRoutes(app);
   registerContentCategoryRoutes(app);
   registerContentArticleRoutes(app);
   registerAnalyticsRoutes(app);
@@ -751,6 +802,8 @@ export async function registerRoutes(
   registerContentIntelligenceRoutes(app);
   registerDriftslederRoutes(app);
   registerKapteinRoutes(app);
+  registerAiCopilotRoutes(app);
+  registerInboxAdminRoutes(app);
   registerArticleAuditRoutes(app);
   registerArticleOptimizeRoutes(app);
   registerCommandChatRoutes(app); // Legacy: kept for backward-compat; UI now uses OrbWidget
@@ -765,13 +818,22 @@ export async function registerRoutes(
   registerCustomerPortalRoutes(app);
   registerAdminServicesRoutes(app);
   registerAdminTrackingConfigRoutes(app);
+  registerAdminReferralReportRoutes(app);
   registerAdminConnectorRoutes(app);
   registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);
+  registerAdminLiveShoppingRoutes(app);
+  void ensureLiveShoppingTables().catch((err) => {
+    // Best-effort — DDL kjøres også lazy ved første request.
+    // eslint-disable-next-line no-console
+    console.warn("ensureLiveShoppingTables failed at boot", err);
+  });
   registerDriftKonsollRoutes(app);
   registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);
+  registerCheckoutMigrationRoutes(app);
   await registerEngineApiRoutes(app);
+  await registerMcpRoutes(app);
   registerCreativeStudioRoutes(app);
   registerNotificationRoutes(app);
   registerStudioRoutes(app);
@@ -783,6 +845,7 @@ export async function registerRoutes(
   registerAutopilotRoutes(app);
   registerAutomationSuggestionRoutes(app);
   registerAiPulseRoutes(app);
+  registerIncomeForecastRoutes(app);
   registerWorkflowRoutes(app);
   registerScheduleRunRoutes(app);
   registerDriftskoAlertRoutes(app);
@@ -805,6 +868,7 @@ export async function registerRoutes(
   registerResendWebhookRoutes(app);
   registerTwilioWebhookRoutes(app);
   registerPaymentRoutes(app);
+  registerBnplRoutes(app);
   registerAccountingAdminRoutes(app);
   registerCollectionsAdminRoutes(app);
   registerAccountingReportsRoutes(app);
@@ -818,8 +882,13 @@ export async function registerRoutes(
     const { ensureBehavioralTables } = await import("./services/behavior-engine");
     await ensureBehavioralTables();
     // Task #395 — utvid communication_logs med retry-felter + komposit-indeks
-    const { ensureCommunicationLogColumns } = await import("./storage/system");
+    const { ensureCommunicationLogColumns, ensureDiscountCodeColumns } = await import("./storage/system");
     await ensureCommunicationLogColumns();
+    // Task #796 — idempotent ALTER for nye discount_codes-kolonner
+    await ensureDiscountCodeColumns();
+    // Task #748 — opprett customer_credits + winback_queue tabellene
+    const { ensureCreditAndWinbackTables } = await import("./services/credit-ensure");
+    await ensureCreditAndWinbackTables();
   } catch (err) {
     logger.warn("Routes", "Failed to ensure Orb tables", { error: err instanceof Error ? err.message : String(err) });
   }

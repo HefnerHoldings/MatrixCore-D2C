@@ -388,6 +388,8 @@ export const orders = pgTable("orders", {
   city: text("city"),
   orderValue: integer("order_value"),
   currency: text("currency").default("NOK"),
+  // Task #821 — valutaen kunden så i kassen (NOK forblir bokført currency).
+  displayCurrency: text("display_currency"),
   status: text("status").default("pending"),
   utmSource: text("utm_source"),
   utmMedium: text("utm_medium"),
@@ -457,6 +459,10 @@ export const orders = pgTable("orders", {
   frontId: varchar("front_id"),
   paymentMethod: text("payment_method"),
   paymentStatus: text("payment_status"),
+  // Task #805 — verve-koden ordren ble lagt med (?ref=KODE). Persisteres
+  // her slik at konverterings-belønningen (100 kr til verver + vervet)
+  // kan tildeles ved leveranse, ikke ved checkout.
+  referralCode: text("referral_code"),
   // Task #223: ordre-motor. 'woo' = speilet fra Woo, fakturerer via Woo.
   // 'internal' = full eierskap her, fakturerer via InvoiceService.
   engine: text("engine").default("woo"),
@@ -484,6 +490,14 @@ export const orders = pgTable("orders", {
   createdByAdmin: varchar("created_by_admin"),
   // Internt notat fra admin — vises på faktura-PDF som intern referanse.
   internalNote: text("internal_note"),
+  // Task #813 — anvendt rabattkode (snapshot på ordren). discountCode er
+  // den normaliserte koden (uppercase, uten whitespace) slik den ble lagret
+  // i discount_codes-tabellen. discountAmount er beløpet trukket fra
+  // ordren i øre. freeShipping settes når koden er av type
+  // 'free_shipping' så fraktmotor og kvittering kan respektere flagget.
+  discountCode: text("discount_code"),
+  discountAmount: integer("discount_amount").default(0),
+  freeShipping: boolean("free_shipping").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),

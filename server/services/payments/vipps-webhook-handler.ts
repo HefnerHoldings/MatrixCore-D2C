@@ -14,6 +14,7 @@ import { issueInvoice, markInvoicePaid, creditInvoice } from "../billing/invoice
 import { decrementStockForOrder, restoreStockForOrder } from "../inventory-service";
 import { fire as fireTracking } from "../tracking-dispatcher";
 import { logger } from "../../logger";
+import { recordCheckoutSuccess } from "../../checkout/checkout-provider-resolver";
 
 const TAG = "VippsWebhookHandler";
 
@@ -258,6 +259,15 @@ async function onPaymentCaptured(event: VippsEvent): Promise<void> {
     status: "succeeded",
     updatedAt: new Date(),
   }).where(eq(payments.id, payment.id));
+
+  // Task #753: marker checkout-suksess for ikke-recurring Vipps-betalinger.
+  if (!payment.providerSubscriptionId) {
+    try {
+      await recordCheckoutSuccess(payment.frontId ?? null, "vipps_checkout");
+    } catch (err: unknown) {
+      logger.error(TAG, `recordCheckoutSuccess feilet`, { error: String(err) });
+    }
+  }
 
   if (!payment.orderId) return;
 

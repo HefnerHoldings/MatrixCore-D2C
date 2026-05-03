@@ -136,6 +136,10 @@ export const orderDataSchema = z.object({
   // keeps non-campaign checkouts from failing validation.
   subscriptionCampaignSlug: z.string().min(1).max(120).nullish(),
   subscriptionCampaignLandingPage: z.string().min(1).max(255).nullish(),
+  redeemPoints: z.number().int().min(0).max(1_000_000).optional(),
+  // Rå rabattkode fra kassen; server slår opp og innløser atomisk inne i
+  // ordre-transaksjonen. Kun støttet på engangskjøp (ikke abonnement).
+  discountCode: z.string().min(1).max(50).nullish(),
 });
 
 export const abandonedCartSchema = z.object({

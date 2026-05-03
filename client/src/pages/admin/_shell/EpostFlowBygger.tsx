@@ -415,7 +415,10 @@ export default function EpostFlowBygger() {
             <option value="manual">Manuell trigger</option>
             <option value="subscriber.created">Ny abonnent</option>
             <option value="order.completed">Ordre fullført</option>
+            <option value="order.delivered">Ordre levert</option>
             <option value="cart.abandoned">Forlatt handlekurv</option>
+            <option value="subscription.cancelled">Abonnement kansellert (win-back)</option>
+            <option value="review.approved">Anmeldelse godkjent</option>
             <option value="schedule">Planlagt</option>
           </select>
         </div>

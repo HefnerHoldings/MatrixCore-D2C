@@ -53,7 +53,7 @@ export default function Anmeldelser() {
   const pending = useMemo(() => all.filter((r) => r.status === "pending"), [all]);
   const flagged = useMemo(() => all.filter((r) => aiCheckFromText(r.reviewText, r.rating) !== "Ren"), [all]);
 
-  // Ekte filter-state (erstatter dead onClick på "Filter på flagg").
+  // Toggle mellom alle og kun flaggede anmeldelser.
   const [filter, setFilter] = useState<"alle" | "flagged">("alle");
   const visibleReviews = filter === "flagged" ? flagged : all;
   const toggleFlaggedFilter = () => setFilter((f) => (f === "flagged" ? "alle" : "flagged"));

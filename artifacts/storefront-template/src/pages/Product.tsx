@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
-import { useRoute } from "wouter";
+import { useRoute, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
+import { DesignSlot } from "@/components/DesignSlot";
+import { TryOnModal } from "@/components/TryOnModal";
+import { useBundles } from "@/hooks/useBundles";
+import { addBundleToCart, addProductToCart } from "@/lib/cart";
 import {
   isFeatureDisabled,
   type FrontCapabilities,
@@ -16,14 +21,13 @@ export default function Product() {
   const [reviews, setReviews] = useState<ReviewListResponse | "disabled" | null>(null);
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tryOnOpen, setTryOnOpen] = useState(false);
+  const [, setLocation] = useLocation();
 
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
     sdk.getProduct(slug).then((p) => !cancelled && setProduct(p)).catch((e) => !cancelled && setError(String(e)));
-    // Task #537 — hent capabilities for å få butikk-spesifikke
-    // disabled-meldinger. Defensiv typeof-sjekk så testene kan mocke en
-    // sdk uten getCapabilities; UI faller tilbake til default-tekst.
     if (typeof (sdk as { getCapabilities?: () => Promise<FrontCapabilities> }).getCapabilities === "function") {
       (sdk as { getCapabilities: () => Promise<FrontCapabilities> })
         .getCapabilities()
@@ -46,31 +50,215 @@ export default function Product() {
   if (error) return <div data-testid="text-product-error">Fant ikke produktet ({error}).</div>;
   if (!product) return <div data-testid="text-product-loading">Laster …</div>;
 
-  // Task #537 — bruk butikkens egen melding hvis admin har satt en, ellers
-  // default-banner. Trim for å beskytte mot tomme-streng-overrides.
   const reviewsCustomMessage = caps?.disabledMessages?.reviews?.trim() || undefined;
   const aiRecsCustomMessage = caps?.disabledMessages?.ai_recommendations?.trim() || undefined;
 
+  // Task #746 — Express-betaling. Vises kun når fronten har en
+  // betalings-policy som ikke er "kun faktura". Capabilities-flagget
+  // `invoice_only` settes av admin når fronten kun kan ta imot faktura
+  // (f.eks. B2B-fronter); da skal vi falle tilbake til skjema-flyten.
+  // `express_checkout=false` lar admin også slå av eksplisitt.
+  const expressEnabled =
+    caps != null &&
+    caps.features.express_checkout !== false &&
+    caps.features.invoice_only !== true;
+
   return (
     <article>
-      <h1 data-testid="text-product-name">{product.name}</h1>
-      <p data-testid="text-product-description">{product.shortDescription}</p>
-      <p><strong data-testid="text-product-price">{(product.priceMinor / 100).toFixed(2)} {product.currency}</strong></p>
+      <DesignSlot id="product-gallery" label="Produkt-galleri" hint="Bilder/video-galleri øverst på siden." />
 
-      <h2>Anmeldelser</h2>
-      {reviews === "disabled" && (
-        <FeatureOffBanner feature="reviews" title={reviewsCustomMessage} />
-      )}
-      {reviews && reviews !== "disabled" && (
-        reviews.reviews.length === 0
-          ? <p data-testid="text-reviews-empty">Ingen anmeldelser ennå.</p>
-          : <ul data-testid="list-reviews">{reviews.reviews.map((r) => <li key={r.id} data-testid={`item-review-${r.id}`}>{r.rating}/5 — {r.body}</li>)}</ul>
+      <DesignSlot id="product-summary" label="Produkt-sammendrag" hint="Navn, kort beskrivelse, pris og hovedhandling.">
+        <h1 data-testid="text-product-name">{product.name}</h1>
+        <p data-testid="text-product-description">{product.shortDescription}</p>
+        <p><strong data-testid="text-product-price">{(product.priceMinor / 100).toFixed(2)} {product.currency}</strong></p>
+
+        {/* "Se på meg"-knapp gated på try_on-feature. */}
+        {caps?.features.try_on === true && (
+          <button
+            type="button"
+            data-testid="button-open-try-on"
+            onClick={() => setTryOnOpen(true)}
+            style={{
+              padding: "10px 20px",
+              border: "1px solid #0f172a",
+              background: "white",
+              color: "#0f172a",
+              borderRadius: 6,
+              cursor: "pointer",
+              fontWeight: 600,
+              marginRight: 8,
+            }}
+          >
+            Se på meg
+          </button>
+        )}
+
+        {expressEnabled && (
+          <ExpressCheckoutButtons
+            priceText={`${(product.priceMinor / 100).toFixed(2)} ${product.currency}`}
+            productId={product.id}
+          />
+        )}
+      </DesignSlot>
+
+      {tryOnOpen && (
+        <TryOnModal
+          productId={product.id}
+          onClose={() => setTryOnOpen(false)}
+          onAddToCart={(shade) => {
+            addProductToCart({
+              productId: product.id,
+              name: product.name,
+              unitPriceMinor: product.priceMinor,
+              note: `Royal Tan — ${shade.label}`,
+            });
+            setLocation(`/kasse?from=try-on&product=${encodeURIComponent(product.id)}`);
+          }}
+        />
       )}
 
-      <h2>Anbefalt for deg</h2>
-      {caps && caps.features.ai_recommendations === false
-        ? <FeatureOffBanner feature="ai_recommendations" title={aiRecsCustomMessage} />
-        : <p data-testid="text-recommendations-placeholder"><em>Personaliserte produktanbefalinger kommer her.</em></p>}
+      <DesignSlot id="product-reviews" label="Anmeldelser" hint="Liste over kundenes anmeldelser, eller off-banner.">
+        <h2>Anmeldelser</h2>
+        {reviews === "disabled" && (
+          <FeatureOffBanner feature="reviews" title={reviewsCustomMessage} />
+        )}
+        {reviews && reviews !== "disabled" && (
+          reviews.reviews.length === 0
+            ? <p data-testid="text-reviews-empty">Ingen anmeldelser ennå.</p>
+            : <ul data-testid="list-reviews">{reviews.reviews.map((r) => <li key={r.id} data-testid={`item-review-${r.id}`}>{r.rating}/5 — {r.body}</li>)}</ul>
+        )}
+      </DesignSlot>
+
+      <DesignSlot id="product-bundles" label="Kjøpes ofte sammen" hint="Bundle-blokk med kompatible produkter.">
+        <BundlesForProduct productId={product.id} />
+      </DesignSlot>
+
+      <DesignSlot id="product-recommendations" label="AI-anbefalinger" hint="Personaliserte produktanbefalinger.">
+        <h2>Anbefalt for deg</h2>
+        {caps && caps.features.ai_recommendations === false
+          ? <FeatureOffBanner feature="ai_recommendations" title={aiRecsCustomMessage} />
+          : <p data-testid="text-recommendations-placeholder"><em>Personaliserte produktanbefalinger kommer her.</em></p>}
+      </DesignSlot>
     </article>
+  );
+}
+
+function BundlesForProduct({ productId }: { productId: string }) {
+  const { bundles, loading, disabled } = useBundles({ forProductId: productId });
+  const [, setLocation] = useLocation();
+  if (loading || disabled) return null;
+
+  const onAddBundle = (b: BundleViewModel) => {
+    addBundleToCart({
+      bundleId: b.id,
+      bundleSku: b.bundleSku,
+      bundlePriceMinor: b.bundlePriceMinor ?? null,
+      components: b.components.map((c) => ({
+        componentSku: c.componentSku,
+        quantity: c.quantity,
+        name: c.name ?? null,
+        unitPriceMinor: c.unitPriceMinor ?? null,
+      })),
+    });
+    setLocation(`/kasse?from=bundle&bundleSku=${encodeURIComponent(b.bundleSku)}`);
+  };
+
+  return <BundleBlock bundles={bundles} onAddBundle={onAddBundle} />;
+}
+
+function ExpressCheckoutButtons({
+  priceText,
+  productId,
+}: {
+  priceText: string;
+  productId: string;
+}) {
+  const [busy, setBusy] = useState<"vipps" | "applepay" | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const applePaySupported =
+    typeof window !== "undefined" &&
+    typeof (window as { ApplePaySession?: { canMakePayments?: () => boolean } })
+      .ApplePaySession?.canMakePayments === "function";
+
+  async function start(provider: "vipps" | "applepay") {
+    setBusy(provider);
+    setMsg(null);
+    setError(null);
+    try {
+      const draft = await sdk.createCheckoutDraft({
+        lines: [{ productId, qty: 1 }],
+        customer: {},
+      });
+      setMsg(
+        provider === "vipps"
+          ? `Vipps hurtigkjøp klar (${priceText}) — draft ${draft.draftId}.`
+          : `Apple Pay klar (${priceText}) — draft ${draft.draftId}.`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <div
+      data-testid="express-checkout"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: "12px 0",
+        borderTop: "1px solid #eee",
+        borderBottom: "1px solid #eee",
+        margin: "12px 0",
+      }}
+    >
+      <div style={{ fontSize: 12, color: "#666", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+        Kjøp nå
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          onClick={() => start("vipps")}
+          disabled={busy !== null}
+          data-testid="button-express-vipps"
+          style={{
+            background: "#FF5B24",
+            color: "white",
+            border: 0,
+            padding: "10px 20px",
+            borderRadius: 6,
+            fontWeight: 600,
+            cursor: busy ? "default" : "pointer",
+            minWidth: 160,
+          }}
+        >
+          {busy === "vipps" ? "Kobler til Vipps…" : "Vipps hurtigkjøp"}
+        </button>
+        {applePaySupported && (
+          <button
+            type="button"
+            onClick={() => start("applepay")}
+            disabled={busy !== null}
+            data-testid="button-express-applepay"
+            style={{
+              background: "black",
+              color: "white",
+              border: 0,
+              padding: "10px 20px",
+              borderRadius: 6,
+              fontWeight: 600,
+              cursor: busy ? "default" : "pointer",
+              minWidth: 160,
+            }}
+          >
+            {busy === "applepay" ? "Apple Pay …" : "Apple Pay"}
+          </button>
+        )}
+      </div>
+      {msg && <p data-testid="text-express-msg" style={{ fontSize: 12, color: "#444", margin: 0 }}>{msg}</p>}
+      {error && <p data-testid="text-express-error" style={{ fontSize: 12, color: "#a33", margin: 0 }}>{error}</p>}
+    </div>
   );
 }

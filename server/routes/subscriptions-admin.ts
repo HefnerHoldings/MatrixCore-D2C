@@ -6,6 +6,7 @@ import { requireAdmin } from "../auth";
 import { asyncHandler } from "./shared";
 import * as subStorage from "../storage/subscriptions";
 import * as actions from "../services/subscription-actions";
+import { notifySubscriptionAction, formatNoDate } from "../services/subscription-notifications";
 import {
   insertSubscriptionPlanSchema,
   insertSubscriptionPlanPhaseSchema,
@@ -87,10 +88,9 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
   }));
 
   // ===== Subscriptions =====
-  // Task #384 — Paginert + søkbar admin-liste over interne abonnementer.
-  // Returnerer `{ rows, total, limit, offset }` slik at frontend kan vise
-  // server-side paginering og total-teller. Beholder også de gamle
-  // query-paramene `status` og `planId` for bakoverkompatibilitet.
+  // Paginated + searchable admin list over internal subscriptions.
+  // Returns `{ rows, total, limit, offset }`. The legacy `status` and
+  // `planId` query params are still honoured for backwards compatibility.
   app.get("/api/admin/internal-subscriptions", requireAdmin, asyncHandler(async (req, res) => {
     const params = subStorage.normalizeAdminListParams(req.query as Record<string, unknown>);
     const page = await subStorage.listSubscriptionsForAdmin({ ...params, engine: "internal" });
@@ -105,8 +105,8 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
       subStorage.listSubscriptionOrders(sub.id),
       sub.planId ? subStorage.getSubscriptionPlan(sub.planId) : Promise.resolve(undefined),
     ]);
-    // Task #385: drawer trenger fasene + lojalitetsnivåene for å vise
-    // gjeldende fase og rabattnivå. Hentes parallelt og festes på plan-objektet.
+    // The drawer needs phases + loyalty tiers to render current phase and
+    // discount level — fetched in parallel and attached to the plan object.
     let expandedPlan: unknown = null;
     if (plan) {
       const [phases, loyaltyTiers] = await Promise.all([
@@ -138,6 +138,9 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
   app.post("/api/admin/internal-subscriptions/:id/skip-next", requireAdmin, asyncHandler(async (req, res) => {
     const result = await actions.skipNextCycle(req.params.id, { actor: actorOf(req) });
     if (!result.ok) return res.status(400).json(result);
+    await notifySubscriptionAction(req.params.id, "subscription_skip_next", {
+      newDate: formatNoDate(result.subscription?.nextBillingAt ?? null),
+    });
     res.json(result);
   }));
 
@@ -154,6 +157,37 @@ export function registerSubscriptionAdminRoutes(app: Express): void {
     const { newPlanId } = schema.parse(req.body || {});
     const result = await actions.changePlan(req.params.id, { newPlanId, actor: actorOf(req) });
     if (!result.ok) return res.status(400).json(result);
+    res.json(result);
+  }));
+
+  // Swap-plan with pro-rata: preview returns credit/charge breakdown
+  // without writing; commit swaps the plan and (for "immediate") reschedules
+  // the next renewal. Admin scope is "any" so support can move customers
+  // across products if they ask.
+  app.post("/api/admin/internal-subscriptions/:id/swap-plan/preview", requireAdmin, asyncHandler(async (req, res) => {
+    const schema = z.object({ newPlanId: z.string().min(1) });
+    const { newPlanId } = schema.parse(req.body || {});
+    const result = await actions.previewSwapPlan(req.params.id, { newPlanId, scope: "any" });
+    if (!result.ok) return res.status(400).json(result);
+    res.json(result);
+  }));
+
+  app.post("/api/admin/internal-subscriptions/:id/swap-plan", requireAdmin, asyncHandler(async (req, res) => {
+    const schema = z.object({
+      newPlanId: z.string().min(1),
+      timing: z.enum(["immediate", "at_next_renewal"]).default("at_next_renewal"),
+    });
+    const { newPlanId, timing } = schema.parse(req.body || {});
+    const result = await actions.swapPlan(req.params.id, { newPlanId, timing, scope: "any", actor: actorOf(req) });
+    if (!result.ok) return res.status(400).json(result);
+    const timingLine = timing === "immediate"
+      ? "Endringen trer i kraft umiddelbart, og vi har trukket fra ubrukt kreditt fra inneværende periode."
+      : "Endringen trer i kraft fra og med din neste leveranse.";
+    await notifySubscriptionAction(req.params.id, "subscription_swapped", {
+      newPlanName: result.newPlanName ?? "ny plan",
+      timingLine,
+      newDate: formatNoDate(result.subscription?.nextBillingAt ?? null),
+    });
     res.json(result);
   }));
 

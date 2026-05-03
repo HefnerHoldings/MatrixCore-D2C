@@ -1,0 +1,122 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`<AnmeldelsesStripe placeholder /> > matcher snapshot for placeholder-variant 1`] = `
+<section
+  data-block="AnmeldelsesStripe"
+  data-testid="placeholder-AnmeldelsesStripe"
+  data-variant="placeholder"
+  style="position: relative; border: 2px dashed rgb(148, 163, 184); border-radius: 8px; background: rgb(248, 250, 252); padding: 1.5rem 1.25rem 1.25rem; font-family: system-ui, sans-serif; color: rgb(51, 65, 85); min-height: 180px;"
+>
+  <span
+    style="position: absolute; top: -10px; left: 12px; background: rgb(30, 41, 59); color: rgb(248, 250, 252); padding: 2px 8px; border-radius: 999px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase;"
+  >
+    AnmeldelsesStripe
+  </span>
+  <div
+    style="margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;"
+  >
+    <div
+      style="display: grid; gap: 6px;"
+    >
+      <div
+        data-testid="field-anmeldelse.1.stjerner"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          anmeldelse.1.stjerner
+        </span>
+      </div>
+      <div
+        data-testid="field-anmeldelse.1.tekst"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 70px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          anmeldelse.1.tekst
+        </span>
+      </div>
+      <div
+        data-testid="field-anmeldelse.1.navn"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          anmeldelse.1.navn
+        </span>
+      </div>
+    </div>
+    <div
+      style="display: grid; gap: 6px;"
+    >
+      <div
+        data-testid="field-anmeldelse.2.stjerner"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          anmeldelse.2.stjerner
+        </span>
+      </div>
+      <div
+        data-testid="field-anmeldelse.2.tekst"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 70px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          anmeldelse.2.tekst
+        </span>
+      </div>
+      <div
+        data-testid="field-anmeldelse.2.navn"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          anmeldelse.2.navn
+        </span>
+      </div>
+    </div>
+    <div
+      style="display: grid; gap: 6px;"
+    >
+      <div
+        data-testid="field-anmeldelse.3.stjerner"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          anmeldelse.3.stjerner
+        </span>
+      </div>
+      <div
+        data-testid="field-anmeldelse.3.tekst"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 70px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          anmeldelse.3.tekst
+        </span>
+      </div>
+      <div
+        data-testid="field-anmeldelse.3.navn"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          anmeldelse.3.navn
+        </span>
+      </div>
+    </div>
+  </div>
+</section>
+`;

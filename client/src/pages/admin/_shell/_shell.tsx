@@ -6,6 +6,7 @@ import { NotifPanel, useNotifUnreadCount } from "./NotifPanel";
 import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
 
 // Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
@@ -38,8 +39,8 @@ export function useNervePaletteSelect(): NervePaletteSelectHandler | null {
 }
 
 /**
- * Innlogget admin-bruker som top-rail og audit-loggen tidligere viste hardkodet
- * (Silje Larsen). `null` betyr "ikke lastet enda" og lar shellet vise et lite
+ * Innlogget admin-bruker som top-rail og audit-loggen tidligere viste med
+ * hardkodet placeholder. `null` betyr "ikke lastet enda" og lar shellet vise et lite
  * skeleton i avatar-chipen. Verdien settes av en wrapper rundt
  * `AdminPageRenderer` som leser ekte sesjon via `useAdminMe()`.
  */
@@ -160,6 +161,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       items: [
         { id: "innboks",  label: "Kundeservice-innboks", icon: <span>✉</span>, active: isActive("innboks") },
         { id: "rma",      label: "Returer",              icon: <span>↶</span>, active: isActive("rma") },
+        { id: "tomt-snart", label: "Tomt-snart-prognose", icon: <span>⏳</span>, active: isActive("tomt-snart") },
       ],
     },
     {
@@ -173,6 +175,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "tvister",    label: "Tvister",        icon: <span>⚖</span>, active: isActive("tvister") },
         { id: "inkasso",   label: "Inkasso",    icon: <span>!</span>, active: isActive("inkasso") },
         { id: "mva-land",  label: "MVA per land", icon: <span>◌</span>, active: isActive("mva-land") },
+        // Task #822 — BNPL: Klarna pay_later/pay_over_time + Vipps Senere.
+        { id: "bnpl",      label: "Delbetaling og senere", icon: <span>≑</span>, active: isActive("bnpl") },
       ],
     },
     {
@@ -219,6 +223,10 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         // Task #482 — Tema- og blokk-system per front
         { id: "tema",     label: "Tema",                icon: <span>◐</span>, active: isActive("tema") },
         { id: "blokker",  label: "Blokk-bibliotek",     icon: <span>◫</span>, active: isActive("blokker") },
+        // Task #776 — sentralt blokk-galleri (preview-ruter fra mockup-sandkassen).
+        // ID bevisst forskjellig fra matrixcore-hubbens "designer-oversikt"
+        // (Task #774) for å unngå nav-id-kollisjon på tvers av hubber.
+        { id: "blokk-galleri", label: "Blokk-galleri", icon: <span>◳</span>, active: isActive("blokk-galleri") },
         { id: "prod",     label: "Produkt-tekster",     icon: <span>▣</span>, active: isActive("prod") },
         { id: "media",    label: "Mediebibliotek",      icon: <span>◧</span>, active: isActive("media") },
       ],
@@ -300,6 +308,15 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
       label: "PARTNER",
       items: [
         { id: "affiliates", label: "Affiliates",           icon: <span>$</span>, active: isActive("affiliates") },
+      ],
+    },
+    {
+      // Task #820 — Live-shopping med ett-klikks-kjøp lever som en
+      // selvstendig modul under marked-huben fordi den deler kampanje-
+      // og rabattkode-flyten.
+      label: "LIVE",
+      items: [
+        { id: "live",     label: "Live-shopping",          icon: <span>◉</span>, active: isActive("live") },
       ],
     },
   ];
@@ -422,10 +439,12 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
       label: "OVERSIKT",
       items: [
         { id: "start",     label: "Start",               icon: <span>⌂</span>, active: isActive("start"), dot: isActive("start") },
+        { id: "hjemskjerm-oppsett", label: "Hjemskjerm-oppsett", icon: <span>◫</span>, active: isActive("hjemskjerm-oppsett") },
         { id: "sok",       label: "Global søk",          icon: <span>⌕</span>, active: isActive("sok") },
         { id: "varsler",   label: "Varsler",             icon: <span>◔</span>, active: isActive("varsler") },
         { id: "aktivitet", label: "Aktivitets-strøm",    icon: <span>≡</span>, active: isActive("aktivitet") },
         { id: "driftsko",  label: "Driftskø",            icon: <span>◫</span>, active: isActive("driftsko") },
+        { id: "checkout-migrasjon", label: "Checkout-migrasjon", icon: <span>⇄</span>, active: isActive("checkout-migrasjon") },
       ],
     },
     {
@@ -474,6 +493,9 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
         // Task #449 — DSAR-kø (eksport/sletting med 30-dagers SLA).
         { id: "gdpr",      label: "GDPR-saker",          icon: <span>!</span>, active: isActive("gdpr") },
+        // Task #752 — Agentic-handel via MCP (eksperiment). Admin
+        // onboarder eksterne AI-klienter og ser audit-logg for /mcp.
+        { id: "mcp-klienter", label: "MCP-klienter (AI)", icon: <span>◇</span>, active: isActive("mcp-klienter") },
       ],
     },
     {
@@ -484,6 +506,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "jobber",            label: "Jobber",             icon: <span>↻</span>, active: isActive("jobber") },
         // Task #716 — Natt-rapport-historikk (les daglige rapporter i ettertid).
         { id: "nattrapporter",     label: "Natt-rapporter",     icon: <span>☾</span>, active: isActive("nattrapporter") },
+        // Task #823 — Inntekts-prognose 30/60/90 dager.
+        { id: "inntekts-prognose", label: "Inntekts-prognose",  icon: <span>📈</span>, active: isActive("inntekts-prognose") },
         { id: "backup",            label: "Backup",             icon: <span>▤</span>, active: isActive("backup") },
         { id: "innboks-makroer",   label: "Innboks-makroer/SLA", icon: <span>≡</span>, active: isActive("innboks-makroer") },
         { id: "kunnskapsbase",     label: "Kunnskapsbase",      icon: <span>✎</span>, active: isActive("kunnskapsbase") },
@@ -498,6 +522,11 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         // og "Tøm demo-data" for trygg overgang fra demo til produksjon.
         { id: "temaer",                label: "Temaer",               icon: <span>◑</span>, active: isActive("temaer") },
         { id: "funksjoner-per-front",  label: "Funksjoner per front", icon: <span>⊞</span>, active: isActive("funksjoner-per-front") },
+        // Task #783 — Funksjons-bryter 2.0: enhetlig (storefront + admin) side med tre faner.
+        { id: "funksjoner",            label: "Funksjoner (alle)",    icon: <span>⊟</span>, active: isActive("funksjoner") },
+        // Task #774 — Designer-Oversikt: hvor langt design-arbeidet
+        // har kommet per front, med direkte mockup-sandbox-lenker.
+        { id: "designer-oversikt",     label: "Designer-Oversikt",    icon: <span>▦</span>, active: isActive("designer-oversikt") },
         // Task #607 — Network-admin og Plattform-fakturering er flyttet til
         // ORGANISASJON-seksjonen (gjemt bak superadmin-rolle-sjekk).
       ],
@@ -659,9 +688,9 @@ const DEFAULT_META_ICONS: Record<WorkspaceKey, string> = WORKSPACES.reduce((acc,
 
 type EnvKey = "prod" | "staging" | "dev";
 const ENVS: { key: EnvKey; label: string; host: string; desc: string; color: string; warn?: string }[] = [
-  { key: "prod",    label: "PROD",    host: "royal-tan.no",          desc: "Live · 8 kilder synket nå",                color: "#10b981" },
-  { key: "staging", label: "STAGING", host: "staging.royal-tan.no",  desc: "Speiling av prod · sist sync 12 min siden", color: "#f59e0b", warn: "Trygg sandkasse — endringer påvirker ikke kunder" },
-  { key: "dev",     label: "DEV",     host: "dev.royal-tan.no",      desc: "Utviklingsmiljø · syntetiske data",         color: "#3b82f6", warn: "Kun for utviklere — ingen ekte ordre eller kunder" },
+  { key: "prod",    label: "PROD",    host: "—",  desc: "Live · 8 kilder synket nå",                color: "#10b981" },
+  { key: "staging", label: "STAGING", host: "—",  desc: "Speiling av prod · sist sync 12 min siden", color: "#f59e0b", warn: "Trygg sandkasse — endringer påvirker ikke kunder" },
+  { key: "dev",     label: "DEV",     host: "—",  desc: "Utviklingsmiljø · syntetiske data",         color: "#3b82f6", warn: "Kun for utviklere — ingen ekte ordre eller kunder" },
 ];
 
 type SourceStatus = "live" | "ok" | "warn" | "off";
@@ -694,10 +723,6 @@ const PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
     { id: "a-artikkel",  label: "Generer artikkel",  sub: "AI-flyt fra prompt",          shortcut: "⌘G", kind: "action" },
     { id: "a-kampanje",  label: "Lansér kampanje",   sub: "Velg kanal + budsjett",       shortcut: "⌘L", kind: "action" },
     { id: "a-kobling",   label: "Koble ny kilde",    sub: "Shopify, Klaviyo, Meta…",     shortcut: "⌘+", kind: "action" },
-  ]},
-  { group: "Kunder", items: [
-    { id: "k-anna",   label: "Anna Bergersen",   sub: "VIP · 12 ordre · NOK 24 580",   kind: "customer", customerId: "AB" },
-    { id: "k-marius", label: "Marius Olsen",     sub: "Siste ordre #4892 · for 2 min",  kind: "customer", customerId: "MS" },
   ]},
 ];
 
@@ -747,6 +772,20 @@ export function NerveShell({
   const { toast } = useToast();
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
+  // Task #783 — leser /api/admin/feature-toggles/effective én gang per
+  // mount for å vite hvilke hubs/sider som skal skjules. Failer stille til
+  // null (alt synlig) hvis endepunktet ikke er tilgjengelig.
+  const featureEffectiveQ = useQuery({
+    queryKey: ["/api/admin/feature-toggles/effective"],
+    queryFn: async (): Promise<{ modules: Record<string, boolean>; pages: Record<string, boolean> }> => {
+      const res = await fetch("/api/admin/feature-toggles/effective", { credentials: "include" });
+      if (!res.ok) throw new Error(`feature-toggles effective: ${res.status}`);
+      return res.json();
+    },
+    staleTime: 30_000,
+    retry: false,
+  });
+  const featureEffective = featureEffectiveQ.data ?? null;
   const onPaletteSelect = useNervePaletteSelect();
 
   // Task #336 — Live sidebar-tellere fra `/api/admin/sidebar-counts`. Polls
@@ -1429,7 +1468,17 @@ export function NerveShell({
 
         {/* Hub tabs */}
         <div className="relative z-10 flex items-stretch">
-          {HUBS.map((h) => {
+          {HUBS.filter((h) => {
+            // Task #783 — Skjul hub-faner som er av i feature_toggles for
+            // innlogget bruker. Superadmin ser alt. Mapping under matcher
+            // ADMIN_MODULE_CATALOG.hubId → key.
+            if (user?.role === "superadmin") return true;
+            const moduleKey =
+              h.key === "matrixcore" ? "hub:matrix-core"
+                : `hub:${h.key}`;
+            const enabled = featureEffective?.modules[moduleKey];
+            return enabled !== false;
+          }).map((h) => {
             const isActive = activeHub === h.key;
             return (
               <button
@@ -1776,9 +1825,21 @@ export function NerveShell({
             // Task #607 — Filtrer ut nav-items som krever superadmin når
             // innlogget bruker ikke har rollen. Tomme seksjoner skjules helt
             // så vi ikke etterlater en overskrift uten innhold.
-            const visibleItems = section.items.filter(
-              (it) => !it.requiresSuperAdmin || user?.role === "superadmin",
-            );
+            // Task #783 — Filtrer også ut sider som er av i feature_toggles
+            // (page:<menuId>). Hubs er filtrert separat på hub-strippen via
+            // samme `effective`-kall (se HUB_STRIP_FILTER nedenfor).
+            const visibleItems = section.items.filter((it) => {
+              if (it.requiresSuperAdmin && user?.role !== "superadmin") return false;
+              if (user?.role === "superadmin") return true;
+              // Slå opp katalog-rad via menuId — id-en på nav-rader matcher
+              // catalog.menuId, IKKE alltid `page:<id>` (f.eks. "ai" → page:ai-copilot,
+              // "designer-oversikt" → page:designer).
+              const meta = ADMIN_PAGE_CATALOG.find((m) => m.menuId === it.id);
+              if (!meta) return true; // Ikke katalogisert = ingen toggle, alltid synlig.
+              const pageEnabled = featureEffective?.pages[meta.key];
+              if (pageEnabled === false) return false;
+              return true;
+            });
             if (visibleItems.length === 0) return null;
             return (
             <div key={section.label} className="mb-5">

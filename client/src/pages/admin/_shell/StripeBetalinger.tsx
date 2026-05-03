@@ -141,9 +141,7 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
   const [form, setForm] = useState<ProviderForm>(EMPTY_FORM);
   const [showForm, setShowForm] = useState(false);
 
-  // Optimistic toggle/upsert: cancel pågående refetcher først så raske,
-  // samtidige klikk (typisk på `isActive`-toggle) ikke gir inkonsistent UI
-  // mens siste mutasjon lander. Snapshot rulles tilbake ved feil.
+  // Optimistic upsert: cancelQueries + snapshot/rollback for race-trygghet.
   const upsertM = useMutation<
     unknown,
     unknown,

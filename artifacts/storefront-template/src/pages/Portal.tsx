@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { DesignSlot } from "@/components/DesignSlot";
+import { ReferralShareCard } from "@/components/ReferralShareCard";
 import {
   isFeatureDisabled,
   type FrontCapabilities,
@@ -42,24 +44,58 @@ export default function Portal() {
   const loyaltyCustomMessage = caps.disabledMessages?.loyalty?.trim() || undefined;
 
   return (
-    <section>
+    <section data-testid="page-portal">
       <h1>Min side</h1>
-      {!portalEnabled && (
-        <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />
-      )}
-      {portalEnabled && (
-        <>
-          <p>Logg inn med mobilnummer eller e-post:</p>
-          <PortalAuthForm portalCustomMessage={portalCustomMessage} />
-        </>
-      )}
+      <DesignSlot id="portal-auth" label="Innlogging" hint="Logg inn med SMS-kode eller e-post.">
+        {!portalEnabled && (
+          <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />
+        )}
+        {portalEnabled && (
+          <>
+            <p>Logg inn med mobilnummer eller e-post:</p>
+            <PortalAuthForm portalCustomMessage={portalCustomMessage} />
+          </>
+        )}
+      </DesignSlot>
 
-      <h2>Mine poeng</h2>
-      {loyaltyEnabled
-        ? <p data-testid="text-loyalty-placeholder"><em>Lojalitets-saldo og ranger vises her når du er innlogget.</em></p>
-        : <FeatureOffBanner feature="loyalty" title={loyaltyCustomMessage} />}
+      <DesignSlot id="portal-orders" label="Ordrehistorikk" hint="Liste over kundens tidligere ordrer." />
+
+      <DesignSlot id="portal-loyalty" label="Lojalitet" hint="Saldo og rangs-info når lojalitet er på.">
+        <h2>Mine poeng</h2>
+        {loyaltyEnabled
+          ? <p data-testid="text-loyalty-placeholder"><em>Lojalitets-saldo og ranger vises her når du er innlogget.</em></p>
+          : <FeatureOffBanner feature="loyalty" title={loyaltyCustomMessage} />}
+      </DesignSlot>
+
+      <DesignSlot id="portal-subscription" label="Abonnement" hint="Pause/fortsett/oppsigelse av aktivt abonnement." />
+
+      <DesignSlot id="portal-referral" label="Inviter en venn" hint="Personlig delbart bilde-kort med verve-kode.">
+        <PortalReferralCard />
+      </DesignSlot>
     </section>
   );
+}
+
+function PortalReferralCard() {
+  const [code, setCode] = useState<string | null>(null);
+  const [firstName, setFirstName] = useState<string | null>(null);
+  const [needsAuth, setNeedsAuth] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    sdk.getMyReferralCode()
+      .then((r) => { if (!cancelled) { setCode(r.code); setFirstName(r.firstName); } })
+      .catch((e) => {
+        if (cancelled) return;
+        const msg = String(e);
+        if (msg.includes("auth_required") || msg.includes("401")) setNeedsAuth(true);
+      });
+    return () => { cancelled = true; };
+  }, []);
+  if (needsAuth) {
+    return <p data-testid="text-referral-needs-auth" style={{ fontSize: 13, color: "#666" }}>Logg inn over for å se og dele din personlige verve-kode.</p>;
+  }
+  if (!code) return <p data-testid="text-referral-loading" style={{ fontSize: 13, color: "#666" }}>Henter verve-kode …</p>;
+  return <ReferralShareCard code={code} firstName={firstName} compact />;
 }
 
 function PortalAuthForm({ portalCustomMessage }: { portalCustomMessage?: string }) {
@@ -67,6 +103,29 @@ function PortalAuthForm({ portalCustomMessage }: { portalCustomMessage?: string 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [disabled, setDisabled] = useState(false);
+  const [code, setCode] = useState("");
+  const [authenticated, setAuthenticated] = useState(false);
+  async function verify() {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/customer-portal/auth-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ identifier, code }),
+      });
+      if (res.ok) {
+        setAuthenticated(true);
+        setMsg("Innlogget.");
+      } else {
+        setMsg("Feil kode.");
+      }
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function send() {
     setBusy(true);
     setMsg(null);
@@ -101,16 +160,201 @@ function PortalAuthForm({ portalCustomMessage }: { portalCustomMessage?: string 
   }
   if (disabled) return <FeatureOffBanner feature="customer_portal" title={portalCustomMessage} />;
   return (
-    <form onSubmit={(e) => { e.preventDefault(); send(); }}>
-      <input
-        type="text"
-        data-testid="input-portal-identifier"
-        value={identifier}
-        onChange={(e) => setIdentifier(e.target.value)}
-        placeholder="Mobilnummer eller e-post"
-      />
-      <button type="submit" data-testid="button-portal-send-code" disabled={busy || identifier.length < 3}>Send kode</button>
-      {msg && <p data-testid="text-portal-msg">{msg}</p>}
-    </form>
+    <>
+      <form onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <input
+          type="text"
+          data-testid="input-portal-identifier"
+          value={identifier}
+          onChange={(e) => setIdentifier(e.target.value)}
+          placeholder="Mobilnummer eller e-post"
+        />
+        <button type="submit" data-testid="button-portal-send-code" disabled={busy || identifier.length < 3}>Send kode</button>
+        {msg && <p data-testid="text-portal-msg">{msg}</p>}
+      </form>
+      {!authenticated && (
+        <form onSubmit={(e) => { e.preventDefault(); verify(); }} style={{ marginTop: 8 }}>
+          <input
+            type="text"
+            data-testid="input-portal-code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="Kode fra SMS/e-post"
+          />
+          <button type="submit" data-testid="button-portal-verify" disabled={busy || code.length < 4}>Logg inn</button>
+        </form>
+      )}
+      {authenticated && <SubscriptionPanel />}
+    </>
+  );
+}
+
+// Task #746 — abonnement-panel med oppsigelses-flyt der "Pause i stedet"
+// er primær-CTA og "Si opp" er sekundær. Pause-API finnes allerede
+// (POST /api/admin/internal-subscriptions/:id/pause), her viser vi den
+// kunde-vendte UI-flyten. Mockup bruker en hardkodet eksempel-abo siden
+// portal-API-et fortsatt er 501 i v1; når portal-token kommer, byttes
+// den hardkodede staten ut med live data.
+type FlowState = "idle" | "choosing" | "pausing" | "paused" | "cancelling" | "cancelled" | "error";
+function SubscriptionPanel() {
+  const [state, setState] = useState<FlowState>("idle");
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  // Eksempel-abonnement i påvente av at /portal/subscriptions-listen
+  // returnerer ekte data for innlogget kunde. ID-en peker mot et reelt
+  // mønster slik at API-kall hit treffer riktig route i full integrasjon.
+  const sample = {
+    id: "sub_demo_royal_tan",
+    name: "Royal Tan Betakaroten+",
+    nextBilling: "23. mai 2026",
+    price: "228 kr / mnd",
+  };
+  async function callPortalAction(path: string): Promise<boolean> {
+    try {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+        credentials: "include",
+      });
+      if (res.ok) return true;
+      const body = await res.text().catch(() => "");
+      setErrMsg(`Server svarte ${res.status}: ${body.slice(0, 160) || "(ingen body)"}`);
+      return false;
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  }
+  async function pause() {
+    setState("pausing");
+    setErrMsg(null);
+    const ok = await callPortalAction(`/api/customer-portal/subscriptions/${sample.id}/pause`);
+    setState(ok ? "paused" : "error");
+  }
+  async function cancel() {
+    setState("cancelling");
+    setErrMsg(null);
+    const ok = await callPortalAction(`/api/customer-portal/subscriptions/${sample.id}/cancel`);
+    setState(ok ? "cancelled" : "error");
+  }
+  return (
+    <div
+      data-testid="panel-subscription"
+      style={{
+        marginTop: 16,
+        padding: "12px 14px",
+        border: "1px solid #e5e5e5",
+        borderRadius: 8,
+        background: "#fafaf8",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+        <div>
+          <div style={{ fontWeight: 600 }} data-testid="text-sub-name">{sample.name}</div>
+          <div style={{ fontSize: 12, color: "#666" }} data-testid="text-sub-meta">
+            {sample.price} · neste fornying {sample.nextBilling}
+          </div>
+        </div>
+        {state === "idle" && (
+          <button
+            type="button"
+            onClick={() => setState("choosing")}
+            data-testid="button-sub-cancel"
+            style={{
+              border: "1px solid #c7c2bb",
+              background: "white",
+              padding: "6px 12px",
+              borderRadius: 6,
+              fontSize: 13,
+              cursor: "pointer",
+            }}
+          >
+            Si opp
+          </button>
+        )}
+      </div>
+
+      {state === "choosing" && (
+        <div
+          data-testid="panel-cancel-flow"
+          style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e5e5e5" }}
+        >
+          <div style={{ fontSize: 13, color: "#444", marginBottom: 10 }}>
+            Vil du ta en pause i stedet? Da beholder du planen og leveringene
+            dine, og du kan starte opp igjen når du selv vil.
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={pause}
+              disabled={state === "pausing"}
+              data-testid="button-sub-pause-primary"
+              style={{
+                background: "#1c4f3a",
+                color: "white",
+                border: 0,
+                padding: "8px 16px",
+                borderRadius: 6,
+                fontWeight: 600,
+                fontSize: 13,
+                cursor: "pointer",
+              }}
+            >
+              Sett på pause i stedet
+            </button>
+            <button
+              type="button"
+              onClick={cancel}
+              disabled={state === "cancelling"}
+              data-testid="button-sub-cancel-confirm"
+              style={{
+                background: "white",
+                color: "#666",
+                border: "1px solid #d6d2cb",
+                padding: "8px 16px",
+                borderRadius: 6,
+                fontSize: 13,
+                cursor: "pointer",
+              }}
+            >
+              Si opp likevel
+            </button>
+            <button
+              type="button"
+              onClick={() => setState("idle")}
+              data-testid="button-sub-cancel-back"
+              style={{ background: "transparent", border: 0, color: "#888", fontSize: 12, cursor: "pointer" }}
+            >
+              Avbryt
+            </button>
+          </div>
+        </div>
+      )}
+
+      {state === "error" && errMsg && (
+        <div data-testid="state-sub-error" style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e5e5e5", fontSize: 12, color: "#a33" }}>
+          Kunne ikke fullføre: {errMsg}
+        </div>
+      )}
+
+      {state === "paused" && (
+        <div
+          data-testid="state-sub-paused"
+          style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e5e5e5", fontSize: 13, color: "#1c4f3a" }}
+        >
+          Abonnementet er satt på pause. Vi tar ikke betalt før du selv starter
+          opp igjen — alt er fortsatt på plass.
+        </div>
+      )}
+
+      {state === "cancelled" && (
+        <div
+          data-testid="state-sub-cancelled"
+          style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #e5e5e5", fontSize: 13, color: "#7a3a3a" }}
+        >
+          Abonnementet er sagt opp og avsluttes ved neste periode.
+        </div>
+      )}
+    </div>
   );
 }

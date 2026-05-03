@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEscClose, ACCENTS } from "./_shell";
-import type { DiscountCodeRow } from "@/hooks/useAdminApi";
+import { useFronts, type DiscountCodeRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
 
@@ -49,6 +49,9 @@ interface SkaperState {
   isActive: boolean;
   stackable: boolean;
   channels: Set<string>;
+  frontId: string;
+  scope: "all" | "products" | "categories";
+  scopeIds: string;
 }
 
 const buildInitial = (record?: DiscountCodeRow): SkaperState => ({
@@ -65,6 +68,9 @@ const buildInitial = (record?: DiscountCodeRow): SkaperState => ({
   isActive: record?.isActive ?? true,
   stackable: record?.stackable ?? false,
   channels: new Set(record?.channels ?? ["nettsted"]),
+  frontId: record?.frontId ?? "",
+  scope: record?.scope ?? "all",
+  scopeIds: (record?.scopeIds ?? []).join(", "),
 });
 
 function generateCode(): string {
@@ -88,6 +94,9 @@ function buildPayload(s: SkaperState) {
     stackable: s.stackable,
     channels: Array.from(s.channels),
     audience: s.audience || null,
+    frontId: s.frontId || null,
+    scope: s.scope,
+    scopeIds: s.scopeIds.split(",").map((v) => v.trim()).filter(Boolean),
   };
 }
 
@@ -105,6 +114,8 @@ export function RabattSkaperOverlay({
   const [state, setState] = useState<SkaperState>(() => buildInitial(record));
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const isEdit = Boolean(record);
+  const frontsQ = useFronts();
+  const fronts = frontsQ.data ?? [];
 
   const update = <K extends keyof SkaperState>(key: K, value: SkaperState[K]) => {
     setState((prev) => ({ ...prev, [key]: value }));
@@ -119,6 +130,15 @@ export function RabattSkaperOverlay({
     });
   };
 
+  // Task #793 — RabattSkaper bruker `/api/admin/discount-codes` (legacy
+  // `discount_codes`-tabell) og IKKE den nyere `/api/admin/discounts`
+  // (`discount_definitions`). Begrunnelse: discount_codes er den kanoniske
+  // tabellen for kupongkoder med unik `code`-constraint, audit-logging via
+  // `logAudit`, og role/section-permissions (`requireSection("salg")` +
+  // `requireEditPermission`/`requireDeletePermission`) som vi vil beholde
+  // for kasse-integrasjonen. discount_definitions er en parallell, mer
+  // multi-tenant orientert modell som per nå kun brukes av admin-CRUD og
+  // ikke er koblet inn i checkout-flyten.
   const saveMutation = useMutation({
     mutationFn: async (payload: ReturnType<typeof buildPayload>) => {
       const url = isEdit ? `/api/admin/discount-codes/${record!.id}` : "/api/admin/discount-codes";
@@ -349,6 +369,52 @@ export function RabattSkaperOverlay({
                 <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${state.isActive ? "left-[18px]" : "left-0.5"}`} />
               </button>
             </div>
+
+            {/* Målretting: bind koden til en front og/eller utvalgte produkter/kategorier */}
+            <div className="grid grid-cols-2 gap-3" data-testid="section-rabatt-targeting">
+              <div>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Front</label>
+                <select
+                  value={state.frontId}
+                  onChange={(e) => update("frontId", e.target.value)}
+                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
+                  data-testid="select-front"
+                >
+                  <option value="">Alle fronter</option>
+                  {fronts.map((f) => (
+                    <option key={f.id} value={f.id}>{f.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">Gjelder for</label>
+                <select
+                  value={state.scope}
+                  onChange={(e) => update("scope", e.target.value as SkaperState["scope"])}
+                  className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2 bg-white"
+                  data-testid="select-scope"
+                >
+                  <option value="all">Alle produkter</option>
+                  <option value="products">Utvalgte produkter</option>
+                  <option value="categories">Utvalgte kategorier</option>
+                </select>
+              </div>
+            </div>
+            {state.scope !== "all" && (
+              <div>
+                <label className="text-[11px] tracking-wider text-slate-500 uppercase">
+                  {state.scope === "products" ? "Produkt-IDer (komma-separert)" : "Kategori-IDer (komma-separert)"}
+                </label>
+                <input
+                  type="text"
+                  value={state.scopeIds}
+                  onChange={(e) => update("scopeIds", e.target.value)}
+                  placeholder={state.scope === "products" ? "prod_abc, prod_xyz" : "cat_abc, cat_xyz"}
+                  className="mt-1 w-full text-sm font-mono border border-slate-200 rounded-md px-3 py-2"
+                  data-testid="input-scope-ids"
+                />
+              </div>
+            )}
 
             <div>
               <label className="text-[11px] tracking-wider text-slate-500 uppercase">Kanaler</label>

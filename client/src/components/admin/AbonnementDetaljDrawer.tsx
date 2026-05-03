@@ -26,6 +26,10 @@ import {
   useSkipNextSubscriptionDetail,
   useCancelSubscriptionDetail,
   useChangeSubscriptionPlan,
+  useSwapSubscriptionPlan,
+  fetchSwapPlanPreview,
+  type SwapPreviewResponse,
+  type SwapTiming,
   useSetNextBilling,
   useOverrideNextPrice,
   type InternalSubscriptionDetail,
@@ -119,6 +123,7 @@ const EVENT_META: Record<string, { label: string; icon: string; color: string }>
   cancelled:            { label: "Kansellert",              icon: "✖",  color: "bg-rose-100 text-rose-700" },
   cancel_at_period_end: { label: "Sagt opp v/periodeslutt", icon: "⏳",  color: "bg-orange-100 text-orange-700" },
   plan_changed:         { label: "Plan-bytte",              icon: "↺",  color: "bg-violet-100 text-violet-700" },
+  plan_swapped:         { label: "Plan-swap (pro-rata)",    icon: "⇄",  color: "bg-violet-100 text-violet-700" },
   next_billing_set:     { label: "Fornyings-dato endret",   icon: "📅", color: "bg-indigo-100 text-indigo-700" },
   price_overridden:     { label: "Pris-overstyring",        icon: "₪",  color: "bg-fuchsia-100 text-fuchsia-700" },
   renewal_created:      { label: "Fornying opprettet",      icon: "✓",  color: "bg-emerald-100 text-emerald-700" },
@@ -390,6 +395,134 @@ function ChangePlanModal({
   );
 }
 
+// Swap-plan modal: pro-rata preview + immediate/at-next-renewal toggle.
+function SwapPlanModal({
+  open, onClose, onConfirm, busy, currentPlanId, subscriptionId, plans,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: (planId: string, timing: SwapTiming) => void;
+  busy: boolean;
+  currentPlanId: string | null;
+  subscriptionId: string;
+  plans: { id: string; name: string; basePrice: number; cycleFrequencyUnit: string; cycleFrequencyValue: number; status?: string | null }[];
+}) {
+  const candidates = useMemo(
+    () => plans.filter((p) => (p.status ?? "active") === "active" && p.id !== currentPlanId),
+    [plans, currentPlanId],
+  );
+  const [selected, setSelected] = useState<string>("");
+  const [timing, setTiming] = useState<SwapTiming>("at_next_renewal");
+  const [preview, setPreview] = useState<SwapPreviewResponse | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setSelected(candidates[0]?.id ?? "");
+      setTiming("at_next_renewal");
+      setPreview(null);
+      setPreviewError(null);
+    }
+  }, [open, candidates]);
+
+  useEffect(() => {
+    if (!open || !selected) { setPreview(null); return; }
+    let cancelled = false;
+    setPreviewing(true);
+    setPreviewError(null);
+    fetchSwapPlanPreview(subscriptionId, selected)
+      .then((p) => { if (!cancelled) setPreview(p); })
+      .catch((err: Error) => { if (!cancelled) setPreviewError(err.message); })
+      .finally(() => { if (!cancelled) setPreviewing(false); });
+    return () => { cancelled = true; };
+  }, [open, selected, subscriptionId]);
+
+  if (!open) return null;
+  return (
+    <AlertDialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <AlertDialogContent data-testid="modal-swap-plan">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Bytt plan med pro-rata</AlertDialogTitle>
+          <AlertDialogDescription>
+            Velg ny plan og tidspunkt. Pro-rata-forhåndsvisningen viser ubrukt kreditt fra inneværende periode og hva kunden vil bli belastet ved neste fornying.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {candidates.length === 0 ? (
+          <div className="text-sm text-slate-500" data-testid="text-no-swap-plans">Ingen andre aktive planer å bytte til.</div>
+        ) : (
+          <div className="space-y-3">
+            <div>
+              <label className="text-[11px] uppercase tracking-wider text-slate-500 block mb-1">Ny plan</label>
+              <select
+                value={selected}
+                onChange={(e) => setSelected(e.target.value)}
+                className="text-sm border border-slate-200 rounded-md px-3 py-1.5 w-full"
+                data-testid="select-swap-plan"
+              >
+                {candidates.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} — {oreToKr(p.basePrice)} / {periodLabel(p.cycleFrequencyUnit, p.cycleFrequencyValue)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] uppercase tracking-wider text-slate-500 block mb-1">Tidspunkt</label>
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    checked={timing === "at_next_renewal"}
+                    onChange={() => setTiming("at_next_renewal")}
+                    data-testid="radio-swap-next-renewal"
+                  />
+                  Fra neste fornying — beholder dato, oppdaterer plan/pris
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    checked={timing === "immediate"}
+                    onChange={() => setTiming("immediate")}
+                    data-testid="radio-swap-immediate"
+                  />
+                  Umiddelbart — bruker ubrukt kreditt og resetter neste fornying
+                </label>
+              </div>
+            </div>
+            <div className="rounded-md border border-slate-200 bg-slate-50/60 p-3 text-[12px]" data-testid="text-swap-preview">
+              <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1">Pro-rata</div>
+              {previewing && <div className="text-slate-500">Beregner…</div>}
+              {previewError && <div className="text-rose-600">Kunne ikke hente forhåndsvisning: {previewError}</div>}
+              {preview && !previewing && (
+                <div className="space-y-1 tabular-nums">
+                  <div className="flex justify-between"><span className="text-slate-500">Dager igjen i syklus</span><span>{preview.proration.daysRemaining} / {preview.proration.cycleDays}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Ubrukt kreditt</span><span data-testid="text-swap-credit">{oreToKr(preview.proration.unusedCreditOre)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-500">Ny plan</span><span>{oreToKr(preview.proration.newChargeOre)}</span></div>
+                  <div className="flex justify-between font-semibold border-t border-slate-200 pt-1 mt-1"><span className="text-slate-700">{timing === "immediate" ? "Belastes ved neste fornying" : "Belastes ved neste fornying (vanlig pris)"}</span><span data-testid="text-swap-net">{oreToKr(timing === "immediate" ? preview.proration.netChargeOre : preview.proration.newChargeOre)}</span></div>
+                  {preview.proration.forfeitedCreditOre > 0 && timing === "immediate" && (
+                    <div className="text-[11px] text-amber-700 mt-1">Kreditten ({oreToKr(preview.proration.forfeitedCreditOre)}) overstiger ny plan-pris og bortfaller.</div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel data-testid="btn-cancel-swap-plan">Avbryt</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={busy || !selected || candidates.length === 0}
+            onClick={() => onConfirm(selected, timing)}
+            data-testid="btn-confirm-swap-plan"
+          >
+            {busy ? "Bytter…" : "Bekreft bytte"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 function SetNextBillingModal({
   open, onClose, onConfirm, busy, current,
 }: { open: boolean; onClose: () => void; onConfirm: (iso: string) => void; busy: boolean; current: string | null }) {
@@ -541,6 +674,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
   const skipM = useSkipNextSubscriptionDetail();
   const cancelM = useCancelSubscriptionDetail();
   const changePlanM = useChangeSubscriptionPlan();
+  const swapPlanM = useSwapSubscriptionPlan();
   const setNextBillingM = useSetNextBilling();
   const overridePriceM = useOverrideNextPrice();
 
@@ -548,6 +682,7 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
   const [cancelOpen, setCancelOpen] = useState(false);
   const [skipOpen, setSkipOpen] = useState(false);
   const [changeOpen, setChangeOpen] = useState(false);
+  const [swapOpen, setSwapOpen] = useState(false);
   const [nextBillingOpen, setNextBillingOpen] = useState(false);
   const [overrideOpen, setOverrideOpen] = useState(false);
 
@@ -684,6 +819,13 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
                     testId="btn-action-change-plan"
                   >
                     ↺ Bytt plan…
+                  </ActionButton>
+                  <ActionButton
+                    onClick={() => setSwapOpen(true)}
+                    disabled={isCancelled}
+                    testId="btn-action-swap-plan"
+                  >
+                    ⇄ Swap (pro-rata)…
                   </ActionButton>
                   <ActionButton
                     onClick={() => setNextBillingOpen(true)}
@@ -934,6 +1076,21 @@ export function AbonnementDetaljDrawer({ id, customerName: customerNameProp, onC
             onConfirm={async (newPlanId) => {
               await runMutation("Plan byttet", () => changePlanM.mutateAsync({ id, newPlanId }));
               setChangeOpen(false);
+            }}
+          />
+          <SwapPlanModal
+            open={swapOpen}
+            onClose={() => setSwapOpen(false)}
+            busy={swapPlanM.isPending}
+            currentPlanId={sub.planId}
+            subscriptionId={id}
+            plans={plansQ.data ?? []}
+            onConfirm={async (newPlanId, timing) => {
+              await runMutation(
+                timing === "immediate" ? "Plan byttet umiddelbart" : "Plan byttet fra neste fornying",
+                () => swapPlanM.mutateAsync({ id, newPlanId, timing }),
+              );
+              setSwapOpen(false);
             }}
           />
           <SetNextBillingModal

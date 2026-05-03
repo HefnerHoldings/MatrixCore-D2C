@@ -1,0 +1,288 @@
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ACCENTS, Card, NerveShell, StatusPill, matrixcoreNav } from "./_shell";
+import { useAdminMe } from "@/hooks/useAdminMe";
+import { fetchJson } from "@/hooks/useAdminApi";
+import {
+  ADMIN_HOME_WIDGETS,
+  defaultLayoutForRole,
+  widgetsForRole,
+  type AdminHomeWidgetKey,
+  type AdminHomeWidgetMeta,
+  type AdminRole,
+} from "@shared/feature-catalogs/admin-home-widgets";
+import { ROLE_LABELS, type UserRole } from "@shared/permissions";
+
+const accent = ACCENTS.cyan;
+
+const ROLE_TABS: AdminRole[] = ["superadmin", "admin", "marketer", "editor", "viewer"];
+
+type LayoutResponse = {
+  role: AdminRole;
+  frontId: string | null;
+  widgets: AdminHomeWidgetKey[];
+  hidden: AdminHomeWidgetKey[];
+  isDefault: boolean;
+  updatedAt: string | null;
+};
+
+async function putLayout(role: AdminRole, widgets: AdminHomeWidgetKey[]): Promise<void> {
+  const res = await fetch(`/api/admin/home/layout/${role}`, {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ widgets, hidden: [] }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Kunne ikke lagre");
+}
+
+async function resetLayout(role: AdminRole): Promise<void> {
+  const res = await fetch(`/api/admin/home/layout/${role}/reset`, { method: "POST", credentials: "include" });
+  if (!res.ok) throw new Error("Kunne ikke nullstille");
+}
+
+export default function HjemskjermOppsett() {
+  const { user } = useAdminMe();
+  const sessionRole = (user?.role ?? "viewer") as AdminRole;
+  const isPriv = sessionRole === "superadmin" || sessionRole === "admin";
+  const allowedRoles = isPriv ? ROLE_TABS : [sessionRole];
+  const [activeRole, setActiveRole] = useState<AdminRole>(sessionRole);
+  const qc = useQueryClient();
+
+  useEffect(() => {
+    if (!allowedRoles.includes(activeRole)) {
+      setActiveRole(allowedRoles[0]);
+    }
+  }, [allowedRoles, activeRole]);
+
+  const layoutQ = useQuery<LayoutResponse>({
+    queryKey: [`/api/admin/home/layout/${activeRole}`],
+    queryFn: () => fetchJson(`/api/admin/home/layout/${activeRole}`),
+    staleTime: 0,
+  });
+
+  const allowed = useMemo(() => widgetsForRole(activeRole), [activeRole]);
+  const allowedKeys = useMemo(() => new Set(allowed.map((w) => w.key)), [allowed]);
+
+  const [draft, setDraft] = useState<AdminHomeWidgetKey[]>([]);
+  useEffect(() => {
+    if (!layoutQ.data) return;
+    const next = (layoutQ.data.widgets.length > 0 ? layoutQ.data.widgets : defaultLayoutForRole(activeRole))
+      .filter((k) => allowedKeys.has(k));
+    setDraft([...next]);
+  }, [layoutQ.data, activeRole, allowedKeys]);
+
+  const available = useMemo(
+    () => allowed.filter((w) => !draft.includes(w.key)),
+    [allowed, draft],
+  );
+
+  const metaByKey = useMemo(() => {
+    const m = new Map<AdminHomeWidgetKey, AdminHomeWidgetMeta>();
+    ADMIN_HOME_WIDGETS.forEach((w) => m.set(w.key, w));
+    return m;
+  }, []);
+
+  const saveMut = useMutation({
+    mutationFn: () => putLayout(activeRole, draft),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/home/layout/${activeRole}`] });
+    },
+  });
+  const resetMut = useMutation({
+    mutationFn: () => resetLayout(activeRole),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/home/layout/${activeRole}`] });
+      setDraft([...defaultLayoutForRole(activeRole)] as AdminHomeWidgetKey[]);
+    },
+  });
+
+  const move = (idx: number, dir: -1 | 1) => {
+    setDraft((prev) => {
+      const j = idx + dir;
+      if (j < 0 || j >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(j, 0, item);
+      return next;
+    });
+  };
+  const remove = (key: AdminHomeWidgetKey) => setDraft((prev) => prev.filter((k) => k !== key));
+  const add = (key: AdminHomeWidgetKey) => setDraft((prev) => (prev.includes(key) ? prev : [...prev, key]));
+
+  // HTML5-drag-state
+  const [dragKey, setDragKey] = useState<AdminHomeWidgetKey | null>(null);
+  const onDragStart = (key: AdminHomeWidgetKey) => () => setDragKey(key);
+  const onDragOver = (overKey: AdminHomeWidgetKey) => (e: React.DragEvent) => {
+    e.preventDefault();
+    if (!dragKey || dragKey === overKey) return;
+    setDraft((prev) => {
+      const fromIdx = prev.indexOf(dragKey);
+      const toIdx = prev.indexOf(overKey);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const next = [...prev];
+      next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, dragKey);
+      return next;
+    });
+  };
+  const onDragEnd = () => setDragKey(null);
+
+  const dirty = useMemo(() => {
+    const current = layoutQ.data?.widgets ?? defaultLayoutForRole(activeRole);
+    if (current.length !== draft.length) return true;
+    return current.some((k, i) => draft[i] !== k);
+  }, [layoutQ.data, activeRole, draft]);
+
+  const nav = matrixcoreNav("hjemskjerm-oppsett");
+
+  return (
+    <NerveShell
+      brand="matrixCORE"
+      productName="MatrixCore"
+      pageCrumbs={["MatrixCore", "Innstillinger", "Hjemskjerm-oppsett"]}
+      pageTitle="Hjemskjerm-oppsett"
+      pageSubtitle="Velg og sortér widgets per rolle. Endringer gjelder alle brukere med samme rolle."
+      nav={nav}
+      accent={accent}
+      activeHub="matrixcore"
+    >
+      <div className="px-6 py-6 space-y-4" data-testid="hjemskjerm-oppsett">
+        <div className="flex items-center gap-2 flex-wrap" data-testid="role-tabs">
+          {ROLE_TABS.map((r) => {
+            const enabled = allowedRoles.includes(r);
+            const active = activeRole === r;
+            return (
+              <button
+                key={r}
+                type="button"
+                disabled={!enabled}
+                onClick={() => setActiveRole(r)}
+                className={`text-[12px] font-mono px-3 py-1.5 rounded border ${active ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"} ${enabled ? "" : "opacity-40 cursor-not-allowed"}`}
+                data-testid={`tab-role-${r}`}
+              >
+                {ROLE_LABELS[r as UserRole]}
+              </button>
+            );
+          })}
+          {!isPriv && (
+            <span className="text-[11px] text-slate-500 ml-2" data-testid="hint-role-restricted">
+              Kun admin kan lagre på vegne av andre roller.
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card
+            title={`Aktivert (${draft.length})`}
+            subtitle="Dra for å endre rekkefølgen — eller bruk pilene"
+            action={
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="text-[11px] font-mono px-2.5 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                  onClick={() => resetMut.mutate()}
+                  disabled={resetMut.isPending}
+                  data-testid="btn-reset-layout"
+                >
+                  ⟲ Tilbakestill
+                </button>
+                <button
+                  type="button"
+                  className={`text-[11px] font-mono px-2.5 py-1 rounded ${dirty ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-slate-100 text-slate-400 cursor-not-allowed"}`}
+                  onClick={() => saveMut.mutate()}
+                  disabled={!dirty || saveMut.isPending}
+                  data-testid="btn-save-layout"
+                >
+                  {saveMut.isPending ? "Lagrer…" : "Lagre"}
+                </button>
+              </div>
+            }
+          >
+            {draft.length === 0 ? (
+              <div className="text-[12px] text-slate-500" data-testid="state-active-empty">
+                Ingen widgets aktivert ennå — legg til fra panelet til høyre.
+              </div>
+            ) : (
+              <ul className="space-y-1.5" data-testid="list-active-widgets">
+                {draft.map((key, idx) => {
+                  const meta = metaByKey.get(key);
+                  return (
+                    <li
+                      key={key}
+                      draggable
+                      onDragStart={onDragStart(key)}
+                      onDragOver={onDragOver(key)}
+                      onDragEnd={onDragEnd}
+                      onDrop={(e) => e.preventDefault()}
+                      className={`flex items-center gap-2 rounded border ${dragKey === key ? "border-cyan-400 bg-cyan-50" : "border-slate-200 bg-white"} px-2.5 py-2 text-[12px] cursor-move`}
+                      data-testid={`row-active-${key}`}
+                    >
+                      <span className="text-slate-400 font-mono">⋮⋮</span>
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-slate-800 truncate">{meta?.label ?? key}</div>
+                        <div className="text-[10px] text-slate-500 truncate">{meta?.description}</div>
+                      </div>
+                      <StatusPill tone="info">{meta?.category ?? "—"}</StatusPill>
+                      <div className="flex items-center gap-0.5 ml-1">
+                        <button type="button" onClick={() => move(idx, -1)} disabled={idx === 0} className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-slate-200 disabled:opacity-30" data-testid={`btn-up-${key}`}>↑</button>
+                        <button type="button" onClick={() => move(idx, 1)} disabled={idx === draft.length - 1} className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-slate-200 disabled:opacity-30" data-testid={`btn-down-${key}`}>↓</button>
+                      </div>
+                      <button type="button" onClick={() => remove(key)} className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-slate-200 text-rose-600 hover:bg-rose-50" data-testid={`btn-remove-${key}`}>✕</button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+
+          <Card
+            title={`Tilgjengelig (${available.length})`}
+            subtitle="Klikk for å legge til på hjemskjermen"
+          >
+            {available.length === 0 ? (
+              <div className="text-[12px] text-slate-500" data-testid="state-available-empty">
+                Alle tilgjengelige widgets for denne rollen er allerede aktivert.
+              </div>
+            ) : (
+              <ul className="space-y-1.5" data-testid="list-available-widgets">
+                {available.map((meta) => (
+                  <li
+                    key={meta.key}
+                    className="flex items-center gap-2 rounded border border-slate-200 bg-white px-2.5 py-2 text-[12px]"
+                    data-testid={`row-available-${meta.key}`}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium text-slate-800 truncate">{meta.label}</div>
+                      <div className="text-[10px] text-slate-500 truncate">{meta.description}</div>
+                    </div>
+                    <StatusPill tone="info">{meta.category}</StatusPill>
+                    <button
+                      type="button"
+                      onClick={() => add(meta.key)}
+                      className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 text-white hover:bg-slate-800"
+                      data-testid={`btn-add-${meta.key}`}
+                    >
+                      + Legg til
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+
+        {saveMut.isError && (
+          <div className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2" data-testid="error-save">
+            Kunne ikke lagre: {(saveMut.error as Error).message}
+          </div>
+        )}
+        {saveMut.isSuccess && !dirty && (
+          <div className="text-[12px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-3 py-2" data-testid="status-saved">
+            Layout lagret for rollen {ROLE_LABELS[activeRole as UserRole]}.
+          </div>
+        )}
+      </div>
+    </NerveShell>
+  );
+}

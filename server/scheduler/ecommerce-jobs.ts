@@ -340,6 +340,109 @@ export async function processModelRetraining(): Promise<void> {
   }
 }
 
+// Task #748 — Win-back-køen. Plukker pending-rader fra `winback_queue`
+// hvor fire_at <= now, sender riktig template og markerer raden sent.
+// Hopper over (status=skipped) hvis abonnementet i mellomtiden er
+// reaktivert (status != cancelled OG cancelAtPeriodEnd=false), slik
+// at vi ikke spammer kunder som har angret kanselleringen.
+let lastWinbackRun = 0;
+export async function processWinbackQueue(): Promise<void> {
+  // Throttle til hvert 5. minutt — ingen grunn til å spørre DB hvert tikk.
+  const now = Date.now();
+  if (now - lastWinbackRun < 5 * 60 * 1000) return;
+  lastWinbackRun = now;
+
+  try {
+    const { winbackQueue, subscriptions, customers, orders } = await import("@shared/schema");
+    const { and, eq, lte, sql } = await import("drizzle-orm");
+    const { sendWinbackEmail } = await import("../email");
+
+    const due = await db
+      .select()
+      .from(winbackQueue)
+      .where(and(eq(winbackQueue.status, "pending"), lte(winbackQueue.fireAt, new Date())))
+      .limit(100);
+
+    for (const row of due) {
+      try {
+        const [sub] = await db.select().from(subscriptions).where(eq(subscriptions.id, row.subscriptionId)).limit(1);
+        // Win-back skal kun gå ut etter at abonnementet faktisk er
+        // kansellert. cancelAtPeriodEnd uten cancelled-status betyr
+        // at kunden fortsatt er aktiv — vent. Reaktivert (status !=
+        // cancelled OG !cancelAtPeriodEnd) skal også droppes.
+        if (!sub || sub.status !== "cancelled") {
+          await db.update(winbackQueue).set({ status: "skipped", failureReason: "subscription not cancelled" }).where(eq(winbackQueue.id, row.id));
+          continue;
+        }
+        const [cust] = await db.select().from(customers).where(eq(customers.id, row.customerId)).limit(1);
+        if (!cust?.email) {
+          await db.update(winbackQueue).set({ status: "skipped", failureReason: "no email" }).where(eq(winbackQueue.id, row.id));
+          continue;
+        }
+        // Step 3 — beregn rabatt fra kundens livsverdi (LTV) i stedet for
+        // hardkodet beløp. Tier-basert: høy LTV → høyere tilbake-tilbud.
+        // Alle beløp i øre for å matche orders.orderValue og kreditt-
+        // ledgeren (kun nye kjøp teller, ikke fornyelser).
+        let discountAmountOre: number | undefined;
+        let discountCode: string | undefined;
+        if (row.templateType === "winback_step3") {
+          const [agg] = await db
+            .select({ total: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)::int` })
+            .from(orders)
+            .where(eq(orders.customerId, row.customerId));
+          const ltvOre = agg?.total ?? 0;
+          if (ltvOre >= 200000) discountAmountOre = 40000;       // ≥2000 kr LTV → 400 kr rabatt
+          else if (ltvOre >= 50000) discountAmountOre = 20000;   // ≥500 kr LTV → 200 kr rabatt
+          else discountAmountOre = 10000;                         // ellers → 100 kr rabatt
+          discountCode = `VELKOMMEN-TILBAKE-${row.customerId.slice(0, 6).toUpperCase()}`;
+
+          // Reservér beløpet som redeemable kreditt på kunden FØR vi
+          // sender eposten — slik er koden i eposten alltid bakket av en
+          // ekte ledger-rad. Idempotent: vi sjekker først om en winback-
+          // kreditt med samme winbackQueue-id allerede er bokført.
+          try {
+            const { customerCredits } = await import("@shared/schema");
+            const creditSvc = await import("../services/credit-service");
+            const note = `Win-back-tilbud (kode ${discountCode}) winback:${row.id}`;
+            const existing = await db
+              .select({ id: customerCredits.id })
+              .from(customerCredits)
+              .where(and(eq(customerCredits.customerId, row.customerId), eq(customerCredits.kind, "winback"), eq(customerCredits.note, note)))
+              .limit(1);
+            if (existing.length === 0) {
+              await creditSvc.addCredit({
+                customerId: row.customerId,
+                amount: discountAmountOre,
+                kind: "winback",
+                note,
+              });
+            }
+          } catch (err) {
+            console.error("[Scheduler] Winback credit reservation failed:", err);
+          }
+        }
+        const ok = await sendWinbackEmail({
+          customerEmail: cust.email,
+          firstName: cust.firstName || "Kunde",
+          templateType: row.templateType as "winback_step1" | "winback_step2" | "winback_step3",
+          // Email viser kr — del på 100 fra øre.
+          discountAmount: discountAmountOre !== undefined ? Math.floor(discountAmountOre / 100) : undefined,
+          discountCode,
+        });
+        if (ok) {
+          await db.update(winbackQueue).set({ status: "sent", sentAt: new Date() }).where(eq(winbackQueue.id, row.id));
+        } else {
+          await db.update(winbackQueue).set({ status: "failed", failureReason: "email send failed" }).where(eq(winbackQueue.id, row.id));
+        }
+      } catch (err) {
+        await db.update(winbackQueue).set({ status: "failed", failureReason: String(err).slice(0, 500) }).where(eq(winbackQueue.id, row.id));
+      }
+    }
+  } catch (err) {
+    console.error("[Scheduler] Winback queue error:", err);
+  }
+}
+
 export async function processConversionRetry(): Promise<void> {
   try {
     const { retryFailedConversions } = await import("../delayed-conversion");
@@ -396,11 +499,13 @@ export async function processReviewRequests(): Promise<void> {
 
         const token = crypto.randomBytes(32).toString("base64url");
         const reviewUrl = `${baseUrl}/erfaringer?token=${token}`;
+        const videoReviewUrl = `${baseUrl}/erfaringer/video?token=${token}`;
 
         const success = await sendReviewRequestEmail({
           customerEmail: order.email,
           firstName: order.firstName,
           reviewUrl,
+          videoReviewUrl,
         });
 
         if (success) {
@@ -430,5 +535,21 @@ export async function processReviewRequests(): Promise<void> {
     console.log(`[Scheduler] Review request emails: ${sent} sent out of ${eligibleOrders.length} eligible`);
   } catch (error) {
     console.error("[Scheduler] Review request error:", error);
+  }
+}
+
+// ---------------------------------------------------------------------
+// Task #785 — try-on cleanup. Slettes både rader og objekter når
+// `expires_at` har passert (24t). Kjøres fra runQuickTasks i scheduler.
+// ---------------------------------------------------------------------
+export async function processTryOnCleanup(): Promise<void> {
+  try {
+    const { cleanupExpiredTryOnSessions } = await import("../services/try-on-service");
+    const result = await cleanupExpiredTryOnSessions();
+    if (result.deleted > 0) {
+      console.log(`[Scheduler] TryOn cleanup: ${result.deleted}/${result.scanned} sessions deleted`);
+    }
+  } catch (err) {
+    console.error("[Scheduler] TryOn cleanup error:", err);
   }
 }

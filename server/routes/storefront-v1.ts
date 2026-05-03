@@ -15,7 +15,7 @@
 // Når kontrakten endrer seg, lager vi v2 ved siden av — denne filen
 // representerer en STABIL grenseflate vi ikke skal bryte.
 
-import type { Express, Request, Response } from "express";
+import express, { type Express, type Request, type Response } from "express";
 import { z } from "zod";
 import crypto from "crypto";
 // Vi importerer singleton-instansen, ikke `* as storage` — sistnevnte
@@ -43,6 +43,9 @@ import {
   orderConfirmationResponse,
   reviewListResponse,
   reviewSubmitRequest,
+  reorderLookupResponse,
+  reorderConfirmRequest,
+  reorderConfirmResponse,
   landingPage as landingPageSchema,
   consentRequest,
   trackingEventRequest,
@@ -54,6 +57,89 @@ import {
 } from "@shared/contracts/storefront-v1";
 import { listFrontFeatures } from "../services/front-features";
 import { STOREFRONT_FEATURE_CATALOG } from "@shared/schema";
+import { db } from "../db";
+import { eq, inArray } from "drizzle-orm";
+import { bundles as bundlesTable, bundleComponents } from "@shared/schema";
+import { productInventory } from "@shared/schema";
+import { products as productsTable } from "@shared/schema";
+import { subscriptions as subscriptionsTable } from "@shared/schema";
+import { and, sql } from "drizzle-orm";
+import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
+import { readConversionConfig, readConversionConfigWithMeta } from "./conversion-config";
+import { getOrCreateReferralCode } from "../services/referral-service";
+import { signReferralToken, verifyReferralToken } from "../services/referral-token";
+import {
+  bundleListResponse,
+  exitIntentConfig,
+  exitIntentLeadRequest,
+  exitIntentLeadResponse,
+  segmentHeroResponse,
+  segmentKey as segmentKeySchema,
+  quizAnswerSubmitRequest,
+  quizAnswerSubmitResponse,
+  quizPublicResponse,
+  quizStartRequest,
+  quizStartResponse,
+  type ExitIntentConfig,
+  type SegmentHeroVariant,
+  type QuizConfig,
+  type QuizDefinition,
+  type QuizRecommendation,
+} from "@shared/contracts/storefront-v1";
+import { quizAnswers as quizAnswersTable, quizStarts as quizStartsTable } from "@shared/schema";
+import { ensureQuizStartsTable } from "../services/quiz-starts-ensure";
+import { ensureQuizAnswersTable } from "../services/quiz-answers-ensure";
+import { ensureLiveShoppingTables } from "../services/live-shopping-ensure";
+import { liveShows as liveShowsTable, liveShowProducts as liveShowProductsTable, liveShowEvents as liveShowEventsTable } from "@shared/schema";
+import { liveShowPublic, liveShowEventRequest, liveShowEventResponse, liveShowLiveResponse, LIVE_SHOW_CHAT_MAX, LIVE_SHOW_EMOJI_MAX } from "@shared/contracts/storefront-v1";
+import { desc, gte } from "drizzle-orm";
+import { isFrontFeatureEnabled } from "../services/front-features";
+import { issueQuizOffer } from "../services/quiz-funnel";
+import type { QuizDiscountAward } from "@shared/contracts/storefront-v1";
+import {
+  referralTrackingEvents,
+  REFERRAL_TRACKING_CHANNELS,
+  REFERRAL_TRACKING_EVENT_NAMES,
+  type ReferralTrackingChannel,
+  type ReferralTrackingEventName,
+} from "@shared/schema";
+import { ensureReferralTrackingEventsTable } from "../services/referral-tracking-events-ensure";
+import {
+  referralSharePayloadResponse,
+  referralMyCodeResponse,
+  tryOnCreateRequest,
+  tryOnCreateResponse,
+  tryOnSessionView as tryOnSessionViewSchema,
+} from "@shared/contracts/storefront-v1";
+import {
+  renderReferralCard,
+  DEFAULT_TEMPLATE,
+  type ReferralCardTemplate,
+} from "../services/referral-card-renderer";
+import {
+  createTryOnSession,
+  getTryOnSessionView,
+  TryOnError,
+} from "../services/try-on-service";
+
+const DEFAULT_EXIT_INTENT: ExitIntentConfig = {
+  enabled: false,
+  title: "Trenger du å tenke litt?",
+  body: "Få 10 % rabatt-kode på e-post — eller la AI-assistenten svare på spørsmål.",
+  kind: "discount",
+  ctaLabel: "Send meg rabattkoden",
+  dismissLabel: "Nei takk",
+  discountCode: "TENK10",
+  aiHandlerUrl: null,
+};
+
+const DEFAULT_HERO_ANONYMOUS: SegmentHeroVariant = {
+  title: "Velkommen — bygg din bronse uten sol",
+  body: "Naturlig brunfarge på 24 timer. Fri retur i 30 dager.",
+  ctaLabel: "Se utvalget",
+  ctaHref: "/kategori/self-tan",
+  trust: "Trygg betaling · 4,8/5 fra 1 240 kunder",
+};
 
 const base = STOREFRONT_API_BASE;
 
@@ -532,6 +618,180 @@ export function registerStorefrontV1Routes(app: Express): void {
     },
   );
 
+  // ---------------------------------------------------------------
+  // (h) Konvertering: bundles, exit-intent, segment-hero
+  // ---------------------------------------------------------------
+
+  // GET /bundles?productSku=… — aktive bundles, valgfritt filtrert til
+  // de som inneholder gitt komponent-SKU (bruker på produktsiden).
+  // Joiner inn produkt-id, navn og pris fra `product_inventory` så
+  // BundleBlock kan vise pen tekst og rabatt-prosent uten ekstra kall.
+  app.get(
+    `${base}/bundles`,
+    requireFrontFeature("bundles"),
+    async (req: Request, res: Response) => {
+      try {
+        await ensureInventoryExtTables();
+        const productSkuFilter = typeof req.query.productSku === "string" && req.query.productSku.trim()
+          ? req.query.productSku.trim()
+          : null;
+        const productIdFilter = typeof req.query.productId === "string" && req.query.productId.trim()
+          ? req.query.productId.trim()
+          : null;
+
+        const allBundles = await db.select().from(bundlesTable).where(eq(bundlesTable.status, "active"));
+        if (allBundles.length === 0) return ok(res, bundleListResponse, { bundles: [] });
+
+        const ids = allBundles.map((b) => b.id);
+        const allComponents = await db.select().from(bundleComponents).where(inArray(bundleComponents.bundleId, ids));
+
+        const componentSkus = Array.from(new Set(allComponents.map((c) => c.componentSku)));
+        const inventoryRows = componentSkus.length
+          ? await db.select().from(productInventory).where(inArray(productInventory.sku, componentSkus))
+          : [];
+        const invBySku = new Map(inventoryRows.map((r) => [r.sku, r]));
+
+        const componentsByBundle = new Map<string, typeof allComponents>();
+        for (const c of allComponents) {
+          const arr = componentsByBundle.get(c.bundleId) ?? [];
+          arr.push(c);
+          componentsByBundle.set(c.bundleId, arr);
+        }
+
+        let mapped = allBundles.map((b) => {
+          const comps = componentsByBundle.get(b.id) ?? [];
+          return {
+            id: b.id,
+            bundleSku: b.bundleSku,
+            name: b.name,
+            description: b.description ?? null,
+            bundlePriceMinor: b.priceOre ?? null,
+            currency: "NOK",
+            components: comps.map((c) => {
+              const inv = invBySku.get(c.componentSku);
+              return {
+                componentSku: c.componentSku,
+                quantity: c.quantity,
+                productId: inv?.productId ?? null,
+                name: inv?.productName ?? null,
+                unitPriceMinor: inv?.priceOre ?? null,
+              };
+            }),
+          };
+        });
+
+        // Filtrer på produkt-id (foretrukket — fronten kjenner ikke SKU)
+        // ved å først løse opp alle SKU-er som hører til det produktet
+        // gjennom productInventory.product_id, så matche mot bundle-
+        // komponentene. Faller tilbake til SKU-filter for kompatibilitet.
+        if (productIdFilter) {
+          const skuRows = await db
+            .select({ sku: productInventory.sku })
+            .from(productInventory)
+            .where(eq(productInventory.productId, productIdFilter));
+          const skus = new Set(skuRows.map((r) => r.sku));
+          if (skus.size === 0) {
+            mapped = [];
+          } else {
+            mapped = mapped.filter((b) => b.components.some((c) => skus.has(c.componentSku)));
+          }
+        } else if (productSkuFilter) {
+          mapped = mapped.filter((b) => b.components.some((c) => c.componentSku === productSkuFilter));
+        }
+
+        res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
+        ok(res, bundleListResponse, { bundles: mapped });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /bundles feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // GET /exit-intent — overlay-konfig (admin-konfigurerbar). Hvis fronten
+  // ikke har egen rad, bruker vi global default → og hvis ingen finnes,
+  // returnerer vi `enabled:false` så fronten skjuler overlayet.
+  app.get(
+    `${base}/exit-intent`,
+    requireFrontFeature("exit_intent"),
+    async (req: Request, res: Response) => {
+      try {
+        const stored = await readConversionConfig(frontIdOf(req), "exit_intent");
+        const parsed = stored ? exitIntentConfig.safeParse(stored) : null;
+        const data = parsed && parsed.success ? parsed.data : DEFAULT_EXIT_INTENT;
+        res.set("Cache-Control", "private, max-age=30");
+        ok(res, exitIntentConfig, data);
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /exit-intent feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // GET /segment-hero — server-side segment-klassifisering + hero-varianter.
+  // Vi leser `mc_segment`-cookien fra request (forwarded via SDK
+  // `credentials:'include'`) eller `?segment=`-query (admin-preview).
+  // Klienten får tilbake både den valgte segment-strengen OG alle
+  // varianter slik at den kan rendre umiddelbart uten flicker.
+  app.get(
+    `${base}/segment-hero`,
+    requireFrontFeature("segment_personalization"),
+    async (req: Request, res: Response) => {
+      try {
+        const stored = await readConversionConfig(frontIdOf(req), "segment_hero") as
+          | { enabled?: boolean; variants?: Record<string, SegmentHeroVariant | null> }
+          | null;
+        const variants = {
+          anonymous: stored?.variants?.anonymous ?? DEFAULT_HERO_ANONYMOUS,
+          returning: stored?.variants?.returning ?? null,
+          subscriber: stored?.variants?.subscriber ?? null,
+        };
+        const enabled = stored?.enabled !== false;
+
+        // Server-side klassifisering, prioritert:
+        //   1. Aktiv kunde-sesjon med aktivt abonnement → "subscriber".
+        //      Dette overstyrer cookie/query siden det er autoritativt.
+        //   2. Eksplisitt admin-preview ?segment=… for redaktør-flyt.
+        //   3. mc_segment-cookie fra forrige besøk (returnerende).
+        //   4. Default "anonymous".
+        let segment: "anonymous" | "returning" | "subscriber" = "anonymous";
+
+        const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+        if (customerId) {
+          try {
+            const activeSub = await db
+              .select({ id: subscriptionsTable.id })
+              .from(subscriptionsTable)
+              .where(and(
+                eq(subscriptionsTable.customerId, customerId),
+                inArray(subscriptionsTable.status, ["active", "trialing"]),
+              ))
+              .limit(1);
+            if (activeSub.length > 0) segment = "subscriber";
+            else segment = "returning";
+          } catch (err) {
+            logger.warn("StorefrontV1", "segment-hero: subscription-oppslag feilet", { error: String(err) });
+          }
+        }
+
+        if (segment === "anonymous") {
+          const cookieHeader = req.headers.cookie ?? "";
+          const cookieSeg = /(?:^|;\s*)mc_segment=([^;]+)/.exec(cookieHeader)?.[1] ?? null;
+          const querySeg = typeof req.query.segment === "string" ? req.query.segment : null;
+          const candidate = querySeg || (cookieSeg ? decodeURIComponent(cookieSeg) : null);
+          const validated = candidate ? segmentKeySchema.safeParse(candidate) : null;
+          if (validated && validated.success) segment = validated.data;
+        }
+
+        res.set("Cache-Control", "private, max-age=30");
+        ok(res, segmentHeroResponse, { segment, enabled, variants });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /segment-hero feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
   // -----------------------------------------------------------------
   // (b) Checkout / ordre — proxy til eksisterende endepunkter
   // -----------------------------------------------------------------
@@ -539,12 +799,105 @@ export function registerStorefrontV1Routes(app: Express): void {
   app.post(`${base}/checkout/drafts`, async (req, res) => {
     const parsed = checkoutDraftRequest.safeParse(req.body);
     if (!parsed.success) return badRequest(res, "Ugyldig checkout-draft", parsed.error.issues);
-    // V1-stub: returnerer en draftId klient kan bruke til submit; selve
-    // pris-beregningen holdes i admin-domenet (se /api/checkout/* legacy).
     const draftId = `draft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const totalMinor = parsed.data.lines.reduce(
-      (sum, l) => sum + (l.unitPriceMinor ?? 0) * l.qty, 0,
-    );
+
+    // Autoritativ re-prising av bundle-linjer:
+    //   1. Grupper lines på `bundleInstanceId` (én per "Legg alle"-trykk).
+    //      Linjer uten instans-id behandles som vanlige produkt-linjer.
+    //   2. For hver gruppe slår vi opp bundle + bundleComponents i DB,
+    //      og krever at innsendte (componentSku, qty) matcher konfigurert
+    //      sammensetning eksakt. Mismatch ⇒ 400.
+    //   3. Hver gyldig bundle-instans legger `bundles.priceOre` til
+    //      summen — så to instanser av samme bundle prises to ganger.
+    //   4. Manglende eller inaktive bundleId ⇒ 400 (vi nekter å re-bruke
+    //      klientens unitPriceMinor for noe som hevder å være et bundle).
+    const lines = parsed.data.lines;
+
+    type BundleGroup = { bundleId: string; lines: typeof lines };
+    const bundleGroups = new Map<string, BundleGroup>();
+    const standaloneLines: typeof lines = [];
+    for (const l of lines) {
+      if (l.bundleInstanceId && l.bundleId) {
+        const g = bundleGroups.get(l.bundleInstanceId);
+        if (g) {
+          if (g.bundleId !== l.bundleId) {
+            return badRequest(res, "Bundle-instans inneholder linjer fra ulike bundles", { bundleInstanceId: l.bundleInstanceId });
+          }
+          g.lines.push(l);
+        } else {
+          bundleGroups.set(l.bundleInstanceId, { bundleId: l.bundleId, lines: [l] });
+        }
+      } else if (l.bundleId || l.bundleInstanceId) {
+        return badRequest(res, "Bundle-linje mangler bundleId eller bundleInstanceId", {
+          productId: l.productId,
+        });
+      } else {
+        standaloneLines.push(l);
+      }
+    }
+
+    let bundlePriceTotal = 0;
+    if (bundleGroups.size > 0) {
+      const uniqueBundleIds = Array.from(new Set(Array.from(bundleGroups.values()).map((g) => g.bundleId)));
+      let bundleRows: { id: string; priceOre: number | null; status: string }[] = [];
+      let componentRows: { bundleId: string; componentSku: string; quantity: number }[] = [];
+      try {
+        bundleRows = await db
+          .select({ id: bundlesTable.id, priceOre: bundlesTable.priceOre, status: bundlesTable.status })
+          .from(bundlesTable)
+          .where(inArray(bundlesTable.id, uniqueBundleIds));
+        componentRows = await db
+          .select({ bundleId: bundleComponents.bundleId, componentSku: bundleComponents.componentSku, quantity: bundleComponents.quantity })
+          .from(bundleComponents)
+          .where(inArray(bundleComponents.bundleId, uniqueBundleIds));
+      } catch (err) {
+        logger.error("StorefrontV1", "checkout/drafts: bundle DB-oppslag feilet", { error: String(err) });
+        return res.status(500).json({ error: "internal_error" });
+      }
+      const bundleById = new Map(bundleRows.map((r) => [r.id, r]));
+      const componentsByBundle = new Map<string, { componentSku: string; quantity: number }[]>();
+      for (const c of componentRows) {
+        const arr = componentsByBundle.get(c.bundleId) ?? [];
+        arr.push({ componentSku: c.componentSku, quantity: c.quantity });
+        componentsByBundle.set(c.bundleId, arr);
+      }
+
+      for (const [instanceId, group] of bundleGroups) {
+        const b = bundleById.get(group.bundleId);
+        if (!b || b.status !== "active" || typeof b.priceOre !== "number") {
+          return badRequest(res, "Ukjent eller inaktivt bundle", { bundleId: group.bundleId, bundleInstanceId: instanceId });
+        }
+        const expected = componentsByBundle.get(group.bundleId) ?? [];
+        if (expected.length === 0) {
+          return badRequest(res, "Bundle har ingen komponenter konfigurert", { bundleId: group.bundleId });
+        }
+        // Bygg multimap "expected SKU → qty" og "submitted SKU → qty";
+        // krev nøyaktig samme nøkler og tall.
+        const expectedMap = new Map<string, number>();
+        for (const c of expected) expectedMap.set(c.componentSku, (expectedMap.get(c.componentSku) ?? 0) + c.quantity);
+        const submittedMap = new Map<string, number>();
+        for (const l of group.lines) submittedMap.set(l.productId, (submittedMap.get(l.productId) ?? 0) + l.qty);
+        if (expectedMap.size !== submittedMap.size) {
+          return badRequest(res, "Bundle-komponenter matcher ikke konfigurasjonen", { bundleId: group.bundleId, bundleInstanceId: instanceId });
+        }
+        for (const [sku, qty] of expectedMap) {
+          if (submittedMap.get(sku) !== qty) {
+            return badRequest(res, "Bundle-komponenter matcher ikke konfigurasjonen", {
+              bundleId: group.bundleId,
+              bundleInstanceId: instanceId,
+              componentSku: sku,
+              expectedQty: qty,
+              submittedQty: submittedMap.get(sku) ?? 0,
+            });
+          }
+        }
+        bundlePriceTotal += b.priceOre;
+      }
+    }
+
+    const standaloneTotal = standaloneLines.reduce((s, l) => s + (l.unitPriceMinor ?? 0) * l.qty, 0);
+    const totalMinor = bundlePriceTotal + standaloneTotal;
+
     ok(res, checkoutDraftResponse, {
       draftId,
       totalMinor,
@@ -586,6 +939,9 @@ export function registerStorefrontV1Routes(app: Express): void {
       landingPage: v.utm?.landingPage ?? null,
       gclid: v.utm?.gclid ?? null,
       fbclid: v.utm?.fbclid ?? null,
+      // Rabattkode forwardes rå; legacy /api/order/create slår opp,
+      // re-validerer og innløser usesCount inne i ordre-transaksjonen.
+      discountCode: v.discountCode ?? null,
     };
 
     const legacy = await callLegacy(app, req, {
@@ -633,6 +989,38 @@ export function registerStorefrontV1Routes(app: Express): void {
     const v1Status: "pending" | "fraud_held" | "confirmed" =
       lb.fraudHeld ? "fraud_held" : "pending";
 
+    // Task #820 — autoritativ live-shopping conversion: hvis ordren ble
+    // initiert fra et live-show, slår vi opp showet på (frontId, slug)
+    // og skriver én `buy_completed`-event med verifisert orderId og
+    // totalMinor. Best-effort — feil her skal aldri blokkere kjøpet.
+    if (v.liveShowSlug && lb.localOrderId) {
+      try {
+        const reqFrontId = frontIdOf(req);
+        if (reqFrontId) {
+          await ensureLiveShoppingTables();
+          const [show] = await db.select({ id: liveShowsTable.id, status: liveShowsTable.status })
+            .from(liveShowsTable)
+            .where(and(eq(liveShowsTable.frontId, reqFrontId), eq(liveShowsTable.slug, v.liveShowSlug)));
+          if (show && show.status !== "draft" && show.status !== "archived") {
+            const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId ?? null;
+            await db.insert(liveShowEventsTable).values({
+              showId: show.id,
+              frontId: reqFrontId,
+              kind: "buy_completed",
+              productSlug: null,
+              visitorId: null,
+              customerId,
+              orderId: lb.localOrderId,
+              amountMinor: totalMinor || null,
+              metadata: null,
+            });
+          }
+        }
+      } catch (err) {
+        logger.warn("StorefrontV1", "live-shopping buy_completed-event feilet", { error: String(err) });
+      }
+    }
+
     ok(res, checkoutSubmitResponse, {
       orderId: lb.localOrderId,
       orderNumber,
@@ -658,10 +1046,33 @@ export function registerStorefrontV1Routes(app: Express): void {
         totalMinor: Math.round(Number(order.orderValue ?? 0) * 100),
         currency: "NOK",
         customer: {
+          customerId: order.customerId ?? null,
           firstName: order.firstName ?? "",
           lastName: order.lastName ?? "",
           email: order.email ?? "",
         },
+        // Stateless eierskapsbevis for /referral/me?orderId=...
+        // Bare den som har sett ordrebekreftelsen (har orderId) får
+        // også et signert token som beviser at klienten kjenner ordren.
+        referralToken: signReferralToken(order.id),
+        // Task #805 — kundens permanente verve-kode. Hentes (eller
+        // opprettes idempotent som backstop hvis checkout-hooken ikke
+        // fikk satt en) fra `referrals`-tabellen. Best-effort: feil her
+        // skal ikke bryte ordre-bekreftelsen, da viser vi bare ingen
+        // kode og klienten kan eventuelt fall back til /referral/me.
+        ...(await (async () => {
+          if (!order.customerId) return {};
+          try {
+            const { code } = await getOrCreateReferralCode(order.customerId);
+            return { referralCode: code };
+          } catch (err) {
+            logger.warn("StorefrontV1", "Kunne ikke hente referral-kode for ordrebekreftelse", {
+              orderId: order.id,
+              error: String(err),
+            });
+            return {};
+          }
+        })()),
         lines: items.map((it) => ({
           productSlug: null,
           name: it.productName ?? "",
@@ -821,6 +1232,83 @@ export function registerStorefrontV1Routes(app: Express): void {
   );
 
   // -----------------------------------------------------------------
+  // (e2) Exit-intent lead-capture — gated på exit_intent
+  // -----------------------------------------------------------------
+  //
+  // Tar imot e-post fra exit-intent-overlayet, validerer den, lager en
+  // marketing-samtykke-rad i `consent_log` (slik at admin har audit-spor
+  // på at brukeren faktisk samtykket til markedsførings-kontakt) og
+  // returnerer den admin-konfigurerte rabattkoden tilbake til klienten.
+  // Klienten kan da vise koden umiddelbart; e-post-utsending kan kobles
+  // på senere via samme endpoint uten kontrakts-endring.
+  app.post(
+    `${base}/exit-intent/lead`,
+    requireFrontFeature("exit_intent"),
+    async (req: Request, res: Response) => {
+      const parsed = exitIntentLeadRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig lead", parsed.error.issues);
+      const { email, code } = parsed.data;
+
+      // Hent admin-konfigurert kode hvis fronten ikke sendte med (gjør
+      // klienten authoritative-by-default men sikrer at server alltid
+      // svarer med en kode hvis admin har konfigurert én).
+      let resolvedCode: string | null = code ?? null;
+      try {
+        const stored = await readConversionConfig(frontIdOf(req), "exit_intent");
+        const exit = stored ? exitIntentConfig.safeParse(stored) : null;
+        if (!resolvedCode && exit?.success && exit.data.discountCode) {
+          resolvedCode = exit.data.discountCode;
+        }
+      } catch (err) {
+        logger.warn("StorefrontV1", "exit-intent/lead: kunne ikke lese konfig", { error: String(err) });
+      }
+
+      const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+        ?? crypto
+          .createHash("sha256")
+          .update(`${req.sessionID ?? ""}|${email}`)
+          .digest("hex")
+          .slice(0, 32);
+      const ip = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim()
+        ?? req.ip
+        ?? null;
+
+      let consentId: string | null = null;
+      try {
+        const result = await recordConsent({
+          customerId: null,
+          visitorHash,
+          frontId: req.front?.front?.id ?? null,
+          purposes: { marketing: true },
+          source: "api",
+          ip,
+          userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
+        });
+        consentId = result.id;
+      } catch (err) {
+        logger.error("StorefrontV1", "exit-intent/lead: recordConsent feilet", {
+          error: String(err),
+        });
+        // Vi feiler hardt slik at klienten kan retry-e — det er bedre å
+        // miste en lead enn å stille tape audit-sporet.
+        return res.status(500).json({ error: "lead_persist_failed" });
+      }
+
+      logger.info("StorefrontV1", "exit-intent/lead: registrert", {
+        frontId: req.front?.front?.id ?? null,
+        emailDomain: email.split("@")[1] ?? null,
+        hasCode: Boolean(resolvedCode),
+      });
+
+      return ok(res, exitIntentLeadResponse, {
+        ok: true as const,
+        code: resolvedCode,
+        consentId,
+      });
+    },
+  );
+
+  // -----------------------------------------------------------------
   // (e) Samtykker — alltid på (GDPR-krav)
   // -----------------------------------------------------------------
 
@@ -880,9 +1368,814 @@ export function registerStorefrontV1Routes(app: Express): void {
     async (req, res) => {
       const parsed = trackingEventRequest.safeParse(req.body);
       if (!parsed.success) return badRequest(res, "Ugyldig event", parsed.error.issues);
-      // Ack uten å logge — vi ønsker å være compatible med beacon-API
-      // som krever rask 204 for ikke å blokkere navigasjon.
+      // Task #806 — for verve-relaterte hendelser persisterer vi raden så
+      // admin-rapporten kan splitte delinger og klikk per front og kanal.
+      // Andre eventName-er fortsetter å bare ack-e (beacon-API-mønster):
+      // tracking-pixel-relayet bruker uansett egne CAPI-paths.
+      const eventName = parsed.data.eventName;
+      const isReferralEvent =
+        eventName === "referral_share_clicked" || eventName === "referral_link_visited";
+      if (isReferralEvent) {
+        try {
+          const payload = (parsed.data.payload ?? {}) as Record<string, unknown>;
+          const rawCode = typeof payload.code === "string" ? payload.code.trim() : "";
+          if (rawCode && REFERRAL_CODE_RE.test(rawCode)) {
+            const channelRaw = typeof payload.channel === "string" ? payload.channel.toLowerCase() : "";
+            const channel: ReferralTrackingChannel =
+              (REFERRAL_TRACKING_CHANNELS as readonly string[]).includes(channelRaw)
+                ? (channelRaw as ReferralTrackingChannel)
+                : "unknown";
+            const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+              ?? crypto
+                .createHash("sha256")
+                .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
+                .digest("hex")
+                .slice(0, 32);
+            await ensureReferralTrackingEventsTable();
+            await db.insert(referralTrackingEvents).values({
+              frontId: frontIdOf(req),
+              code: rawCode.toUpperCase(),
+              eventName: eventName as ReferralTrackingEventName,
+              channel,
+              visitorHash,
+              customerId: parsed.data.customerId ?? null,
+              url: parsed.data.url ?? null,
+            });
+          }
+        } catch (err) {
+          // Ikke svelg helt — men ikke avbryt heller. Beacon-klienter
+          // bryr seg ikke om respons-koden, og vi vil ikke kaste en 500
+          // ut til frontend som blokkerer videre navigasjon.
+          logger.warn("StorefrontV1", "tracking/event referral persist feilet", {
+            error: String(err),
+            eventName,
+          });
+        }
+      }
       res.status(204).end();
+    },
+  );
+
+  // -----------------------------------------------------------------
+  // (l) Quiz — gated på `quiz` (Task #772 + #781)
+  //
+  // GET /quiz/:slug returnerer admin-konfigurert spørsmåls-katalog
+  // (front_conversion_config.payload med config_key="quiz"). Resultat-
+  // mapping (svar → produkt) avsløres ikke i public response — den
+  // brukes server-side i POST /quiz/answers for å regne ut anbefalingen.
+  //
+  // POST /quiz/answers persisterer svar-løpet som før, men returnerer i
+  // tillegg første matchende `result`-regel (`recommendation`) slik at
+  // klienten kan rendre `quiz-result`-sloten uten ekstra round-trip.
+  // -----------------------------------------------------------------
+  function findQuizDefinition(cfg: QuizConfig | null, quizSlug: string): QuizDefinition | null {
+    if (!cfg || cfg.enabled === false) return null;
+    return cfg.quizzes.find((q) => q.slug === quizSlug) ?? null;
+  }
+
+  function computeRecommendation(
+    quiz: QuizDefinition,
+    answers: ReadonlyArray<{ questionId: string; value: unknown }>,
+  ): { recommendation: QuizRecommendation; matchedRule: QuizDefinition["results"][number] | null } | null {
+    const answerMap = new Map<string, string>();
+    for (const a of answers) {
+      if (typeof a.value === "string") answerMap.set(a.questionId, a.value);
+    }
+    for (const rule of quiz.results) {
+      const matches = rule.when.every((cond) => answerMap.get(cond.questionId) === cond.value);
+      if (matches) {
+        return {
+          recommendation: {
+            productSlug: rule.productSlug,
+            headline: rule.headline ?? null,
+            body: rule.body ?? null,
+          },
+          matchedRule: rule,
+        };
+      }
+    }
+    if (quiz.defaultProductSlug) {
+      return {
+        recommendation: { productSlug: quiz.defaultProductSlug, headline: null, body: null },
+        matchedRule: null,
+      };
+    }
+    return null;
+  }
+
+  app.get(
+    `${base}/quiz/:slug`,
+    requireFrontFeature("quiz"),
+    async (req: Request, res: Response) => {
+      try {
+        const quizSlug = req.params.slug;
+        if (!quizSlug || quizSlug.length > 160) return badRequest(res, "Ugyldig quiz-slug");
+        const cfg = (await readConversionConfig(frontIdOf(req), "quiz")) as QuizConfig | null;
+        const quiz = findQuizDefinition(cfg, quizSlug);
+        if (!quiz) return notFound(res, "quiz_not_found");
+        ok(res, quizPublicResponse, {
+          slug: quiz.slug,
+          title: quiz.title,
+          intro: quiz.intro ?? null,
+          questions: quiz.questions,
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /quiz/:slug feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // -------------------------------------------------------------------
+  // Task #786 — Re-bestilling fra forhåndsutfylt nonce-lenke.
+  // -------------------------------------------------------------------
+  app.get(
+    `${base}/reorder/:nonce`,
+    async (req: Request, res: Response) => {
+      try {
+        const { lookupReorderInvitation } = await import("../services/reorder-service");
+        const result = await lookupReorderInvitation(String(req.params.nonce ?? ""));
+        if (!result.ok) {
+          return res.status(result.error === "not_found" ? 404 : 410).json({ error: result.error });
+        }
+        const { product, shippingTo, paymentMethod, invitation, lastUnitPrice } = result.data;
+        ok(res, reorderLookupResponse, {
+          ok: true,
+          product: {
+            id: product.id,
+            slug: product.slug,
+            name: product.name,
+            priceMinor: lastUnitPrice,
+            currency: "NOK",
+            imageUrl: null,
+          },
+          quantity: 1,
+          intervalDays: invitation.intervalDays,
+          shippingTo,
+          paymentMethod,
+          expiresAt: invitation.expiresAt.toISOString(),
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /reorder/:nonce feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    `${base}/reorder/:nonce/confirm`,
+    async (req: Request, res: Response) => {
+      const parsed = reorderConfirmRequest.safeParse(req.body ?? {});
+      if (!parsed.success) return badRequest(res, "Ugyldig re-bestilling", parsed.error.issues);
+      try {
+        const { confirmReorder } = await import("../services/reorder-service");
+        const result = await confirmReorder(
+          String(req.params.nonce ?? ""),
+          parsed.data,
+          {
+            ipAddress: (req.ip ?? req.socket?.remoteAddress ?? null) as string | null,
+            userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
+            ipCountry: (req.headers["cf-ipcountry"] as string | undefined) ?? null,
+          },
+        );
+        if (!result.ok) {
+          const status = result.error === "not_found" ? 404 : 410;
+          return res.status(status).json({ error: result.error });
+        }
+        ok(res, reorderConfirmResponse, {
+          ok: true,
+          orderId: result.data.orderId,
+          orderNumber: result.data.orderNumber,
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /reorder/:nonce/confirm feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // -------------------------------------------------------------------
+  //
+  // Lookup-ruten er IKKE gated bak `replenishment_prediction`-featuren
+  // — selv om en front skrur den av etter en utsending må eksisterende
+  // lenker fortsatt fungere så lenge token-en er gyldig. Generator-
+  // jobben i scheduleren respekterer feature-flagget for fremtidige
+  // utsendinger.
+  // -------------------------------------------------------------------
+  app.get(
+    `${base}/replenishment/prefill/:token`,
+    async (req: Request, res: Response) => {
+      try {
+        const { lookupPrefill } = await import("../services/replenishment-service");
+        const result = await lookupPrefill(String(req.params.token ?? ""));
+        if (!result.ok) {
+          const status = result.error === "invalid_token" || result.error === "not_found" ? 404 : 410;
+          return res.status(status).json({ error: result.error });
+        }
+        res.json({ ok: true, ...result.data });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /replenishment/prefill/:token feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    `${base}/replenishment/prefill/:token/used`,
+    async (req: Request, res: Response) => {
+      try {
+        const { consumePrefill } = await import("../services/replenishment-service");
+        const result = await consumePrefill(String(req.params.token ?? ""));
+        if (!result.ok) {
+          const status = result.error === "invalid_token" || result.error === "not_found" ? 404 : 410;
+          return res.status(status).json({ error: result.error });
+        }
+        res.json({ ok: true, ...result.data });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /replenishment/prefill/:token/used feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    `${base}/quiz/start`,
+    requireFrontFeature("quiz"),
+    async (req: Request, res: Response) => {
+      const parsed = quizStartRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig quiz-start", parsed.error.issues);
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      try {
+        await ensureQuizStartsTable();
+        await db.insert(quizStartsTable).values({
+          frontId,
+          quizSlug: parsed.data.quizSlug,
+          sessionToken: parsed.data.sessionToken ?? null,
+        });
+        ok(res, quizStartResponse, { ok: true });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /quiz/start feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    `${base}/quiz/answers`,
+    requireFrontFeature("quiz"),
+    async (req: Request, res: Response) => {
+      const parsed = quizAnswerSubmitRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig quiz-innsending", parsed.error.issues);
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      try {
+        await ensureQuizAnswersTable();
+        const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId ?? null;
+        const [row] = await db
+          .insert(quizAnswersTable)
+          .values({
+            frontId,
+            quizSlug: parsed.data.quizSlug,
+            customerId,
+            sessionToken: parsed.data.sessionToken ?? null,
+            answers: parsed.data.answers,
+          })
+          .returning({ id: quizAnswersTable.id });
+
+        let recommendation: QuizRecommendation | null = null;
+        let matchedRule: QuizDefinition["results"][number] | null = null;
+        try {
+          const cfg = (await readConversionConfig(frontId, "quiz")) as QuizConfig | null;
+          const quiz = findQuizDefinition(cfg, parsed.data.quizSlug);
+          if (quiz) {
+            const computed = computeRecommendation(quiz, parsed.data.answers);
+            if (computed) {
+              recommendation = computed.recommendation;
+              matchedRule = computed.matchedRule;
+            }
+          }
+        } catch (e) {
+          logger.warn("StorefrontV1", "quiz-recommendation feilet", { error: String(e) });
+        }
+
+        // Task #824 — Quiz-konverterings-trakt. Hvis regelen som matchet
+        // har discount-konfig, og funnel-featuren er på for fronten,
+        // utsteder vi en one-shot-rabatt-kode + sender (eller forsøker
+        // å sende) e-posten umiddelbart. Graceful: feil her må aldri
+        // velte selve quiz-svar-responsen.
+        let discount: QuizDiscountAward | null = null;
+        if (recommendation && matchedRule?.discount) {
+          try {
+            const funnelOn = await isFrontFeatureEnabled(frontId, "quiz_conversion_funnel");
+            if (funnelOn) {
+              const result = await issueQuizOffer({
+                frontId,
+                answerId: row.id,
+                quizSlug: parsed.data.quizSlug,
+                productSlug: recommendation.productSlug,
+                customerEmail: parsed.data.customerEmail ?? null,
+                customerPhone: parsed.data.customerPhone ?? null,
+                marketingConsent: parsed.data.marketingConsent === true,
+                discount: matchedRule.discount,
+                // Task #839 — bærer sessionToken inn til variant-velgeren
+                // så samme bruker alltid får samme variant.
+                sessionToken: parsed.data.sessionToken ?? null,
+              });
+              discount = {
+                code: result.offer.discountCode,
+                kind: result.kind,
+                value: result.value,
+                expiresAt: result.offer.expiresAt.toISOString(),
+                emailStatus: result.emailStatus,
+                variantKey: result.variantKey,
+                smsStatus: result.smsStatus,
+              };
+            }
+          } catch (e) {
+            logger.warn("StorefrontV1", "issueQuizOffer feilet", { error: String(e) });
+          }
+        }
+
+        ok(res, quizAnswerSubmitResponse, {
+          ok: true,
+          answerId: row.id,
+          recommendation,
+          discount,
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /quiz/answers feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // (m) Verve-bilde-kort (Task #787)
+
+  const REFERRAL_CODE_RE = /^[A-Za-z0-9-]{1,32}$/;
+
+  async function loadReferralTemplateForFront(
+    frontId: string | null,
+  ): Promise<{ overrides: Partial<ReferralCardTemplate>; version: string | null }> {
+    try {
+      const meta = await readConversionConfigWithMeta(frontId, "referral_card");
+      if (!meta) return { overrides: {}, version: null };
+      const cfg = meta.payload as Partial<ReferralCardTemplate> & { enabled?: boolean };
+      if (cfg.enabled === false) return { overrides: {}, version: null };
+      const overrides: Partial<ReferralCardTemplate> = {};
+      if (cfg.headerColor) overrides.headerColor = cfg.headerColor;
+      if (cfg.bodyColor) overrides.bodyColor = cfg.bodyColor;
+      if (cfg.textColor) overrides.textColor = cfg.textColor;
+      if (cfg.accentColor) overrides.accentColor = cfg.accentColor;
+      if (cfg.logoUrl !== undefined) overrides.logoUrl = cfg.logoUrl;
+      if ((cfg as { headerImageUrl?: string | null }).headerImageUrl !== undefined) {
+        overrides.headerImageUrl = (cfg as { headerImageUrl?: string | null }).headerImageUrl ?? null;
+      }
+      if (cfg.brandName) overrides.brandName = cfg.brandName;
+      if (cfg.rewardText) overrides.rewardText = cfg.rewardText;
+      const version = meta.updatedAt ? meta.updatedAt.toISOString() : null;
+      return { overrides, version };
+    } catch (err) {
+      logger.warn("StorefrontV1", "loadReferralTemplateForFront feilet", { error: String(err) });
+      return { overrides: {}, version: null };
+    }
+  }
+
+  // Bygg en kanonisk origin for en front. Bruker request-host KUN hvis
+  // den matcher en av frontens registrerte hosts (domain/hostAliases) —
+  // ellers faller vi tilbake til frontens primære domene. Dette stenger
+  // host-header-injisering: en angriper som sender Host:evil.no får
+  // ikke generert en delelink til evil.no.
+  function buildCanonicalOrigin(req: Request): string {
+    const reqProto = (req.headers["x-forwarded-proto"] as string | undefined) ?? req.protocol ?? "https";
+    const reqHost = ((req.headers["x-forwarded-host"] as string | undefined)
+      ?? req.headers.host ?? "").toString().toLowerCase();
+    const front = req.front?.front;
+    const allowed = new Set<string>();
+    if (front?.domain) allowed.add(front.domain.toLowerCase());
+    for (const a of front?.hostAliases ?? []) {
+      if (typeof a === "string" && a.length > 0) allowed.add(a.toLowerCase());
+    }
+    const reqHostNoPort = reqHost.split(":")[0];
+    if (reqHost && (allowed.size === 0 || allowed.has(reqHost) || allowed.has(reqHostNoPort))) {
+      return `${reqProto}://${reqHost}`;
+    }
+    if (front?.domain) return `https://${front.domain}`;
+    return reqHost ? `${reqProto}://${reqHost}` : "";
+  }
+
+  app.get(`${base}/referral/card/:code.png`, async (req: Request, res: Response) => {
+    try {
+      const code = String(req.params.code ?? "").trim();
+      if (!REFERRAL_CODE_RE.test(code)) {
+        return badRequest(res, "Ugyldig verve-kode");
+      }
+      const firstName = typeof req.query.name === "string" ? req.query.name.slice(0, 40) : null;
+      const { overrides, version } = await loadReferralTemplateForFront(frontIdOf(req));
+      const brandName = overrides.brandName ?? req.front?.front?.name ?? DEFAULT_TEMPLATE.brandName;
+      const card = await renderReferralCard({
+        code,
+        firstName,
+        template: { ...overrides, brandName },
+        templateVersion: version,
+      });
+
+      const ifNoneMatch = req.headers["if-none-match"];
+      if (typeof ifNoneMatch === "string" && ifNoneMatch === card.etag) {
+        res.status(304).end();
+        return;
+      }
+
+      res.set("Content-Type", card.contentType);
+      res.set("ETag", card.etag);
+      res.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+      res.status(200).send(card.png);
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /referral/card/:code.png feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.get(`${base}/referral/share-payload`, async (req: Request, res: Response) => {
+    try {
+      const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
+      if (!REFERRAL_CODE_RE.test(code)) {
+        return badRequest(res, "Ugyldig verve-kode");
+      }
+      const firstName = typeof req.query.name === "string" ? req.query.name.slice(0, 40) : null;
+      const { overrides, version } = await loadReferralTemplateForFront(frontIdOf(req));
+      const brandName = overrides.brandName ?? req.front?.front?.name ?? DEFAULT_TEMPLATE.brandName;
+      const slug = frontSlugOf(req);
+      const origin = buildCanonicalOrigin(req);
+      const codeUp = code.toUpperCase();
+      const path = `/?ref=${encodeURIComponent(codeUp)}&utm_source=referral&utm_medium=share&utm_campaign=${encodeURIComponent(slug)}`;
+      const url = `${origin}${path}`;
+      // Cache-bust på template-versjon (admin-endring av mal forny-er
+      // bildet på kunde-siden uten manuell purge). For nye koder er
+      // selve koden allerede unik i URL-en.
+      const cacheBust = version ? `&t=${encodeURIComponent(version)}` : "";
+      const imageUrl = `${origin}${base}/referral/card/${encodeURIComponent(code)}.png?v=${encodeURIComponent(codeUp)}${firstName ? `&name=${encodeURIComponent(firstName)}` : ""}${cacheBust}`;
+      const greeting = firstName ? `${firstName} har en gave til deg` : `${brandName} — gave fra en venn`;
+      const body = `Bruk koden ${codeUp} hos ${brandName} så får du 100 kr i kreditt. Jeg får også 100 kr når du handler.`;
+
+      ok(res, referralSharePayloadResponse, {
+        code: codeUp,
+        url,
+        title: greeting,
+        body,
+        imageUrl,
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /referral/share-payload feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // GET /referral/me — kundens ekte verve-kode fra `referrals`. To
+  // kilder for eierskapsbevis:
+  //   (a) ?orderId=X&token=Y — token er HMAC-signert i
+  //       /orders/:orderId-responsen, så bare en klient som faktisk har
+  //       sett ordrebekreftelsen kan slå opp koden. Stenger IDOR.
+  //   (b) Portal-sesjon (req.session.customerId fra legacy-innlogging).
+  app.get(`${base}/referral/me`, async (req: Request, res: Response) => {
+    try {
+      const orderId = typeof req.query.orderId === "string" ? req.query.orderId.trim() : "";
+      const token = typeof req.query.token === "string" ? req.query.token.trim() : "";
+      const sessionCustomerId = (req.session as { customerId?: string } | undefined)?.customerId ?? null;
+
+      let customerId: string | null = null;
+      let firstName: string | null = null;
+      let source: "order" | "portal_session" = "portal_session";
+
+      if (orderId) {
+        if (!verifyReferralToken(orderId, token)) {
+          return res.status(403).json({ error: "invalid_token", message: "Ugyldig eller manglende referral-token" });
+        }
+        const order = await storage.getOrderById(orderId);
+        if (!order) return notFound(res, "order_not_found");
+        customerId = order.customerId ?? null;
+        firstName = order.firstName ?? null;
+        source = "order";
+      } else if (sessionCustomerId) {
+        customerId = sessionCustomerId;
+        try {
+          const customer = await storage.getCustomerById(sessionCustomerId);
+          firstName = customer?.firstName ?? null;
+        } catch { /* best-effort */ }
+        source = "portal_session";
+      } else {
+        return res.status(401).json({ error: "auth_required", message: "Trenger orderId+token eller portal-sesjon" });
+      }
+
+      if (!customerId) return notFound(res, "customer_not_linked");
+      const { code } = await getOrCreateReferralCode(customerId);
+      ok(res, referralMyCodeResponse, { code, firstName, source });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /referral/me feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+  // -----------------------------------------------------------------
+  // (m) AR-lett "Se på meg" / try-on
+  //
+  // Klienten POST-er base64-bilde + ønsket nyanse + GDPR-samtykke.
+  // Tjenesten rate-limiter (3/IP/time per front), kjører OpenAI
+  // image-edit asynkront, og lar klienten polle GET-endepunktet.
+  // Ruter er gated av "try_on"-feature-flagget. Body-limit kommer fra
+  // den globale `express.json({ limit: "10mb" })` i server/index.ts.
+  app.post(
+    `${base}/try-on/session`,
+    requireFrontFeature("try_on"),
+    async (req: Request, res: Response) => {
+      const parsed = tryOnCreateRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig try-on-forespørsel", parsed.error.issues);
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      const ip = req.ip ?? null;
+      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId ?? null;
+      try {
+        // GDPR — logg eksplisitt samtykke til at bildet brukes til
+        // generering og slettes etter 24t. Vi feiler hardt hvis loggen
+        // ikke kan skrives, slik at vi aldri genererer uten audit-spor.
+        try {
+          await recordConsent({
+            customerId,
+            visitorHash: null,
+            frontId,
+            purposes: { try_on_image: true },
+            source: "api",
+            ip,
+            userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
+          });
+        } catch (err) {
+          logger.error("StorefrontV1", "try-on: recordConsent feilet", { error: String(err) });
+          return res.status(500).json({ error: "consent_persist_failed" });
+        }
+
+        const view = await createTryOnSession({
+          frontId,
+          customerId,
+          productId: parsed.data.productId,
+          colorHex: parsed.data.colorHex,
+          imageBase64: parsed.data.imageBase64,
+          imageMime: parsed.data.imageMime,
+          ip,
+          consent: parsed.data.consent,
+        });
+        return ok(res, tryOnCreateResponse, view);
+      } catch (err) {
+        if (err instanceof TryOnError) {
+          if (err.code === "rate_limited") {
+            return res.status(429).json({ error: err.code, message: err.message });
+          }
+          if (err.code === "image_too_large" || err.code === "image_invalid" || err.code === "consent_required") {
+            return res.status(400).json({ error: err.code, message: err.message });
+          }
+        }
+        logger.error("StorefrontV1", "POST /try-on/session feilet", { error: String(err) });
+        return res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // -------------------------------------------------------------------
+  // Task #820 — Live-shopping: storefront-side henting + event-rapport.
+  // -------------------------------------------------------------------
+  app.get(
+    `${base}/live/:slug`,
+    requireFrontFeature("live_shopping"),
+    async (req: Request, res: Response) => {
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      const slug = String(req.params.slug ?? "").trim();
+      if (!slug || slug.length > 160) return badRequest(res, "Ugyldig live-slug");
+      try {
+        await ensureLiveShoppingTables();
+        const [show] = await db.select().from(liveShowsTable)
+          .where(and(eq(liveShowsTable.frontId, frontId), eq(liveShowsTable.slug, slug)));
+        if (!show) return notFound(res, "live_show_not_found");
+        // Skjul drafts og arkiverte sendinger fra publikum.
+        if (show.status === "draft" || show.status === "archived") {
+          return notFound(res, "live_show_not_found");
+        }
+        const products = await db.select().from(liveShowProductsTable)
+          .where(eq(liveShowProductsTable.showId, show.id))
+          .orderBy(liveShowProductsTable.cueAtSec, liveShowProductsTable.position);
+        // Rabattkode er kun aktiv mens sendingen pågår.
+        const now = Date.now();
+        const inWindow = now >= show.startAt.getTime() && now <= show.endAt.getTime();
+        const discountCode = inWindow ? (show.discountCode ?? null) : null;
+        ok(res, liveShowPublic, {
+          id: show.id,
+          slug: show.slug,
+          title: show.title,
+          description: show.description ?? null,
+          videoKind: show.videoKind as "hls" | "youtube" | "vimeo",
+          videoUrl: show.videoUrl,
+          posterUrl: show.posterUrl ?? null,
+          startAt: show.startAt.toISOString(),
+          endAt: show.endAt.toISOString(),
+          status: show.status as "draft" | "scheduled" | "live" | "ended" | "archived",
+          discountCode,
+          products: products.map((p) => ({
+            id: p.id,
+            productId: p.productId ?? null,
+            productSlug: p.productSlug,
+            productName: p.productName,
+            priceMinor: p.priceMinor,
+            imageUrl: p.imageUrl ?? null,
+            cueAtSec: p.cueAtSec,
+            durationSec: p.durationSec,
+            pinned: p.pinned,
+          })),
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /live/:slug feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    `${base}/live/:slug/event`,
+    requireFrontFeature("live_shopping"),
+    async (req: Request, res: Response) => {
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      const slug = String(req.params.slug ?? "").trim();
+      const parsed = liveShowEventRequest.safeParse(req.body ?? {});
+      if (!parsed.success) return badRequest(res, "Ugyldig live-event", parsed.error.issues);
+      // `buy_completed` skal aldri rapporteres fra klient — det skrives
+      // server-side når en faktisk ordre er bekreftet av PSP. Dette
+      // hindrer at klienter spoofer fullførte kjøp og forurenser
+      // omsetningsstatistikk i etter-show-rapporten.
+      if (parsed.data.kind === "buy_completed") {
+        return badRequest(res, "buy_completed kan ikke rapporteres fra klienten");
+      }
+      // Task #826 — valider/sanitiser metadata for chat & reaction.
+      let cleanMetadata: Record<string, unknown> | null = parsed.data.metadata ?? null;
+      if (parsed.data.kind === "chat") {
+        const rawText = typeof cleanMetadata?.text === "string" ? cleanMetadata.text : "";
+        const text = rawText.replace(/[\r\n\t]+/g, " ").trim().slice(0, LIVE_SHOW_CHAT_MAX);
+        if (!text) return badRequest(res, "chat-melding mangler tekst");
+        cleanMetadata = { text };
+      } else if (parsed.data.kind === "reaction") {
+        const rawEmoji = typeof cleanMetadata?.emoji === "string" ? cleanMetadata.emoji : "";
+        const emoji = rawEmoji.trim().slice(0, LIVE_SHOW_EMOJI_MAX);
+        if (!emoji) return badRequest(res, "reaksjon mangler emoji");
+        cleanMetadata = { emoji };
+      }
+      try {
+        await ensureLiveShoppingTables();
+        const [show] = await db.select({ id: liveShowsTable.id, status: liveShowsTable.status }).from(liveShowsTable)
+          .where(and(eq(liveShowsTable.frontId, frontId), eq(liveShowsTable.slug, slug)));
+        if (!show) return notFound(res, "live_show_not_found");
+        if (show.status === "draft" || show.status === "archived") {
+          return notFound(res, "live_show_not_found");
+        }
+        const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId ?? null;
+        await db.insert(liveShowEventsTable).values({
+          showId: show.id,
+          frontId,
+          kind: parsed.data.kind,
+          productSlug: parsed.data.productSlug ?? null,
+          visitorId: parsed.data.visitorId ?? null,
+          customerId,
+          orderId: null,
+          amountMinor: null,
+          metadata: cleanMetadata,
+        });
+        ok(res, liveShowEventResponse, { ok: true });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /live/:slug/event feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // Task #826 — Sanntids-tilstand: deltakerteller (unike visitorId siste
+  // 60 sek) + ferskeste reaksjoner (30 sek) og chat-meldinger (5 min).
+  // Polles av storefront og admin under sending. Helt offentlig — ingen
+  // PII lekkes (kun visitorId, som er en lokal anonym streng fra klient).
+  app.get(
+    `${base}/live/:slug/live`,
+    requireFrontFeature("live_shopping"),
+    async (req: Request, res: Response) => {
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      const slug = String(req.params.slug ?? "").trim();
+      if (!slug || slug.length > 160) return badRequest(res, "Ugyldig live-slug");
+      try {
+        await ensureLiveShoppingTables();
+        const [show] = await db.select({ id: liveShowsTable.id, status: liveShowsTable.status }).from(liveShowsTable)
+          .where(and(eq(liveShowsTable.frontId, frontId), eq(liveShowsTable.slug, slug)));
+        if (!show) return notFound(res, "live_show_not_found");
+        if (show.status === "draft" || show.status === "archived") {
+          return notFound(res, "live_show_not_found");
+        }
+
+        const now = Date.now();
+        const since60 = new Date(now - 60_000);
+        const since30 = new Date(now - 30_000);
+        const since5m = new Date(now - 5 * 60_000);
+
+        // Deltakerteller: unike visitorIds med en hvilken som helst event
+        // de siste 60 sek. Inkluderer view, heartbeat, reaction, chat osv.
+        const partRows = await db.execute(sql`
+          SELECT COUNT(DISTINCT visitor_id)::int AS n
+          FROM live_show_events
+          WHERE show_id = ${show.id}
+            AND visitor_id IS NOT NULL
+            AND created_at >= ${since60}
+        `);
+        const partList = ((partRows as { rows?: unknown[] }).rows ?? partRows as unknown as unknown[]) as Array<{ n: number | string }>;
+        const participants = Number(partList[0]?.n ?? 0) || 0;
+
+        const chatRows = await db.select().from(liveShowEventsTable)
+          .where(and(
+            eq(liveShowEventsTable.showId, show.id),
+            eq(liveShowEventsTable.kind, "chat"),
+            gte(liveShowEventsTable.createdAt, since5m),
+          ))
+          .orderBy(desc(liveShowEventsTable.createdAt))
+          .limit(50);
+
+        const reactRows = await db.select().from(liveShowEventsTable)
+          .where(and(
+            eq(liveShowEventsTable.showId, show.id),
+            eq(liveShowEventsTable.kind, "reaction"),
+            gte(liveShowEventsTable.createdAt, since30),
+          ))
+          .orderBy(desc(liveShowEventsTable.createdAt))
+          .limit(50);
+
+        // Vi eksponerer kun siste 4 tegn av visitorId i den offentlige
+        // responsen — UI bruker dette som en kort "navn"-stub. Hele den
+        // anonyme identifikatoren skal ikke lekke til andre besøkende
+        // (data-minimering).
+        const shortId = (v: string | null | undefined): string | null =>
+          v && v.length > 0 ? v.slice(-4) : null;
+
+        const messages = chatRows
+          .map((r) => {
+            const md = (r.metadata ?? {}) as { text?: unknown };
+            const text = typeof md.text === "string" ? md.text : "";
+            if (!text) return null;
+            return {
+              id: r.id,
+              text,
+              visitorId: shortId(r.visitorId),
+              createdAt: r.createdAt.toISOString(),
+            };
+          })
+          .filter((x): x is { id: string; text: string; visitorId: string | null; createdAt: string } => x !== null)
+          // Eldste først så klienter kan appendere.
+          .reverse();
+
+        const reactions = reactRows
+          .map((r) => {
+            const md = (r.metadata ?? {}) as { emoji?: unknown };
+            const emoji = typeof md.emoji === "string" ? md.emoji : "";
+            if (!emoji) return null;
+            return {
+              id: r.id,
+              emoji,
+              visitorId: shortId(r.visitorId),
+              createdAt: r.createdAt.toISOString(),
+            };
+          })
+          .filter((x): x is { id: string; emoji: string; visitorId: string | null; createdAt: string } => x !== null)
+          .reverse();
+
+        // Bevisst short-cache; klient poll-er hvert 5. sek.
+        res.set("Cache-Control", "private, max-age=2");
+        ok(res, liveShowLiveResponse, {
+          participants,
+          messages,
+          reactions,
+          serverTime: new Date(now).toISOString(),
+        });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /live/:slug/live feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.get(
+    `${base}/try-on/session/:id`,
+    requireFrontFeature("try_on"),
+    async (req: Request, res: Response) => {
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      try {
+        const view = await getTryOnSessionView(req.params.id, frontId);
+        if (!view) return notFound(res, "session_not_found");
+        return ok(res, tryOnSessionViewSchema, view);
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /try-on/session/:id feilet", { error: String(err) });
+        return res.status(500).json({ error: "internal_error" });
+      }
     },
   );
 }

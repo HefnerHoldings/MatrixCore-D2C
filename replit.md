@@ -106,6 +106,9 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 ## Kampanje-Hub & Driftsoversikt (Apr 2026)
 Per-campaign control hub at `/admin/markedsforing/kampanjer/:id` (`KampanjeHub.tsx`) with header KPIs, 6 tabs (Annonser, Landingssider, Tilknyttede artikler, A/B-tester, Målgrupper, Ytelse-tidsserie), tools sidepanel and bidirectional article↔campaign linking via the `campaignArticleLinks` join table (see `shared/schema/marketing.ts`). System-wide flow visualisation lives at `/admin/markedsforing/drift` (`DriftsoversiktPage.tsx`) — custom SVG Sankey of Landing → Kampanje → Artikkel → Ordre with node drilldown. Backend lives in `server/routes/campaign-hub.ts` (registered in `server/routes.ts`); endpoints: `GET /api/admin/marketing-center/campaigns/:id/hub`, `GET|POST|DELETE /api/admin/marketing-center/campaigns/:id/articles[/:aid]`, `GET /api/admin/marketing-center/articles/:id/campaigns`, `GET /api/admin/marketing-center/drift/sankey`, `GET /api/admin/marketing-center/drift/drilldown`. Campaign rows in `KampanjerDashboard` now navigate to the hub.
 
+## Replenishment-prediksjon (Task #818, Mai 2026)
+Proaktive "tomt-snart"-varsler 5–10 dager før forventet utløp, med ferdig handlekurv-lenke. Ny tabell `replenishmentPredictions` i `shared/schema/admin-modules.ts` (migrasjon: `migrations/0021_replenishment_predictions.sql`), ny detektor `detectProactivePatterns` i `server/services/reorder-pattern-detector.ts`, signert HMAC-token (`server/services/replenishment-token.ts` — fail-closed i produksjon hvis ingen secret er satt) og `server/services/replenishment-service.ts` med daglig generator (kalt fra `server/scheduler/index.ts`), `consumePrefill` (atomisk consume + payload), `lookupPrefill` (read-only preview) og admin-helpere `listPredictions`/`sendPredictionNow`/`skipPrediction`. Pris hentes alltid live fra katalogen via `getStorefrontProductBySlug` — `lastUnitPriceMinor` er KUN cache for admin-visning. E-post-kanalen markeres som sendt kun når dispatcher-status er `sent` (e-post-malen `replenishment_prediction` er registrert i `email-templates-defaults.ts` + SMS-mal i `sms-templates-defaults.ts`). Throttling: skipper kunder med fersk reorder-invitasjon (14 d), nylig ordre (7 d) eller eksisterende prediksjon (14 d cooldown). Admin-side `/admin/nettbutikk/tomt-snart` (`TomtSnart.tsx`) viser bucketer 0–7 / 8–14 / 15–30 / senere med "Send nå" og "Hopp over". Storefront-side `/forhandsfyll/:token` (`Forhandsfyll.tsx`) gjør én POST mot `/used` (atomisk consume), fyller `sessionStorage`-kurven og redirecter til `/kasse`. Begge gates av feature-flagget `replenishment_prediction` (default off, per front) og admin-pagen `page:tomt-snart` (default off). Routes: `GET /api/storefront/v1/replenishment/prefill/:token` (preview), `POST /api/storefront/v1/replenishment/prefill/:token/used` (consume + payload), `GET/POST /api/admin/replenishment/predictions[/...]`. Tester: `replenishment-token.test.ts`, utvidet `reorder-pattern-detector.test.ts`, `Forhandsfyll.test.tsx`.
+
 ## Database Schema Sync — Blueprints (Apr 2026)
 `shared/schema/content.ts` is the source of truth for `topic_clusters` and `article_blueprints`. These tables were previously created ad-hoc with psql because `npm run db:push` blocked on a rename prompt. The canonical structure is now captured in `migrations/0003_blueprints_and_visual_engine.sql` (idempotent — uses `IF NOT EXISTS` and `DO $$ BEGIN ... EXCEPTION WHEN duplicate_object`). The same migration: (1) creates `topic_clusters` and `article_blueprints` with all FKs and indexes, (2) adds the `pipeline_settings.use_visual_engine_v2` / `visual_engine_v2_variants` / `visual_engine_v2_similarity_threshold` columns referenced by the scheduler, and (3) adds the per-item override columns to `content_plan_items` that drive blueprint generation (`tone_override`, `target_audience_override`, `article_length_override`, `image_count_override`, `internal_link_count_override`, `widget_set_override`, `external_sources_override`, `variants_count`, `pillar_article_id`, `cluster_role`) plus the matching FK and `content_plan_items_pillar_idx`. After this, `npm run db:push -- --force` no longer prompts for the blueprint tables and the scheduled publishing job stops failing with `column "use_visual_engine_v2"/"tone_override" does not exist`. Note: other unrelated tables in `shared/schema/content.ts` (e.g. `image_variants`) are still missing in the DB and continue to trigger Drizzle rename prompts; sync those in dedicated tasks.
 
@@ -1338,3 +1341,35 @@ pre-eksisterende feil i `report-definitions-runner` er akseptert).
 - Tester: 600/601 grønne (samme som før — den ene feilen i
   `server/scheduler/report-definitions-runner.test.ts:218` er
   pre-eksisterende). Storefront: 63/63 grønne.
+
+## Task #822 — BNPL: Klarna pay_later/pay_over_time + Vipps Senere (stub)
+
+**Mål:** Per-front BNPL-konfig + dynamisk Klarna `allowed_payment_methods`,
+storefront-UI med månedlig estimat, Vipps Senere som 501-stub inntil Vipps
+åpner produktet, og admin-puls på EcomKommandoSentral.
+
+**Schema:** `front_bnpl_config` + `front_bnpl_config_events` (lazy
+`ensureBnplTables` rå-SQL i `server/services/bnpl-config.ts`, drizzle-skjema i
+`shared/schema/admin-modules.ts` for type-konsistens).
+
+**Feature-flags / katalog:**
+- `STOREFRONT_FEATURE_KEYS.bnpl_methods` (fronts.ts).
+- `page:bnpl` med `requiresSetupKeys: ["klarna.api_keys"]` i admin-pages.
+- Admin-side `Delbetaling og senere` lagt under nettbutikk-hubben.
+
+**Backend:**
+- `server/services/bnpl-config.ts` — list/upsert/audit/`evaluateBnplForCheckout`/`bnplPuls`.
+- `server/services/payments/klarna-adapter.ts` — sender `options.allowed_payment_methods` derivert fra `enabledProducts`.
+- `server/services/payments/vipps-senere-adapter.ts` — alle metoder kaster `PaymentProviderError("...", "vipps_senere_not_implemented", 501)`. Registrert som `vipps_senere` i `registry.ts`.
+- `server/checkout/policy.ts` — `ResolvedCheckoutPolicy.bnplMethods`; `/api/checkout/policy` aksepterer `orderTotalMinor`, `orderLines`, `segments`.
+- `server/services/credit-policy.ts` — fallback-providers utvides automatisk med kvalifiserte BNPL-metoder ved kreditt-blokk.
+- `server/routes/bnpl.ts` — `GET/PUT /api/admin/bnpl/configs`, `GET /api/admin/bnpl/audit`, `GET /api/admin/bnpl/puls?days=N`.
+
+**Admin UI:**
+- `client/src/pages/admin/_shell/DelbetalingOgSenere.tsx` — per-metode konfig (aktiv, min/maks ordre, segmenter, antall linjer, avbetalingsmåneder), audit-logg, KPI for aktive metoder.
+- `EcomKommandoSentral.tsx` — nytt KPI-kort `kpi-bnpl-puls` (BNPL-ordre siste 7d).
+
+**Storefront:**
+- `artifacts/storefront-template/src/pages/Checkout.tsx` — henter `/api/checkout/policy` med `orderTotalMinor`/`orderLines`, viser radioliste i `card-bnpl` med månedlig estimat for `pay_over_time` og «kommer snart»-badge for `vipps_senere`.
+
+**Tester:** `server/services/payments/bnpl.test.ts` — verifiserer at Vipps Senere returnerer 501 og at Klarna sender korrekt `allowed_payment_methods` i checkout-bodyen. Suiten kjører 761/761 grønn (`scripts/run-tests.sh`).

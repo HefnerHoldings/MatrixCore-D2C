@@ -25,7 +25,7 @@ import {
   type OrderVerificationStatus,
 } from "@shared/schema/checkout";
 import { customerConsents } from "@shared/schema/fronts";
-import { orders, customers, type InsertOrder } from "@shared/schema/orders";
+import { orders, customers, type InsertOrder, type InsertCustomer } from "@shared/schema/orders";
 import { runFraudCheck } from "../fraud-engine";
 import { evaluateBehavioralRisk } from "./behavior-engine";
 import { recordOrderAndEvaluate } from "./identity-graph";
@@ -35,6 +35,7 @@ import { gateStatusForScore } from "./tracking-dispatcher";
 import { resolveCheckoutPolicy } from "../checkout/policy";
 import { normalizePhone, normalizeEmail } from "../checkout/normalize";
 import { logger } from "../logger";
+import { storage } from "../storage";
 
 const FINAL_BLOCK_SCORE = 91;
 const REVIEW_BAND_MIN = 61;
@@ -56,8 +57,16 @@ export const checkoutSubmitSchema = z.object({
   marketCode: z.string().min(2).max(2).default("NO"),
   frontId: z.string().nullable().optional(),
   paymentMethod: z.enum(["invoice", "vipps", "card", "klarna", "stripe"]).default("invoice"),
+  // Task #822 — valgt BNPL-produkt; revalideres mot front_bnpl_config + bnpl_methods
+  // og audit-logges på checkout_attempts.metadata. Brukes ikke til å overstyre
+  // paymentMethod (det er klienten som har valgt klarna/vipps som container).
+  bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
   orderAmount: z.number().int().positive(),
   currency: z.string().default("NOK"),
+  // Task #821 — valutaen kunden så i kassen. Lagres som `display_currency`
+  // på ordren så kvittering/admin kan vise opprinnelig valg, mens
+  // `currency` (ovenfor) forblir bokført regnskapsvaluta.
+  displayCurrency: z.string().nullable().optional(),
   items: z.array(z.object({
     productId: z.string().nullable().optional(),
     productName: z.string(),
@@ -103,6 +112,20 @@ export const checkoutSubmitSchema = z.object({
   behaviorSessionId: z.string().nullable().optional(),
   referrer: z.string().nullable().optional(),
   landingPage: z.string().nullable().optional(),
+  // Task #748 — kunde kan løse inn intern kreditt (kr) på dette kjøpet.
+  // Server validerer mot ledger-saldo FØR ordren persisteres og reduserer
+  // orderValue selv — vi stoler aldri på at frontend allerede har trukket
+  // fra. Hvis kunden ber om mer kreditt enn de har tilgjengelig avvises
+  // checkouten. Abonnement-fornyelser bruker en separat kanal og berøres
+  // ikke av dette feltet.
+  creditApplied: z.number().int().nonnegative().optional(),
+  // Task #748 — verve-kode fanget på landingsside / via ?ref=. Når kunden
+  // gjennomfører første ordre konverteres den (idempotent) og 100 kr i
+  // intern kreditt utdeles til både verver og vervet kunde.
+  referralCode: z.string().min(1).max(40).nullable().optional(),
+  // Rå rabattkode; server slår opp, re-validerer og innløser atomisk
+  // inne i ordre-transaksjonen.
+  discountCode: z.string().min(1).max(50).nullable().optional(),
 });
 
 export type CheckoutSubmitInput = z.infer<typeof checkoutSubmitSchema>;
@@ -159,7 +182,7 @@ async function logAttempt(input: CheckoutSubmitInput, ctx: CheckoutContext, outc
       phone: normalizePhone(input.phone) || null,
       outcome,
       reason: reason ?? null,
-      metadata: { paymentMethod: input.paymentMethod, marketCode: input.marketCode } as Record<string, unknown>,
+      metadata: { paymentMethod: input.paymentMethod, marketCode: input.marketCode, bnplMethod: input.bnplMethod ?? null } as Record<string, unknown>,
     });
   } catch {
     // audit-tabellen kan ikke kollapse hovedflyten
@@ -219,15 +242,42 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
   const phoneN = normalizePhone(input.phone);
   const emailN = normalizeEmail(input.email);
 
-  // 4) Policy-resolve
+  // 4) Policy-resolve. Vi sender med ordrebeløp/linjer + et minimalt
+  // server-utledet segment-sett (Task #822), slik at policy.bnplMethods
+  // gjenspeiler ekte kvalifisering for denne ordren — ikke en åpen liste.
+  const phoneNForSeg = normalizePhone(input.phone) || null;
+  const segs: string[] = [];
+  if (phoneNForSeg) {
+    try {
+      const r = await db.execute(sql`SELECT 1 FROM customers WHERE phone = ${phoneNForSeg} LIMIT 1`);
+      if ((r.rows ?? []).length > 0) segs.push("authed", "returning");
+    } catch {
+      // segments-utledning er best-effort
+    }
+  }
   const policy = await resolveCheckoutPolicy({
     productId: input.productId ?? null,
     marketCode: input.marketCode,
     frontId: input.frontId ?? null,
+    orderTotalMinor: input.orderAmount,
+    orderLines: input.items.length,
+    segments: segs.length > 0 ? segs : null,
   });
   if (!policy.allowedPaymentMethods.includes(input.paymentMethod)) {
     await logAttempt(input, ctx, "rate_limited", "payment_method_not_allowed");
     return { ok: false, httpStatus: 400, code: "payment_method_not_allowed", message: `Betalingsmetoden ${input.paymentMethod} er ikke tillatt for dette produktet.` };
+  }
+
+  // Task #822 — hvis kunden har valgt en BNPL-metode må vi revalidere
+  // den mot front_bnpl_config (beløp/segmenter/linjer) og bnpl_methods-
+  // featuren. Dette hindrer at en klient bare kan POST-e en hvilken som
+  // helst BNPL-verdi forbi UI-policy-en.
+  if (input.bnplMethod && input.frontId) {
+    const eligible = policy.bnplMethods.map((b) => b.method);
+    if (!eligible.includes(input.bnplMethod)) {
+      await logAttempt(input, ctx, "rate_limited", `bnpl_not_eligible:${input.bnplMethod}`);
+      return { ok: false, httpStatus: 400, code: "bnpl_not_eligible", message: `BNPL-metoden ${input.bnplMethod} er ikke tilgjengelig for denne ordren.` };
+    }
   }
 
   // 5+6+7) Identitets-graf + basis-fraud (parallelt)
@@ -382,6 +432,46 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     };
   }
 
+  // Task #748 — kreditt-innløsning er en finansiell handling og må
+  // bevise at den som sender inn checkouten faktisk eier kontoen.
+  // Vi krever en fersk SMS-bekreftelse (verificationStatus === 'verified'),
+  // som beviser kontroll over kundens telefonnummer. Vi tar IKKE imot
+  // noe "innlogget" flagg fra request-body — det ville være trivielt
+  // å forfalske. Hvis kreditt-portalen senere får en server-side sesjon
+  // kan denne grenen utvides til også å akseptere det beviset, men
+  // aldri fra body.
+  if (input.creditApplied && input.creditApplied > 0) {
+    const phoneVerified = verificationStatus === "verified";
+    if (!phoneVerified) {
+      await logAttempt(input, ctx, "rate_limited", "credit_requires_auth");
+      return {
+        ok: false,
+        httpStatus: 422,
+        code: "verification_required",
+        message: "SMS-bekreftelse kreves for å bruke kreditt.",
+      };
+    }
+    if (existingCustomerId) {
+      const creditSvc = await import("./credit-service");
+      const balance = await creditSvc.getBalance(existingCustomerId);
+      if (input.creditApplied > balance) {
+        await logAttempt(input, ctx, "rate_limited", `credit_insufficient:${input.creditApplied}>${balance}`);
+        return {
+          ok: false,
+          httpStatus: 422,
+          code: "credit_insufficient",
+          // Ikke avslør eksakt saldo — bare at det ikke er nok.
+          message: "Du har ikke nok tilgjengelig kreditt for dette beløpet.",
+        };
+      }
+    }
+  }
+  // Den faktiske kappen + reduksjonen av orderValue gjøres inne i
+  // transaksjonen, etter at advisory-lock er tatt og saldoen er lest
+  // på nytt. Settes her som let så vi kan referere etterpå.
+  let creditToApply = 0;
+  let finalOrderValue = input.orderAmount;
+
   // 11+12+13) Atomisk: opprett ordre, fingerprint, consents, identity-graf
   const trackingGateStatus = gateStatusForScore(totalScore);
   const orderStatus = totalScore >= REVIEW_BAND_MIN ? "review" : "pending";
@@ -394,8 +484,9 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     address: input.address,
     zipCode: input.zipCode,
     city: input.city,
-    orderValue: input.orderAmount,
+    orderValue: finalOrderValue,
     currency: input.currency,
+    displayCurrency: input.displayCurrency ?? null,
     status: orderStatus,
     paymentMethod: input.paymentMethod,
     paymentStatus: requirePsp ? "psp_pending" : (input.paymentMethod === "invoice" ? "invoice_pending" : "psp_pending"),
@@ -420,13 +511,104 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     fbclid: input.fbclid ?? null,
     ipAddress: ctx.ipAddress ?? null,
     userAgent: ctx.userAgent ?? null,
+    // Snapshot-feltene overskrives inne i tx hvis en gyldig kode innløses.
+    discountCode: null,
+    discountAmount: 0,
+    freeShipping: false,
+    // Task #805 — persister verve-koden ordren ble lagt med, slik at
+    // konverterings-belønningen kan tildeles ved leveranse.
+    referralCode: input.referralCode?.trim() || null,
   };
 
   let createdOrderId: string;
   try {
     createdOrderId = await db.transaction(async (tx) => {
-      const [row] = await tx.insert(orders).values(orderInsert).returning({ id: orders.id });
+      // Task #748 — atomisk kreditt-debit: ta advisory-lock på customerId,
+      // les saldo på nytt, kapp mot ordretotalen, og inserter både
+      // ledger-debit OG ordre-rad i samme transaksjon. Hvis noe svikter
+      // rulles begge tilbake, så vi committer aldri en redusert ordre
+      // uten en korresponderende debit i ledgeren.
+      if (existingCustomerId && input.creditApplied && input.creditApplied > 0) {
+        const creditSvc = await import("./credit-service");
+        const redeemed = await creditSvc.redeemCredit({
+          customerId: existingCustomerId,
+          orderId: "pending", // dummy — vi oppdaterer note nedenfor med ekte id
+          requestedAmount: input.creditApplied,
+          orderTotal: input.orderAmount,
+        }, tx);
+        creditToApply = redeemed;
+        finalOrderValue = input.orderAmount - redeemed;
+      }
+
+      let discountSnapshot: { code: string; amount: number; freeShipping: boolean } | null = null;
+      const rawDiscountCode = input.discountCode?.trim();
+      if (rawDiscountCode && rawDiscountCode.length > 0) {
+        const codeN = rawDiscountCode.toUpperCase();
+        const dc = await storage.getDiscountCodeByCode(codeN, tx);
+        if (!dc) {
+          throw Object.assign(new Error("discount_unknown"), { __discountReason: "Ukjent rabatt-kode" });
+        }
+        const now = Date.now();
+        if (!dc.isActive) throw Object.assign(new Error("discount_inactive"), { __discountReason: "Koden er pauset" });
+        if (dc.startsAt && dc.startsAt.getTime() > now) throw Object.assign(new Error("discount_not_started"), { __discountReason: "Koden er ikke aktiv enda" });
+        if (dc.expiresAt && dc.expiresAt.getTime() < now) throw Object.assign(new Error("discount_expired"), { __discountReason: "Koden er utløpt" });
+        if (dc.minOrderValue && finalOrderValue < dc.minOrderValue) {
+          throw Object.assign(new Error("discount_min_order"), { __discountReason: `Krever minst kr ${dc.minOrderValue} i ordre` });
+        }
+        if (dc.frontId && dc.frontId !== (input.frontId ?? null)) {
+          throw Object.assign(new Error("discount_front"), { __discountReason: "Koden gjelder ikke denne fronten" });
+        }
+        const scopeIds = (dc.scopeIds ?? []) as string[];
+        if (dc.scope === "products" && scopeIds.length > 0) {
+          const itemProductIds = input.items.map((i) => i.productId).filter((id): id is string => !!id);
+          if (!itemProductIds.some((id) => scopeIds.includes(id))) {
+            throw Object.assign(new Error("discount_product_scope"), { __discountReason: "Koden gjelder ingen av produktene i kurven" });
+          }
+        }
+        // Fail closed: kategori-scope kan ikke verifiseres server-side uten
+        // produkt→kategori-mapping, så vi avviser slike koder ved submit.
+        if (dc.scope === "categories" && scopeIds.length > 0) {
+          throw Object.assign(new Error("discount_category_scope"), { __discountReason: "Kategori-baserte koder kan ikke innløses i denne kassen" });
+        }
+
+        let amount = 0;
+        if (dc.discountType === "percentage") {
+          amount = Math.round((finalOrderValue * dc.discountValue) / 100);
+        } else if (dc.discountType === "fixed_amount") {
+          amount = Math.min(dc.discountValue, finalOrderValue);
+        }
+        const isFreeShipping = dc.discountType === "free_shipping";
+
+        const incremented = await storage.incrementDiscountCodeUsesAtomic(dc.id, tx);
+        if (!incremented) {
+          throw Object.assign(new Error("discount_exhausted"), { __discountReason: "Koden er ikke lenger tilgjengelig" });
+        }
+        discountSnapshot = { code: dc.code, amount, freeShipping: isFreeShipping };
+        finalOrderValue = Math.max(0, finalOrderValue - amount);
+      }
+
+      const [row] = await tx.insert(orders).values({
+        ...orderInsert,
+        orderValue: finalOrderValue,
+        discountCode: discountSnapshot?.code ?? null,
+        discountAmount: discountSnapshot?.amount ?? 0,
+        freeShipping: discountSnapshot?.freeShipping ?? false,
+      }).returning({ id: orders.id });
       const orderId = row.id;
+
+      // Oppdater debit-raden med ekte orderId så ledgeren refererer
+      // korrekt til ordren (inserten over brukte 'pending' før vi visste id-en).
+      if (creditToApply > 0 && existingCustomerId) {
+        await tx.execute(sql`
+          UPDATE customer_credits
+            SET order_id = ${orderId},
+                note = ${'Innløst ved kjøp ordre ' + orderId}
+            WHERE customer_id = ${existingCustomerId}
+              AND kind = 'redeem'
+              AND order_id = 'pending'
+              AND amount = ${-creditToApply}
+        `);
+      }
 
       // Task #301 — composite-score + signaturtreff (kolonnene legges til av
       // ensureBehavioralTables; ikke i Drizzle-schema for å unngå migrasjons-
@@ -506,6 +688,11 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
       return orderId;
     });
   } catch (err) {
+    const reason = (err as { __discountReason?: string } | null)?.__discountReason;
+    if (typeof reason === "string") {
+      await logAttempt(input, ctx, "rate_limited", `discount_invalid:${(err as Error).message}`);
+      return { ok: false, httpStatus: 400, code: "discount_invalid", message: reason };
+    }
     logger.error("CheckoutPipeline", "Atomic order create failed", {
       error: err instanceof Error ? err.message : String(err),
     });
@@ -532,6 +719,59 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
       error: err instanceof Error ? err.message : String(err),
     });
   }
+
+  // Task #805 — opprett (eller hent) en permanent verve-kode for den
+  // kjøpende kunden umiddelbart ved ordre-fullføring, slik at koden
+  // finnes i `referrals`-tabellen og kan deles ut via ordre-bekreftelse
+  // og portal-API uten lazy-create. Best-effort: feil her må aldri
+  // hindre at selve ordren committes. Hvis vi ikke har en customerId
+  // for kjøperen ennå (førstegangskunde), upserter vi via telefon
+  // først så referral-raden får referrer_customer_id satt.
+  try {
+    let buyerCustomerId = existingCustomerId;
+    if (!buyerCustomerId && phoneN) {
+      const upserted = await storage.upsertCustomerByPhone({
+        phone: phoneN,
+        email: input.email,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        totalRevenue: 0,
+      } satisfies Partial<InsertCustomer> as InsertCustomer);
+      buyerCustomerId = upserted?.id ?? null;
+      // Backfill orders.customerId så ordre-oppslag senere kan finne
+      // koden via kunden uten å re-upserte.
+      if (buyerCustomerId) {
+        try {
+          await db.execute(sql`
+            UPDATE orders SET customer_id = ${buyerCustomerId}
+              WHERE id = ${createdOrderId} AND customer_id IS NULL
+          `);
+        } catch (err) {
+          logger.warn("CheckoutPipeline", "Backfill of orders.customer_id failed", {
+            orderId: createdOrderId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    }
+    if (buyerCustomerId) {
+      const referralSvc = await import("./referral-service");
+      await referralSvc.getOrCreateReferralCode(buyerCustomerId);
+    }
+  } catch (err) {
+    logger.warn("CheckoutPipeline", "Referral code provisioning failed (order still committed)", {
+      orderId: createdOrderId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Task #805 — verve-konvertering (100 kr til verver + vervet kunde)
+  // skjer IKKE lenger ved checkout. Den er flyttet til delivery-hooken
+  // i `server/services/threepl/shipment-service.ts` (når ordren får
+  // status='completed'). Det matcher Done-kriteriet "krediteres ved
+  // leveranse" og hindrer at vi krediterer fraud-/cancelled-ordrer.
+  // Selve `referralCode` persisteres på ordren (over) slik at
+  // delivery-hooken finner riktig kode uten å re-parse request-state.
 
   await logAttempt(input, ctx, "allowed", `score:${totalScore} gate:${trackingGateStatus}`);
 

@@ -70,6 +70,47 @@ function getFrontId(req: Request): string | null {
   return req.front?.front?.id ?? null;
 }
 
+// Task #793 — IDOR-vakt for front-scopede ressurser. GET-listene filtrerer
+// allerede på frontId med fallback til globale NULL-rader, men PATCH/DELETE
+// må verifisere at den faktiske raden tilhører requester-fronten før vi
+// muterer/sletter — ellers kan en admin med kjent UUID skrive på tvers av
+// fronter. Returnerer 404 ved mismatch (ikke 403) for å ikke lekke
+// eksistens. Globale rader (frontId IS NULL) krever en eksplisitt
+// super-admin uten front-binding for mutasjon.
+async function loadOwnedRow<T extends { id: string; frontId: string | null }>(
+  req: Request,
+  table: any,
+  idCol: any,
+): Promise<T | null> {
+  const id = req.params.id;
+  if (!id) return null;
+  const [row] = (await db.select().from(table).where(eq(idCol, id)).limit(1)) as T[];
+  if (!row) return null;
+  const frontId = getFrontId(req);
+  if (frontId && row.frontId === frontId) return row;
+  if (!frontId && !row.frontId) return row;
+  return null;
+}
+
+// Hjelper: fjerner frontId fra patch-payload slik at klienten ikke kan
+// flytte en rad mellom fronter via en oppdatering.
+function stripFrontId<T extends Record<string, unknown>>(data: T): Omit<T, "frontId"> {
+  const { frontId: _ignored, ...rest } = data;
+  return rest;
+}
+
+// Task #793 — Tving server-utledet frontId for POST/preview. Front-bundne
+// admins kan ikke spoofe `body.frontId` for å skrive på en annen front:
+// hvis requester har en frontId vinner alltid den. Kun "super-admin"
+// uten front-binding (getFrontId === null) kan eksplisitt sette frontId
+// i payload (typisk for global seeding eller cross-front verktøy).
+function resolveFrontIdForWrite(req: Request, body: Record<string, unknown>): string | null {
+  const requesterFrontId = getFrontId(req);
+  if (requesterFrontId) return requesterFrontId;
+  const bodyFrontId = typeof body?.frontId === "string" ? body.frontId : null;
+  return bodyFrontId;
+}
+
 // Hjelper: parser pagineringsparametre. Standard 25/side iht. spec.
 function parsePagination(req: Request): { page: number; pageSize: number; offset: number } {
   const page = Math.max(1, parseInt((req.query.page as string) ?? "1", 10) || 1);
@@ -109,7 +150,7 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.post("/api/admin/loyalty/programs", requireAdmin, async (req, res) => {
     try {
-      const parsed = insertLoyaltyProgramSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      const parsed = insertLoyaltyProgramSchema.safeParse({ ...req.body, frontId: resolveFrontIdForWrite(req, req.body) });
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.insert(loyaltyPrograms).values(parsed.data).returning();
       res.status(201).json(row);
@@ -118,9 +159,11 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.patch("/api/admin/loyalty/programs/:id", requireAdmin, async (req, res) => {
     try {
+      const owned = await loadOwnedRow<typeof loyaltyPrograms.$inferSelect>(req, loyaltyPrograms, loyaltyPrograms.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
       const parsed = insertLoyaltyProgramSchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-      const [row] = await db.update(loyaltyPrograms).set({ ...parsed.data, updatedAt: new Date() }).where(eq(loyaltyPrograms.id, req.params.id)).returning();
+      const [row] = await db.update(loyaltyPrograms).set({ ...stripFrontId(parsed.data), updatedAt: new Date() }).where(eq(loyaltyPrograms.id, owned.id)).returning();
       if (!row) return res.status(404).json({ error: "Ikke funnet" });
       res.json(row);
     } catch (err) { fail(res, "PATCH loyalty/programs", err); }
@@ -128,25 +171,47 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.delete("/api/admin/loyalty/programs/:id", requireAdmin, async (req, res) => {
     try {
-      await db.delete(loyaltyRewards).where(eq(loyaltyRewards.programId, req.params.id));
-      await db.delete(loyaltyPrograms).where(eq(loyaltyPrograms.id, req.params.id));
+      const owned = await loadOwnedRow<typeof loyaltyPrograms.$inferSelect>(req, loyaltyPrograms, loyaltyPrograms.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      await db.delete(loyaltyRewards).where(eq(loyaltyRewards.programId, owned.id));
+      await db.delete(loyaltyPrograms).where(eq(loyaltyPrograms.id, owned.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE loyalty/programs", err); }
   });
 
   app.get("/api/admin/loyalty/rewards", requireAdmin, async (req, res) => {
     try {
-      const programId = req.query.programId as string | undefined;
-      const cond = programId ? eq(loyaltyRewards.programId, programId) : undefined;
-      const rows = await db.select().from(loyaltyRewards).where(cond).orderBy(desc(loyaltyRewards.createdAt));
+      // Task #793 — Belønninger må alltid scopes via et eid program for å
+      // ikke lekke andre fronters belønninger. Krever en `programId` som
+      // requester faktisk eier (eller globale rader for super-admin).
+      const programId = (req.query.programId as string | undefined)?.trim();
+      if (!programId) return res.status(400).json({ error: "programId er påkrevd" });
+      if (!(await assertProgramOwned(req, programId))) {
+        return res.status(404).json({ error: "Ikke funnet" });
+      }
+      const rows = await db.select().from(loyaltyRewards).where(eq(loyaltyRewards.programId, programId)).orderBy(desc(loyaltyRewards.createdAt));
       res.json({ rows });
     } catch (err) { fail(res, "GET loyalty/rewards", err); }
   });
+
+  // Task #793 — Bekreft at et loyalty_program tilhører requester-fronten.
+  // Brukes for loyalty_rewards (uten egen frontId) for å hindre IDOR.
+  async function assertProgramOwned(req: Request, programId: string): Promise<boolean> {
+    const [program] = await db.select().from(loyaltyPrograms).where(eq(loyaltyPrograms.id, programId)).limit(1);
+    if (!program) return false;
+    const frontId = getFrontId(req);
+    if (frontId && program.frontId === frontId) return true;
+    if (!frontId && !program.frontId) return true;
+    return false;
+  }
 
   app.post("/api/admin/loyalty/rewards", requireAdmin, async (req, res) => {
     try {
       const parsed = insertLoyaltyRewardSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      if (!(await assertProgramOwned(req, parsed.data.programId))) {
+        return res.status(404).json({ error: "Ikke funnet" });
+      }
       const [row] = await db.insert(loyaltyRewards).values(parsed.data).returning();
       res.status(201).json(row);
     } catch (err) { fail(res, "POST loyalty/rewards", err); }
@@ -154,9 +219,15 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.patch("/api/admin/loyalty/rewards/:id", requireAdmin, async (req, res) => {
     try {
+      const [reward] = await db.select().from(loyaltyRewards).where(eq(loyaltyRewards.id, req.params.id)).limit(1);
+      if (!reward || !(await assertProgramOwned(req, reward.programId))) {
+        return res.status(404).json({ error: "Ikke funnet" });
+      }
       const parsed = insertLoyaltyRewardSchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-      const [row] = await db.update(loyaltyRewards).set(parsed.data).where(eq(loyaltyRewards.id, req.params.id)).returning();
+      // programId kan ikke flyttes — låses til rad-eier.
+      const { programId: _ignoreProgramId, ...patchData } = parsed.data as Record<string, unknown>;
+      const [row] = await db.update(loyaltyRewards).set(patchData).where(eq(loyaltyRewards.id, reward.id)).returning();
       if (!row) return res.status(404).json({ error: "Ikke funnet" });
       res.json(row);
     } catch (err) { fail(res, "PATCH loyalty/rewards", err); }
@@ -164,7 +235,11 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.delete("/api/admin/loyalty/rewards/:id", requireAdmin, async (req, res) => {
     try {
-      await db.delete(loyaltyRewards).where(eq(loyaltyRewards.id, req.params.id));
+      const [reward] = await db.select().from(loyaltyRewards).where(eq(loyaltyRewards.id, req.params.id)).limit(1);
+      if (!reward || !(await assertProgramOwned(req, reward.programId))) {
+        return res.status(404).json({ error: "Ikke funnet" });
+      }
+      await db.delete(loyaltyRewards).where(eq(loyaltyRewards.id, reward.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE loyalty/rewards", err); }
   });
@@ -208,6 +283,51 @@ export function registerAdminModulesRoutes(app: Express): void {
       if (!row) return res.status(404).json({ error: "Ikke funnet" });
       res.json(row);
     } catch (err) { fail(res, "PATCH loyalty/tier-configs", err); }
+  });
+
+  app.get("/api/admin/loyalty/customers/:customerId/ledger", requireAdmin, async (req, res) => {
+    try {
+      const customerId = req.params.customerId;
+      const limit = Math.min(500, Math.max(1, parseInt((req.query.limit as string) ?? "100", 10) || 100));
+      const loyaltySvc = await import("../services/loyalty-service");
+      const [snapshot, ledger] = await Promise.all([
+        loyaltySvc.getCustomerSnapshot(customerId),
+        loyaltySvc.getLedger(customerId, limit),
+      ]);
+      res.json({
+        balance: snapshot.pointsBalance,
+        lifetimePoints: snapshot.lifetimePoints,
+        currentTier: snapshot.tier,
+        nextTier: snapshot.nextTier,
+        history: ledger,
+      });
+    } catch (err) { fail(res, "GET loyalty/customers/:id/ledger", err); }
+  });
+
+  app.post("/api/admin/loyalty/customers/:customerId/adjust", requireAdmin, async (req, res) => {
+    try {
+      const customerId = req.params.customerId;
+      const points = Number(req.body?.points);
+      const note = String(req.body?.note ?? "").trim();
+      if (!Number.isFinite(points) || Math.trunc(points) === 0) {
+        return res.status(400).json({ error: "Poeng må være et heltall ulik 0" });
+      }
+      if (!note) {
+        return res.status(400).json({ error: "Notat er påkrevd for manuelle justeringer" });
+      }
+      const loyaltySvc = await import("../services/loyalty-service");
+      const result = await loyaltySvc.manualAdjust({
+        customerId,
+        points: Math.trunc(points),
+        note,
+        adminUserId: req.user?.id ?? null,
+      });
+      res.json({
+        success: true,
+        balanceAfter: result.balanceAfter,
+        ledgerId: result.ledger.id,
+      });
+    } catch (err) { fail(res, "POST loyalty/customers/:id/adjust", err, 400); }
   });
 
   app.delete("/api/admin/loyalty/tier-configs/:id", requireAdmin, async (req, res) => {
@@ -337,7 +457,7 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.post("/api/admin/content/pipelines", requireAdmin, async (req, res) => {
     try {
-      const parsed = insertContentPipelineSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      const parsed = insertContentPipelineSchema.safeParse({ ...req.body, frontId: resolveFrontIdForWrite(req, req.body) });
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.insert(contentPipelines).values(parsed.data).returning();
       res.status(201).json(row);
@@ -346,9 +466,11 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.patch("/api/admin/content/pipelines/:id", requireAdmin, async (req, res) => {
     try {
+      const owned = await loadOwnedRow<typeof contentPipelines.$inferSelect>(req, contentPipelines, contentPipelines.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
       const parsed = insertContentPipelineSchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-      const [row] = await db.update(contentPipelines).set({ ...parsed.data, updatedAt: new Date() }).where(eq(contentPipelines.id, req.params.id)).returning();
+      const [row] = await db.update(contentPipelines).set({ ...stripFrontId(parsed.data), updatedAt: new Date() }).where(eq(contentPipelines.id, owned.id)).returning();
       if (!row) return res.status(404).json({ error: "Ikke funnet" });
       res.json(row);
     } catch (err) { fail(res, "PATCH content/pipelines", err); }
@@ -356,7 +478,9 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.delete("/api/admin/content/pipelines/:id", requireAdmin, async (req, res) => {
     try {
-      await db.delete(contentPipelines).where(eq(contentPipelines.id, req.params.id));
+      const owned = await loadOwnedRow<typeof contentPipelines.$inferSelect>(req, contentPipelines, contentPipelines.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      await db.delete(contentPipelines).where(eq(contentPipelines.id, owned.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE content/pipelines", err); }
   });
@@ -405,18 +529,31 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.post("/api/admin/sms/flows", requireAdmin, async (req, res) => {
     try {
-      const parsed = insertSmsFlowSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      const parsed = insertSmsFlowSchema.safeParse({ ...req.body, frontId: resolveFrontIdForWrite(req, req.body) });
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.insert(smsFlows).values(parsed.data).returning();
       res.status(201).json(row);
     } catch (err) { fail(res, "POST sms/flows", err); }
   });
 
+  // Task #793 — Bekreft at en sms_flow tilhører requester-fronten. Brukes
+  // for sms_flow_steps (uten egen frontId) for å hindre IDOR.
+  async function assertFlowOwned(req: Request, flowId: string): Promise<typeof smsFlows.$inferSelect | null> {
+    const [flow] = await db.select().from(smsFlows).where(eq(smsFlows.id, flowId)).limit(1);
+    if (!flow) return null;
+    const frontId = getFrontId(req);
+    if (frontId && flow.frontId === frontId) return flow;
+    if (!frontId && !flow.frontId) return flow;
+    return null;
+  }
+
   app.patch("/api/admin/sms/flows/:id", requireAdmin, async (req, res) => {
     try {
+      const owned = await loadOwnedRow<typeof smsFlows.$inferSelect>(req, smsFlows, smsFlows.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
       const parsed = insertSmsFlowSchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-      const [row] = await db.update(smsFlows).set({ ...parsed.data, updatedAt: new Date() }).where(eq(smsFlows.id, req.params.id)).returning();
+      const [row] = await db.update(smsFlows).set({ ...stripFrontId(parsed.data), updatedAt: new Date() }).where(eq(smsFlows.id, owned.id)).returning();
       if (!row) return res.status(404).json({ error: "Ikke funnet" });
       res.json(row);
     } catch (err) { fail(res, "PATCH sms/flows", err); }
@@ -424,22 +561,28 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.delete("/api/admin/sms/flows/:id", requireAdmin, async (req, res) => {
     try {
-      await db.delete(smsFlowSteps).where(eq(smsFlowSteps.flowId, req.params.id));
-      await db.delete(smsFlows).where(eq(smsFlows.id, req.params.id));
+      const owned = await loadOwnedRow<typeof smsFlows.$inferSelect>(req, smsFlows, smsFlows.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      await db.delete(smsFlowSteps).where(eq(smsFlowSteps.flowId, owned.id));
+      await db.delete(smsFlows).where(eq(smsFlows.id, owned.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE sms/flows", err); }
   });
 
   app.get("/api/admin/sms/flows/:id/steps", requireAdmin, async (req, res) => {
     try {
-      const rows = await db.select().from(smsFlowSteps).where(eq(smsFlowSteps.flowId, req.params.id)).orderBy(smsFlowSteps.stepOrder);
+      const owned = await assertFlowOwned(req, req.params.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      const rows = await db.select().from(smsFlowSteps).where(eq(smsFlowSteps.flowId, owned.id)).orderBy(smsFlowSteps.stepOrder);
       res.json({ rows });
     } catch (err) { fail(res, "GET sms/flows/steps", err); }
   });
 
   app.post("/api/admin/sms/flows/:id/steps", requireAdmin, async (req, res) => {
     try {
-      const parsed = insertSmsFlowStepSchema.safeParse({ ...req.body, flowId: req.params.id });
+      const owned = await assertFlowOwned(req, req.params.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      const parsed = insertSmsFlowStepSchema.safeParse({ ...req.body, flowId: owned.id });
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.insert(smsFlowSteps).values(parsed.data).returning();
       res.status(201).json(row);
@@ -448,7 +591,11 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.delete("/api/admin/sms/steps/:id", requireAdmin, async (req, res) => {
     try {
-      await db.delete(smsFlowSteps).where(eq(smsFlowSteps.id, req.params.id));
+      const [step] = await db.select().from(smsFlowSteps).where(eq(smsFlowSteps.id, req.params.id)).limit(1);
+      if (!step || !(await assertFlowOwned(req, step.flowId))) {
+        return res.status(404).json({ error: "Ikke funnet" });
+      }
+      await db.delete(smsFlowSteps).where(eq(smsFlowSteps.id, step.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE sms/steps", err); }
   });
@@ -484,7 +631,7 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.post("/api/admin/report-definitions", requireAdmin, async (req, res) => {
     try {
-      const parsed = insertReportDefinitionSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      const parsed = insertReportDefinitionSchema.safeParse({ ...req.body, frontId: resolveFrontIdForWrite(req, req.body) });
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.insert(reportDefinitions).values(parsed.data).returning();
       res.status(201).json(row);
@@ -493,9 +640,11 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.patch("/api/admin/report-definitions/:id", requireAdmin, async (req, res) => {
     try {
+      const owned = await loadOwnedRow<typeof reportDefinitions.$inferSelect>(req, reportDefinitions, reportDefinitions.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
       const parsed = insertReportDefinitionSchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-      const [row] = await db.update(reportDefinitions).set({ ...parsed.data, updatedAt: new Date() }).where(eq(reportDefinitions.id, req.params.id)).returning();
+      const [row] = await db.update(reportDefinitions).set({ ...stripFrontId(parsed.data), updatedAt: new Date() }).where(eq(reportDefinitions.id, owned.id)).returning();
       if (!row) return res.status(404).json({ error: "Ikke funnet" });
       res.json(row);
     } catch (err) { fail(res, "PATCH report-definitions", err); }
@@ -503,7 +652,9 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.delete("/api/admin/report-definitions/:id", requireAdmin, async (req, res) => {
     try {
-      await db.delete(reportDefinitions).where(eq(reportDefinitions.id, req.params.id));
+      const owned = await loadOwnedRow<typeof reportDefinitions.$inferSelect>(req, reportDefinitions, reportDefinitions.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      await db.delete(reportDefinitions).where(eq(reportDefinitions.id, owned.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE report-definitions", err); }
   });
@@ -532,7 +683,7 @@ export function registerAdminModulesRoutes(app: Express): void {
       const result = await generateReportPreview({
         dataSource,
         filters: body.filters,
-        frontId: typeof body.frontId === "string" ? body.frontId : getFrontId(req),
+        frontId: resolveFrontIdForWrite(req, body),
         format: typeof body.format === "string" ? body.format : undefined,
         name: typeof body.name === "string" ? body.name : undefined,
         limit,
@@ -569,7 +720,7 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.post("/api/admin/automation/flows", requireAdmin, async (req, res) => {
     try {
-      const parsed = insertAutomationFlowSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      const parsed = insertAutomationFlowSchema.safeParse({ ...req.body, frontId: resolveFrontIdForWrite(req, req.body) });
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.insert(automationFlows).values(parsed.data).returning();
       res.status(201).json(row);
@@ -678,7 +829,7 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.post("/api/admin/gift-cards/designs", requireAdmin, async (req, res) => {
     try {
-      const parsed = insertGiftCardDesignSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      const parsed = insertGiftCardDesignSchema.safeParse({ ...req.body, frontId: resolveFrontIdForWrite(req, req.body) });
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.insert(giftCardDesigns).values(parsed.data).returning();
       res.status(201).json(row);
@@ -687,9 +838,11 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.patch("/api/admin/gift-cards/designs/:id", requireAdmin, async (req, res) => {
     try {
+      const owned = await loadOwnedRow<typeof giftCardDesigns.$inferSelect>(req, giftCardDesigns, giftCardDesigns.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
       const parsed = insertGiftCardDesignSchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-      const [row] = await db.update(giftCardDesigns).set(parsed.data).where(eq(giftCardDesigns.id, req.params.id)).returning();
+      const [row] = await db.update(giftCardDesigns).set(stripFrontId(parsed.data)).where(eq(giftCardDesigns.id, owned.id)).returning();
       if (!row) return res.status(404).json({ error: "Ikke funnet" });
       res.json(row);
     } catch (err) { fail(res, "PATCH gift-cards/designs", err); }
@@ -697,7 +850,9 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.delete("/api/admin/gift-cards/designs/:id", requireAdmin, async (req, res) => {
     try {
-      await db.delete(giftCardDesigns).where(eq(giftCardDesigns.id, req.params.id));
+      const owned = await loadOwnedRow<typeof giftCardDesigns.$inferSelect>(req, giftCardDesigns, giftCardDesigns.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      await db.delete(giftCardDesigns).where(eq(giftCardDesigns.id, owned.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE gift-cards/designs", err); }
   });
@@ -724,7 +879,7 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.post("/api/admin/discounts", requireAdmin, async (req, res) => {
     try {
-      const parsed = insertDiscountDefinitionSchema.safeParse({ ...req.body, frontId: req.body.frontId ?? getFrontId(req) });
+      const parsed = insertDiscountDefinitionSchema.safeParse({ ...req.body, frontId: resolveFrontIdForWrite(req, req.body) });
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.insert(discountDefinitions).values(parsed.data).returning();
       res.status(201).json(row);
@@ -733,9 +888,11 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.patch("/api/admin/discounts/:id", requireAdmin, async (req, res) => {
     try {
+      const owned = await loadOwnedRow<typeof discountDefinitions.$inferSelect>(req, discountDefinitions, discountDefinitions.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
       const parsed = insertDiscountDefinitionSchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-      const [row] = await db.update(discountDefinitions).set({ ...parsed.data, updatedAt: new Date() }).where(eq(discountDefinitions.id, req.params.id)).returning();
+      const [row] = await db.update(discountDefinitions).set({ ...stripFrontId(parsed.data), updatedAt: new Date() }).where(eq(discountDefinitions.id, owned.id)).returning();
       if (!row) return res.status(404).json({ error: "Ikke funnet" });
       res.json(row);
     } catch (err) { fail(res, "PATCH discounts", err); }
@@ -743,7 +900,9 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.delete("/api/admin/discounts/:id", requireAdmin, async (req, res) => {
     try {
-      await db.delete(discountDefinitions).where(eq(discountDefinitions.id, req.params.id));
+      const owned = await loadOwnedRow<typeof discountDefinitions.$inferSelect>(req, discountDefinitions, discountDefinitions.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      await db.delete(discountDefinitions).where(eq(discountDefinitions.id, owned.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE discounts", err); }
   });
@@ -751,6 +910,11 @@ export function registerAdminModulesRoutes(app: Express): void {
   // =================================================================
   // 7. SOURCE HEALTH CHECKS — /api/admin/sources/:id/health
   // =================================================================
+  // Task #793 — `source_health_checks` har ingen `frontId`-kolonne og det
+  // finnes ingen `sources`-tabell å scope mot. Disse er per design global-
+  // admin-data (status pr ekstern integrasjon — Twilio, Resend, GA4 osv.)
+  // og er gated av `requireAdmin`. Hvis flerklient-fronter senere får egne
+  // kilder må vi legge til frontId her og endre helsesjekkeren tilsvarende.
   app.get("/api/admin/sources/:sourceId/health", requireAdmin, async (req, res) => {
     try {
       const rows = await db.select().from(sourceHealthChecks).where(eq(sourceHealthChecks.sourceId, req.params.sourceId)).orderBy(desc(sourceHealthChecks.lastRunAt));
@@ -817,7 +981,7 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.post("/api/admin/snippets", requireAdmin, async (req, res) => {
     try {
-      const body = { ...req.body, frontId: req.body.frontId ?? getFrontId(req) };
+      const body = { ...req.body, frontId: resolveFrontIdForWrite(req, req.body) };
       const parsed = insertSnippetDefinitionSchema.safeParse(body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.insert(snippetDefinitions).values(parsed.data).returning();
@@ -828,11 +992,13 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.patch("/api/admin/snippets/:id", requireAdmin, async (req, res) => {
     try {
+      const owned = await loadOwnedRow<typeof snippetDefinitions.$inferSelect>(req, snippetDefinitions, snippetDefinitions.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
       const parsed = insertSnippetDefinitionSchema.partial().safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const [row] = await db.update(snippetDefinitions)
-        .set({ ...parsed.data, updatedAt: new Date() })
-        .where(eq(snippetDefinitions.id, req.params.id))
+        .set({ ...stripFrontId(parsed.data), updatedAt: new Date() })
+        .where(eq(snippetDefinitions.id, owned.id))
         .returning();
       if (!row) return res.status(404).json({ error: "Ikke funnet" });
       invalidateSnippetCache();
@@ -842,7 +1008,9 @@ export function registerAdminModulesRoutes(app: Express): void {
 
   app.delete("/api/admin/snippets/:id", requireAdmin, async (req, res) => {
     try {
-      await db.delete(snippetDefinitions).where(eq(snippetDefinitions.id, req.params.id));
+      const owned = await loadOwnedRow<typeof snippetDefinitions.$inferSelect>(req, snippetDefinitions, snippetDefinitions.id);
+      if (!owned) return res.status(404).json({ error: "Ikke funnet" });
+      await db.delete(snippetDefinitions).where(eq(snippetDefinitions.id, owned.id));
       invalidateSnippetCache();
       res.status(204).end();
     } catch (err) { fail(res, "DELETE snippets", err); }

@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, NerveShell, Sparkline, StatusPill, matrixcoreNav, useNerveHubSelect, useNerveNavSelect } from "./_shell";
 import FrontOnboardingChecklist from "./FrontOnboardingChecklist";
+import { AiCopilotWidget } from "./AiCopilotWidget";
 import type { HubKey } from "./_shell";
 import { ErrorBanner, LoadingPanel, describeError, AdminEmptyState } from "./_states";
 import PulseToppen from "./_PulseToppen";
@@ -350,6 +351,8 @@ export default function MatrixCorePanel() {
       )}
 
       <PulseToppen />
+
+      <AiCopilotWidget />
 
       {/* Task #483 — onboarding-sjekkliste for fronter med åpne provisjonerings-steg. */}
       <FrontOnboardingChecklist />

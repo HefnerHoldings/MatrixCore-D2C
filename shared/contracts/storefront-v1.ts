@@ -163,6 +163,15 @@ export const cartLine = z.object({
   qty: z.number().int().positive(),
   // Snapshot brukt på klient — server gjør re-prising.
   unitPriceMinor: moneyMinor.optional(),
+  // Settes når linjen kommer fra et bundle-tillegg ("Legg alle i kurv").
+  // Server bruker bundleId for å re-prise mot bundles.priceOre i stedet
+  // for å stole på klientens unitPriceMinor.
+  bundleId: uuid.nullable().optional(),
+  bundleSku: z.string().nullable().optional(),
+  // Klient-generert UUID per "Legg alle i kurv"-trykk. Server bruker
+  // den til å gruppere komponent-linjer som ett kjøp av samme bundle, så
+  // to instanser av samme bundle prises to ganger.
+  bundleInstanceId: z.string().min(1).nullable().optional(),
 });
 
 export const customerInput = z.object({
@@ -193,6 +202,15 @@ export const checkoutDraftRequest = z.object({
   customer: customerInput.partial(),
   utm: utmBundle.optional(),
   campaignSlug: slug.nullable().optional(),
+  // Task #813 — rabattkode kunden har skrevet inn i kassen. Kun rå-koden
+  // sendes — discountAmount og freeShipping beregnes alltid server-side
+  // ut fra autoritativ discount_codes-rad. UI bruker
+  // /api/discount-codes/apply for preview-visning av samme verdier.
+  discountCode: z.string().min(1).max(50).nullable().optional(),
+  // Task #822 — valgt BNPL-metode (Klarna pay_later/pay_over_time/Vipps Senere).
+  // Server bekrefter mot front_bnpl_config + bnpl_methods-feature før den
+  // brukes; ukjente verdier blir ignorert i checkout-pipelinen.
+  bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
 });
 export type CheckoutDraftRequest = z.infer<typeof checkoutDraftRequest>;
 
@@ -211,6 +229,17 @@ export const checkoutSubmitRequest = z.object({
   utm: utmBundle.optional(),
   campaignSlug: slug.nullable().optional(),
   acceptedTermsVersionId: uuid.nullable().optional(),
+  // Task #813 — rabattkode innløses atomisk i checkout-pipelinen, ikke
+  // klient-side. Klienten sender bare den rå koden; server-siden henter
+  // discount_codes-raden, validerer scope/min/max og kaller
+  // incrementDiscountCodeUsesAtomic inni samme transaksjon som
+  // ordre-inserten. Hvis koden er ugyldig avvises hele submit.
+  discountCode: z.string().min(1).max(50).nullable().optional(),
+  // Task #820 — når en ordre starter fra en live-sending forwarder
+  // klienten slug-en hit. Server slår opp showet for samme front,
+  // verifiserer at det er aktivt og skriver `buy_completed` med
+  // verifisert orderId/totalMinor (klienten kan aldri gjøre det selv).
+  liveShowSlug: z.string().min(1).max(160).nullable().optional(),
 });
 export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
 
@@ -231,10 +260,17 @@ export const orderConfirmationResponse = z.object({
   totalMinor: moneyMinor,
   currency: z.string().length(3),
   customer: z.object({
+    customerId: uuid.nullable(),
     firstName: z.string(),
     lastName: z.string(),
     email: z.string(),
   }),
+  referralToken: z.string().min(1).optional(),
+  // Task #805 — kundens permanente verve-kode opprettet ved ordre-
+  // fullføring. Klienten kan vise koden direkte uten ekstra
+  // /referral/me-kall. Optional fordi gamle ordrer (før hooken) eller
+  // ordrer uten kjent customerId ikke har en kode tilgjengelig.
+  referralCode: z.string().min(1).optional(),
   lines: z.array(z.object({
     productSlug: slug.nullable(),
     name: z.string(),
@@ -368,6 +404,250 @@ export const cookieBannerConfig = z.object({
 export type CookieBannerConfig = z.infer<typeof cookieBannerConfig>;
 
 // ---------------------------------------------------------------------
+// (i) Bundles — "Kjøpes ofte sammen" (Task #750)
+// ---------------------------------------------------------------------
+export const bundleComponent = z.object({
+  componentSku: z.string(),
+  quantity: z.number().int().positive(),
+  productId: uuid.nullable(),
+  name: z.string().nullable(),
+  unitPriceMinor: moneyMinor.nullable(),
+});
+export type BundleComponent = z.infer<typeof bundleComponent>;
+
+export const bundle = z.object({
+  id: uuid,
+  bundleSku: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  bundlePriceMinor: moneyMinor.nullable(),
+  currency: z.string().length(3).default("NOK"),
+  components: z.array(bundleComponent),
+});
+export type Bundle = z.infer<typeof bundle>;
+
+export const bundleListResponse = z.object({
+  bundles: z.array(bundle),
+});
+export type BundleListResponse = z.infer<typeof bundleListResponse>;
+
+// ---------------------------------------------------------------------
+// (j) Exit-intent-tilbud (Task #750)
+// ---------------------------------------------------------------------
+export const exitIntentConfig = z.object({
+  enabled: z.boolean(),
+  title: z.string(),
+  body: z.string(),
+  kind: z.enum(["discount", "ai"]),
+  ctaLabel: z.string(),
+  dismissLabel: z.string().default("Nei takk"),
+  discountCode: z.string().nullable(),
+  aiHandlerUrl: z.string().nullable(),
+});
+export type ExitIntentConfig = z.infer<typeof exitIntentConfig>;
+
+// ---------------------------------------------------------------------
+// (k) Segment-personalisering — hero per segment (Task #750)
+// ---------------------------------------------------------------------
+export const segmentKey = z.enum(["anonymous", "returning", "subscriber"]);
+export type SegmentKey = z.infer<typeof segmentKey>;
+
+export const segmentHeroVariant = z.object({
+  title: z.string(),
+  body: z.string(),
+  ctaLabel: z.string(),
+  ctaHref: z.string(),
+  trust: z.string().nullable(),
+});
+export type SegmentHeroVariant = z.infer<typeof segmentHeroVariant>;
+
+export const segmentHeroResponse = z.object({
+  segment: segmentKey,
+  enabled: z.boolean(),
+  variants: z.object({
+    anonymous: segmentHeroVariant,
+    returning: segmentHeroVariant.nullable(),
+    subscriber: segmentHeroVariant.nullable(),
+  }),
+});
+export type SegmentHeroResponse = z.infer<typeof segmentHeroResponse>;
+
+// ---------------------------------------------------------------------
+// (l) Quiz — produktquiz med svar-persist (Task #772) + admin-konfig
+// (Task #781). Spørsmål, svar-alternativer og resultat-mapping styres
+// fra admin-panelet (front_conversion_config.payload).
+// ---------------------------------------------------------------------
+export const quizAnswerEntry = z.object({
+  questionId: z.string().min(1).max(120),
+  value: z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+});
+export type QuizAnswerEntry = z.infer<typeof quizAnswerEntry>;
+
+export const quizQuestionOption = z.object({
+  value: z.string().min(1).max(120),
+  label: z.string().min(1).max(200),
+});
+export type QuizQuestionOption = z.infer<typeof quizQuestionOption>;
+
+export const quizQuestion = z.object({
+  id: z.string().min(1).max(120),
+  prompt: z.string().min(1).max(400),
+  options: z.array(quizQuestionOption).min(2).max(10),
+});
+export type QuizQuestion = z.infer<typeof quizQuestion>;
+
+// Resultat-regel: alle "match"-paret i `when` må være sanne for at
+// regelen treffer. Første treff vinner. Bruk tom `when`-array for en
+// generell fallback-regel.
+// Task #824 — Per-regel rabatt-konfig for Quiz-konverterings-trakten.
+// `kind=percent` → `value` er prosent (0-100). `kind=fixed_ore` → `value`
+// er øre (heltall). `kind=free_shipping` → `value` ignoreres (sett 0).
+// `hours` styrer hvor lenge den auto-genererte koden gjelder fra
+// utstedelse. `scope=recommended_product` snevrer koden inn til det
+// anbefalte produktet; `scope=all` tillater bruk på hele kassen.
+//
+// Task #839 — A/B-test av tilbud: hvis `variants` er satt og ikke-tom,
+// velger backend en variant deterministisk basert på sessionToken-hash
+// (vektet etter `weight`). De ytre kind/value/hours/scope-feltene
+// brukes som default når variants mangler. variantKey persisteres på
+// quiz_recommendation_offers.variant_key så admin-rapporten kan bryte
+// ned konverteringen per variant.
+export const quizDiscountKind = z.enum(["percent", "fixed_ore", "free_shipping"]);
+export type QuizDiscountKind = z.infer<typeof quizDiscountKind>;
+
+export const quizDiscountVariant = z.object({
+  key: z.string().min(1).max(60),
+  weight: z.number().int().positive().max(1000),
+  kind: quizDiscountKind,
+  value: z.number().int().nonnegative().max(1_000_000),
+  hours: z.number().int().min(1).max(168),
+  scope: z.enum(["recommended_product", "all"]).default("recommended_product"),
+});
+export type QuizDiscountVariant = z.infer<typeof quizDiscountVariant>;
+
+export const quizDiscount = z.object({
+  kind: quizDiscountKind,
+  value: z.number().int().nonnegative().max(1_000_000),
+  hours: z.number().int().min(1).max(168),
+  scope: z.enum(["recommended_product", "all"]).default("recommended_product"),
+  variants: z.array(quizDiscountVariant).max(8).optional(),
+});
+export type QuizDiscount = z.infer<typeof quizDiscount>;
+
+export const quizResultRule = z.object({
+  when: z.array(z.object({
+    questionId: z.string().min(1).max(120),
+    value: z.string().min(1).max(120),
+  })).max(20),
+  productSlug: slug,
+  headline: z.string().max(200).nullable().optional(),
+  body: z.string().max(800).nullable().optional(),
+  // Task #824 — valgfri rabatt-konfig som genererer one-shot-kode + e-post
+  // når regelen treffer (krever `quiz_conversion_funnel`-feature).
+  discount: quizDiscount.nullable().optional(),
+});
+export type QuizResultRule = z.infer<typeof quizResultRule>;
+
+export const quizDefinition = z.object({
+  slug,
+  title: z.string().min(1).max(200),
+  intro: z.string().max(800).nullable().optional(),
+  questions: z.array(quizQuestion).min(1).max(20),
+  results: z.array(quizResultRule).max(40),
+  defaultProductSlug: slug.nullable().optional(),
+});
+export type QuizDefinition = z.infer<typeof quizDefinition>;
+
+export const quizConfig = z.object({
+  enabled: z.boolean(),
+  quizzes: z.array(quizDefinition).max(20),
+});
+export type QuizConfig = z.infer<typeof quizConfig>;
+
+// Public storefront-respons for én quiz. `results` er bevisst utelatt —
+// vi vil ikke avsløre mapping-tabellen i klienten. Anbefalingen
+// returneres av POST /quiz/answers etter innsending.
+export const quizPublicResponse = z.object({
+  slug,
+  title: z.string(),
+  intro: z.string().nullable(),
+  questions: z.array(quizQuestion),
+});
+export type QuizPublicResponse = z.infer<typeof quizPublicResponse>;
+
+export const quizRecommendation = z.object({
+  productSlug: slug,
+  headline: z.string().nullable(),
+  body: z.string().nullable(),
+});
+export type QuizRecommendation = z.infer<typeof quizRecommendation>;
+
+export const quizStartRequest = z.object({
+  quizSlug: slug,
+  sessionToken: z.string().min(1).max(120).nullable().optional(),
+});
+export type QuizStartRequest = z.infer<typeof quizStartRequest>;
+
+export const quizStartResponse = z.object({ ok: z.literal(true) });
+export type QuizStartResponse = z.infer<typeof quizStartResponse>;
+
+export const quizAnswerSubmitRequest = z.object({
+  quizSlug: slug,
+  sessionToken: z.string().min(1).max(120).nullable().optional(),
+  answers: z.array(quizAnswerEntry).min(1).max(20),
+  // Frivillig e-post for å motta auto-generert rabatt-kode.
+  customerEmail: z.string().email().max(200).nullable().optional(),
+  // Frivillig telefonnummer. Krever samme markedsføring-samtykke som e-post.
+  customerPhone: z.string().min(4).max(32).nullable().optional(),
+  // Eksplisitt markedsføring-samtykke. Må være true for at vi skal sende
+  // den umiddelbare e-posten/SMS-en ELLER 2-timers-påminnelsen. Null/false
+  // → koden returneres i HTTP-responsen, men ingen e-post/SMS sendes.
+  marketingConsent: z.boolean().nullable().optional(),
+});
+export type QuizAnswerSubmitRequest = z.infer<typeof quizAnswerSubmitRequest>;
+
+// Task #824 — Personalisert engangs-rabatt-kode utstedt til kunden når
+// regelen som matchet hadde `discount`-konfig + funnel-featuren er på.
+export const quizDiscountAward = z.object({
+  code: z.string().min(1).max(64),
+  kind: quizDiscountKind,
+  value: z.number().int().nonnegative(),
+  expiresAt: z.string(),
+  emailStatus: z.enum(["sent", "skipped", "failed", "queued"]),
+  // Task #839 — variantKey er satt når regelen hadde A/B-varianter.
+  variantKey: z.string().min(1).max(60).nullable().optional(),
+  smsStatus: z.enum(["sent", "skipped", "failed", "queued"]).nullable().optional(),
+});
+export type QuizDiscountAward = z.infer<typeof quizDiscountAward>;
+
+export const quizAnswerSubmitResponse = z.object({
+  ok: z.literal(true),
+  answerId: uuid,
+  recommendation: quizRecommendation.nullable().optional(),
+  discount: quizDiscountAward.nullable().optional(),
+});
+export type QuizAnswerSubmitResponse = z.infer<typeof quizAnswerSubmitResponse>;
+
+// ---------------------------------------------------------------------
+// (m) Verve-bilde-kort — personlig delbart kort med kode (Task #787)
+// ---------------------------------------------------------------------
+export const referralSharePayloadResponse = z.object({
+  code: z.string().min(1),
+  url: z.string(),
+  title: z.string(),
+  body: z.string(),
+  imageUrl: z.string(),
+});
+export type ReferralSharePayloadResponse = z.infer<typeof referralSharePayloadResponse>;
+
+export const referralMyCodeResponse = z.object({
+  code: z.string().min(1),
+  firstName: z.string().nullable(),
+  source: z.enum(["order", "portal_session"]),
+});
+export type ReferralMyCodeResponse = z.infer<typeof referralMyCodeResponse>;
+
+// ---------------------------------------------------------------------
 // Rute-katalog — én sannhet for både SDK og server-routes.
 // ---------------------------------------------------------------------
 export const STOREFRONT_API_BASE = "/api/storefront/v1" as const;
@@ -384,6 +664,9 @@ export const STOREFRONT_ROUTES = {
   capabilities:       { method: "GET",  path: "/capabilities" },
   landingPage:        { method: "GET",  path: "/landing/:slug" },
   cookieBanner:       { method: "GET",  path: "/cookie-banner" },
+  bundleList:         { method: "GET",  path: "/bundles" },
+  exitIntent:         { method: "GET",  path: "/exit-intent" },
+  segmentHero:        { method: "GET",  path: "/segment-hero" },
 
   // Checkout / ordre (b)
   checkoutDraft:      { method: "POST", path: "/checkout/drafts" },
@@ -402,8 +685,35 @@ export const STOREFRONT_ROUTES = {
   // Samtykker (e)
   consentSubmit:      { method: "POST", path: "/consent" },
 
+  // Exit-intent lead-capture (e2) — gated på exit_intent
+  exitIntentLead:     { method: "POST", path: "/exit-intent/lead" },
+
   // Tracking (f)
   trackingEvent:      { method: "POST", path: "/tracking/event" },
+
+  // Quiz (l)
+  quizAnswers:        { method: "POST", path: "/quiz/answers" },
+  quizBySlug:         { method: "GET",  path: "/quiz/:slug" },
+  quizStart:          { method: "POST", path: "/quiz/start" },
+
+  // Verve-bilde-kort (m)
+  referralCardImage:    { method: "GET", path: "/referral/card/:code.png" },
+  referralSharePayload: { method: "GET", path: "/referral/share-payload" },
+  referralMyCode:       { method: "GET", path: "/referral/me" },
+
+  // Re-bestilling (n) — Task #786
+  reorderLookup:        { method: "GET",  path: "/reorder/:nonce" },
+  reorderConfirm:       { method: "POST", path: "/reorder/:nonce/confirm" },
+
+  // Try-on / "Se på meg" (m) — Task #785
+  tryOnCreate:        { method: "POST", path: "/try-on/session" },
+  tryOnGet:           { method: "GET",  path: "/try-on/session/:id" },
+
+  // Live-shopping (n) — Task #820
+  liveShowBySlug:     { method: "GET",  path: "/live/:slug" },
+  liveShowEvent:      { method: "POST", path: "/live/:slug/event" },
+  // Task #826 — sanntids-tilstand: deltakerteller, reaksjoner, chat.
+  liveShowLive:       { method: "GET",  path: "/live/:slug/live" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
@@ -418,4 +728,233 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   reviewSubmit:       "reviews",
   cookieBanner:       "cookie_banner",
   trackingEvent:      "tracking_pixels",
+  bundleList:         "bundles",
+  exitIntent:         "exit_intent",
+  exitIntentLead:     "exit_intent",
+  segmentHero:        "segment_personalization",
+  quizAnswers:        "quiz",
+  quizBySlug:         "quiz",
+  quizStart:          "quiz",
+  tryOnCreate:        "try_on",
+  tryOnGet:           "try_on",
+  liveShowBySlug:     "live_shopping",
+  liveShowEvent:      "live_shopping",
+  liveShowLive:       "live_shopping",
 };
+
+// ---------------------------------------------------------------------
+// Task #786 — Forhåndsutfylt re-bestilling fra e-post / SMS.
+// ---------------------------------------------------------------------
+export const reorderAddress = z.object({
+  fullName: z.string().nullable(),
+  address: z.string().nullable(),
+  zipCode: z.string().nullable(),
+  city: z.string().nullable(),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+});
+export type ReorderAddress = z.infer<typeof reorderAddress>;
+
+export const reorderPaymentMethod = z.object({
+  kind: z.string(),
+  label: z.string().nullable(),
+  saved: z.boolean(),
+});
+export type ReorderPaymentMethod = z.infer<typeof reorderPaymentMethod>;
+
+export const reorderLookupResponse = z.object({
+  ok: z.literal(true),
+  product: z.object({
+    id: uuid,
+    slug,
+    name: z.string(),
+    priceMinor: moneyMinor,
+    currency: z.string().length(3).default("NOK"),
+    imageUrl: z.string().url().nullable(),
+  }),
+  quantity: z.number().int().min(1).max(10).default(1),
+  intervalDays: z.number().int().positive(),
+  shippingTo: reorderAddress,
+  paymentMethod: reorderPaymentMethod.nullable(),
+  expiresAt: isoDate,
+});
+export type ReorderLookupResponse = z.infer<typeof reorderLookupResponse>;
+
+export const reorderConfirmRequest = z.object({
+  // Valgfrie overstyringer fra UI-en (små redigeringsknapper).
+  shippingTo: reorderAddress.partial().optional(),
+  quantity: z.number().int().min(1).max(10).optional(),
+});
+export type ReorderConfirmRequest = z.infer<typeof reorderConfirmRequest>;
+
+export const reorderConfirmResponse = z.object({
+  ok: z.literal(true),
+  orderId: uuid,
+  orderNumber: z.string(),
+});
+export type ReorderConfirmResponse = z.infer<typeof reorderConfirmResponse>;
+
+// Exit-intent lead-capture: e-post + valgfri kode-referanse. Server
+// validerer e-posten, persisterer marketing-samtykke og returnerer den
+// kode-en admin har konfigurert (eller bekrefter at det er sendt).
+export const exitIntentLeadRequest = z.object({
+  email: z.string().email(),
+  code: z.string().max(64).nullable().optional(),
+});
+export type ExitIntentLeadRequest = z.infer<typeof exitIntentLeadRequest>;
+
+export const exitIntentLeadResponse = z.object({
+  ok: z.literal(true),
+  code: z.string().nullable(),
+  consentId: z.string().nullable(),
+});
+export type ExitIntentLeadResponse = z.infer<typeof exitIntentLeadResponse>;
+
+// ---------------------------------------------------------------------
+// (m) AR-lett "Se på meg" / try-on (Task #785)
+//
+// Klienten laster opp et bilde (base64-PNG/JPEG) sammen med ønsket
+// nyanse-hex og produktets id. Server validerer GDPR-samtykke, sjekker
+// rate-limit per IP (3/time), persisterer rad i `try_on_sessions`,
+// kaller OpenAI image-edit asynkront og returnerer session-id som
+// klienten kan polle på via GET. Bilder lagres i private object
+// storage og slettes etter 24 timer av en cron-jobb.
+// ---------------------------------------------------------------------
+export const tryOnSessionStatus = z.enum(["pending", "ready", "failed"]);
+export type TryOnSessionStatus = z.infer<typeof tryOnSessionStatus>;
+
+export const tryOnCreateRequest = z.object({
+  productId: uuid,
+  // 6-sifret hex med #-prefiks, f.eks. "#C68A5B".
+  colorHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+  // base64-encoded image (uten data:-prefiks). Server validerer størrelse
+  // (≤ 5 MB) og MIME (kun PNG/JPEG).
+  imageBase64: z.string().min(64),
+  imageMime: z.enum(["image/png", "image/jpeg"]),
+  // GDPR — eksplisitt samtykke til at bildet brukes til generering og
+  // slettes etter 24t. Server avviser uten dette flagget.
+  consent: z.literal(true),
+});
+export type TryOnCreateRequest = z.infer<typeof tryOnCreateRequest>;
+
+export const tryOnSessionView = z.object({
+  id: uuid,
+  productId: uuid,
+  colorHex: z.string(),
+  status: tryOnSessionStatus,
+  inputImageUrl: z.string().nullable(),
+  outputImageUrl: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  expiresAt: isoDate,
+});
+export type TryOnSessionView = z.infer<typeof tryOnSessionView>;
+
+export const tryOnCreateResponse = tryOnSessionView;
+export type TryOnCreateResponse = z.infer<typeof tryOnCreateResponse>;
+
+// ---------------------------------------------------------------------
+// (n) Live-shopping (Task #820)
+//
+// Storefront henter live-show-konfigen via slug, rendrer video-spilleren
+// (HLS / YouTube / Vimeo) og en produkt-overlay-kø. Hvert overlay har
+// `cueAtSec` (offset i sekunder fra `startAt`) og `durationSec` slik at
+// klienten kan time visningen mot den lokale video-tidslinjen. Klienten
+// rapporterer interaksjons-events via `liveShowEvent` slik at admin kan
+// generere en post-show-rapport.
+// ---------------------------------------------------------------------
+export const liveShowVideoKind = z.enum(["hls", "youtube", "vimeo"]);
+export type LiveShowVideoKindContract = z.infer<typeof liveShowVideoKind>;
+
+export const liveShowStatus = z.enum(["draft", "scheduled", "live", "ended", "archived"]);
+export type LiveShowStatusContract = z.infer<typeof liveShowStatus>;
+
+export const liveShowOverlay = z.object({
+  id: uuid,
+  productId: uuid.nullable(),
+  productSlug: slug,
+  productName: z.string(),
+  priceMinor: moneyMinor,
+  imageUrl: z.string().nullable(),
+  cueAtSec: z.number().int().nonnegative(),
+  durationSec: z.number().int().positive(),
+  pinned: z.boolean(),
+});
+export type LiveShowOverlay = z.infer<typeof liveShowOverlay>;
+
+export const liveShowPublic = z.object({
+  id: uuid,
+  slug,
+  title: z.string(),
+  description: z.string().nullable(),
+  videoKind: liveShowVideoKind,
+  videoUrl: z.string(),
+  posterUrl: z.string().nullable(),
+  startAt: isoDate,
+  endAt: isoDate,
+  status: liveShowStatus,
+  // Aktiv rabattkode under sendingen (rå kode — apply-validering kjører
+  // server-side ved checkout). Null = ingen kampanjekode.
+  discountCode: z.string().nullable(),
+  products: z.array(liveShowOverlay),
+});
+export type LiveShowPublic = z.infer<typeof liveShowPublic>;
+
+export const LIVE_SHOW_EVENT_KINDS_CONTRACT = [
+  "view",
+  "product_view",
+  "product_click",
+  "buy_started",
+  "buy_completed",
+  "heartbeat",
+  "reaction",
+  "chat",
+] as const;
+export const liveShowEventKind = z.enum(LIVE_SHOW_EVENT_KINDS_CONTRACT);
+export type LiveShowEventKindContract = z.infer<typeof liveShowEventKind>;
+
+// Maks lengder for chat/reaction-payload — håndheves også serverside.
+export const LIVE_SHOW_CHAT_MAX = 200;
+export const LIVE_SHOW_EMOJI_MAX = 8;
+
+export const liveShowEventRequest = z.object({
+  kind: liveShowEventKind,
+  productSlug: slug.nullable().optional(),
+  visitorId: z.string().nullable().optional(),
+  orderId: uuid.nullable().optional(),
+  amountMinor: moneyMinor.nullable().optional(),
+  // For `chat`: { text: string }. For `reaction`: { emoji: string }.
+  metadata: z.record(z.unknown()).nullable().optional(),
+});
+export type LiveShowEventRequest = z.infer<typeof liveShowEventRequest>;
+
+export const liveShowEventResponse = z.object({
+  ok: z.literal(true),
+});
+export type LiveShowEventResponse = z.infer<typeof liveShowEventResponse>;
+
+// Live-tilstand under sending: deltakerteller + ferskeste reaksjoner og
+// chat-meldinger. Polles av storefront og admin under sending.
+export const liveShowChatMessage = z.object({
+  id: z.string(),
+  text: z.string(),
+  visitorId: z.string().nullable(),
+  createdAt: isoDate,
+});
+export type LiveShowChatMessage = z.infer<typeof liveShowChatMessage>;
+
+export const liveShowReactionItem = z.object({
+  id: z.string(),
+  emoji: z.string(),
+  visitorId: z.string().nullable(),
+  createdAt: isoDate,
+});
+export type LiveShowReactionItem = z.infer<typeof liveShowReactionItem>;
+
+export const liveShowLiveResponse = z.object({
+  // Antall unike visitorIds som har sendt en hendelse de siste 60 sek.
+  participants: z.number().int().nonnegative(),
+  messages: z.array(liveShowChatMessage),
+  reactions: z.array(liveShowReactionItem),
+  serverTime: isoDate,
+});
+export type LiveShowLiveResponse = z.infer<typeof liveShowLiveResponse>;

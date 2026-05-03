@@ -323,6 +323,128 @@ export function registerOrderRoutes(app: Express) {
         unitPrice: ORDER_TOTAL_KR,
       }];
 
+      let loyaltyRedeem: { pointsToRedeem: number; discountKr: number; ledgerId: string | null } = {
+        pointsToRedeem: 0,
+        discountKr: 0,
+        ledgerId: null,
+      };
+      const requestedRedeemPoints = parsed.data.redeemPoints ?? 0;
+      if (requestedRedeemPoints > 0) {
+        if (wantsSubscription || resolvedOffer || fallbackPlan) {
+          return res.status(400).json({ error: "Poeng kan kun brukes på engangskjøp" });
+        }
+        const sessionCustomerId = (req as any).session?.customerId as string | undefined;
+        if (!sessionCustomerId || sessionCustomerId !== customer.id) {
+          return res.status(401).json({ error: "Du må logge inn for å bruke poeng" });
+        }
+        const { previewRedemption, reserveRedemption } = await import("../services/loyalty-service");
+        const preview = await previewRedemption({
+          customerId: customer.id,
+          orderTotalOre: ORDER_TOTAL_KR * 100,
+          requestedPoints: requestedRedeemPoints,
+        });
+        if (!preview || preview.acceptedPoints <= 0) {
+          return res.status(400).json({
+            error: "Ikke nok poeng til å bruke",
+            available: preview?.balance ?? 0,
+            requested: requestedRedeemPoints,
+          });
+        }
+        const discountKr = Math.floor(preview.discountOre / 100);
+        if (discountKr <= 0 || discountKr >= ORDER_TOTAL_KR) {
+          return res.status(400).json({ error: "Rabatten må være mindre enn ordresum og minst 1 kr" });
+        }
+        try {
+          const reservation = await reserveRedemption({
+            customerId: customer.id,
+            points: preview.acceptedPoints,
+            orderTotalOre: ORDER_TOTAL_KR * 100,
+          });
+          loyaltyRedeem = {
+            pointsToRedeem: preview.acceptedPoints,
+            discountKr,
+            ledgerId: reservation.ledgerId,
+          };
+        } catch (err) {
+          return res.status(400).json({ error: err instanceof Error ? err.message : "Kunne ikke reservere poeng" });
+        }
+        ORDER_TOTAL_KR = ORDER_TOTAL_KR - discountKr;
+        orderInsertValues.orderValue = ORDER_TOTAL_KR;
+        orderItemValues[0].unitPrice = ORDER_TOTAL_KR;
+      }
+
+      // Discount-kode: re-valider server-side (orderTotal er i øre i
+      // discount_codes-tabellen, mens orderValue her er i kroner). Faktisk
+      // innløsning (atomisk usesCount-inkrement) skjer inne i ordre-tx.
+      let discountSnapshot: { id: string; code: string; amountKr: number; freeShipping: boolean } | null = null;
+      const rawDiscountCode = parsed.data.discountCode?.trim();
+      if (rawDiscountCode && rawDiscountCode.length > 0) {
+        if (wantsSubscription || resolvedOffer || fallbackPlan) {
+          if (loyaltyRedeem.ledgerId) {
+            const { refundReservation } = await import("../services/loyalty-service");
+            await refundReservation({
+              ledgerId: loyaltyRedeem.ledgerId,
+              customerId: customer.id,
+              points: loyaltyRedeem.pointsToRedeem,
+              reason: "Rabattkode ikke støttet på abonnement",
+            }).catch(() => { /* ignore */ });
+          }
+          return res.status(400).json({ error: "Rabattkoder støttes kun på engangskjøp" });
+        }
+        const codeN = rawDiscountCode.toUpperCase();
+        const dc = await storage.getDiscountCodeByCode(codeN);
+        const orderTotalOre = ORDER_TOTAL_KR * 100;
+        const now = Date.now();
+        const reject = (msg: string) => {
+          if (loyaltyRedeem.ledgerId) {
+            void import("../services/loyalty-service").then(({ refundReservation }) =>
+              refundReservation({
+                ledgerId: loyaltyRedeem.ledgerId!,
+                customerId: customer.id,
+                points: loyaltyRedeem.pointsToRedeem,
+                reason: "Rabattkode avvist",
+              }).catch(() => { /* ignore */ }),
+            );
+          }
+          return res.status(400).json({ error: msg });
+        };
+        if (!dc) return reject("Ukjent rabatt-kode");
+        if (!dc.isActive) return reject("Koden er pauset");
+        if (dc.startsAt && dc.startsAt.getTime() > now) return reject("Koden er ikke aktiv enda");
+        if (dc.expiresAt && dc.expiresAt.getTime() < now) return reject("Koden er utløpt");
+        if (dc.minOrderValue && orderTotalOre < dc.minOrderValue) {
+          return reject(`Krever minst kr ${Math.floor(dc.minOrderValue / 100)} i ordre`);
+        }
+        const scopeIds = (dc.scopeIds ?? []) as string[];
+        if (dc.scope === "products" && scopeIds.length > 0) {
+          if (!lineProduct?.id || !scopeIds.includes(lineProduct.id)) {
+            return reject("Koden gjelder ingen av produktene i kurven");
+          }
+        }
+        // Fail closed på kategori-scope: krever produkt→kategori-mapping
+        // som ikke finnes i denne kassen.
+        if (dc.scope === "categories" && scopeIds.length > 0) {
+          return reject("Kategori-baserte koder kan ikke innløses i denne kassen");
+        }
+        let discountOre = 0;
+        if (dc.discountType === "percentage") {
+          discountOre = Math.round((orderTotalOre * dc.discountValue) / 100);
+        } else if (dc.discountType === "fixed_amount") {
+          discountOre = Math.min(dc.discountValue, orderTotalOre);
+        }
+        const isFreeShipping = dc.discountType === "free_shipping";
+        const discountKr = Math.floor(discountOre / 100);
+        if (discountKr > 0) {
+          ORDER_TOTAL_KR = Math.max(0, ORDER_TOTAL_KR - discountKr);
+          orderInsertValues.orderValue = ORDER_TOTAL_KR;
+          orderItemValues[0].unitPrice = ORDER_TOTAL_KR;
+        }
+        discountSnapshot = { id: dc.id, code: dc.code, amountKr: discountKr, freeShipping: isFreeShipping };
+        (orderInsertValues as Record<string, unknown>).discountCode = dc.code;
+        (orderInsertValues as Record<string, unknown>).discountAmount = discountKr;
+        (orderInsertValues as Record<string, unknown>).freeShipping = isFreeShipping;
+      }
+
       let localOrder: Awaited<ReturnType<typeof storage.createOrder>>;
       let openedSubscriptionId: string | null = null;
       let openedSubscriptionCampaign: { id: string; slug: string; name: string } | null = null;
@@ -385,18 +507,70 @@ export function registerOrderRoutes(app: Express) {
           logger.error("Order", `Atomic order+subscription transaction failed; nothing was persisted`, {
             error: err instanceof Error ? err.message : String(err),
           });
+          if (loyaltyRedeem.ledgerId) {
+            const { refundReservation } = await import("../services/loyalty-service");
+            await refundReservation({
+              ledgerId: loyaltyRedeem.ledgerId,
+              customerId: customer.id,
+              points: loyaltyRedeem.pointsToRedeem,
+              reason: "Abo-ordre-opprettelse feilet",
+            }).catch((refundErr) => {
+              logger.error("Order", `Refusjon av poeng feilet etter mislykket abo-ordre`, {
+                error: refundErr instanceof Error ? refundErr.message : String(refundErr),
+              });
+            });
+          }
           return res.status(500).json({
             error: "Kunne ikke opprette abonnementet. Bestillingen er ikke registrert. Prøv igjen.",
           });
         }
       } else {
-        localOrder = await storage.createOrder(orderInsertValues);
         try {
-          await storage.createOrderItems(orderItemValues.map(i => ({ ...i, orderId: localOrder.id })));
+          if (discountSnapshot) {
+            // Atomisk: increment usesCount + insert order + items i samme tx
+            // så et eventuelt rollback fjerner usesCount-inkrementet også.
+            localOrder = await db.transaction(async (tx) => {
+              const incremented = await storage.incrementDiscountCodeUsesAtomic(discountSnapshot!.id, tx);
+              if (!incremented) {
+                throw Object.assign(new Error("discount_exhausted"), { __discountReason: "Koden er ikke lenger tilgjengelig" });
+              }
+              const [created] = await tx.insert(orders).values(orderInsertValues).returning();
+              await tx.insert(orderItems).values(
+                orderItemValues.map(i => ({ ...i, orderId: created.id })),
+              );
+              return created;
+            });
+          } else {
+            localOrder = await storage.createOrder(orderInsertValues);
+          }
         } catch (err) {
-          logger.error("Order", `Failed to insert order_items for order ${localOrder.id}`, {
-            error: err instanceof Error ? err.message : String(err),
-          });
+          if (loyaltyRedeem.ledgerId) {
+            const { refundReservation } = await import("../services/loyalty-service");
+            await refundReservation({
+              ledgerId: loyaltyRedeem.ledgerId,
+              customerId: customer.id,
+              points: loyaltyRedeem.pointsToRedeem,
+              reason: "Ordre-opprettelse feilet",
+            }).catch((refundErr) => {
+              logger.error("Order", `Refusjon av poeng feilet etter mislykket ordre-opprettelse`, {
+                error: refundErr instanceof Error ? refundErr.message : String(refundErr),
+              });
+            });
+          }
+          const reason = (err as { __discountReason?: string } | null)?.__discountReason;
+          if (typeof reason === "string") {
+            return res.status(400).json({ error: reason });
+          }
+          throw err;
+        }
+        if (!discountSnapshot) {
+          try {
+            await storage.createOrderItems(orderItemValues.map(i => ({ ...i, orderId: localOrder.id })));
+          } catch (err) {
+            logger.error("Order", `Failed to insert order_items for order ${localOrder.id}`, {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
         }
       }
 
@@ -408,6 +582,27 @@ export function registerOrderRoutes(app: Express) {
         // intentionally do NOT block the order here because the visitor saw
         // the regular hardcoded copy as fallback.
         logger.warn("Order", `Subscription hint did not resolve (slug=${parsed.data.subscriptionCampaignSlug}, landing=${parsed.data.subscriptionCampaignLandingPage}); treating as one-shot order`);
+      }
+
+      if (loyaltyRedeem.ledgerId) {
+        const { linkRedemptionToOrder } = await import("../services/loyalty-service");
+        await linkRedemptionToOrder(loyaltyRedeem.ledgerId, localOrder.id).catch((err) => {
+          logger.error("Order", `Kunne ikke lenke poeng-reservasjon ${loyaltyRedeem.ledgerId} til ordre ${localOrder.id}: ${err instanceof Error ? err.message : String(err)}`);
+        });
+      }
+
+      // Task #824 — Hvis koden som ble innløst opprinnelig kom fra Quiz-
+      // konverterings-trakten, marker tilhørende offer-rad som innløst så
+      // konverterings-rapporten reflekterer det. Idempotent + non-fatal.
+      if (discountSnapshot) {
+        try {
+          const { markQuizOfferRedeemed } = await import("../services/quiz-funnel");
+          await markQuizOfferRedeemed(discountSnapshot.code, localOrder.id);
+        } catch (err) {
+          logger.warn("Order", `markQuizOfferRedeemed feilet for ${discountSnapshot.code}`, {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
 
       invalidateOrderCaches();

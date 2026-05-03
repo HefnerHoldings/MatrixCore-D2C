@@ -14,6 +14,7 @@ import {
 } from "@shared/schema/checkout";
 import { customers } from "@shared/schema/orders";
 import { getInvoiceSummary, type InvoiceSummary } from "./credit-ledger";
+import { evaluateBnplForCheckout } from "./bnpl-config";
 import { logger } from "../logger";
 
 export interface CreditEvalInput {
@@ -148,13 +149,43 @@ export async function evaluateCredit(input: CreditEvalInput): Promise<CreditEval
     return result;
   }
 
-  // 5) Blokk — vurder fallback.
-  const allowFallback = Boolean(policy.allowFallback) && (policy.fallbackProviders?.length ?? 0) > 0;
+  // 5) Blokk — vurder fallback. Task #822: BNPL-metoder som kunden
+  // kvalifiserer for legges til som fallback-providers (etter PSP-ene som
+  // policy-en allerede har konfigurert), slik at kassen automatisk kan
+  // tilby f.eks. Klarna pay_later i stedet for å hard-blokkere.
+  const policyFallback = policy.fallbackProviders ?? [];
+  let merged = policyFallback;
+  if (input.frontId) {
+    try {
+      const bnpl = await evaluateBnplForCheckout({
+        frontId: input.frontId,
+        orderTotalMinor: input.orderAmount,
+      });
+      const bnplProviders = bnpl.map((b) => b.method);
+      if (bnplProviders.length > 0) {
+        // Behold rekkefølge, drop duplikater.
+        const seen = new Set(policyFallback);
+        merged = [...policyFallback];
+        for (const p of bnplProviders) {
+          if (!seen.has(p)) {
+            merged.push(p);
+            seen.add(p);
+          }
+        }
+      }
+    } catch (err) {
+      logger.warn("CreditPolicy", "bnpl fallback enrich failed", {
+        frontId: input.frontId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  const allowFallback = (Boolean(policy.allowFallback) && policyFallback.length > 0) || merged.length > policyFallback.length;
   const result: CreditEvalResult = {
     decision: allowFallback ? "fallback" : "blocked",
     blockReason: failed[0],
     policyId: policy.id,
-    fallbackProviders: policy.fallbackProviders ?? [],
+    fallbackProviders: merged,
     snapshot: { requestedAmount: input.orderAmount, summary, customerStatus },
   };
   await persistLog(input, result);

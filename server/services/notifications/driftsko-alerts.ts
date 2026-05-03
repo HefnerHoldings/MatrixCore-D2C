@@ -227,7 +227,9 @@ export type AlertKind =
   | "woo_sync_stuck"
   // Task #447 — finans-overvåking
   | "payout_missing"
-  | "dispute_deadline_near";
+  | "dispute_deadline_near"
+  // Task #830 — inntekts-prognose treffsikkerhet
+  | "forecast_band_breach";
 
 const KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
@@ -235,6 +237,7 @@ const KIND_LABELS: Record<AlertKind, string> = {
   woo_sync_stuck: "Woo-sync står fast",
   payout_missing: "PSP-utbetaling savnet",
   dispute_deadline_near: "Tviste-frist nærmer seg",
+  forecast_band_breach: "Inntekts-prognose bommer",
 };
 
 interface AlertCandidate {
@@ -636,6 +639,51 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
   }
 
   return { scanned: candidates.length, dispatched, skipped, failed };
+}
+
+// ---------------------------------------------------------------------------
+// Ad-hoc dispatch — brukes av andre tjenester (f.eks. inntekts-prognose
+// Task #830) for å sende et engangs-varsel uten å ligge i en skann-tabell.
+// Respekterer settings.enabled, kanaler og dedup-vinduet.
+// ---------------------------------------------------------------------------
+
+export async function dispatchAdHocAlert(params: {
+  kind: AlertKind;
+  entityKey: string;
+  title: string;
+  message: string;
+  link?: string | null;
+}): Promise<{ status: "sent" | "partial" | "failed" | "skipped" | "disabled"; channels: string[]; errors: string[] }> {
+  await ensureDriftskoAlertTable();
+  const settings = await getDriftskoAlertSettings();
+  if (!settings.enabled) return { status: "disabled", channels: [], errors: [] };
+  const hasRecipients =
+    (settings.channels.email && settings.recipients.email.length > 0) ||
+    (settings.channels.sms && settings.recipients.sms.length > 0);
+  if (!hasRecipients) return { status: "disabled", channels: [], errors: [] };
+
+  const candidate: AlertCandidate = {
+    kind: params.kind,
+    entityKey: params.entityKey,
+    title: params.title,
+    message: params.message,
+    link: params.link ?? null,
+  };
+
+  const already = await isAlreadyDispatched(candidate.kind, candidate.entityKey, settings.dedupWindowMinutes);
+  if (already) return { status: "skipped", channels: [], errors: [] };
+
+  const result = await dispatchAlert(candidate, settings);
+  await recordDispatch({
+    kind: candidate.kind,
+    entityKey: candidate.entityKey,
+    channels: result.channels,
+    status: result.status,
+    title: candidate.title,
+    message: candidate.message,
+    errorMessage: result.errors.length > 0 ? result.errors.join("; ") : null,
+  });
+  return result;
 }
 
 // ---------------------------------------------------------------------------

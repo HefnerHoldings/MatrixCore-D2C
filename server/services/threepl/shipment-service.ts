@@ -423,6 +423,61 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
   if (delivered) {
     await db.update(orders).set({ status: "completed", updatedAt: new Date() })
       .where(eq(orders.id, ship.orderId));
+
+    // Task #805 — ved leveranse: konverter eventuell verve-kode
+    // ordren ble lagt med. Best-effort + idempotent (credit-service
+    // dedup-er på referralId+customerId+kind), så gjentatte
+    // delivered-events ikke dobbel-krediterer. Vi oppretter også
+    // en customer-rad for kjøperen hvis det mangler, slik at
+    // refereeCustomerId kan settes.
+    try {
+      const [orderRow] = await db
+        .select({
+          id: orders.id,
+          customerId: orders.customerId,
+          phone: orders.phone,
+          email: orders.email,
+          firstName: orders.firstName,
+          lastName: orders.lastName,
+          referralCode: orders.referralCode,
+        })
+        .from(orders)
+        .where(eq(orders.id, ship.orderId))
+        .limit(1);
+      const code = orderRow?.referralCode?.trim();
+      if (orderRow && code) {
+        let refereeCustomerId = orderRow.customerId ?? null;
+        if (!refereeCustomerId && orderRow.phone) {
+          const { upsertCustomerByPhone } = await import("../../storage/orders");
+          const upserted = await upsertCustomerByPhone({
+            phone: orderRow.phone,
+            email: orderRow.email,
+            firstName: orderRow.firstName,
+            lastName: orderRow.lastName,
+            totalRevenue: 0,
+          } as Parameters<typeof upsertCustomerByPhone>[0]);
+          refereeCustomerId = upserted?.id ?? null;
+          if (refereeCustomerId) {
+            await db.update(orders)
+              .set({ customerId: refereeCustomerId })
+              .where(eq(orders.id, ship.orderId));
+          }
+        }
+        if (refereeCustomerId) {
+          const referralSvc = await import("../referral-service");
+          await referralSvc.convertReferral({
+            code,
+            refereeCustomerId,
+            refereeOrderId: ship.orderId,
+          });
+        }
+      }
+    } catch (err) {
+      logger.warn(TAG, "Referral conversion at delivery failed (order still completed)", {
+        orderId: ship.orderId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   return updated;
 }

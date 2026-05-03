@@ -1,0 +1,233 @@
+// Task #821 — API for valuta og locale.
+//
+// Admin-endepunkter (krever requireAdmin + front-scope-sjekk via
+// userCanAccessFront — front-bundne admins kan ikke nå andre fronters
+// data ved å bare gjette UUID):
+//   GET    /api/admin/i18n/fronts/:frontId/config
+//   PUT    /api/admin/i18n/fronts/:frontId/config
+//   GET    /api/admin/i18n/fronts/:frontId/strings?locale=...
+//   PUT    /api/admin/i18n/fronts/:frontId/strings    (upsert én rad)
+//   DELETE /api/admin/i18n/strings/:id                (krever eierskap)
+//   GET    /api/admin/i18n/rates
+//   POST   /api/admin/i18n/rates                      (manuell override, superadmin)
+//   POST   /api/admin/i18n/rates/sync                 (kjør ECB-sync nå, superadmin)
+//
+// `:frontId === 'global'` er bare lov for superadmin (uten egen frontId).
+// Kursene er globale (deles av alle fronter), så POST/sync er begrenset til
+// superadmin for å unngå at en front-bundet admin flytter priser på andre
+// fronter.
+//
+// `:frontId === 'global'` er bare lov for superadmin (uten egen frontId).
+//
+// Storefront-endepunkter (offentlige, krever req.front fra middleware):
+//   GET    /api/storefront/v1/i18n?locale=...
+//   GET    /api/storefront/v1/locales
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { requireAdmin, requireSuperAdmin, userCanAccessFront } from "../auth";
+import { asyncHandler } from "./shared";
+import * as store from "../storage/i18n";
+import { syncEcbRates } from "../services/currency-service";
+import {
+  frontLocaleConfigSchema,
+  insertCurrencyRateSchema,
+  DEFAULT_I18N_STRINGS,
+  SUPPORTED_CURRENCIES,
+  SUPPORTED_LOCALES,
+  type SupportedLocale,
+} from "@shared/schema";
+import { logger } from "../logger";
+import { logAudit } from "../audit";
+import type { FrontContext } from "../services/front-resolver";
+
+const TAG = "I18n";
+
+const upsertStringSchema = z.object({
+  locale: z.enum(SUPPORTED_LOCALES),
+  key: z.string().min(1).max(200),
+  value: z.string().max(2000),
+});
+
+// Felles guard: returnerer true hvis innlogget admin har lov å se/endre
+// ressurs på den angitte frontId. Sender 403 og returnerer false ellers.
+// `'global'` (frontId=NULL) krever superadmin (ingen sesjon-frontId).
+function assertFrontAccess(req: Request, res: Response, frontIdParam: string): boolean {
+  if (frontIdParam === "global") {
+    if (req.session.role === "superadmin" && !req.session.frontId) return true;
+    res.status(403).json({ error: "forbidden", reason: "global_strings_require_superadmin" });
+    return false;
+  }
+  if (!userCanAccessFront(req, frontIdParam)) {
+    res.status(403).json({ error: "forbidden", reason: "front_scope_mismatch" });
+    return false;
+  }
+  return true;
+}
+
+export function registerI18nRoutes(app: Express): void {
+  // ---- per-front locale-config -----------------------------------------
+  app.get("/api/admin/i18n/fronts/:frontId/config", requireAdmin, asyncHandler(async (req, res) => {
+    if (!assertFrontAccess(req, res, req.params.frontId)) return;
+    const config = await store.getFrontLocaleConfig(req.params.frontId);
+    res.json(config);
+  }));
+
+  app.put("/api/admin/i18n/fronts/:frontId/config", requireAdmin, asyncHandler(async (req, res) => {
+    if (!assertFrontAccess(req, res, req.params.frontId)) return;
+    const parsed = frontLocaleConfigSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    const userId = req.session?.userId ?? null;
+    const row = await store.setFrontLocaleConfig(req.params.frontId, parsed.data, userId);
+    await logAudit(req, "update", "front_locales", req.params.frontId, parsed.data as Record<string, unknown>).catch(() => undefined);
+    res.json(row);
+  }));
+
+  // ---- i18n_strings ----------------------------------------------------
+  app.get("/api/admin/i18n/fronts/:frontId/strings", requireAdmin, asyncHandler(async (req, res) => {
+    if (!assertFrontAccess(req, res, req.params.frontId)) return;
+    const locale = typeof req.query.locale === "string" ? req.query.locale : undefined;
+    const useGlobal = req.params.frontId === "global";
+    const rows = await store.listI18nStrings(useGlobal ? null : req.params.frontId, locale);
+    res.json(rows);
+  }));
+
+  app.put("/api/admin/i18n/fronts/:frontId/strings", requireAdmin, asyncHandler(async (req, res) => {
+    if (!assertFrontAccess(req, res, req.params.frontId)) return;
+    const parsed = upsertStringSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    const userId = req.session?.userId ?? null;
+    const useGlobal = req.params.frontId === "global";
+    const row = await store.upsertI18nString({
+      frontId: useGlobal ? null : req.params.frontId,
+      locale: parsed.data.locale,
+      key: parsed.data.key,
+      value: parsed.data.value,
+      updatedBy: userId,
+    });
+    await logAudit(req, "upsert", "i18n_strings", row.id, { locale: row.locale, key: row.key }).catch(() => undefined);
+    res.json(row);
+  }));
+
+  app.delete("/api/admin/i18n/strings/:id", requireAdmin, asyncHandler(async (req, res) => {
+    // Sjekk eierskap først — IDOR-vern.
+    const existing = await store.getI18nStringById(req.params.id);
+    if (!existing) return res.status(404).json({ error: "not_found" });
+    if (existing.frontId == null) {
+      // Global rad — kun superadmin uten egen frontId.
+      if (req.session.role !== "superadmin" || req.session.frontId) {
+        return res.status(403).json({ error: "forbidden", reason: "global_strings_require_superadmin" });
+      }
+    } else if (!userCanAccessFront(req, existing.frontId)) {
+      return res.status(403).json({ error: "forbidden", reason: "front_scope_mismatch" });
+    }
+    const ok = await store.deleteI18nString(req.params.id);
+    await logAudit(req, "delete", "i18n_strings", req.params.id, { locale: existing.locale, key: existing.key }).catch(() => undefined);
+    res.json({ ok });
+  }));
+
+  // ---- currency_rates --------------------------------------------------
+  // Kursene er globale (én tabell deles av alle fronter). Listen er trygg
+  // å lese for alle admins; manuell skriv loggføres med bruker + IP og
+  // er begrenset til superadmin.
+  app.get("/api/admin/i18n/rates", requireAdmin, asyncHandler(async (req, res) => {
+    const base = typeof req.query.base === "string" ? req.query.base : undefined;
+    const rows = await store.listLatestRates(base);
+    res.json(rows);
+  }));
+
+  // Manuell kurs-skriving og ECB-sync påvirker ALLE fronter (kursene er
+  // globale). Begrenset til superadmin slik at en front-bundet admin
+  // ikke kan flytte priser på andre fronter.
+  app.post("/api/admin/i18n/rates", requireSuperAdmin, asyncHandler(async (req, res) => {
+    const parsed = insertCurrencyRateSchema.safeParse({
+      ...req.body,
+      source: "manual",
+      effectiveDate: req.body.effectiveDate ?? new Date().toISOString().slice(0, 10),
+    });
+    if (!parsed.success) {
+      return res.status(400).json({ error: "validation_failed", details: parsed.error.flatten() });
+    }
+    const row = await store.upsertRate(parsed.data);
+    await logAudit(req, "manual_rate", "currency_rates", row.id, {
+      base: row.baseCurrency, quote: row.quoteCurrency, rate: row.rate, date: row.effectiveDate,
+    }).catch(() => undefined);
+    res.json(row);
+  }));
+
+  app.post("/api/admin/i18n/rates/sync", requireSuperAdmin, asyncHandler(async (_req, res) => {
+    const result = await syncEcbRates();
+    res.json(result);
+  }));
+
+  // ---- storefront ------------------------------------------------------
+  app.get("/api/storefront/v1/i18n", asyncHandler(async (req: Request, res: Response) => {
+    const ctx = (req as Request & { front?: FrontContext | null }).front ?? null;
+    const frontId = ctx?.front?.id ?? null;
+    const localeRaw = typeof req.query.locale === "string" ? req.query.locale : "nb-NO";
+    const locale: SupportedLocale = (SUPPORTED_LOCALES as readonly string[]).includes(localeRaw)
+      ? (localeRaw as SupportedLocale) : "nb-NO";
+    const fallback = DEFAULT_I18N_STRINGS[locale] ?? DEFAULT_I18N_STRINGS["nb-NO"];
+    let overrides: Record<string, string> = {};
+    if (frontId) {
+      try {
+        overrides = await store.resolveI18nForFront(frontId, locale);
+      } catch (err: unknown) {
+        logger.warn(TAG, "i18n-resolve feilet", { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    res.json({ locale, strings: { ...fallback, ...overrides } });
+  }));
+
+  app.get("/api/storefront/v1/locales", asyncHandler(async (req: Request, res: Response) => {
+    const ctx = (req as Request & { front?: FrontContext | null }).front ?? null;
+    const frontId = ctx?.front?.id ?? null;
+    const config = frontId ? await store.getFrontLocaleConfig(frontId) : null;
+    const dbRates = await store.listLatestRates();
+
+    // Front-konfigen styrer hvilke kurser storefronten faktisk får servert:
+    //   * `rateMode === 'manual'` → bruk konfig.manualRates som autoritativ
+    //     kilde (faktorer base→quote). DB-kurser ignoreres for paret hvis
+    //     en manuell verdi finnes.
+    //   * `rateMode === 'ecb_daily'` → bruk DB-kurser (hvor ECB-jobben
+    //     skriver). Manuelle DB-overrides (source='manual') vinner uansett
+    //     fordi siste rad-pr-par lokt vinner.
+    const base = config?.baseCurrency ?? "NOK";
+    const supported = config?.supportedCurrencies ?? ["NOK"];
+    const manual = config?.manualRates ?? {};
+    const out: Array<{ base: string; quote: string; rate: number; source: string; effectiveDate: string | null }> = [];
+    if (config?.rateMode === "manual") {
+      for (const quote of supported) {
+        if (quote === base) continue;
+        const factor = manual[quote];
+        if (typeof factor === "number" && factor > 0) {
+          out.push({ base, quote, rate: factor, source: "manual_config", effectiveDate: null });
+        }
+      }
+    } else {
+      for (const r of dbRates) {
+        out.push({
+          base: r.baseCurrency,
+          quote: r.quoteCurrency,
+          rate: Number(r.rate),
+          source: r.source,
+          effectiveDate: r.effectiveDate,
+        });
+      }
+    }
+
+    res.json({
+      supportedLocales: config?.supportedLocales ?? ["nb-NO"],
+      defaultLocale: config?.defaultLocale ?? "nb-NO",
+      supportedCurrencies: supported,
+      baseCurrency: base,
+      rateMode: config?.rateMode ?? "manual",
+      priceSuffix: config?.priceSuffix ?? {},
+      rates: out,
+      catalog: { currencies: SUPPORTED_CURRENCIES, locales: SUPPORTED_LOCALES },
+    });
+  }));
+}

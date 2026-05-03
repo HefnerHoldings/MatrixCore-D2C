@@ -1,0 +1,1058 @@
+import { randomBytes } from "crypto";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { db } from "./db";
+import { logger } from "./logger";
+import {
+  adCampaigns,
+  aiActionSuggestions,
+  auditLogs,
+  communicationLogs,
+  dropoutProfiles,
+  productInventory,
+  productReviews,
+  subscriptions,
+  type AiActionSuggestion,
+} from "@shared/schema";
+import { getSiteSetting, upsertSiteSetting } from "./storage/system";
+import type { UserRole } from "@shared/permissions";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const ALL_ADMIN_ROLES: UserRole[] = ["superadmin", "admin"];
+const SUPERADMIN_ONLY: UserRole[] = ["superadmin"];
+
+export const REVERT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+// Hardkodede sperrer som IKKE kan overstyres — heller ikke av siteSettings.
+export const HARD_LIMITS = {
+  MAX_EMAIL_RECIPIENTS: 100,
+  PRICE_CHANGES_FORBIDDEN: true,
+  PAYMENT_CONFIG_FORBIDDEN: true,
+  RAW_DB_FORBIDDEN: true,
+} as const;
+
+export class CopilotError extends Error {
+  constructor(message: string, public readonly code: string) {
+    super(message);
+  }
+}
+
+export function assertRoleAllowed(allowed: UserRole[], actual: UserRole | null | undefined): void {
+  if (!actual || !allowed.includes(actual)) {
+    throw new CopilotError(
+      `Rollen '${actual ?? "ukjent"}' har ikke lov til å kjøre denne handlingen ` +
+        `(krever ${allowed.join(" eller ")}).`,
+      "forbidden_role",
+    );
+  }
+}
+
+interface ExecutionContext {
+  tx: Tx;
+  suggestion: AiActionSuggestion;
+  adminUserId: string;
+  thresholds: Record<string, number>;
+}
+
+interface ExecutionResult {
+  message: string;
+  revertPayload?: Record<string, unknown>;
+}
+
+interface RevertContext {
+  tx: Tx;
+  suggestion: AiActionSuggestion;
+  revertPayload: Record<string, unknown>;
+  adminUserId: string;
+}
+
+interface WhitelistEntry {
+  type: string;
+  label: string;
+  description: string;
+  defaultRoles: UserRole[];
+  modifiableFields?: string[];
+  defaultThresholds?: Record<string, number>;
+  execute: (ctx: ExecutionContext) => Promise<ExecutionResult>;
+  revert: (ctx: RevertContext) => Promise<{ message: string }>;
+}
+
+const WHITELIST: Record<string, WhitelistEntry> = {
+  setup_restock_alert: {
+    type: "setup_restock_alert",
+    label: "Sett opp restock-varsel",
+    description:
+      "Markerer lav-lager-produkter med påminnelse på driftskøen. " +
+      "Reverserer ved å fjerne påminnelsene igjen.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["skus"],
+    defaultThresholds: { lowStockBelow: 10 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as { skus?: string[] };
+      const skus = Array.isArray(ctx.skus) ? ctx.skus.filter((s) => typeof s === "string") : [];
+      if (skus.length === 0) return { message: "Ingen SKU-er å varsle om." };
+      const limit = thresholds.lowStockBelow ?? 10;
+      // Re-validér mot live state: bare SKU-er som FORTSATT er instock,
+      // har manageStock=true og er under terskelen blir markert.
+      const updated = await tx
+        .update(productInventory)
+        .set({ stockStatus: "lowstock_alerted", updatedAt: new Date() })
+        .where(
+          and(
+            sql`sku = ANY(${skus})`,
+            eq(productInventory.stockStatus, "instock"),
+            eq(productInventory.manageStock, true),
+            sql`${productInventory.stockQuantity} < ${limit}`,
+          ),
+        )
+        .returning({ sku: productInventory.sku });
+      if (updated.length === 0) {
+        throw new Error("Ingen av de oppgitte SKU-ene er fortsatt kvalifisert for restock-varsel.");
+      }
+      return {
+        message: `Markerte ${updated.length} produkter med restock-varsel.`,
+        revertPayload: { skus: updated.map((u) => u.sku) },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const skus = (revertPayload.skus as string[] | undefined) ?? [];
+      if (skus.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .update(productInventory)
+        .set({ stockStatus: "instock", updatedAt: new Date() })
+        .where(sql`sku = ANY(${skus})`);
+      return { message: `Fjernet restock-varsel fra ${skus.length} produkter.` };
+    },
+  },
+
+  pause_low_ctr_campaign: {
+    type: "pause_low_ctr_campaign",
+    label: "Pause kampanje med lav CTR",
+    description:
+      "Setter kampanje-status til 'paused'. Reverseres ved å gjenopprette " +
+      "forrige status (typisk 'active').",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["campaignId"],
+    defaultThresholds: { minSpendOere: 50000 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as { campaignId?: string };
+      if (!ctx.campaignId || typeof ctx.campaignId !== "string") {
+        throw new Error("Mangler campaignId i forslaget.");
+      }
+      const minSpend = thresholds.minSpendOere ?? 50000;
+      // Re-validér mot live state: kampanjen må fortsatt være aktiv OG
+      // overstige spend-terskelen med 0 konverteringer for at vi pauser.
+      const [current] = await tx
+        .select({
+          status: adCampaigns.status,
+          name: adCampaigns.name,
+          spend: adCampaigns.totalSpend,
+          conv: adCampaigns.totalConversions,
+        })
+        .from(adCampaigns)
+        .where(eq(adCampaigns.id, ctx.campaignId))
+        .limit(1);
+      if (!current) throw new Error("Kampanjen finnes ikke lenger.");
+      if (current.status !== "active") {
+        throw new Error(`Kampanje '${current.name}' har status '${current.status}', ikke 'active'.`);
+      }
+      if ((current.spend ?? 0) <= minSpend || (current.conv ?? 0) > 0) {
+        throw new Error(
+          `Kampanje '${current.name}' oppfyller ikke lenger pause-kriteriene (spend > ${minSpend} og 0 konverteringer).`,
+        );
+      }
+      await tx
+        .update(adCampaigns)
+        .set({ status: "paused", updatedAt: new Date() })
+        .where(and(eq(adCampaigns.id, ctx.campaignId), eq(adCampaigns.status, "active")));
+      return {
+        message: `Pauset kampanje '${current.name}'.`,
+        revertPayload: { campaignId: ctx.campaignId, prevStatus: current.status },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const campaignId = revertPayload.campaignId as string | undefined;
+      const prevStatus = (revertPayload.prevStatus as string | undefined) ?? "active";
+      if (!campaignId) return { message: "Ingen kampanje å rulle tilbake." };
+      await tx
+        .update(adCampaigns)
+        .set({ status: prevStatus, updatedAt: new Date() })
+        .where(eq(adCampaigns.id, campaignId));
+      return { message: `Gjenopprettet kampanje-status til '${prevStatus}'.` };
+    },
+  },
+
+  auto_approve_5star_reviews: {
+    type: "auto_approve_5star_reviews",
+    label: "Auto-godkjenn 5-stjerners anmeldelser uten flagg",
+    description:
+      "Godkjenner alle ventende anmeldelser med rating=5, uten avvisnings-grunn " +
+      "og uten flagg. Reverseres ved å sette dem tilbake til 'pending'.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["reviewIds"],
+    defaultThresholds: { minBatch: 3 },
+    async execute({ tx, suggestion }) {
+      const ctx = (suggestion.context ?? {}) as { reviewIds?: string[] };
+      const ids = Array.isArray(ctx.reviewIds) ? ctx.reviewIds.filter((s) => typeof s === "string") : [];
+      if (ids.length === 0) return { message: "Ingen anmeldelser å godkjenne." };
+      // Re-validér mot live state: kun pending + rating=5 + uten flagg/avvisning
+      // blir godkjent. Overrides kan derfor ikke smugle inn 1-stjerners anmeldelser.
+      const updated = await tx
+        .update(productReviews)
+        .set({ status: "approved", approvedAt: new Date() })
+        .where(
+          and(
+            sql`id = ANY(${ids})`,
+            eq(productReviews.status, "pending"),
+            eq(productReviews.rating, 5),
+            isNull(productReviews.rejectionReason),
+          ),
+        )
+        .returning({ id: productReviews.id });
+      if (updated.length === 0) {
+        throw new Error("Ingen av de oppgitte anmeldelsene er fortsatt kvalifisert for auto-godkjenning.");
+      }
+      return {
+        message: `Auto-godkjente ${updated.length} 5-stjerners anmeldelser.`,
+        revertPayload: { reviewIds: updated.map((u) => u.id) },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const ids = (revertPayload.reviewIds as string[] | undefined) ?? [];
+      if (ids.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .update(productReviews)
+        .set({ status: "pending", approvedAt: null })
+        .where(sql`id = ANY(${ids})`);
+      return { message: `Rullet tilbake ${ids.length} anmeldelser til 'pending'.` };
+    },
+  },
+
+  // -------------------------------------------------------------------
+  // Task #784 — Smart inbox-AI handlers
+  // -------------------------------------------------------------------
+  pause_subscription_proactive: {
+    type: "pause_subscription_proactive",
+    label: "Pause abonnement proaktivt",
+    description:
+      "Setter `pausedUntil` til 30 dager frem og `cancelAtPeriodEnd=false` på et " +
+      "abonnement som har høy risiko for å si opp. Reverserer ved å fjerne pausen.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["subscriptionId", "pauseDays"],
+    defaultThresholds: { defaultPauseDays: 30 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as { subscriptionId?: string; pauseDays?: number };
+      if (!ctx.subscriptionId || typeof ctx.subscriptionId !== "string") {
+        throw new Error("Mangler subscriptionId i forslaget.");
+      }
+      const days = Math.max(
+        1,
+        Math.min(180, Math.floor(ctx.pauseDays ?? thresholds.defaultPauseDays ?? 30)),
+      );
+      const [current] = await tx
+        .select({ id: subscriptions.id, status: subscriptions.status, pausedUntil: subscriptions.pausedUntil })
+        .from(subscriptions)
+        .where(eq(subscriptions.id, ctx.subscriptionId))
+        .limit(1);
+      if (!current) throw new Error("Abonnementet finnes ikke lenger.");
+      if (current.status !== "active") {
+        throw new Error(`Abonnementet har status '${current.status}', kun 'active' kan pauses proaktivt.`);
+      }
+      const newPausedUntil = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+      await tx
+        .update(subscriptions)
+        .set({ pausedUntil: newPausedUntil, cancelAtPeriodEnd: false, updatedAt: new Date() })
+        .where(eq(subscriptions.id, ctx.subscriptionId));
+      return {
+        message: `Pauset abonnement i ${days} dager (til ${newPausedUntil.toISOString().slice(0, 10)}).`,
+        revertPayload: {
+          subscriptionId: ctx.subscriptionId,
+          prevPausedUntil: current.pausedUntil ? current.pausedUntil.toISOString() : null,
+        },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const id = revertPayload.subscriptionId as string | undefined;
+      const prev = revertPayload.prevPausedUntil as string | null | undefined;
+      if (!id) return { message: "Ingen abonnement å rulle tilbake." };
+      await tx
+        .update(subscriptions)
+        .set({ pausedUntil: prev ? new Date(prev) : null, updatedAt: new Date() })
+        .where(eq(subscriptions.id, id));
+      return { message: "Gjenopprettet pause-status på abonnementet." };
+    },
+  },
+
+  restock_alert_create: {
+    type: "restock_alert_create",
+    label: "Lag restock-varsel for ute-av-lager produkter",
+    description:
+      "Markerer SKU-er som er ute av lager med `stockStatus='restock_needed'` slik " +
+      "at innkjøp ser dem øverst på lager-fanen. Reverserer ved å sette tilbake til 'outofstock'.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["skus"],
+    defaultThresholds: {},
+    async execute({ tx, suggestion }) {
+      const ctx = (suggestion.context ?? {}) as { skus?: string[] };
+      const skus = Array.isArray(ctx.skus) ? ctx.skus.filter((s) => typeof s === "string") : [];
+      if (skus.length === 0) return { message: "Ingen SKU-er å varsle om." };
+      const updated = await tx
+        .update(productInventory)
+        .set({ stockStatus: "restock_needed", updatedAt: new Date() })
+        .where(
+          and(
+            sql`sku = ANY(${skus})`,
+            eq(productInventory.stockStatus, "outofstock"),
+            eq(productInventory.manageStock, true),
+          ),
+        )
+        .returning({ sku: productInventory.sku });
+      if (updated.length === 0) {
+        throw new Error("Ingen av SKU-ene er fortsatt ute av lager.");
+      }
+      return {
+        message: `Markerte ${updated.length} SKU-er for hastebestilling.`,
+        revertPayload: { skus: updated.map((u) => u.sku) },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const skus = (revertPayload.skus as string[] | undefined) ?? [];
+      if (skus.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .update(productInventory)
+        .set({ stockStatus: "outofstock", updatedAt: new Date() })
+        .where(sql`sku = ANY(${skus})`);
+      return { message: `Fjernet hastebestilling-flagg på ${skus.length} SKU-er.` };
+    },
+  },
+
+  send_drop_off_discount: {
+    type: "send_drop_off_discount",
+    label: "Send drop-off-rabatt til besøkende som forlot kassen",
+    description:
+      "Logger en `discount_sent`-rad i communicationLogs for hvert profil-segment " +
+      "(stub for ekte sending; reell e-post/SMS plukkes opp av outbox-flushen). " +
+      "Reverseres ved å markere loggen som annullert.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["dropoutIds", "discountPct"],
+    defaultThresholds: { defaultDiscountPct: 10, batchLimit: 50 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as {
+        dropoutIds?: string[];
+        discountPct?: number;
+      };
+      const ids = Array.isArray(ctx.dropoutIds)
+        ? ctx.dropoutIds.filter((s) => typeof s === "string")
+        : [];
+      if (ids.length === 0) return { message: "Ingen drop-off-profiler å sende rabatt til." };
+      const batchLimit = Math.min(
+        HARD_LIMITS.MAX_EMAIL_RECIPIENTS,
+        Math.max(1, Math.floor(thresholds.batchLimit ?? 50)),
+      );
+      if (ids.length > batchLimit) {
+        throw new Error(`Forslaget overstiger grensen (${batchLimit}).`);
+      }
+      const pct = Math.max(
+        1,
+        Math.min(50, Math.floor(ctx.discountPct ?? thresholds.defaultDiscountPct ?? 10)),
+      );
+      const eligible = await tx
+        .select({ id: dropoutProfiles.id })
+        .from(dropoutProfiles)
+        .where(
+          and(
+            sql`id = ANY(${ids})`,
+            eq(dropoutProfiles.converted, false),
+          ),
+        );
+      if (eligible.length === 0) {
+        throw new Error("Ingen av profilene er fortsatt kvalifisert (allerede konvertert).");
+      }
+      const inserted: string[] = [];
+      for (const row of eligible) {
+        const [logRow] = await tx
+          .insert(communicationLogs)
+          .values({
+            channel: "email",
+            type: "drop_off_discount",
+            status: "queued",
+            recipientAddress: `dropout:${row.id}`,
+            metadata: { dropoutId: row.id, discountPct: pct, suggestionId: suggestion.id },
+          })
+          .returning({ id: communicationLogs.id });
+        if (logRow) inserted.push(logRow.id);
+      }
+      return {
+        message: `Køet ${inserted.length} drop-off-rabatter (${pct}%).`,
+        revertPayload: { logIds: inserted },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const logIds = (revertPayload.logIds as string[] | undefined) ?? [];
+      if (logIds.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .update(communicationLogs)
+        .set({ status: "cancelled" })
+        .where(sql`id = ANY(${logIds})`);
+      return { message: `Annullerte ${logIds.length} kø-varsler.` };
+    },
+  },
+
+  assign_review_response: {
+    type: "assign_review_response",
+    label: "Tildel svar-oppgave for negative anmeldelser",
+    description:
+      "Setter `rejectionReason='needs_response'` på pending negative anmeldelser " +
+      "(rating ≤ 3) slik at de havner i kø for personlig oppfølging. " +
+      "Reverserer ved å fjerne flagget.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["reviewIds"],
+    defaultThresholds: { maxRating: 3 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as { reviewIds?: string[] };
+      const ids = Array.isArray(ctx.reviewIds)
+        ? ctx.reviewIds.filter((s) => typeof s === "string")
+        : [];
+      if (ids.length === 0) return { message: "Ingen anmeldelser å tildele." };
+      const maxRating = Math.max(1, Math.min(5, Math.floor(thresholds.maxRating ?? 3)));
+      const updated = await tx
+        .update(productReviews)
+        .set({ rejectionReason: "needs_response" })
+        .where(
+          and(
+            sql`id = ANY(${ids})`,
+            eq(productReviews.status, "pending"),
+            sql`${productReviews.rating} <= ${maxRating}`,
+            isNull(productReviews.rejectionReason),
+          ),
+        )
+        .returning({ id: productReviews.id });
+      if (updated.length === 0) {
+        throw new Error("Ingen av anmeldelsene er fortsatt kvalifisert (rating eller status endret).");
+      }
+      return {
+        message: `Tildelte ${updated.length} anmeldelser for personlig svar.`,
+        revertPayload: { reviewIds: updated.map((u) => u.id) },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const ids = (revertPayload.reviewIds as string[] | undefined) ?? [];
+      if (ids.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .update(productReviews)
+        .set({ rejectionReason: null })
+        .where(and(sql`id = ANY(${ids})`, eq(productReviews.rejectionReason, "needs_response")));
+      return { message: `Fjernet svar-flagg på ${ids.length} anmeldelser.` };
+    },
+  },
+
+  flag_failed_subscriptions: {
+    type: "flag_failed_subscriptions",
+    label: "Flagg gjentatte feilede abonnementsbetalinger for vinn-tilbake",
+    description:
+      "Setter status='on-hold' på abonnementer med feilet betaling i 7+ dager " +
+      "og logger dem for vinn-tilbake-flow. Reverseres ved å gjenopprette " +
+      "forrige status.",
+    defaultRoles: SUPERADMIN_ONLY,
+    modifiableFields: ["subscriptionIds"],
+    defaultThresholds: { staleDays: 7, batchLimit: 25 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as { subscriptionIds?: string[] };
+      const ids = Array.isArray(ctx.subscriptionIds)
+        ? ctx.subscriptionIds.filter((s) => typeof s === "string")
+        : [];
+      if (ids.length === 0) return { message: "Ingen abonnementer å flagge." };
+      if (ids.length > HARD_LIMITS.MAX_EMAIL_RECIPIENTS) {
+        throw new Error(
+          `Forslaget overstiger hard grense på ${HARD_LIMITS.MAX_EMAIL_RECIPIENTS} kunder.`,
+        );
+      }
+      const staleDays = Math.max(1, Math.floor(thresholds.staleDays ?? 7));
+      // Re-validér mot live state: kun abonnementer som FORTSATT har feilet
+      // betaling og har vært stale i >= terskel-antall dager blir flagget.
+      const previous = await tx
+        .select({ id: subscriptions.id, status: subscriptions.status })
+        .from(subscriptions)
+        .where(
+          and(
+            sql`id = ANY(${ids})`,
+            sql`${subscriptions.status} IN ('failed', 'payment-failed')`,
+            sql`${subscriptions.updatedAt} < NOW() - INTERVAL '1 day' * ${staleDays}`,
+          ),
+        );
+      if (previous.length === 0) {
+        throw new Error("Ingen av de oppgitte abonnementene er fortsatt kvalifisert for vinn-tilbake.");
+      }
+      const eligibleIds = previous.map((p) => p.id);
+      await tx
+        .update(subscriptions)
+        .set({ status: "on-hold", updatedAt: new Date() })
+        .where(sql`id = ANY(${eligibleIds})`);
+      return {
+        message: `Flagget ${previous.length} abonnementer for vinn-tilbake.`,
+        revertPayload: { snapshot: previous },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const snapshot =
+        (revertPayload.snapshot as Array<{ id: string; status: string }> | undefined) ?? [];
+      if (snapshot.length === 0) return { message: "Ingenting å rulle tilbake." };
+      for (const row of snapshot) {
+        await tx
+          .update(subscriptions)
+          .set({ status: row.status, updatedAt: new Date() })
+          .where(eq(subscriptions.id, row.id));
+      }
+      return { message: `Gjenopprettet status på ${snapshot.length} abonnementer.` };
+    },
+  },
+};
+
+// =====================================================================
+// KONFIGURERBAR POLITIKK
+// =====================================================================
+// Lagres i `site_settings` under nøkkelen `ai_copilot.policy` som JSON:
+//   { "<type>": { "allowedRoles": ["superadmin"], "thresholds": {...} } }
+// Felter som ikke er satt faller tilbake til defaultRoles / defaultThresholds.
+// HARD_LIMITS overstyrer alltid.
+
+const POLICY_KEY = "ai_copilot.policy";
+
+interface PolicyEntry {
+  allowedRoles?: UserRole[];
+  thresholds?: Record<string, number>;
+}
+type Policy = Record<string, PolicyEntry>;
+
+let policyCache: { value: Policy; loadedAt: number } | null = null;
+const POLICY_TTL_MS = 30_000;
+
+async function loadPolicy(): Promise<Policy> {
+  if (policyCache && Date.now() - policyCache.loadedAt < POLICY_TTL_MS) {
+    return policyCache.value;
+  }
+  let parsed: Policy = {};
+  try {
+    const raw = await getSiteSetting(POLICY_KEY);
+    if (raw) {
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === "object") parsed = obj as Policy;
+    }
+  } catch (e) {
+    logger.warn("ai-copilot", `policy parse failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  policyCache = { value: parsed, loadedAt: Date.now() };
+  return parsed;
+}
+
+function sanitizeRoles(roles: unknown, fallback: UserRole[]): UserRole[] {
+  if (!Array.isArray(roles)) return fallback;
+  const valid: UserRole[] = ["superadmin", "admin"];
+  const out = roles.filter((r): r is UserRole => typeof r === "string" && (valid as string[]).includes(r));
+  return out.length > 0 ? out : fallback;
+}
+
+function sanitizeThresholds(t: unknown, fallback: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = { ...fallback };
+  if (t && typeof t === "object") {
+    for (const [k, v] of Object.entries(t as Record<string, unknown>)) {
+      if (typeof v === "number" && Number.isFinite(v) && Object.prototype.hasOwnProperty.call(fallback, k)) {
+        out[k] = v;
+      }
+    }
+  }
+  return out;
+}
+
+export async function getEffectivePolicyFor(type: string): Promise<{
+  allowedRoles: UserRole[];
+  thresholds: Record<string, number>;
+}> {
+  const entry = WHITELIST[type];
+  const fallbackRoles = entry?.defaultRoles ?? ALL_ADMIN_ROLES;
+  const fallbackThresholds = entry?.defaultThresholds ?? {};
+  const policy = await loadPolicy();
+  const e = policy[type] ?? {};
+  return {
+    allowedRoles: sanitizeRoles(e.allowedRoles, fallbackRoles),
+    thresholds: sanitizeThresholds(e.thresholds, fallbackThresholds),
+  };
+}
+
+export async function listEffectivePolicy(): Promise<
+  Array<{ type: string; allowedRoles: UserRole[]; thresholds: Record<string, number> }>
+> {
+  const out = [];
+  for (const t of Object.keys(WHITELIST)) {
+    out.push({ type: t, ...(await getEffectivePolicyFor(t)) });
+  }
+  return out;
+}
+
+export async function updatePolicy(input: Policy): Promise<Policy> {
+  const cleaned: Policy = {};
+  for (const [type, entry] of Object.entries(input ?? {})) {
+    if (!WHITELIST[type] || !entry || typeof entry !== "object") continue;
+    const w = WHITELIST[type];
+    const next: PolicyEntry = {};
+    if (entry.allowedRoles !== undefined) {
+      next.allowedRoles = sanitizeRoles(entry.allowedRoles, w.defaultRoles);
+    }
+    if (entry.thresholds !== undefined) {
+      next.thresholds = sanitizeThresholds(entry.thresholds, w.defaultThresholds ?? {});
+    }
+    cleaned[type] = next;
+  }
+  await upsertSiteSetting(POLICY_KEY, JSON.stringify(cleaned));
+  policyCache = { value: cleaned, loadedAt: Date.now() };
+  return cleaned;
+}
+
+export function listWhitelist(): Array<{
+  type: string;
+  label: string;
+  description: string;
+  defaultRoles: UserRole[];
+  modifiableFields: string[];
+  defaultThresholds: Record<string, number>;
+}> {
+  return Object.values(WHITELIST).map((w) => ({
+    type: w.type,
+    label: w.label,
+    description: w.description,
+    defaultRoles: w.defaultRoles,
+    modifiableFields: w.modifiableFields ?? [],
+    defaultThresholds: w.defaultThresholds ?? {},
+  }));
+}
+
+export function getWhitelistEntry(type: string): WhitelistEntry | undefined {
+  return WHITELIST[type];
+}
+
+// =====================================================================
+// FORSLAGS-GENERATORER
+// =====================================================================
+
+interface SuggestionCandidate {
+  type: string;
+  contextKey: string | null;
+  title: string;
+  consequenceText: string;
+  context: Record<string, unknown>;
+  score: number;
+}
+
+async function generateLowStockSuggestions(): Promise<SuggestionCandidate[]> {
+  const { thresholds } = await getEffectivePolicyFor("setup_restock_alert");
+  const limit = thresholds.lowStockBelow ?? 10;
+  const rows = await db
+    .select({
+      sku: productInventory.sku,
+      name: productInventory.productName,
+      qty: productInventory.stockQuantity,
+    })
+    .from(productInventory)
+    .where(
+      and(
+        eq(productInventory.stockStatus, "instock"),
+        sql`${productInventory.stockQuantity} < ${limit}`,
+        eq(productInventory.manageStock, true),
+      ),
+    )
+    .limit(25);
+  if (rows.length === 0) return [];
+  const skus = rows.map((r) => r.sku);
+  const exampleNames = rows
+    .slice(0, 3)
+    .map((r) => `${r.name} (${r.qty} stk)`)
+    .join(", ");
+  return [
+    {
+      type: "setup_restock_alert",
+      contextKey: `lowstock:${skus.sort().join(",")}`,
+      title: `${rows.length} produkter har under ${limit} stk på lager`,
+      consequenceText: `Markerer SKU-ene som "lavt lager" i Lager-fanen så de vises øverst. Eksempler: ${exampleNames}. Reverseres ved å fjerne markeringen.`,
+      context: { skus },
+      score: 60 + Math.min(40, rows.length),
+    },
+  ];
+}
+
+async function generateLowCtrCampaignSuggestions(): Promise<SuggestionCandidate[]> {
+  const { thresholds } = await getEffectivePolicyFor("pause_low_ctr_campaign");
+  const minSpend = thresholds.minSpendOere ?? 50000;
+  const rows = await db
+    .select({
+      id: adCampaigns.id,
+      name: adCampaigns.name,
+      spend: adCampaigns.totalSpend,
+      conv: adCampaigns.totalConversions,
+    })
+    .from(adCampaigns)
+    .where(and(eq(adCampaigns.status, "active"), sql`${adCampaigns.totalSpend} > 0`))
+    .limit(50);
+  const candidates = rows.filter((r) => (r.spend ?? 0) > minSpend && (r.conv ?? 0) === 0);
+  return candidates.slice(0, 5).map((r) => ({
+    type: "pause_low_ctr_campaign",
+    contextKey: `campaign:${r.id}`,
+    title: `Kampanje '${r.name}' bruker penger uten konverteringer`,
+    consequenceText: `Setter kampanje-status til 'paused'. Du kan starte den igjen ved å rulle tilbake innen 24 timer eller manuelt aktivere den.`,
+    context: { campaignId: r.id, campaignName: r.name },
+    score: 80,
+  }));
+}
+
+async function generate5StarReviewSuggestions(): Promise<SuggestionCandidate[]> {
+  const { thresholds } = await getEffectivePolicyFor("auto_approve_5star_reviews");
+  const minBatch = thresholds.minBatch ?? 3;
+  const rows = await db
+    .select({ id: productReviews.id })
+    .from(productReviews)
+    .where(
+      and(
+        eq(productReviews.status, "pending"),
+        eq(productReviews.rating, 5),
+        isNull(productReviews.rejectionReason),
+      ),
+    )
+    .limit(50);
+  if (rows.length < minBatch) return [];
+  const ids = rows.map((r) => r.id);
+  return [
+    {
+      type: "auto_approve_5star_reviews",
+      contextKey: `reviews:${ids.sort().join(",")}`,
+      title: `${rows.length} ventende 5-stjerners anmeldelser uten flagg`,
+      consequenceText: `Setter status='approved' på ${rows.length} anmeldelser. Reverseres ved å sette dem tilbake til 'pending' (synlighet på storefront fjernes).`,
+      context: { reviewIds: ids },
+      score: 50,
+    },
+  ];
+}
+
+async function generateFailedSubscriptionSuggestions(): Promise<SuggestionCandidate[]> {
+  const { thresholds } = await getEffectivePolicyFor("flag_failed_subscriptions");
+  const staleDays = Math.max(1, Math.floor(thresholds.staleDays ?? 7));
+  const batchLimit = Math.min(
+    HARD_LIMITS.MAX_EMAIL_RECIPIENTS,
+    Math.max(1, Math.floor(thresholds.batchLimit ?? 25)),
+  );
+  const rows = await db
+    .select({ id: subscriptions.id })
+    .from(subscriptions)
+    .where(
+      and(
+        sql`${subscriptions.status} IN ('failed', 'payment-failed')`,
+        sql`${subscriptions.updatedAt} < NOW() - INTERVAL '1 day' * ${staleDays}`,
+      ),
+    )
+    .limit(batchLimit);
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  return [
+    {
+      type: "flag_failed_subscriptions",
+      contextKey: `failedsubs:${ids.sort().join(",")}`,
+      title: `${rows.length} abonnementer med feilet betaling i ${staleDays}+ dager`,
+      consequenceText: `Setter status='on-hold' på ${rows.length} abonnementer slik at vinn-tilbake-flow plukker dem opp. Reverseres ved å gjenopprette forrige status. Sender ikke e-post selv.`,
+      context: { subscriptionIds: ids },
+      score: 70,
+    },
+  ];
+}
+
+const GENERATORS: Array<() => Promise<SuggestionCandidate[]>> = [
+  generateLowStockSuggestions,
+  generateLowCtrCampaignSuggestions,
+  generate5StarReviewSuggestions,
+  generateFailedSubscriptionSuggestions,
+];
+
+export async function generateSuggestions(): Promise<{ inserted: number; skipped: number }> {
+  let inserted = 0;
+  let skipped = 0;
+  for (const gen of GENERATORS) {
+    let candidates: SuggestionCandidate[] = [];
+    try {
+      candidates = await gen();
+    } catch (e) {
+      logger.warn("ai-copilot", `generator failed: ${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
+    for (const c of candidates) {
+      try {
+        const result = await db
+          .insert(aiActionSuggestions)
+          .values({
+            type: c.type,
+            contextKey: c.contextKey,
+            title: c.title,
+            consequenceText: c.consequenceText,
+            context: c.context,
+            score: c.score,
+            status: "pending",
+          })
+          .onConflictDoNothing()
+          .returning({ id: aiActionSuggestions.id });
+        if (result.length > 0) inserted++;
+        else skipped++;
+      } catch (e) {
+        logger.warn(
+          "ai-copilot",
+          `insert candidate failed: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
+  }
+  return { inserted, skipped };
+}
+
+export async function getPendingSuggestions(limit = 5): Promise<AiActionSuggestion[]> {
+  return db
+    .select()
+    .from(aiActionSuggestions)
+    .where(eq(aiActionSuggestions.status, "pending"))
+    .orderBy(desc(aiActionSuggestions.score), desc(aiActionSuggestions.createdAt))
+    .limit(limit);
+}
+
+// =====================================================================
+// UTFØR / AVVIS / REVERSER
+// =====================================================================
+// Hele løpet kjører i én transaksjon: claim av raden, side-effekt
+// (handler bruker `tx`), audit-rad og status-oppdatering. Hvis noe i
+// kjeden feiler ruller alt tilbake — vi får aldri en utført handling
+// uten en audit-rad eller motsatt.
+
+export async function executeSuggestion(opts: {
+  id: string;
+  adminUserId: string;
+  adminRole: UserRole | null;
+  ipAddress?: string | null;
+  overrides?: Record<string, unknown>;
+}): Promise<{ suggestion: AiActionSuggestion; reversalToken: string; message: string }> {
+  return db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(aiActionSuggestions)
+      .set({ status: "executing", executedBy: opts.adminUserId, executedAt: new Date() })
+      .where(
+        and(eq(aiActionSuggestions.id, opts.id), eq(aiActionSuggestions.status, "pending")),
+      )
+      .returning();
+    if (!claimed) {
+      const [exists] = await tx
+        .select({ status: aiActionSuggestions.status })
+        .from(aiActionSuggestions)
+        .where(eq(aiActionSuggestions.id, opts.id))
+        .limit(1);
+      if (!exists) throw new CopilotError("Forslaget finnes ikke", "not_found");
+      throw new CopilotError(`Forslaget er allerede '${exists.status}'`, "wrong_status");
+    }
+    const entry = WHITELIST[claimed.type];
+    if (!entry) {
+      throw new CopilotError(
+        `Handlings-typen '${claimed.type}' er ikke på copilot-whitelisten`,
+        "not_whitelisted",
+      );
+    }
+    const { allowedRoles, thresholds } = await getEffectivePolicyFor(claimed.type);
+    assertRoleAllowed(allowedRoles, opts.adminRole);
+
+    const filteredOverrides: Record<string, unknown> = {};
+    if (opts.overrides && entry.modifiableFields) {
+      for (const k of entry.modifiableFields) {
+        if (Object.prototype.hasOwnProperty.call(opts.overrides, k)) {
+          filteredOverrides[k] = opts.overrides[k];
+        }
+      }
+    }
+    const effectiveContext = {
+      ...((claimed.context as Record<string, unknown>) ?? {}),
+      ...filteredOverrides,
+    };
+    const suggestionForExec: AiActionSuggestion = { ...claimed, context: effectiveContext };
+
+    let executionResult: ExecutionResult;
+    try {
+      executionResult = await entry.execute({
+        tx,
+        suggestion: suggestionForExec,
+        adminUserId: opts.adminUserId,
+        thresholds,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.error("ai-copilot", `execute failed for ${claimed.id}: ${msg}`);
+      throw new CopilotError(msg, "execution_failed");
+    }
+
+    const reversalToken = randomBytes(16).toString("hex");
+    const revertableUntil = new Date(Date.now() + REVERT_WINDOW_MS);
+
+    const [auditRow] = await tx
+      .insert(auditLogs)
+      .values({
+        adminUser: opts.adminUserId,
+        action: `ai_copilot.${claimed.type}`,
+        entityType: "ai_action_suggestion",
+        entityId: claimed.id,
+        ipAddress: opts.ipAddress ?? null,
+        details: {
+          aiSuggested: true,
+          suggestionTitle: claimed.title,
+          executionMessage: executionResult.message,
+          reversalToken,
+          revertableUntil: revertableUntil.toISOString(),
+          whitelistType: claimed.type,
+          adminRole: opts.adminRole,
+          overrides: Object.keys(filteredOverrides).length > 0 ? filteredOverrides : undefined,
+        },
+      })
+      .returning({ id: auditLogs.id });
+
+    const [updated] = await tx
+      .update(aiActionSuggestions)
+      .set({
+        status: "executed",
+        reversalToken,
+        revertPayload: executionResult.revertPayload ?? {},
+        auditLogId: auditRow?.id ?? null,
+        context: effectiveContext,
+      })
+      .where(eq(aiActionSuggestions.id, claimed.id))
+      .returning();
+
+    return { suggestion: updated, reversalToken, message: executionResult.message };
+  });
+}
+
+export async function dismissSuggestion(opts: {
+  id: string;
+  adminUserId: string;
+  adminRole: UserRole | null;
+  ipAddress?: string | null;
+}): Promise<AiActionSuggestion> {
+  return db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(aiActionSuggestions)
+      .set({ status: "dismissed", dismissedAt: new Date(), executedBy: opts.adminUserId })
+      .where(
+        and(eq(aiActionSuggestions.id, opts.id), eq(aiActionSuggestions.status, "pending")),
+      )
+      .returning();
+    if (!claimed) {
+      const [exists] = await tx
+        .select({ status: aiActionSuggestions.status })
+        .from(aiActionSuggestions)
+        .where(eq(aiActionSuggestions.id, opts.id))
+        .limit(1);
+      if (!exists) throw new CopilotError("Forslaget finnes ikke", "not_found");
+      throw new CopilotError(`Forslaget er allerede '${exists.status}'`, "wrong_status");
+    }
+    await tx.insert(auditLogs).values({
+      adminUser: opts.adminUserId,
+      action: `ai_copilot.dismiss`,
+      entityType: "ai_action_suggestion",
+      entityId: claimed.id,
+      ipAddress: opts.ipAddress ?? null,
+      details: {
+        aiSuggested: true,
+        suggestionTitle: claimed.title,
+        whitelistType: claimed.type,
+        adminRole: opts.adminRole,
+      },
+    });
+    return claimed;
+  });
+}
+
+export async function revertSuggestion(opts: {
+  id: string;
+  reversalToken: string;
+  adminUserId: string;
+  adminRole: UserRole | null;
+  ipAddress?: string | null;
+}): Promise<{ suggestion: AiActionSuggestion; message: string }> {
+  return db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(aiActionSuggestions)
+      .set({ status: "reverting" })
+      .where(
+        and(
+          eq(aiActionSuggestions.id, opts.id),
+          eq(aiActionSuggestions.status, "executed"),
+          eq(aiActionSuggestions.reversalToken, opts.reversalToken),
+        ),
+      )
+      .returning();
+    if (!claimed) {
+      const [exists] = await tx
+        .select()
+        .from(aiActionSuggestions)
+        .where(eq(aiActionSuggestions.id, opts.id))
+        .limit(1);
+      if (!exists) throw new CopilotError("Forslaget finnes ikke", "not_found");
+      if (exists.status !== "executed") {
+        throw new CopilotError(
+          `Bare utførte forslag kan reverseres (status='${exists.status}')`,
+          "wrong_status",
+        );
+      }
+      throw new CopilotError("Ugyldig reverserings-token", "bad_token");
+    }
+    if (!claimed.executedAt) {
+      throw new CopilotError("Mangler tidspunkt for utføring", "missing_timestamp");
+    }
+    const ageMs = Date.now() - claimed.executedAt.getTime();
+    if (ageMs > REVERT_WINDOW_MS) {
+      throw new CopilotError("Reverserings-vinduet (24 timer) er utløpt", "window_expired");
+    }
+    const entry = WHITELIST[claimed.type];
+    if (!entry) throw new CopilotError("Handlings-typen er ikke lenger støttet", "not_whitelisted");
+    const { allowedRoles } = await getEffectivePolicyFor(claimed.type);
+    assertRoleAllowed(allowedRoles, opts.adminRole);
+
+    let revertResult: { message: string };
+    try {
+      revertResult = await entry.revert({
+        tx,
+        suggestion: claimed,
+        revertPayload: (claimed.revertPayload as Record<string, unknown> | null) ?? {},
+        adminUserId: opts.adminUserId,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.error("ai-copilot", `revert failed for ${claimed.id}: ${msg}`);
+      throw new CopilotError(msg, "revert_failed");
+    }
+
+    const [updated] = await tx
+      .update(aiActionSuggestions)
+      .set({ status: "reverted", revertedAt: new Date() })
+      .where(eq(aiActionSuggestions.id, claimed.id))
+      .returning();
+
+    await tx.insert(auditLogs).values({
+      adminUser: opts.adminUserId,
+      action: `ai_copilot.revert`,
+      entityType: "ai_action_suggestion",
+      entityId: claimed.id,
+      ipAddress: opts.ipAddress ?? null,
+      details: {
+        aiSuggested: true,
+        suggestionTitle: claimed.title,
+        revertMessage: revertResult.message,
+        whitelistType: claimed.type,
+        originalAuditLogId: claimed.auditLogId,
+        adminRole: opts.adminRole,
+      },
+    });
+
+    return { suggestion: updated, message: revertResult.message };
+  });
+}
+
+export function getHardLimits() {
+  return HARD_LIMITS;
+}

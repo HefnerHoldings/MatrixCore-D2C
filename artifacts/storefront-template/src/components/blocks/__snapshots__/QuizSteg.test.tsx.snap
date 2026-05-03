@@ -1,0 +1,94 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`<QuizSteg placeholder /> > matcher snapshot for placeholder-variant 1`] = `
+<section
+  data-block="QuizSteg"
+  data-testid="placeholder-QuizSteg"
+  data-variant="placeholder"
+  style="position: relative; border: 2px dashed rgb(148, 163, 184); border-radius: 8px; background: rgb(248, 250, 252); padding: 1.5rem 1.25rem 1.25rem; font-family: system-ui, sans-serif; color: rgb(51, 65, 85); min-height: 260px;"
+>
+  <span
+    style="position: absolute; top: -10px; left: 12px; background: rgb(30, 41, 59); color: rgb(248, 250, 252); padding: 2px 8px; border-radius: 999px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase;"
+  >
+    QuizSteg
+  </span>
+  <div
+    data-testid="field-quiz.fremdrift"
+    style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+  >
+    <span>
+      📝 
+      Bytt ut: 
+      quiz.fremdrift
+    </span>
+  </div>
+  <div
+    style="margin-top: 16px; display: grid; grid-template-columns: repeat(1, minmax(0, 1fr)); gap: 12px;"
+  >
+    <div
+      data-testid="field-quiz.spørsmål"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 60px;"
+    >
+      <span>
+        📝 
+        Bytt ut: 
+        quiz.spørsmål
+      </span>
+    </div>
+    <div
+      style="margin-top: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;"
+    >
+      <div
+        data-testid="field-quiz.svar.1"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 56px;"
+      >
+        <span>
+          🔘 
+          Bytt ut: 
+          quiz.svar.1
+        </span>
+      </div>
+      <div
+        data-testid="field-quiz.svar.2"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 56px;"
+      >
+        <span>
+          🔘 
+          Bytt ut: 
+          quiz.svar.2
+        </span>
+      </div>
+      <div
+        data-testid="field-quiz.svar.3"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 56px;"
+      >
+        <span>
+          🔘 
+          Bytt ut: 
+          quiz.svar.3
+        </span>
+      </div>
+      <div
+        data-testid="field-quiz.svar.4"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 56px;"
+      >
+        <span>
+          🔘 
+          Bytt ut: 
+          quiz.svar.4
+        </span>
+      </div>
+    </div>
+    <div
+      data-testid="field-quiz.neste"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+    >
+      <span>
+        🔘 
+        Bytt ut: 
+        quiz.neste
+      </span>
+    </div>
+  </div>
+</section>
+`;

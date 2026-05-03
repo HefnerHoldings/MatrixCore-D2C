@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ACCENTS, AiInsightRow, Card, NerveShell, StatusPill, innholdNav, useNerveNavSelect } from "./_shell";
 import { useCampaignPages, useBlockDefinitions, formatRelative, type CampaignPage } from "@/hooks/useAdminApi";
 
@@ -314,8 +314,15 @@ export default function LandingsBygger() {
               </div>
             </div>
 
+            <MessageMatchSection />
+
+
             <div className="border-t border-slate-100 pt-4">
               <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Topp-banner-blokk · egenskaper</div>
+              <div className="text-[11px] text-slate-600 mb-3 p-2 bg-violet-50 border border-violet-100 rounded" data-testid="note-segment-editor">
+                Hero-varianter per besøker-segment (Standard / Returnerende / Abonnent) redigeres i{" "}
+                <a href="/admin/innhold/cmp" className="text-violet-700 underline font-medium" data-testid="link-conversion-editor">Konverterings-editoren</a>.
+              </div>
               <div className="space-y-2.5">
                 <label className="block" data-testid="field-hero-title">
                   <span className="text-[11px] text-slate-600 block mb-1">Tittel</span>
@@ -380,5 +387,166 @@ export default function LandingsBygger() {
         </Card>
       </div>
     </NerveShell>
+  );
+}
+
+// Task #746 — Message-match. Lar landings-byggeren overstyre hero-tittel
+// og primær-CTA basert på hvilken UTM-kampanje besøkeren kom inn fra.
+// Reglene matches på utm_source/utm_medium/utm_campaign (case-insensitiv,
+// første treff vinner) og hopper inn ved første render. Mockup-state i
+// builder-skallet — persisteres i `front.landings.messageMatch` når
+// kontrakten utvides i Task #487-pipelinen.
+type MatchRule = {
+  id: string;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  heroOverride: string;
+  ctaOverride: string;
+};
+
+const MESSAGE_MATCH_STORAGE_KEY = "landings:messageMatch:v1";
+const DEFAULT_MATCH_RULES: MatchRule[] = [
+  {
+    id: "rule-meta-betakaroten",
+    utmSource: "facebook",
+    utmMedium: "paid_social",
+    utmCampaign: "betakaroten-q2",
+    heroOverride: "Få brun glød uten sol — start abonnementet",
+    ctaOverride: "Prøv første pakke 1 kr",
+  },
+  {
+    id: "rule-google-search",
+    utmSource: "google",
+    utmMedium: "cpc",
+    utmCampaign: "selvbruning",
+    heroOverride: "Selvbruning som faktisk holder",
+    ctaOverride: "Se prøvepakken",
+  },
+];
+
+function MessageMatchSection() {
+  const [rules, setRules] = useState<MatchRule[]>(() => {
+    if (typeof window === "undefined") return DEFAULT_MATCH_RULES;
+    try {
+      const raw = window.localStorage.getItem(MESSAGE_MATCH_STORAGE_KEY);
+      if (!raw) return DEFAULT_MATCH_RULES;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return DEFAULT_MATCH_RULES;
+      return parsed.filter((r) => r && typeof r.id === "string");
+    } catch {
+      return DEFAULT_MATCH_RULES;
+    }
+  });
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(MESSAGE_MATCH_STORAGE_KEY, JSON.stringify(rules));
+      setSavedAt(Date.now());
+    } catch { /* swallow quota / private-mode errors */ }
+  }, [rules]);
+  function update(id: string, patch: Partial<MatchRule>) {
+    setRules((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  }
+  function add() {
+    setRules((rs) => [
+      ...rs,
+      {
+        id: `rule-${Date.now()}`,
+        utmSource: "",
+        utmMedium: "",
+        utmCampaign: "",
+        heroOverride: "",
+        ctaOverride: "",
+      },
+    ]);
+  }
+  function remove(id: string) {
+    setRules((rs) => rs.filter((r) => r.id !== id));
+  }
+  return (
+    <div className="border-t border-slate-100 pt-4" data-testid="section-message-match">
+      <div className="flex items-center justify-between mb-2">
+        <div>
+          <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500">
+            Annonse-tilpasning
+            {savedAt !== null && <span className="ml-2 text-emerald-600 normal-case tracking-normal" data-testid="text-match-saved">lagret</span>}
+          </div>
+          <div className="text-[11px] text-slate-500">Match hero/CTA mot UTM fra kampanjen som sendte besøkeren hit.</div>
+        </div>
+        <button
+          type="button"
+          onClick={add}
+          className="text-[11px] font-mono border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+          data-testid="button-add-match-rule"
+        >
+          + Ny regel
+        </button>
+      </div>
+      <div className="space-y-2">
+        {rules.length === 0 && (
+          <div className="text-[11px] text-slate-400 italic" data-testid="text-match-empty">
+            Ingen regler ennå — alle besøkende ser standard hero.
+          </div>
+        )}
+        {rules.map((rule, idx) => (
+          <div
+            key={rule.id}
+            className="border border-slate-200 rounded p-2.5 bg-slate-50/50 space-y-1.5"
+            data-testid={`row-match-rule-${rule.id}`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono text-slate-500">REGEL {idx + 1}</span>
+              <button
+                type="button"
+                onClick={() => remove(rule.id)}
+                className="text-[10px] text-slate-400 hover:text-rose-600"
+                data-testid={`button-remove-match-${rule.id}`}
+              >
+                Slett
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <input
+                value={rule.utmSource}
+                onChange={(e) => update(rule.id, { utmSource: e.target.value })}
+                placeholder="utm_source"
+                className="text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                data-testid={`input-match-source-${rule.id}`}
+              />
+              <input
+                value={rule.utmMedium}
+                onChange={(e) => update(rule.id, { utmMedium: e.target.value })}
+                placeholder="utm_medium"
+                className="text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                data-testid={`input-match-medium-${rule.id}`}
+              />
+              <input
+                value={rule.utmCampaign}
+                onChange={(e) => update(rule.id, { utmCampaign: e.target.value })}
+                placeholder="utm_campaign"
+                className="text-[11px] font-mono border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                data-testid={`input-match-campaign-${rule.id}`}
+              />
+            </div>
+            <input
+              value={rule.heroOverride}
+              onChange={(e) => update(rule.id, { heroOverride: e.target.value })}
+              placeholder="Hero-tittel for denne kampanjen"
+              className="w-full text-[11px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+              data-testid={`input-match-hero-${rule.id}`}
+            />
+            <input
+              value={rule.ctaOverride}
+              onChange={(e) => update(rule.id, { ctaOverride: e.target.value })}
+              placeholder="CTA-tekst for denne kampanjen"
+              className="w-full text-[11px] border border-slate-200 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-500"
+              data-testid={`input-match-cta-${rule.id}`}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

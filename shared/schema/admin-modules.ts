@@ -5,7 +5,7 @@
 // scoped på `front_id` slik resten av plattformen er bygget — null
 // betyr global / system-default.
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, uniqueIndex, jsonb, real } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -17,7 +17,17 @@ export const loyaltyPrograms = pgTable("loyalty_programs", {
   frontId: varchar("front_id"),
   name: text("name").notNull(),
   description: text("description"),
-  pointsPerNok: integer("points_per_nok").notNull().default(10),
+  pointsPerNok: integer("points_per_nok").notNull().default(1),
+  // Task #749 — innløsning og opptjenings-defaults per program.
+  // 100 poeng = 10 kr ⇒ 10 øre per poeng (1:10-forhold). Maks-trekk
+  // begrenser hvor mye av ordreverdien (i prosent) som kan dekkes med
+  // poeng, og expiryMonths styrer 24-måneders inaktivitets-jobben.
+  redeemValueOrePerPoint: integer("redeem_value_ore_per_point").notNull().default(10),
+  maxRedeemPct: integer("max_redeem_pct").notNull().default(50),
+  expiryMonths: integer("expiry_months").notNull().default(24),
+  reviewPoints: integer("review_points").notNull().default(50),
+  videoReviewPoints: integer("video_review_points").notNull().default(200),
+  referralPoints: integer("referral_points").notNull().default(500),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -473,6 +483,55 @@ export const insertReferralSchema = createInsertSchema(referrals, {
 export type InsertReferral = z.infer<typeof insertReferralSchema>;
 export type Referral = typeof referrals.$inferSelect;
 
+// Task #806 — Spore deling og konvertering fra verve-kort.
+// Hver rad er én klient-rapportert hendelse: enten "share_clicked" (når
+// kunden trykker en delings-knapp på verve-kortet, evt. via native share-
+// sheet) eller "link_visited" (når noen lander på storefront med ?ref=).
+// Vi lagrer kanal (native|copy|whatsapp|sms|email|instagram|unknown) slik
+// at admin-rapporten kan splitte delinger per medium og dermed se hvilke
+// kanaler som faktisk konverterer.
+export const REFERRAL_TRACKING_EVENT_NAMES = [
+  "referral_share_clicked",
+  "referral_link_visited",
+] as const;
+export type ReferralTrackingEventName = typeof REFERRAL_TRACKING_EVENT_NAMES[number];
+
+export const REFERRAL_TRACKING_CHANNELS = [
+  "native",
+  "copy",
+  "whatsapp",
+  "sms",
+  "email",
+  "instagram",
+  "unknown",
+] as const;
+export type ReferralTrackingChannel = typeof REFERRAL_TRACKING_CHANNELS[number];
+
+export const referralTrackingEvents = pgTable("referral_tracking_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  code: text("code").notNull(),
+  eventName: text("event_name").notNull(),
+  channel: text("channel").notNull().default("unknown"),
+  visitorHash: text("visitor_hash"),
+  customerId: varchar("customer_id"),
+  url: text("url"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("referral_tracking_events_front_idx").on(table.frontId),
+  index("referral_tracking_events_code_idx").on(table.code),
+  index("referral_tracking_events_event_idx").on(table.eventName),
+  index("referral_tracking_events_created_idx").on(table.createdAt),
+]);
+
+export const insertReferralTrackingEventSchema = createInsertSchema(referralTrackingEvents, {
+  eventName: z.enum(REFERRAL_TRACKING_EVENT_NAMES),
+  channel: z.enum(REFERRAL_TRACKING_CHANNELS),
+  code: z.string().min(1).max(64),
+}).omit({ id: true, createdAt: true });
+export type InsertReferralTrackingEvent = z.infer<typeof insertReferralTrackingEventSchema>;
+export type ReferralTrackingEvent = typeof referralTrackingEvents.$inferSelect;
+
 // 4. Affiliate-konfigurasjon per partner — kommisjonsrate, fakturadata,
 //    utbetalingsdag. Adskilt fra `partners`-tabellen så vi ikke trenger å
 //    migrere den.
@@ -562,3 +621,576 @@ export const insertAffiliatePayoutSchema = createInsertSchema(affiliatePayouts, 
 }).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertAffiliatePayout = z.infer<typeof insertAffiliatePayoutSchema>;
 export type AffiliatePayout = typeof affiliatePayouts.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #748 — Etter-kjøp-engasjement.
+//
+// 1. customer_credits — enkel intern kreditt-saldo per kunde (ledger).
+//    Brukes til anmeldelses-incentiv (100 kr tekst / 500 kr video) og
+//    referral-bonus i en flat-rabatt-form, før vi får et fullverdig
+//    lojalitetsprogram. Hver rad er en transaksjon (positivt = utbetalt
+//    kreditt, negativt = brukt). Saldo = SUM(amount) per kunde. Kun
+//    debet ved kjøp (kassen), ikke ved abo-fornying — dette håndheves i
+//    redeem-koden.
+// 2. winback_queue — én rad per planlagt steg i et win-back-flow
+//    trigget når et abonnement går til `cancelled`. Tre rader ved
+//    enqueueing (dag 7, 21, 45). Schedulerer plukker rader hvor
+//    fire_at <= now og status='pending'.
+// ---------------------------------------------------------------------
+export const CUSTOMER_CREDIT_KINDS = [
+  "review_text",
+  "review_video",
+  "referral",
+  "winback",
+  "manual_adjust",
+  "redeem",
+] as const;
+export const customerCredits = pgTable("customer_credits", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").notNull(),
+  amount: integer("amount").notNull(),
+  kind: text("kind").notNull(),
+  note: text("note"),
+  orderId: varchar("order_id"),
+  reviewId: varchar("review_id"),
+  videoReviewId: varchar("video_review_id"),
+  referralId: varchar("referral_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at"),
+}, (table) => [
+  index("customer_credits_customer_idx").on(table.customerId, table.createdAt),
+  index("customer_credits_kind_idx").on(table.kind),
+]);
+export const insertCustomerCreditSchema = createInsertSchema(customerCredits, {
+  kind: z.enum(CUSTOMER_CREDIT_KINDS),
+  amount: z.number().int(),
+}).omit({ id: true, createdAt: true });
+export type InsertCustomerCredit = z.infer<typeof insertCustomerCreditSchema>;
+export type CustomerCredit = typeof customerCredits.$inferSelect;
+
+export const WINBACK_QUEUE_STATUSES = ["pending", "sent", "skipped", "failed"] as const;
+export const winbackQueue = pgTable("winback_queue", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  subscriptionId: varchar("subscription_id").notNull(),
+  customerId: varchar("customer_id").notNull(),
+  step: integer("step").notNull(),
+  fireAt: timestamp("fire_at").notNull(),
+  status: text("status").notNull().default("pending"),
+  templateType: text("template_type").notNull(),
+  sentAt: timestamp("sent_at"),
+  failureReason: text("failure_reason"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("winback_queue_fire_idx").on(table.status, table.fireAt),
+  index("winback_queue_subscription_idx").on(table.subscriptionId),
+]);
+export const insertWinbackQueueSchema = createInsertSchema(winbackQueue, {
+  status: z.enum(WINBACK_QUEUE_STATUSES),
+  step: z.number().int().min(1).max(10),
+}).omit({ id: true, createdAt: true });
+export type InsertWinbackQueue = z.infer<typeof insertWinbackQueueSchema>;
+export type WinbackQueue = typeof winbackQueue.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #774 — Designer-oversikt: per-front design-fremdrift.
+//
+// `front_design_progress` lagrer status per "design-slot" på hver front.
+// En slot identifiseres av `surface` (f.eks. `page:home`, `block:hero`,
+// `landing:black-friday`) og `slotId` (intern id for blokken). Statusen
+// er enten `placeholder` (tom-skinn / default) eller `configured` (admin
+// har faktisk satt opp blokken via LandingsBygger eller
+// ConversionConfigEditor).
+//
+// Oppdateres på to måter:
+//   1) Ved publisering fra LandingsBygger/ConversionConfigEditor → skriv
+//      `configured`.
+//   2) Ved batch-skann (cron `scanDesignProgress` + admin-knapp "Skann
+//      nå"): laster `hello-front` (eller frontens domain) med `?design=1`
+//      og parser DOM-en for `data-design-slot` / `data-design-status`
+//      attributter.
+// ---------------------------------------------------------------------
+export const FRONT_DESIGN_PROGRESS_STATUSES = ["placeholder", "configured"] as const;
+export type FrontDesignProgressStatus = (typeof FRONT_DESIGN_PROGRESS_STATUSES)[number];
+
+export const frontDesignProgress = pgTable("front_design_progress", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  surface: text("surface").notNull(),
+  slotId: text("slot_id").notNull(),
+  status: text("status").notNull().default("placeholder"),
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("front_design_progress_front_idx").on(table.frontId),
+  uniqueIndex("front_design_progress_unique_idx").on(table.frontId, table.surface, table.slotId),
+]);
+
+export const insertFrontDesignProgressSchema = createInsertSchema(frontDesignProgress, {
+  status: z.enum(FRONT_DESIGN_PROGRESS_STATUSES),
+}).omit({ id: true, updatedAt: true });
+export type InsertFrontDesignProgress = z.infer<typeof insertFrontDesignProgressSchema>;
+export type FrontDesignProgress = typeof frontDesignProgress.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #772 — Quiz-svar fra storefront-quiz-flyten.
+//
+// Hver innsending lagrer alle svarene fra ett quiz-løp som JSON-payload
+// (rekkefølge bestemmes av admin-konfigen for fronten). `customerId` er
+// null før kunden har identifisert seg; `sessionToken` er en frivillig
+// klient-side-id (f.eks. cookie/localStorage UUID) som lar admin koble
+// flere svar fra samme anonyme bruker mot hverandre senere.
+// ---------------------------------------------------------------------
+export const quizAnswers = pgTable("quiz_answers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  quizSlug: text("quiz_slug").notNull(),
+  customerId: varchar("customer_id"),
+  sessionToken: text("session_token"),
+  answers: jsonb("answers").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("quiz_answers_front_idx").on(table.frontId),
+  index("quiz_answers_front_slug_idx").on(table.frontId, table.quizSlug),
+  index("quiz_answers_customer_idx").on(table.customerId),
+]);
+export const insertQuizAnswerSchema = createInsertSchema(quizAnswers).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertQuizAnswer = z.infer<typeof insertQuizAnswerSchema>;
+export type QuizAnswer = typeof quizAnswers.$inferSelect;
+
+// Lett "starter"-tracking — én rad når kunden åpner en quiz, før første
+// svar. Holder funnel-rapporten ærlig (startere vs fullføringer).
+export const quizStarts = pgTable("quiz_starts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  quizSlug: text("quiz_slug").notNull(),
+  sessionToken: text("session_token"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("quiz_starts_front_idx").on(table.frontId),
+  index("quiz_starts_front_slug_idx").on(table.frontId, table.quizSlug),
+]);
+export type QuizStart = typeof quizStarts.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #824 — Quiz-konverterings-trakt: én rad per utstedt rabatt-tilbud.
+//
+// Når et quiz-svar treffer en regel med `discount`-konfig (og funnel-
+// featuren er på), genererer vi en one-shot-kode i `discount_codes` og
+// logger denne raden. `sentEmailAt` settes når e-posten ble sendt
+// (eller skipped/failed med grunn i `emailStatus`); `reminderSentAt`
+// settes av schedulerens 2-timers-påminnelse-jobb. `redeemedOrderId`
+// settes når kunden faktisk innløser koden i en ordre.
+// ---------------------------------------------------------------------
+export const quizRecommendationOffers = pgTable("quiz_recommendation_offers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  answerId: varchar("answer_id").notNull(),
+  quizSlug: text("quiz_slug").notNull(),
+  productSlug: text("product_slug").notNull(),
+  discountCodeId: varchar("discount_code_id").notNull(),
+  discountCode: text("discount_code").notNull(),
+  discountKind: text("discount_kind").notNull(),
+  discountValue: integer("discount_value").notNull(),
+  // Task #839 — A/B-test-variant valgt for dette tilbudet (null når
+  // regelen ikke hadde varianter konfigurert).
+  variantKey: text("variant_key"),
+  customerEmail: text("customer_email"),
+  customerPhone: text("customer_phone"),
+  marketingConsent: boolean("marketing_consent").notNull().default(false),
+  emailStatus: text("email_status").notNull().default("queued"),
+  emailError: text("email_error"),
+  sentEmailAt: timestamp("sent_email_at"),
+  smsStatus: text("sms_status"),
+  smsError: text("sms_error"),
+  smsSentAt: timestamp("sms_sent_at"),
+  reminderSentAt: timestamp("reminder_sent_at"),
+  reminderEmailStatus: text("reminder_email_status"),
+  reminderEmailError: text("reminder_email_error"),
+  reminderSmsStatus: text("reminder_sms_status"),
+  reminderSmsError: text("reminder_sms_error"),
+  redeemedOrderId: varchar("redeemed_order_id"),
+  redeemedAt: timestamp("redeemed_at"),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("quiz_rec_offers_front_idx").on(table.frontId),
+  index("quiz_rec_offers_code_idx").on(table.discountCode),
+  index("quiz_rec_offers_reminder_idx").on(table.reminderSentAt, table.expiresAt),
+]);
+export const insertQuizRecommendationOfferSchema = createInsertSchema(quizRecommendationOffers).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertQuizRecommendationOffer = z.infer<typeof insertQuizRecommendationOfferSchema>;
+export type QuizRecommendationOffer = typeof quizRecommendationOffers.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #784 — Smart inbox-AI signaler.
+//
+// Hver rad er ett "noe-å-handle-på"-signal generert hvert 15. min av
+// `generateInboxSignals()`. Aktive signaler peker valgfritt til en
+// `ai_action_suggestions`-rad (suggestionId) som lar admin trykke
+// "Utfør" og kjøre den eksisterende whitelist-flyten i én transaksjon
+// med audit + revert. Signaler uten suggestionId er rene varsler.
+//
+// `contextKey` brukes til idempotens via et delvis-uniqkt index over
+// aktive (ikke-skjulte) signaler — kjøres generatoren igjen før
+// admin har handlet, lager den ikke duplikater.
+// ---------------------------------------------------------------------
+export const inboxSignals = pgTable("inbox_signals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  type: text("type").notNull(),
+  severity: text("severity").notNull().default("info"),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  entityIds: text("entity_ids").array().default(sql`'{}'::text[]`),
+  contextKey: text("context_key"),
+  suggestionId: varchar("suggestion_id"),
+  context: jsonb("context").default(sql`'{}'::jsonb`).notNull(),
+  generatedBy: text("generated_by").default("rule").notNull(),
+  dismissedBy: varchar("dismissed_by"),
+  dismissedAt: timestamp("dismissed_at"),
+  snoozedUntil: timestamp("snoozed_until"),
+  expiresAt: timestamp("expires_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("inbox_signals_front_idx").on(table.frontId),
+  index("inbox_signals_severity_idx").on(table.severity),
+  index("inbox_signals_type_idx").on(table.type),
+  index("inbox_signals_created_at_idx").on(table.createdAt),
+  uniqueIndex("inbox_signals_active_uq")
+    .on(table.type, table.contextKey)
+    .where(sql`dismissed_at IS NULL AND context_key IS NOT NULL`),
+]);
+
+export const insertInboxSignalSchema = createInsertSchema(inboxSignals, {
+  severity: z.enum(["info", "warn", "action_needed", "crit"]),
+}).omit({ id: true, createdAt: true, dismissedBy: true, dismissedAt: true });
+export type InsertInboxSignal = z.infer<typeof insertInboxSignalSchema>;
+export type InboxSignal = typeof inboxSignals.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #786 — Forhåndsutfylt re-bestilling fra e-post / SMS.
+//
+// `reorder_invitations` lagrer signerte engangs-lenker som scheduleren
+// `generateReorderInvitations` produserer for kunder med et tydelig
+// gjenkjøps-mønster (≥2 ordre på samme produkt med konsistent intervall).
+// Hver rad har en hashet nonce (SHA-256) — selve klar-tekst-nonce er kun
+// kjent på utsendingstidspunktet og legges i e-post/SMS-lenken.
+//
+// Tabellen er bevisst tynn: `customerId` + `productId` + `intervalDays`
+// dekker både bruks-én-gang-flyten (atomisk UPDATE WHERE used_at IS NULL)
+// og throttle-sjekken (maks 1 invitasjon per (customer, product) per
+// 14-dagers vindu).
+// ---------------------------------------------------------------------
+export const reorderInvitations = pgTable("reorder_invitations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").notNull(),
+  productId: varchar("product_id").notNull(),
+  // SHA-256-hash av klartekst-nonce. Kolonnen heter `nonce` for å matche
+  // task-spec, men inneholder altså aldri rå nonce.
+  nonce: text("nonce").notNull(),
+  intervalDays: integer("interval_days").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("reorder_invitations_nonce_uq").on(table.nonce),
+  index("reorder_invitations_customer_idx").on(table.customerId, table.createdAt),
+  index("reorder_invitations_customer_product_idx").on(table.customerId, table.productId, table.createdAt),
+  // Task #786 — Idempotens er APP-styrt (se `createInvitationForCandidate`
+  // sin 14-dagers cooldown over `createdAt`). Vi kan ikke lage en
+  // partial unique index for "aktiv og ikke-utløpt" fordi Postgres
+  // partial indexes ikke kan referere `now()`. En index med kun
+  // `WHERE used_at IS NULL` ville blokkert nye invitasjoner permanent
+  // når forrige utløp uten å bli brukt — derfor har vi den ikke.
+  // Race-vern under `confirmReorder` håndteres via UPDATE … WHERE
+  // used_at IS NULL inni en `db.transaction` (radlås).
+]);
+
+export const insertReorderInvitationSchema = createInsertSchema(reorderInvitations).omit({
+  id: true,
+  createdAt: true,
+  usedAt: true,
+});
+export type InsertReorderInvitation = z.infer<typeof insertReorderInvitationSchema>;
+export type ReorderInvitation = typeof reorderInvitations.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Replenishment-prediksjon med ferdig handlekurv-lenke.
+//
+// `replenishment_predictions` lagrer proaktive prognoser om at en kunde
+// er ~7 dager unna å gå tom for et produkt. Hver rad er én syklus: når
+// den er sendt ut (notifiedAt satt) og brukt (status='used') må vi
+// vente på neste detektor-runde før vi kan sende en ny.
+//
+// Forskjell fra `reorder_invitations`:
+//   - reorder_invitations sender PÅ forventet tomt-dato (±3 dager) og
+//     bygger full ordre-pipeline ved confirm.
+//   - replenishment_predictions sender FØR tomt (5–10 dager før) og
+//     bare fyller forhåndskurv klient-side; selve kjøpet går gjennom
+//     vanlig kasse-flyt.
+//
+// Throttling håndteres app-side i `generateReplenishmentPredictions`:
+//  - Skip hvis aktiv reorder_invitations finnes for (customer, product)
+//  - Skip hvis kunden har bestilt produktet siste 7 dager
+//  - Skip hvis det allerede finnes en prediksjon med notifiedAt
+//    innenfor cooldown-vinduet (default 14 dager).
+// ---------------------------------------------------------------------
+export const REPLENISHMENT_PREDICTION_STATUSES = ["pending", "sent", "skipped", "used", "expired"] as const;
+export type ReplenishmentPredictionStatus = (typeof REPLENISHMENT_PREDICTION_STATUSES)[number];
+
+export const REPLENISHMENT_NOTIFICATION_CHANNELS = ["email", "sms"] as const;
+export type ReplenishmentNotificationChannel = (typeof REPLENISHMENT_NOTIFICATION_CHANNELS)[number];
+
+export const replenishmentPredictions = pgTable("replenishment_predictions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Multi-front isolasjon. Null = legacy / global; vi forsøker å sette
+  // den til kundens siste-ordre.frontId så admin-siden kan filtrere per
+  // butikk.
+  frontId: varchar("front_id"),
+  customerId: varchar("customer_id").notNull(),
+  productId: varchar("product_id").notNull(),
+  // Median-intervallet vi har observert mellom kundens kjøp av dette
+  // produktet — kopiert fra detektorens PatternCandidate.
+  intervalDays: integer("interval_days").notNull(),
+  // Tidsstempel for siste observerte kjøp (basis for prognosen).
+  lastOrderAt: timestamp("last_order_at").notNull(),
+  // Forventet tomt-dato = lastOrderAt + intervalDays. Brukes til å
+  // sortere/grupere admin-listen ("0–7 / 8–14 / 15–30 dager").
+  predictedRunoutAt: timestamp("predicted_runout_at").notNull(),
+  // Antall vi anbefaler i forhåndskurven (default 1; senere kan vi
+  // utlede dette fra siste ordrelinje sin quantity).
+  expectedQuantity: integer("expected_quantity").notNull().default(1),
+  // Sist betalt enhetspris i minor-enheter — brukes for å vise verdi
+  // i admin-kø-en. Ikke alltid tilgjengelig (gamle ordre kan mangle
+  // pris).
+  lastUnitPriceMinor: integer("last_unit_price_minor"),
+  // pending → vi har generert raden, men ikke sendt varsel ennå
+  //          (eller den er manuelt skippet av admin).
+  // sent    → varsel sendt; venter på klikk
+  // skipped → admin valgte "hopp over denne syklusen"
+  // used    → kunden klikket lenken og kurven ble fylt
+  // expired → expiresAt har passert uten klikk
+  status: text("status").notNull().default("pending"),
+  // Kanaler vi faktisk fikk sendt på (email, sms). Tom = ikke sendt.
+  notifiedChannels: text("notified_channels").array().notNull().default(sql`ARRAY[]::text[]`),
+  notifiedAt: timestamp("notified_at"),
+  usedAt: timestamp("used_at"),
+  // Lenken er gyldig fra createdAt → expiresAt. Default = 14 dager etter
+  // generering (slik at vi dekker hele "0-14 dager før tomt"-vinduet
+  // også hvis kunden klikker etter at de gikk tom).
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("replenishment_predictions_front_status_idx").on(table.frontId, table.status),
+  index("replenishment_predictions_customer_product_idx").on(table.customerId, table.productId, table.createdAt),
+  index("replenishment_predictions_runout_idx").on(table.predictedRunoutAt),
+]);
+
+export const insertReplenishmentPredictionSchema = createInsertSchema(replenishmentPredictions).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  notifiedAt: true,
+  usedAt: true,
+});
+export type InsertReplenishmentPrediction = z.infer<typeof insertReplenishmentPredictionSchema>;
+export type ReplenishmentPrediction = typeof replenishmentPredictions.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #785 — AR-lett "før-etter"-overlay for fargevalg på Royal Tan.
+//
+// Hver rad er én generering: kunden lastet opp et bilde, valgte en
+// fargenyanse, og vi kjørte OpenAI image-edit. `inputImageKey` peker på
+// objekt i privat object-storage (`<private-dir>/try-on/in/<id>.png`),
+// og `outputImageKey` på det genererte resultatet (`/try-on/out/...`).
+// `frontId` er obligatorisk så vi kan rate-limit + filtrere per butikk.
+// `customerId` er null inntil kunden eventuelt logger inn / kjøper.
+// `expiresAt` settes til createdAt + 24t; en cron-jobb sletter både rad
+// og objekt i storage etter at expiresAt er passert (GDPR-krav).
+// ---------------------------------------------------------------------
+export const TRY_ON_SESSION_STATUSES = ["pending", "ready", "failed"] as const;
+export type TryOnSessionStatus = (typeof TRY_ON_SESSION_STATUSES)[number];
+
+export const tryOnSessions = pgTable("try_on_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  customerId: varchar("customer_id"),
+  productId: varchar("product_id").notNull(),
+  inputImageKey: text("input_image_key").notNull(),
+  outputImageKey: text("output_image_key"),
+  colorHex: text("color_hex").notNull(),
+  status: text("status").notNull().default("pending"),
+  errorMessage: text("error_message"),
+  ipHash: text("ip_hash"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+}, (table) => [
+  index("try_on_sessions_front_idx").on(table.frontId),
+  index("try_on_sessions_front_product_idx").on(table.frontId, table.productId),
+  index("try_on_sessions_expires_idx").on(table.expiresAt),
+  index("try_on_sessions_ip_hash_idx").on(table.ipHash, table.createdAt),
+]);
+
+export const insertTryOnSessionSchema = createInsertSchema(tryOnSessions).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertTryOnSession = z.infer<typeof insertTryOnSessionSchema>;
+export type TryOnSession = typeof tryOnSessions.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #822 — BNPL (Klarna pay_later/pay_over_time + Vipps Senere) per
+// front. En rad per (frontId, method). `enabled=false` = ikke tilbudt.
+// Beløp i øre. `allowedSegments` snevrer inn (tom = alle). `minOrderLines`
+// bruker antall ordrelinjer som filter.
+// ---------------------------------------------------------------------
+export const BNPL_METHODS = [
+  "klarna_pay_now",
+  "klarna_pay_later",
+  "klarna_pay_over_time",
+  "vipps_senere",
+] as const;
+export type BnplMethod = (typeof BNPL_METHODS)[number];
+
+export const frontBnplConfig = pgTable("front_bnpl_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  method: text("method").notNull(),
+  enabled: boolean("enabled").notNull().default(false),
+  minOrderMinor: integer("min_order_minor").notNull().default(0),
+  maxOrderMinor: integer("max_order_minor").notNull().default(0),
+  allowedSegments: text("allowed_segments").array().notNull().default(sql`ARRAY[]::text[]`),
+  minOrderLines: integer("min_order_lines").notNull().default(0),
+  installmentMonths: integer("installment_months").notNull().default(6),
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("front_bnpl_config_front_method_uq").on(table.frontId, table.method),
+  index("front_bnpl_config_front_idx").on(table.frontId),
+]);
+
+export const insertFrontBnplConfigSchema = createInsertSchema(frontBnplConfig).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertFrontBnplConfig = z.infer<typeof insertFrontBnplConfigSchema>;
+export type FrontBnplConfig = typeof frontBnplConfig.$inferSelect;
+
+export const frontBnplConfigEvents = pgTable("front_bnpl_config_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  method: text("method").notNull(),
+  action: text("action").notNull(),
+  beforeJson: jsonb("before_json"),
+  afterJson: jsonb("after_json"),
+  actorId: varchar("actor_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("front_bnpl_config_events_front_idx").on(table.frontId),
+  index("front_bnpl_config_events_created_idx").on(table.createdAt),
+]);
+export type FrontBnplConfigEvent = typeof frontBnplConfigEvents.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #819 — Hjemskjerm per rolle og globalt søk.
+//
+// `admin_home_layouts` lagrer hvilke widgets en rolle ser, i hvilken
+// rekkefølge, per (front, rolle). En rad pr. (frontId | NULL, role).
+// `admin_user_prefs` lagrer per-bruker UX-preferanser: nylig besøkte
+// admin-ruter (FIFO, max 12) og favoritter (bruker-styrt).
+// ---------------------------------------------------------------------
+export const adminHomeLayouts = pgTable("admin_home_layouts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  role: text("role").notNull(),
+  widgets: text("widgets").array().notNull().default(sql`ARRAY[]::text[]`),
+  hidden: text("hidden").array().notNull().default(sql`ARRAY[]::text[]`),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  updatedBy: varchar("updated_by"),
+}, (table) => [
+  index("admin_home_layouts_front_role_idx").on(table.frontId, table.role),
+  // Task #819 — sikrer at det kun finnes én layout per (front, rolle).
+  // Forhindrer duplikat-rader hvis to admins lagrer samtidig (race).
+  uniqueIndex("admin_home_layouts_front_role_uniq").on(table.frontId, table.role),
+]);
+
+export const insertAdminHomeLayoutSchema = createInsertSchema(adminHomeLayouts).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertAdminHomeLayout = z.infer<typeof insertAdminHomeLayoutSchema>;
+export type AdminHomeLayout = typeof adminHomeLayouts.$inferSelect;
+
+export const adminUserPrefs = pgTable("admin_user_prefs", {
+  userId: varchar("user_id").primaryKey(),
+  recentRoutes: text("recent_routes").array().notNull().default(sql`ARRAY[]::text[]`),
+  favorites: text("favorites").array().notNull().default(sql`ARRAY[]::text[]`),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertAdminUserPrefsSchema = createInsertSchema(adminUserPrefs).omit({
+  updatedAt: true,
+});
+export type InsertAdminUserPrefs = z.infer<typeof insertAdminUserPrefsSchema>;
+export type AdminUserPrefs = typeof adminUserPrefs.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #823 — Inntekts-prognose 30/60/90 dager.
+// Snapshot-tabell som lagrer den nattlige forecast-jobben per front +
+// horisont (30/60/90). Prognosen genereres av server/services/income-
+// forecast.ts og leses av admin-siden + CSV/e-post-eksport.
+// ---------------------------------------------------------------------
+export const incomeForecastSnapshots = pgTable("income_forecast_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  horizon: integer("horizon").notNull(),
+  generatedAt: timestamp("generated_at").defaultNow().notNull(),
+  modelVersion: text("model_version").notNull().default("regression-v1"),
+  // Daglige arrays — JSON. historyDates er YYYY-MM-DD-strenger i Europe/Oslo.
+  historyDates: jsonb("history_dates").notNull().default(sql`'[]'::jsonb`),
+  historyOneTime: jsonb("history_one_time").notNull().default(sql`'[]'::jsonb`),
+  historySubscription: jsonb("history_subscription").notNull().default(sql`'[]'::jsonb`),
+  historyAdDriven: jsonb("history_ad_driven").notNull().default(sql`'[]'::jsonb`),
+  forecastDates: jsonb("forecast_dates").notNull().default(sql`'[]'::jsonb`),
+  forecastP10: jsonb("forecast_p10").notNull().default(sql`'[]'::jsonb`),
+  forecastP50: jsonb("forecast_p50").notNull().default(sql`'[]'::jsonb`),
+  forecastP90: jsonb("forecast_p90").notNull().default(sql`'[]'::jsonb`),
+  forecastSubscription: jsonb("forecast_subscription").notNull().default(sql`'[]'::jsonb`),
+  total30P50: integer("total_30_p50").notNull().default(0),
+  total60P50: integer("total_60_p50").notNull().default(0),
+  total90P50: integer("total_90_p50").notNull().default(0),
+  total30P10: integer("total_30_p10").notNull().default(0),
+  total30P90: integer("total_30_p90").notNull().default(0),
+  total60P10: integer("total_60_p10").notNull().default(0),
+  total60P90: integer("total_60_p90").notNull().default(0),
+  total90P10: integer("total_90_p10").notNull().default(0),
+  total90P90: integer("total_90_p90").notNull().default(0),
+  // Per-horisont splitt mellom engangs/abonnement/ad-driven (se buildForecast).
+  // Form: { "30": { oneTime, subscription, adDriven }, "60": ..., "90": ... }
+  totalsSplit: jsonb("totals_split").notNull().default(sql`'{}'::jsonb`),
+  confidencePercent: real("confidence_percent").notNull().default(0),
+  // AI-tolkning. Form: { headline, risks: [{level,title,detail,source}], fallback }
+  aiSummary: jsonb("ai_summary"),
+  aiProvider: text("ai_provider"),
+  // Task #831 — A/B-sammenligning mellom regression-v1 og holt-winters-v1.
+  // Form: { selected: string, models: [{ version, p50: number[], totals: {30,60,90}, mape }] }
+  modelComparison: jsonb("model_comparison"),
+}, (table) => [
+  index("income_forecast_front_idx").on(table.frontId),
+  index("income_forecast_horizon_idx").on(table.frontId, table.horizon, table.generatedAt),
+  index("income_forecast_generated_idx").on(table.generatedAt),
+]);
+
+export const insertIncomeForecastSnapshotSchema = createInsertSchema(incomeForecastSnapshots).omit({
+  id: true,
+  generatedAt: true,
+});
+export type InsertIncomeForecastSnapshot = z.infer<typeof insertIncomeForecastSnapshotSchema>;
+export type IncomeForecastSnapshot = typeof incomeForecastSnapshots.$inferSelect;

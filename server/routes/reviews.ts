@@ -4,10 +4,21 @@ import { requireAdmin } from "../auth";
 import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
 import { db } from "../db";
 import { eq, and, sql } from "drizzle-orm";
-import { productEconomics } from "@shared/schema";
+import { productEconomics, customers } from "@shared/schema";
 import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 import { logger } from "../logger";
 import { sendVideoApprovedEmail } from "../email";
+import { awardReviewPoints, awardVideoReviewPoints } from "../services/loyalty-service";
+
+async function findCustomerIdByEmail(email: string | null | undefined): Promise<string | null> {
+  if (!email) return null;
+  const [row] = await db
+    .select({ id: customers.id })
+    .from(customers)
+    .where(eq(customers.email, email.trim().toLowerCase()))
+    .limit(1);
+  return row?.id ?? null;
+}
 
 export function registerReviewRoutes(app: Express) {
 
@@ -366,6 +377,36 @@ export function registerReviewRoutes(app: Express) {
       if (!review) {
         return res.status(404).json({ error: "Anmeldelse ikke funnet" });
       }
+      // Task #748 — utbetal 100 kr i intern kreditt for godkjent tekstanmeldelse.
+      try {
+        const creditSvc = await import("../services/credit-service");
+        let creditCustomerId: string | null = null;
+        if (review.orderId) {
+          const { db } = await import("../db");
+          const { orders } = await import("@shared/schema");
+          const { eq } = await import("drizzle-orm");
+          const [order] = await db.select({ customerId: orders.customerId }).from(orders).where(eq(orders.id, review.orderId)).limit(1);
+          creditCustomerId = order?.customerId ?? null;
+        }
+        if (creditCustomerId) {
+          await creditSvc.addCredit({
+            customerId: creditCustomerId,
+            amount: creditSvc.REVIEW_TEXT_CREDIT,
+            kind: "review_text",
+            note: `Tekstanmeldelse #${review.id} godkjent`,
+            reviewId: review.id,
+            idempotent: true,
+          });
+        }
+      } catch (creditErr) {
+        logger.error("Reviews", "Kunne ikke utbetale kreditt for anmeldelse", { error: String(creditErr) });
+      }
+      const customerId = await findCustomerIdByEmail(review.customerEmail);
+      if (customerId) {
+        await awardReviewPoints(customerId, review.id).catch((err) =>
+          logger.warn("Reviews", `Loyalty award failed for review ${review.id}: ${String(err)}`),
+        );
+      }
       res.json(review);
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke godkjenne anmeldelse", { error: String(error) });
@@ -480,6 +521,34 @@ export function registerReviewRoutes(app: Express) {
           firstName: review.firstName || "Kunde",
           giftCardCode,
         }).catch(err => logger.error("Reviews", "Kunne ikke sende video-godkjennings-e-post", { error: String(err) }));
+      }
+      // Task #748 — utbetal 500 kr i intern kreditt for godkjent videoanmeldelse.
+      try {
+        const creditSvc = await import("../services/credit-service");
+        const { db } = await import("../db");
+        const { customers } = await import("@shared/schema");
+        const { eq } = await import("drizzle-orm");
+        if (review.email) {
+          const [cust] = await db.select({ id: customers.id }).from(customers).where(eq(customers.email, review.email)).limit(1);
+          if (cust?.id) {
+            await creditSvc.addCredit({
+              customerId: cust.id,
+              amount: creditSvc.REVIEW_VIDEO_CREDIT,
+              kind: "review_video",
+              note: `Videoanmeldelse #${review.id} godkjent`,
+              videoReviewId: review.id,
+              idempotent: true,
+            });
+          }
+        }
+      } catch (creditErr) {
+        logger.error("Reviews", "Kunne ikke utbetale kreditt for videoanmeldelse", { error: String(creditErr) });
+      }
+      const customerId = await findCustomerIdByEmail(review.email);
+      if (customerId) {
+        await awardVideoReviewPoints(customerId, review.id).catch((err) =>
+          logger.warn("Reviews", `Loyalty award failed for video ${review.id}: ${String(err)}`),
+        );
       }
       res.json(review);
     } catch (error: unknown) {

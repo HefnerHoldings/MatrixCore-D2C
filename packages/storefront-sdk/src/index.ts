@@ -30,13 +30,37 @@ import {
   orderConfirmationResponse,
   reviewListResponse,
   reviewSubmitRequest,
+  referralMyCodeResponse,
+  referralSharePayloadResponse,
   consentRequest,
   trackingEventRequest,
+  quizAnswerSubmitRequest,
+  quizAnswerSubmitResponse,
+  quizStartRequest,
+  quizStartResponse,
+  type QuizStartRequest,
+  quizPublicResponse,
+  type QuizAnswerSubmitRequest,
+  tryOnCreateRequest,
+  tryOnCreateResponse,
+  tryOnSessionView,
+  type TryOnCreateRequest,
+  liveShowPublic,
+  liveShowEventRequest,
+  liveShowEventResponse,
+  liveShowLiveResponse,
+  type LiveShowEventRequest,
   cookieBannerConfig,
+  bundleListResponse,
+  exitIntentConfig,
+  exitIntentLeadRequest,
+  exitIntentLeadResponse,
+  segmentHeroResponse,
   type CheckoutDraftRequest,
   type CheckoutSubmitRequest,
   type ReviewSubmitRequest,
   type ConsentRequest,
+  type ExitIntentLeadRequest,
   type TrackingEventRequest,
   type ErrorResponse,
 } from "../../../shared/contracts/storefront-v1";
@@ -169,6 +193,12 @@ export type StorefrontClient = ReturnType<typeof createStorefrontClient>;
 
 export function createStorefrontClient(opts: StorefrontClientOptions) {
   const fetcher = opts.fetchImpl ?? fetch;
+  // Storefront-fronten kan kjøre på et eget domene mot matrixcore-API-et
+  // (ulik origin). For at server-side segment-klassifisering skal kunne
+  // lese `mc_segment`-cookien, og for at consent/lead-skriving skal være
+  // tilskrevet samme session, må vi alltid sende cookies. CORS på server-
+  // siden tillater credentials for storefront-v1-routes.
+  const fetchInit: RequestInit = { credentials: "include" };
   const validate =
     opts.validate ??
     (typeof process !== "undefined" && process.env?.NODE_ENV !== "production");
@@ -201,6 +231,7 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     schema: S,
   ): Promise<z.output<S>> {
     const res = await fetcher(url(path), {
+      ...fetchInit,
       ...init,
       headers: buildHeaders(init.headers as Record<string, string> | undefined),
     });
@@ -273,6 +304,27 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     getCapabilities: () => get(STOREFRONT_ROUTES.capabilities.path, frontCapabilities),
     getCookieBanner: () => get(STOREFRONT_ROUTES.cookieBanner.path, cookieBannerConfig),
 
+    // ---- Konvertering ----
+    listBundles: (opts?: { productSku?: string; productId?: string }) => {
+      const params: string[] = [];
+      if (opts?.productSku) params.push(`productSku=${encodeURIComponent(opts.productSku)}`);
+      if (opts?.productId) params.push(`productId=${encodeURIComponent(opts.productId)}`);
+      const qs = params.length ? `?${params.join("&")}` : "";
+      return get(`${STOREFRONT_ROUTES.bundleList.path}${qs}`, bundleListResponse);
+    },
+    getExitIntent: () => get(STOREFRONT_ROUTES.exitIntent.path, exitIntentConfig),
+    getSegmentHero: (segmentHint?: string) => {
+      const qs = segmentHint ? `?segment=${encodeURIComponent(segmentHint)}` : "";
+      return get(`${STOREFRONT_ROUTES.segmentHero.path}${qs}`, segmentHeroResponse);
+    },
+    submitExitIntentLead: (body: ExitIntentLeadRequest) =>
+      post(
+        STOREFRONT_ROUTES.exitIntentLead.path,
+        body,
+        exitIntentLeadRequest,
+        exitIntentLeadResponse,
+      ),
+
     // ---- Checkout / ordre ----
     createCheckoutDraft: (body: CheckoutDraftRequest, idempotencyKey?: string) =>
       post(
@@ -308,5 +360,76 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     // ---- Tracking ----
     trackEvent: (body: TrackingEventRequest) =>
       post(STOREFRONT_ROUTES.trackingEvent.path, body, trackingEventRequest, z.unknown()),
+
+    // ---- Quiz (Task #772 + #781) ----
+    getQuiz: (quizSlug: string) =>
+      get(
+        STOREFRONT_ROUTES.quizBySlug.path.replace(":slug", encodeURIComponent(quizSlug)),
+        quizPublicResponse,
+      ),
+    submitQuizAnswers: (body: QuizAnswerSubmitRequest) =>
+      post(
+        STOREFRONT_ROUTES.quizAnswers.path,
+        body,
+        quizAnswerSubmitRequest,
+        quizAnswerSubmitResponse,
+      ),
+    startQuiz: (body: QuizStartRequest) =>
+      post(
+        STOREFRONT_ROUTES.quizStart.path,
+        body,
+        quizStartRequest,
+        quizStartResponse,
+      ),
+
+    // ---- Verve-kode (Task #787) ----
+    getMyReferralCode: (orderId?: string, token?: string) => {
+      const params = new URLSearchParams();
+      if (orderId) params.set("orderId", orderId);
+      if (token) params.set("token", token);
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      return get(`${STOREFRONT_ROUTES.referralMyCode.path}${qs}`, referralMyCodeResponse);
+    },
+    getReferralSharePayload: (code: string, name?: string | null) => {
+      const qs = new URLSearchParams({ code });
+      if (name) qs.set("name", name);
+      return get(
+        `${STOREFRONT_ROUTES.referralSharePayload.path}?${qs.toString()}`,
+        referralSharePayloadResponse,
+      );
+    },
+
+    // ---- Try-on / "Se på meg" (Task #785) ----
+    createTryOnSession: (body: TryOnCreateRequest) =>
+      post(
+        STOREFRONT_ROUTES.tryOnCreate.path,
+        body,
+        tryOnCreateRequest,
+        tryOnCreateResponse,
+      ),
+    getTryOnSession: (id: string) =>
+      get(
+        STOREFRONT_ROUTES.tryOnGet.path.replace(":id", encodeURIComponent(id)),
+        tryOnSessionView,
+      ),
+
+    // ---- Live-shopping (Task #820) ----
+    getLiveShow: (showSlug: string) =>
+      get(
+        STOREFRONT_ROUTES.liveShowBySlug.path.replace(":slug", encodeURIComponent(showSlug)),
+        liveShowPublic,
+      ),
+    sendLiveShowEvent: (showSlug: string, body: LiveShowEventRequest) =>
+      post(
+        STOREFRONT_ROUTES.liveShowEvent.path.replace(":slug", encodeURIComponent(showSlug)),
+        body,
+        liveShowEventRequest,
+        liveShowEventResponse,
+      ),
+    getLiveShowLive: (showSlug: string) =>
+      get(
+        STOREFRONT_ROUTES.liveShowLive.path.replace(":slug", encodeURIComponent(showSlug)),
+        liveShowLiveResponse,
+      ),
   };
 }

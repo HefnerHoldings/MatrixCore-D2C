@@ -289,9 +289,7 @@ function ordTeller(avsnitt: string[]): number {
   return avsnitt.reduce((acc, p) => acc + p.trim().split(/\s+/).filter(Boolean).length, 0);
 }
 
-// Fjerner "TODO:"-strenger fra fixture-data så de ikke lekker ut til UI.
-// TODO-notater hører hjemme i Kvalitets-AI-svakheter, ikke i selve teksten.
-// Regex-en fanger TODO både i begynnelsen av en linje og midt i en setning.
+// Filtrerer "TODO"-strenger fra fixture-avsnitt så de ikke lekker til UI.
 const TODO_RE = /\bTODO[:\s]/i;
 function sanitizeFixtureAvsnitt(avsnitt: string[]): string[] {
   return avsnitt.filter((line) => !TODO_RE.test(line));

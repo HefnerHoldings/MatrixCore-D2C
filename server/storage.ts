@@ -421,6 +421,7 @@ export class DatabaseStorage implements IStorage {
   createDiscountCode = system.createDiscountCode;
   updateDiscountCode = system.updateDiscountCode;
   deleteDiscountCode = system.deleteDiscountCode;
+  incrementDiscountCodeUsesAtomic = system.incrementDiscountCodeUsesAtomic;
 
   // Multi-front fundament (Task #222)
   getSystemSetting = frontsModule.getSystemSetting;

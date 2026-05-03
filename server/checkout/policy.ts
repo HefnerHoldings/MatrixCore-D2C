@@ -17,11 +17,19 @@ import {
   type CheckoutType,
 } from "@shared/schema/checkout";
 import { fronts } from "@shared/schema/fronts";
+import { evaluateBnplForCheckout, type BnplOption } from "../services/bnpl-config";
+import { isFrontFeatureEnabled } from "../services/front-features";
 
 export interface CheckoutPolicyInput {
   productId?: string | null;
   marketCode?: string | null;
   frontId?: string | null;
+  /** Task #822 — totalbeløp i øre, brukes for å filtrere BNPL-metoder. */
+  orderTotalMinor?: number | null;
+  /** Antall ordrelinjer (for `minOrderLines`-filter). */
+  orderLines?: number | null;
+  /** Segmenter besøkende tilhører (for BNPL `allowedSegments`-filter). */
+  segments?: ReadonlyArray<string> | null;
 }
 
 export interface ResolvedCheckoutPolicy {
@@ -33,6 +41,8 @@ export interface ResolvedCheckoutPolicy {
   invoiceDueDays: number;
   allowInvoiceFallback: boolean;
   fallbackProviders: string[];
+  /** Task #822 — BNPL-metoder kunden kvalifiserer for, gitt orderTotalMinor. */
+  bnplMethods: BnplOption[];
   marketCode: string | null;
   source: {
     checkoutType: "product_market" | "product_global" | "market" | "front" | "system";
@@ -49,6 +59,7 @@ const SYSTEM_DEFAULT: ResolvedCheckoutPolicy = {
   invoiceDueDays: 14,
   allowInvoiceFallback: true,
   fallbackProviders: ["stripe", "vipps"],
+  bnplMethods: [],
   marketCode: null,
   source: { checkoutType: "system", payments: "system" },
 };
@@ -138,6 +149,23 @@ export async function resolveCheckoutPolicy(input: CheckoutPolicyInput): Promise
     paySource = "front";
   }
 
+  // Task #822 — BNPL-metoder per front, filtrert på beløp/linjer/segmenter.
+  // Gates på `bnpl_methods`-feature-flagget per front: hvis admin har slått
+  // av BNPL helt for fronten, skipper vi evaluering uansett konfig.
+  let bnplMethods: BnplOption[] = [];
+  if (frontId && (input.orderTotalMinor ?? 0) > 0) {
+    let featureOn = true;
+    try { featureOn = await isFrontFeatureEnabled(frontId, "bnpl_methods"); } catch { featureOn = true; }
+    if (featureOn) {
+      bnplMethods = await evaluateBnplForCheckout({
+        frontId,
+        orderTotalMinor: input.orderTotalMinor ?? 0,
+        orderLines: input.orderLines ?? 0,
+        segments: input.segments ?? [],
+      });
+    }
+  }
+
   return {
     checkoutType,
     allowedPaymentMethods: allowed,
@@ -147,6 +175,7 @@ export async function resolveCheckoutPolicy(input: CheckoutPolicyInput): Promise
     invoiceDueDays: market?.invoiceDueDays ?? SYSTEM_DEFAULT.invoiceDueDays,
     allowInvoiceFallback: market?.allowInvoiceFallback ?? SYSTEM_DEFAULT.allowInvoiceFallback,
     fallbackProviders: nonEmpty(market?.fallbackProviders) ? market!.fallbackProviders! : SYSTEM_DEFAULT.fallbackProviders,
+    bnplMethods,
     marketCode: market?.marketCode ?? marketCode ?? null,
     source: { checkoutType: typeSource, payments: paySource },
   };

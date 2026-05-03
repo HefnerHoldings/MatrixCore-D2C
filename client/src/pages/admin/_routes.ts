@@ -23,9 +23,11 @@ export interface HubRouteDef {
 
 export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
   matrixcore: {
-    start: "MatrixCorePanel",
+    start: "HjemskjermRouter",
     pages: {
-      start: "MatrixCorePanel",
+      start: "HjemskjermRouter",
+      "hjemskjerm-oppsett": "HjemskjermOppsett",
+      "matrixcore-panel": "MatrixCorePanel",
       sok: "GlobalSok",
       varsler: "Varsler",
       aktivitet: "Aktivitet",
@@ -41,6 +43,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       team: "TeamRoller",
       "ai-pol": "AiPolicies",
       audit: "AuditLogg",
+      // Task #752 — Agentic-handel via MCP (eksperiment). Onboarding av
+      // eksterne AI-klienter (ChatGPT/Copilot/Gemini) + audit-logg av
+      // hvert verktøy-kall mot /mcp.
+      "mcp-klienter": "McpKlienter",
       innst: "Innstillinger",
       epostmaler: "EpostMalerSide",
       // Multi-front fundament (Task #222)
@@ -56,6 +62,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "regnskap-rapport": "RegnskapsRapport",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
+      // Task #753 — Vipps Checkout → Kustom-migrasjon (helsesjekk + roll-back-bryter per front).
+      "checkout-migrasjon": "CheckoutMigrasjon",
       // Task #484 — Visuell workflow-builder (iPaaS-motor)
       workflows:             "Workflows",
       "workflows-bygger":    "WorkflowBygger",
@@ -66,8 +74,18 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       jobber:              "Jobber",
       // Task #716 — Natt-rapport-historikk (les daglige rapporter i ettertid).
       nattrapporter:       "NattRapporter",
-      // Task #487 — Per-front feature toggling (storefront-features)
+      // Task #823 — Inntekts-prognose 30/60/90 dager med konfidens-bånd + AI-tolkning.
+      "inntekts-prognose": "InntektsPrognose",
+      // Task #487 — Per-front feature toggling (storefront-features).
       "funksjoner-per-front": "FunksjonerPerFront",
+      // Task #783 — Funksjons-bryter 2.0: enhetlig (storefront + admin) side med 3 faner.
+      funksjoner: "Funksjoner",
+      // Task #774 — Designer-Oversikt: per-front design-fremdrift med
+      // sjekkliste over manglende blokker og direkte lenker til mockup-
+      // sandbox-preview.
+      "designer-oversikt": "DesignerOversikt",
+      // Task #821 — Multi-valuta og multi-locale per front.
+      "valuta-sprak": "ValutaSprak",
       backup:              "Backup",
       "innboks-makroer":   "InnboksMakroer",
       kunnskapsbase:       "Kunnskapsbase",
@@ -87,6 +105,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
     start: "EcomKommandoSentral",
     pages: {
       puls: "EcomKommandoSentral",
+      // Task #784 — Smart inbox-AI dedikert side med filtre på alvorsgrad/type.
+      // (Slug må ikke kollidere med "innboks" lenger nede, som peker på KundeserviceInnboks.)
+      "smart-inboks": "InboxAlt",
       ordre: "Ordre",
       // Task #451 — salgsmotor
       tilbud: "Tilbud",
@@ -134,6 +155,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #301 — adferdsmotor (composite fraud-profiles + signaturer)
       "fraud-profiles": "FraudProfiles",
       "fraud-signatures": "FraudSignatures",
+      // Task #822 — BNPL: Klarna pay_later/pay_over_time + Vipps Senere stub.
+      bnpl: "DelbetalingOgSenere",
+      "tomt-snart": "TomtSnart",
     },
   },
   innhold: {
@@ -146,6 +170,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #482 — Tema- og blokk-system per front
       tema: "Tema",
       blokker: "BlokkBibliotek",
+      // Task #776 — Blokk-galleri: sentralt galleri over alle preview-
+      // ruter (blokk-skall + side-varianter) fra mockup-sandkassen, med
+      // søk/filter/status, utenfor selve mockup-sandbox-iframen.
+      // Slug bevisst forskjellig fra `designer-oversikt` (Task #774, som
+      // bor under matrixcore-hubben og viser per-front design-fremdrift).
+      "blokk-galleri": "BlokkGalleri",
       prod: "Artikler",
       media: "Mediebibliotek",
       ko: "Artikler",
@@ -193,6 +223,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       utboks: "EpostOutbox",
       // Task #453 — affiliate-administrasjon (kommisjoner, utbetalinger).
       affiliates: "Affiliates",
+      // Task #820 — Live-shopping med ett-klikks-kjøp.
+      live: "LiveShopping",
+      // Quiz-konverterings-trakt-rapport (utstedt → sendt → innløst per
+      // quiz). Krever feature `quiz_conversion_funnel`. Bor i Marked-
+      // hubben fordi tilbud + kampanje-konverteringer hører hjemme her.
+      "quiz-trakt": "QuizTrakt",
     },
   },
   koblinger: {

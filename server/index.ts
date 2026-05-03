@@ -16,7 +16,7 @@ function customSecurityHeaders(req: Request, res: Response, next: NextFunction) 
   res.setHeader('X-XSS-Protection', '0');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(), interest-cohort=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), interest-cohort=()');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('X-Download-Options', 'noopen');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
@@ -34,6 +34,10 @@ const httpServer = createServer(app);
 setupWebSocket(httpServer);
 setupOrbRealtimeWebSocket(httpServer);
 
+// Bak Replit/edge-proxy: én hop. `req.ip` leser da X-Forwarded-For
+// trygt og er ikke spoofbar fra random klienter. Brukes bl.a. av
+// try-on-tjenestens IP-rate-limit.
+app.set("trust proxy", 1);
 app.use(customSecurityHeaders);
 app.use(devNoCacheMiddleware());
 app.use(securityHeaders());
@@ -57,6 +61,11 @@ declare module "http" {
 
 app.use(
   express.json({
+    // Bumpet fra default 100 KB for å støtte try-on-bilder (5 MB raw
+    // PNG/JPEG → ~6,7 MB base64 + JSON-overhead). Andre større POST-er
+    // (f.eks. ordre med mange linjer, generert HTML i e-post-templates)
+    // får også litt slingringsmonn uten å eksplodere.
+    limit: "10mb",
     verify: (req, _res, buf) => {
       req.rawBody = buf;
     },

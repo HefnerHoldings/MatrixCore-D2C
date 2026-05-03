@@ -28,29 +28,38 @@ interface AnalyseDashboardProps {
 }
 
 export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
-  const { data: overview } = useQuery({
+  // Eksponer isError på alle dashboard-queries for samlet feil-banner.
+  const overviewQ = useQuery({
     queryKey: ["analytics-overview-dashboard"],
     queryFn: () => apiRequest<any>("/api/analytics/overview?days=30"),
     retry: 1,
   });
-
-  const { data: orderStats } = useQuery({
+  const orderStatsQ = useQuery({
     queryKey: ["order-stats-dashboard"],
     queryFn: () => apiRequest<any>("/api/orders/stats"),
     retry: 1,
   });
-
-  const { data: visitorStats } = useQuery({
+  const visitorStatsQ = useQuery({
     queryKey: ["admin-visitor-profiles-count"],
     queryFn: () => apiRequest<{ visitors: any[]; total: number }>("/api/admin/visitor-profiles?limit=1&offset=0"),
     retry: 1,
   });
-
-  const { data: emqStats } = useQuery({
+  const emqStatsQ = useQuery({
     queryKey: ["admin-fb-emq-dashboard"],
     queryFn: () => apiRequest<any[]>("/api/admin/fb/emq?days=7"),
     retry: 1,
   });
+  const overview = overviewQ.data;
+  const orderStats = orderStatsQ.data;
+  const visitorStats = visitorStatsQ.data;
+  const emqStats = emqStatsQ.data;
+  const dashboardError = overviewQ.isError || orderStatsQ.isError || visitorStatsQ.isError || emqStatsQ.isError;
+  const retryAll = () => {
+    if (overviewQ.isError) overviewQ.refetch();
+    if (orderStatsQ.isError) orderStatsQ.refetch();
+    if (visitorStatsQ.isError) visitorStatsQ.refetch();
+    if (emqStatsQ.isError) emqStatsQ.refetch();
+  };
 
   const totalVisitors = overview?.uniqueVisitors ?? visitorStats?.total ?? 0;
   const pageViews = overview?.totalPageViews ?? 0;
@@ -71,6 +80,29 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
 
   return (
     <div data-testid="panel-analyse-dashboard">
+      {dashboardError && (
+        <div
+          className="mb-4 rounded border border-rose-200 bg-rose-50 p-3 text-rose-800 flex items-start justify-between gap-3"
+          role="alert"
+          data-testid="banner-analyse-error"
+        >
+          <div className="text-xs">
+            <div className="font-semibold">Kunne ikke laste analyse-data</div>
+            <div className="mt-0.5 text-rose-700">
+              En eller flere dashboard-kilder feilet. Prøv igjen, eller sjekk
+              backend-logger hvis problemet vedvarer.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={retryAll}
+            className="text-[11px] border border-rose-300 rounded px-2 py-1 hover:bg-rose-100 shrink-0"
+            data-testid="btn-analyse-retry"
+          >
+            ↻ Prøv igjen
+          </button>
+        </div>
+      )}
       <div className="mb-5">
         <div className="flex items-center gap-2.5 mb-1">
           <TrendingUp size={20} className="text-[#D4AF37]" />
@@ -191,9 +223,7 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ga4-status"] });
-      // Bruk predicate så vi treffer alle dag-spesifikke metrics-keys
-      // (`["ga4-metrics", "7"]`, `["ga4-metrics", "30"]`, …) selv om
-      // brukeren har byttet periode siden sist invalidering.
+      // Predicate matcher alle ["ga4-metrics", *] uavhengig av periode.
       queryClient.invalidateQueries({
         predicate: (q) => Array.isArray(q.queryKey) && q.queryKey[0] === "ga4-metrics",
       });

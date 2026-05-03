@@ -1,0 +1,486 @@
+// Task #821 — "Valuta og språk" per front.
+//
+// Tre faner:
+//   1. Konfig (front-locales) — base/støttede valutaer, locales,
+//      kurs-modus (manuell / ECB-daglig).
+//   2. Kurser — siste registrerte kurser. Manuell override + "Hent
+//      ECB-kurser nå".
+//   3. Tekster — admin-redigerbare i18n-strings per (front, locale, key).
+//      `frontId = global` lar admin endre felles fallback.
+import { useState, useMemo } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { ACCENTS, NerveShell, Card, matrixcoreNav } from "./_shell";
+import { LoadingPanel, ErrorBanner, describeError } from "./_states";
+import { fetchJson } from "@/hooks/useAdminApi";
+import { apiRequest } from "@/lib/queryClient";
+
+const accent = ACCENTS.cyan;
+
+const SUPPORTED_CURRENCIES = ["NOK", "SEK", "DKK", "EUR", "USD"] as const;
+const SUPPORTED_LOCALES = ["nb-NO", "nn-NO", "sv-SE", "da-DK", "en-GB"] as const;
+const RATE_MODES = ["manual", "ecb_daily"] as const;
+
+type Currency = typeof SUPPORTED_CURRENCIES[number];
+type Locale = typeof SUPPORTED_LOCALES[number];
+type RateMode = typeof RATE_MODES[number];
+
+interface FrontLite { id: string; slug: string; name: string; isDefault: boolean }
+interface FrontLocaleConfig {
+  baseCurrency: Currency;
+  supportedCurrencies: Currency[];
+  defaultLocale: Locale;
+  supportedLocales: Locale[];
+  rateMode: RateMode;
+  manualRates: Record<string, number>;
+  priceSuffix: Record<string, string>;
+}
+interface RateRow {
+  id: string;
+  baseCurrency: string;
+  quoteCurrency: string;
+  rate: string;
+  source: string;
+  effectiveDate: string;
+  fetchedAt: string;
+}
+interface I18nRow {
+  id: string;
+  frontId: string | null;
+  locale: string;
+  key: string;
+  value: string;
+  updatedAt: string;
+}
+
+type Tab = "konfig" | "kurser" | "tekster";
+
+export default function ValutaSprak() {
+  const [tab, setTab] = useState<Tab>("konfig");
+  const [selectedFrontId, setSelectedFrontId] = useState<string>("");
+
+  const frontsQuery = useQuery({
+    queryKey: ["/api/admin/fronts"],
+    queryFn: () => fetchJson<FrontLite[]>("/api/admin/fronts"),
+  });
+
+  const fronts = frontsQuery.data ?? [];
+  const activeFrontId = selectedFrontId || fronts.find(f => f.isDefault)?.id || fronts[0]?.id || "";
+
+  return (
+    <NerveShell
+      brand="matrixCORE"
+      productName="Multi-front"
+      pageCrumbs={["matrixCORE", "Multi-front", "Valuta og språk"]}
+      pageTitle="Valuta og språk"
+      pageSubtitle="Per-front konfig av støttede valutaer, locales, kurs-modus og oversettelser."
+      nav={matrixcoreNav("valuta-sprak")}
+      accent={accent}
+      activeHub="matrixcore"
+    >
+      <div className="grid grid-cols-12 gap-4">
+        <Card title="Velg front" className="col-span-3">
+          {frontsQuery.isLoading ? <LoadingPanel /> : frontsQuery.error ? (
+            <ErrorBanner detail={describeError(frontsQuery.error)} />
+          ) : (
+            <ul className="space-y-1" data-testid="list-fronts">
+              {fronts.map(f => (
+                <li key={f.id}>
+                  <button
+                    type="button"
+                    data-testid={`button-select-front-${f.id}`}
+                    onClick={() => setSelectedFrontId(f.id)}
+                    className={`w-full text-left px-3 py-2 rounded ${activeFrontId === f.id ? "bg-cyan-900/40 text-cyan-100" : "hover:bg-zinc-800/40 text-zinc-300"}`}
+                  >
+                    <div className="text-sm font-medium">{f.name}</div>
+                    <div className="text-xs opacity-60">{f.slug}{f.isDefault ? " · default" : ""}</div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <div className="col-span-9 space-y-4">
+          <div className="flex gap-2 border-b border-zinc-800">
+            {(["konfig", "kurser", "tekster"] as Tab[]).map(t => (
+              <button
+                key={t}
+                type="button"
+                data-testid={`tab-${t}`}
+                onClick={() => setTab(t)}
+                className={`px-4 py-2 text-sm ${tab === t ? "border-b-2 border-cyan-400 text-cyan-100" : "text-zinc-400"}`}
+              >
+                {t === "konfig" ? "Konfig" : t === "kurser" ? "Kurser" : "Tekster"}
+              </button>
+            ))}
+          </div>
+
+          {tab === "konfig" && activeFrontId && <KonfigTab frontId={activeFrontId} />}
+          {tab === "kurser" && <KurserTab />}
+          {tab === "tekster" && activeFrontId && <TeksterTab frontId={activeFrontId} fronts={fronts} />}
+        </div>
+      </div>
+    </NerveShell>
+  );
+}
+
+function KonfigTab({ frontId }: { frontId: string }) {
+  const qc = useQueryClient();
+  const cfgQuery = useQuery({
+    queryKey: ["/api/admin/i18n/fronts", frontId, "config"],
+    queryFn: () => fetchJson<FrontLocaleConfig>(`/api/admin/i18n/fronts/${frontId}/config`),
+  });
+  const [draft, setDraft] = useState<FrontLocaleConfig | null>(null);
+  const cfg = draft ?? cfgQuery.data ?? null;
+
+  const save = useMutation({
+    mutationFn: async (next: FrontLocaleConfig) => {
+      const res = await apiRequest("PUT", `/api/admin/i18n/fronts/${frontId}/config`, next);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/i18n/fronts", frontId, "config"] });
+      setDraft(null);
+    },
+  });
+
+  if (cfgQuery.isLoading) return <LoadingPanel />;
+  if (cfgQuery.error) return <ErrorBanner detail={describeError(cfgQuery.error)} />;
+  if (!cfg) return null;
+
+  const toggle = <T extends string>(arr: T[], val: T): T[] =>
+    arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val];
+
+  return (
+    <Card title="Locale-konfig">
+      <div className="space-y-4 text-sm">
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Base-valuta (regnskap)</label>
+          <select
+            data-testid="select-base-currency"
+            value={cfg.baseCurrency}
+            onChange={e => setDraft({ ...cfg, baseCurrency: e.target.value as Currency })}
+            className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+          >
+            {SUPPORTED_CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Støttede valutaer (vises i kassen)</label>
+          <div className="flex gap-2 flex-wrap">
+            {SUPPORTED_CURRENCIES.map(c => (
+              <label key={c} className="flex items-center gap-1 px-2 py-1 bg-zinc-900 rounded">
+                <input
+                  type="checkbox"
+                  data-testid={`checkbox-currency-${c}`}
+                  checked={cfg.supportedCurrencies.includes(c)}
+                  onChange={() => setDraft({ ...cfg, supportedCurrencies: toggle(cfg.supportedCurrencies, c) })}
+                />
+                <span>{c}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Default språk</label>
+          <select
+            data-testid="select-default-locale"
+            value={cfg.defaultLocale}
+            onChange={e => setDraft({ ...cfg, defaultLocale: e.target.value as Locale })}
+            className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+          >
+            {SUPPORTED_LOCALES.map(l => <option key={l} value={l}>{l}</option>)}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Støttede språk</label>
+          <div className="flex gap-2 flex-wrap">
+            {SUPPORTED_LOCALES.map(l => (
+              <label key={l} className="flex items-center gap-1 px-2 py-1 bg-zinc-900 rounded">
+                <input
+                  type="checkbox"
+                  data-testid={`checkbox-locale-${l}`}
+                  checked={cfg.supportedLocales.includes(l)}
+                  onChange={() => setDraft({ ...cfg, supportedLocales: toggle(cfg.supportedLocales, l) })}
+                />
+                <span>{l}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Kurs-modus</label>
+          <div className="flex gap-3">
+            {RATE_MODES.map(m => (
+              <label key={m} className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  data-testid={`radio-rate-mode-${m}`}
+                  checked={cfg.rateMode === m}
+                  onChange={() => setDraft({ ...cfg, rateMode: m })}
+                />
+                <span>{m === "manual" ? "Manuelt satte kurser" : "ECB daglig (auto)"}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        {cfg.rateMode === "manual" && (
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Manuelle kurser fra {cfg.baseCurrency} (faktor)</label>
+            <div className="grid grid-cols-2 gap-2">
+              {cfg.supportedCurrencies.filter(c => c !== cfg.baseCurrency).map(quote => (
+                <label key={quote} className="flex items-center gap-2 text-xs">
+                  <span className="w-16 text-zinc-400">{cfg.baseCurrency}→{quote}</span>
+                  <input
+                    data-testid={`input-manual-rate-${quote}`}
+                    value={cfg.manualRates[quote] ?? ""}
+                    onChange={e => {
+                      const v = e.target.value;
+                      const num = v === "" ? undefined : Number(v);
+                      const next = { ...cfg.manualRates };
+                      if (num == null || !Number.isFinite(num) || num <= 0) delete next[quote];
+                      else next[quote] = num;
+                      setDraft({ ...cfg, manualRates: next });
+                    }}
+                    placeholder="0.085"
+                    className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 font-mono"
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="text-[10px] text-zinc-500 mt-1">Tomme felt regnes som "ikke satt" og slås opp i den globale kurs-tabellen.</p>
+          </div>
+        )}
+
+        <div className="flex gap-2 pt-2 border-t border-zinc-800">
+          <button
+            type="button"
+            data-testid="button-save-config"
+            disabled={!draft || save.isPending}
+            onClick={() => draft && save.mutate(draft)}
+            className="px-4 py-2 bg-cyan-700 hover:bg-cyan-600 rounded text-sm disabled:opacity-50"
+          >
+            {save.isPending ? "Lagrer …" : "Lagre"}
+          </button>
+          {draft && (
+            <button
+              type="button"
+              data-testid="button-discard-config"
+              onClick={() => setDraft(null)}
+              className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 rounded text-sm"
+            >
+              Forkast endringer
+            </button>
+          )}
+          {save.error && <ErrorBanner detail={describeError(save.error)} />}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function KurserTab() {
+  const qc = useQueryClient();
+  const ratesQuery = useQuery({
+    queryKey: ["/api/admin/i18n/rates"],
+    queryFn: () => fetchJson<RateRow[]>("/api/admin/i18n/rates"),
+  });
+  const sync = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/i18n/rates/sync", {});
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/i18n/rates"] }),
+  });
+  const [form, setForm] = useState({ baseCurrency: "NOK", quoteCurrency: "EUR", rate: "0.085" });
+  const manual = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/i18n/rates", form);
+      return res.json();
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/i18n/rates"] }),
+  });
+
+  return (
+    <div className="space-y-4">
+      <Card title="ECB-sync">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="button-sync-ecb"
+            onClick={() => sync.mutate()}
+            disabled={sync.isPending}
+            className="px-4 py-2 bg-cyan-700 hover:bg-cyan-600 rounded text-sm disabled:opacity-50"
+          >
+            {sync.isPending ? "Henter …" : "Hent ECB-kurser nå"}
+          </button>
+          {sync.data && <span className="text-xs text-zinc-400" data-testid="text-sync-result">Hentet {sync.data.written} kurser ({sync.data.date ?? "ukjent dato"})</span>}
+        </div>
+      </Card>
+
+      <Card title="Manuell override">
+        <div className="grid grid-cols-4 gap-2 text-sm">
+          <select data-testid="select-manual-base" className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+            value={form.baseCurrency} onChange={e => setForm({ ...form, baseCurrency: e.target.value })}>
+            {SUPPORTED_CURRENCIES.map(c => <option key={c}>{c}</option>)}
+          </select>
+          <select data-testid="select-manual-quote" className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+            value={form.quoteCurrency} onChange={e => setForm({ ...form, quoteCurrency: e.target.value })}>
+            {SUPPORTED_CURRENCIES.map(c => <option key={c}>{c}</option>)}
+          </select>
+          <input
+            data-testid="input-manual-rate"
+            value={form.rate}
+            onChange={e => setForm({ ...form, rate: e.target.value })}
+            className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+            placeholder="rate"
+          />
+          <button
+            type="button"
+            data-testid="button-save-manual-rate"
+            onClick={() => manual.mutate()}
+            disabled={manual.isPending}
+            className="px-3 py-1 bg-zinc-700 hover:bg-zinc-600 rounded text-sm disabled:opacity-50"
+          >
+            Lagre kurs
+          </button>
+        </div>
+      </Card>
+
+      <Card title="Siste kurser">
+        {ratesQuery.isLoading ? <LoadingPanel /> : ratesQuery.error ? (
+          <ErrorBanner detail={describeError(ratesQuery.error)} />
+        ) : (
+          <table className="w-full text-sm" data-testid="table-rates">
+            <thead className="text-xs text-zinc-400">
+              <tr><th className="text-left p-1">Par</th><th className="text-right p-1">Kurs</th><th className="text-left p-1">Kilde</th><th className="text-left p-1">Dato</th></tr>
+            </thead>
+            <tbody>
+              {(ratesQuery.data ?? []).map(r => (
+                <tr key={r.id} className="border-t border-zinc-800" data-testid={`row-rate-${r.baseCurrency}-${r.quoteCurrency}`}>
+                  <td className="p-1">{r.baseCurrency} → {r.quoteCurrency}</td>
+                  <td className="p-1 text-right font-mono">{Number(r.rate).toFixed(6)}</td>
+                  <td className="p-1">{r.source}</td>
+                  <td className="p-1">{r.effectiveDate}</td>
+                </tr>
+              ))}
+              {(ratesQuery.data ?? []).length === 0 && (
+                <tr><td colSpan={4} className="p-4 text-center text-zinc-500">Ingen kurser lagret. Kjør ECB-sync over.</td></tr>
+              )}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function TeksterTab({ frontId, fronts }: { frontId: string; fronts: FrontLite[] }) {
+  const qc = useQueryClient();
+  const [scope, setScope] = useState<"front" | "global">("front");
+  const [locale, setLocale] = useState<Locale>("nb-NO");
+  const targetId = scope === "global" ? "global" : frontId;
+
+  const stringsQuery = useQuery({
+    queryKey: ["/api/admin/i18n/fronts", targetId, "strings", locale],
+    queryFn: () => fetchJson<I18nRow[]>(`/api/admin/i18n/fronts/${targetId}/strings?locale=${locale}`),
+  });
+  const [form, setForm] = useState({ key: "", value: "" });
+  const upsert = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("PUT", `/api/admin/i18n/fronts/${targetId}/strings`, { ...form, locale });
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/i18n/fronts", targetId, "strings", locale] });
+      setForm({ key: "", value: "" });
+    },
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => apiRequest("DELETE", `/api/admin/i18n/strings/${id}`, {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/i18n/fronts", targetId, "strings", locale] }),
+  });
+
+  const frontName = useMemo(
+    () => fronts.find(f => f.id === frontId)?.name ?? frontId,
+    [fronts, frontId],
+  );
+
+  return (
+    <Card title={`Tekster (${scope === "global" ? "Global fallback" : frontName} · ${locale})`}>
+      <div className="flex gap-3 mb-3 text-sm">
+        <select data-testid="select-scope" value={scope} onChange={e => setScope(e.target.value as "front" | "global")}
+          className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1">
+          <option value="front">Kun denne fronten</option>
+          <option value="global">Global fallback</option>
+        </select>
+        <select data-testid="select-locale" value={locale} onChange={e => setLocale(e.target.value as Locale)}
+          className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1">
+          {SUPPORTED_LOCALES.map(l => <option key={l}>{l}</option>)}
+        </select>
+      </div>
+
+      <div className="grid grid-cols-12 gap-2 mb-3 text-sm">
+        <input
+          data-testid="input-string-key"
+          placeholder="key (f.eks. checkout.pay)"
+          value={form.key}
+          onChange={e => setForm({ ...form, key: e.target.value })}
+          className="col-span-4 bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+        />
+        <input
+          data-testid="input-string-value"
+          placeholder="value"
+          value={form.value}
+          onChange={e => setForm({ ...form, value: e.target.value })}
+          className="col-span-6 bg-zinc-900 border border-zinc-700 rounded px-2 py-1"
+        />
+        <button
+          type="button"
+          data-testid="button-upsert-string"
+          onClick={() => upsert.mutate()}
+          disabled={!form.key || !form.value || upsert.isPending}
+          className="col-span-2 px-3 py-1 bg-cyan-700 hover:bg-cyan-600 rounded text-sm disabled:opacity-50"
+        >
+          Lagre
+        </button>
+      </div>
+
+      {stringsQuery.isLoading ? <LoadingPanel /> : stringsQuery.error ? (
+        <ErrorBanner detail={describeError(stringsQuery.error)} />
+      ) : (
+        <table className="w-full text-sm" data-testid="table-strings">
+          <thead className="text-xs text-zinc-400">
+            <tr><th className="text-left p-1">Nøkkel</th><th className="text-left p-1">Verdi</th><th></th></tr>
+          </thead>
+          <tbody>
+            {(stringsQuery.data ?? []).map(r => (
+              <tr key={r.id} className="border-t border-zinc-800" data-testid={`row-string-${r.key}`}>
+                <td className="p-1 font-mono text-xs">{r.key}</td>
+                <td className="p-1">{r.value}</td>
+                <td className="p-1 text-right">
+                  <button
+                    type="button"
+                    data-testid={`button-delete-string-${r.id}`}
+                    onClick={() => remove.mutate(r.id)}
+                    className="text-xs text-red-400 hover:text-red-300"
+                  >
+                    Slett
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {(stringsQuery.data ?? []).length === 0 && (
+              <tr><td colSpan={3} className="p-4 text-center text-zinc-500">Ingen overstyringer for valgt locale.</td></tr>
+            )}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  );
+}

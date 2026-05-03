@@ -1,0 +1,206 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`<MegaMeny placeholder /> > matcher snapshot for placeholder-variant (desktop + mobil) 1`] = `
+<div
+  style="display: grid; gap: 16px;"
+>
+  <section
+    data-block="MegaMeny"
+    data-testid="placeholder-MegaMeny"
+    data-variant="desktop"
+    style="position: relative; border: 2px dashed rgb(148, 163, 184); border-radius: 8px; background: rgb(248, 250, 252); padding: 1.5rem 1.25rem 1.25rem; font-family: system-ui, sans-serif; color: rgb(51, 65, 85); min-height: 220px;"
+  >
+    <span
+      style="position: absolute; top: -10px; left: 12px; background: rgb(30, 41, 59); color: rgb(248, 250, 252); padding: 2px 8px; border-radius: 999px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase;"
+    >
+      MegaMeny
+    </span>
+    <span
+      style="position: absolute; top: -10px; right: 12px; background: rgb(71, 85, 105); color: rgb(248, 250, 252); padding: 2px 8px; border-radius: 999px; font-size: 11px;"
+    >
+      desktop
+    </span>
+    <div
+      style="margin-top: 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;"
+    >
+      <div
+        style="display: grid; gap: 6px;"
+      >
+        <div
+          data-testid="field-mega.kol.1.tittel"
+          style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+        >
+          <span>
+            📝 
+            Bytt ut: 
+            mega.kol.1.tittel
+          </span>
+        </div>
+        <div
+          data-testid="field-mega.kol.1.lenker"
+          style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 90px;"
+        >
+          <span>
+            📋 
+            Bytt ut: 
+            mega.kol.1.lenker
+          </span>
+        </div>
+      </div>
+      <div
+        style="display: grid; gap: 6px;"
+      >
+        <div
+          data-testid="field-mega.kol.2.tittel"
+          style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+        >
+          <span>
+            📝 
+            Bytt ut: 
+            mega.kol.2.tittel
+          </span>
+        </div>
+        <div
+          data-testid="field-mega.kol.2.lenker"
+          style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 90px;"
+        >
+          <span>
+            📋 
+            Bytt ut: 
+            mega.kol.2.lenker
+          </span>
+        </div>
+      </div>
+      <div
+        style="display: grid; gap: 6px;"
+      >
+        <div
+          data-testid="field-mega.kol.3.tittel"
+          style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+        >
+          <span>
+            📝 
+            Bytt ut: 
+            mega.kol.3.tittel
+          </span>
+        </div>
+        <div
+          data-testid="field-mega.kol.3.lenker"
+          style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 90px;"
+        >
+          <span>
+            📋 
+            Bytt ut: 
+            mega.kol.3.lenker
+          </span>
+        </div>
+      </div>
+      <div
+        style="display: grid; gap: 6px;"
+      >
+        <div
+          data-testid="field-mega.kol.4.tittel"
+          style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+        >
+          <span>
+            📝 
+            Bytt ut: 
+            mega.kol.4.tittel
+          </span>
+        </div>
+        <div
+          data-testid="field-mega.kol.4.lenker"
+          style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 90px;"
+        >
+          <span>
+            📋 
+            Bytt ut: 
+            mega.kol.4.lenker
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section
+    data-block="MegaMeny"
+    data-testid="placeholder-MegaMeny"
+    data-variant="mobil"
+    style="position: relative; border: 2px dashed rgb(148, 163, 184); border-radius: 8px; background: rgb(248, 250, 252); padding: 1.5rem 1.25rem 1.25rem; font-family: system-ui, sans-serif; color: rgb(51, 65, 85); min-height: 260px;"
+  >
+    <span
+      style="position: absolute; top: -10px; left: 12px; background: rgb(30, 41, 59); color: rgb(248, 250, 252); padding: 2px 8px; border-radius: 999px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase;"
+    >
+      MegaMeny
+    </span>
+    <span
+      style="position: absolute; top: -10px; right: 12px; background: rgb(71, 85, 105); color: rgb(248, 250, 252); padding: 2px 8px; border-radius: 999px; font-size: 11px;"
+    >
+      mobil
+    </span>
+    <div
+      style="margin-top: 16px; display: grid; grid-template-columns: repeat(1, minmax(0, 1fr)); gap: 12px;"
+    >
+      <div
+        data-testid="field-mobil.toppbar"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          mobil.toppbar
+        </span>
+      </div>
+      <div
+        data-testid="field-mobil.lenke.1"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          mobil.lenke.1
+        </span>
+      </div>
+      <div
+        data-testid="field-mobil.lenke.2"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          mobil.lenke.2
+        </span>
+      </div>
+      <div
+        data-testid="field-mobil.lenke.3"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          mobil.lenke.3
+        </span>
+      </div>
+      <div
+        data-testid="field-mobil.lenke.4"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          mobil.lenke.4
+        </span>
+      </div>
+      <div
+        data-testid="field-mobil.lenke.5"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          mobil.lenke.5
+        </span>
+      </div>
+    </div>
+  </section>
+</div>
+`;

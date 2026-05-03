@@ -6,6 +6,7 @@ import { logger } from "../logger";
 import { logAudit } from "../audit";
 
 const discountTypes = ["percentage", "fixed_amount", "free_shipping"] as const;
+const discountScopes = ["all", "products", "categories"] as const;
 
 const dateField = z.union([z.string(), z.null()]).optional().transform(v => {
   if (v === null || v === undefined || v === "") return null;
@@ -27,6 +28,9 @@ const codeShape = {
   stackable: z.boolean().optional(),
   channels: z.array(z.string().max(40)).max(20).optional(),
   audience: z.string().max(100).nullable().optional(),
+  frontId: z.string().max(100).nullable().optional(),
+  scope: z.enum(discountScopes).default("all"),
+  scopeIds: z.array(z.string().max(100)).max(500).optional(),
 };
 
 const createSchema = z.object(codeShape);
@@ -88,6 +92,9 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
         stackable: data.stackable ?? false,
         channels: data.channels ?? [],
         audience: data.audience ?? null,
+        frontId: data.frontId ?? null,
+        scope: data.scope ?? "all",
+        scopeIds: data.scopeIds ?? [],
         createdByUserId: req.session.userId ?? null,
       });
       logAudit(req, "create", "discount_code", created.id, { code: created.code });
@@ -129,6 +136,9 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
       if (data.stackable !== undefined) update.stackable = data.stackable;
       if (data.channels !== undefined) update.channels = data.channels;
       if (data.audience !== undefined) update.audience = data.audience;
+      if (data.frontId !== undefined) update.frontId = data.frontId;
+      if (data.scope !== undefined) update.scope = data.scope;
+      if (data.scopeIds !== undefined) update.scopeIds = data.scopeIds;
 
       const updated = await storage.updateDiscountCode(existing.id, update as never);
       logAudit(req, "update", "discount_code", existing.id, { code: existing.code });
@@ -136,6 +146,79 @@ export function registerAdminDiscountCodeRoutes(app: Express) {
     } catch (error) {
       logger.error("Admin", "Kunne ikke oppdatere rabatt-kode", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere rabatt-kode" });
+    }
+  });
+
+  // Public validate-only endepunkt: lar storefront-checkout sjekke om
+  // en rabatt-kode er gyldig for kurven og vise rabattbeløpet i ordre-
+  // sammendraget. Endepunktet inkrementerer ALDRI usesCount — selve
+  // innløsningen skjer i ordre-finalisering via
+  // storage.incrementDiscountCodeUsesAtomic() som tar maxUses-grensen
+  // atomisk og ikke kan race ved samtidige requests. Dette stenger en
+  // DoS-flate der en uautentisert klient kunne brukt opp en kampanje.
+  const applySchema = z.object({
+    code: z.string().trim().min(1).max(50),
+    orderAmount: z.coerce.number().int().min(0),
+    frontId: z.string().max(100).nullable().optional(),
+    productIds: z.array(z.string().max(100)).max(500).optional(),
+    categoryIds: z.array(z.string().max(100)).max(500).optional(),
+  });
+
+  app.post("/api/discount-codes/apply", async (req, res) => {
+    try {
+      const parsed = applySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ ok: false, error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const { code: rawCode, orderAmount, frontId, productIds, categoryIds } = parsed.data;
+      const code = normalizeCode(rawCode);
+      const dc = await storage.getDiscountCodeByCode(code);
+      if (!dc) return res.status(404).json({ ok: false, error: "Ukjent rabatt-kode" });
+
+      const now = Date.now();
+      if (!dc.isActive) return res.status(400).json({ ok: false, error: "Koden er pauset" });
+      if (dc.startsAt && dc.startsAt.getTime() > now) return res.status(400).json({ ok: false, error: "Koden er ikke aktiv enda" });
+      if (dc.expiresAt && dc.expiresAt.getTime() < now) return res.status(400).json({ ok: false, error: "Koden er utløpt" });
+      if (dc.maxUses != null && dc.usesCount >= dc.maxUses) return res.status(400).json({ ok: false, error: "Koden har nådd maks bruk" });
+      if (dc.minOrderValue && orderAmount < dc.minOrderValue) {
+        return res.status(400).json({ ok: false, error: `Krever minst kr ${dc.minOrderValue} i ordre` });
+      }
+      // Front-scope: hvis koden er bundet til en bestemt front MÅ
+      // klienten oppgi samme frontId. Manglende frontId avvises slik at
+      // koden ikke kan brukes på andre fronter ved å utelate feltet.
+      if (dc.frontId && dc.frontId !== frontId) {
+        return res.status(400).json({ ok: false, error: "Koden gjelder ikke denne fronten" });
+      }
+      // Produkt-/kategori-scope
+      const scopeIds = (dc.scopeIds ?? []) as string[];
+      if (dc.scope === "products" && scopeIds.length > 0) {
+        const match = (productIds ?? []).some((id) => scopeIds.includes(id));
+        if (!match) return res.status(400).json({ ok: false, error: "Koden gjelder ingen av produktene i kurven" });
+      }
+      if (dc.scope === "categories" && scopeIds.length > 0) {
+        const match = (categoryIds ?? []).some((id) => scopeIds.includes(id));
+        if (!match) return res.status(400).json({ ok: false, error: "Koden gjelder ingen av kategoriene i kurven" });
+      }
+
+      let discountAmount = 0;
+      if (dc.discountType === "percentage") {
+        discountAmount = Math.round((orderAmount * dc.discountValue) / 100);
+      } else if (dc.discountType === "fixed_amount") {
+        discountAmount = Math.min(dc.discountValue, orderAmount);
+      }
+
+      res.json({
+        ok: true,
+        code: dc.code,
+        discountType: dc.discountType,
+        discountValue: dc.discountValue,
+        discountAmount,
+        freeShipping: dc.discountType === "free_shipping",
+        stackable: dc.stackable,
+      });
+    } catch (error) {
+      logger.error("Checkout", "Kunne ikke anvende rabatt-kode", { error: String(error) });
+      res.status(500).json({ ok: false, error: "Kunne ikke anvende rabatt-kode" });
     }
   });
 

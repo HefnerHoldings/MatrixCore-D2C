@@ -1,0 +1,60 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`<FAQTrekkspill placeholder /> > matcher snapshot for placeholder-variant 1`] = `
+<section
+  data-block="FAQTrekkspill"
+  data-testid="placeholder-FAQTrekkspill"
+  data-variant="placeholder"
+  style="position: relative; border: 2px dashed rgb(148, 163, 184); border-radius: 8px; background: rgb(248, 250, 252); padding: 1.5rem 1.25rem 1.25rem; font-family: system-ui, sans-serif; color: rgb(51, 65, 85); min-height: 220px;"
+>
+  <span
+    style="position: absolute; top: -10px; left: 12px; background: rgb(30, 41, 59); color: rgb(248, 250, 252); padding: 2px 8px; border-radius: 999px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase;"
+  >
+    FAQTrekkspill
+  </span>
+  <div
+    style="margin-top: 16px; display: grid; grid-template-columns: repeat(1, minmax(0, 1fr)); gap: 12px;"
+  >
+    <div
+      data-testid="field-faq.1.spørsmål"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 44px;"
+    >
+      <span>
+        📝 
+        Bytt ut: 
+        faq.1.spørsmål
+      </span>
+    </div>
+    <div
+      data-testid="field-faq.2.spørsmål"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 44px;"
+    >
+      <span>
+        📝 
+        Bytt ut: 
+        faq.2.spørsmål
+      </span>
+    </div>
+    <div
+      data-testid="field-faq.3.spørsmål"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 44px;"
+    >
+      <span>
+        📝 
+        Bytt ut: 
+        faq.3.spørsmål
+      </span>
+    </div>
+    <div
+      data-testid="field-faq.4.spørsmål"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 44px;"
+    >
+      <span>
+        📝 
+        Bytt ut: 
+        faq.4.spørsmål
+      </span>
+    </div>
+  </div>
+</section>
+`;

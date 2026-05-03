@@ -264,6 +264,60 @@ function buildSubscriptionInfoText(ctx: BackgroundOrderContext): string {
 async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId: number): Promise<void> {
   try {
     if (ctx.orderData.email) {
+      // Task #748 — bygg referral-CTA + 1–2 anbefalte produkter inn i
+      // bekreftelses-eposten. Begge er best-effort: feil her må ikke
+      // hindre at selve bekreftelsen sendes.
+      let referralCode: string | undefined;
+      let referralUrl: string | undefined;
+      let recommendedProducts: Array<{ name: string; price: number; url?: string }> | undefined;
+      // Slå opp customer på e-post/telefon (orderData har ikke customerId
+      // direkte — checkout-pipeline kobler det på order-raden, men her
+      // kjøres vi i bakgrunn og må selv finne det).
+      try {
+        const { db } = await import("./db");
+        const { customers, products } = await import("@shared/schema");
+        const { or, eq, desc } = await import("drizzle-orm");
+        let customerId: string | null = null;
+        const lookups: ReturnType<typeof eq>[] = [];
+        if (ctx.orderData.email) lookups.push(eq(customers.email, ctx.orderData.email));
+        if (ctx.orderData.phone) lookups.push(eq(customers.phone, ctx.orderData.phone));
+        if (lookups.length > 0) {
+          const [cust] = await db.select({ id: customers.id }).from(customers).where(or(...lookups)).limit(1);
+          customerId = cust?.id ?? null;
+        }
+        if (customerId) {
+          const referralSvc = await import("./services/referral-service");
+          const { code } = await referralSvc.getOrCreateReferralCode(customerId);
+          referralCode = code;
+          referralUrl = `${ctx.baseUrl}/?ref=${encodeURIComponent(code)}`;
+        }
+        // Anbefal to aktive produkter fra katalogen — pris hentes fra
+        // productProfiles.priceInfo. Faller tilbake til undefined slik at
+        // templaten viser "Se hele utvalget" hvis katalogen er tom.
+        try {
+          const { productProfiles } = await import("@shared/schema/intelligence");
+          const top = await db
+            .select({ name: products.name, slug: products.slug, priceInfo: productProfiles.priceInfo })
+            .from(products)
+            .leftJoin(productProfiles, eq(productProfiles.productId, products.id))
+            .where(eq(products.status, "active"))
+            .orderBy(desc(products.createdAt))
+            .limit(2);
+          if (top.length > 0) {
+            recommendedProducts = top.map((p) => ({
+              name: p.name,
+              price: p.priceInfo?.price ?? 0,
+              url: p.slug ? `${ctx.baseUrl}/produkter/${p.slug}` : undefined,
+            }));
+          }
+        } catch {
+          // Hvis katalogen ikke er populert — la recommendedProducts være
+          // undefined så template viser fallback-blokken.
+        }
+      } catch (refErr) {
+        logger.error("BackgroundOrder", `Referral/recommendation build failed for order ${ctx.localOrderId}`, { error: String(refErr) });
+      }
+
       await sendOrderConfirmationEmail({
         customerEmail: ctx.orderData.email,
         firstName: ctx.orderData.firstName,
@@ -279,6 +333,9 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
         // template suppresses the block.
         subscriptionInfo: buildSubscriptionInfoText(ctx),
         customerPhone: ctx.orderData.phone,
+        referralCode,
+        referralUrl,
+        recommendedProducts,
       });
     }
     if (ctx.orderData.phone) {
@@ -417,10 +474,11 @@ async function awardLoyaltyForOrderSafe(
     }
     if (!customerId) return;
     const { awardPurchasePoints } = await import("./services/loyalty-service");
+    // `orderValue` er lagret i hele kroner; konverter til øre.
     await awardPurchasePoints({
       customerId,
       orderId: localOrderId,
-      orderTotalOre: Math.round(orderValue),
+      orderTotalOre: Math.round(orderValue * 100),
     });
   } catch (err) {
     logger.error("BackgroundOrder", `Loyalty award failed for order ${ctx.localOrderId}`, {

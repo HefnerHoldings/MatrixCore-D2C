@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, StatusPill, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
 import {
   useOrderStats,
@@ -78,6 +78,15 @@ export default function EcomKommandoSentral() {
     refetchInterval: 60_000,
   });
   const needsAction = needsActionQ.data;
+  // Task #822 — BNPL-puls (Klarna pay_later/pay_over_time + Vipps Senere)
+  // for de siste 7 dagene. Vises som et eget KPI-kort her.
+  const bnplPulsQ = useQuery<{ ok: true; totalCount: number; totalMinor: number; rows: Array<{ method: string; label: string; count: number }> }>({
+    queryKey: ["/api/admin/bnpl/puls", 7],
+    queryFn: () => fetch("/api/admin/bnpl/puls?days=7", { credentials: "include" })
+      .then((r) => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))),
+    refetchInterval: 120_000,
+  });
+  const bnplPuls = bnplPulsQ.data;
   const frontTitle = frontQ.front?.name ?? (frontQ.isLoading ? "" : "Nettbutikk");
 
   const today = todayQ.data;
@@ -225,6 +234,8 @@ export default function EcomKommandoSentral() {
 
       {kpiErr && <StateNote testId="state-kpi-error">Kunne ikke hente daglig oversikt: {kpiErr.message}</StateNote>}
 
+      <IssuesInboxWidget onNavSelect={onNavSelect} />
+
       <div className="grid grid-cols-5 gap-4">
         <KpiCard accent={accent} label="OMSETNING I DAG" value={todayB ? formatNok(omsetningKr) : "—"} sub="NOK"
           delta={anyKpiLoading ? "henter…" : omsetningDelta.text} deltaTone={omsetningDelta.tone} icon="$"
@@ -256,6 +267,22 @@ export default function EcomKommandoSentral() {
           deltaTone={(needsAction?.total ?? 0) > 0 ? "down" : "neutral"}
           icon="↻"
           testId="kpi-needs-action"
+        />
+        {/* Task #822 — BNPL-puls (Klarna pay_later/pay_over_time + Vipps Senere). */}
+        <KpiCard
+          accent={accent}
+          label="BNPL (7d)"
+          value={bnplPulsQ.isLoading ? "—" : String(bnplPuls?.totalCount ?? 0)}
+          sub={
+            (bnplPuls?.totalCount ?? 0) === 0
+              ? "ingen delbetalinger siste uke"
+              : (bnplPuls?.rows ?? []).filter((r) => r.count > 0).map((r) => `${r.label}: ${r.count}`).join(" · ")
+          }
+          delta={bnplPuls && bnplPuls.totalMinor > 0 ? formatNok(bnplPuls.totalMinor / 100) : undefined}
+          deltaTone="neutral"
+          icon="≑"
+          testId="kpi-bnpl-puls"
+          onClick={goto("bnpl")}
         />
       </div>
 
@@ -373,6 +400,361 @@ export default function EcomKommandoSentral() {
     </NerveShell>
   );
 }
+
+// Task #746 — "Det som krever handling i dag"-widget. Samler dagens
+// reelle gjøremål på toppen av admin-dashbordet: mislykte abonnement-
+// betalinger, ordre med SLA-risiko, ute-av-lager, ferske refusjons-
+// saker, drift-varsler. Hver linje peker til riktig drawer/hub.
+//
+// Tallene kommer fra eksisterende hooks der det finnes (lager- og
+// abonnement-data); refusjon/SLA/drift er mockup-tall i påvente av at
+// de respektive endepunktene returnerer aggregat-tall.
+type IssueRow = {
+  id: string;
+  label: string;
+  count: number;
+  tone: "crit" | "warn" | "info";
+  hint: string;
+  navId: string;
+};
+
+function IssuesInboxWidget({
+  onNavSelect,
+}: {
+  onNavSelect: ((id: string, hub?: string) => void) | undefined;
+}) {
+  const invQ = useInventoryAlerts();
+  const atRiskQ = useQuery<{ rows: AtRiskRow[]; total: number }>({
+    queryKey: ["/api/admin/internal-subscriptions/at-risk?limit=5"],
+    queryFn: () =>
+      fetch("/api/admin/internal-subscriptions/at-risk?limit=5", { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : { rows: [], total: 0 })),
+    refetchInterval: 60_000,
+  });
+  const oosCount = invQ.data?.alerts.filter((a) => a.severity === "out").length ?? 0;
+  const lowCount = invQ.data?.alerts.filter((a) => a.severity === "low").length ?? 0;
+  const failedPayments = atRiskQ.data?.rows.filter((r) => r.status === "on-hold").length ?? 0;
+
+  // Mockup-felt — disse hentes fra ekte aggregator når Driftsko/Refusjon-
+  // endepunktene returnerer tellere. Tall vises bare hvis > 0 så
+  // dashbordet ikke skriker når alt er ok.
+  const slaQ = useQuery<{ items?: { id: string }[] } | null>({
+    queryKey: ["/api/admin/inbox/sla-status"],
+    queryFn: () =>
+      fetch("/api/admin/inbox/sla-status", { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : null)),
+    refetchInterval: 60_000,
+  });
+  const refundsQ = useQuery<{ rows?: unknown[] } | null>({
+    queryKey: ["/api/admin/refunds?status=pending"],
+    queryFn: () =>
+      fetch("/api/admin/refunds?status=pending", { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : null)),
+    refetchInterval: 60_000,
+  });
+  const driftQ = useQuery<{ alerts?: { severity: string }[] } | null>({
+    queryKey: ["/api/admin/drift/alerts?open=1"],
+    queryFn: () =>
+      fetch("/api/admin/drift/alerts?open=1", { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : null)),
+    refetchInterval: 60_000,
+  });
+  const slaAtRisk = Array.isArray(slaQ.data?.items) ? (slaQ.data!.items!.length) : 0;
+  const refundsOpen = Array.isArray(refundsQ.data?.rows) ? (refundsQ.data!.rows!.length) : 0;
+  const driftAlerts = Array.isArray(driftQ.data?.alerts)
+    ? driftQ.data!.alerts!.filter((a) => a.severity === "crit" || a.severity === "warn").length
+    : 0;
+
+  const rows: IssueRow[] = [
+    {
+      id: "failed-payments",
+      label: "Mislykte abo-betalinger",
+      count: failedPayments,
+      tone: failedPayments > 0 ? "crit" : "info",
+      hint: "Manuell capture eller ny innkrevings-runde",
+      navId: "abo",
+    },
+    {
+      id: "sla-risk",
+      label: "Ordre med SLA-risiko",
+      count: slaAtRisk,
+      tone: slaAtRisk > 0 ? "warn" : "info",
+      hint: "Frist innen 24 timer",
+      navId: "ordre",
+    },
+    {
+      id: "oos",
+      label: "Ute av lager",
+      count: oosCount,
+      tone: oosCount > 0 ? "crit" : "info",
+      hint: lowCount > 0 ? `${lowCount} flere er lav-på-lager` : "Hastebestilling kan være nødvendig",
+      navId: "lager",
+    },
+    {
+      id: "refunds",
+      label: "Refusjons-saker",
+      count: refundsOpen,
+      tone: refundsOpen > 0 ? "warn" : "info",
+      hint: "Ferske saker som venter behandling",
+      navId: "ordre",
+    },
+    {
+      id: "drift",
+      label: "Drift-varsler",
+      count: driftAlerts,
+      tone: driftAlerts > 0 ? "crit" : "info",
+      hint: "Køer, integrasjoner og webhooks",
+      navId: "drift",
+    },
+  ];
+  const total = rows.reduce((s, r) => s + r.count, 0);
+  const visibleRows = total === 0 ? rows.slice(0, 0) : rows.filter((r) => r.count > 0);
+  const defaultFront = useDefaultFront();
+  const frontId = defaultFront.data?.id ?? null;
+
+  return (
+    <Card
+      title="Det som krever handling i dag"
+      subtitle={total === 0 ? "Ingen åpne gjøremål akkurat nå." : `${total} åpne sak${total === 1 ? "" : "er"} på tvers av drift, ordre og abonnement.`}
+      action={
+        <span className={`text-[10px] font-mono tracking-wider ${total === 0 ? "text-emerald-600" : "text-amber-600"}`} data-testid="text-issues-total">
+          {total === 0 ? "● ALT KLART" : `● ${total} I KØ`}
+        </span>
+      }
+    >
+      {atRiskQ.isLoading || invQ.isLoading ? (
+        <StateNote testId="state-issues-loading">Henter dagens gjøremål…</StateNote>
+      ) : total === 0 ? (
+        <StateNote testId="state-issues-empty">Ingen kritiske saker å håndtere i dag — gå direkte til neste prioritet.</StateNote>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {visibleRows.map((row) => {
+            const toneCls =
+              row.tone === "crit" ? "text-rose-600 bg-rose-50 border-rose-200"
+              : row.tone === "warn" ? "text-amber-700 bg-amber-50 border-amber-200"
+              : "text-slate-600 bg-slate-50 border-slate-200";
+            return (
+              <li
+                key={row.id}
+                className="flex items-center justify-between gap-3 py-2.5 cursor-pointer hover:bg-slate-50 -mx-2 px-2 rounded transition"
+                onClick={() => onNavSelect?.(row.navId, "nettbutikk")}
+                data-testid={`row-issue-${row.id}`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={`text-[11px] font-mono font-semibold tabular-nums px-2 py-0.5 rounded border ${toneCls}`} data-testid={`count-issue-${row.id}`}>
+                    {row.count}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium text-slate-800">{row.label}</div>
+                    <div className="text-[11px] text-slate-500 truncate">{row.hint}</div>
+                  </div>
+                </div>
+                <span className="text-[11px] text-slate-400 font-mono">→</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="mt-4 pt-3 border-t border-slate-100">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">AI-prioritert</span>
+          <a
+            href="/admin/nettbutikk/smart-inboks"
+            className="text-[10px] font-mono text-blue-600 hover:underline"
+            data-testid="link-smart-inbox-show-all"
+          >
+            Vis alle →
+          </a>
+        </div>
+        <SmartInboxSection frontId={frontId} limit={5} />
+      </div>
+    </Card>
+  );
+}
+
+// Smart inbox-AI: AI-prioritert handlings-kø med execute/snooze/dismiss.
+type InboxSeverity = "info" | "warn" | "action_needed" | "crit";
+interface InboxSignalDto {
+  id: string;
+  type: string;
+  severity: InboxSeverity;
+  title: string;
+  body: string;
+  suggestionId: string | null;
+  context: Record<string, unknown>;
+  createdAt: string;
+  dismissedAt: string | null;
+  snoozedUntil: string | null;
+}
+
+function severityLabel(s: InboxSeverity): { label: string; cls: string } {
+  switch (s) {
+    case "crit":
+      return { label: "Kritisk", cls: "text-rose-700 bg-rose-50 border-rose-200" };
+    case "action_needed":
+      return { label: "Krever handling", cls: "text-amber-700 bg-amber-50 border-amber-200" };
+    case "warn":
+      return { label: "Advarsel", cls: "text-amber-600 bg-amber-50 border-amber-200" };
+    default:
+      return { label: "Info", cls: "text-slate-600 bg-slate-50 border-slate-200" };
+  }
+}
+
+export function SmartInboxSection({ frontId, limit = 5 }: { frontId?: string | null; limit?: number }) {
+  const qc = useQueryClient();
+  const queryKey = ["/api/admin/inbox/signals", frontId ?? "all", limit];
+  const [confirmSignal, setConfirmSignal] = useState<InboxSignalDto | null>(null);
+  const q = useQuery<{ signals: InboxSignalDto[] }>({
+    queryKey,
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: String(limit) });
+      if (frontId) params.set("frontId", frontId);
+      return fetch(`/api/admin/inbox/signals?${params.toString()}`, { credentials: "include" })
+        .then((r) => (r.ok ? r.json() : { signals: [] }));
+    },
+    refetchInterval: 60_000,
+  });
+
+  const invalidate = () => qc.invalidateQueries({ queryKey });
+
+  const execMut = useMutation({
+    mutationFn: async (id: string) => {
+      const r = await fetch(`/api/admin/inbox/signals/${id}/execute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({}),
+      });
+      if (!r.ok) throw new Error((await r.json()).error ?? "Feilet");
+      return r.json();
+    },
+    onSuccess: invalidate,
+  });
+  const dismissMut = useMutation({
+    mutationFn: async (id: string) => {
+      const r = await fetch(`/api/admin/inbox/signals/${id}/dismiss`, {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!r.ok) throw new Error((await r.json()).error ?? "Feilet");
+      return r.json();
+    },
+    onSuccess: invalidate,
+  });
+  const snoozeMut = useMutation({
+    mutationFn: async (vars: { id: string; hours: number }) => {
+      const r = await fetch(`/api/admin/inbox/signals/${vars.id}/snooze`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ hours: vars.hours }),
+      });
+      if (!r.ok) throw new Error((await r.json()).error ?? "Feilet");
+      return r.json();
+    },
+    onSuccess: invalidate,
+  });
+
+  const signals = q.data?.signals ?? [];
+  if (q.isLoading) return <StateNote testId="state-smart-inbox-loading">Henter AI-signaler…</StateNote>;
+  if (signals.length === 0) {
+    return <StateNote testId="state-smart-inbox-empty">Ingen AI-signaler akkurat nå.</StateNote>;
+  }
+  return (
+    <ul className="divide-y divide-slate-100" data-testid="list-smart-inbox">
+      {signals.map((s) => {
+        const sev = severityLabel(s.severity);
+        return (
+          <li key={s.id} className="py-3 -mx-2 px-2" data-testid={`row-signal-${s.id}`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 mb-1">
+                  <span
+                    className={`text-[10px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded border ${sev.cls}`}
+                    data-testid={`badge-severity-${s.id}`}
+                  >
+                    {sev.label}
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">{s.type}</span>
+                </div>
+                <div className="text-[13px] font-semibold text-slate-800" data-testid={`text-signal-title-${s.id}`}>{s.title}</div>
+                <div className="text-[12px] text-slate-600 mt-0.5">{s.body}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 mt-2">
+              {s.suggestionId ? (
+                <button
+                  type="button"
+                  className="text-[11px] font-mono px-2.5 py-1 rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                  disabled={execMut.isPending}
+                  onClick={() => setConfirmSignal(s)}
+                  data-testid={`button-execute-${s.id}`}
+                >
+                  Utfør
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="text-[11px] font-mono px-2.5 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                disabled={snoozeMut.isPending}
+                onClick={() => snoozeMut.mutate({ id: s.id, hours: 24 })}
+                data-testid={`button-snooze-${s.id}`}
+              >
+                Utsett 24t
+              </button>
+              <button
+                type="button"
+                className="text-[11px] font-mono px-2.5 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                disabled={dismissMut.isPending}
+                onClick={() => dismissMut.mutate(s.id)}
+                data-testid={`button-dismiss-${s.id}`}
+              >
+                Skjul
+              </button>
+            </div>
+          </li>
+        );
+      })}
+      {confirmSignal ? (
+        <li className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 list-none" data-testid="modal-confirm-execute">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full mx-4 p-5">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 mb-1">Bekreft handling</div>
+            <div className="text-[15px] font-semibold text-slate-900 mb-2" data-testid="text-confirm-title">{confirmSignal.title}</div>
+            <div className="text-[13px] text-slate-700 mb-3" data-testid="text-confirm-body">{confirmSignal.body}</div>
+            <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mb-4">
+              Reverserbart i 24 timer fra utførelse.
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                className="text-[12px] font-mono px-3 py-1.5 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+                onClick={() => setConfirmSignal(null)}
+                data-testid="button-confirm-cancel"
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                className="text-[12px] font-mono px-3 py-1.5 rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                disabled={execMut.isPending}
+                onClick={() => {
+                  const id = confirmSignal.id;
+                  setConfirmSignal(null);
+                  execMut.mutate(id);
+                }}
+                data-testid="button-confirm-execute"
+              >
+                {execMut.isPending ? "Utfører…" : "Bekreft og utfør"}
+              </button>
+            </div>
+          </div>
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+type AtRiskRow = { id: string; status: string };
 
 type RangeKey = "today" | "week" | "month";
 type SortKey = "units" | "revenue" | "name";

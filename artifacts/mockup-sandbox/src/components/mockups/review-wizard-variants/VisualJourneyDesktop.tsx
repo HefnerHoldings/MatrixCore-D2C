@@ -3,9 +3,6 @@ import { Star, ChevronRight, ChevronLeft, Upload, CheckCircle, Video, Gift, Smar
 
 export function VisualJourneyDesktop() {
   const [step, setStep] = useState(2);
-  // Lokal "submitted"-tilstand: prototypen har ingen backend, men vi viser
-  // i det minste en ekte UI-overgang i stedet for en stille console.log.
-  const [submitted, setSubmitted] = useState(false);
 
   // Step 1 Data
   const [solbrunFarge, setSolbrunFarge] = useState(5);
@@ -526,25 +523,16 @@ export function VisualJourneyDesktop() {
                   Neste <ChevronRight size={20} />
                 </button>
               ) : (
-                <button
-                  onClick={() => setSubmitted(true)}
-                  disabled={submitted}
-                  className="px-10 py-4 rounded-xl font-medium text-[#1C1C1C] bg-[#D4AF37] hover:bg-[#E5C76B] hover:shadow-lg hover:shadow-[#D4AF37]/20 transition-all flex items-center gap-2 text-lg disabled:opacity-60 disabled:cursor-not-allowed"
-                  data-testid="btn-send-anmeldelse"
+                <div
+                  className="px-6 py-4 rounded-xl text-sm text-stone-600 bg-stone-50 border border-stone-200 flex items-center gap-2"
+                  role="note"
+                  data-testid="note-submit-unavailable"
                 >
-                  {submitted ? "Anmeldelse sendt" : "Send anmeldelse"} <CheckCircle size={20} />
-                </button>
+                  <CheckCircle size={18} className="text-stone-400" />
+                  Innsending er ikke tilgjengelig i mockup-forhåndsvisning.
+                </div>
               )}
             </div>
-            {submitted && (
-              <div
-                className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
-                role="status"
-                data-testid="status-anmeldelse-sendt"
-              >
-                Takk! Anmeldelsen er mottatt og vil bli vurdert før publisering.
-              </div>
-            )}
             
           </div>
         </main>

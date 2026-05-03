@@ -36,6 +36,11 @@ interface NightReportRow {
   flowRunsFailed: number;
   hypotheses: number;
   alerts: number;
+  designOverallPercent: number | null;
+  designOwnPercent: number | null;
+  designOwnTotal: number;
+  designOwnConfigured: number;
+  designTopMissing: Array<{ frontName: string; percent: number; placeholder: number; total: number }>;
   recipients: number;
   sent: number;
   failed: number;
@@ -219,6 +224,7 @@ export default function NattRapporter() {
                   <th className="text-right px-4 py-2">Artikler</th>
                   <th className="text-right px-4 py-2">Ad-jobber</th>
                   <th className="text-right px-4 py-2">Flows</th>
+                  <th className="text-right px-4 py-2">Design</th>
                   <th className="text-right px-4 py-2">Varsler</th>
                   <th className="text-right px-4 py-2">Handling</th>
                 </tr>
@@ -258,6 +264,22 @@ export default function NattRapporter() {
                     <td className="px-4 py-2 text-right tabular-nums text-[12px]">
                       <span data-testid={`text-flows-${r.id}`}>{r.flowRunsTotal}</span>
                       {r.flowRunsFailed > 0 && <span className="text-rose-600"> · {r.flowRunsFailed} feilet</span>}
+                    </td>
+                    <td className="px-4 py-2 text-right tabular-nums text-[12px]">
+                      {r.designOwnPercent !== null && r.designOwnTotal > 0 ? (
+                        <span data-testid={`text-design-own-${r.id}`}>
+                          <span className={r.designOwnPercent >= 90 ? "text-emerald-700" : r.designOwnPercent >= 50 ? "text-amber-700" : "text-rose-700"}>
+                            {r.designOwnPercent}%
+                          </span>
+                          <span className="text-slate-400"> · {r.designOwnConfigured}/{r.designOwnTotal}</span>
+                        </span>
+                      ) : r.designOverallPercent !== null ? (
+                        <span data-testid={`text-design-overall-${r.id}`} className="text-slate-500">
+                          tot {r.designOverallPercent}%
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-2 text-right tabular-nums text-[12px]" data-testid={`text-alerts-${r.id}`}>
                       {r.alerts > 0 ? <span className="text-amber-700 font-semibold">{r.alerts}</span> : <span className="text-slate-400">0</span>}
@@ -331,7 +353,7 @@ function ReportPreviewModal({ reportId, onClose }: { reportId: string; onClose: 
           )}
           {detail && (
             <>
-              <div className="mb-4 grid grid-cols-3 gap-3 text-[12px]">
+              <div className="mb-4 grid grid-cols-4 gap-3 text-[12px]">
                 <div className="border border-slate-200 rounded p-2">
                   <div className="text-slate-500">Status</div>
                   <div className="font-semibold text-slate-900" data-testid="modal-status">
@@ -350,7 +372,33 @@ function ReportPreviewModal({ reportId, onClose }: { reportId: string; onClose: 
                     {detail.alerts}
                   </div>
                 </div>
+                <div className="border border-slate-200 rounded p-2">
+                  <div className="text-slate-500">Design-fremdrift</div>
+                  <div className="font-semibold text-slate-900 tabular-nums" data-testid="modal-design">
+                    {detail.designOwnPercent !== null && detail.designOwnTotal > 0 ? (
+                      <>{detail.designOwnPercent}% <span className="text-slate-400 font-normal">({detail.designOwnConfigured}/{detail.designOwnTotal})</span></>
+                    ) : detail.designOverallPercent !== null ? (
+                      <>tot {detail.designOverallPercent}%</>
+                    ) : (
+                      <span className="text-slate-400">—</span>
+                    )}
+                  </div>
+                </div>
               </div>
+
+              {detail.designTopMissing.length > 0 && (
+                <div className="mb-3 text-[12px] border border-slate-200 rounded p-2" data-testid="modal-design-missing">
+                  <div className="text-slate-500 mb-1">Fronter som mangler mest design</div>
+                  <ul className="list-disc pl-5 text-slate-800">
+                    {detail.designTopMissing.map((m, i) => (
+                      <li key={`${m.frontName}-${i}`} data-testid={`modal-design-missing-${i}`}>
+                        {m.frontName}: <span className="tabular-nums">{m.percent}%</span>
+                        <span className="text-slate-400"> ({m.placeholder} av {m.total} mangler)</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {detail.errorMessage && (
                 <div className="mb-3 text-[12px] bg-rose-50 border border-rose-200 text-rose-800 rounded p-2" data-testid="modal-error-message">

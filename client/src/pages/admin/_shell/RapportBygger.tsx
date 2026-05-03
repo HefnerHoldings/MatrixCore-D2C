@@ -132,7 +132,7 @@ function ReportDefinitionDrawer({ open, onClose, onSaved, editing, accentBg }: {
           </div>
           <div>
             <label className="text-[11px] tracking-wider uppercase text-slate-500">Mottakere (komma-separert)</label>
-            <input value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="silje@royal-tan.no, marius@royal-tan.no" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-report-recipients" />
+            <input value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="navn@firma.no, ekstra@firma.no" className="mt-1 w-full text-sm border border-slate-200 rounded-md px-3 py-2" data-testid="input-report-recipients" />
           </div>
 
           {/* Task #653 — kolonne-velger pr. dataSource. Tomt valg = bruk

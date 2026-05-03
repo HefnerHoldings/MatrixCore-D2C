@@ -1086,6 +1086,80 @@ export function registerCustomerPortalRoutes(app: Express) {
     },
   );
 
+  // List plans the customer is allowed to swap to (same product, active only).
+  app.get("/api/customer-portal/subscription/:id/swap-candidates", requireCustomerSession, async (req, res) => {
+    const owned = await loadOwnedSubscription(req, req.params.id);
+    if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+    if (owned.sub.engine !== "internal") return res.json({ candidates: [] });
+    const targets = await subActions.listAllowedSwapTargets(owned.sub.id, "same_product");
+    res.json({
+      candidates: targets.map((p) => ({
+        id: p.id,
+        name: p.name,
+        basePrice: p.basePrice,
+        cycleFrequencyUnit: p.cycleFrequencyUnit,
+        cycleFrequencyValue: p.cycleFrequencyValue,
+        quantityPerDelivery: p.quantityPerDelivery,
+      })),
+    });
+  });
+
+  app.post(
+    "/api/customer-portal/subscription/:id/swap-plan/preview",
+    requireCustomerSession,
+    async (req, res) => {
+      const schema = z.object({ newPlanId: z.string().min(1) });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Mangler newPlanId" });
+      const owned = await loadOwnedSubscription(req, req.params.id);
+      if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+      if (owned.sub.engine !== "internal") {
+        return res.status(400).json({ error: "Dette abonnementet kan ikke endres fra Min side" });
+      }
+      const result = await subActions.previewSwapPlan(owned.sub.id, {
+        newPlanId: parsed.data.newPlanId,
+        scope: "same_product",
+      });
+      if (!result.ok) return res.status(400).json({ error: result.error });
+      res.json(result);
+    },
+  );
+
+  app.post(
+    "/api/customer-portal/subscription/:id/swap-plan",
+    requireCustomerSession,
+    async (req, res) => {
+      const schema = z.object({
+        newPlanId: z.string().min(1),
+        timing: z.enum(["immediate", "at_next_renewal"]).default("at_next_renewal"),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig forespørsel" });
+      const owned = await loadOwnedSubscription(req, req.params.id);
+      if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
+      if (owned.sub.engine !== "internal") {
+        return res.status(400).json({ error: "Dette abonnementet kan ikke endres fra Min side" });
+      }
+      const result = await subActions.swapPlan(owned.sub.id, {
+        newPlanId: parsed.data.newPlanId,
+        timing: parsed.data.timing,
+        scope: "same_product",
+        actor: "customer",
+      });
+      if (!result.ok) return res.status(400).json({ error: result.error });
+      const timingLine = parsed.data.timing === "immediate"
+        ? "Endringen trer i kraft umiddelbart, og vi har trukket fra ubrukt kreditt fra inneværende periode."
+        : "Endringen trer i kraft fra og med din neste leveranse.";
+      sendActionConfirmations(owned.customer, "subscription_swapped", {
+        firstName: firstNameFor(owned.customer),
+        newPlanName: result.newPlanName ?? "ny plan",
+        timingLine,
+        newDate: formatNoDate(result.subscription?.nextBillingAt ?? null),
+      });
+      return res.json({ ok: true, subscription: result.subscription, proration: result.proration });
+    },
+  );
+
   app.post(
     "/api/customer-portal/subscription/:id/change-next-date",
     requireCustomerSession,
@@ -1379,6 +1453,36 @@ export function registerCustomerPortalRoutes(app: Express) {
     }
   });
 
+  app.post("/api/customer-portal/loyalty/preview-redemption", requireCustomerSession, async (req, res) => {
+    try {
+      const orderTotalOre = Number(req.body?.orderTotalOre);
+      const requestedPoints = Number(req.body?.points ?? 0);
+      if (!Number.isFinite(orderTotalOre) || orderTotalOre <= 0) {
+        return res.status(400).json({ error: "orderTotalOre må være et positivt tall" });
+      }
+      const preview = await loyaltySvc.previewRedemption({
+        customerId: req.session.customerId!,
+        orderTotalOre: Math.floor(orderTotalOre),
+        requestedPoints: Math.floor(requestedPoints),
+      });
+      if (!preview) {
+        return res.json({
+          available: false,
+          balance: 0,
+          acceptedPoints: 0,
+          discountOre: 0,
+          maxRedeemableOre: 0,
+          maxRedeemPct: 0,
+          valueOrePerPoint: 0,
+        });
+      }
+      res.json({ available: true, ...preview });
+    } catch (err) {
+      logger.error("CustomerPortal", `loyalty preview failed: ${(err as Error).message}`);
+      res.status(500).json({ error: "Kunne ikke beregne rabatt" });
+    }
+  });
+
   app.post("/api/customer-portal/loyalty/redeem", requireCustomerSession, async (req, res) => {
     try {
       const rewardId = String(req.body.rewardId ?? "").trim();
@@ -1397,6 +1501,35 @@ export function registerCustomerPortalRoutes(app: Express) {
       }
       logger.error("CustomerPortal", `loyalty redeem failed: ${(err as Error).message}`);
       res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  // Task #748 — Intern kreditt-konto. Viser saldo + ledger til kunden.
+  // Innløsning skjer kun via kassen (server/checkout-flyten); det
+  // finnes derfor ingen redeem-endpoint her.
+  app.get("/api/customer-portal/credits", requireCustomerSession, async (req, res) => {
+    try {
+      const customerId = req.session.customerId!;
+      const creditSvc = await import("../services/credit-service");
+      const [balance, ledger] = await Promise.all([
+        creditSvc.getBalance(customerId),
+        creditSvc.listForCustomer(customerId, 100),
+      ]);
+      res.json({
+        balance,
+        currency: "NOK",
+        ledger: ledger.map((row) => ({
+          id: row.id,
+          amount: row.amount,
+          kind: row.kind,
+          note: row.note,
+          orderId: row.orderId,
+          createdAt: row.createdAt,
+        })),
+      });
+    } catch (err) {
+      logger.error("CustomerPortal", `credits fetch failed: ${(err as Error).message}`);
+      res.status(500).json({ error: "Kunne ikke hente kreditt-saldo" });
     }
   });
 
@@ -1923,6 +2056,7 @@ function sendActionConfirmations(
     | "subscription_paused"
     | "subscription_resumed"
     | "subscription_cancelled"
+    | "subscription_swapped"
     | "customer_address_changed",
   variables: Record<string, string>,
 ) {
@@ -1958,6 +2092,7 @@ function buildSmsMessageFor(
     | "subscription_paused"
     | "subscription_resumed"
     | "subscription_cancelled"
+    | "subscription_swapped"
     | "customer_address_changed",
   v: Record<string, string>,
 ): string | null {
@@ -1973,6 +2108,8 @@ function buildSmsMessageFor(
       return `Hei ${firstName}! Abonnementet ditt er aktivt igjen. Neste leveranse: ${v.newDate}. — Royal Tan`;
     case "subscription_cancelled":
       return `Hei ${firstName}! Vi har registrert din oppsigelse. ${v.endingLine} — Royal Tan`;
+    case "subscription_swapped":
+      return `Hei ${firstName}! Du har byttet til ${v.newPlanName}. Neste leveranse: ${v.newDate}. — Royal Tan`;
     case "customer_address_changed":
       return `Hei ${firstName}! Vi har oppdatert leveringsadressen din til ${v.fullAddress}. — Royal Tan`;
     default:

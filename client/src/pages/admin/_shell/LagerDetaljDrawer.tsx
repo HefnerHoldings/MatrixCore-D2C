@@ -46,7 +46,8 @@ export function LagerDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   useEscClose(onClose);
   const r: LagerRecord = record ?? standardRecord;
   const data = getLagerDrawerData(r);
-  const pct = Math.round((r.beholdning / r.maks) * 100);
+  // Guard mot NaN når maks === 0 (nytt produkt uten satt maks-kapasitet).
+  const pct = r.maks > 0 ? Math.round((r.beholdning / r.maks) * 100) : 0;
   const totalt = data.fordeling.reduce((sum, l) => sum + l.antall, 0);
   const innkjopAntall = Math.max(r.maks - r.beholdning, 0);
   return (

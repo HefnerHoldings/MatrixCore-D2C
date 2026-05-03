@@ -4,7 +4,7 @@ import { processAutoPipeline, processContentPlanAutoGeneration, recoverStuckItem
 import { processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing } from "./content-generation";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync, processGscPageMetricsSync, processGa4ChannelMetricsSync, processResendBackupPull } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders } from "./marketing-jobs";
-import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests, processInventorySync, processExpiredCheckouts } from "./ecommerce-jobs";
+import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests, processInventorySync, processExpiredCheckouts, processTryOnCleanup } from "./ecommerce-jobs";
 import { processScheduledRuns } from "./scheduled-runs";
 
 export { processAutoPipeline } from "./content-pipeline";
@@ -191,13 +191,22 @@ async function runQuickTasks(): Promise<void> {
     const { processContentPipelinesJob } = await import("./content-pipelines-runner");
     const { processReportDefinitionsJob } = await import("./report-definitions-runner");
     const { processAutomationFlowsJob } = await import("./automation-flows-runner");
+    // Task #784 — Smart inbox-AI signal-generator. Kjøres maks hvert
+    // 15. min via en intern guard slik at vi ikke spammer (runQuickTasks
+    // ticker hvert 5. min).
+    const { runInboxSignalsTick } = await import("./inbox-signals-tick");
+    // Task #824 — Quiz-konverterings-trakt: 2-timers påminnelse-jobb.
+    // Idempotent via `reminder_sent_at`; plukker maks 50 om gangen.
+    const { processQuizOfferReminders } = await import("../services/quiz-funnel");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
       processAbandonedCartsJob(),
       processExpiredCheckouts(),
+      processTryOnCleanup(),
       processConversionRetry(),
       processReviewRequests(),
+      (await import("./ecommerce-jobs")).processWinbackQueue(),
       processScheduledRuns(),
       processSubscriptionRenewals(new Date(), { triggerSource: "scheduler" }),
       processBehavioralSessionAggregation(),
@@ -212,9 +221,11 @@ async function runQuickTasks(): Promise<void> {
       processContentPipelinesJob(),
       processReportDefinitionsJob(),
       processAutomationFlowsJob(),
+      runInboxSignalsTick(),
+      processQuizOfferReminders(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -338,6 +349,23 @@ async function runDailyTasks(): Promise<void> {
     const { generateMonthlyInvoices } = await import("../services/tenant-billing/invoice-generator");
     // Task #662 — daglig sjekk av novelty-rød andel + auto-regen-suksessrate.
     const { processNoveltyQualityAlerts } = await import("./novelty-quality-alerts");
+    const { expireInactivePoints } = await import("../services/loyalty-service");
+    // Task #786 — daglig generering av re-bestillingsinvitasjoner.
+    const { generateReorderInvitations } = await import("../services/reorder-service");
+    // Task #821 — daglig ECB-kursoppdatering for multi-valuta.
+    const { syncEcbRates } = await import("../services/currency-service");
+    // Task #823 — nattlig inntekts-prognose 30/60/90 dager. Gated på admin_module
+    // toggle `income_forecast` (default off — krever superadmin-aktivering).
+    const { processIncomeForecastTick } = await import("../services/income-forecast");
+    const { evaluateToggle } = await import("../services/feature-toggles");
+    const incomeForecastToggle = await evaluateToggle("admin_module", null, "income_forecast", { isSuperAdmin: false });
+    const incomeForecastTask = incomeForecastToggle.enabled
+      ? processIncomeForecastTick()
+      : Promise.resolve({ fronts: 0, snapshots: 0, failed: 0, skipped: "feature_disabled" as const });
+    // Gated per-front på `replenishment_prediction`-featuren via
+    // isFrontFeatureEnabled-callback'en.
+    const { generateReplenishmentPredictions } = await import("../services/replenishment-service");
+    const { isFrontFeatureEnabled } = await import("../services/front-features");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -357,6 +385,16 @@ async function runDailyTasks(): Promise<void> {
       runQuotaAlertCheck(),
       tenantInvoiceTask,
       processNoveltyQualityAlerts(),
+      expireInactivePoints(),
+      generateReorderInvitations(),
+      syncEcbRates(),
+      incomeForecastTask,
+      generateReplenishmentPredictions({
+        isFrontEnabled: async (frontId) => {
+          if (!frontId) return false;
+          return isFrontFeatureEnabled(frontId, "replenishment_prediction");
+        },
+      }),
     ]);
 
     const tasks = [
@@ -374,6 +412,11 @@ async function runDailyTasks(): Promise<void> {
       "TenantQuotaAlertCheck",
       "TenantMonthlyInvoices",
       "NoveltyQualityAlerts",
+      "LoyaltyExpireInactive",
+      "ReorderInvitations",
+      "EcbRateSync",
+      "IncomeForecast",
+      "ReplenishmentPredictions",
     ];
     const ran: string[] = [];
     const failed: string[] = [];
@@ -529,6 +572,11 @@ let fullSchedulerInterval: NodeJS.Timeout | null = null;
 let quickTasksInterval: NodeJS.Timeout | null = null;
 let hourlyTasksInterval: NodeJS.Timeout | null = null;
 let trackingFlushInterval: NodeJS.Timeout | null = null;
+// Task #774 — Designer-Oversikt: skanner hello-front + alle aktive
+// fronter daglig for `data-design-slot`-oppmerking. Cron + manuell
+// trigger fra admin-knapp.
+let designProgressScanInterval: NodeJS.Timeout | null = null;
+let isDesignProgressScanRunning = false;
 let isTrackingFlushRunning = false;
 let isSchedulerRunning = false;
 let isQuickTasksRunning = false;
@@ -611,6 +659,39 @@ export function startScheduler(intervalMinutes: number = 180): void {
       isTrackingFlushRunning = false;
     }
   }, 60 * 1000);
+
+  // Task #774 — Designer-Oversikt-skann. Kjøres ved oppstart (deploy)
+  // og deretter hver 24. time. Defensivt: scanDesignProgress() kaster
+  // ikke når hello-front er nede; den returnerer bare 0 rader.
+  void (async () => {
+    try {
+      const { scanDesignProgress } = await import("../services/design-progress-scanner");
+      const results = await scanDesignProgress({ updatedBy: null });
+      const totalScanned = results.reduce((s, r) => s + r.scanned, 0);
+      if (totalScanned > 0) {
+        logger.info("DesignProgressScanner", `Startup scan: ${results.length} fronter, ${totalScanned} slots`);
+      }
+    } catch (e: unknown) {
+      logger.warn("DesignProgressScanner", "Startup scan failed", { error: String(e) });
+    }
+  })();
+
+  designProgressScanInterval = setInterval(async () => {
+    if (isDesignProgressScanRunning) return;
+    isDesignProgressScanRunning = true;
+    try {
+      const { scanDesignProgress } = await import("../services/design-progress-scanner");
+      const results = await scanDesignProgress({ updatedBy: null });
+      const totalScanned = results.reduce((s, r) => s + r.scanned, 0);
+      if (totalScanned > 0) {
+        logger.info("DesignProgressScanner", `Daily scan: ${results.length} fronter, ${totalScanned} slots`);
+      }
+    } catch (e: unknown) {
+      logger.warn("DesignProgressScanner", "Daily scan failed", { error: String(e) });
+    } finally {
+      isDesignProgressScanRunning = false;
+    }
+  }, 24 * 60 * 60 * 1000);
 }
 
 export function stopScheduler(): void {
@@ -629,6 +710,10 @@ export function stopScheduler(): void {
   if (trackingFlushInterval) {
     clearInterval(trackingFlushInterval);
     trackingFlushInterval = null;
+  }
+  if (designProgressScanInterval) {
+    clearInterval(designProgressScanInterval);
+    designProgressScanInterval = null;
   }
   logger.info("Scheduler", "Stopped");
 }

@@ -7,17 +7,155 @@ import { db } from "../db";
 import { eq, and, desc } from "drizzle-orm";
 import { payments, paymentProviders } from "@shared/schema/payments";
 import { orders } from "@shared/schema/orders";
+import { paymentEvents } from "@shared/schema/fronts";
+import { decrementStockForOrder, restoreStockForOrder } from "../services/inventory-service";
+import { issueInvoice, markInvoicePaid, creditInvoice } from "../services/billing/invoice-service";
+import { fire as fireTracking } from "../services/tracking-dispatcher";
+import { sql as drizzleSql } from "drizzle-orm";
 import { resolveProvider, getPublishableKey, getProviderPublicConfig } from "../services/payments/registry";
 import { handleStripeEvent } from "../services/payments/stripe-webhook-handler";
 import { handleVippsEvent } from "../services/payments/vipps-webhook-handler";
 import { handleKlarnaEvent } from "../services/payments/klarna-webhook-handler";
 import { KlarnaAdapter } from "../services/payments/klarna-adapter";
+import { KustomAdapter } from "../services/payments/kustom-adapter";
 import { PaymentProviderError } from "../services/payments/payment-provider";
+import { resolveCheckoutProvider, recordCheckoutSuccess } from "../checkout/checkout-provider-resolver";
 import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { asyncHandler } from "./shared";
 
 const TAG = "PaymentsRoutes";
+
+// Task #753 — Kustom event-dispatch (mirrors Vipps captured/failed/cancelled/refunded).
+async function handleKustomEvent(
+  eventType: string,
+  sessionRef: string | null,
+  merchantRef: string | null,
+  eventAmount: number | null,
+  frontId: string | null,
+): Promise<{ handled: boolean }> {
+  if (!sessionRef && !merchantRef) return { handled: false };
+  // Kustom-webhooks kan identifisere ordren enten via session_id (vår
+  // providerCheckoutSessionId) eller via merchant `reference` (vår
+  // providerPaymentIntentId). Slå opp på begge for å være robust.
+  const conditions = [];
+  if (sessionRef) conditions.push(eq(payments.providerCheckoutSessionId, sessionRef));
+  if (merchantRef) conditions.push(eq(payments.providerPaymentIntentId, merchantRef));
+  const orExpr = conditions.length === 1 ? conditions[0] : drizzleSql`(${conditions[0]} OR ${conditions[1]})`;
+  const [row] = await db.select().from(payments).where(
+    and(eq(payments.provider, "kustom"), orExpr),
+  ).limit(1);
+  if (!row) {
+    logger.info(TAG, `kustom event ${eventType} for ukjent ref session=${sessionRef} merchant=${merchantRef}`);
+    return { handled: false };
+  }
+  const lookupRef = sessionRef ?? merchantRef ?? row.providerCheckoutSessionId ?? "";
+
+  const isSuccess = eventType === "payment.succeeded" || eventType === "session.completed" || eventType === "payment.captured";
+  const isFailed = eventType === "payment.failed";
+  const isCancelled = eventType === "payment.cancelled" || eventType === "session.cancelled";
+  const isRefunded = eventType === "payment.refunded" || eventType === "refund.succeeded";
+
+  if (isSuccess) {
+    const terminal = ["succeeded", "refunded", "partially_refunded", "failed", "cancelled"];
+    if (terminal.includes(row.status)) return { handled: true };
+    await db.update(payments).set({ status: "succeeded", updatedAt: new Date() }).where(eq(payments.id, row.id));
+    try { await recordCheckoutSuccess(row.frontId ?? frontId, "kustom"); }
+    catch (err: unknown) { logger.error(TAG, `recordCheckoutSuccess feilet`, { error: String(err) }); }
+    if (!row.orderId) return { handled: true };
+
+    await db.update(orders).set({
+      paymentStatus: "paid",
+      status: drizzleSql`CASE WHEN ${orders.status} IN ('pending', 'awaiting_payment') THEN 'paid' ELSE ${orders.status} END`,
+    }).where(eq(orders.id, row.orderId));
+
+    if (row.invoiceId) {
+      try { await markInvoicePaid(row.invoiceId, Number(row.amount), `kustom:${lookupRef}`); }
+      catch (err: unknown) { logger.error(TAG, `markInvoicePaid feilet`, { invoiceId: row.invoiceId, error: String(err) }); }
+    } else {
+      const [order] = await db.select({
+        id: orders.id, deliveryMethod: orders.deliveryMethod,
+      }).from(orders).where(eq(orders.id, row.orderId)).limit(1);
+      if (order && (order.deliveryMethod ?? "portal_only") !== "email") {
+        try {
+          const issued = await issueInvoice(order.id);
+          await db.update(payments).set({ invoiceId: issued.invoice.id, updatedAt: new Date() })
+            .where(eq(payments.id, row.id));
+          await markInvoicePaid(issued.invoice.id, Number(row.amount), `kustom:${lookupRef}`);
+        } catch (err: unknown) {
+          logger.error(TAG, `issueInvoice feilet`, { orderId: order.id, error: String(err) });
+        }
+      }
+    }
+
+    for (const eventKind of ["purchase_pixel", "purchase_capi"] as const) {
+      try {
+        await fireTracking({
+          orderId: row.orderId,
+          eventKind,
+          payload: {
+            orderId: row.orderId,
+            amount: Number(row.amount),
+            currency: row.currency,
+            provider: "kustom",
+            paymentIntentId: lookupRef,
+          },
+        });
+      } catch (err: unknown) {
+        logger.error(TAG, `tracking-dispatcher feilet`, { orderId: row.orderId, eventKind, error: String(err) });
+      }
+    }
+
+    try { await decrementStockForOrder(row.orderId); }
+    catch (err: unknown) { logger.error(TAG, `decrementStockForOrder feilet`, { orderId: row.orderId, error: String(err) }); }
+    return { handled: true };
+  }
+
+  if (isFailed) {
+    await db.update(payments).set({
+      status: "failed",
+      failureCode: "kustom_failed",
+      failureMessage: eventType,
+      updatedAt: new Date(),
+    }).where(eq(payments.id, row.id));
+    if (row.orderId) {
+      await db.update(orders).set({ paymentStatus: "psp_failed" }).where(eq(orders.id, row.orderId));
+    }
+    return { handled: true };
+  }
+
+  if (isCancelled) {
+    await db.update(payments).set({ status: "cancelled", updatedAt: new Date() }).where(eq(payments.id, row.id));
+    return { handled: true };
+  }
+
+  if (isRefunded) {
+    const refundAmount = eventAmount ?? Number(row.amount) - Number(row.refundedAmount);
+    const newRefunded = Math.min(Number(row.refundedAmount) + refundAmount, Number(row.amount));
+    const isFull = newRefunded >= Number(row.amount);
+    await db.update(payments).set({
+      refundedAmount: newRefunded,
+      status: isFull ? "refunded" : "partially_refunded",
+      updatedAt: new Date(),
+    }).where(eq(payments.id, row.id));
+    if (row.orderId) {
+      await db.update(orders).set({
+        paymentStatus: isFull ? "refunded" : "partially_refunded",
+      }).where(eq(orders.id, row.orderId));
+    }
+    if (isFull && row.invoiceId) {
+      try { await creditInvoice(row.invoiceId, `Kustom full refund ${lookupRef}`); }
+      catch (err: unknown) { logger.error(TAG, `creditInvoice feilet`, { invoiceId: row.invoiceId, error: String(err) }); }
+    }
+    if (isFull && row.orderId) {
+      try { await restoreStockForOrder(row.orderId); }
+      catch (err: unknown) { logger.error(TAG, `restoreStockForOrder feilet`, { orderId: row.orderId, error: String(err) }); }
+    }
+    return { handled: true };
+  }
+
+  return { handled: false };
+}
 
 export function registerPaymentRoutes(app: Express): void {
   // ===================================================================
@@ -123,6 +261,77 @@ export function registerPaymentRoutes(app: Express): void {
   );
 
   // ===================================================================
+  // Webhook — Kustom Checkout. URL: /api/webhooks/kustom/:frontId
+  // Task #753. HMAC-SHA256 signatur i `kustom-signature`-header.
+  // ===================================================================
+  app.post(
+    "/api/webhooks/kustom/:frontId",
+    asyncHandler(async (req: Request, res: Response) => {
+      const frontIdParam = req.params.frontId;
+      const frontId = frontIdParam === "default" ? null : frontIdParam;
+      const signature = (req.headers["kustom-signature"] as string | undefined)
+        ?? (req.headers["x-kustom-signature"] as string | undefined);
+      if (!signature) {
+        res.status(400).json({ ok: false, error: "missing kustom-signature header" });
+        return;
+      }
+      let provider;
+      try {
+        provider = await resolveProvider(frontId, "kustom");
+      } catch (err: unknown) {
+        const code = err instanceof PaymentProviderError ? err.code : "unknown";
+        logger.error(TAG, `kustom webhook resolve failed`, { frontId, code, error: String(err) });
+        res.status(503).json({ ok: false, error: code });
+        return;
+      }
+      if (!(provider instanceof KustomAdapter)) {
+        res.status(503).json({ ok: false, error: "kustom_provider_invalid" });
+        return;
+      }
+      const rawBody = req.rawBody as Buffer | string | undefined;
+      if (!rawBody) {
+        res.status(400).json({ ok: false, error: "raw body unavailable" });
+        return;
+      }
+      let verified;
+      try {
+        verified = provider.verifyWebhook(rawBody, signature);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.error(TAG, `kustom webhook signature failed`, { frontId, error: msg });
+        res.status(400).json({ ok: false, error: "signature_invalid" });
+        return;
+      }
+
+      const evtData = verified.data as { session_id?: string; reference?: string; amount?: number } | undefined;
+      const sessionRef = evtData?.session_id ?? null;
+      const merchantRef = evtData?.reference ?? null;
+      const eventType = verified.eventType;
+
+      try {
+        await db.insert(paymentEvents).values({
+          frontId,
+          paymentMethodCode: "kustom",
+          eventType,
+          providerEventId: verified.eventId,
+          reference: sessionRef ?? merchantRef,
+          rawPayload: verified.data as Record<string, unknown>,
+        });
+      } catch (err: unknown) {
+        const msg = String(err);
+        if (msg.includes("payment_events_provider_event_uq") || msg.includes("duplicate key")) {
+          res.json({ ok: true, deduped: true, eventType, eventId: verified.eventId });
+          return;
+        }
+        throw err;
+      }
+
+      const result = await handleKustomEvent(eventType, sessionRef, merchantRef, evtData?.amount ?? null, frontId);
+      res.json({ ok: true, eventType, eventId: verified.eventId, ...result });
+    }),
+  );
+
+  // ===================================================================
   // Webhook — Klarna. URL: /api/webhooks/klarna/:frontId
   // Signatur: shared bearer-token i `Authorization`-header.
   // ===================================================================
@@ -187,13 +396,15 @@ export function registerPaymentRoutes(app: Express): void {
   // ===================================================================
   const pspSessionSchema = z.object({
     orderId: z.string(),
-    // Hvilken PSP kunden valgte i checkout. Stripe støtter både intent
-    // (Elements/PaymentIntent) og redirect (Checkout Session). Vipps og
-    // Klarna er redirect-only — vi tvinger mode=redirect for dem under.
-    provider: z.enum(["stripe", "vipps", "klarna"]).default("stripe"),
+    // Stripe støtter intent + redirect; Vipps/Klarna/Kustom/Vipps Senere er redirect-only.
+    provider: z.enum(["stripe", "vipps", "klarna", "kustom", "vipps_senere"]).default("stripe"),
     mode: z.enum(["intent", "redirect"]).default("intent"),
     successUrl: z.string().url().optional(),
     cancelUrl: z.string().url().optional(),
+    // Task #822 — valgt BNPL-metode. Brukes til å snevre Klarnas
+    // allowed_payment_methods og til å persistere bnplMethod i
+    // payments.metadata for BNPL-puls-rapporten.
+    bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
   });
   app.post(
     "/api/checkout/psp-session",
@@ -210,10 +421,18 @@ export function registerPaymentRoutes(app: Express): void {
       }
 
       try {
-        const providerKey = parsed.data.provider;
-        const provider = await resolveProvider(order.frontId ?? null, providerKey);
-        // Vipps og Klarna har ingen "intent"-flyt — initiate-payment /
-        // checkout-create returnerer alltid en redirect-URL.
+        let providerKey = parsed.data.provider;
+        // Task #753: Vipps Checkout-trafikk rutes til Kustom når
+        // fronten er migrert. Vipps Recurring (subscriptions) går ikke
+        // via dette endepunktet og er uberørt.
+        let provider;
+        if (providerKey === "vipps") {
+          const resolved = await resolveCheckoutProvider(order.frontId ?? null);
+          provider = resolved.provider;
+          if (resolved.configuredProvider === "kustom") providerKey = "kustom";
+        } else {
+          provider = await resolveProvider(order.frontId ?? null, providerKey);
+        }
         const effectiveMode = providerKey === "stripe" ? parsed.data.mode : "redirect";
         const amount = Number(order.orderValue ?? 0);
         if (amount <= 0) {
@@ -237,6 +456,29 @@ export function registerPaymentRoutes(app: Express): void {
             const frontIdSegment = order.frontId ?? "default";
             sessionMetadata.pushUrl =
               `${req.protocol}://${req.get("host")}/api/webhooks/klarna/${encodeURIComponent(frontIdSegment)}`;
+          }
+          // Task #822 — revaliderer kundens BNPL-valg mot front_bnpl_config +
+          // bnpl_methods-feature før det forwardes. Ugyldige verdier ignoreres
+          // stille (Klarna faller tilbake til full per-front-liste).
+          if (parsed.data.bnplMethod) {
+            try {
+              const { evaluateBnplForCheckout } = await import("../services/bnpl-config");
+              const { isFrontFeatureEnabled } = await import("../services/front-features");
+              const featureOn = order.frontId ? await isFrontFeatureEnabled(order.frontId, "bnpl_methods") : false;
+              if (featureOn && order.frontId) {
+                const eligible = await evaluateBnplForCheckout({
+                  frontId: order.frontId,
+                  orderTotalMinor: amount,
+                  orderLines: 0,
+                  segments: order.customerId ? ["authed"] : [],
+                });
+                if (eligible.some((o) => o.method === parsed.data.bnplMethod)) {
+                  sessionMetadata.bnplMethod = parsed.data.bnplMethod;
+                }
+              }
+            } catch {
+              // fail-open — bnplMethod-metadata droppes ved feil
+            }
           }
           const session = await provider.createCheckoutSession({
             orderId: order.id,
@@ -303,7 +545,7 @@ export function registerPaymentRoutes(app: Express): void {
       const frontId = (req.query.frontId as string) || req.front?.front?.id || null;
       // Sjekk om hver PSP er konfigurert ved å se etter en aktiv provider-rad
       // (front-spesifikk med fallback til null-frontId).
-      async function isConfigured(provider: "stripe" | "vipps" | "klarna"): Promise<boolean> {
+      async function isConfigured(provider: "stripe" | "vipps" | "klarna" | "kustom"): Promise<boolean> {
         try {
           await resolveProvider(frontId, provider);
           return true;
@@ -311,20 +553,38 @@ export function registerPaymentRoutes(app: Express): void {
           return false;
         }
       }
-      const [stripeOk, vippsOk, klarnaOk] = await Promise.all([
+      const [stripeOk, vippsOk, klarnaOk, kustomOk] = await Promise.all([
         isConfigured("stripe"),
         isConfigured("vipps"),
         isConfigured("klarna"),
+        isConfigured("kustom"),
       ]);
       const publishableKey = stripeOk
         ? await getPublishableKey(frontId, "stripe").catch(() => null)
         : null;
+      // Task #753: rapporter aktiv checkout-provider for fronten slik at
+      // storefront kan velge riktig knapp uten å stole på provider-navn.
+      let activeCheckoutProvider: "vipps_checkout" | "kustom" = "vipps_checkout";
+      try {
+        const r = await resolveCheckoutProvider(frontId);
+        activeCheckoutProvider = r.configuredProvider;
+      } catch { /* ignore */ }
+      // Når en front er migrert til Kustom (activeCheckoutProvider="kustom"),
+      // behandler routingen i /api/checkout/psp-session paymentMethod="vipps"
+      // som en Kustom-redirect. Storefront-knappen for "Vipps Checkout" skal
+      // derfor være tilgjengelig så lenge enten Vipps _eller_ Kustom er
+      // konfigurert — vippsCheckoutAvailable speiler dette eksplisitt slik
+      // at klienten ikke skjuler knappen på en Kustom-only front.
+      const vippsCheckoutAvailable =
+        vippsOk || (activeCheckoutProvider === "kustom" && kustomOk);
       res.json({
         ok: true,
         frontId,
         stripe: { configured: stripeOk, publishableKey },
-        vipps: { configured: vippsOk },
+        vipps: { configured: vippsOk, checkoutAvailable: vippsCheckoutAvailable },
         klarna: { configured: klarnaOk },
+        kustom: { configured: kustomOk },
+        activeCheckoutProvider,
       });
     }),
   );
@@ -518,7 +778,7 @@ export function registerPaymentRoutes(app: Express): void {
   const upsertProviderSchema = z.object({
     id: z.string().optional(),
     frontId: z.string().nullable().optional(),
-    provider: z.enum(["stripe", "vipps", "klarna"]).default("stripe"),
+    provider: z.enum(["stripe", "vipps", "klarna", "kustom"]).default("stripe"),
     mode: z.enum(["test", "live"]).default("test"),
     accountLabel: z.string().optional().nullable(),
     publishableKey: z.string().optional().nullable(),

@@ -1,0 +1,17 @@
+{
+  "startedAt": "2026-05-03T06:44:11.464Z",
+  "finishedAt": "2026-05-03T06:44:11.469Z",
+  "mode": "dry-run",
+  "roots": [
+    "/tmp/logs",
+    "logs",
+    "var/log"
+  ],
+  "filesScanned": 0,
+  "filesWithFindings": 0,
+  "totalFindings": 0,
+  "byKind": {},
+  "files": [],
+  "examples": [],
+  "ioErrors": []
+}

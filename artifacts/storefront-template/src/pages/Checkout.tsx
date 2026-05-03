@@ -1,65 +1,582 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
-import { isFeatureDisabled, type CheckoutDraftResponse } from "@matrixcore/storefront-sdk";
+import {
+  isFeatureDisabled,
+  type CheckoutDraftResponse,
+  type FrontCapabilities,
+} from "@matrixcore/storefront-sdk";
+import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
+import { DesignSlot } from "@/components/DesignSlot";
+import { useBundles } from "@/hooks/useBundles";
+import {
+  getCart,
+  removeCartLine,
+  clearCart,
+  addBundleToCart,
+  type CartSnapshot,
+} from "@/lib/cart";
+
+function fmt(minor: number, currency = "NOK"): string {
+  return `${(minor / 100).toFixed(2)} ${currency}`;
+}
+
+interface RedeemPreview {
+  available: boolean;
+  balance: number;
+  acceptedPoints: number;
+  discountOre: number;
+  maxRedeemableOre: number;
+  maxRedeemPct: number;
+  valueOrePerPoint: number;
+}
+
+interface DiscountApplied {
+  code: string;
+  discountAmount: number;
+  freeShipping: boolean;
+}
 
 export default function Checkout() {
   const [draft, setDraft] = useState<CheckoutDraftResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [disabled, setDisabled] = useState(false);
+  const [cart, setCart] = useState<CartSnapshot>(() => getCart());
+  const { bundles: suggestedBundles } = useBundles();
+  const [, setLocation] = useLocation();
+  const [caps, setCaps] = useState<FrontCapabilities | null>(null);
+  const [points, setPoints] = useState(0);
+  const [preview, setPreview] = useState<RedeemPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  // Rabattkode-state: rå input + preview-resultatet fra /apply.
+  const [discountInput, setDiscountInput] = useState("");
+  const [discount, setDiscount] = useState<DiscountApplied | null>(null);
+  const [discountError, setDiscountError] = useState<string | null>(null);
+  const [discountBusy, setDiscountBusy] = useState(false);
+  // Pre-applied kode fra Quiz-trakten — ligger i sessionStorage og
+  // skal automatisk fylle ut feltet og forsøke å validere én gang
+  // når komponenten mounter.
+  const [pendingQuizCode, setPendingQuizCode] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try { return sessionStorage.getItem("mc_pending_discount_code"); } catch { return null; }
+  });
+
+  useEffect(() => { setCart(getCart()); }, []);
+  useEffect(() => {
+    if (!pendingQuizCode) return;
+    setDiscountInput(pendingQuizCode);
+    try { sessionStorage.removeItem("mc_pending_discount_code"); } catch { /* ignorer */ }
+  }, [pendingQuizCode]);
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof (sdk as { getCapabilities?: () => Promise<FrontCapabilities> }).getCapabilities === "function") {
+      (sdk as { getCapabilities: () => Promise<FrontCapabilities> })
+        .getCapabilities()
+        .then((c) => !cancelled && setCaps(c))
+        .catch(() => { /* express-blokken faller bort hvis capabilities mangler */ });
+    }
+    return () => { cancelled = true; };
+  }, []);
+
+  const expressEnabled =
+    caps != null &&
+    caps.features.express_checkout !== false &&
+    caps.features.invoice_only !== true;
+
+  const orderTotalOre = cart.totalMinor || 0;
+
+  // Task #822 — BNPL-metoder fra /api/checkout/policy (filtrert per beløp).
+  interface BnplOption { method: string; label: string; minOrderMinor: number; maxOrderMinor: number; installmentMonths: number; monthlyEstimateMinor: number | null }
+  const [bnplOptions, setBnplOptions] = useState<BnplOption[]>([]);
+  const [selectedBnpl, setSelectedBnpl] = useState<string | null>(null);
+  useEffect(() => {
+    if (orderTotalOre <= 0 || !caps?.frontId) {
+      setBnplOptions([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/checkout/policy?frontId=${encodeURIComponent(caps.frontId!)}&orderTotalMinor=${orderTotalOre}&orderLines=${cart.lines.length}`,
+          { credentials: "include" },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { bnplMethods?: BnplOption[] };
+        if (!cancelled) setBnplOptions(Array.isArray(data.bnplMethods) ? data.bnplMethods : []);
+      } catch {
+        if (!cancelled) setBnplOptions([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [caps?.frontId, orderTotalOre, cart.lines.length]);
+
+  // Auto-apply pending Quiz-trakt-kode når kurven har minst én linje.
+  // Bruker `discount`-state og `pendingQuizCode` som guards så vi bare
+  // kaller serveren én gang.
+  useEffect(() => {
+    if (!pendingQuizCode) return;
+    if (orderTotalOre <= 0) return;
+    if (discount !== null || discountBusy) return;
+    void applyDiscount(pendingQuizCode).then(() => setPendingQuizCode(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingQuizCode, orderTotalOre]);
+
+  useEffect(() => {
+    if (orderTotalOre <= 0) {
+      setPreview(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/customer-portal/loyalty/preview-redemption", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderTotalOre, points }),
+        });
+        if (!res.ok) {
+          if (!cancelled) setPreviewError(res.status === 401 ? "Logg inn for å bruke poeng" : "Kunne ikke hente saldo");
+          return;
+        }
+        const data = (await res.json()) as RedeemPreview;
+        if (!cancelled) {
+          setPreview(data);
+          setPreviewError(null);
+        }
+      } catch {
+        if (!cancelled) setPreviewError("Kunne ikke hente saldo");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [points, orderTotalOre]);
+
+  // Preview-validering mot /api/discount-codes/apply (ingen innløsning).
+  async function applyDiscount(codeOverride?: string) {
+    const override = typeof codeOverride === "string" ? codeOverride : undefined;
+    const code = (override ?? discountInput).trim();
+    if (!code) return;
+    setDiscountBusy(true);
+    setDiscountError(null);
+    try {
+      // Scope-validering på serveren matcher mot product UUID — bruk
+      // productId fra cart-linjen og fall tilbake til SKU bare for eldre
+      // (bundle-) linjer som ikke har lagret produkt-id.
+      const productIds = cart.lines
+        .map((l) => l.productId ?? l.sku)
+        .filter((s): s is string => !!s);
+      const res = await fetch("/api/discount-codes/apply", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          orderAmount: orderTotalOre,
+          frontId: caps?.frontId ?? null,
+          productIds,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok: boolean;
+        code?: string;
+        discountAmount?: number;
+        freeShipping?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setDiscount(null);
+        setDiscountError(data.error ?? "Ugyldig rabattkode");
+        return;
+      }
+      setDiscount({
+        code: data.code ?? code.toUpperCase(),
+        discountAmount: data.discountAmount ?? 0,
+        freeShipping: data.freeShipping ?? false,
+      });
+    } catch {
+      setDiscount(null);
+      setDiscountError("Kunne ikke validere rabattkode");
+    } finally {
+      setDiscountBusy(false);
+    }
+  }
+
+  function clearDiscount() {
+    setDiscount(null);
+    setDiscountError(null);
+    setDiscountInput("");
+  }
 
   async function startDraft() {
     setBusy(true);
     setError(null);
     try {
+      const lines = cart.lines.length > 0
+        ? cart.lines.map((l) => ({
+            productId: l.sku,
+            qty: l.qty,
+            unitPriceMinor: l.unitPriceMinor ?? 0,
+            bundleId: l.fromBundleId ?? null,
+            bundleSku: l.fromBundleSku ?? null,
+            bundleInstanceId: l.fromBundleInstanceId ?? null,
+          }))
+        : [{ productId: "demo-product", qty: 1, unitPriceMinor: 19900 }];
       const d = await sdk.createCheckoutDraft({
-        lines: [{ productId: "demo-product", qty: 1, unitPriceMinor: 19900 }],
+        lines,
         customer: {},
+        discountCode: discount?.code ?? null,
+        bnplMethod: selectedBnpl as "klarna_pay_later" | "klarna_pay_over_time" | "vipps_senere" | null,
       });
       setDraft(d);
-    } catch (e) {
-      if (isFeatureDisabled(e, "checkout")) {
-        setDisabled(true);
-      } else {
-        setError(String(e));
+      if (cart.lines.length > 0) {
+        clearCart();
+        setCart(getCart());
       }
+    } catch (e) {
+      if (isFeatureDisabled(e, "checkout")) setDisabled(true);
+      else setError(String(e));
     } finally {
       setBusy(false);
     }
+  }
+
+  function removeLine(id: string) {
+    removeCartLine(id);
+    setCart(getCart());
+  }
+
+  function onAddSuggestedBundle(b: BundleViewModel) {
+    addBundleToCart({
+      bundleId: b.id,
+      bundleSku: b.bundleSku,
+      bundlePriceMinor: b.bundlePriceMinor ?? null,
+      components: b.components.map((c) => ({
+        componentSku: c.componentSku,
+        quantity: c.quantity,
+        name: c.name ?? null,
+        unitPriceMinor: c.unitPriceMinor ?? null,
+      })),
+    });
+    setCart(getCart());
+    setLocation("/kasse");
   }
 
   if (disabled) {
     return (
       <section>
         <h1>Kassen</h1>
-        <aside
-          role="status"
-          data-testid="banner-checkout-disabled"
-          style={{
-            border: "1px solid #d9d9d9",
-            background: "#f7f7f5",
-            color: "#444",
-            padding: "0.75rem 1rem",
-            borderRadius: 6,
-            margin: "0.5rem 0",
-          }}
-        >
+        <aside role="status" data-testid="banner-checkout-disabled" style={{ border: "1px solid #d9d9d9", background: "#f7f7f5", color: "#444", padding: "0.75rem 1rem", borderRadius: 6, margin: "0.5rem 0" }}>
           <strong>Kassen er ikke tilgjengelig på denne butikken.</strong>
-          <div style={{ fontSize: "0.9em", opacity: 0.8, marginTop: "0.25rem" }}>
-            Butikken har slått av denne funksjonen.
-          </div>
         </aside>
       </section>
     );
   }
 
+  const maxPts = preview?.available ? Math.floor(preview.maxRedeemableOre / Math.max(1, preview.valueOrePerPoint)) : 0;
+  const accepted = preview?.acceptedPoints ?? 0;
+  const discountOre = preview?.discountOre ?? 0;
+  const codeDiscountOre = discount?.discountAmount ?? 0;
+  const totalAfterOre = Math.max(0, orderTotalOre - discountOre - codeDiscountOre);
+
   return (
-    <section>
+    <section data-testid="page-checkout">
       <h1>Kassen</h1>
-      <button type="button" onClick={startDraft} disabled={busy} data-testid="button-checkout-start">Start checkout-draft</button>
-      {error && <p style={{ color: "crimson" }} data-testid="text-checkout-error">{error}</p>}
-      {draft && <pre data-testid="text-checkout-draft">{JSON.stringify(draft, null, 2)}</pre>}
-      <p><em>Submit krever fortsatt legacy /api/order/create — se docs/architecture/14-front-vs-admin.md.</em></p>
+      <DesignSlot id="checkout-trust" label="Kasse-trust-strip" hint="Trygghets-elementer (sikker betaling, fri retur, kontakt)." />
+      {expressEnabled && (
+        <DesignSlot id="checkout-express" label="Express-betaling" hint="Vipps / Apple Pay-knapper øverst i kassen.">
+          <CheckoutExpressBlock />
+        </DesignSlot>
+      )}
+
+      <DesignSlot id="checkout-cart" label="Kurv" hint="Linjer i kurven med pris og fjern-knapp.">
+      {cart.lines.length > 0 ? (
+        <div data-testid="block-cart">
+          <h2>Din kurv</h2>
+          <ul data-testid="list-cart-lines" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {cart.lines.map((l) => (
+              <li key={l.id} data-testid={`row-cart-${l.id}`} style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #eee", padding: "0.4rem 0" }}>
+                <span>
+                  {l.name ?? l.sku} × {l.qty}
+                  {l.fromBundleSku && (
+                    <em data-testid={`text-cart-from-bundle-${l.id}`} style={{ marginLeft: 8, color: "#475569", fontSize: "0.85em" }}>
+                      (bundle {l.fromBundleSku})
+                    </em>
+                  )}
+                </span>
+                <span>
+                  <span data-testid={`text-cart-line-price-${l.id}`} style={{ marginRight: 12 }}>
+                    {fmt((l.unitPriceMinor ?? 0) * l.qty)}
+                  </span>
+                  <button type="button" data-testid={`button-cart-remove-${l.id}`} onClick={() => removeLine(l.id)}>Fjern</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p>
+            <strong data-testid="text-cart-total">Sum: {fmt(cart.totalMinor)}</strong>
+          </p>
+        </div>
+      ) : (
+        <p data-testid="text-cart-empty"><em>Kurven er tom.</em></p>
+      )}
+      </DesignSlot>
+
+      <DesignSlot id="checkout-loyalty" label="Lojalitet" hint="Slider for å løse inn poeng som rabatt.">
+      {cart.lines.length > 0 && preview?.available ? (
+        <article data-testid="card-loyalty-redeem" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
+          <h2 style={{ margin: 0 }}>Bruk lojalitetspoeng</h2>
+          <p style={{ margin: "0.25rem 0 0.75rem", fontSize: "0.9em", opacity: 0.8 }}>
+            Saldo: <strong data-testid="text-loyalty-balance">{preview.balance} poeng</strong>{" "}
+            · maks {preview.maxRedeemPct}% av ordren
+          </p>
+          <input
+            type="range"
+            min={0}
+            max={Math.min(preview.balance, maxPts)}
+            step={10}
+            value={points}
+            onChange={(e) => setPoints(Number(e.target.value))}
+            style={{ width: "100%" }}
+            data-testid="slider-loyalty-points"
+            aria-label="Poeng å bruke"
+          />
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85em" }}>
+            <span data-testid="text-points-current">
+              {accepted} poeng = {(discountOre / 100).toFixed(2)} kr rabatt
+            </span>
+            <span data-testid="text-points-max">{Math.min(preview.balance, maxPts)}</span>
+          </div>
+        </article>
+      ) : previewError && cart.lines.length > 0 ? (
+        <p data-testid="text-loyalty-unavailable" style={{ fontSize: "0.9em", opacity: 0.7 }}>{previewError}</p>
+      ) : null}
+      </DesignSlot>
+
+      <DesignSlot id="checkout-discount" label="Rabattkode" hint="Kunden kan løse inn en kampanjekode.">
+        <article data-testid="card-discount-code" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
+          <h2 style={{ margin: 0 }}>Rabattkode</h2>
+          <div style={{ display: "flex", gap: 8, marginTop: "0.5rem", flexWrap: "wrap" }}>
+            <input
+              type="text"
+              value={discountInput}
+              onChange={(e) => setDiscountInput(e.target.value)}
+              placeholder="F.eks. VELKOMMEN10"
+              data-testid="input-discount-code"
+              aria-label="Rabattkode"
+              disabled={discountBusy || discount !== null}
+              style={{ flex: 1, minWidth: 180, padding: "6px 10px", borderRadius: 4, border: "1px solid #ccc" }}
+            />
+            {discount === null ? (
+              <button
+                type="button"
+                onClick={applyDiscount}
+                disabled={discountBusy || discountInput.trim().length === 0}
+                data-testid="button-apply-discount"
+              >
+                {discountBusy ? "Validerer…" : "Bruk kode"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={clearDiscount}
+                data-testid="button-remove-discount"
+              >
+                Fjern
+              </button>
+            )}
+          </div>
+          {discount && (
+            <p data-testid="text-discount-applied" style={{ color: "#117a3a", marginTop: "0.5rem", marginBottom: 0 }}>
+              Koden <strong>{discount.code}</strong> er anvendt
+              {discount.freeShipping ? " (inkluderer fri frakt)" : ""}.
+            </p>
+          )}
+          {discountError && (
+            <p data-testid="text-discount-error" style={{ color: "crimson", marginTop: "0.5rem", marginBottom: 0 }}>
+              {discountError}
+            </p>
+          )}
+        </article>
+      </DesignSlot>
+
+      <DesignSlot id="checkout-totals" label="Totaler" hint="Sum-radene før knappen.">
+      {cart.lines.length > 0 && (
+        <dl data-testid="list-totals" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <dt>Sum varer</dt>
+            <dd data-testid="text-total-gross">{(orderTotalOre / 100).toFixed(2)} kr</dd>
+          </div>
+          {discountOre > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
+              <dt>Poeng-rabatt</dt>
+              <dd data-testid="text-total-discount">−{(discountOre / 100).toFixed(2)} kr</dd>
+            </div>
+          )}
+          {discount && codeDiscountOre > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
+              <dt>Rabattkode {discount.code}</dt>
+              <dd data-testid="text-total-code-discount">−{(codeDiscountOre / 100).toFixed(2)} kr</dd>
+            </div>
+          )}
+          {discount?.freeShipping && (
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
+              <dt>Frakt</dt>
+              <dd data-testid="text-total-free-shipping">Fri frakt</dd>
+            </div>
+          )}
+          <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, marginTop: "0.25rem" }}>
+            <dt>Å betale</dt>
+            <dd data-testid="text-total-net">{(totalAfterOre / 100).toFixed(2)} kr</dd>
+          </div>
+        </dl>
+      )}
+      </DesignSlot>
+
+      <DesignSlot id="checkout-bnpl" label="Delbetaling og senere" hint="BNPL-valg: Klarna pay_later/pay_over_time + Vipps Senere.">
+        {bnplOptions.length > 0 && (
+          <article data-testid="card-bnpl" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
+            <h2 style={{ margin: 0 }}>Betal senere eller del opp</h2>
+            <p style={{ margin: "0.25rem 0 0.75rem", fontSize: "0.85em", opacity: 0.75 }}>
+              Velg en delbetalingsmetode. Endelig godkjenning skjer hos leverandøren.
+            </p>
+            <ul data-testid="list-bnpl-options" style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 6 }}>
+              {bnplOptions.map((o) => (
+                <li key={o.method}>
+                  <label data-testid={`option-bnpl-${o.method}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", border: "1px solid #d9d9d9", borderRadius: 4, padding: "8px 12px", cursor: "pointer" }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <input
+                        type="radio"
+                        name="bnpl-method"
+                        value={o.method}
+                        checked={selectedBnpl === o.method}
+                        onChange={() => setSelectedBnpl(o.method)}
+                        data-testid={`input-bnpl-${o.method}`}
+                      />
+                      <strong>{o.label}</strong>
+                      {o.method === "vipps_senere" && (
+                        <em data-testid={`badge-bnpl-stub-${o.method}`} style={{ fontSize: "0.75em", color: "#a16207", background: "#fef3c7", padding: "2px 6px", borderRadius: 3 }}>
+                          kommer snart
+                        </em>
+                      )}
+                    </span>
+                    {o.monthlyEstimateMinor != null && o.installmentMonths > 0 && (
+                      <span data-testid={`text-bnpl-monthly-${o.method}`} style={{ fontSize: "0.85em", color: "#374151" }}>
+                        ca. {(o.monthlyEstimateMinor / 100).toFixed(0)} kr/mnd × {o.installmentMonths}
+                      </span>
+                    )}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            {selectedBnpl === "vipps_senere" && (
+              <p data-testid="text-bnpl-vipps-stub" style={{ marginTop: 8, fontSize: "0.85em", color: "#a16207" }}>
+                Vipps Senere er ikke åpnet for vår merchant ennå. Velg en annen metode for å fullføre nå.
+              </p>
+            )}
+          </article>
+        )}
+      </DesignSlot>
+
+      <DesignSlot id="checkout-submit" label="Send-knapp" hint="Hovedknapp som starter draft og fullføring.">
+        <p style={{ marginTop: "1rem" }}>
+          <button type="button" onClick={startDraft} disabled={busy} data-testid="button-checkout-start">
+            Start checkout-draft
+          </button>
+        </p>
+        {error && <p style={{ color: "crimson" }} data-testid="text-checkout-error">{error}</p>}
+        {draft && <pre data-testid="text-checkout-draft">{JSON.stringify(draft, null, 2)}</pre>}
+      </DesignSlot>
+
+      <DesignSlot id="checkout-bundles" label="Bundle-upsell" hint="Foreslåtte bundles før fullføring.">
+        {suggestedBundles.length > 0 && (
+          <div data-testid="block-checkout-bundles" style={{ marginTop: 24 }}>
+            <BundleBlock bundles={suggestedBundles} heading="Legg til før du fullfører" onAddBundle={onAddSuggestedBundle} />
+          </div>
+        )}
+      </DesignSlot>
+
+      <DesignSlot id="checkout-legal" label="Juridisk note" hint="Lenker til vilkår, retur, personvern under knappen.">
+        <p style={{ marginTop: 16 }}>
+          <em>Submit krever fortsatt legacy /api/order/create — se docs/architecture/14-front-vs-admin.md.</em>
+        </p>
+      </DesignSlot>
     </section>
+  );
+}
+
+// Task #746 — Express-betaling i kassen. Bygger en draft fra eksisterende
+// kurv (her: demo-product-stub i påvente av kurv-state-hooken) og hopper
+// rett til wallet-flyten. Apple Pay vises bare på enheter som støtter
+// PaymentRequest, så vi unngår død-knapp på Android/desktop.
+function CheckoutExpressBlock() {
+  const [busy, setBusy] = useState<"vipps" | "applepay" | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const applePaySupported =
+    typeof window !== "undefined" &&
+    typeof (window as { ApplePaySession?: { canMakePayments?: () => boolean } })
+      .ApplePaySession?.canMakePayments === "function";
+  async function start(provider: "vipps" | "applepay") {
+    setBusy(provider);
+    setMsg(null);
+    setErr(null);
+    try {
+      const draft = await sdk.createCheckoutDraft({
+        lines: [{ productId: "demo-product", qty: 1, unitPriceMinor: 19900 }],
+        customer: {},
+      });
+      setMsg(
+        provider === "vipps"
+          ? `Vipps hurtigkjøp klar — draft ${draft.draftId}.`
+          : `Apple Pay klar — draft ${draft.draftId}.`,
+      );
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <div
+      data-testid="cart-express-checkout"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: "12px 0",
+        borderBottom: "1px solid #eee",
+        marginBottom: 12,
+      }}
+    >
+      <div style={{ fontSize: 12, color: "#666", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+        Hopp over skjemaet
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          onClick={() => start("vipps")}
+          disabled={busy !== null}
+          data-testid="button-cart-express-vipps"
+          style={{ background: "#FF5B24", color: "white", border: 0, padding: "10px 20px", borderRadius: 6, fontWeight: 600, minWidth: 160, cursor: busy ? "default" : "pointer" }}
+        >
+          {busy === "vipps" ? "Kobler til Vipps…" : "Vipps hurtigkjøp"}
+        </button>
+        {applePaySupported && (
+          <button
+            type="button"
+            onClick={() => start("applepay")}
+            disabled={busy !== null}
+            data-testid="button-cart-express-applepay"
+            style={{ background: "black", color: "white", border: 0, padding: "10px 20px", borderRadius: 6, fontWeight: 600, minWidth: 160, cursor: busy ? "default" : "pointer" }}
+          >
+            {busy === "applepay" ? "Apple Pay …" : "Apple Pay"}
+          </button>
+        )}
+      </div>
+      {msg && <p data-testid="text-cart-express-msg" style={{ fontSize: 12, color: "#444", margin: 0 }}>{msg}</p>}
+      {err && <p data-testid="text-cart-express-error" style={{ fontSize: 12, color: "#a33", margin: 0 }}>{err}</p>}
+    </div>
   );
 }

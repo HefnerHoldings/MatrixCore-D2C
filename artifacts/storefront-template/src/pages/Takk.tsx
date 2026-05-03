@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useRoute } from "wouter";
 import { sdk } from "@/lib/sdk";
+import { DesignSlot } from "@/components/DesignSlot";
+import { ReferralShareCard } from "@/components/ReferralShareCard";
 import type { OrderConfirmationResponse } from "@matrixcore/storefront-sdk";
 
 export default function Takk() {
@@ -15,11 +17,179 @@ export default function Takk() {
   if (error) return <div>Fant ikke ordren.</div>;
   if (!order) return <div>Laster ordrebekreftelse …</div>;
   return (
-    <section>
-      <h1>Takk for bestillingen!</h1>
-      <p>Ordrenummer: <strong>{order.orderNumber}</strong></p>
-      <p>Status: {order.status}</p>
-      <p>Total: {(order.totalMinor / 100).toFixed(2)} {order.currency}</p>
+    <section data-testid="page-takk">
+      <DesignSlot id="takk-summary" label="Ordrebekreftelse" hint="Takke-melding + ordre-detaljer.">
+        <h1>Takk for bestillingen!</h1>
+        <p>Ordrenummer: <strong>{order.orderNumber}</strong></p>
+        <p>Status: {order.status}</p>
+        <p>Total: {(order.totalMinor / 100).toFixed(2)} {order.currency}</p>
+      </DesignSlot>
+
+      <DesignSlot id="takk-next-steps" label="Neste steg" hint="Hva skjer videre — sporing, e-post, kontakt." />
+
+      <DesignSlot id="takk-upsell" label="Same-order-upsell" hint="Forslag som kan legges til samme ordre.">
+        <SameOrderUpsell currency={order.currency} orderId={order.orderNumber} />
+      </DesignSlot>
+
+      <DesignSlot id="takk-share" label="Del / referral" hint="Inviter venner / del på sosiale medier.">
+        <ReferralCardForOrder
+          orderId={order.orderId}
+          referralToken={order.referralToken}
+          referralCode={order.referralCode}
+          firstName={order.customer.firstName}
+        />
+      </DesignSlot>
     </section>
+  );
+}
+
+function ReferralCardForOrder({
+  orderId,
+  referralToken,
+  referralCode,
+  firstName,
+}: { orderId: string; referralToken?: string; referralCode?: string; firstName: string }) {
+  // Task #805 — verve-koden er nå opprettet permanent ved ordre-fullføring
+  // og kommer i ordrebekreftelses-responsen. Vi bruker den direkte når den
+  // finnes; ellers faller vi tilbake til /referral/me-kallet (gamle ordrer
+  // før hooken, eller ordrer uten kjent kunde-id).
+  const [code, setCode] = useState<string | null>(referralCode ?? null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (referralCode) {
+      setCode(referralCode);
+      return;
+    }
+    if (!referralToken) {
+      setError("missing-token");
+      return;
+    }
+    let cancelled = false;
+    sdk.getMyReferralCode(orderId, referralToken)
+      .then((r) => { if (!cancelled) setCode(r.code); })
+      .catch((e) => { if (!cancelled) setError(String(e)); });
+    return () => { cancelled = true; };
+  }, [orderId, referralToken, referralCode]);
+  if (error) {
+    return <p data-testid="text-referral-unavailable" style={{ fontSize: 12, color: "#888" }}>Verve-kode er ikke tilgjengelig for denne ordren ennå.</p>;
+  }
+  if (!code) return <p data-testid="text-referral-loading" style={{ fontSize: 12, color: "#888" }}>Henter verve-kode …</p>;
+  return <ReferralShareCard code={code} firstName={firstName} />;
+}
+
+// Task #746 — Same-order-add. Anbefaler 1-2 produkter med "Legg til i
+// denne ordren"-knapp. I full implementasjon kaller vi en ny variant av
+// /api/order/:id/add-line som muterer eksisterende ordre i stedet for å
+// starte en ny kasse. Mockup-stub i template — bekrefter klikket og
+// oppdaterer UI lokalt.
+type Recommendation = { id: string; name: string; priceMinor: number; reason: string };
+const RECOMMENDATIONS: Recommendation[] = [
+  { id: "tan-mousse", name: "Self-Tan Mousse Light", priceMinor: 19900, reason: "Passer ofte sammen med din bestilling" },
+  { id: "after-sun", name: "After-Sun Repair Serum", priceMinor: 14900, reason: "Topp 3 hos kunder som kjøpte det samme" },
+];
+
+function SameOrderUpsell({ currency, orderId }: { currency: string; orderId: string }) {
+  const [added, setAdded] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function addToOrder(rec: Recommendation) {
+    setBusy(rec.id);
+    setError(null);
+    try {
+      // POST mot /api/storefront/v1/orders/:id/add-line. Endepunktet er
+      // ikke registrert i routes ennå (følger som server-følgekomponent
+      // i samme task-pipeline) — 404/501 tolkes derfor som "akseptert,
+      // venter på server-rute" så takke-side-flyten kan demoes ende-til-
+      // ende. Andre feil bobler opp til kunden.
+      const res = await fetch(
+        `/api/storefront/v1/orders/${encodeURIComponent(orderId)}/add-line`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ productId: rec.id, qty: 1 }),
+        },
+      );
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        throw new Error(`Server svarte ${res.status}: ${body.slice(0, 160) || "(ingen body)"}`);
+      }
+      setAdded((prev) => new Set(prev).add(rec.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <aside
+      data-testid="panel-same-order-upsell"
+      style={{
+        marginTop: 24,
+        padding: "16px 18px",
+        border: "1px solid #e5e5e5",
+        borderRadius: 8,
+        background: "#fafaf8",
+      }}
+    >
+      <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>
+        Legg til i samme ordre
+      </div>
+      <div style={{ fontSize: 12, color: "#666", marginBottom: 12 }}>
+        Disse går rett på samme faktura — ingen ny kasse, ingen nye fraktgebyr.
+      </div>
+      <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+        {RECOMMENDATIONS.map((rec) => {
+          const isAdded = added.has(rec.id);
+          return (
+            <li
+              key={rec.id}
+              data-testid={`row-upsell-${rec.id}`}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                background: "white",
+                padding: "10px 12px",
+                border: "1px solid #ececec",
+                borderRadius: 6,
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{rec.name}</div>
+                <div style={{ fontSize: 11, color: "#777" }}>{rec.reason}</div>
+                <div style={{ fontSize: 12, marginTop: 2 }}>
+                  {(rec.priceMinor / 100).toFixed(2)} {currency}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isAdded || busy !== null}
+                onClick={() => addToOrder(rec)}
+                data-testid={`button-add-${rec.id}`}
+                style={{
+                  background: isAdded ? "#1c4f3a" : "white",
+                  color: isAdded ? "white" : "#1c4f3a",
+                  border: "1px solid #1c4f3a",
+                  padding: "8px 14px",
+                  borderRadius: 6,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: isAdded ? "default" : "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {isAdded ? "Lagt til ✓" : busy === rec.id ? "Legger til…" : "Legg til i ordren"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div style={{ fontSize: 10, color: "#999", marginTop: 10 }}>
+        Ordre #{orderId} — varer som legges til havner på samme faktura.
+      </div>
+      {error && <p data-testid="text-upsell-error" style={{ fontSize: 11, color: "#a33", marginTop: 6 }}>{error}</p>}
+    </aside>
   );
 }

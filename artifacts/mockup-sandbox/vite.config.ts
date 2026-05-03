@@ -51,6 +51,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      "@blocks": path.resolve(import.meta.dirname, "..", "storefront-template", "src", "components", "blocks"),
       "@": path.resolve(import.meta.dirname, "src"),
       // Tving sandkassen til å bruke ROT-prosjektets React/react-dom slik at
       // wouter (som resolves fra root node_modules) og sandkasse-komponentene
@@ -76,6 +77,11 @@ export default defineConfig({
     fs: {
       strict: true,
       deny: ["**/.*"],
+      allow: [
+        path.resolve(import.meta.dirname),
+        path.resolve(import.meta.dirname, "..", "storefront-template"),
+        path.resolve(import.meta.dirname, "..", "..", "node_modules"),
+      ],
     },
     proxy: {
       "/api": {

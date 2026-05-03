@@ -4,7 +4,7 @@
 // (når den vervede kunden gjør sin første ordre). Konvertering fyrer av
 // dobbel belønning: både referrer og referee får poeng.
 
-import { and, eq, isNull, or, desc } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { db } from "../db";
 import { referrals, type Referral } from "@shared/schema";
 import { recordEvent, getActiveProgram } from "./loyalty-service";
@@ -13,7 +13,7 @@ import { logger } from "../logger";
 // Default-belønning kan justeres senere via tier-config eller program-settings.
 // Tallene er valgt så de gir en synlig "double-reward"-effekt uten å overstige
 // den vanlige opptjening fra en bestilling.
-export const REFERRAL_REWARD_REFERRER_DEFAULT = 200;
+export const REFERRAL_REWARD_REFERRER_DEFAULT = 500;
 export const REFERRAL_REWARD_REFEREE_DEFAULT = 200;
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -34,13 +34,17 @@ function generateCode(seed: string): string {
   return out;
 }
 
-// Hent eller lag personlig kode for kunden. Idempotent: én aktiv kode per
-// kunde. Hvis koden tilfeldigvis kolliderer prøver vi noen ekstra suffix.
+// Hent eller lag personlig kode for kunden. Task #805 — koden er
+// PERMANENT per kunde og kan brukes om igjen for et ubegrenset antall
+// konverteringer. Vi slår derfor opp på `referrerCustomerId` alene
+// (uten å kreve at `refereeCustomerId` er null) — konvertering muterer
+// ikke lenger denne raden, så den eldste raden er fortsatt kundens
+// gjeldende kode.
 export async function getOrCreateReferralCode(customerId: string): Promise<{ code: string; createdNew: boolean }> {
   const existing = await db
     .select({ code: referrals.code })
     .from(referrals)
-    .where(and(eq(referrals.referrerCustomerId, customerId), isNull(referrals.refereeCustomerId)))
+    .where(eq(referrals.referrerCustomerId, customerId))
     .orderBy(desc(referrals.createdAt))
     .limit(1);
   if (existing[0]) return { code: existing[0].code, createdNew: false };
@@ -73,9 +77,14 @@ export async function findReferralByCode(code: string): Promise<Referral | null>
   return rows[0] ?? null;
 }
 
-// Marker en referral som "konvertert" når den vervede kunden gjør sin første
-// ordre. Idempotent: hvis referralen allerede er konvertert returnerer vi
-// uten å dele ut nye poeng. `refereeCustomerId` må samsvare med faktisk kunde.
+// Konverter en referral når den vervede kunden får ordren sin LEVERT
+// (Task #805 — flyttet fra checkout-tid til delivery-tid). Verver-koden
+// er permanent; vi muterer derfor IKKE registry-raden i `referrals`.
+// Idempotency håndteres av `addCredit({ idempotent: true })` som dedup-er
+// på (customerId, kind='referral', referralId) — så samme referee+kode
+// kan trygt prøve igjen uten å dobbel-kreditere. En ny referee med
+// samme kode får sin egen unike (refereeCustomerId, referralId)-kombo
+// og krediteres som ventet.
 export async function convertReferral(args: {
   code: string;
   refereeCustomerId: string;
@@ -85,68 +94,88 @@ export async function convertReferral(args: {
   if (!referral) {
     return { converted: false, referrerPoints: 0, refereePoints: 0, referrerId: null };
   }
-  if (referral.status === "converted" || referral.refereeCustomerId === args.refereeCustomerId) {
-    // Allerede konvertert (eller samme referee — idempotent retry).
-    if (referral.status !== "converted") {
-      return { converted: false, referrerPoints: 0, refereePoints: 0, referrerId: referral.referrerCustomerId };
-    }
-    return {
-      converted: true,
-      referrerPoints: referral.rewardPointsReferrer,
-      refereePoints: referral.rewardPointsReferee,
-      referrerId: referral.referrerCustomerId,
-    };
-  }
   if (referral.referrerCustomerId === args.refereeCustomerId) {
     // En kunde kan ikke verve seg selv.
     return { converted: false, referrerPoints: 0, refereePoints: 0, referrerId: referral.referrerCustomerId };
   }
 
+  // Lojalitets-poeng (kun hvis program er aktivt). recordEvent er ikke
+  // idempotent, så vi gjør en lett pre-sjekk via ledger for å unngå
+  // dobbel utdeling ved retry.
   const program = await getActiveProgram();
-  if (!program) {
-    return { converted: false, referrerPoints: 0, refereePoints: 0, referrerId: referral.referrerCustomerId };
+  let referrerPoints = 0;
+  let refereePoints = 0;
+  if (program) {
+    try {
+      const { loyaltyPointsLedger } = await import("@shared/schema");
+      const { and: andOp } = await import("drizzle-orm");
+      const already = await db
+        .select({ id: loyaltyPointsLedger.id })
+        .from(loyaltyPointsLedger)
+        .where(andOp(
+          eq(loyaltyPointsLedger.referralId, referral.id),
+          eq(loyaltyPointsLedger.customerId, args.refereeCustomerId),
+        ))
+        .limit(1);
+      if (already.length === 0) {
+        await recordEvent({
+          programId: program.programId,
+          customerId: referral.referrerCustomerId,
+          eventKind: "referral_completed",
+          points: referral.rewardPointsReferrer,
+          referralId: referral.id,
+          orderId: args.refereeOrderId,
+          note: `Verve-bonus for konvertering`,
+        });
+        await recordEvent({
+          programId: program.programId,
+          customerId: args.refereeCustomerId,
+          eventKind: "referral_signup",
+          points: referral.rewardPointsReferee,
+          referralId: referral.id,
+          orderId: args.refereeOrderId,
+          note: `Velkomst-bonus fra verve-lenke`,
+        });
+        referrerPoints = referral.rewardPointsReferrer;
+        refereePoints = referral.rewardPointsReferee;
+      }
+    } catch (err) {
+      logger.error("Referral", `Failed to award conversion points: ${(err as Error).message}`);
+    }
   }
 
-  // Marker konvertert først; hvis poeng-utdelinga svikter gir vi opp uten å
-  // rulle tilbake — ledgerne er audit-able og admin kan korrigere.
-  await db
-    .update(referrals)
-    .set({
-      refereeCustomerId: args.refereeCustomerId,
-      convertedOrderId: args.refereeOrderId,
-      convertedAt: new Date(),
-      status: "converted",
-    })
-    .where(eq(referrals.id, referral.id));
-
-  // Dobbel belønning — én ledger-rad per part så historikken er tydelig.
+  // Task #748/#805 — flat 100 kr kreditt til BÅDE verver og vervet kunde
+  // ved leveranse. Idempotent på (customerId, kind='referral', referralId)
+  // i credit-service.
   try {
-    await recordEvent({
-      programId: program.programId,
+    const creditSvc = await import("./credit-service");
+    const REFERRAL_CREDIT_KR = creditSvc.REFERRAL_CREDIT_DEFAULT;
+    await creditSvc.addCredit({
       customerId: referral.referrerCustomerId,
-      eventKind: "referral_completed",
-      points: referral.rewardPointsReferrer,
+      amount: REFERRAL_CREDIT_KR,
+      kind: "referral",
+      note: `Verve-bonus — kode ${referral.code}`,
       referralId: referral.id,
       orderId: args.refereeOrderId,
-      note: `Verve-bonus for konvertering`,
+      idempotent: true,
     });
-    await recordEvent({
-      programId: program.programId,
+    await creditSvc.addCredit({
       customerId: args.refereeCustomerId,
-      eventKind: "referral_signup",
-      points: referral.rewardPointsReferee,
+      amount: REFERRAL_CREDIT_KR,
+      kind: "referral",
+      note: `Velkomst-bonus fra verve-lenke ${referral.code}`,
       referralId: referral.id,
       orderId: args.refereeOrderId,
-      note: `Velkomst-bonus fra verve-lenke`,
+      idempotent: true,
     });
   } catch (err) {
-    logger.error("Referral", `Failed to award conversion points: ${(err as Error).message}`);
+    logger.error("Referral", `Failed to grant referral credit: ${(err as Error).message}`);
   }
 
   return {
     converted: true,
-    referrerPoints: referral.rewardPointsReferrer,
-    refereePoints: referral.rewardPointsReferee,
+    referrerPoints,
+    refereePoints,
     referrerId: referral.referrerCustomerId,
   };
 }

@@ -1,0 +1,580 @@
+// Task #820 — Admin-side: Live-shopping under Marked-huben.
+//
+// Lar admin opprette/redigere live shows, planlegge produkt-overlay-køen
+// (med cue-tider og varigheter), velge rabattkode, og generere etter-
+// show-rapport. PSP-sjekk varsler admin hvis fronten ikke har Vipps eller
+// Apple Pay konfigurert.
+
+import { useEffect, useMemo, useState } from "react";
+import { NerveShell, markedNav, ACCENTS } from "./_shell";
+
+const accent = ACCENTS.pink;
+
+type ShowStatus = "draft" | "scheduled" | "live" | "ended" | "archived";
+type VideoKind = "hls" | "youtube" | "vimeo";
+
+interface LiveShowRow {
+  id: string;
+  frontId: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  videoKind: VideoKind;
+  videoUrl: string;
+  posterUrl: string | null;
+  startAt: string;
+  endAt: string;
+  status: ShowStatus;
+  discountCode: string | null;
+  postShowSummary: { summary?: string; metrics?: Record<string, number> } | null;
+}
+
+interface OverlayRow {
+  id: string;
+  productSlug: string;
+  productName: string;
+  priceMinor: number;
+  imageUrl: string | null;
+  cueAtSec: number;
+  durationSec: number;
+  pinned: boolean;
+  position: number;
+}
+
+interface FrontOption { id: string; slug: string; name: string }
+
+interface LiveEventRow {
+  id: string;
+  showId: string;
+  frontId: string;
+  kind: string;
+  productSlug: string | null;
+  visitorId: string | null;
+  customerId: string | null;
+  orderId: string | null;
+  amountMinor: number | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+const emptyForm = {
+  slug: "",
+  title: "",
+  description: "",
+  videoKind: "hls" as VideoKind,
+  videoUrl: "",
+  posterUrl: "",
+  startAt: "",
+  endAt: "",
+  status: "draft" as ShowStatus,
+  discountCode: "",
+};
+
+function fmtNok(minor: number): string {
+  return `${(minor / 100).toFixed(2)} kr`;
+}
+
+function toLocalInput(iso: string): string {
+  if (!iso) return "";
+  try {
+    const d = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  } catch { return ""; }
+}
+
+export default function LiveShopping() {
+  const [fronts, setFronts] = useState<FrontOption[]>([]);
+  const [frontId, setFrontId] = useState<string>("");
+  const [pspOk, setPspOk] = useState<boolean | null>(null);
+  const [shows, setShows] = useState<LiveShowRow[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [overlays, setOverlays] = useState<OverlayRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ ...emptyForm });
+  // Admin oppgir KUN katalog-slug + cue/varighet/pinned/posisjon. Navn,
+  // pris og bilde leses serverside fra produkt-katalogen for å unngå at
+  // admin må holde tre kilder synkronisert. `priceMinor` (overstyring)
+  // er valgfri for live-pris som avviker fra katalog.
+  const [overlayForm, setOverlayForm] = useState({
+    productSlug: "", priceMinor: 0, cueAtSec: 0, durationSec: 60, pinned: false, position: 0,
+  });
+  // Task #826 — sanntids-feed for valgt show.
+  const [liveEvents, setLiveEvents] = useState<LiveEventRow[]>([]);
+  const [participants, setParticipants] = useState<number>(0);
+
+  // Last fronter (bruker eksisterende admin-API).
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/fronts", { credentials: "include" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const list: FrontOption[] = Array.isArray(data) ? data : (data.fronts ?? []);
+        setFronts(list);
+        if (list.length > 0 && !frontId) setFrontId(list[0].id);
+      } catch { /* noop — admin kan fortsatt se shows uten fronts */ }
+    })();
+  }, []);
+
+  // PSP-sjekk når frontId endres.
+  useEffect(() => {
+    if (!frontId) { setPspOk(null); return; }
+    fetch(`/api/admin/live-shopping/_psp-check/${frontId}`, { credentials: "include" })
+      .then((r) => r.json())
+      .then((d) => setPspOk(Boolean(d.ok)))
+      .catch(() => setPspOk(null));
+  }, [frontId]);
+
+  async function loadShows() {
+    setLoading(true);
+    setError(null);
+    try {
+      const qs = frontId ? `?frontId=${encodeURIComponent(frontId)}` : "";
+      const res = await fetch(`/api/admin/live-shopping${qs}`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      setShows(data.shows ?? []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally { setLoading(false); }
+  }
+
+  useEffect(() => { loadShows(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [frontId]);
+
+  async function loadOverlays(id: string) {
+    try {
+      const res = await fetch(`/api/admin/live-shopping/${id}`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      setOverlays(data.products ?? []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  function selectShow(id: string) {
+    setSelectedId(id);
+    setOverlays([]);
+    setLiveEvents([]);
+    setParticipants(0);
+    loadOverlays(id);
+  }
+
+  // Task #826 — Poll sanntids-events + deltakerteller for valgt show.
+  // Vi bruker det autentiserte admin-endepunktet som inkluderer både
+  // events og en front-skopet `participants`-teller. Det offentlige
+  // storefront-endepunktet er ikke egnet her fordi det resolver `front`
+  // fra host/sesjon, og admin-UI kan ha valgt en annen front i sin egen
+  // dropdown.
+  useEffect(() => {
+    if (!selectedId) return;
+    let cancelled = false;
+
+    async function tick() {
+      try {
+        const r = await fetch(`/api/admin/live-shopping/${selectedId}/events?limit=100`, { credentials: "include" });
+        if (!r.ok) return;
+        const data = await r.json();
+        if (cancelled) return;
+        setLiveEvents(Array.isArray(data.events) ? data.events : []);
+        if (typeof data.participants === "number") setParticipants(data.participants);
+      } catch { /* best-effort */ }
+    }
+    tick();
+    const id = window.setInterval(tick, 5000);
+    return () => { cancelled = true; window.clearInterval(id); };
+  }, [selectedId]);
+
+  const selectedShow = useMemo(() => shows.find((s) => s.id === selectedId) ?? null, [shows, selectedId]);
+
+  async function createShow() {
+    setError(null);
+    if (!frontId) { setError("Velg en front først"); return; }
+    if (pspOk === false) { setError("Fronten mangler Vipps/Apple Pay-PSP"); return; }
+    try {
+      const body = {
+        frontId,
+        slug: form.slug.trim(),
+        title: form.title.trim(),
+        description: form.description || null,
+        videoKind: form.videoKind,
+        videoUrl: form.videoUrl.trim(),
+        posterUrl: form.posterUrl || null,
+        startAt: form.startAt ? new Date(form.startAt).toISOString() : "",
+        endAt: form.endAt ? new Date(form.endAt).toISOString() : "",
+        status: form.status,
+        discountCode: form.discountCode || null,
+      };
+      const res = await fetch("/api/admin/live-shopping", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      setShowForm(false);
+      setForm({ ...emptyForm });
+      await loadShows();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function deleteShow(id: string) {
+    if (!confirm("Slette denne sendingen?")) return;
+    try {
+      const res = await fetch(`/api/admin/live-shopping/${id}`, { method: "DELETE", credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      if (selectedId === id) setSelectedId(null);
+      await loadShows();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+
+  async function setStatus(id: string, status: ShowStatus) {
+    try {
+      const res = await fetch(`/api/admin/live-shopping/${id}`, {
+        method: "PATCH", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      await loadShows();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+
+  async function addOverlay() {
+    if (!selectedId) return;
+    try {
+      const res = await fetch(`/api/admin/live-shopping/${selectedId}/products`, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productSlug: overlayForm.productSlug.trim(),
+          // priceMinor er valgfri overstyring; tom = bruk katalog-pris.
+          ...(overlayForm.priceMinor > 0 ? { priceMinor: Number(overlayForm.priceMinor) } : {}),
+          cueAtSec: Number(overlayForm.cueAtSec) || 0,
+          durationSec: Number(overlayForm.durationSec) || 60,
+          pinned: overlayForm.pinned,
+          position: Number(overlayForm.position) || 0,
+        }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      setOverlayForm({ productSlug: "", priceMinor: 0, cueAtSec: 0, durationSec: 60, pinned: false, position: 0 });
+      await loadOverlays(selectedId);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+
+  async function deleteOverlay(pid: string) {
+    if (!selectedId) return;
+    try {
+      const res = await fetch(`/api/admin/live-shopping/${selectedId}/products/${pid}`, { method: "DELETE", credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      await loadOverlays(selectedId);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+
+  async function generateSummary() {
+    if (!selectedId) return;
+    try {
+      const res = await fetch(`/api/admin/live-shopping/${selectedId}/summary`, { method: "POST", credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      await loadShows();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+
+  return (
+    <NerveShell
+      activeHub="marked"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Markedsføring", "Live-shopping"]}
+      pageTitle="Live-shopping"
+      pageSubtitle="Planlegg sendinger med produkt-overlay og ett-klikks-kjøp"
+      nav={markedNav("live")}
+      accent={accent}
+      headerActions={
+        <button
+          className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`}
+          onClick={() => setShowForm((v) => !v)}
+          data-testid="button-new-live-show"
+        >+ Ny sending</button>
+      }
+    >
+      <div className="space-y-6">
+        {/* Front-velger og PSP-status */}
+        <div className="flex items-center gap-3 flex-wrap" data-testid="bar-front-select">
+          <label className="text-sm">Front:&nbsp;
+            <select
+              className="border border-slate-200 px-2 py-1.5 text-sm"
+              value={frontId}
+              onChange={(e) => setFrontId(e.target.value)}
+              data-testid="select-front"
+            >
+              <option value="">— velg —</option>
+              {fronts.map((f) => (
+                <option key={f.id} value={f.id}>{f.name} ({f.slug})</option>
+              ))}
+            </select>
+          </label>
+          {pspOk === true && (
+            <span className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded" data-testid="status-psp-ok">
+              ✓ Vipps/Apple Pay konfigurert
+            </span>
+          )}
+          {pspOk === false && (
+            <span className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-2 py-1 rounded" data-testid="status-psp-missing">
+              ⚠ Mangler Vipps eller Apple Pay-PSP — koble på under Koblinger → Betalinger
+            </span>
+          )}
+        </div>
+
+        {error && (
+          <div className="text-sm text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2" data-testid="text-error">{error}</div>
+        )}
+
+        {/* Skjema for ny sending */}
+        {showForm && (
+          <div className="border border-slate-200 p-4 space-y-3" data-testid="form-new-live-show">
+            <div className="text-base font-semibold">Ny live-sending</div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-sm">
+                <div className="text-slate-500 mb-1">Slug *</div>
+                <input className="w-full border border-slate-200 px-2 py-1.5" value={form.slug}
+                  onChange={(e) => setForm((f) => ({ ...f, slug: e.target.value }))} data-testid="input-slug" />
+              </label>
+              <label className="block text-sm">
+                <div className="text-slate-500 mb-1">Tittel *</div>
+                <input className="w-full border border-slate-200 px-2 py-1.5" value={form.title}
+                  onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} data-testid="input-title" />
+              </label>
+              <label className="block text-sm col-span-2">
+                <div className="text-slate-500 mb-1">Beskrivelse</div>
+                <textarea className="w-full border border-slate-200 px-2 py-1.5" rows={2} value={form.description}
+                  onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} data-testid="input-description" />
+              </label>
+              <label className="block text-sm">
+                <div className="text-slate-500 mb-1">Video-type</div>
+                <select className="w-full border border-slate-200 px-2 py-1.5" value={form.videoKind}
+                  onChange={(e) => setForm((f) => ({ ...f, videoKind: e.target.value as VideoKind }))} data-testid="select-video-kind">
+                  <option value="hls">HLS-strøm</option>
+                  <option value="youtube">YouTube embed</option>
+                  <option value="vimeo">Vimeo embed</option>
+                </select>
+              </label>
+              <label className="block text-sm">
+                <div className="text-slate-500 mb-1">Video-URL *</div>
+                <input className="w-full border border-slate-200 px-2 py-1.5" value={form.videoUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, videoUrl: e.target.value }))} data-testid="input-video-url" />
+              </label>
+              <label className="block text-sm">
+                <div className="text-slate-500 mb-1">Poster-URL</div>
+                <input className="w-full border border-slate-200 px-2 py-1.5" value={form.posterUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, posterUrl: e.target.value }))} data-testid="input-poster-url" />
+              </label>
+              <label className="block text-sm">
+                <div className="text-slate-500 mb-1">Rabattkode (kun aktiv under sending)</div>
+                <input className="w-full border border-slate-200 px-2 py-1.5" value={form.discountCode}
+                  onChange={(e) => setForm((f) => ({ ...f, discountCode: e.target.value }))} data-testid="input-discount-code" />
+              </label>
+              <label className="block text-sm">
+                <div className="text-slate-500 mb-1">Start *</div>
+                <input type="datetime-local" className="w-full border border-slate-200 px-2 py-1.5" value={form.startAt}
+                  onChange={(e) => setForm((f) => ({ ...f, startAt: e.target.value }))} data-testid="input-start-at" />
+              </label>
+              <label className="block text-sm">
+                <div className="text-slate-500 mb-1">Slutt *</div>
+                <input type="datetime-local" className="w-full border border-slate-200 px-2 py-1.5" value={form.endAt}
+                  onChange={(e) => setForm((f) => ({ ...f, endAt: e.target.value }))} data-testid="input-end-at" />
+              </label>
+              <label className="block text-sm">
+                <div className="text-slate-500 mb-1">Status</div>
+                <select className="w-full border border-slate-200 px-2 py-1.5" value={form.status}
+                  onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as ShowStatus }))} data-testid="select-status">
+                  <option value="draft">Utkast</option>
+                  <option value="scheduled">Planlagt</option>
+                  <option value="live">Live nå</option>
+                  <option value="ended">Avsluttet</option>
+                  <option value="archived">Arkivert</option>
+                </select>
+              </label>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={createShow} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="button-save-show">Lagre</button>
+              <button onClick={() => setShowForm(false)} className="text-sm border border-slate-200 rounded-md px-3 py-1.5" data-testid="button-cancel-show">Avbryt</button>
+            </div>
+          </div>
+        )}
+
+        {/* Liste over sendinger */}
+        <div className="border border-slate-200" data-testid="list-shows">
+          <div className="px-4 py-2 border-b border-slate-200 text-sm font-semibold">Sendinger</div>
+          {loading && <div className="px-4 py-3 text-sm text-slate-500">Laster …</div>}
+          {!loading && shows.length === 0 && (
+            <div className="px-4 py-3 text-sm text-slate-500" data-testid="text-empty">Ingen sendinger ennå. Klikk «Ny sending» for å lage den første.</div>
+          )}
+          {shows.map((s) => (
+            <div key={s.id} className={`px-4 py-3 border-t border-slate-100 grid grid-cols-12 gap-2 items-center text-sm ${selectedId === s.id ? "bg-slate-50" : ""}`}
+                 data-testid={`row-show-${s.id}`}>
+              <div className="col-span-3">
+                <div className="font-medium">{s.title}</div>
+                <div className="text-xs text-slate-500">/live/{s.slug}</div>
+              </div>
+              <div className="col-span-2 text-xs text-slate-600">{new Date(s.startAt).toLocaleString("no-NO")}</div>
+              <div className="col-span-2 text-xs">
+                <span className={`px-2 py-0.5 rounded ${s.status === "live" ? "bg-rose-50 text-rose-700" : "bg-slate-50 text-slate-700"}`} data-testid={`status-${s.id}`}>{s.status}</span>
+              </div>
+              <div className="col-span-2 text-xs text-slate-600">{s.discountCode ?? "—"}</div>
+              <div className="col-span-3 flex gap-1 justify-end">
+                <button onClick={() => selectShow(s.id)} className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid={`button-select-${s.id}`}>Åpne</button>
+                {s.status !== "live" && (
+                  <button onClick={() => setStatus(s.id, "live")} className="text-xs border border-rose-200 text-rose-700 px-2 py-1 rounded" data-testid={`button-go-live-${s.id}`}>Gå live</button>
+                )}
+                {s.status === "live" && (
+                  <button onClick={() => setStatus(s.id, "ended")} className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid={`button-end-${s.id}`}>Avslutt</button>
+                )}
+                <button onClick={() => deleteShow(s.id)} className="text-xs border border-slate-200 text-rose-700 px-2 py-1 rounded" data-testid={`button-delete-${s.id}`}>Slett</button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Detalj-panel: produktoverlay-kø + summary */}
+        {selectedShow && (
+          <div className="border border-slate-200 p-4 space-y-4" data-testid="panel-show-detail">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-base font-semibold" data-testid="text-detail-title">{selectedShow.title}</div>
+                <div className="text-xs text-slate-500">
+                  Start: {new Date(selectedShow.startAt).toLocaleString("no-NO")} ·
+                  Slutt: {new Date(selectedShow.endAt).toLocaleString("no-NO")}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 px-2 py-1 rounded" data-testid="text-live-participants">
+                  👥 {participants} med nå
+                </span>
+                <a href={`/live/${selectedShow.slug}`} target="_blank" rel="noopener noreferrer"
+                   className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid="link-preview">Forhåndsvis</a>
+              </div>
+            </div>
+
+            {/* Task #826 — Sanntids-feed: chat, reaksjoner og deltaker-events. */}
+            <div className="border border-slate-100" data-testid="panel-live-feed">
+              <div className="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
+                <div className="text-xs font-semibold text-slate-700">Sanntids-feed</div>
+                <div className="text-[11px] text-slate-500">Oppdateres hvert 5. sek</div>
+              </div>
+              <div className="max-h-64 overflow-y-auto" data-testid="list-live-events">
+                {/* Heartbeats teller mot deltakerteller, men er for støyete
+                    for sanntids-feeden — vi skjuler dem fra visningen. */}
+                {(() => {
+                  const visible = liveEvents.filter((e) => e.kind !== "heartbeat");
+                  if (visible.length === 0) {
+                    return (
+                      <div className="px-3 py-2 text-xs text-slate-500" data-testid="text-feed-empty">
+                        Ingen aktivitet ennå.
+                      </div>
+                    );
+                  }
+                  return visible.map((e) => {
+                  const md = (e.metadata ?? {}) as { text?: string; emoji?: string };
+                  const time = new Date(e.createdAt).toLocaleTimeString("no-NO");
+                  const visitor = e.visitorId ? e.visitorId.slice(-4) : "anon";
+                  let body: React.ReactNode = null;
+                  if (e.kind === "chat") {
+                    body = <span><span className="font-medium">💬 chat</span> · {md.text}</span>;
+                  } else if (e.kind === "reaction") {
+                    body = <span><span className="font-medium">{md.emoji ?? "👍"}</span> reaksjon</span>;
+                  } else if (e.kind === "view") {
+                    body = <span className="text-slate-500">👀 visning</span>;
+                  } else if (e.kind === "heartbeat") {
+                    body = <span className="text-slate-400">⏱ heartbeat</span>;
+                  } else if (e.kind === "product_click") {
+                    body = <span>🛒 klikk på {e.productSlug}</span>;
+                  } else if (e.kind === "buy_completed") {
+                    body = <span className="text-emerald-700">✅ kjøp fullført</span>;
+                  } else {
+                    body = <span className="text-slate-500">{e.kind}{e.productSlug ? ` · ${e.productSlug}` : ""}</span>;
+                  }
+                  return (
+                    <div key={e.id} className="px-3 py-1.5 border-t border-slate-100 text-xs flex items-center gap-2"
+                         data-testid={`row-event-${e.id}`}>
+                      <span className="text-[11px] text-slate-400 w-16 shrink-0">{time}</span>
+                      <span className="text-[11px] text-slate-400 w-12 shrink-0">{visitor}</span>
+                      <span className="flex-1 min-w-0">{body}</span>
+                    </div>
+                  );
+                  });
+                })()}
+              </div>
+            </div>
+
+            <div className="text-sm font-semibold">Produkt-overlay (timeline)</div>
+            <div className="border border-slate-100" data-testid="list-overlays">
+              {overlays.length === 0 && (
+                <div className="px-3 py-2 text-xs text-slate-500" data-testid="text-empty-overlays">Ingen produkter lagt til ennå.</div>
+              )}
+              {overlays.map((o) => (
+                <div key={o.id} className="grid grid-cols-12 gap-2 px-3 py-2 border-t border-slate-100 text-xs items-center"
+                     data-testid={`row-overlay-${o.id}`}>
+                  <div className="col-span-3">{o.productName}</div>
+                  <div className="col-span-2 text-slate-500">{o.productSlug}</div>
+                  <div className="col-span-2">{fmtNok(o.priceMinor)}</div>
+                  <div className="col-span-2">cue: {o.cueAtSec}s · {o.durationSec}s</div>
+                  <div className="col-span-1">{o.pinned ? "📌" : ""}</div>
+                  <div className="col-span-2 text-right">
+                    <button onClick={() => deleteOverlay(o.id)} className="border border-slate-200 text-rose-700 px-2 py-1 rounded" data-testid={`button-delete-overlay-${o.id}`}>Fjern</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="border border-slate-100 p-3 space-y-2" data-testid="form-add-overlay">
+              <div className="text-xs font-semibold text-slate-700">Legg til produkt-overlay</div>
+              <div className="text-xs text-slate-500">
+                Navn, pris og bilde leses fra produkt-katalogen — du oppgir kun katalog-slug.
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                <input className="border border-slate-200 px-2 py-1 text-sm" placeholder="Produkt-slug fra katalog" value={overlayForm.productSlug}
+                  onChange={(e) => setOverlayForm((f) => ({ ...f, productSlug: e.target.value }))} data-testid="input-overlay-slug" />
+                <input className="border border-slate-200 px-2 py-1 text-sm" placeholder="Live-pris i øre (valgfri)" type="number" value={overlayForm.priceMinor || ""}
+                  onChange={(e) => setOverlayForm((f) => ({ ...f, priceMinor: Number(e.target.value) }))} data-testid="input-overlay-price" />
+                <input className="border border-slate-200 px-2 py-1 text-sm" placeholder="cue-tid (sek)" type="number" value={overlayForm.cueAtSec || ""}
+                  onChange={(e) => setOverlayForm((f) => ({ ...f, cueAtSec: Number(e.target.value) }))} data-testid="input-overlay-cue" />
+                <input className="border border-slate-200 px-2 py-1 text-sm" placeholder="Varighet (sek)" type="number" value={overlayForm.durationSec || ""}
+                  onChange={(e) => setOverlayForm((f) => ({ ...f, durationSec: Number(e.target.value) }))} data-testid="input-overlay-duration" />
+                <label className="text-xs flex items-center gap-1">
+                  <input type="checkbox" checked={overlayForm.pinned}
+                    onChange={(e) => setOverlayForm((f) => ({ ...f, pinned: e.target.checked }))} data-testid="checkbox-overlay-pinned" />
+                  Pinned (alltid synlig)
+                </label>
+                <button onClick={addOverlay} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1`} data-testid="button-add-overlay">+ Legg til</button>
+              </div>
+            </div>
+
+            <div className="border border-slate-100 p-3 space-y-2" data-testid="panel-summary">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-semibold text-slate-700">Etter-show-rapport</div>
+                <button onClick={generateSummary} className="text-xs border border-slate-200 px-2 py-1 rounded" data-testid="button-generate-summary">Generer rapport</button>
+              </div>
+              {selectedShow.postShowSummary?.summary ? (
+                <div className="text-xs text-slate-700" data-testid="text-summary">{selectedShow.postShowSummary.summary}</div>
+              ) : (
+                <div className="text-xs text-slate-500" data-testid="text-summary-empty">Ingen rapport generert ennå.</div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="text-xs text-slate-500" data-testid="text-help">
+          Tips: Hvis fronten mangler Vipps eller Apple Pay-PSP, koble den på under Koblinger → Betalinger først. Funksjonen
+          krever at storefront-flagget <code>live_shopping</code> er aktivert per front.
+          {selectedShow ? <> · Lokal-tider parses som: <code>{toLocalInput(selectedShow.startAt)}</code></> : null}
+        </div>
+      </div>
+    </NerveShell>
+  );
+}
