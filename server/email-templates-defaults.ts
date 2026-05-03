@@ -673,6 +673,26 @@ DEFAULT_TEMPLATES.push({
 </div>`),
 });
 
+// proaktiv "Tomt-snart"-prognose. Sendes ~5–10 dager før
+// kundens forventede utløp, med en signert engangs-lenke som åpner en
+// ferdig handlekurv på storefrontet.
+DEFAULT_TEMPLATES.push({
+  type: "replenishment_prediction",
+  name: "Tomt snart — proaktiv påminnelse (e-post)",
+  subject: "Du går snart tom for {{productName}} — vi har gjort jobben",
+  variables: ["firstName", "productName", "daysUntilRunout", "prefillUrl"],
+  htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
+    Basert på dine tidligere bestillinger ser det ut som du går tom for <strong>{{productName}}</strong> om cirka <strong>{{daysUntilRunout}} dager</strong>. Vi har gjort handlekurven klar — ett trykk og du sendes rett til kassen.
+  </p>
+  <div style="text-align:center;margin:24px 0">
+    <a href="{{prefillUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:13px 32px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Åpne min handlekurv</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:0;text-align:center">Lenken er personlig og gjelder i 14 dager.</p>
+</div>`),
+});
+
 export function getDefaultTemplate(type: string): DefaultTemplate | undefined {
   return DEFAULT_TEMPLATES.find(t => t.type === type);
 }
@@ -715,4 +735,5 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   withdrawal_rejected: { firstName: "Ola", orderNumber: "RT-1234", rejectionReason: "Vi har ikke mottatt varen i retur innen rimelig tid.", supportEmail: "support@vitapura.com" },
   refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
   reorder_invitation: { firstName: "Ola", intervalDays: "28", reorderUrl: "https://betakaroten.plus/rebestill/abc123def456" },
+  replenishment_prediction: { firstName: "Ola", productName: "Royal Tan 60 kapsler", daysUntilRunout: "7", prefillUrl: "https://betakaroten.plus/forhandsfyll/abc123def456" },
 };

@@ -358,6 +358,10 @@ async function runDailyTasks(): Promise<void> {
     const incomeForecastTask = incomeForecastToggle.enabled
       ? processIncomeForecastTick()
       : Promise.resolve({ fronts: 0, snapshots: 0, failed: 0, skipped: "feature_disabled" as const });
+    // Gated per-front på `replenishment_prediction`-featuren via
+    // isFrontFeatureEnabled-callback'en.
+    const { generateReplenishmentPredictions } = await import("../services/replenishment-service");
+    const { isFrontFeatureEnabled } = await import("../services/front-features");
     const dayOfMonth = new Date().getDate();
     const tenantInvoiceTask = dayOfMonth <= 3
       ? generateMonthlyInvoices()
@@ -381,6 +385,12 @@ async function runDailyTasks(): Promise<void> {
       generateReorderInvitations(),
       syncEcbRates(),
       incomeForecastTask,
+      generateReplenishmentPredictions({
+        isFrontEnabled: async (frontId) => {
+          if (!frontId) return false;
+          return isFrontFeatureEnabled(frontId, "replenishment_prediction");
+        },
+      }),
     ]);
 
     const tasks = [
@@ -402,6 +412,7 @@ async function runDailyTasks(): Promise<void> {
       "ReorderInvitations",
       "EcbRateSync",
       "IncomeForecast",
+      "ReplenishmentPredictions",
     ];
     const ran: string[] = [];
     const failed: string[] = [];

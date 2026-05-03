@@ -12,6 +12,7 @@ import Landing from "./pages/Landing";
 import OmOss from "./pages/OmOss";
 import Kontakt from "./pages/Kontakt";
 import Rebestill from "./pages/Rebestill";
+import Forhandsfyll from "./pages/Forhandsfyll";
 import { TrackingRoot } from "./components/TrackingRoot";
 import { HelloFrontBanner } from "./components/HelloFrontBanner";
 import { ExitIntentOverlay } from "./components/ExitIntentOverlay";
@@ -53,6 +54,7 @@ export default function App() {
           <Route path="/om-oss" component={OmOss} />
           <Route path="/kontakt" component={Kontakt} />
           <Route path="/rebestill/:nonce" component={Rebestill} />
+          <Route path="/forhandsfyll/:token" component={Forhandsfyll} />
           <Route>
             <div>Side ikke funnet.</div>
           </Route>

@@ -157,6 +157,7 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "fraud-signatures": "FraudSignatures",
       // Task #822 — BNPL: Klarna pay_later/pay_over_time + Vipps Senere stub.
       bnpl: "DelbetalingOgSenere",
+      "tomt-snart": "TomtSnart",
     },
   },
   innhold: {

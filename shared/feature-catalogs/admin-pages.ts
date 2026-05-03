@@ -87,6 +87,13 @@ export const ADMIN_PAGE_CATALOG: ReadonlyArray<AdminPageMeta> = [
     menuId: "inntekts-prognose",
     defaultEnabled: false,
   },
+  {
+    key: "page:tomt-snart",
+    label: "Tomt-snart-prognose",
+    description: "Proaktive replenishment-prognoser med ferdig handlekurv-lenke.",
+    menuId: "tomt-snart",
+    defaultEnabled: false,
+  },
 ];
 
 export type AdminPageKey = (typeof ADMIN_PAGE_CATALOG)[number]["key"];

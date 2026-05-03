@@ -780,6 +780,7 @@ export const STOREFRONT_FEATURE_KEYS = [
   "try_on",               // AR-lett "se på meg"-overlay (Task #785)
   "bnpl_methods",         // BNPL: Klarna pay_later/pay_over_time + Vipps Senere (Task #822)
   "live_shopping",        // Live-shopping med ett-klikks-kjøp (Task #820)
+  "replenishment_prediction", // Proaktive ~7-dagers-før-tomt varsler m/ ferdig handlekurv
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -811,6 +812,7 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   { key: "try_on",                label: "AR-lett «Se på meg»",  description: "Generativ før-/etter-overlay for fargevalg på Royal Tan-produkter.", defaultEnabled: false },
   { key: "bnpl_methods",          label: "Delbetaling og senere", description: "Klarna pay_later/pay_over_time og Vipps Senere som betalingsvalg i kassen.", defaultEnabled: false },
   { key: "live_shopping",         label: "Live-shopping",        description: "Live-sendinger med produktoverlay og ett-klikks-kjøp via Vipps/Apple Pay. Krever minst én Vipps- eller Apple Pay-konfigurert PSP.", defaultEnabled: false },
+  { key: "replenishment_prediction", label: "Tomt-snart-prognose",  description: "Proaktive ~7-dagers-før-tomt varsler (e-post/SMS) med ferdig handlekurv-lenke.", defaultEnabled: false },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {

@@ -854,6 +854,89 @@ export type InsertReorderInvitation = z.infer<typeof insertReorderInvitationSche
 export type ReorderInvitation = typeof reorderInvitations.$inferSelect;
 
 // ---------------------------------------------------------------------
+// Replenishment-prediksjon med ferdig handlekurv-lenke.
+//
+// `replenishment_predictions` lagrer proaktive prognoser om at en kunde
+// er ~7 dager unna å gå tom for et produkt. Hver rad er én syklus: når
+// den er sendt ut (notifiedAt satt) og brukt (status='used') må vi
+// vente på neste detektor-runde før vi kan sende en ny.
+//
+// Forskjell fra `reorder_invitations`:
+//   - reorder_invitations sender PÅ forventet tomt-dato (±3 dager) og
+//     bygger full ordre-pipeline ved confirm.
+//   - replenishment_predictions sender FØR tomt (5–10 dager før) og
+//     bare fyller forhåndskurv klient-side; selve kjøpet går gjennom
+//     vanlig kasse-flyt.
+//
+// Throttling håndteres app-side i `generateReplenishmentPredictions`:
+//  - Skip hvis aktiv reorder_invitations finnes for (customer, product)
+//  - Skip hvis kunden har bestilt produktet siste 7 dager
+//  - Skip hvis det allerede finnes en prediksjon med notifiedAt
+//    innenfor cooldown-vinduet (default 14 dager).
+// ---------------------------------------------------------------------
+export const REPLENISHMENT_PREDICTION_STATUSES = ["pending", "sent", "skipped", "used", "expired"] as const;
+export type ReplenishmentPredictionStatus = (typeof REPLENISHMENT_PREDICTION_STATUSES)[number];
+
+export const REPLENISHMENT_NOTIFICATION_CHANNELS = ["email", "sms"] as const;
+export type ReplenishmentNotificationChannel = (typeof REPLENISHMENT_NOTIFICATION_CHANNELS)[number];
+
+export const replenishmentPredictions = pgTable("replenishment_predictions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Multi-front isolasjon. Null = legacy / global; vi forsøker å sette
+  // den til kundens siste-ordre.frontId så admin-siden kan filtrere per
+  // butikk.
+  frontId: varchar("front_id"),
+  customerId: varchar("customer_id").notNull(),
+  productId: varchar("product_id").notNull(),
+  // Median-intervallet vi har observert mellom kundens kjøp av dette
+  // produktet — kopiert fra detektorens PatternCandidate.
+  intervalDays: integer("interval_days").notNull(),
+  // Tidsstempel for siste observerte kjøp (basis for prognosen).
+  lastOrderAt: timestamp("last_order_at").notNull(),
+  // Forventet tomt-dato = lastOrderAt + intervalDays. Brukes til å
+  // sortere/grupere admin-listen ("0–7 / 8–14 / 15–30 dager").
+  predictedRunoutAt: timestamp("predicted_runout_at").notNull(),
+  // Antall vi anbefaler i forhåndskurven (default 1; senere kan vi
+  // utlede dette fra siste ordrelinje sin quantity).
+  expectedQuantity: integer("expected_quantity").notNull().default(1),
+  // Sist betalt enhetspris i minor-enheter — brukes for å vise verdi
+  // i admin-kø-en. Ikke alltid tilgjengelig (gamle ordre kan mangle
+  // pris).
+  lastUnitPriceMinor: integer("last_unit_price_minor"),
+  // pending → vi har generert raden, men ikke sendt varsel ennå
+  //          (eller den er manuelt skippet av admin).
+  // sent    → varsel sendt; venter på klikk
+  // skipped → admin valgte "hopp over denne syklusen"
+  // used    → kunden klikket lenken og kurven ble fylt
+  // expired → expiresAt har passert uten klikk
+  status: text("status").notNull().default("pending"),
+  // Kanaler vi faktisk fikk sendt på (email, sms). Tom = ikke sendt.
+  notifiedChannels: text("notified_channels").array().notNull().default(sql`ARRAY[]::text[]`),
+  notifiedAt: timestamp("notified_at"),
+  usedAt: timestamp("used_at"),
+  // Lenken er gyldig fra createdAt → expiresAt. Default = 14 dager etter
+  // generering (slik at vi dekker hele "0-14 dager før tomt"-vinduet
+  // også hvis kunden klikker etter at de gikk tom).
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("replenishment_predictions_front_status_idx").on(table.frontId, table.status),
+  index("replenishment_predictions_customer_product_idx").on(table.customerId, table.productId, table.createdAt),
+  index("replenishment_predictions_runout_idx").on(table.predictedRunoutAt),
+]);
+
+export const insertReplenishmentPredictionSchema = createInsertSchema(replenishmentPredictions).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  notifiedAt: true,
+  usedAt: true,
+});
+export type InsertReplenishmentPrediction = z.infer<typeof insertReplenishmentPredictionSchema>;
+export type ReplenishmentPrediction = typeof replenishmentPredictions.$inferSelect;
+
+// ---------------------------------------------------------------------
 // Task #785 — AR-lett "før-etter"-overlay for fargevalg på Royal Tan.
 //
 // Hver rad er én generering: kunden lastet opp et bilde, valgte en

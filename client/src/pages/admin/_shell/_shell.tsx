@@ -161,6 +161,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
       items: [
         { id: "innboks",  label: "Kundeservice-innboks", icon: <span>✉</span>, active: isActive("innboks") },
         { id: "rma",      label: "Returer",              icon: <span>↶</span>, active: isActive("rma") },
+        { id: "tomt-snart", label: "Tomt-snart-prognose", icon: <span>⏳</span>, active: isActive("tomt-snart") },
       ],
     },
     {

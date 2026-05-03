@@ -1541,6 +1541,50 @@ export function registerStorefrontV1Routes(app: Express): void {
     },
   );
 
+  // -------------------------------------------------------------------
+  //
+  // Lookup-ruten er IKKE gated bak `replenishment_prediction`-featuren
+  // — selv om en front skrur den av etter en utsending må eksisterende
+  // lenker fortsatt fungere så lenge token-en er gyldig. Generator-
+  // jobben i scheduleren respekterer feature-flagget for fremtidige
+  // utsendinger.
+  // -------------------------------------------------------------------
+  app.get(
+    `${base}/replenishment/prefill/:token`,
+    async (req: Request, res: Response) => {
+      try {
+        const { lookupPrefill } = await import("../services/replenishment-service");
+        const result = await lookupPrefill(String(req.params.token ?? ""));
+        if (!result.ok) {
+          const status = result.error === "invalid_token" || result.error === "not_found" ? 404 : 410;
+          return res.status(status).json({ error: result.error });
+        }
+        res.json({ ok: true, ...result.data });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /replenishment/prefill/:token feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
+    `${base}/replenishment/prefill/:token/used`,
+    async (req: Request, res: Response) => {
+      try {
+        const { consumePrefill } = await import("../services/replenishment-service");
+        const result = await consumePrefill(String(req.params.token ?? ""));
+        if (!result.ok) {
+          const status = result.error === "invalid_token" || result.error === "not_found" ? 404 : 410;
+          return res.status(status).json({ error: result.error });
+        }
+        res.json({ ok: true, ...result.data });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /replenishment/prefill/:token/used feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
   app.post(
     `${base}/quiz/answers`,
     requireFrontFeature("quiz"),

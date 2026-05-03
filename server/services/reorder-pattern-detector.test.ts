@@ -4,7 +4,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectReorderPatterns, type OrderRow } from "./reorder-pattern-detector";
+import {
+  detectReorderPatterns,
+  detectProactivePatterns,
+  type OrderRow,
+} from "./reorder-pattern-detector";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -98,4 +102,75 @@ test("detectReorderPatterns: ignorerer rader uten customerId/productId", () => {
   ];
   const candidates = detectReorderPatterns(rows, { now });
   assert.equal(candidates.length, 0);
+});
+
+// ----- proaktiv variant -----------------------------------
+
+test("detectProactivePatterns: detekterer kunde 7 dager før forventet tomt", () => {
+  const now = new Date("2026-05-03T00:00:00Z");
+  // 30-dagers kadens. Siste ordre for 23 dager siden → tomt om ~7 dager.
+  const rows = [
+    row("c1", "p1", 83, now),
+    row("c1", "p1", 53, now),
+    row("c1", "p1", 23, now),
+  ];
+  const candidates = detectProactivePatterns(rows, { now });
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].customerId, "c1");
+  assert.equal(candidates[0].intervalDays, 30);
+  // Tomt-vinduet er 5–10 dager fram i tid.
+  assert.ok(candidates[0].daysUntilRunout >= 5 && candidates[0].daysUntilRunout <= 10);
+  assert.ok(candidates[0].predictedRunoutAt.getTime() > now.getTime());
+});
+
+test("detectProactivePatterns: forkaster kandidater allerede tomt (passert)", () => {
+  const now = new Date("2026-05-03T00:00:00Z");
+  // 30-dagers kadens, siste ordre for 31 dager siden → forventet tomt for 1 dag siden.
+  const rows = [
+    row("c1", "p1", 91, now),
+    row("c1", "p1", 61, now),
+    row("c1", "p1", 31, now),
+  ];
+  const candidates = detectProactivePatterns(rows, { now });
+  assert.equal(candidates.length, 0);
+});
+
+test("detectProactivePatterns: forkaster kandidater for langt fram i tid", () => {
+  const now = new Date("2026-05-03T00:00:00Z");
+  // 30-dagers kadens, siste ordre i går → forventet tomt om ~29 dager.
+  const rows = [
+    row("c1", "p1", 61, now),
+    row("c1", "p1", 31, now),
+    row("c1", "p1", 1, now),
+  ];
+  const candidates = detectProactivePatterns(rows, { now });
+  assert.equal(candidates.length, 0);
+});
+
+test("detectProactivePatterns: respekterer custom min/maxDaysAhead-vindu", () => {
+  const now = new Date("2026-05-03T00:00:00Z");
+  // Tomt om ~14 dager — utenfor default 5-10, men innenfor 10-20.
+  const rows = [
+    row("c1", "p1", 76, now),
+    row("c1", "p1", 46, now),
+    row("c1", "p1", 16, now),
+  ];
+  assert.equal(detectProactivePatterns(rows, { now }).length, 0);
+  const c = detectProactivePatterns(rows, { now, minDaysAhead: 10, maxDaysAhead: 20 });
+  assert.equal(c.length, 1);
+  assert.equal(c[0].intervalDays, 30);
+});
+
+test("detectProactivePatterns: sorterer tidligst tomt-dato først", () => {
+  const now = new Date("2026-05-03T00:00:00Z");
+  const rows = [
+    // c1 — tomt om ~9 dager
+    row("c1", "p1", 81, now), row("c1", "p1", 51, now), row("c1", "p1", 21, now),
+    // c2 — tomt om ~6 dager
+    row("c2", "p1", 84, now), row("c2", "p1", 54, now), row("c2", "p1", 24, now),
+  ];
+  const candidates = detectProactivePatterns(rows, { now });
+  assert.equal(candidates.length, 2);
+  assert.equal(candidates[0].customerId, "c2");
+  assert.equal(candidates[1].customerId, "c1");
 });
