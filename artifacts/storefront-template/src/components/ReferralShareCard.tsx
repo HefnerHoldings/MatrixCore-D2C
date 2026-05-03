@@ -7,8 +7,13 @@
 // Vi henter share-payload fra `/api/storefront/v1/referral/share-payload`
 // for å holde tekst-formuleringene serverstyrt — da kan markedsføring
 // endre meldingen uten frontend-deploy.
+//
+// Task #806 — Hver delings-knapp fyrer en `referral_share_clicked`-
+// hendelse mot `/tracking/event` med kanal (native|copy|whatsapp|sms|
+// email|instagram). Tellerne lagres serverside og brukes i admin-
+// rapporten for å se hvilke kanaler som faktisk konverterer.
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 
 export interface ReferralShareCardProps {
   /** Verve-koden som skal vises og deles. */
@@ -44,6 +49,31 @@ export function ReferralShareCard({
   const [copied, setCopied] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
 
+  // Task #806 — beacon-stil tracking-kall. Bruker `keepalive: true` så
+  // requesten ikke kanselleres ved navigasjon (f.eks. når brukeren
+  // åpner mailto:/sms:-link), og svelger feil — tracking skal aldri
+  // blokkere selve delingen.
+  const trackShareClicked = useCallback(
+    (channel: "native" | "copy" | "whatsapp" | "sms" | "email" | "instagram") => {
+      try {
+        void fetch(`${apiBase}/tracking/event`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          keepalive: true,
+          body: JSON.stringify({
+            eventName: "referral_share_clicked",
+            url: typeof window !== "undefined" ? window.location.pathname : null,
+            payload: { code: trimmedCode, channel },
+          }),
+        }).catch(() => {});
+      } catch {
+        /* tracking er best-effort */
+      }
+    },
+    [apiBase, trimmedCode],
+  );
+
   const cardUrl = useMemo(() => {
     const qs = new URLSearchParams({ v: trimmedCode });
     if (firstName) qs.set("name", firstName);
@@ -76,6 +106,7 @@ export function ReferralShareCard({
       share?: (data: { title?: string; text?: string; url?: string }) => Promise<void>;
     };
     if (!nav.share) return;
+    trackShareClicked("native");
     try {
       await nav.share({ title: payload.title, text: payload.body, url: payload.url });
     } catch (e) {
@@ -88,6 +119,7 @@ export function ReferralShareCard({
 
   async function copyLink() {
     if (!payload) return;
+    trackShareClicked("copy");
     try {
       await navigator.clipboard.writeText(payload.url);
       setCopied(true);
@@ -208,6 +240,7 @@ export function ReferralShareCard({
           href={whatsappHref()}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={() => trackShareClicked("whatsapp")}
           style={secondaryBtn as React.CSSProperties}
         >
           WhatsApp
@@ -215,6 +248,7 @@ export function ReferralShareCard({
         <a
           data-testid="link-share-sms"
           href={smsHref()}
+          onClick={() => trackShareClicked("sms")}
           style={secondaryBtn as React.CSSProperties}
         >
           SMS
@@ -222,6 +256,7 @@ export function ReferralShareCard({
         <a
           data-testid="link-share-email"
           href={emailHref()}
+          onClick={() => trackShareClicked("email")}
           style={secondaryBtn as React.CSSProperties}
         >
           E-post
@@ -229,7 +264,10 @@ export function ReferralShareCard({
         <button
           type="button"
           data-testid="button-share-instagram"
-          onClick={shareInstagramStory}
+          onClick={() => {
+            trackShareClicked("instagram");
+            void shareInstagramStory();
+          }}
           disabled={!payload}
           style={secondaryBtn}
         >

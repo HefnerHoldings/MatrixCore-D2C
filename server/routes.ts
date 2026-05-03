@@ -89,6 +89,7 @@ import { registerPartnerRoutes } from "./routes/partner";
 import { registerCustomerPortalRoutes } from "./routes/customer-portal";
 import { registerAdminServicesRoutes } from "./routes/admin-services";
 import { registerAdminTrackingConfigRoutes } from "./routes/admin-tracking-config";
+import { registerAdminReferralReportRoutes } from "./routes/admin-referral-report";
 import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
 import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
@@ -798,6 +799,7 @@ export async function registerRoutes(
   registerCustomerPortalRoutes(app);
   registerAdminServicesRoutes(app);
   registerAdminTrackingConfigRoutes(app);
+  registerAdminReferralReportRoutes(app);
   registerAdminConnectorRoutes(app);
   registerConnectorWebhookRoutes(app);
   registerAdminModulesRoutes(app);

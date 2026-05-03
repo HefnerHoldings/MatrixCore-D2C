@@ -483,6 +483,55 @@ export const insertReferralSchema = createInsertSchema(referrals, {
 export type InsertReferral = z.infer<typeof insertReferralSchema>;
 export type Referral = typeof referrals.$inferSelect;
 
+// Task #806 — Spore deling og konvertering fra verve-kort.
+// Hver rad er én klient-rapportert hendelse: enten "share_clicked" (når
+// kunden trykker en delings-knapp på verve-kortet, evt. via native share-
+// sheet) eller "link_visited" (når noen lander på storefront med ?ref=).
+// Vi lagrer kanal (native|copy|whatsapp|sms|email|instagram|unknown) slik
+// at admin-rapporten kan splitte delinger per medium og dermed se hvilke
+// kanaler som faktisk konverterer.
+export const REFERRAL_TRACKING_EVENT_NAMES = [
+  "referral_share_clicked",
+  "referral_link_visited",
+] as const;
+export type ReferralTrackingEventName = typeof REFERRAL_TRACKING_EVENT_NAMES[number];
+
+export const REFERRAL_TRACKING_CHANNELS = [
+  "native",
+  "copy",
+  "whatsapp",
+  "sms",
+  "email",
+  "instagram",
+  "unknown",
+] as const;
+export type ReferralTrackingChannel = typeof REFERRAL_TRACKING_CHANNELS[number];
+
+export const referralTrackingEvents = pgTable("referral_tracking_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  code: text("code").notNull(),
+  eventName: text("event_name").notNull(),
+  channel: text("channel").notNull().default("unknown"),
+  visitorHash: text("visitor_hash"),
+  customerId: varchar("customer_id"),
+  url: text("url"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("referral_tracking_events_front_idx").on(table.frontId),
+  index("referral_tracking_events_code_idx").on(table.code),
+  index("referral_tracking_events_event_idx").on(table.eventName),
+  index("referral_tracking_events_created_idx").on(table.createdAt),
+]);
+
+export const insertReferralTrackingEventSchema = createInsertSchema(referralTrackingEvents, {
+  eventName: z.enum(REFERRAL_TRACKING_EVENT_NAMES),
+  channel: z.enum(REFERRAL_TRACKING_CHANNELS),
+  code: z.string().min(1).max(64),
+}).omit({ id: true, createdAt: true });
+export type InsertReferralTrackingEvent = z.infer<typeof insertReferralTrackingEventSchema>;
+export type ReferralTrackingEvent = typeof referralTrackingEvents.$inferSelect;
+
 // 4. Affiliate-konfigurasjon per partner — kommisjonsrate, fakturadata,
 //    utbetalingsdag. Adskilt fra `partners`-tabellen så vi ikke trenger å
 //    migrere den.

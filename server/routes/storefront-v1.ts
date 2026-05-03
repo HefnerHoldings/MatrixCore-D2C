@@ -87,6 +87,14 @@ import {
 import { quizAnswers as quizAnswersTable } from "@shared/schema";
 import { ensureQuizAnswersTable } from "../services/quiz-answers-ensure";
 import {
+  referralTrackingEvents,
+  REFERRAL_TRACKING_CHANNELS,
+  REFERRAL_TRACKING_EVENT_NAMES,
+  type ReferralTrackingChannel,
+  type ReferralTrackingEventName,
+} from "@shared/schema";
+import { ensureReferralTrackingEventsTable } from "../services/referral-tracking-events-ensure";
+import {
   referralSharePayloadResponse,
   referralMyCodeResponse,
   tryOnCreateRequest,
@@ -1300,8 +1308,50 @@ export function registerStorefrontV1Routes(app: Express): void {
     async (req, res) => {
       const parsed = trackingEventRequest.safeParse(req.body);
       if (!parsed.success) return badRequest(res, "Ugyldig event", parsed.error.issues);
-      // Ack uten å logge — vi ønsker å være compatible med beacon-API
-      // som krever rask 204 for ikke å blokkere navigasjon.
+      // Task #806 — for verve-relaterte hendelser persisterer vi raden så
+      // admin-rapporten kan splitte delinger og klikk per front og kanal.
+      // Andre eventName-er fortsetter å bare ack-e (beacon-API-mønster):
+      // tracking-pixel-relayet bruker uansett egne CAPI-paths.
+      const eventName = parsed.data.eventName;
+      const isReferralEvent =
+        eventName === "referral_share_clicked" || eventName === "referral_link_visited";
+      if (isReferralEvent) {
+        try {
+          const payload = (parsed.data.payload ?? {}) as Record<string, unknown>;
+          const rawCode = typeof payload.code === "string" ? payload.code.trim() : "";
+          if (rawCode && REFERRAL_CODE_RE.test(rawCode)) {
+            const channelRaw = typeof payload.channel === "string" ? payload.channel.toLowerCase() : "";
+            const channel: ReferralTrackingChannel =
+              (REFERRAL_TRACKING_CHANNELS as readonly string[]).includes(channelRaw)
+                ? (channelRaw as ReferralTrackingChannel)
+                : "unknown";
+            const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+              ?? crypto
+                .createHash("sha256")
+                .update(`${req.sessionID ?? ""}|${req.headers["user-agent"] ?? ""}`)
+                .digest("hex")
+                .slice(0, 32);
+            await ensureReferralTrackingEventsTable();
+            await db.insert(referralTrackingEvents).values({
+              frontId: frontIdOf(req),
+              code: rawCode.toUpperCase(),
+              eventName: eventName as ReferralTrackingEventName,
+              channel,
+              visitorHash,
+              customerId: parsed.data.customerId ?? null,
+              url: parsed.data.url ?? null,
+            });
+          }
+        } catch (err) {
+          // Ikke svelg helt — men ikke avbryt heller. Beacon-klienter
+          // bryr seg ikke om respons-koden, og vi vil ikke kaste en 500
+          // ut til frontend som blokkerer videre navigasjon.
+          logger.warn("StorefrontV1", "tracking/event referral persist feilet", {
+            error: String(err),
+            eventName,
+          });
+        }
+      }
       res.status(204).end();
     },
   );
