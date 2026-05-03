@@ -74,6 +74,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       nattrapporter:       "NattRapporter",
       // Task #487 — Per-front feature toggling (storefront-features)
       "funksjoner-per-front": "FunksjonerPerFront",
+      // Task #774 — Designer-Oversikt: per-front design-fremdrift med
+      // sjekkliste over manglende blokker og direkte lenker til mockup-
+      // sandbox-preview.
+      "designer-oversikt": "DesignerOversikt",
       backup:              "Backup",
       "innboks-makroer":   "InnboksMakroer",
       kunnskapsbase:       "Kunnskapsbase",

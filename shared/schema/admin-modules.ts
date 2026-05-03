@@ -5,7 +5,7 @@
 // scoped på `front_id` slik resten av plattformen er bygget — null
 // betyr global / system-default.
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, uniqueIndex, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -641,3 +641,43 @@ export const insertWinbackQueueSchema = createInsertSchema(winbackQueue, {
 }).omit({ id: true, createdAt: true });
 export type InsertWinbackQueue = z.infer<typeof insertWinbackQueueSchema>;
 export type WinbackQueue = typeof winbackQueue.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #774 — Designer-oversikt: per-front design-fremdrift.
+//
+// `front_design_progress` lagrer status per "design-slot" på hver front.
+// En slot identifiseres av `surface` (f.eks. `page:home`, `block:hero`,
+// `landing:black-friday`) og `slotId` (intern id for blokken). Statusen
+// er enten `placeholder` (tom-skinn / default) eller `configured` (admin
+// har faktisk satt opp blokken via LandingsBygger eller
+// ConversionConfigEditor).
+//
+// Oppdateres på to måter:
+//   1) Ved publisering fra LandingsBygger/ConversionConfigEditor → skriv
+//      `configured`.
+//   2) Ved batch-skann (cron `scanDesignProgress` + admin-knapp "Skann
+//      nå"): laster `hello-front` (eller frontens domain) med `?design=1`
+//      og parser DOM-en for `data-design-slot` / `data-design-status`
+//      attributter.
+// ---------------------------------------------------------------------
+export const FRONT_DESIGN_PROGRESS_STATUSES = ["placeholder", "configured"] as const;
+export type FrontDesignProgressStatus = (typeof FRONT_DESIGN_PROGRESS_STATUSES)[number];
+
+export const frontDesignProgress = pgTable("front_design_progress", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  surface: text("surface").notNull(),
+  slotId: text("slot_id").notNull(),
+  status: text("status").notNull().default("placeholder"),
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("front_design_progress_front_idx").on(table.frontId),
+  uniqueIndex("front_design_progress_unique_idx").on(table.frontId, table.surface, table.slotId),
+]);
+
+export const insertFrontDesignProgressSchema = createInsertSchema(frontDesignProgress, {
+  status: z.enum(FRONT_DESIGN_PROGRESS_STATUSES),
+}).omit({ id: true, updatedAt: true });
+export type InsertFrontDesignProgress = z.infer<typeof insertFrontDesignProgressSchema>;
+export type FrontDesignProgress = typeof frontDesignProgress.$inferSelect;

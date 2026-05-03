@@ -1,5 +1,5 @@
-import type { Express } from "express";
-import { requireAdmin } from "../auth";
+import type { Express, Request } from "express";
+import { requireAdmin, currentSessionFrontId } from "../auth";
 import { db } from "../db";
 import { eq, desc, and } from "drizzle-orm";
 import { campaignPages, insertCampaignPageSchema } from "@shared/schema";
@@ -11,6 +11,38 @@ import {
   getTemplateSpecs,
   type PageGenerationInput,
 } from "../engines/campaign-page-engine";
+import { markSlotConfigured } from "../services/design-progress-scanner";
+import { getDefaultFront } from "../storage/fronts";
+import { logger } from "../logger";
+
+// Task #774 — Marker landings-side som "configured" på riktig front
+// når den publiseres fra LandingsBygger. Tabellen `campaign_pages` har
+// ingen front_id-kolonne, så vi binder til admins session-front (front-
+// scoped admin) eller fallback til default-fronten (superadmin).
+async function resolvePublishFrontId(req: Request): Promise<string | null> {
+  const sessionFrontId = currentSessionFrontId(req);
+  if (sessionFrontId) return sessionFrontId;
+  const def = await getDefaultFront();
+  return def?.id ?? null;
+}
+
+async function markLandingPagePublished(req: Request, slug: string): Promise<void> {
+  try {
+    const frontId = await resolvePublishFrontId(req);
+    if (!frontId) return;
+    const actor = req.session?.userId ?? null;
+    // Hele landings-siden er én "slot" på `landing:<slug>`-flaten —
+    // sub-blokker dukker opp via batch-skann av frontens HTML.
+    await markSlotConfigured({
+      frontId,
+      surface: `landing:${slug}`,
+      slotId: "page",
+      updatedBy: actor,
+    });
+  } catch (e) {
+    logger.warn("CampaignPages", "markSlotConfigured failed", { err: String(e), slug });
+  }
+}
 
 export function registerCampaignPageRoutes(app: Express) {
   app.get("/api/campaign-pages", requireAdmin, async (_req, res) => {
@@ -69,6 +101,9 @@ export function registerCampaignPageRoutes(app: Express) {
     try {
       const parsed = insertCampaignPageSchema.parse(req.body);
       const [page] = await db.insert(campaignPages).values(parsed as any).returning();
+      if (page && page.status === "published" && page.slug) {
+        await markLandingPagePublished(req, page.slug);
+      }
       res.json(page);
     } catch (e) {
       if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
@@ -88,6 +123,9 @@ export function registerCampaignPageRoutes(app: Express) {
         .where(eq(campaignPages.id, req.params.id))
         .returning();
       if (!page) return res.status(404).json({ error: "Not found" });
+      if (page.status === "published" && page.slug) {
+        await markLandingPagePublished(req, page.slug);
+      }
       res.json(page);
     } catch (e) {
       if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });

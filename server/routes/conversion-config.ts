@@ -12,6 +12,7 @@ import { requireAdmin } from "../auth";
 import { frontConversionConfig } from "@shared/schema";
 import { exitIntentConfig, segmentHeroVariant } from "@shared/contracts/storefront-v1";
 import { ensureConversionConfigTable } from "../services/conversion-config-ensure";
+import { markSlotConfigured } from "../services/design-progress-scanner";
 
 const TAG = "ConversionConfig";
 
@@ -99,6 +100,21 @@ export function registerConversionConfigRoutes(app: Express): void {
           payload: validated as object,
           updatedBy: actor,
         });
+      }
+      // Task #774 — Designer-Oversikt: marker tilhørende slot som
+      // "configured" så fremdrifts-tabellen oppdateres umiddelbart ved
+      // publisering, uten å måtte vente på neste batch-skann. Idempotent.
+      if (frontId) {
+        try {
+          await markSlotConfigured({
+            frontId,
+            surface: `block:${key}`,
+            slotId: key,
+            updatedBy: actor,
+          });
+        } catch (e) {
+          logger.warn(TAG, "markSlotConfigured failed", { err: String(e), key });
+        }
       }
       res.json({ ok: true, frontId, configKey: key, payload: validated });
     } catch (err) {

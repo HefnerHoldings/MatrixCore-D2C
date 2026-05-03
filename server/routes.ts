@@ -117,6 +117,7 @@ import emailTemplateRoutes from "./routes/email-templates";
 import { registerSetupRoutes } from "./routes/setup";
 import { registerFrontsRoutes } from "./routes/fronts";
 import { registerAdminTemaerRoutes } from "./routes/admin-temaer";
+import { registerDesignProgressAdminRoutes } from "./routes/design-progress-admin";
 import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
@@ -384,6 +385,8 @@ export async function registerRoutes(
   registerFrontsRoutes(app);
   registerAdminTemaerRoutes(app);
   registerThemesRoutes(app);
+  // Task #774 — Designer-Oversikt: per-front design-fremdrift.
+  registerDesignProgressAdminRoutes(app);
 
   // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
   registerStorefrontV1Routes(app);

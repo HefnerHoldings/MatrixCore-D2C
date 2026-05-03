@@ -533,6 +533,11 @@ let fullSchedulerInterval: NodeJS.Timeout | null = null;
 let quickTasksInterval: NodeJS.Timeout | null = null;
 let hourlyTasksInterval: NodeJS.Timeout | null = null;
 let trackingFlushInterval: NodeJS.Timeout | null = null;
+// Task #774 — Designer-Oversikt: skanner hello-front + alle aktive
+// fronter daglig for `data-design-slot`-oppmerking. Cron + manuell
+// trigger fra admin-knapp.
+let designProgressScanInterval: NodeJS.Timeout | null = null;
+let isDesignProgressScanRunning = false;
 let isTrackingFlushRunning = false;
 let isSchedulerRunning = false;
 let isQuickTasksRunning = false;
@@ -615,6 +620,39 @@ export function startScheduler(intervalMinutes: number = 180): void {
       isTrackingFlushRunning = false;
     }
   }, 60 * 1000);
+
+  // Task #774 — Designer-Oversikt-skann. Kjøres ved oppstart (deploy)
+  // og deretter hver 24. time. Defensivt: scanDesignProgress() kaster
+  // ikke når hello-front er nede; den returnerer bare 0 rader.
+  void (async () => {
+    try {
+      const { scanDesignProgress } = await import("../services/design-progress-scanner");
+      const results = await scanDesignProgress({ updatedBy: null });
+      const totalScanned = results.reduce((s, r) => s + r.scanned, 0);
+      if (totalScanned > 0) {
+        logger.info("DesignProgressScanner", `Startup scan: ${results.length} fronter, ${totalScanned} slots`);
+      }
+    } catch (e: unknown) {
+      logger.warn("DesignProgressScanner", "Startup scan failed", { error: String(e) });
+    }
+  })();
+
+  designProgressScanInterval = setInterval(async () => {
+    if (isDesignProgressScanRunning) return;
+    isDesignProgressScanRunning = true;
+    try {
+      const { scanDesignProgress } = await import("../services/design-progress-scanner");
+      const results = await scanDesignProgress({ updatedBy: null });
+      const totalScanned = results.reduce((s, r) => s + r.scanned, 0);
+      if (totalScanned > 0) {
+        logger.info("DesignProgressScanner", `Daily scan: ${results.length} fronter, ${totalScanned} slots`);
+      }
+    } catch (e: unknown) {
+      logger.warn("DesignProgressScanner", "Daily scan failed", { error: String(e) });
+    } finally {
+      isDesignProgressScanRunning = false;
+    }
+  }, 24 * 60 * 60 * 1000);
 }
 
 export function stopScheduler(): void {
@@ -633,6 +671,10 @@ export function stopScheduler(): void {
   if (trackingFlushInterval) {
     clearInterval(trackingFlushInterval);
     trackingFlushInterval = null;
+  }
+  if (designProgressScanInterval) {
+    clearInterval(designProgressScanInterval);
+    designProgressScanInterval = null;
   }
   logger.info("Scheduler", "Stopped");
 }
