@@ -6,6 +6,8 @@ import {
   adCampaigns,
   aiActionSuggestions,
   auditLogs,
+  communicationLogs,
+  dropoutProfiles,
   productInventory,
   productReviews,
   subscriptions,
@@ -223,6 +225,224 @@ const WHITELIST: Record<string, WhitelistEntry> = {
         .set({ status: "pending", approvedAt: null })
         .where(sql`id = ANY(${ids})`);
       return { message: `Rullet tilbake ${ids.length} anmeldelser til 'pending'.` };
+    },
+  },
+
+  // -------------------------------------------------------------------
+  // Task #784 — Smart inbox-AI handlers
+  // -------------------------------------------------------------------
+  pause_subscription_proactive: {
+    type: "pause_subscription_proactive",
+    label: "Pause abonnement proaktivt",
+    description:
+      "Setter `pausedUntil` til 30 dager frem og `cancelAtPeriodEnd=false` på et " +
+      "abonnement som har høy risiko for å si opp. Reverserer ved å fjerne pausen.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["subscriptionId", "pauseDays"],
+    defaultThresholds: { defaultPauseDays: 30 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as { subscriptionId?: string; pauseDays?: number };
+      if (!ctx.subscriptionId || typeof ctx.subscriptionId !== "string") {
+        throw new Error("Mangler subscriptionId i forslaget.");
+      }
+      const days = Math.max(
+        1,
+        Math.min(180, Math.floor(ctx.pauseDays ?? thresholds.defaultPauseDays ?? 30)),
+      );
+      const [current] = await tx
+        .select({ id: subscriptions.id, status: subscriptions.status, pausedUntil: subscriptions.pausedUntil })
+        .from(subscriptions)
+        .where(eq(subscriptions.id, ctx.subscriptionId))
+        .limit(1);
+      if (!current) throw new Error("Abonnementet finnes ikke lenger.");
+      if (current.status !== "active") {
+        throw new Error(`Abonnementet har status '${current.status}', kun 'active' kan pauses proaktivt.`);
+      }
+      const newPausedUntil = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+      await tx
+        .update(subscriptions)
+        .set({ pausedUntil: newPausedUntil, cancelAtPeriodEnd: false, updatedAt: new Date() })
+        .where(eq(subscriptions.id, ctx.subscriptionId));
+      return {
+        message: `Pauset abonnement i ${days} dager (til ${newPausedUntil.toISOString().slice(0, 10)}).`,
+        revertPayload: {
+          subscriptionId: ctx.subscriptionId,
+          prevPausedUntil: current.pausedUntil ? current.pausedUntil.toISOString() : null,
+        },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const id = revertPayload.subscriptionId as string | undefined;
+      const prev = revertPayload.prevPausedUntil as string | null | undefined;
+      if (!id) return { message: "Ingen abonnement å rulle tilbake." };
+      await tx
+        .update(subscriptions)
+        .set({ pausedUntil: prev ? new Date(prev) : null, updatedAt: new Date() })
+        .where(eq(subscriptions.id, id));
+      return { message: "Gjenopprettet pause-status på abonnementet." };
+    },
+  },
+
+  restock_alert_create: {
+    type: "restock_alert_create",
+    label: "Lag restock-varsel for ute-av-lager produkter",
+    description:
+      "Markerer SKU-er som er ute av lager med `stockStatus='restock_needed'` slik " +
+      "at innkjøp ser dem øverst på lager-fanen. Reverserer ved å sette tilbake til 'outofstock'.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["skus"],
+    defaultThresholds: {},
+    async execute({ tx, suggestion }) {
+      const ctx = (suggestion.context ?? {}) as { skus?: string[] };
+      const skus = Array.isArray(ctx.skus) ? ctx.skus.filter((s) => typeof s === "string") : [];
+      if (skus.length === 0) return { message: "Ingen SKU-er å varsle om." };
+      const updated = await tx
+        .update(productInventory)
+        .set({ stockStatus: "restock_needed", updatedAt: new Date() })
+        .where(
+          and(
+            sql`sku = ANY(${skus})`,
+            eq(productInventory.stockStatus, "outofstock"),
+            eq(productInventory.manageStock, true),
+          ),
+        )
+        .returning({ sku: productInventory.sku });
+      if (updated.length === 0) {
+        throw new Error("Ingen av SKU-ene er fortsatt ute av lager.");
+      }
+      return {
+        message: `Markerte ${updated.length} SKU-er for hastebestilling.`,
+        revertPayload: { skus: updated.map((u) => u.sku) },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const skus = (revertPayload.skus as string[] | undefined) ?? [];
+      if (skus.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .update(productInventory)
+        .set({ stockStatus: "outofstock", updatedAt: new Date() })
+        .where(sql`sku = ANY(${skus})`);
+      return { message: `Fjernet hastebestilling-flagg på ${skus.length} SKU-er.` };
+    },
+  },
+
+  send_drop_off_discount: {
+    type: "send_drop_off_discount",
+    label: "Send drop-off-rabatt til besøkende som forlot kassen",
+    description:
+      "Logger en `discount_sent`-rad i communicationLogs for hvert profil-segment " +
+      "(stub for ekte sending; reell e-post/SMS plukkes opp av outbox-flushen). " +
+      "Reverseres ved å markere loggen som annullert.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["dropoutIds", "discountPct"],
+    defaultThresholds: { defaultDiscountPct: 10, batchLimit: 50 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as {
+        dropoutIds?: string[];
+        discountPct?: number;
+      };
+      const ids = Array.isArray(ctx.dropoutIds)
+        ? ctx.dropoutIds.filter((s) => typeof s === "string")
+        : [];
+      if (ids.length === 0) return { message: "Ingen drop-off-profiler å sende rabatt til." };
+      const batchLimit = Math.min(
+        HARD_LIMITS.MAX_EMAIL_RECIPIENTS,
+        Math.max(1, Math.floor(thresholds.batchLimit ?? 50)),
+      );
+      if (ids.length > batchLimit) {
+        throw new Error(`Forslaget overstiger grensen (${batchLimit}).`);
+      }
+      const pct = Math.max(
+        1,
+        Math.min(50, Math.floor(ctx.discountPct ?? thresholds.defaultDiscountPct ?? 10)),
+      );
+      const eligible = await tx
+        .select({ id: dropoutProfiles.id })
+        .from(dropoutProfiles)
+        .where(
+          and(
+            sql`id = ANY(${ids})`,
+            eq(dropoutProfiles.converted, false),
+          ),
+        );
+      if (eligible.length === 0) {
+        throw new Error("Ingen av profilene er fortsatt kvalifisert (allerede konvertert).");
+      }
+      const inserted: string[] = [];
+      for (const row of eligible) {
+        const [logRow] = await tx
+          .insert(communicationLogs)
+          .values({
+            channel: "email",
+            type: "drop_off_discount",
+            status: "queued",
+            recipientAddress: `dropout:${row.id}`,
+            metadata: { dropoutId: row.id, discountPct: pct, suggestionId: suggestion.id },
+          })
+          .returning({ id: communicationLogs.id });
+        if (logRow) inserted.push(logRow.id);
+      }
+      return {
+        message: `Køet ${inserted.length} drop-off-rabatter (${pct}%).`,
+        revertPayload: { logIds: inserted },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const logIds = (revertPayload.logIds as string[] | undefined) ?? [];
+      if (logIds.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .update(communicationLogs)
+        .set({ status: "cancelled" })
+        .where(sql`id = ANY(${logIds})`);
+      return { message: `Annullerte ${logIds.length} kø-varsler.` };
+    },
+  },
+
+  assign_review_response: {
+    type: "assign_review_response",
+    label: "Tildel svar-oppgave for negative anmeldelser",
+    description:
+      "Setter `rejectionReason='needs_response'` på pending negative anmeldelser " +
+      "(rating ≤ 3) slik at de havner i kø for personlig oppfølging. " +
+      "Reverserer ved å fjerne flagget.",
+    defaultRoles: ALL_ADMIN_ROLES,
+    modifiableFields: ["reviewIds"],
+    defaultThresholds: { maxRating: 3 },
+    async execute({ tx, suggestion, thresholds }) {
+      const ctx = (suggestion.context ?? {}) as { reviewIds?: string[] };
+      const ids = Array.isArray(ctx.reviewIds)
+        ? ctx.reviewIds.filter((s) => typeof s === "string")
+        : [];
+      if (ids.length === 0) return { message: "Ingen anmeldelser å tildele." };
+      const maxRating = Math.max(1, Math.min(5, Math.floor(thresholds.maxRating ?? 3)));
+      const updated = await tx
+        .update(productReviews)
+        .set({ rejectionReason: "needs_response" })
+        .where(
+          and(
+            sql`id = ANY(${ids})`,
+            eq(productReviews.status, "pending"),
+            sql`${productReviews.rating} <= ${maxRating}`,
+            isNull(productReviews.rejectionReason),
+          ),
+        )
+        .returning({ id: productReviews.id });
+      if (updated.length === 0) {
+        throw new Error("Ingen av anmeldelsene er fortsatt kvalifisert (rating eller status endret).");
+      }
+      return {
+        message: `Tildelte ${updated.length} anmeldelser for personlig svar.`,
+        revertPayload: { reviewIds: updated.map((u) => u.id) },
+      };
+    },
+    async revert({ tx, revertPayload }) {
+      const ids = (revertPayload.reviewIds as string[] | undefined) ?? [];
+      if (ids.length === 0) return { message: "Ingenting å rulle tilbake." };
+      await tx
+        .update(productReviews)
+        .set({ rejectionReason: null })
+        .where(and(sql`id = ANY(${ids})`, eq(productReviews.rejectionReason, "needs_response")));
+      return { message: `Fjernet svar-flagg på ${ids.length} anmeldelser.` };
     },
   },
 

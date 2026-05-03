@@ -710,3 +710,49 @@ export const insertQuizAnswerSchema = createInsertSchema(quizAnswers).omit({
 });
 export type InsertQuizAnswer = z.infer<typeof insertQuizAnswerSchema>;
 export type QuizAnswer = typeof quizAnswers.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #784 — Smart inbox-AI signaler.
+//
+// Hver rad er ett "noe-å-handle-på"-signal generert hvert 15. min av
+// `generateInboxSignals()`. Aktive signaler peker valgfritt til en
+// `ai_action_suggestions`-rad (suggestionId) som lar admin trykke
+// "Utfør" og kjøre den eksisterende whitelist-flyten i én transaksjon
+// med audit + revert. Signaler uten suggestionId er rene varsler.
+//
+// `contextKey` brukes til idempotens via et delvis-uniqkt index over
+// aktive (ikke-skjulte) signaler — kjøres generatoren igjen før
+// admin har handlet, lager den ikke duplikater.
+// ---------------------------------------------------------------------
+export const inboxSignals = pgTable("inbox_signals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  type: text("type").notNull(),
+  severity: text("severity").notNull().default("info"),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  entityIds: text("entity_ids").array().default(sql`'{}'::text[]`),
+  contextKey: text("context_key"),
+  suggestionId: varchar("suggestion_id"),
+  context: jsonb("context").default(sql`'{}'::jsonb`).notNull(),
+  generatedBy: text("generated_by").default("rule").notNull(),
+  dismissedBy: varchar("dismissed_by"),
+  dismissedAt: timestamp("dismissed_at"),
+  snoozedUntil: timestamp("snoozed_until"),
+  expiresAt: timestamp("expires_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("inbox_signals_front_idx").on(table.frontId),
+  index("inbox_signals_severity_idx").on(table.severity),
+  index("inbox_signals_type_idx").on(table.type),
+  index("inbox_signals_created_at_idx").on(table.createdAt),
+  uniqueIndex("inbox_signals_active_uq")
+    .on(table.type, table.contextKey)
+    .where(sql`dismissed_at IS NULL AND context_key IS NOT NULL`),
+]);
+
+export const insertInboxSignalSchema = createInsertSchema(inboxSignals, {
+  severity: z.enum(["info", "warn", "action_needed", "crit"]),
+}).omit({ id: true, createdAt: true, dismissedBy: true, dismissedAt: true });
+export type InsertInboxSignal = z.infer<typeof insertInboxSignalSchema>;
+export type InboxSignal = typeof inboxSignals.$inferSelect;

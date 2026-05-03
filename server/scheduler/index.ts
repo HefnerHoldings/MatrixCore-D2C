@@ -191,6 +191,10 @@ async function runQuickTasks(): Promise<void> {
     const { processContentPipelinesJob } = await import("./content-pipelines-runner");
     const { processReportDefinitionsJob } = await import("./report-definitions-runner");
     const { processAutomationFlowsJob } = await import("./automation-flows-runner");
+    // Task #784 — Smart inbox-AI signal-generator. Kjøres maks hvert
+    // 15. min via en intern guard slik at vi ikke spammer (runQuickTasks
+    // ticker hvert 5. min).
+    const { runInboxSignalsTick } = await import("./inbox-signals-tick");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -213,9 +217,10 @@ async function runQuickTasks(): Promise<void> {
       processContentPipelinesJob(),
       processReportDefinitionsJob(),
       processAutomationFlowsJob(),
+      runInboxSignalsTick(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows", "InboxSignals"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);

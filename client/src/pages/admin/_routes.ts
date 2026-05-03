@@ -97,6 +97,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
     start: "EcomKommandoSentral",
     pages: {
       puls: "EcomKommandoSentral",
+      // Task #784 — Smart inbox-AI dedikert side med filtre på alvorsgrad/type.
+      // (Slug må ikke kollidere med "innboks" lenger nede, som peker på KundeserviceInnboks.)
+      "smart-inboks": "InboxAlt",
       ordre: "Ordre",
       // Task #451 — salgsmotor
       tilbud: "Tilbud",
