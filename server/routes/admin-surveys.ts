@@ -24,6 +24,7 @@ import {
   surveyResponses,
   surveyChecklist,
 } from "@shared/schema";
+import { sql as dsql } from "drizzle-orm";
 import { ensureSurveyTables } from "../services/surveys-ensure";
 import { createSurveyToken } from "../services/survey-token";
 import { validateSurveyGraph, parseSurveyGraph } from "../services/surveys-graph";
@@ -416,4 +417,147 @@ export function registerAdminSurveysRoutes(app: Express): void {
       res.status(502).json({ error: "ai_call_failed", message: String(e instanceof Error ? e.message : e) });
     }
   });
+
+  // Task #852 — Vita Pura tilfredshets-undersøkelse: per-uke status
+  // (invitasjoner sendt, påminnelser sendt, svar inn, før/etter
+  // påminnelse). Brukes av admin-siden Marked → Undersøkelses-status.
+  app.get("/api/admin/surveys/satisfaction-stats", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const sessionFrontId = frontOf(req);
+      const windowWeeksRaw = Number(req.query.windowWeeks ?? 8);
+      const windowWeeks = Number.isFinite(windowWeeksRaw)
+        ? Math.max(1, Math.min(52, Math.trunc(windowWeeksRaw)))
+        : 8;
+      const slug = String(req.query.slug ?? "tilfredshets-undersokelse-2026");
+      const frontIdOverrideRaw = req.query.frontId;
+      const frontIdOverride =
+        typeof frontIdOverrideRaw === "string" && frontIdOverrideRaw.trim() !== ""
+          ? frontIdOverrideRaw.trim()
+          : null;
+      // Override only allowed if user can access that front. Ellers fall
+      // tilbake til session-fronten (eller global for superadmin).
+      if (frontIdOverride && !userCanAccessFront(req, frontIdOverride)) {
+        res.status(403).json({ error: "forbidden_front" });
+        return;
+      }
+      const frontId = frontIdOverride ?? sessionFrontId;
+
+      const surveyRows = await db.select().from(surveys).where(eq(surveys.slug, slug));
+      const accessible = surveyRows.filter((s) => userCanAccessFront(req, s.frontId));
+      const scoped = frontId ? accessible.filter((s) => s.frontId === frontId) : accessible;
+
+      if (scoped.length === 0) {
+        res.json({
+          slug,
+          frontId,
+          windowWeeks,
+          weeks: [],
+          totals: {
+            invitations: 0,
+            reminders: 0,
+            responses: 0,
+            responsesBeforeReminder: 0,
+            responsesAfterReminder: 0,
+            responseRate: 0,
+            reminderRate: 0,
+          },
+        });
+        return;
+      }
+
+      const surveyIds = scoped.map((s) => s.id);
+
+      // Per-uke aggregat. Bruker date_trunc('week', sent_at) (ISO-uke,
+      // mandag) i tidssone Europe/Oslo for konsistens med UI.
+      const aggSql = dsql<{
+        week_start: Date;
+        invitations: string;
+        reminders: string;
+        responses: string;
+        responses_before_reminder: string;
+        responses_after_reminder: string;
+      }>`
+        select
+          date_trunc('week', (${surveyInvitations.sentAt} at time zone 'Europe/Oslo'))::date as week_start,
+          count(*)::text as invitations,
+          count(*) filter (where ${surveyInvitations.reminderSentAt} is not null)::text as reminders,
+          count(*) filter (where ${surveyInvitations.answeredAt} is not null)::text as responses,
+          count(*) filter (
+            where ${surveyInvitations.answeredAt} is not null
+              and (${surveyInvitations.reminderSentAt} is null
+                   or ${surveyInvitations.answeredAt} < ${surveyInvitations.reminderSentAt})
+          )::text as responses_before_reminder,
+          count(*) filter (
+            where ${surveyInvitations.answeredAt} is not null
+              and ${surveyInvitations.reminderSentAt} is not null
+              and ${surveyInvitations.answeredAt} >= ${surveyInvitations.reminderSentAt}
+          )::text as responses_after_reminder
+        from ${surveyInvitations}
+        where ${surveyInvitations.surveyId} in (${dsql.join(surveyIds.map((id) => dsql`${id}`), dsql`, `)})
+          and ${surveyInvitations.sentAt} is not null
+          and ${surveyInvitations.sentAt} >= now() - (${windowWeeks}::int * interval '7 days')
+        group by 1
+        order by 1 desc
+      `;
+      const result = await db.execute(aggSql);
+      const rows = (result as unknown as { rows?: Array<Record<string, unknown>> }).rows
+        ?? (result as unknown as Array<Record<string, unknown>>);
+
+      const weeks = (rows ?? []).map((r) => {
+        const ws = r.week_start instanceof Date ? r.week_start : new Date(String(r.week_start));
+        const invitations = Number(r.invitations ?? 0);
+        const reminders = Number(r.reminders ?? 0);
+        const responses = Number(r.responses ?? 0);
+        const before = Number(r.responses_before_reminder ?? 0);
+        const after = Number(r.responses_after_reminder ?? 0);
+        return {
+          weekStart: ws.toISOString().slice(0, 10),
+          isoWeek: isoWeekLabel(ws),
+          invitations,
+          reminders,
+          responses,
+          responsesBeforeReminder: before,
+          responsesAfterReminder: after,
+          responseRate: invitations > 0 ? responses / invitations : 0,
+          reminderRate: invitations > 0 ? reminders / invitations : 0,
+        };
+      });
+
+      const totals = weeks.reduce(
+        (acc, w) => {
+          acc.invitations += w.invitations;
+          acc.reminders += w.reminders;
+          acc.responses += w.responses;
+          acc.responsesBeforeReminder += w.responsesBeforeReminder;
+          acc.responsesAfterReminder += w.responsesAfterReminder;
+          return acc;
+        },
+        { invitations: 0, reminders: 0, responses: 0, responsesBeforeReminder: 0, responsesAfterReminder: 0 },
+      );
+      const responseRate = totals.invitations > 0 ? totals.responses / totals.invitations : 0;
+      const reminderRate = totals.invitations > 0 ? totals.reminders / totals.invitations : 0;
+
+      res.json({
+        slug,
+        frontId,
+        windowWeeks,
+        weeks,
+        totals: { ...totals, responseRate, reminderRate },
+      });
+    } catch (e) {
+      logger.error(TAG, "satisfaction-stats failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error", message: String(e instanceof Error ? e.message : e) });
+    }
+  });
+}
+
+function isoWeekLabel(d: Date): string {
+  // ISO-uke: torsdag i samme uke bestemmer år.
+  const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const day = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((date.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+  return `${date.getUTCFullYear()}-U${String(weekNo).padStart(2, "0")}`;
 }

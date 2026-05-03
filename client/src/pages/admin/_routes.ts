@@ -238,6 +238,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // håndterer både liste og editor (?id=…).
       undersokelser: "UndersokelseBygger",
       "undersokelse-bygger": "UndersokelseBygger",
+      // Task #852 — status og resultat for tilfredshets-undersøkelser
+      // (Vita Pura): per-uke invitasjoner, påminnelser, svar og
+      // før/etter-påminnelse-fordeling. Filtrert på aktiv front.
+      "und-status": "UndersokelseStatus",
       // Admin-godkjennings-kø for survey-tilbud (UGC + intervju).
       "godkjennings-ko": "GodkjenningsKo",
       // Task #851 — Tilfredshets-undersøkelse 2026 dashbord (NPS,

@@ -325,6 +325,9 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
       label: "INNSIKT",
       items: [
         { id: "undersokelser",       label: "Undersøkelser",           icon: <span>✎</span>, active: isActive("undersokelser") || isActive("undersokelse-bygger") },
+        // Task #852 — status og resultat for tilfredshets-undersøkelser
+        // (per-uke invitasjoner, påminnelser, svar, før/etter-fordeling).
+        { id: "und-status",          label: "Undersøkelses-status",    icon: <span>▤</span>, active: isActive("und-status") },
         // Godkjennings-kø for åpne survey-tilbud (UGC + intervju).
         { id: "godkjennings-ko",     label: "Godkjennings-kø",         icon: <span>◫</span>, active: isActive("godkjennings-ko") },
         // Task #851 — Tilfredshets-undersøkelse 2026 — aggregert
