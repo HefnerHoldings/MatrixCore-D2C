@@ -499,6 +499,19 @@ export type QuizQuestion = z.infer<typeof quizQuestion>;
 // Resultat-regel: alle "match"-paret i `when` må være sanne for at
 // regelen treffer. Første treff vinner. Bruk tom `when`-array for en
 // generell fallback-regel.
+// Task #824 — Per-regel rabatt-konfig for Quiz-konverterings-trakten.
+// `kind=percent` → `value` er prosent (0-100). `kind=fixed_ore` → `value`
+// er øre (heltall). `hours` styrer hvor lenge den auto-genererte koden
+// gjelder fra utstedelse. `scope=recommended_product` snevrer koden inn
+// til det anbefalte produktet; `scope=all` tillater bruk på hele kassen.
+export const quizDiscount = z.object({
+  kind: z.enum(["percent", "fixed_ore"]),
+  value: z.number().int().nonnegative().max(1_000_000),
+  hours: z.number().int().min(1).max(168),
+  scope: z.enum(["recommended_product", "all"]).default("recommended_product"),
+});
+export type QuizDiscount = z.infer<typeof quizDiscount>;
+
 export const quizResultRule = z.object({
   when: z.array(z.object({
     questionId: z.string().min(1).max(120),
@@ -507,6 +520,9 @@ export const quizResultRule = z.object({
   productSlug: slug,
   headline: z.string().max(200).nullable().optional(),
   body: z.string().max(800).nullable().optional(),
+  // Task #824 — valgfri rabatt-konfig som genererer one-shot-kode + e-post
+  // når regelen treffer (krever `quiz_conversion_funnel`-feature).
+  discount: quizDiscount.nullable().optional(),
 });
 export type QuizResultRule = z.infer<typeof quizResultRule>;
 
@@ -544,17 +560,44 @@ export const quizRecommendation = z.object({
 });
 export type QuizRecommendation = z.infer<typeof quizRecommendation>;
 
+export const quizStartRequest = z.object({
+  quizSlug: slug,
+  sessionToken: z.string().min(1).max(120).nullable().optional(),
+});
+export type QuizStartRequest = z.infer<typeof quizStartRequest>;
+
+export const quizStartResponse = z.object({ ok: z.literal(true) });
+export type QuizStartResponse = z.infer<typeof quizStartResponse>;
+
 export const quizAnswerSubmitRequest = z.object({
   quizSlug: slug,
   sessionToken: z.string().min(1).max(120).nullable().optional(),
   answers: z.array(quizAnswerEntry).min(1).max(20),
+  // Frivillig e-post for å motta auto-generert rabatt-kode.
+  customerEmail: z.string().email().max(200).nullable().optional(),
+  // Eksplisitt markedsføring-samtykke. Må være true for at vi skal sende
+  // den umiddelbare e-posten ELLER 2-timers-påminnelsen. Null/false →
+  // koden returneres i HTTP-responsen, men ingen e-post sendes.
+  marketingConsent: z.boolean().nullable().optional(),
 });
 export type QuizAnswerSubmitRequest = z.infer<typeof quizAnswerSubmitRequest>;
+
+// Task #824 — Personalisert engangs-rabatt-kode utstedt til kunden når
+// regelen som matchet hadde `discount`-konfig + funnel-featuren er på.
+export const quizDiscountAward = z.object({
+  code: z.string().min(1).max(64),
+  kind: z.enum(["percent", "fixed_ore"]),
+  value: z.number().int().nonnegative(),
+  expiresAt: z.string(),
+  emailStatus: z.enum(["sent", "skipped", "failed", "queued"]),
+});
+export type QuizDiscountAward = z.infer<typeof quizDiscountAward>;
 
 export const quizAnswerSubmitResponse = z.object({
   ok: z.literal(true),
   answerId: uuid,
   recommendation: quizRecommendation.nullable().optional(),
+  discount: quizDiscountAward.nullable().optional(),
 });
 export type QuizAnswerSubmitResponse = z.infer<typeof quizAnswerSubmitResponse>;
 
@@ -624,6 +667,7 @@ export const STOREFRONT_ROUTES = {
   // Quiz (l)
   quizAnswers:        { method: "POST", path: "/quiz/answers" },
   quizBySlug:         { method: "GET",  path: "/quiz/:slug" },
+  quizStart:          { method: "POST", path: "/quiz/start" },
 
   // Verve-bilde-kort (m)
   referralCardImage:    { method: "GET", path: "/referral/card/:code.png" },
@@ -663,6 +707,7 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   segmentHero:        "segment_personalization",
   quizAnswers:        "quiz",
   quizBySlug:         "quiz",
+  quizStart:          "quiz",
   tryOnCreate:        "try_on",
   tryOnGet:           "try_on",
   liveShowBySlug:     "live_shopping",

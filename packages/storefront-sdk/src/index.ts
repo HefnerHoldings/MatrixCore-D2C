@@ -36,6 +36,9 @@ import {
   trackingEventRequest,
   quizAnswerSubmitRequest,
   quizAnswerSubmitResponse,
+  quizStartRequest,
+  quizStartResponse,
+  type QuizStartRequest,
   quizPublicResponse,
   type QuizAnswerSubmitRequest,
   tryOnCreateRequest,
@@ -370,6 +373,13 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
         body,
         quizAnswerSubmitRequest,
         quizAnswerSubmitResponse,
+      ),
+    startQuiz: (body: QuizStartRequest) =>
+      post(
+        STOREFRONT_ROUTES.quizStart.path,
+        body,
+        quizStartRequest,
+        quizStartResponse,
       ),
 
     // ---- Verve-kode (Task #787) ----

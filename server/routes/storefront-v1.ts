@@ -78,18 +78,24 @@ import {
   quizAnswerSubmitRequest,
   quizAnswerSubmitResponse,
   quizPublicResponse,
+  quizStartRequest,
+  quizStartResponse,
   type ExitIntentConfig,
   type SegmentHeroVariant,
   type QuizConfig,
   type QuizDefinition,
   type QuizRecommendation,
 } from "@shared/contracts/storefront-v1";
-import { quizAnswers as quizAnswersTable } from "@shared/schema";
+import { quizAnswers as quizAnswersTable, quizStarts as quizStartsTable } from "@shared/schema";
+import { ensureQuizStartsTable } from "../services/quiz-starts-ensure";
 import { ensureQuizAnswersTable } from "../services/quiz-answers-ensure";
 import { ensureLiveShoppingTables } from "../services/live-shopping-ensure";
 import { liveShows as liveShowsTable, liveShowProducts as liveShowProductsTable, liveShowEvents as liveShowEventsTable } from "@shared/schema";
 import { liveShowPublic, liveShowEventRequest, liveShowEventResponse, liveShowLiveResponse, LIVE_SHOW_CHAT_MAX, LIVE_SHOW_EMOJI_MAX } from "@shared/contracts/storefront-v1";
 import { desc, gte } from "drizzle-orm";
+import { isFrontFeatureEnabled } from "../services/front-features";
+import { issueQuizOffer } from "../services/quiz-funnel";
+import type { QuizDiscountAward } from "@shared/contracts/storefront-v1";
 import {
   referralTrackingEvents,
   REFERRAL_TRACKING_CHANNELS,
@@ -1430,7 +1436,7 @@ export function registerStorefrontV1Routes(app: Express): void {
   function computeRecommendation(
     quiz: QuizDefinition,
     answers: ReadonlyArray<{ questionId: string; value: unknown }>,
-  ): QuizRecommendation | null {
+  ): { recommendation: QuizRecommendation; matchedRule: QuizDefinition["results"][number] | null } | null {
     const answerMap = new Map<string, string>();
     for (const a of answers) {
       if (typeof a.value === "string") answerMap.set(a.questionId, a.value);
@@ -1439,14 +1445,20 @@ export function registerStorefrontV1Routes(app: Express): void {
       const matches = rule.when.every((cond) => answerMap.get(cond.questionId) === cond.value);
       if (matches) {
         return {
-          productSlug: rule.productSlug,
-          headline: rule.headline ?? null,
-          body: rule.body ?? null,
+          recommendation: {
+            productSlug: rule.productSlug,
+            headline: rule.headline ?? null,
+            body: rule.body ?? null,
+          },
+          matchedRule: rule,
         };
       }
     }
     if (quiz.defaultProductSlug) {
-      return { productSlug: quiz.defaultProductSlug, headline: null, body: null };
+      return {
+        recommendation: { productSlug: quiz.defaultProductSlug, headline: null, body: null },
+        matchedRule: null,
+      };
     }
     return null;
   }
@@ -1587,6 +1599,29 @@ export function registerStorefrontV1Routes(app: Express): void {
   );
 
   app.post(
+    `${base}/quiz/start`,
+    requireFrontFeature("quiz"),
+    async (req: Request, res: Response) => {
+      const parsed = quizStartRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig quiz-start", parsed.error.issues);
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      try {
+        await ensureQuizStartsTable();
+        await db.insert(quizStartsTable).values({
+          frontId,
+          quizSlug: parsed.data.quizSlug,
+          sessionToken: parsed.data.sessionToken ?? null,
+        });
+        ok(res, quizStartResponse, { ok: true });
+      } catch (err) {
+        logger.error("StorefrontV1", "POST /quiz/start feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.post(
     `${base}/quiz/answers`,
     requireFrontFeature("quiz"),
     async (req: Request, res: Response) => {
@@ -1609,18 +1644,58 @@ export function registerStorefrontV1Routes(app: Express): void {
           .returning({ id: quizAnswersTable.id });
 
         let recommendation: QuizRecommendation | null = null;
+        let matchedRule: QuizDefinition["results"][number] | null = null;
         try {
           const cfg = (await readConversionConfig(frontId, "quiz")) as QuizConfig | null;
           const quiz = findQuizDefinition(cfg, parsed.data.quizSlug);
-          if (quiz) recommendation = computeRecommendation(quiz, parsed.data.answers);
+          if (quiz) {
+            const computed = computeRecommendation(quiz, parsed.data.answers);
+            if (computed) {
+              recommendation = computed.recommendation;
+              matchedRule = computed.matchedRule;
+            }
+          }
         } catch (e) {
           logger.warn("StorefrontV1", "quiz-recommendation feilet", { error: String(e) });
+        }
+
+        // Task #824 — Quiz-konverterings-trakt. Hvis regelen som matchet
+        // har discount-konfig, og funnel-featuren er på for fronten,
+        // utsteder vi en one-shot-rabatt-kode + sender (eller forsøker
+        // å sende) e-posten umiddelbart. Graceful: feil her må aldri
+        // velte selve quiz-svar-responsen.
+        let discount: QuizDiscountAward | null = null;
+        if (recommendation && matchedRule?.discount) {
+          try {
+            const funnelOn = await isFrontFeatureEnabled(frontId, "quiz_conversion_funnel");
+            if (funnelOn) {
+              const result = await issueQuizOffer({
+                frontId,
+                answerId: row.id,
+                quizSlug: parsed.data.quizSlug,
+                productSlug: recommendation.productSlug,
+                customerEmail: parsed.data.customerEmail ?? null,
+                marketingConsent: parsed.data.marketingConsent === true,
+                discount: matchedRule.discount,
+              });
+              discount = {
+                code: result.offer.discountCode,
+                kind: matchedRule.discount.kind,
+                value: matchedRule.discount.value,
+                expiresAt: result.offer.expiresAt.toISOString(),
+                emailStatus: result.emailStatus,
+              };
+            }
+          } catch (e) {
+            logger.warn("StorefrontV1", "issueQuizOffer feilet", { error: String(e) });
+          }
         }
 
         ok(res, quizAnswerSubmitResponse, {
           ok: true,
           answerId: row.id,
           recommendation,
+          discount,
         });
       } catch (err) {
         logger.error("StorefrontV1", "POST /quiz/answers feilet", { error: String(err) });

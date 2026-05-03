@@ -54,8 +54,20 @@ export default function Checkout() {
   const [discount, setDiscount] = useState<DiscountApplied | null>(null);
   const [discountError, setDiscountError] = useState<string | null>(null);
   const [discountBusy, setDiscountBusy] = useState(false);
+  // Pre-applied kode fra Quiz-trakten — ligger i sessionStorage og
+  // skal automatisk fylle ut feltet og forsøke å validere én gang
+  // når komponenten mounter.
+  const [pendingQuizCode, setPendingQuizCode] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try { return sessionStorage.getItem("mc_pending_discount_code"); } catch { return null; }
+  });
 
   useEffect(() => { setCart(getCart()); }, []);
+  useEffect(() => {
+    if (!pendingQuizCode) return;
+    setDiscountInput(pendingQuizCode);
+    try { sessionStorage.removeItem("mc_pending_discount_code"); } catch { /* ignorer */ }
+  }, [pendingQuizCode]);
   useEffect(() => {
     let cancelled = false;
     if (typeof (sdk as { getCapabilities?: () => Promise<FrontCapabilities> }).getCapabilities === "function") {
@@ -100,6 +112,17 @@ export default function Checkout() {
     return () => { cancelled = true; };
   }, [caps?.frontId, orderTotalOre, cart.lines.length]);
 
+  // Auto-apply pending Quiz-trakt-kode når kurven har minst én linje.
+  // Bruker `discount`-state og `pendingQuizCode` som guards så vi bare
+  // kaller serveren én gang.
+  useEffect(() => {
+    if (!pendingQuizCode) return;
+    if (orderTotalOre <= 0) return;
+    if (discount !== null || discountBusy) return;
+    void applyDiscount(pendingQuizCode).then(() => setPendingQuizCode(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingQuizCode, orderTotalOre]);
+
   useEffect(() => {
     if (orderTotalOre <= 0) {
       setPreview(null);
@@ -131,13 +154,19 @@ export default function Checkout() {
   }, [points, orderTotalOre]);
 
   // Preview-validering mot /api/discount-codes/apply (ingen innløsning).
-  async function applyDiscount() {
-    const code = discountInput.trim();
+  async function applyDiscount(codeOverride?: string) {
+    const override = typeof codeOverride === "string" ? codeOverride : undefined;
+    const code = (override ?? discountInput).trim();
     if (!code) return;
     setDiscountBusy(true);
     setDiscountError(null);
     try {
-      const productIds = cart.lines.map((l) => l.sku).filter((s): s is string => !!s);
+      // Scope-validering på serveren matcher mot product UUID — bruk
+      // productId fra cart-linjen og fall tilbake til SKU bare for eldre
+      // (bundle-) linjer som ikke har lagret produkt-id.
+      const productIds = cart.lines
+        .map((l) => l.productId ?? l.sku)
+        .filter((s): s is string => !!s);
       const res = await fetch("/api/discount-codes/apply", {
         method: "POST",
         credentials: "include",

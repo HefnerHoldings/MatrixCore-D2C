@@ -225,6 +225,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       affiliates: "Affiliates",
       // Task #820 — Live-shopping med ett-klikks-kjøp.
       live: "LiveShopping",
+      // Quiz-konverterings-trakt-rapport (utstedt → sendt → innløst per
+      // quiz). Krever feature `quiz_conversion_funnel`. Bor i Marked-
+      // hubben fordi tilbud + kampanje-konverteringer hører hjemme her.
+      "quiz-trakt": "QuizTrakt",
     },
   },
   koblinger: {

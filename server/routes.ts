@@ -130,6 +130,7 @@ import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
+import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
 import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
@@ -410,6 +411,7 @@ export async function registerRoutes(
   // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
   registerStorefrontV1Routes(app);
   registerConversionConfigRoutes(app);
+  registerQuizFunnelReportRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
   // Task #821 — Multi-valuta + multi-locale.
   try {

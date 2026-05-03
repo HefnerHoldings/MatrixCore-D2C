@@ -1,0 +1,399 @@
+import { Resend } from "resend";
+import crypto from "crypto";
+import { and, eq, isNull, lte, gte } from "drizzle-orm";
+import { db } from "../db";
+import {
+  discountCodes,
+  products,
+  quizRecommendationOffers,
+  fronts,
+  type QuizRecommendationOffer,
+} from "@shared/schema";
+import { logger } from "../logger";
+import { ensureQuizRecommendationOffersTable } from "./quiz-recommendation-offers-ensure";
+import { ensureDiscountCodeColumns } from "../storage/system";
+import type { QuizDiscount } from "@shared/contracts/storefront-v1";
+
+const TAG = "QuizFunnel";
+
+interface ResendCreds { apiKey: string; fromEmail: string }
+let cachedResend: ResendCreds | null = null;
+let resendCheckedAt = 0;
+
+async function getResendCredentials(): Promise<ResendCreds | null> {
+  const now = Date.now();
+  if (cachedResend) return cachedResend;
+  if (now - resendCheckedAt < 5 * 60 * 1000) return null;
+  resendCheckedAt = now;
+  try {
+    const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
+    const xReplitToken = process.env.REPL_IDENTITY
+      ? "repl " + process.env.REPL_IDENTITY
+      : process.env.WEB_REPL_RENEWAL
+        ? "depl " + process.env.WEB_REPL_RENEWAL
+        : null;
+    if (!hostname || !xReplitToken) return null;
+    const data = await fetch(
+      `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=resend`,
+      { headers: { Accept: "application/json", "X-Replit-Token": xReplitToken } },
+    )
+      .then((r) => r.json())
+      .then((d: { items?: Array<{ settings?: Record<string, string> }> }) => d.items?.[0]);
+    const apiKey = data?.settings?.api_key;
+    if (!apiKey) return null;
+    cachedResend = {
+      apiKey,
+      fromEmail: data?.settings?.from_email ?? "Royal Tan <noreply@betakaroten.plus>",
+    };
+    return cachedResend;
+  } catch (err) {
+    logger.warn(TAG, "Resend lookup feilet", { err: String(err) });
+    return null;
+  }
+}
+
+/** Synlig for tester — lar dem injisere/restate cachen mellom kjøringer. */
+export function _resetResendCacheForTests(): void {
+  cachedResend = null;
+  resendCheckedAt = 0;
+}
+
+function generateCode(prefix = "QUIZ"): string {
+  const raw = crypto.randomBytes(6).toString("base64").replace(/[^A-Z0-9]/gi, "").toUpperCase();
+  const suffix = (raw + crypto.randomBytes(4).toString("hex").toUpperCase()).slice(0, 8);
+  return `${prefix}-${suffix}`;
+}
+
+async function findProductIdBySlug(slug: string): Promise<string | null> {
+  try {
+    const [row] = await db
+      .select({ id: products.id })
+      .from(products)
+      .where(eq(products.slug, slug))
+      .limit(1);
+    return row?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadFrontMeta(frontId: string): Promise<{ name: string; slug: string }> {
+  try {
+    const [row] = await db
+      .select({ name: fronts.name, slug: fronts.slug })
+      .from(fronts)
+      .where(eq(fronts.id, frontId))
+      .limit(1);
+    if (row) return { name: row.name, slug: row.slug };
+  } catch {
+    // ignorer
+  }
+  return { name: "Royal Tan", slug: "default" };
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatDiscountValue(kind: "percent" | "fixed_ore", value: number): string {
+  if (kind === "percent") return `${value} %`;
+  return `kr ${(value / 100).toFixed(0)}`;
+}
+
+function renderEmail(args: {
+  brandName: string;
+  code: string;
+  kind: "percent" | "fixed_ore";
+  value: number;
+  productSlug: string;
+  expiresAt: Date;
+  baseUrl: string;
+  reminder: boolean;
+}): { subject: string; html: string } {
+  const valueLabel = formatDiscountValue(args.kind, args.value);
+  const expires = args.expiresAt.toLocaleString("nb-NO", { timeZone: "Europe/Oslo" });
+  const productUrl = `${args.baseUrl}/produkt/${args.productSlug}`;
+  const subject = args.reminder
+    ? `Påminnelse: rabatt-koden din utløper snart (${args.code})`
+    : `Din personlige rabatt: ${valueLabel} med kode ${args.code}`;
+  const heading = args.reminder ? "Koden din utløper snart" : "Takk for at du tok quizen!";
+  const intro = args.reminder
+    ? `Du har fortsatt en aktiv rabatt-kode på ${valueLabel}. Den utløper ${expires}.`
+    : `Basert på svarene dine har vi laget en personlig rabatt-kode på ${valueLabel} til deg.`;
+  const html = `
+    <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;color:#1c1917">
+      <h2 style="color:#1c4f3a">${escapeHtml(heading)}</h2>
+      <p>${escapeHtml(intro)}</p>
+      <div style="background:#f5f5f4;border:1px solid #e7e5e4;border-radius:8px;padding:16px;text-align:center;margin:16px 0">
+        <div style="font-size:11px;color:#78716c;text-transform:uppercase;letter-spacing:0.04em">Din kode</div>
+        <div style="font-size:28px;font-weight:700;letter-spacing:0.08em;font-family:monospace">${escapeHtml(args.code)}</div>
+        <div style="font-size:12px;color:#78716c;margin-top:4px">Utløper ${escapeHtml(expires)}</div>
+      </div>
+      <p style="text-align:center">
+        <a href="${escapeHtml(productUrl)}" style="display:inline-block;background:#1c4f3a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600">
+          Bruk rabatten på ${escapeHtml(args.brandName)}
+        </a>
+      </p>
+      <p style="font-size:12px;color:#78716c;margin-top:24px">
+        Koden er personlig og kan kun brukes én gang. Ikke del den med andre.
+      </p>
+    </div>
+  `;
+  return { subject, html };
+}
+
+async function sendOfferEmail(args: {
+  recipient: string;
+  frontId: string;
+  code: string;
+  kind: "percent" | "fixed_ore";
+  value: number;
+  productSlug: string;
+  expiresAt: Date;
+  reminder: boolean;
+}): Promise<{ status: "sent" | "skipped" | "failed"; error?: string }> {
+  const creds = await getResendCredentials();
+  if (!creds) {
+    logger.info(TAG, "Resend ikke konfigurert — hopper over e-post", {
+      reminder: args.reminder,
+      frontId: args.frontId,
+    });
+    return { status: "skipped", error: "resend_not_configured" };
+  }
+  const front = await loadFrontMeta(args.frontId);
+  const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+  const { subject, html } = renderEmail({
+    brandName: front.name,
+    code: args.code,
+    kind: args.kind,
+    value: args.value,
+    productSlug: args.productSlug,
+    expiresAt: args.expiresAt,
+    baseUrl,
+    reminder: args.reminder,
+  });
+  try {
+    const client = new Resend(creds.apiKey);
+    await client.emails.send({
+      from: creds.fromEmail,
+      to: args.recipient,
+      subject,
+      html,
+    });
+    return { status: "sent" };
+  } catch (err) {
+    return { status: "failed", error: String(err).slice(0, 500) };
+  }
+}
+
+export interface IssueQuizOfferArgs {
+  frontId: string;
+  answerId: string;
+  quizSlug: string;
+  productSlug: string;
+  customerEmail: string | null;
+  /**
+   * Eksplisitt markedsføring-samtykke. Hvis false/null sendes ingen
+   * e-post selv om customerEmail er satt — koden returneres bare i
+   * HTTP-responsen og kunden ser den i UI-et.
+   */
+  marketingConsent: boolean;
+  discount: QuizDiscount;
+}
+
+export interface IssueQuizOfferResult {
+  offer: QuizRecommendationOffer;
+  emailStatus: "sent" | "skipped" | "failed" | "queued";
+}
+
+export async function issueQuizOffer(args: IssueQuizOfferArgs): Promise<IssueQuizOfferResult> {
+  await ensureDiscountCodeColumns();
+  await ensureQuizRecommendationOffersTable();
+
+  const expiresAt = new Date(Date.now() + args.discount.hours * 60 * 60 * 1000);
+  // Recommended_product-scope MÅ kunne resolve til en konkret produkt-id;
+  // ellers ville koden silent åpnet for hele kassen → omsetnings-lekkasje.
+  // Vi feiler heller utstedelsen så storefront-handleren returnerer ingen
+  // rabatt (se POST /quiz/answers — try/catch logger og fortsetter).
+  let productId: string | null = null;
+  if (args.discount.scope === "recommended_product") {
+    productId = await findProductIdBySlug(args.productSlug);
+    if (!productId) {
+      // Strikt: ikke fall tilbake til scope=all, kunden ville da fått
+      // rabatt på alt — kast hardt og logg så regelen kan fikses.
+      throw new Error(
+        `Quiz-trakt: fant ikke produkt for slug='${args.productSlug}' med scope=recommended_product`,
+      );
+    }
+  }
+  const discountType = args.discount.kind === "percent" ? "percentage" : "fixed_amount";
+
+  let createdCode: typeof discountCodes.$inferSelect | null = null;
+  for (let attempt = 0; attempt < 3 && !createdCode; attempt++) {
+    const code = generateCode();
+    try {
+      const [row] = await db.insert(discountCodes).values({
+        code,
+        description: `Quiz-trakt: ${args.quizSlug} → ${args.productSlug}`,
+        discountType,
+        discountValue: args.discount.value,
+        minOrderValue: 0,
+        maxUses: 1,
+        maxUsesPerCustomer: 1,
+        startsAt: null,
+        expiresAt,
+        isActive: true,
+        stackable: false,
+        channels: [],
+        audience: null,
+        frontId: args.frontId,
+        scope: productId ? "products" : "all",
+        scopeIds: productId ? [productId] : [],
+        createdByUserId: null,
+      }).returning();
+      createdCode = row;
+    } catch (err) {
+      logger.warn(TAG, "discount_code insert kollisjon, prøver igjen", { err: String(err) });
+    }
+  }
+  if (!createdCode) {
+    throw new Error("Kunne ikke generere unik rabatt-kode etter 3 forsøk");
+  }
+
+  let emailStatus: "sent" | "skipped" | "failed" | "queued" = "queued";
+  let emailError: string | null = null;
+  let sentEmailAt: Date | null = null;
+
+  if (!args.customerEmail) {
+    emailStatus = "skipped";
+    emailError = "no_recipient";
+  } else if (!args.marketingConsent) {
+    // Ingen e-post uten eksplisitt samtykke (GDPR/markedsføring-loven).
+    emailStatus = "skipped";
+    emailError = "no_consent";
+  } else {
+    const result = await sendOfferEmail({
+      recipient: args.customerEmail,
+      frontId: args.frontId,
+      code: createdCode.code,
+      kind: args.discount.kind,
+      value: args.discount.value,
+      productSlug: args.productSlug,
+      expiresAt,
+      reminder: false,
+    });
+    emailStatus = result.status;
+    emailError = result.error ?? null;
+    if (result.status === "sent") sentEmailAt = new Date();
+  }
+
+  const [offer] = await db.insert(quizRecommendationOffers).values({
+    frontId: args.frontId,
+    answerId: args.answerId,
+    quizSlug: args.quizSlug,
+    productSlug: args.productSlug,
+    discountCodeId: createdCode.id,
+    discountCode: createdCode.code,
+    discountKind: args.discount.kind,
+    discountValue: args.discount.value,
+    customerEmail: args.customerEmail,
+    marketingConsent: args.marketingConsent,
+    emailStatus,
+    emailError,
+    sentEmailAt,
+    expiresAt,
+  }).returning();
+
+  return { offer, emailStatus };
+}
+
+/**
+ * Markerer offer-raden som innløst når en ordre faktisk bruker koden.
+ * Idempotent og non-fatal: kalles fra ordre-pipelinen rett etter
+ * `incrementDiscountCodeUsesAtomic`. Hvis koden ikke kom fra trakten,
+ * påvirkes ingen rader (UPDATE ... WHERE returnerer 0).
+ */
+export async function markQuizOfferRedeemed(
+  discountCode: string,
+  orderId: string,
+): Promise<void> {
+  try {
+    await ensureQuizRecommendationOffersTable();
+    await db.update(quizRecommendationOffers)
+      .set({ redeemedOrderId: orderId, redeemedAt: new Date() })
+      .where(and(
+        eq(quizRecommendationOffers.discountCode, discountCode),
+        isNull(quizRecommendationOffers.redeemedOrderId),
+      ));
+  } catch (err) {
+    logger.warn(TAG, "markQuizOfferRedeemed feilet", { err: String(err), discountCode });
+  }
+}
+
+/**
+ * Plukker opp tilbud som nærmer seg utløp (mindre enn 2t igjen) og
+ * sender én påminnelses-e-post hvis kunden har gitt samtykke. Idempotent
+ * via `reminder_sent_at` (markeres uansett, så vi ikke prøver igjen).
+ */
+export async function processQuizOfferReminders(now: Date = new Date()): Promise<{ sent: number; skipped: number; failed: number }> {
+  await ensureQuizRecommendationOffersTable();
+  const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  let candidates: QuizRecommendationOffer[] = [];
+  try {
+    candidates = await db
+      .select()
+      .from(quizRecommendationOffers)
+      .where(and(
+        isNull(quizRecommendationOffers.reminderSentAt),
+        isNull(quizRecommendationOffers.redeemedOrderId),
+        lte(quizRecommendationOffers.expiresAt, twoHoursFromNow),
+        gte(quizRecommendationOffers.expiresAt, now),
+      ))
+      .limit(50);
+  } catch (err) {
+    logger.warn(TAG, "kunne ikke laste reminder-kandidater", { err: String(err) });
+    return { sent: 0, skipped: 0, failed: 0 };
+  }
+  let sent = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const offer of candidates) {
+    if (!offer.customerEmail || !offer.marketingConsent) {
+      const reason = !offer.customerEmail ? "no_recipient" : "no_consent";
+      await db.update(quizRecommendationOffers)
+        .set({ reminderSentAt: now, reminderEmailStatus: "skipped", reminderEmailError: reason })
+        .where(eq(quizRecommendationOffers.id, offer.id));
+      skipped++;
+      continue;
+    }
+    const result = await sendOfferEmail({
+      recipient: offer.customerEmail,
+      frontId: offer.frontId,
+      code: offer.discountCode,
+      kind: (offer.discountKind as "percent" | "fixed_ore"),
+      value: offer.discountValue,
+      productSlug: offer.productSlug,
+      expiresAt: offer.expiresAt,
+      reminder: true,
+    });
+    await db.update(quizRecommendationOffers)
+      .set({
+        reminderSentAt: now,
+        reminderEmailStatus: result.status,
+        reminderEmailError: result.error ?? null,
+      })
+      .where(eq(quizRecommendationOffers.id, offer.id));
+    if (result.status === "sent") sent++;
+    else if (result.status === "skipped") skipped++;
+    else failed++;
+  }
+  if (sent + skipped + failed > 0) {
+    logger.info(TAG, `Påminnelse: ${sent} sendt, ${skipped} skipped, ${failed} feilet`);
+  }
+  return { sent, skipped, failed };
+}

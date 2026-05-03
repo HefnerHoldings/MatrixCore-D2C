@@ -591,6 +591,20 @@ export function registerOrderRoutes(app: Express) {
         });
       }
 
+      // Task #824 — Hvis koden som ble innløst opprinnelig kom fra Quiz-
+      // konverterings-trakten, marker tilhørende offer-rad som innløst så
+      // konverterings-rapporten reflekterer det. Idempotent + non-fatal.
+      if (discountSnapshot) {
+        try {
+          const { markQuizOfferRedeemed } = await import("../services/quiz-funnel");
+          await markQuizOfferRedeemed(discountSnapshot.code, localOrder.id);
+        } catch (err) {
+          logger.warn("Order", `markQuizOfferRedeemed feilet for ${discountSnapshot.code}`, {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+
       invalidateOrderCaches();
 
       if (fraudResult.shouldHold) {

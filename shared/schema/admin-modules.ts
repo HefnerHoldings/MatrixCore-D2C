@@ -760,6 +760,64 @@ export const insertQuizAnswerSchema = createInsertSchema(quizAnswers).omit({
 export type InsertQuizAnswer = z.infer<typeof insertQuizAnswerSchema>;
 export type QuizAnswer = typeof quizAnswers.$inferSelect;
 
+// Lett "starter"-tracking — én rad når kunden åpner en quiz, før første
+// svar. Holder funnel-rapporten ærlig (startere vs fullføringer).
+export const quizStarts = pgTable("quiz_starts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  quizSlug: text("quiz_slug").notNull(),
+  sessionToken: text("session_token"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("quiz_starts_front_idx").on(table.frontId),
+  index("quiz_starts_front_slug_idx").on(table.frontId, table.quizSlug),
+]);
+export type QuizStart = typeof quizStarts.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #824 — Quiz-konverterings-trakt: én rad per utstedt rabatt-tilbud.
+//
+// Når et quiz-svar treffer en regel med `discount`-konfig (og funnel-
+// featuren er på), genererer vi en one-shot-kode i `discount_codes` og
+// logger denne raden. `sentEmailAt` settes når e-posten ble sendt
+// (eller skipped/failed med grunn i `emailStatus`); `reminderSentAt`
+// settes av schedulerens 2-timers-påminnelse-jobb. `redeemedOrderId`
+// settes når kunden faktisk innløser koden i en ordre.
+// ---------------------------------------------------------------------
+export const quizRecommendationOffers = pgTable("quiz_recommendation_offers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  answerId: varchar("answer_id").notNull(),
+  quizSlug: text("quiz_slug").notNull(),
+  productSlug: text("product_slug").notNull(),
+  discountCodeId: varchar("discount_code_id").notNull(),
+  discountCode: text("discount_code").notNull(),
+  discountKind: text("discount_kind").notNull(),
+  discountValue: integer("discount_value").notNull(),
+  customerEmail: text("customer_email"),
+  marketingConsent: boolean("marketing_consent").notNull().default(false),
+  emailStatus: text("email_status").notNull().default("queued"),
+  emailError: text("email_error"),
+  sentEmailAt: timestamp("sent_email_at"),
+  reminderSentAt: timestamp("reminder_sent_at"),
+  reminderEmailStatus: text("reminder_email_status"),
+  reminderEmailError: text("reminder_email_error"),
+  redeemedOrderId: varchar("redeemed_order_id"),
+  redeemedAt: timestamp("redeemed_at"),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("quiz_rec_offers_front_idx").on(table.frontId),
+  index("quiz_rec_offers_code_idx").on(table.discountCode),
+  index("quiz_rec_offers_reminder_idx").on(table.reminderSentAt, table.expiresAt),
+]);
+export const insertQuizRecommendationOfferSchema = createInsertSchema(quizRecommendationOffers).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertQuizRecommendationOffer = z.infer<typeof insertQuizRecommendationOfferSchema>;
+export type QuizRecommendationOffer = typeof quizRecommendationOffers.$inferSelect;
+
 // ---------------------------------------------------------------------
 // Task #784 — Smart inbox-AI signaler.
 //

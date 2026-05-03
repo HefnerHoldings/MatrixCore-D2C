@@ -3,6 +3,13 @@ const STORAGE_KEY = "mc_cart_pending";
 export interface CartLine {
   id: string;
   sku: string;
+  /**
+   * Faktisk produkt-id (UUID) — brukes til scope-validering i
+   * /api/discount-codes/apply og i ordre-pipelinen. Eldre linjer eller
+   * bundle-komponenter (som bare har SKU) lagrer null her, og fronten
+   * faller tilbake til SKU når den må sende noe.
+   */
+  productId: string | null;
   qty: number;
   unitPriceMinor: number | null;
   name: string | null;
@@ -60,6 +67,7 @@ export function addBundleToCart(b: {
     lines.push({
       id: `${b.bundleSku}-${c.componentSku}-${instanceId}`,
       sku: c.componentSku,
+      productId: null,
       qty: c.quantity,
       unitPriceMinor: useBundlePrice ? Math.round(baseUnit * ratio) : (c.unitPriceMinor ?? null),
       name: c.name ?? null,
@@ -89,6 +97,7 @@ export function addProductToCart(p: {
   lines.push({
     id: `${sku}-${ts}-${Math.random().toString(36).slice(2, 8)}`,
     sku,
+    productId: p.productId,
     qty: p.qty ?? 1,
     unitPriceMinor: p.unitPriceMinor,
     name: p.note ? `${p.name ?? sku} (${p.note})` : (p.name ?? null),

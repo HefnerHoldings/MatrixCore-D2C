@@ -17,11 +17,30 @@ const accent = ACCENTS.emerald;
 
 type OptionDraft = { value: string; label: string };
 type QuestionDraft = { id: string; prompt: string; options: OptionDraft[] };
+// Task #824 — Per-regel rabatt-konfig for Quiz-konverterings-trakten.
+// Når feltene er fylt ut og funnel-featuren er på, genererer backend en
+// engangs-kode i `discount_codes` og sender e-post via Resend.
+type DiscountDraft = {
+  enabled: boolean;
+  kind: "percent" | "fixed_ore";
+  value: number;
+  hours: number;
+  scope: "recommended_product" | "all";
+};
 type RuleDraft = {
   when: Array<{ questionId: string; value: string }>;
   productSlug: string;
   headline: string;
   body: string;
+  discount: DiscountDraft;
+};
+
+const DEFAULT_DISCOUNT: DiscountDraft = {
+  enabled: false,
+  kind: "percent",
+  value: 10,
+  hours: 24,
+  scope: "recommended_product",
 };
 type QuizDraft = {
   slug: string;
@@ -81,12 +100,25 @@ function normalizeQuiz(q: Partial<QuizDraft>): QuizDraft {
       prompt: qu.prompt ?? "",
       options: (qu.options ?? []).map((o) => ({ value: o.value ?? "", label: o.label ?? "" })),
     })),
-    results: (q.results ?? []).map((r) => ({
-      when: (r.when ?? []).map((c) => ({ questionId: c.questionId ?? "", value: c.value ?? "" })),
-      productSlug: r.productSlug ?? "",
-      headline: r.headline ?? "",
-      body: r.body ?? "",
-    })),
+    results: (q.results ?? []).map((r) => {
+      const rawDiscount = (r as { discount?: Partial<DiscountDraft> | null }).discount;
+      const discount: DiscountDraft = rawDiscount && typeof rawDiscount === "object"
+        ? {
+            enabled: true,
+            kind: rawDiscount.kind === "fixed_ore" ? "fixed_ore" : "percent",
+            value: typeof rawDiscount.value === "number" ? rawDiscount.value : DEFAULT_DISCOUNT.value,
+            hours: typeof rawDiscount.hours === "number" ? rawDiscount.hours : DEFAULT_DISCOUNT.hours,
+            scope: rawDiscount.scope === "all" ? "all" : "recommended_product",
+          }
+        : { ...DEFAULT_DISCOUNT };
+      return {
+        when: (r.when ?? []).map((c) => ({ questionId: c.questionId ?? "", value: c.value ?? "" })),
+        productSlug: r.productSlug ?? "",
+        headline: r.headline ?? "",
+        body: r.body ?? "",
+        discount,
+      };
+    }),
     defaultProductSlug: q.defaultProductSlug ?? "",
   };
 }
@@ -187,8 +219,14 @@ export function QuizConfigEditor() {
   function addRule() {
     if (!active) return;
     updateActive({
-      results: [...active.results, { when: [], productSlug: "", headline: "", body: "" }],
+      results: [...active.results, { when: [], productSlug: "", headline: "", body: "", discount: { ...DEFAULT_DISCOUNT } }],
     });
+  }
+
+  function updateDiscount(rIdx: number, patch: Partial<DiscountDraft>) {
+    if (!active) return;
+    const r = active.results[rIdx];
+    updateRule(rIdx, { discount: { ...r.discount, ...patch } });
   }
 
   function updateRule(rIdx: number, patch: Partial<RuleDraft>) {
@@ -246,6 +284,7 @@ export function QuizConfigEditor() {
             productSlug: r.productSlug.trim(),
             headline: r.headline.trim(),
             body: r.body.trim(),
+            discount: r.discount,
           })),
         })),
       };
@@ -261,6 +300,15 @@ export function QuizConfigEditor() {
             ...r,
             headline: r.headline || null,
             body: r.body || null,
+            // Task #824 — kontrakten godtar `null` for ikke-aktiv rabatt.
+            discount: r.discount.enabled
+              ? {
+                  kind: r.discount.kind,
+                  value: Math.max(0, Math.floor(r.discount.value || 0)),
+                  hours: Math.min(168, Math.max(1, Math.floor(r.discount.hours || 1))),
+                  scope: r.discount.scope,
+                }
+              : null,
           })),
         })),
       };
@@ -544,6 +592,69 @@ export function QuizConfigEditor() {
                     >
                       + Betingelse
                     </Button>
+                  </div>
+
+                  <div className="border-t pt-2 space-y-2" data-testid={`block-rule-discount-${rIdx}`}>
+                    <label className="flex items-center gap-2 text-[12px] font-medium">
+                      <input
+                        type="checkbox"
+                        data-testid={`checkbox-rule-discount-enabled-${rIdx}`}
+                        checked={r.discount.enabled}
+                        onChange={(e) => updateDiscount(rIdx, { enabled: e.target.checked })}
+                      />
+                      <span>Auto-utsted rabatt-kode (krever feature «quiz_conversion_funnel»)</span>
+                    </label>
+                    {r.discount.enabled && (
+                      <div className="grid grid-cols-2 gap-2 pl-5">
+                        <div>
+                          <Label className="text-[11px]">Rabatt-type</Label>
+                          <select
+                            data-testid={`select-rule-discount-kind-${rIdx}`}
+                            className="h-9 border rounded px-2 text-[12px] w-full"
+                            value={r.discount.kind}
+                            onChange={(e) => updateDiscount(rIdx, { kind: e.target.value as DiscountDraft["kind"] })}
+                          >
+                            <option value="percent">Prosent</option>
+                            <option value="fixed_ore">Fast beløp (øre)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <Label className="text-[11px]">
+                            {r.discount.kind === "percent" ? "Verdi (%)" : "Verdi (øre)"}
+                          </Label>
+                          <Input
+                            data-testid={`input-rule-discount-value-${rIdx}`}
+                            type="number"
+                            min={0}
+                            value={r.discount.value}
+                            onChange={(e) => updateDiscount(rIdx, { value: Number(e.target.value) })}
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[11px]">Gyldig i (timer)</Label>
+                          <Input
+                            data-testid={`input-rule-discount-hours-${rIdx}`}
+                            type="number"
+                            min={1}
+                            max={168}
+                            value={r.discount.hours}
+                            onChange={(e) => updateDiscount(rIdx, { hours: Number(e.target.value) })}
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[11px]">Gjelder for</Label>
+                          <select
+                            data-testid={`select-rule-discount-scope-${rIdx}`}
+                            className="h-9 border rounded px-2 text-[12px] w-full"
+                            value={r.discount.scope}
+                            onChange={(e) => updateDiscount(rIdx, { scope: e.target.value as DiscountDraft["scope"] })}
+                          >
+                            <option value="recommended_product">Kun anbefalt produkt</option>
+                            <option value="all">Hele kassen</option>
+                          </select>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
