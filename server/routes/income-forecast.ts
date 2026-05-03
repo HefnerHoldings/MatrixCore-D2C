@@ -22,6 +22,11 @@ import {
   escapeHtml,
 } from "../services/income-forecast";
 import { sendGenericEmail } from "../email";
+
+// Test-hook: tester kan overstyre `sendGenericEmail` for å fange opp
+// argumentene (subject, html, ...) uten å sende ekte e-post via Resend.
+// Default peker på den ekte funksjonen. Eksportert kun for test-bruk.
+export const __testHooks: { sendGenericEmail: typeof sendGenericEmail } = { sendGenericEmail };
 import { evaluateToggle } from "../services/feature-toggles";
 
 const FEATURE_KEY = "income_forecast";
@@ -216,7 +221,7 @@ export function registerIncomeForecastRoutes(app: Express): void {
         <ul>${risksHtml}</ul>
         <p>CSV vedlagt: hent den fra "Last ned CSV"-knappen i admin.</p>
       `;
-      const result = await sendGenericEmail({
+      const result = await __testHooks.sendGenericEmail({
         to: parsed.data.to,
         subject: `Inntekts-prognose ${snap.horizon} dager`,
         html,

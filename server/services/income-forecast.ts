@@ -554,12 +554,17 @@ function buildAiUserPrompt(snapshot: ForecastSnapshotData): string {
   ].join("\n");
 }
 
+// Test-hook: tester kan overstyre `callAI` for å simulere AI-feil uten å
+// gå via Anthropic/OpenAI. Default peker på den ekte providern. Eksportert
+// kun for test-bruk; produksjonskode skal bruke `callAI` direkte.
+export const __testHooks: { callAI: typeof callAI } = { callAI };
+
 export async function generateAiSummary(snapshot: ForecastSnapshotData): Promise<{
   summary: AiSummary;
   provider: string | null;
 }> {
   try {
-    const result = await callAI({
+    const result = await __testHooks.callAI({
       maxTokens: 600,
       system: AI_PROMPT_SYSTEM,
       messages: [{ role: "user", content: buildAiUserPrompt(snapshot) }],
