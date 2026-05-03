@@ -95,6 +95,7 @@ import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
 import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchestration";
 import { registerCheckoutRoutes } from "./routes/checkout";
 import { registerEngineApiRoutes } from "./routes/engine-api";
+import { registerMcpRoutes } from "./routes/mcp";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
 import { registerStudioRoutes } from "./routes/studio";
 import { registerAdTrackingRoutes } from "./routes/ad-tracking";
@@ -776,6 +777,7 @@ export async function registerRoutes(
   registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);
   await registerEngineApiRoutes(app);
+  await registerMcpRoutes(app);
   registerCreativeStudioRoutes(app);
   registerNotificationRoutes(app);
   registerStudioRoutes(app);

@@ -474,6 +474,9 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "audit",     label: "Audit-logg",          icon: <span>▤</span>, active: isActive("audit") },
         // Task #449 — DSAR-kø (eksport/sletting med 30-dagers SLA).
         { id: "gdpr",      label: "GDPR-saker",          icon: <span>!</span>, active: isActive("gdpr") },
+        // Task #752 — Agentic-handel via MCP (eksperiment). Admin
+        // onboarder eksterne AI-klienter og ser audit-logg for /mcp.
+        { id: "mcp-klienter", label: "MCP-klienter (AI)", icon: <span>◇</span>, active: isActive("mcp-klienter") },
       ],
     },
     {

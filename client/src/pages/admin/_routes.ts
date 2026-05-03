@@ -41,6 +41,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       team: "TeamRoller",
       "ai-pol": "AiPolicies",
       audit: "AuditLogg",
+      // Task #752 — Agentic-handel via MCP (eksperiment). Onboarding av
+      // eksterne AI-klienter (ChatGPT/Copilot/Gemini) + audit-logg av
+      // hvert verktøy-kall mot /mcp.
+      "mcp-klienter": "McpKlienter",
       innst: "Innstillinger",
       epostmaler: "EpostMalerSide",
       // Multi-front fundament (Task #222)

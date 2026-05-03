@@ -1,0 +1,1236 @@
+// MCP-eksperiment: et JSON-RPC 2.0 endepunkt på /mcp som lar eksterne
+// AI-klienter søke katalog, bygge kurv og fullføre kjøp via wallet
+// (Vipps) mot én matrixCORE-front bundet av API-nøkkelen.
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import crypto from "crypto";
+import { db } from "../db";
+import { eq, sql, and, ilike, or, inArray } from "drizzle-orm";
+import { products, productInventory } from "@shared/schema/intelligence";
+import { fronts } from "@shared/schema/fronts";
+import { mcpClients, mcpActionLog, frontProducts, MCP_SCOPES, type McpScope, type McpClient } from "@shared/schema/mcp";
+import { systemSettings } from "@shared/schema/fronts";
+import {
+  mcpAuth,
+  hashMcpApiKey,
+  generateMcpApiKey,
+  invalidateMcpClientCache,
+} from "../middleware/mcp-auth";
+import { createCheckout } from "../services/checkout-pipeline";
+import { resolveProvider } from "../services/payments/registry";
+import { orders } from "@shared/schema/orders";
+import { requireAdmin, userCanAccessFront, currentSessionFrontId } from "../auth";
+import { logAudit } from "../audit";
+import { asyncHandler } from "./shared";
+import { logger } from "../logger";
+
+// ---------------------------------------------------------------------
+// Bootstrap-DDL — lar oss starte uten et eget migrasjons-steg.
+// ---------------------------------------------------------------------
+async function ensureMcpTables(): Promise<void> {
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS mcp_clients (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      front_id varchar NOT NULL,
+      display_name text NOT NULL,
+      api_key_hash text NOT NULL DEFAULT '0000000000000000000000000000000000000000000000000000000000000000',
+      api_key_hint text,
+      scopes text[] DEFAULT ARRAY['catalog.read','cart.write','checkout.write']::text[],
+      rate_limit_per_min integer DEFAULT 60,
+      allowed_product_ids text[] DEFAULT ARRAY[]::text[],
+      is_active boolean DEFAULT true,
+      rotated_at timestamp,
+      last_used_at timestamp,
+      created_at timestamp NOT NULL DEFAULT NOW(),
+      updated_at timestamp NOT NULL DEFAULT NOW()
+    );
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_clients_front_idx ON mcp_clients(front_id);`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_clients_active_idx ON mcp_clients(is_active);`);
+  await db.execute(sql`ALTER TABLE mcp_clients ADD COLUMN IF NOT EXISTS allowed_product_ids text[] DEFAULT ARRAY[]::text[];`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS front_products (
+      front_id varchar NOT NULL,
+      product_id varchar NOT NULL,
+      created_at timestamp NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (front_id, product_id)
+    );
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS front_products_front_idx ON front_products(front_id);`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS front_products_product_idx ON front_products(product_id);`);
+
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS mcp_action_log (
+      id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+      client_id varchar NOT NULL,
+      front_id varchar NOT NULL,
+      tool text NOT NULL,
+      params jsonb DEFAULT '{}'::jsonb,
+      result jsonb DEFAULT '{}'::jsonb,
+      status text NOT NULL,
+      error_code text,
+      duration_ms integer,
+      ip_address text,
+      created_at timestamp NOT NULL DEFAULT NOW()
+    );
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_action_log_client_idx ON mcp_action_log(client_id);`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_action_log_front_idx ON mcp_action_log(front_id);`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_action_log_created_idx ON mcp_action_log(created_at);`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS mcp_action_log_tool_idx ON mcp_action_log(tool);`);
+}
+
+// ---------------------------------------------------------------------
+// One-time-key buffer — samme mønster som engine-api: når admin oppretter
+// en klient eller roterer nøkkel, returneres rå-nøkkelen ÉN gang i UI-et,
+// og holdes i minnet i 5 minutter for nedlasting.
+// ---------------------------------------------------------------------
+const ONE_TIME_TTL_MS = 5 * 60 * 1000;
+const oneTimeKeys = new Map<string, { key: string; expiresAt: number }>();
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of oneTimeKeys) if (v.expiresAt < now) oneTimeKeys.delete(k);
+}, 60_000).unref?.();
+
+// ---------------------------------------------------------------------
+// Cart-state — gjenbruker `system_settings`-tabellen som lett-vekts
+// nøkkel-verdi-store, samme mønster som checkout-drafts. Levetid 24 t.
+// ---------------------------------------------------------------------
+const CART_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface CartItem {
+  productId: string;
+  productSlug: string;
+  productName: string;
+  sku: string | null;
+  unitPrice: number;
+  quantity: number;
+}
+interface CartState {
+  cartId: string;
+  frontId: string;
+  clientId: string;
+  items: CartItem[];
+  createdAt: string;
+}
+
+function newCartId(): string {
+  return `mcart_${crypto.randomBytes(12).toString("hex")}`;
+}
+
+async function loadCart(cartId: string): Promise<CartState | null> {
+  const key = `mcp_cart:${cartId}`;
+  const [row] = await db.select().from(systemSettings).where(eq(systemSettings.key, key)).limit(1);
+  if (!row) return null;
+  const v = row.value as { value?: CartState; expiresAt?: number };
+  if (!v?.expiresAt || v.expiresAt < Date.now()) return null;
+  return v.value ?? null;
+}
+
+async function saveCart(cart: CartState): Promise<void> {
+  const key = `mcp_cart:${cart.cartId}`;
+  const payload = { value: cart, expiresAt: Date.now() + CART_TTL_MS };
+  await db.execute(sql`
+    INSERT INTO system_settings (key, value, updated_at)
+    VALUES (${key}, ${JSON.stringify(payload)}::jsonb, now())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+  `);
+}
+
+async function deleteCart(cartId: string): Promise<void> {
+  await db.execute(sql`DELETE FROM system_settings WHERE key = ${`mcp_cart:${cartId}`}`);
+}
+
+// ---------------------------------------------------------------------
+// Hjelpere
+// ---------------------------------------------------------------------
+function clientIp(req: Request): string | null {
+  const fwd = req.headers["x-forwarded-for"];
+  if (typeof fwd === "string" && fwd.length > 0) return fwd.split(",")[0]!.trim();
+  return req.ip ?? null;
+}
+
+function publicHostUrl(req: Request, path: string): string {
+  const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "https";
+  const host = (req.headers["x-forwarded-host"] as string) || req.get("host") || "";
+  return `${proto}://${host}${path}`;
+}
+
+async function recordAction(args: {
+  client: McpClient;
+  tool: string;
+  params: unknown;
+  result: unknown;
+  status: "ok" | "error" | "rate_limited" | "auth_failed" | "forbidden";
+  errorCode?: string | null;
+  durationMs: number;
+  ipAddress: string | null;
+}): Promise<void> {
+  try {
+    await db.insert(mcpActionLog).values({
+      clientId: args.client.id,
+      frontId: args.client.frontId,
+      tool: args.tool,
+      params: sanitizeJson(args.params),
+      result: sanitizeJson(args.result),
+      status: args.status,
+      errorCode: args.errorCode ?? null,
+      durationMs: args.durationMs,
+      ipAddress: args.ipAddress,
+    });
+    await db.update(mcpClients).set({ lastUsedAt: new Date() }).where(eq(mcpClients.id, args.client.id));
+  } catch (err) {
+    logger.warn("MCP", "Failed to record action log", { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+// Felter som aldri skal lagres rå i audit-loggen (PII + payment-secrets).
+// Vi beholder shape og lengde-hint så admin fortsatt ser at feltet var
+// satt, men selve verdien byttes ut med "[redacted:N]".
+const REDACT_KEYS = new Set([
+  "email", "phone", "first_name", "last_name", "name", "address",
+  "zip_code", "zipCode", "postal_code",
+  "redirectUrl", "redirect_url", "payment_url",
+  "provider_session_id", "providerCheckoutSessionId",
+]);
+
+function redact(value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map(redact);
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (REDACT_KEYS.has(k) && v !== null && v !== undefined) {
+        const len = typeof v === "string" ? v.length : JSON.stringify(v).length;
+        out[k] = `[redacted:${len}]`;
+      } else {
+        out[k] = redact(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+function sanitizeJson(value: unknown): Record<string, unknown> {
+  try {
+    const redacted = redact(value);
+    const s = JSON.stringify(redacted);
+    if (!s) return {};
+    if (s.length > 4096) return { _truncated: true, preview: s.slice(0, 4000) };
+    const parsed = JSON.parse(s);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    return { value: parsed };
+  } catch {
+    return { _unserializable: true };
+  }
+}
+
+function hasScope(client: McpClient, scope: McpScope): boolean {
+  const scopes = (client.scopes as string[] | null) ?? [];
+  return scopes.includes(scope);
+}
+
+// ---------------------------------------------------------------------
+// MCP-verktøy — kontrakt + JSON Schemas (returneres via tools/list).
+// ---------------------------------------------------------------------
+const TOOL_DEFS = [
+  {
+    name: "search_catalog",
+    description: "Search active products in the connected front's catalog. Returns product summaries with stock status.",
+    requiredScope: "catalog.read" as const,
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Free-text search across product name and slug." },
+        limit: { type: "integer", minimum: 1, maximum: 25, default: 10 },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "get_product",
+    description: "Fetch full details for a single product by id or slug, including stock and price.",
+    requiredScope: "catalog.read" as const,
+    inputSchema: {
+      type: "object",
+      properties: { id_or_slug: { type: "string" } },
+      required: ["id_or_slug"],
+    },
+  },
+  {
+    name: "add_to_cart",
+    description: "Add a SKU to a cart. If cart_id is omitted a new cart is created and returned.",
+    requiredScope: "cart.write" as const,
+    inputSchema: {
+      type: "object",
+      properties: {
+        cart_id: { type: "string", description: "Optional. Omit to create a new cart." },
+        sku: { type: "string" },
+        quantity: { type: "integer", minimum: 1, maximum: 50, default: 1 },
+      },
+      required: ["sku"],
+    },
+  },
+  {
+    name: "get_cart",
+    description: "Fetch the current contents and total of a cart.",
+    requiredScope: "cart.write" as const,
+    inputSchema: {
+      type: "object",
+      properties: { cart_id: { type: "string" } },
+      required: ["cart_id"],
+    },
+  },
+  {
+    name: "checkout",
+    description:
+      "Finalize a cart and return a wallet-payment URL. The customer opens the URL on their phone to authenticate via Vipps / Apple Pay / Stripe Express. No card details are ever collected in the agent conversation.",
+    requiredScope: "checkout.write" as const,
+    inputSchema: {
+      type: "object",
+      properties: {
+        cart_id: { type: "string" },
+        customer: {
+          type: "object",
+          properties: {
+            first_name: { type: "string" },
+            last_name: { type: "string" },
+            email: { type: "string", format: "email" },
+            phone: { type: "string" },
+            address: { type: "string" },
+            zip_code: { type: "string" },
+            city: { type: "string" },
+          },
+          required: ["first_name", "last_name", "email", "phone", "address", "zip_code", "city"],
+        },
+        accept_terms: { type: "boolean", description: "Customer has accepted terms in the agent conversation." },
+      },
+      required: ["cart_id", "customer", "accept_terms"],
+    },
+  },
+] as const;
+
+// ---------------------------------------------------------------------
+// Verktøy-handlere
+// ---------------------------------------------------------------------
+function clientAllowlist(client: McpClient): string[] {
+  // Tenant-katalog-grense: hvilke produkt-ID-er klienten har lov til å
+  // se. Tomt array = klienten har ingen produkter godkjent ennå (og
+  // skal derfor få tomme resultater fra alle katalog-verktøy).
+  return (client.allowedProductIds as string[] | null) ?? [];
+}
+
+async function tool_search_catalog(client: McpClient, params: unknown): Promise<unknown> {
+  const args = z.object({ query: z.string().min(1).max(200), limit: z.number().int().min(1).max(25).default(10) }).parse(params);
+  const allowed = clientAllowlist(client);
+  if (allowed.length === 0) {
+    return { count: 0, products: [], note: "No products are whitelisted for this client. Ask the admin to allow products in the MCP-klienter panel." };
+  }
+  const like = `%${args.query.replace(/[%_]/g, "")}%`;
+  const rows = await db
+    .select({ id: products.id, name: products.name, slug: products.slug, description: products.description, status: products.status })
+    .from(products)
+    .where(and(
+      eq(products.status, "active"),
+      inArray(products.id, allowed),
+      or(ilike(products.name, like), ilike(products.slug, like)),
+    ))
+    .limit(args.limit);
+  if (rows.length === 0) return { count: 0, products: [] };
+
+  // Bli med på beste lager-/pris-rad (én SKU per produkt for enkelhets skyld).
+  const productIds = rows.map((r) => r.id);
+  const inv = await db
+    .select()
+    .from(productInventory)
+    .where(inArray(productInventory.productId, productIds));
+  const invByProduct = new Map<string, typeof inv[number]>();
+  for (const i of inv) {
+    if (!i.productId) continue;
+    const cur = invByProduct.get(i.productId);
+    if (!cur || (i.priceOre ?? 0) > (cur.priceOre ?? 0)) invByProduct.set(i.productId, i);
+  }
+
+  return {
+    count: rows.length,
+    products: rows.map((r) => {
+      const i = invByProduct.get(r.id);
+      return {
+        id: r.id,
+        slug: r.slug,
+        name: r.name,
+        description: r.description,
+        sku: i?.sku ?? null,
+        price_ore: i?.priceOre ?? null,
+        currency: "NOK",
+        in_stock: i ? (i.stockQuantity ?? 0) > 0 : false,
+        stock_quantity: i?.stockQuantity ?? null,
+      };
+    }),
+  };
+}
+
+async function tool_get_product(client: McpClient, params: unknown): Promise<unknown> {
+  const args = z.object({ id_or_slug: z.string().min(1).max(200) }).parse(params);
+  const allowed = clientAllowlist(client);
+  if (allowed.length === 0) {
+    const e: Error & { code?: string } = new Error("No products are whitelisted for this client.");
+    e.code = "forbidden";
+    throw e;
+  }
+  const [row] = await db
+    .select()
+    .from(products)
+    .where(and(
+      or(eq(products.id, args.id_or_slug), eq(products.slug, args.id_or_slug)),
+      inArray(products.id, allowed),
+    ))
+    .limit(1);
+  if (!row) {
+    // Skjul forskjellen mellom "ikke godkjent for denne tenanten" og
+    // "finnes ikke" — agenten skal ikke kunne probe katalogen via 404
+    // vs forbidden.
+    const e: Error & { code?: string } = new Error("Product not found");
+    e.code = "not_found";
+    throw e;
+  }
+  const inv = await db.select().from(productInventory).where(eq(productInventory.productId, row.id));
+  const variants = inv.map((i) => ({
+    sku: i.sku,
+    price_ore: i.priceOre,
+    currency: "NOK",
+    in_stock: (i.stockQuantity ?? 0) > 0,
+    stock_quantity: i.stockQuantity ?? 0,
+    stock_status: i.stockStatus,
+  }));
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    status: row.status,
+    variants,
+  };
+}
+
+async function tool_add_to_cart(client: McpClient, params: unknown): Promise<unknown> {
+  const args = z.object({
+    cart_id: z.string().min(1).max(200).optional(),
+    sku: z.string().min(1).max(200),
+    quantity: z.number().int().min(1).max(50).default(1),
+  }).parse(params);
+
+  const allowed = clientAllowlist(client);
+  if (allowed.length === 0) {
+    const e: Error & { code?: string } = new Error("No products are whitelisted for this client.");
+    e.code = "forbidden";
+    throw e;
+  }
+  const [invRow] = await db.select().from(productInventory).where(eq(productInventory.sku, args.sku)).limit(1);
+  if (!invRow) {
+    const e: Error & { code?: string } = new Error(`SKU not found: ${args.sku}`);
+    e.code = "not_found";
+    throw e;
+  }
+  if (!invRow.productId) {
+    const e: Error & { code?: string } = new Error("SKU is not linked to a product");
+    e.code = "invalid_sku";
+    throw e;
+  }
+  if (!allowed.includes(invRow.productId)) {
+    // Cross-tenant SKU. Returner 'not_found' (ikke 'forbidden') for å
+    // unngå å lekke at SKU-en finnes i en annen tenant.
+    const e: Error & { code?: string } = new Error(`SKU not found: ${args.sku}`);
+    e.code = "not_found";
+    throw e;
+  }
+  // Defense-in-depth: produktet må også være på fronten i front_products,
+  // selv om allowedProductIds normalt er ⊆ front_products (validert ved
+  // create/patch). Hvis admin senere fjerner et produkt fra fronten skal
+  // ny add_to_cart blokkeres uavhengig av en gammel allowlist-cache.
+  const [onFront] = await db
+    .select({ productId: frontProducts.productId })
+    .from(frontProducts)
+    .where(and(eq(frontProducts.frontId, client.frontId), eq(frontProducts.productId, invRow.productId)))
+    .limit(1);
+  if (!onFront) {
+    const e: Error & { code?: string } = new Error(`SKU not found: ${args.sku}`);
+    e.code = "not_found";
+    throw e;
+  }
+  const [productRow] = await db.select().from(products).where(eq(products.id, invRow.productId)).limit(1);
+  if (!productRow || productRow.status !== "active") {
+    const e: Error & { code?: string } = new Error("Product is not active");
+    e.code = "not_available";
+    throw e;
+  }
+
+  let cart = args.cart_id ? await loadCart(args.cart_id) : null;
+  if (cart && (cart.frontId !== client.frontId || cart.clientId !== client.id)) {
+    // Hard tenant-isolasjon: en klient kan kun se sine egne kurver.
+    const e: Error & { code?: string } = new Error("Cart does not belong to this client");
+    e.code = "forbidden";
+    throw e;
+  }
+  if (!cart) {
+    cart = {
+      cartId: newCartId(),
+      frontId: client.frontId,
+      clientId: client.id,
+      items: [],
+      createdAt: new Date().toISOString(),
+    };
+  }
+  // Kumulativ stock-sjekk: eksisterende kvantum + nytt må <= tilgjengelig.
+  const existing = cart.items.find((it) => it.sku === args.sku);
+  const cumulative = (existing?.quantity ?? 0) + args.quantity;
+  if ((invRow.stockQuantity ?? 0) < cumulative) {
+    const e: Error & { code?: string; details?: unknown } = new Error("Insufficient stock for requested quantity");
+    e.code = "out_of_stock";
+    e.details = { sku: args.sku, in_cart: existing?.quantity ?? 0, requested: args.quantity, available: invRow.stockQuantity ?? 0 };
+    throw e;
+  }
+  if (existing) {
+    existing.quantity += args.quantity;
+  } else {
+    cart.items.push({
+      productId: invRow.productId,
+      productSlug: productRow.slug,
+      productName: productRow.name,
+      sku: args.sku,
+      unitPrice: invRow.priceOre ?? 0,
+      quantity: args.quantity,
+    });
+  }
+  await saveCart(cart);
+  return summarizeCart(cart);
+}
+
+async function tool_get_cart(client: McpClient, params: unknown): Promise<unknown> {
+  const args = z.object({ cart_id: z.string().min(1).max(200) }).parse(params);
+  const cart = await loadCart(args.cart_id);
+  if (!cart) {
+    const e: Error & { code?: string } = new Error("Cart not found or expired");
+    e.code = "not_found";
+    throw e;
+  }
+  if (cart.frontId !== client.frontId || cart.clientId !== client.id) {
+    const e: Error & { code?: string } = new Error("Cart does not belong to this client");
+    e.code = "forbidden";
+    throw e;
+  }
+  return summarizeCart(cart);
+}
+
+function summarizeCart(cart: CartState) {
+  const totalOre = cart.items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
+  return {
+    cart_id: cart.cartId,
+    items: cart.items.map((it) => ({
+      sku: it.sku,
+      product_name: it.productName,
+      product_slug: it.productSlug,
+      quantity: it.quantity,
+      unit_price_ore: it.unitPrice,
+      line_total_ore: it.unitPrice * it.quantity,
+    })),
+    total_ore: totalOre,
+    currency: "NOK",
+  };
+}
+
+async function tool_checkout(client: McpClient, params: unknown, req: Request): Promise<unknown> {
+  const customerSchema = z.object({
+    first_name: z.string().min(1).max(100),
+    last_name: z.string().min(1).max(100),
+    email: z.string().email().max(200),
+    phone: z.string().min(5).max(30),
+    address: z.string().min(2).max(200),
+    zip_code: z.string().min(2).max(10),
+    city: z.string().min(1).max(100),
+  });
+  const args = z.object({
+    cart_id: z.string().min(1).max(200),
+    customer: customerSchema,
+    accept_terms: z.boolean(),
+  }).parse(params);
+
+  if (!args.accept_terms) {
+    const e: Error & { code?: string } = new Error("Customer must accept terms in the agent conversation before checkout.");
+    e.code = "terms_not_accepted";
+    throw e;
+  }
+
+  // Re-valider lager mot dagens tilstand før vi oppretter ordre.
+  // Kurven kan ha levd i opptil 24 t — stock kan ha endret seg.
+  {
+    const cartForCheck = await loadCart(args.cart_id);
+    if (!cartForCheck || cartForCheck.frontId !== client.frontId || cartForCheck.clientId !== client.id) {
+      const e: Error & { code?: string } = new Error("Cart not found or does not belong to this client");
+      e.code = "not_found";
+      throw e;
+    }
+    const skus = cartForCheck.items.map((it) => it.sku);
+    if (skus.length > 0) {
+      const invRows = await db.select().from(productInventory).where(inArray(productInventory.sku, skus));
+      const stockBySku = new Map(invRows.map((r) => [r.sku, r.stockQuantity ?? 0]));
+      const insufficient = cartForCheck.items
+        .filter((it) => (stockBySku.get(it.sku) ?? 0) < it.quantity)
+        .map((it) => ({ sku: it.sku, in_cart: it.quantity, available: stockBySku.get(it.sku) ?? 0 }));
+      if (insufficient.length > 0) {
+        const e: Error & { code?: string; details?: unknown } = new Error("Cart contains lines that exceed current stock");
+        e.code = "out_of_stock";
+        e.details = { lines: insufficient };
+        throw e;
+      }
+    }
+  }
+
+  const cart = await loadCart(args.cart_id);
+  if (!cart) {
+    const e: Error & { code?: string } = new Error("Cart not found or expired");
+    e.code = "not_found";
+    throw e;
+  }
+  if (cart.frontId !== client.frontId || cart.clientId !== client.id) {
+    const e: Error & { code?: string } = new Error("Cart does not belong to this client");
+    e.code = "forbidden";
+    throw e;
+  }
+  if (cart.items.length === 0) {
+    const e: Error & { code?: string } = new Error("Cart is empty");
+    e.code = "empty_cart";
+    throw e;
+  }
+
+  const orderAmount = cart.items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
+  if (orderAmount <= 0) {
+    const e: Error & { code?: string } = new Error("Cart total must be positive");
+    e.code = "invalid_total";
+    throw e;
+  }
+
+  // Velg express-wallet for fronten — vi prøver Vipps først (primær
+  // for det norske markedet), så Stripe (Apple Pay / Google Pay via
+  // PaymentRequest). Den første som er konfigurert for fronten vinner.
+  // Hvis ingen er konfigurert, feiler vi før vi oppretter ordren slik
+  // at agenten kan be admin om å skru på en provider.
+  const walletCandidates = ["vipps", "stripe"] as const;
+  let chosenProvider: "vipps" | "stripe" | null = null;
+  let resolvedAdapter: Awaited<ReturnType<typeof resolveProvider>> | null = null;
+  const providerErrors: Record<string, string> = {};
+  for (const candidate of walletCandidates) {
+    try {
+      resolvedAdapter = await resolveProvider(cart.frontId, candidate);
+      chosenProvider = candidate;
+      break;
+    } catch (err) {
+      providerErrors[candidate] = err instanceof Error ? err.message : String(err);
+    }
+  }
+  if (!chosenProvider || !resolvedAdapter) {
+    const e: Error & { code?: string; details?: unknown } = new Error(
+      "No express wallet provider is configured for this front. Ask an admin to enable Vipps or Stripe.",
+    );
+    e.code = "no_wallet_configured";
+    e.details = { tried: walletCandidates, errors: providerErrors };
+    throw e;
+  }
+
+  const outcome = await createCheckout(
+    {
+      firstName: args.customer.first_name,
+      lastName: args.customer.last_name,
+      email: args.customer.email,
+      phone: args.customer.phone,
+      address: args.customer.address,
+      zipCode: args.customer.zip_code,
+      city: args.customer.city,
+      productId: cart.items[0]!.productId,
+      marketCode: "NO",
+      frontId: cart.frontId,
+      paymentMethod: chosenProvider,
+      orderAmount,
+      currency: "NOK",
+      items: cart.items.map((it) => ({
+        productId: it.productId,
+        productName: it.productName,
+        productSlug: it.productSlug,
+        sku: it.sku,
+        quantity: it.quantity,
+        unitPrice: it.unitPrice,
+      })),
+      // Bot-vern: agent-flyt er aldri en bot-input — vi setter en
+      // submitTimeMs godt over 3 sek-grensen så den heuristikken ikke
+      // slår inn.
+      submitTimeMs: 60_000,
+      acceptTerms: true,
+      acceptMarketing: false,
+      visitorId: `mcp:${client.id}`,
+    },
+    {
+      ipAddress: clientIp(req),
+      ipCountry: "NO",
+      userAgent: `MCP/${client.displayName}`,
+    },
+  );
+
+  if (!outcome.ok) {
+    const e: Error & { code?: string; details?: unknown } = new Error(outcome.message);
+    e.code = outcome.code;
+    e.details = { providers: outcome.providers ?? null };
+    throw e;
+  }
+
+  // Initier wallet-redirect FØR vi tømmer kurven. Hvis PSP-en feiler,
+  // beholder vi kurven slik at agenten kan prøve igjen, og kaster en
+  // klar feil med order-id slik at admin kan se hva som skjedde.
+  const [orderRow] = await db.select().from(orders).where(eq(orders.id, outcome.orderId)).limit(1);
+  if (!orderRow) {
+    const e: Error & { code?: string; details?: unknown } = new Error("Order was created but could not be loaded back");
+    e.code = "order_load_failed";
+    e.details = { orderId: outcome.orderId };
+    throw e;
+  }
+  let session;
+  try {
+    session = await resolvedAdapter.createCheckoutSession({
+      orderId: orderRow.id,
+      amount: Number(orderRow.orderValue ?? orderAmount),
+      currency: orderRow.currency ?? "NOK",
+      customer: {
+        customerId: orderRow.customerId,
+        email: orderRow.email,
+        name: [orderRow.firstName, orderRow.lastName].filter(Boolean).join(" ") || null,
+        phone: orderRow.phone,
+      },
+      successUrl: publicHostUrl(req, `/checkout/success?orderId=${orderRow.id}`),
+      cancelUrl: publicHostUrl(req, `/checkout/cancelled?orderId=${orderRow.id}`),
+      description: `Ordre ${orderRow.id}`,
+      metadata: { mcp_client_id: client.id },
+    });
+  } catch (err) {
+    logger.warn("MCP", "Wallet init failed — keeping cart", {
+      orderId: outcome.orderId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    const e: Error & { code?: string; details?: unknown } = new Error(
+      "Wallet payment session could not be initialized. Cart is preserved; please try checkout again or contact the merchant.",
+    );
+    e.code = "wallet_init_failed";
+    e.details = {
+      orderId: outcome.orderId,
+      provider: chosenProvider,
+      reason: err instanceof Error ? err.message : String(err),
+    };
+    throw e;
+  }
+
+  // PSP er bekreftet — nå er det trygt å tømme kurven.
+  await deleteCart(cart.cartId);
+
+  return {
+    order_id: outcome.orderId,
+    status: "awaiting_payment",
+    payment_url: session.redirectUrl,
+    payment_provider: chosenProvider,
+    provider_session_id: session.providerCheckoutSessionId,
+    payment_instructions:
+      `Open the payment_url on the customer's phone to authenticate via ${chosenProvider}. The order is held until payment completes.`,
+    tracking_gate_status: outcome.trackingGateStatus,
+  };
+}
+
+// ---------------------------------------------------------------------
+// JSON-RPC 2.0 dispatcher (Streamable HTTP-modus uten SSE).
+// ---------------------------------------------------------------------
+type JsonRpcRequest = {
+  jsonrpc: "2.0";
+  id?: string | number | null;
+  method: string;
+  params?: unknown;
+};
+
+function jsonRpcError(id: unknown, code: number, message: string, data?: unknown) {
+  return {
+    jsonrpc: "2.0" as const,
+    id: id ?? null,
+    error: { code, message, ...(data !== undefined ? { data } : {}) },
+  };
+}
+
+function jsonRpcResult(id: unknown, result: unknown) {
+  return { jsonrpc: "2.0" as const, id: id ?? null, result };
+}
+
+const TOOL_HANDLERS: Record<string, (client: McpClient, params: unknown, req: Request) => Promise<unknown>> = {
+  search_catalog: tool_search_catalog,
+  get_product: tool_get_product,
+  add_to_cart: tool_add_to_cart,
+  get_cart: tool_get_cart,
+  checkout: tool_checkout,
+};
+
+async function handleRpc(rpc: JsonRpcRequest, req: Request): Promise<unknown> {
+  const client = req.mcpClient!;
+  const ip = clientIp(req);
+  const startedAt = Date.now();
+
+  switch (rpc.method) {
+    case "initialize": {
+      // MCP initialize-handshake. Vi annoncerer protokoll-versjon og
+      // hvilke kapabiliteter denne serveren støtter (kun "tools").
+      const result = {
+        protocolVersion: "2025-03-26",
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: {
+          name: "matrixcore-mcp",
+          version: "0.1.0-experiment",
+        },
+        instructions:
+          `You are connected to a matrixCORE front via MCP (experiment). Use search_catalog and get_product to browse, add_to_cart to build the order, then checkout to receive a wallet payment URL the customer opens on their phone. Tenant isolation is hard — you can only see and act on the front this API key is bound to.`,
+      };
+      await recordAction({ client, tool: "initialize", params: rpc.params ?? {}, result, status: "ok", durationMs: Date.now() - startedAt, ipAddress: ip });
+      return jsonRpcResult(rpc.id, result);
+    }
+
+    case "tools/list": {
+      const allowed = TOOL_DEFS
+        .filter((def) => hasScope(client, def.requiredScope))
+        .map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+      const result = { tools: allowed };
+      await recordAction({ client, tool: "tools/list", params: {}, result: { count: allowed.length }, status: "ok", durationMs: Date.now() - startedAt, ipAddress: ip });
+      return jsonRpcResult(rpc.id, result);
+    }
+
+    case "tools/call": {
+      const callParams = z.object({
+        name: z.string(),
+        arguments: z.unknown().optional(),
+      }).safeParse(rpc.params);
+      if (!callParams.success) {
+        return jsonRpcError(rpc.id, -32602, "Invalid params for tools/call", callParams.error.flatten());
+      }
+      const def = TOOL_DEFS.find((d) => d.name === callParams.data.name);
+      const handler = TOOL_HANDLERS[callParams.data.name];
+      if (!def || !handler) {
+        await recordAction({ client, tool: callParams.data.name, params: callParams.data.arguments ?? {}, result: { error: "unknown_tool" }, status: "error", errorCode: "unknown_tool", durationMs: Date.now() - startedAt, ipAddress: ip });
+        return jsonRpcError(rpc.id, -32601, `Unknown tool: ${callParams.data.name}`);
+      }
+      if (!hasScope(client, def.requiredScope)) {
+        await recordAction({ client, tool: callParams.data.name, params: callParams.data.arguments ?? {}, result: { error: "forbidden" }, status: "forbidden", errorCode: "missing_scope", durationMs: Date.now() - startedAt, ipAddress: ip });
+        return jsonRpcError(rpc.id, -32000, `Missing scope: ${def.requiredScope}`);
+      }
+      try {
+        const out = await handler(client, callParams.data.arguments ?? {}, req);
+        await recordAction({ client, tool: callParams.data.name, params: callParams.data.arguments ?? {}, result: out, status: "ok", durationMs: Date.now() - startedAt, ipAddress: ip });
+        return jsonRpcResult(rpc.id, {
+          content: [{ type: "text", text: JSON.stringify(out) }],
+          structuredContent: out,
+          isError: false,
+        });
+      } catch (err) {
+        const code = (err as { code?: string }).code ?? "tool_error";
+        const message = err instanceof Error ? err.message : String(err);
+        const details = (err as { details?: unknown }).details;
+        await recordAction({ client, tool: callParams.data.name, params: callParams.data.arguments ?? {}, result: { error: code, message }, status: "error", errorCode: code, durationMs: Date.now() - startedAt, ipAddress: ip });
+        return jsonRpcResult(rpc.id, {
+          content: [{ type: "text", text: JSON.stringify({ error: code, message, details }) }],
+          isError: true,
+        });
+      }
+    }
+
+    case "ping": {
+      return jsonRpcResult(rpc.id, {});
+    }
+
+    default:
+      return jsonRpcError(rpc.id, -32601, `Method not found: ${rpc.method}`);
+  }
+}
+
+// ---------------------------------------------------------------------
+// Admin-skjemaer
+// ---------------------------------------------------------------------
+const adminCreateSchema = z.object({
+  frontId: z.string().min(1).max(64),
+  displayName: z.string().min(1).max(200),
+  scopes: z.array(z.enum(MCP_SCOPES)).min(1).default(["catalog.read", "cart.write", "checkout.write"]),
+  rateLimitPerMin: z.number().int().min(1).max(10_000).default(60),
+  allowedProductIds: z.array(z.string().min(1).max(64)).max(500).default([]),
+});
+
+const adminPatchSchema = z.object({
+  displayName: z.string().min(1).max(200).optional(),
+  isActive: z.boolean().optional(),
+  scopes: z.array(z.enum(MCP_SCOPES)).min(1).optional(),
+  rateLimitPerMin: z.number().int().min(1).max(10_000).optional(),
+  allowedProductIds: z.array(z.string().min(1).max(64)).max(500).optional(),
+});
+
+// =====================================================================
+// Test-only eksport — ikke bruk fra prod-kode. Lar oss kalle
+// verktøy-handlerne og scope-sjekken direkte fra tester uten å sette
+// opp HTTP+auth+rate-limit-laget.
+// =====================================================================
+export const __test_only = {
+  tool_search_catalog,
+  tool_get_product,
+  tool_add_to_cart,
+  tool_get_cart,
+  tool_checkout,
+  hasScope,
+  TOOL_DEFS,
+};
+
+// =====================================================================
+// Registrer ruter
+// =====================================================================
+export async function registerMcpRoutes(app: Express): Promise<void> {
+  await ensureMcpTables();
+
+  // ---- Public MCP endpoint ----
+  // GET /mcp/manifest — public discovery (kall uten auth, returnerer bare
+  // navn + transport så MCP-klienter vet hvor de skal koble seg på).
+  app.get("/mcp/manifest", (_req: Request, res: Response) => {
+    res.json({
+      name: "matrixcore-mcp",
+      version: "0.1.0-experiment",
+      description: "matrixCORE agentic-commerce MCP endpoint (experiment).",
+      transport: { type: "streamable_http", endpoint: "/mcp" },
+      auth: { type: "bearer", scheme: "mcp_<token>" },
+    });
+  });
+
+  // POST /mcp — JSON-RPC 2.0 endpoint. Auth required.
+  app.post("/mcp", mcpAuth, asyncHandler(async (req: Request, res: Response) => {
+    const body = req.body;
+    // Støtt batch (array of requests) for spec-conformance.
+    const isBatch = Array.isArray(body);
+    const requests: JsonRpcRequest[] = isBatch ? body : [body];
+    const validated: JsonRpcRequest[] = [];
+    for (const r of requests) {
+      if (!r || typeof r !== "object" || (r as JsonRpcRequest).jsonrpc !== "2.0" || typeof (r as JsonRpcRequest).method !== "string") {
+        res.json(jsonRpcError((r as { id?: unknown })?.id ?? null, -32600, "Invalid Request"));
+        return;
+      }
+      validated.push(r as JsonRpcRequest);
+    }
+    const responses = await Promise.all(validated.map((r) => handleRpc(r, req)));
+    res.json(isBatch ? responses : responses[0]);
+  }));
+
+  // GET /mcp — explain that GET (SSE) is not enabled in this experiment.
+  app.get("/mcp", (_req: Request, res: Response) => {
+    res.status(405).json({ error: { code: "method_not_allowed", message: "Use POST with JSON-RPC 2.0. SSE transport is not enabled in this experiment." } });
+  });
+
+  // ---- Admin: list / CRUD for klienter ----
+  app.get("/api/admin/mcp/clients", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const allRows = await db.select().from(mcpClients).orderBy(mcpClients.createdAt);
+    // Front-scoped admin ser kun klienter på sin egen front; superadmin ser alt.
+    const rows = allRows.filter((r) => userCanAccessFront(req, r.frontId));
+    const frontRows = await db.select({ id: fronts.id, name: fronts.name, slug: fronts.slug }).from(fronts);
+    const frontMap = new Map(frontRows.map((f) => [f.id, f]));
+
+    // Telling per klient
+    const counts = await db.execute(sql`
+      SELECT client_id, COUNT(*)::int AS total, MAX(created_at) AS last_at
+        FROM mcp_action_log
+       GROUP BY client_id
+    `);
+    const countMap = new Map<string, { total: number; last_at: string | null }>();
+    for (const c of counts.rows as Array<{ client_id: string; total: number; last_at: string | null }>) {
+      countMap.set(c.client_id, { total: c.total, last_at: c.last_at });
+    }
+
+    res.json({
+      ok: true,
+      rows: rows.map((r) => ({
+        id: r.id,
+        frontId: r.frontId,
+        frontName: frontMap.get(r.frontId)?.name ?? null,
+        frontSlug: frontMap.get(r.frontId)?.slug ?? null,
+        displayName: r.displayName,
+        apiKeyHint: r.apiKeyHint,
+        apiKeyHashPrefix: r.apiKeyHash?.slice(0, 8) ?? null,
+        scopes: r.scopes ?? [],
+        rateLimitPerMin: r.rateLimitPerMin ?? 60,
+        allowedProductIds: r.allowedProductIds ?? [],
+        isActive: r.isActive ?? true,
+        rotatedAt: r.rotatedAt,
+        lastUsedAt: r.lastUsedAt,
+        createdAt: r.createdAt,
+        totalCalls: countMap.get(r.id)?.total ?? 0,
+        lastCallAt: countMap.get(r.id)?.last_at ?? null,
+      })),
+    });
+  }));
+
+  async function validateAllowlistAgainstFront(frontId: string, allowed: string[]): Promise<string[] | null> {
+    if (allowed.length === 0) return null;
+    const onFront = await db
+      .select({ productId: frontProducts.productId })
+      .from(frontProducts)
+      .where(and(eq(frontProducts.frontId, frontId), inArray(frontProducts.productId, allowed)));
+    const onFrontSet = new Set(onFront.map((r) => r.productId));
+    const offending = allowed.filter((id) => !onFrontSet.has(id));
+    return offending.length > 0 ? offending : null;
+  }
+
+  app.post("/api/admin/mcp/clients", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const parsed = adminCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: parsed.error.flatten() });
+      return;
+    }
+    if (!userCanAccessFront(req, parsed.data.frontId)) {
+      res.status(403).json({ ok: false, error: "front_mismatch" });
+      return;
+    }
+    const [front] = await db.select().from(fronts).where(eq(fronts.id, parsed.data.frontId)).limit(1);
+    if (!front) {
+      res.status(400).json({ ok: false, error: "Unknown frontId" });
+      return;
+    }
+    const offending = await validateAllowlistAgainstFront(parsed.data.frontId, parsed.data.allowedProductIds);
+    if (offending) {
+      res.status(400).json({ ok: false, error: "allowedProductIds contains products not on this front", offending });
+      return;
+    }
+    const gen = generateMcpApiKey();
+    const [row] = await db.insert(mcpClients).values({
+      frontId: parsed.data.frontId,
+      displayName: parsed.data.displayName,
+      apiKeyHash: gen.hash,
+      apiKeyHint: gen.hint,
+      scopes: parsed.data.scopes,
+      rateLimitPerMin: parsed.data.rateLimitPerMin,
+      allowedProductIds: parsed.data.allowedProductIds,
+      isActive: true,
+      rotatedAt: new Date(),
+    }).returning();
+    invalidateMcpClientCache();
+    oneTimeKeys.set(row.id, { key: gen.key, expiresAt: Date.now() + ONE_TIME_TTL_MS });
+    await logAudit(req, "mcp_client.create", "mcp_client", row.id, {
+      frontId: row.frontId,
+      displayName: row.displayName,
+      hint: gen.hint,
+    });
+    logger.warn("MCP", `Created MCP client '${row.displayName}' for front '${parsed.data.frontId}'`, { id: row.id, hint: gen.hint });
+    res.json({
+      ok: true,
+      id: row.id,
+      api_key: gen.key,
+      hint: gen.hint,
+      note: "Store this key in Secrets immediately — it will only be shown once.",
+    });
+  }));
+
+  app.patch("/api/admin/mcp/clients/:id", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const parsed = adminPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: parsed.error.flatten() });
+      return;
+    }
+    const [existing] = await db.select().from(mcpClients).where(eq(mcpClients.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: "Client not found" });
+      return;
+    }
+    if (!userCanAccessFront(req, existing.frontId)) {
+      res.status(403).json({ ok: false, error: "front_mismatch" });
+      return;
+    }
+    if (parsed.data.allowedProductIds !== undefined) {
+      const offending = await validateAllowlistAgainstFront(existing.frontId, parsed.data.allowedProductIds);
+      if (offending) {
+        res.status(400).json({ ok: false, error: "allowedProductIds contains products not on this front", offending });
+        return;
+      }
+    }
+    const patch: Record<string, unknown> = { updatedAt: new Date() };
+    if (parsed.data.displayName !== undefined) patch.displayName = parsed.data.displayName;
+    if (parsed.data.isActive !== undefined) patch.isActive = parsed.data.isActive;
+    if (parsed.data.scopes !== undefined) patch.scopes = parsed.data.scopes;
+    if (parsed.data.rateLimitPerMin !== undefined) patch.rateLimitPerMin = parsed.data.rateLimitPerMin;
+    if (parsed.data.allowedProductIds !== undefined) patch.allowedProductIds = parsed.data.allowedProductIds;
+    await db.update(mcpClients).set(patch).where(eq(mcpClients.id, id));
+    invalidateMcpClientCache();
+    await logAudit(req, "mcp_client.update", "mcp_client", id, parsed.data);
+    res.json({ ok: true });
+  }));
+
+  app.post("/api/admin/mcp/clients/:id/rotate-key", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const [existing] = await db.select().from(mcpClients).where(eq(mcpClients.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: "Client not found" });
+      return;
+    }
+    if (!userCanAccessFront(req, existing.frontId)) {
+      res.status(403).json({ ok: false, error: "front_mismatch" });
+      return;
+    }
+    const gen = generateMcpApiKey();
+    await db.update(mcpClients)
+      .set({ apiKeyHash: gen.hash, apiKeyHint: gen.hint, rotatedAt: new Date(), updatedAt: new Date() })
+      .where(eq(mcpClients.id, id));
+    invalidateMcpClientCache();
+    oneTimeKeys.set(id, { key: gen.key, expiresAt: Date.now() + ONE_TIME_TTL_MS });
+    await logAudit(req, "mcp_client.rotate_key", "mcp_client", id, { hint: gen.hint });
+    res.json({
+      ok: true,
+      api_key: gen.key,
+      hint: gen.hint,
+      note: "Store this key in Secrets immediately — it will only be shown once.",
+    });
+  }));
+
+  app.delete("/api/admin/mcp/clients/:id", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const [existing] = await db.select().from(mcpClients).where(eq(mcpClients.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: "Client not found" });
+      return;
+    }
+    if (!userCanAccessFront(req, existing.frontId)) {
+      res.status(403).json({ ok: false, error: "front_mismatch" });
+      return;
+    }
+    await db.update(mcpClients).set({ isActive: false, updatedAt: new Date() }).where(eq(mcpClients.id, id));
+    invalidateMcpClientCache();
+    await logAudit(req, "mcp_client.deactivate", "mcp_client", id, {});
+    res.json({ ok: true });
+  }));
+
+  // ---- Admin: action log ----
+  app.get("/api/admin/mcp/actions", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const clientId = (req.query.clientId as string) || null;
+    const limit = Math.min(200, Math.max(1, parseInt((req.query.limit as string) || "100", 10)));
+    const sessionFrontId = currentSessionFrontId(req);
+
+    if (clientId) {
+      const [client] = await db.select().from(mcpClients).where(eq(mcpClients.id, clientId)).limit(1);
+      if (!client || !userCanAccessFront(req, client.frontId)) {
+        res.status(403).json({ ok: false, error: "front_mismatch" });
+        return;
+      }
+      const rows = await db.select().from(mcpActionLog)
+        .where(eq(mcpActionLog.clientId, clientId))
+        .orderBy(sql`created_at DESC`).limit(limit);
+      res.json({ ok: true, rows });
+      return;
+    }
+
+    // Front-scoped admin: kun rader for sin egen front. Superadmin (uten frontId): alt.
+    const baseQuery = sessionFrontId
+      ? db.select().from(mcpActionLog).where(eq(mcpActionLog.frontId, sessionFrontId))
+      : db.select().from(mcpActionLog);
+    const rows = await baseQuery.orderBy(sql`created_at DESC`).limit(limit);
+    res.json({ ok: true, rows });
+  }));
+
+  // Produkter på en gitt front (autoritativt — allowlist må være ⊆ dette).
+  app.get("/api/admin/mcp/fronts/:frontId/products", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const frontId = String(req.params.frontId);
+    if (!userCanAccessFront(req, frontId)) {
+      res.status(403).json({ ok: false, error: "front_mismatch" });
+      return;
+    }
+    const rows = await db
+      .select({ id: products.id, slug: products.slug, name: products.name, status: products.status })
+      .from(frontProducts)
+      .innerJoin(products, eq(products.id, frontProducts.productId))
+      .where(and(eq(frontProducts.frontId, frontId), eq(products.status, "active")))
+      .orderBy(products.name)
+      .limit(500);
+    res.json({ ok: true, rows });
+  }));
+
+  // Sett hele produkt-settet for en front (idempotent: replace).
+  app.put("/api/admin/mcp/fronts/:frontId/products", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const frontId = String(req.params.frontId);
+    if (!userCanAccessFront(req, frontId)) {
+      res.status(403).json({ ok: false, error: "front_mismatch" });
+      return;
+    }
+    const parsed = z.object({ productIds: z.array(z.string().min(1).max(64)).max(1000) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: parsed.error.flatten() });
+      return;
+    }
+    const [front] = await db.select().from(fronts).where(eq(fronts.id, frontId)).limit(1);
+    if (!front) {
+      res.status(404).json({ ok: false, error: "Unknown frontId" });
+      return;
+    }
+    if (parsed.data.productIds.length > 0) {
+      const existing = await db
+        .select({ id: products.id })
+        .from(products)
+        .where(inArray(products.id, parsed.data.productIds));
+      if (existing.length !== new Set(parsed.data.productIds).size) {
+        res.status(400).json({ ok: false, error: "Some productIds do not exist" });
+        return;
+      }
+    }
+    await db.delete(frontProducts).where(eq(frontProducts.frontId, frontId));
+    if (parsed.data.productIds.length > 0) {
+      await db.insert(frontProducts).values(parsed.data.productIds.map((pid) => ({ frontId, productId: pid })));
+    }
+    // Trim klient-allowlister på denne fronten så de fortsatt er ⊆ ny katalog.
+    const allowedSet = new Set(parsed.data.productIds);
+    const clientsOnFront = await db.select().from(mcpClients).where(eq(mcpClients.frontId, frontId));
+    for (const c of clientsOnFront) {
+      const cur = (c.allowedProductIds as string[] | null) ?? [];
+      const trimmed = cur.filter((id) => allowedSet.has(id));
+      if (trimmed.length !== cur.length) {
+        await db.update(mcpClients).set({ allowedProductIds: trimmed, updatedAt: new Date() }).where(eq(mcpClients.id, c.id));
+      }
+    }
+    invalidateMcpClientCache();
+    await logAudit(req, "mcp_front_products.set", "front", frontId, { count: parsed.data.productIds.length });
+    res.json({ ok: true, count: parsed.data.productIds.length });
+  }));
+
+  // Liste over aktive produkter (for å velge hvilke som skal legges på en front).
+  app.get("/api/admin/mcp/products", requireAdmin, asyncHandler(async (_req: Request, res: Response) => {
+    const rows = await db
+      .select({ id: products.id, slug: products.slug, name: products.name, status: products.status })
+      .from(products)
+      .where(eq(products.status, "active"))
+      .orderBy(products.name)
+      .limit(500);
+    res.json({ ok: true, rows });
+  }));
+
+  // ---- Admin: hent rå API-nøkkel innen 5 min etter create/rotate ----
+  app.get("/api/admin/mcp/clients/:id/onetime-key", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const [existing] = await db.select().from(mcpClients).where(eq(mcpClients.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ ok: false, error: "Client not found" });
+      return;
+    }
+    if (!userCanAccessFront(req, existing.frontId)) {
+      res.status(403).json({ ok: false, error: "front_mismatch" });
+      return;
+    }
+    const entry = oneTimeKeys.get(id);
+    if (!entry || entry.expiresAt < Date.now()) {
+      oneTimeKeys.delete(id);
+      res.status(410).json({ ok: false, error: "One-time key already consumed or expired" });
+      return;
+    }
+    oneTimeKeys.delete(id);
+    res.json({ ok: true, api_key: entry.key });
+  }));
+
+  logger.info("MCP", "Registered /mcp endpoint + admin routes");
+}

@@ -16,3 +16,4 @@ export * from "./schema/drift-konsoll";
 export * from "./schema/sales-engine";
 export * from "./schema/inventory-ext";
 export * from "./schema/connectors";
+export * from "./schema/mcp";
