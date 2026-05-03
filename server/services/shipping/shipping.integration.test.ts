@@ -38,6 +38,7 @@ delete process.env.BRING_API_UID;
 
 import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
@@ -69,9 +70,23 @@ const SKIP = HAS_DB ? false : "DATABASE_URL ikke satt — hopper over";
 const RUN_ID = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
 let seq = 0;
 function nextSeq(): number { return ++seq; }
+// Et tilfeldig 32-bit suite-frø — settes én gang per prosess sammen med
+// RUN_ID. Brukes i nextPhone() slik at telefonnumrene er deterministiske
+// for én gitt (RUN_ID, seq), men praktisk talt aldri kolliderer mellom
+// kjøringer.
+const SUITE_SEED = randomBytes(4).readUInt32BE(0);
 function nextPhone(): string {
-  // Customers.phone er unique — bruk RUN_ID-basert nummer for å unngå konflikt.
-  return `+47${String(40_000_000 + (nextSeq() % 999_999)).slice(0, 8)}`;
+  // Customers.phone er UNIQUE. Tidligere brukte vi `40_000_000 + (seq % 999_999)`,
+  // som ga nøyaktig samme numre (+4740000001, +4740000002, …) hver
+  // kjøring — så en rest-rad fra en tidligere (krasjet) kjøring traff
+  // customers_phone_unique. Vi henter nå et per-call-nummer fra
+  // sha256(SUITE_SEED || seq) i 60M-rommet 40_000_000–99_999_999. Det
+  // gir deterministisk-i-kjøring og kollisjonsfritt-mellom-kjøringer
+  // uten defensive cleanup-knep.
+  const seq = nextSeq();
+  const h = createHash("sha256").update(`${SUITE_SEED}:${seq}`).digest();
+  const r = h.readUInt32BE(0) % 60_000_000;
+  return `+47${String(40_000_000 + r).padStart(8, "0")}`;
 }
 function nextEmail(prefix: string): string {
   return `${prefix}-${RUN_ID}-${nextSeq()}@example.test`;

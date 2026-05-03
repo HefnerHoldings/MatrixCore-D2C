@@ -180,12 +180,41 @@ describe("webhook-runner: HMAC-stub-connector", { skip: SKIP }, () => {
     // blir plukket opp av processRetryQueue() — sikrer at ingen rad
     // kan bli hengende dersom prosessen krasjer mellom ingest-insert
     // og første dispatch-forsøk.
-    setDispatchHandler(async () => { /* succeeds */ });
+    // Deterministisk sync: vi installerer en dispatch-handler som
+    // signaliserer hver gang den har kjørt ferdig, slik at vi kan vente
+    // PRESIST på at bakgrunns-forsøket fra ingestWebhook har landet før
+    // vi resetter raden. Tidligere `setTimeout(200)` var en gjetning
+    // som kunne tape race-en under treg DB/CI.
+    let resolveFirst!: () => void;
+    const firstDone = new Promise<void>((r) => { resolveFirst = r; });
+    let calls = 0;
+    setDispatchHandler(async () => {
+      calls += 1;
+      if (calls === 1) resolveFirst();
+    });
+
     const payload = JSON.stringify({ id: "evt_null_next_1", type: "test.recover" });
     const body = Buffer.from(payload);
     const sig = createHmac("sha256", SECRET).update(body).digest("hex");
     const res = await ingestWebhook({ kind: "data", connectorId, rawBody: body, headers: { "x-signature": sig } });
     assert.equal(res.status, "accepted");
+
+    // Vent på at handleren har returnert (= dispatch-handleren har kjørt).
+    // Poll deretter til runDispatchAttempt har skrevet status='processed'
+    // til DB-en — først DA er bakgrunns-forsøket helt ferdig og kan ikke
+    // lenger overskrive resetten under.
+    await firstDone;
+    const deadline = Date.now() + 5_000;
+    let reached = false;
+    while (Date.now() < deadline) {
+      const r = await db.select({ status: webhookInbox.status })
+        .from(webhookInbox).where(eq(webhookInbox.id, res.inboxId!));
+      if (r[0]?.status === "processed") { reached = true; break; }
+      await new Promise((rs) => setTimeout(rs, 25));
+    }
+    assert.equal(reached, true,
+      "bakgrunnsdispatchen fra ingestWebhook skulle ha skrevet status='processed' før vi simulerer crash-state");
+
     // Tving raden tilbake til 'pending' med nextAttemptAt=NULL for å
     // simulere en krasj rett etter insert.
     await db.update(webhookInbox).set({
