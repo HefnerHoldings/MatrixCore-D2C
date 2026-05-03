@@ -17,6 +17,7 @@ import { StripeAdapter } from "./stripe-adapter";
 import { VippsAdapter } from "./vipps-adapter";
 import { KustomAdapter } from "./kustom-adapter";
 import { KlarnaAdapter, type KlarnaRegion, type KlarnaProductCode } from "./klarna-adapter";
+import { VippsSenereAdapter } from "./vipps-senere-adapter";
 import {
   type PaymentProvider,
   type PaymentProviderMode,
@@ -163,7 +164,22 @@ export async function resolveProvider(frontId: string | null, provider: string):
   const cached = cache.get(key);
   if (cached) return cached;
 
-  const cfg = await loadConfig(frontId, provider);
+  let cfg = await loadConfig(frontId, provider);
+  if (!cfg && provider === "vipps_senere") {
+    // Task #822 — Vipps Senere er en stub uten ekte PSP-integrasjon. Vi
+    // krever ingen payment_providers-rad: admin-toggle i Delbetaling og
+    // senere er nok for at adapteren skal kunne resolves (alle kall
+    // kaster 501 til Vipps lanserer ekte API).
+    cfg = {
+      providerAccountId: `stub:vipps_senere:${frontId ?? "default"}`,
+      mode: "test",
+      publishableKey: null,
+      secretKey: "stub",
+      webhookSecret: "stub",
+      config: {},
+      frontId,
+    };
+  }
   if (!cfg) {
     throw new PaymentProviderError(
       `${provider} not configured for front ${frontId ?? "(default)"}`,
@@ -209,9 +225,27 @@ export async function resolveProvider(frontId: string | null, provider: string):
   } else if (provider === "klarna") {
     const c = cfg.config ?? {};
     const region = (c.region as KlarnaRegion | undefined) ?? "eu";
-    const enabledProducts = Array.isArray(c.enabledProducts)
+    const baseProducts = Array.isArray(c.enabledProducts)
       ? (c.enabledProducts as KlarnaProductCode[])
       : (["pay_now", "pay_later", "pay_over_time"] as KlarnaProductCode[]);
+    // Task #822 — krysser med per-front BNPL-konfig: hvis admin har slått av
+    // klarna_pay_later/klarna_pay_over_time i Delbetaling og senere, skal
+    // Klarna-widget'en ikke tilby den metoden uansett hva PSP-rad-konfigen sier.
+    // pay_now styres ikke av BNPL-konfig (det er ikke en BNPL-metode).
+    let enabledProducts: KlarnaProductCode[] = baseProducts;
+    if (cfg.frontId) {
+      try {
+        const { listBnplConfigForFront } = await import("../bnpl-config");
+        const bnpl = await listBnplConfigForFront(cfg.frontId);
+        const klarnaEnabled = new Set(
+          bnpl.filter((b) => b.enabled && b.method.startsWith("klarna_")).map((b) => b.method.replace("klarna_", "")),
+        );
+        enabledProducts = baseProducts.filter((p) => p === "pay_now" || klarnaEnabled.has(p));
+        if (enabledProducts.length === 0) enabledProducts = baseProducts;
+      } catch {
+        // Ved feil — behold baseProducts (fail-open).
+      }
+    }
     adapter = new KlarnaAdapter({
       frontId: cfg.frontId,
       providerAccountId: cfg.providerAccountId,
@@ -221,6 +255,15 @@ export async function resolveProvider(frontId: string | null, provider: string):
       webhookSecret: cfg.webhookSecret,
       region,
       enabledProducts,
+    });
+  } else if (provider === "vipps_senere") {
+    // Task #822 — Vipps Senere er registrert som stub. Konfig-raden trenger
+    // ingen ekte secrets, men vi krever en provider-account-id (gen_random
+    // når admin trykker "aktiver"). Adapteren kaster 501 på alle kall.
+    adapter = new VippsSenereAdapter({
+      frontId: cfg.frontId,
+      providerAccountId: cfg.providerAccountId,
+      mode: cfg.mode,
     });
   } else {
     throw new PaymentProviderError(`provider ${provider} not implemented`, "provider_not_implemented", 501);

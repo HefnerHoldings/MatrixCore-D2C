@@ -96,6 +96,7 @@ import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
 import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchestration";
 import { registerCheckoutRoutes } from "./routes/checkout";
+import { registerBnplRoutes } from "./routes/bnpl";
 import { registerCheckoutMigrationRoutes } from "./routes/checkout-migration";
 import { registerEngineApiRoutes } from "./routes/engine-api";
 import { registerMcpRoutes } from "./routes/mcp";
@@ -842,6 +843,7 @@ export async function registerRoutes(
   registerResendWebhookRoutes(app);
   registerTwilioWebhookRoutes(app);
   registerPaymentRoutes(app);
+  registerBnplRoutes(app);
   registerAccountingAdminRoutes(app);
   registerCollectionsAdminRoutes(app);
   registerAccountingReportsRoutes(app);

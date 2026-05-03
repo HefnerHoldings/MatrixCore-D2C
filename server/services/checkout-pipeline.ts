@@ -57,6 +57,10 @@ export const checkoutSubmitSchema = z.object({
   marketCode: z.string().min(2).max(2).default("NO"),
   frontId: z.string().nullable().optional(),
   paymentMethod: z.enum(["invoice", "vipps", "card", "klarna", "stripe"]).default("invoice"),
+  // Task #822 — valgt BNPL-produkt; revalideres mot front_bnpl_config + bnpl_methods
+  // og audit-logges på checkout_attempts.metadata. Brukes ikke til å overstyre
+  // paymentMethod (det er klienten som har valgt klarna/vipps som container).
+  bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
   orderAmount: z.number().int().positive(),
   currency: z.string().default("NOK"),
   items: z.array(z.object({
@@ -174,7 +178,7 @@ async function logAttempt(input: CheckoutSubmitInput, ctx: CheckoutContext, outc
       phone: normalizePhone(input.phone) || null,
       outcome,
       reason: reason ?? null,
-      metadata: { paymentMethod: input.paymentMethod, marketCode: input.marketCode } as Record<string, unknown>,
+      metadata: { paymentMethod: input.paymentMethod, marketCode: input.marketCode, bnplMethod: input.bnplMethod ?? null } as Record<string, unknown>,
     });
   } catch {
     // audit-tabellen kan ikke kollapse hovedflyten
@@ -234,15 +238,42 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
   const phoneN = normalizePhone(input.phone);
   const emailN = normalizeEmail(input.email);
 
-  // 4) Policy-resolve
+  // 4) Policy-resolve. Vi sender med ordrebeløp/linjer + et minimalt
+  // server-utledet segment-sett (Task #822), slik at policy.bnplMethods
+  // gjenspeiler ekte kvalifisering for denne ordren — ikke en åpen liste.
+  const phoneNForSeg = normalizePhone(input.phone) || null;
+  const segs: string[] = [];
+  if (phoneNForSeg) {
+    try {
+      const r = await db.execute(sql`SELECT 1 FROM customers WHERE phone = ${phoneNForSeg} LIMIT 1`);
+      if ((r.rows ?? []).length > 0) segs.push("authed", "returning");
+    } catch {
+      // segments-utledning er best-effort
+    }
+  }
   const policy = await resolveCheckoutPolicy({
     productId: input.productId ?? null,
     marketCode: input.marketCode,
     frontId: input.frontId ?? null,
+    orderTotalMinor: input.orderAmount,
+    orderLines: input.items.length,
+    segments: segs.length > 0 ? segs : null,
   });
   if (!policy.allowedPaymentMethods.includes(input.paymentMethod)) {
     await logAttempt(input, ctx, "rate_limited", "payment_method_not_allowed");
     return { ok: false, httpStatus: 400, code: "payment_method_not_allowed", message: `Betalingsmetoden ${input.paymentMethod} er ikke tillatt for dette produktet.` };
+  }
+
+  // Task #822 — hvis kunden har valgt en BNPL-metode må vi revalidere
+  // den mot front_bnpl_config (beløp/segmenter/linjer) og bnpl_methods-
+  // featuren. Dette hindrer at en klient bare kan POST-e en hvilken som
+  // helst BNPL-verdi forbi UI-policy-en.
+  if (input.bnplMethod && input.frontId) {
+    const eligible = policy.bnplMethods.map((b) => b.method);
+    if (!eligible.includes(input.bnplMethod)) {
+      await logAttempt(input, ctx, "rate_limited", `bnpl_not_eligible:${input.bnplMethod}`);
+      return { ok: false, httpStatus: 400, code: "bnpl_not_eligible", message: `BNPL-metoden ${input.bnplMethod} er ikke tilgjengelig for denne ordren.` };
+    }
   }
 
   // 5+6+7) Identitets-graf + basis-fraud (parallelt)

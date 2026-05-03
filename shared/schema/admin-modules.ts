@@ -894,3 +894,56 @@ export const insertTryOnSessionSchema = createInsertSchema(tryOnSessions).omit({
 });
 export type InsertTryOnSession = z.infer<typeof insertTryOnSessionSchema>;
 export type TryOnSession = typeof tryOnSessions.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #822 — BNPL (Klarna pay_later/pay_over_time + Vipps Senere) per
+// front. En rad per (frontId, method). `enabled=false` = ikke tilbudt.
+// Beløp i øre. `allowedSegments` snevrer inn (tom = alle). `minOrderLines`
+// bruker antall ordrelinjer som filter.
+// ---------------------------------------------------------------------
+export const BNPL_METHODS = [
+  "klarna_pay_now",
+  "klarna_pay_later",
+  "klarna_pay_over_time",
+  "vipps_senere",
+] as const;
+export type BnplMethod = (typeof BNPL_METHODS)[number];
+
+export const frontBnplConfig = pgTable("front_bnpl_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  method: text("method").notNull(),
+  enabled: boolean("enabled").notNull().default(false),
+  minOrderMinor: integer("min_order_minor").notNull().default(0),
+  maxOrderMinor: integer("max_order_minor").notNull().default(0),
+  allowedSegments: text("allowed_segments").array().notNull().default(sql`ARRAY[]::text[]`),
+  minOrderLines: integer("min_order_lines").notNull().default(0),
+  installmentMonths: integer("installment_months").notNull().default(6),
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("front_bnpl_config_front_method_uq").on(table.frontId, table.method),
+  index("front_bnpl_config_front_idx").on(table.frontId),
+]);
+
+export const insertFrontBnplConfigSchema = createInsertSchema(frontBnplConfig).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertFrontBnplConfig = z.infer<typeof insertFrontBnplConfigSchema>;
+export type FrontBnplConfig = typeof frontBnplConfig.$inferSelect;
+
+export const frontBnplConfigEvents = pgTable("front_bnpl_config_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  method: text("method").notNull(),
+  action: text("action").notNull(),
+  beforeJson: jsonb("before_json"),
+  afterJson: jsonb("after_json"),
+  actorId: varchar("actor_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("front_bnpl_config_events_front_idx").on(table.frontId),
+  index("front_bnpl_config_events_created_idx").on(table.createdAt),
+]);
+export type FrontBnplConfigEvent = typeof frontBnplConfigEvents.$inferSelect;

@@ -227,12 +227,23 @@ export class KlarnaAdapter implements PaymentProvider {
         shipping_address: args.customer?.email ? { email: args.customer.email } : undefined,
         merchant_reference1: args.orderId,
         merchant_data: JSON.stringify({ orderId: args.orderId, frontId: this.frontId }),
-        // Restrict til konfigurerte produktkategorier
         allowed_customer_types: ["person"],
         options: {
           allowed_customer_types: ["person"],
-          // En liste-metode for produkter — Klarna styrer selve widget-visningen
-          // basert på kontooppsett, men vi rapporterer hva vi tilbyr i metadata.
+          // Task #822 — eksplisitt liste over Klarna-produkter vi tillater
+          // i widget-en. Klarna kombinert med admin-konfig: vi sender bare
+          // de produktene som er aktivert per-front. Klarna ignorerer
+          // ukjente verdier; vi mapper til Klarnas kategori-koder.
+          allowed_payment_methods: (() => {
+            // Task #822 — hvis kassen sender en spesifikk bnplMethod (kunden
+            // har valgt f.eks. "Del opp i 3" i UI), låser vi widget-en til
+            // det produktet alene. Ellers tilbys hele per-front-listen.
+            const sel = args.metadata?.bnplMethod;
+            if (sel === "klarna_pay_now") return [PRODUCT_CATEGORY.pay_now];
+            if (sel === "klarna_pay_later") return [PRODUCT_CATEGORY.pay_later];
+            if (sel === "klarna_pay_over_time") return [PRODUCT_CATEGORY.pay_over_time];
+            return this.enabledProducts.map((p) => PRODUCT_CATEGORY[p]);
+          })(),
         },
       },
     }) as { order_id?: string; html_snippet?: string; status?: string };

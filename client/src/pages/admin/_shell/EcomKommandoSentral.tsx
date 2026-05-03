@@ -78,6 +78,15 @@ export default function EcomKommandoSentral() {
     refetchInterval: 60_000,
   });
   const needsAction = needsActionQ.data;
+  // Task #822 — BNPL-puls (Klarna pay_later/pay_over_time + Vipps Senere)
+  // for de siste 7 dagene. Vises som et eget KPI-kort her.
+  const bnplPulsQ = useQuery<{ ok: true; totalCount: number; totalMinor: number; rows: Array<{ method: string; label: string; count: number }> }>({
+    queryKey: ["/api/admin/bnpl/puls", 7],
+    queryFn: () => fetch("/api/admin/bnpl/puls?days=7", { credentials: "include" })
+      .then((r) => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))),
+    refetchInterval: 120_000,
+  });
+  const bnplPuls = bnplPulsQ.data;
   const frontTitle = frontQ.front?.name ?? (frontQ.isLoading ? "" : "Nettbutikk");
 
   const today = todayQ.data;
@@ -258,6 +267,22 @@ export default function EcomKommandoSentral() {
           deltaTone={(needsAction?.total ?? 0) > 0 ? "down" : "neutral"}
           icon="↻"
           testId="kpi-needs-action"
+        />
+        {/* Task #822 — BNPL-puls (Klarna pay_later/pay_over_time + Vipps Senere). */}
+        <KpiCard
+          accent={accent}
+          label="BNPL (7d)"
+          value={bnplPulsQ.isLoading ? "—" : String(bnplPuls?.totalCount ?? 0)}
+          sub={
+            (bnplPuls?.totalCount ?? 0) === 0
+              ? "ingen delbetalinger siste uke"
+              : (bnplPuls?.rows ?? []).filter((r) => r.count > 0).map((r) => `${r.label}: ${r.count}`).join(" · ")
+          }
+          delta={bnplPuls && bnplPuls.totalMinor > 0 ? formatNok(bnplPuls.totalMinor / 100) : undefined}
+          deltaTone="neutral"
+          icon="≑"
+          testId="kpi-bnpl-puls"
+          onClick={goto("bnpl")}
         />
       </div>
 

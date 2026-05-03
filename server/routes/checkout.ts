@@ -74,7 +74,26 @@ const draftSchema = z.object({
   // redirect. Faktisk innløsning (usesCount-inkrement) skjer først i
   // /api/checkout/submit-pipelinen, ikke her.
   discountCode: z.string().min(1).max(50).nullable().optional(),
+  // Task #822 — valgt BNPL-metode. Pipelinen revaliderer mot
+  // front_bnpl_config + bnpl_methods-feature før den brukes.
+  bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
 });
+
+// Task #822 — server-derivert kunde-segment. "authed" når portal-sesjonen
+// holder customerId; "returning" når kunden har minst én tidligere ordre.
+// Klienten kan ikke selv-erklære disse — det ville vært en policy-bypass.
+async function deriveCheckoutSegments(req: Request): Promise<string[] | null> {
+  const customerId = (req.session as { customerId?: string } | undefined)?.customerId ?? null;
+  if (!customerId) return null;
+  const segs = ["authed"];
+  try {
+    const r = await db.execute(sql`SELECT 1 FROM orders WHERE customer_id = ${customerId} LIMIT 1`);
+    if ((r.rows ?? []).length > 0) segs.push("returning");
+  } catch {
+    // Audit-feil må ikke kollapse policy-resolveren.
+  }
+  return segs;
+}
 
 async function setDraft(id: string, value: unknown): Promise<void> {
   const key = `draft:${id}`;
@@ -107,7 +126,12 @@ export function registerCheckoutRoutes(app: Express): void {
       const productId = (req.query.productId as string) || null;
       const marketCode = (req.query.marketCode as string) || null;
       const frontId = (req.query.frontId as string) || req.front?.front?.id || null;
-      const policy = await resolveCheckoutPolicy({ productId, marketCode, frontId });
+      const orderTotalMinor = req.query.orderTotalMinor != null ? Number(req.query.orderTotalMinor) : null;
+      const orderLines = req.query.orderLines != null ? Number(req.query.orderLines) : null;
+      // Segmenter avledes server-side fra portal-sesjonen — klienten kan
+      // ikke selv-erklære "authed"/"returning" og dermed låse opp BNPL.
+      const segments = await deriveCheckoutSegments(req);
+      const policy = await resolveCheckoutPolicy({ productId, marketCode, frontId, orderTotalMinor, orderLines, segments });
       res.json(policy);
     }),
   );

@@ -207,6 +207,10 @@ export const checkoutDraftRequest = z.object({
   // ut fra autoritativ discount_codes-rad. UI bruker
   // /api/discount-codes/apply for preview-visning av samme verdier.
   discountCode: z.string().min(1).max(50).nullable().optional(),
+  // Task #822 — valgt BNPL-metode (Klarna pay_later/pay_over_time/Vipps Senere).
+  // Server bekrefter mot front_bnpl_config + bnpl_methods-feature før den
+  // brukes; ukjente verdier blir ignorert i checkout-pipelinen.
+  bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
 });
 export type CheckoutDraftRequest = z.infer<typeof checkoutDraftRequest>;
 

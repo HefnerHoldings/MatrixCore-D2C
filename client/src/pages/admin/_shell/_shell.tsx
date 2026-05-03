@@ -174,6 +174,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "tvister",    label: "Tvister",        icon: <span>⚖</span>, active: isActive("tvister") },
         { id: "inkasso",   label: "Inkasso",    icon: <span>!</span>, active: isActive("inkasso") },
         { id: "mva-land",  label: "MVA per land", icon: <span>◌</span>, active: isActive("mva-land") },
+        // Task #822 — BNPL: Klarna pay_later/pay_over_time + Vipps Senere.
+        { id: "bnpl",      label: "Delbetaling og senere", icon: <span>≑</span>, active: isActive("bnpl") },
       ],
     },
     {

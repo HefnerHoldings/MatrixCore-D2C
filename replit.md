@@ -1338,3 +1338,35 @@ pre-eksisterende feil i `report-definitions-runner` er akseptert).
 - Tester: 600/601 grønne (samme som før — den ene feilen i
   `server/scheduler/report-definitions-runner.test.ts:218` er
   pre-eksisterende). Storefront: 63/63 grønne.
+
+## Task #822 — BNPL: Klarna pay_later/pay_over_time + Vipps Senere (stub)
+
+**Mål:** Per-front BNPL-konfig + dynamisk Klarna `allowed_payment_methods`,
+storefront-UI med månedlig estimat, Vipps Senere som 501-stub inntil Vipps
+åpner produktet, og admin-puls på EcomKommandoSentral.
+
+**Schema:** `front_bnpl_config` + `front_bnpl_config_events` (lazy
+`ensureBnplTables` rå-SQL i `server/services/bnpl-config.ts`, drizzle-skjema i
+`shared/schema/admin-modules.ts` for type-konsistens).
+
+**Feature-flags / katalog:**
+- `STOREFRONT_FEATURE_KEYS.bnpl_methods` (fronts.ts).
+- `page:bnpl` med `requiresSetupKeys: ["klarna.api_keys"]` i admin-pages.
+- Admin-side `Delbetaling og senere` lagt under nettbutikk-hubben.
+
+**Backend:**
+- `server/services/bnpl-config.ts` — list/upsert/audit/`evaluateBnplForCheckout`/`bnplPuls`.
+- `server/services/payments/klarna-adapter.ts` — sender `options.allowed_payment_methods` derivert fra `enabledProducts`.
+- `server/services/payments/vipps-senere-adapter.ts` — alle metoder kaster `PaymentProviderError("...", "vipps_senere_not_implemented", 501)`. Registrert som `vipps_senere` i `registry.ts`.
+- `server/checkout/policy.ts` — `ResolvedCheckoutPolicy.bnplMethods`; `/api/checkout/policy` aksepterer `orderTotalMinor`, `orderLines`, `segments`.
+- `server/services/credit-policy.ts` — fallback-providers utvides automatisk med kvalifiserte BNPL-metoder ved kreditt-blokk.
+- `server/routes/bnpl.ts` — `GET/PUT /api/admin/bnpl/configs`, `GET /api/admin/bnpl/audit`, `GET /api/admin/bnpl/puls?days=N`.
+
+**Admin UI:**
+- `client/src/pages/admin/_shell/DelbetalingOgSenere.tsx` — per-metode konfig (aktiv, min/maks ordre, segmenter, antall linjer, avbetalingsmåneder), audit-logg, KPI for aktive metoder.
+- `EcomKommandoSentral.tsx` — nytt KPI-kort `kpi-bnpl-puls` (BNPL-ordre siste 7d).
+
+**Storefront:**
+- `artifacts/storefront-template/src/pages/Checkout.tsx` — henter `/api/checkout/policy` med `orderTotalMinor`/`orderLines`, viser radioliste i `card-bnpl` med månedlig estimat for `pay_over_time` og «kommer snart»-badge for `vipps_senere`.
+
+**Tester:** `server/services/payments/bnpl.test.ts` — verifiserer at Vipps Senere returnerer 501 og at Klarna sender korrekt `allowed_payment_methods` i checkout-bodyen. Suiten kjører 761/761 grønn (`scripts/run-tests.sh`).

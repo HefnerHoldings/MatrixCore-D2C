@@ -778,6 +778,7 @@ export const STOREFRONT_FEATURE_KEYS = [
   "segment_personalization", // segment-aware hero-varianter
   "quiz",                 // produktquiz med svar-persist mot kunde
   "try_on",               // AR-lett "se på meg"-overlay (Task #785)
+  "bnpl_methods",         // BNPL: Klarna pay_later/pay_over_time + Vipps Senere (Task #822)
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -807,6 +808,7 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   { key: "segment_personalization", label: "Segment-personalisering", description: "Hero-varianter per segment (anonym / returnerende / abonnent).", defaultEnabled: false },
   { key: "quiz",                  label: "Produktquiz",          description: "Quiz-flyt med 3-7 steg som lagrer svar mot kunden.",            defaultEnabled: false },
   { key: "try_on",                label: "AR-lett «Se på meg»",  description: "Generativ før-/etter-overlay for fargevalg på Royal Tan-produkter.", defaultEnabled: false },
+  { key: "bnpl_methods",          label: "Delbetaling og senere", description: "Klarna pay_later/pay_over_time og Vipps Senere som betalingsvalg i kassen.", defaultEnabled: false },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {

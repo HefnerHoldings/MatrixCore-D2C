@@ -396,11 +396,15 @@ export function registerPaymentRoutes(app: Express): void {
   // ===================================================================
   const pspSessionSchema = z.object({
     orderId: z.string(),
-    // Stripe støtter intent + redirect; Vipps/Klarna/Kustom er redirect-only.
-    provider: z.enum(["stripe", "vipps", "klarna", "kustom"]).default("stripe"),
+    // Stripe støtter intent + redirect; Vipps/Klarna/Kustom/Vipps Senere er redirect-only.
+    provider: z.enum(["stripe", "vipps", "klarna", "kustom", "vipps_senere"]).default("stripe"),
     mode: z.enum(["intent", "redirect"]).default("intent"),
     successUrl: z.string().url().optional(),
     cancelUrl: z.string().url().optional(),
+    // Task #822 — valgt BNPL-metode. Brukes til å snevre Klarnas
+    // allowed_payment_methods og til å persistere bnplMethod i
+    // payments.metadata for BNPL-puls-rapporten.
+    bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
   });
   app.post(
     "/api/checkout/psp-session",
@@ -452,6 +456,29 @@ export function registerPaymentRoutes(app: Express): void {
             const frontIdSegment = order.frontId ?? "default";
             sessionMetadata.pushUrl =
               `${req.protocol}://${req.get("host")}/api/webhooks/klarna/${encodeURIComponent(frontIdSegment)}`;
+          }
+          // Task #822 — revaliderer kundens BNPL-valg mot front_bnpl_config +
+          // bnpl_methods-feature før det forwardes. Ugyldige verdier ignoreres
+          // stille (Klarna faller tilbake til full per-front-liste).
+          if (parsed.data.bnplMethod) {
+            try {
+              const { evaluateBnplForCheckout } = await import("../services/bnpl-config");
+              const { isFrontFeatureEnabled } = await import("../services/front-features");
+              const featureOn = order.frontId ? await isFrontFeatureEnabled(order.frontId, "bnpl_methods") : false;
+              if (featureOn && order.frontId) {
+                const eligible = await evaluateBnplForCheckout({
+                  frontId: order.frontId,
+                  orderTotalMinor: amount,
+                  orderLines: 0,
+                  segments: order.customerId ? ["authed"] : [],
+                });
+                if (eligible.some((o) => o.method === parsed.data.bnplMethod)) {
+                  sessionMetadata.bnplMethod = parsed.data.bnplMethod;
+                }
+              }
+            } catch {
+              // fail-open — bnplMethod-metadata droppes ved feil
+            }
           }
           const session = await provider.createCheckoutSession({
             orderId: order.id,

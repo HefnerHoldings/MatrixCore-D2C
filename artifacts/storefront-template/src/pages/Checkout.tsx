@@ -74,6 +74,32 @@ export default function Checkout() {
 
   const orderTotalOre = cart.totalMinor || 0;
 
+  // Task #822 — BNPL-metoder fra /api/checkout/policy (filtrert per beløp).
+  interface BnplOption { method: string; label: string; minOrderMinor: number; maxOrderMinor: number; installmentMonths: number; monthlyEstimateMinor: number | null }
+  const [bnplOptions, setBnplOptions] = useState<BnplOption[]>([]);
+  const [selectedBnpl, setSelectedBnpl] = useState<string | null>(null);
+  useEffect(() => {
+    if (orderTotalOre <= 0 || !caps?.frontId) {
+      setBnplOptions([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/checkout/policy?frontId=${encodeURIComponent(caps.frontId!)}&orderTotalMinor=${orderTotalOre}&orderLines=${cart.lines.length}`,
+          { credentials: "include" },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { bnplMethods?: BnplOption[] };
+        if (!cancelled) setBnplOptions(Array.isArray(data.bnplMethods) ? data.bnplMethods : []);
+      } catch {
+        if (!cancelled) setBnplOptions([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [caps?.frontId, orderTotalOre, cart.lines.length]);
+
   useEffect(() => {
     if (orderTotalOre <= 0) {
       setPreview(null);
@@ -172,6 +198,7 @@ export default function Checkout() {
         lines,
         customer: {},
         discountCode: discount?.code ?? null,
+        bnplMethod: selectedBnpl as "klarna_pay_later" | "klarna_pay_over_time" | "vipps_senere" | null,
       });
       setDraft(d);
       if (cart.lines.length > 0) {
@@ -376,6 +403,51 @@ export default function Checkout() {
           </div>
         </dl>
       )}
+      </DesignSlot>
+
+      <DesignSlot id="checkout-bnpl" label="Delbetaling og senere" hint="BNPL-valg: Klarna pay_later/pay_over_time + Vipps Senere.">
+        {bnplOptions.length > 0 && (
+          <article data-testid="card-bnpl" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
+            <h2 style={{ margin: 0 }}>Betal senere eller del opp</h2>
+            <p style={{ margin: "0.25rem 0 0.75rem", fontSize: "0.85em", opacity: 0.75 }}>
+              Velg en delbetalingsmetode. Endelig godkjenning skjer hos leverandøren.
+            </p>
+            <ul data-testid="list-bnpl-options" style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 6 }}>
+              {bnplOptions.map((o) => (
+                <li key={o.method}>
+                  <label data-testid={`option-bnpl-${o.method}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", border: "1px solid #d9d9d9", borderRadius: 4, padding: "8px 12px", cursor: "pointer" }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <input
+                        type="radio"
+                        name="bnpl-method"
+                        value={o.method}
+                        checked={selectedBnpl === o.method}
+                        onChange={() => setSelectedBnpl(o.method)}
+                        data-testid={`input-bnpl-${o.method}`}
+                      />
+                      <strong>{o.label}</strong>
+                      {o.method === "vipps_senere" && (
+                        <em data-testid={`badge-bnpl-stub-${o.method}`} style={{ fontSize: "0.75em", color: "#a16207", background: "#fef3c7", padding: "2px 6px", borderRadius: 3 }}>
+                          kommer snart
+                        </em>
+                      )}
+                    </span>
+                    {o.monthlyEstimateMinor != null && o.installmentMonths > 0 && (
+                      <span data-testid={`text-bnpl-monthly-${o.method}`} style={{ fontSize: "0.85em", color: "#374151" }}>
+                        ca. {(o.monthlyEstimateMinor / 100).toFixed(0)} kr/mnd × {o.installmentMonths}
+                      </span>
+                    )}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            {selectedBnpl === "vipps_senere" && (
+              <p data-testid="text-bnpl-vipps-stub" style={{ marginTop: 8, fontSize: "0.85em", color: "#a16207" }}>
+                Vipps Senere er ikke åpnet for vår merchant ennå. Velg en annen metode for å fullføre nå.
+              </p>
+            )}
+          </article>
+        )}
       </DesignSlot>
 
       <DesignSlot id="checkout-submit" label="Send-knapp" hint="Hovedknapp som starter draft og fullføring.">

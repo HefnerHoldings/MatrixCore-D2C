@@ -70,6 +70,14 @@ export const ADMIN_PAGE_CATALOG: ReadonlyArray<AdminPageMeta> = [
     menuId: "nattrapporter",
     defaultEnabled: false,
   },
+  {
+    key: "page:bnpl",
+    label: "Delbetaling og senere",
+    description: "BNPL-konfig per front: Klarna pay_later/pay_over_time + Vipps Senere (stub).",
+    menuId: "bnpl",
+    defaultEnabled: false,
+    requiresSetupKeys: ["klarna.api_keys"],
+  },
 ];
 
 export type AdminPageKey = (typeof ADMIN_PAGE_CATALOG)[number]["key"];
