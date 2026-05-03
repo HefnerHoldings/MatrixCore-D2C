@@ -20,6 +20,8 @@ import {
   getLatestSnapshot,
   snapshotToCsv,
   escapeHtml,
+  computeForecastAccuracy,
+  listSnapshotHistory,
 } from "../services/income-forecast";
 import { sendGenericEmail } from "../email";
 
@@ -192,6 +194,61 @@ export function registerIncomeForecastRoutes(app: Express): void {
     } catch (err) {
       logger.error("income-forecast", "csv failed", { error: String(err) });
       res.status(500).json({ error: "Kunne ikke eksportere CSV" });
+    }
+  });
+
+  // Task #830 — treffsikkerhet: faktisk vs P10/P50/P90 for siste N dager.
+  app.get("/api/admin/forecast/income/accuracy", requireAdmin, requireIncomeForecastEnabled, async (req: Request, res: Response) => {
+    try {
+      const fr = resolveFrontId(req);
+      if (fr.error) return res.status(fr.error.status).json(fr.error.body);
+      const frontId = fr.frontId;
+      const days = Math.max(1, Math.min(90, Number(req.query.days) || 14));
+      const accuracy = await computeForecastAccuracy(frontId, days);
+      const considered = accuracy.filter((d) => d.status !== "no_forecast");
+      const inside = considered.filter((d) => d.status === "inside").length;
+      // Streak må være sammenhengende KALENDER-dager: både "inside" og
+      // "no_forecast" bryter den (matcher checkForecastBandBreachAndAlert).
+      const breachStreak = (() => {
+        let s = 0;
+        for (let i = accuracy.length - 1; i >= 0; i--) {
+          const st = accuracy[i].status;
+          if (st === "below" || st === "above") s++;
+          else break;
+        }
+        return s;
+      })();
+      res.json({
+        days,
+        frontId,
+        accuracy,
+        summary: {
+          total: considered.length,
+          inside,
+          insidePercent: considered.length > 0 ? Math.round((inside / considered.length) * 100) : 0,
+          breachStreak,
+        },
+      });
+    } catch (err) {
+      logger.error("income-forecast", "accuracy failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke beregne treffsikkerhet" });
+    }
+  });
+
+  // Task #830 — søkbar snapshot-historikk for admin/debug.
+  app.get("/api/admin/forecast/income/history", requireAdmin, requireIncomeForecastEnabled, async (req: Request, res: Response) => {
+    try {
+      const fr = resolveFrontId(req);
+      if (fr.error) return res.status(fr.error.status).json(fr.error.body);
+      const frontId = fr.frontId;
+      const days = Math.max(1, Math.min(365, Number(req.query.days) || 30));
+      const horizonRaw = req.query.horizon ? Number(req.query.horizon) : null;
+      const horizon = horizonRaw && HORIZONS.includes(horizonRaw as Horizon) ? (horizonRaw as Horizon) : null;
+      const rows = await listSnapshotHistory(frontId, days, horizon);
+      res.json({ days, frontId, horizon, snapshots: rows });
+    } catch (err) {
+      logger.error("income-forecast", "history failed", { error: String(err) });
+      res.status(500).json({ error: "Kunne ikke hente snapshot-historikk" });
     }
   });
 

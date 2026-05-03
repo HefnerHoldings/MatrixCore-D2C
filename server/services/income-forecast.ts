@@ -958,6 +958,252 @@ export async function getLatestSnapshot(
 }
 
 // =====================================================================
+// Task #830 — Treffsikkerhet: faktisk vs P10/P50/P90.
+// =====================================================================
+
+export type AccuracyStatus = "inside" | "below" | "above" | "no_forecast";
+export interface AccuracyDay {
+  date: string;            // YYYY-MM-DD (Oslo)
+  actual: number;          // faktisk total omsetning den dagen
+  p10: number | null;      // bånd-grenser fra det relevante snapshot (inkl. sub-MRR-projeksjon)
+  p50: number | null;
+  p90: number | null;
+  status: AccuracyStatus;
+  snapshotId: string | null;
+  snapshotGeneratedAt: string | null;
+}
+
+/** Henter faktisk omsetning per dag (oneTime + ad-driven + renewal) for et vindu. */
+async function fetchActualByDay(
+  frontId: string | null,
+  startKey: string,
+  endKey: string,
+): Promise<Map<string, number>> {
+  const start = parseDateKey(startKey);
+  const end = addDays(parseDateKey(endKey), 1);
+  const result = new Map<string, number>();
+  try {
+    const baseConds = [
+      gte(orders.createdAt, start),
+      lte(orders.createdAt, end),
+      sql`${orders.status} NOT IN ('cancelled', 'failed')`,
+    ];
+    if (frontId) baseConds.push(eq(orders.frontId, frontId));
+    const rows = await db
+      .select({ createdAt: orders.createdAt, orderValue: orders.orderValue })
+      .from(orders)
+      .where(and(...baseConds));
+    for (const r of rows) {
+      const k = osloDateKey(r.createdAt);
+      result.set(k, (result.get(k) ?? 0) + (r.orderValue ?? 0));
+    }
+  } catch (err) {
+    logger.warn("IncomeForecast", "fetchActualByDay failed", { error: String(err) });
+  }
+  return result;
+}
+
+/**
+ * Beregner treffsikkerhet for de siste `days` dagene.
+ *
+ * For hver dag D finner vi det nyeste snapshotet generert FØR D og ser om D
+ * ligger i snapshot.forecastDates. Vi henter da P10/P50/P90 + sub-MRR for den
+ * dagen og sammenligner med faktisk omsetning. status:
+ *   - "inside"  → P10 ≤ actual ≤ P90
+ *   - "below"   → actual < P10
+ *   - "above"   → actual > P90
+ *   - "no_forecast" → ingen historisk snapshot dekket dagen
+ */
+export async function computeForecastAccuracy(
+  frontId: string | null,
+  days: number = 14,
+): Promise<AccuracyDay[]> {
+  await ensureIncomeForecastTables();
+  const safeDays = Math.max(1, Math.min(days, 90));
+
+  // Bygger liste over dagene vi vil rapportere på (ekskluderer "i dag" siden
+  // dagen ikke er ferdig — siste komplette dag er i går).
+  const today = new Date();
+  const targetDates: string[] = [];
+  for (let i = safeDays; i >= 1; i--) targetDates.push(osloDateKey(addDays(today, -i)));
+
+  const startKey = targetDates[0];
+  const endKey = targetDates[targetDates.length - 1];
+  const actuals = await fetchActualByDay(frontId, startKey, endKey);
+
+  // Hent alle snapshots (samme front) generert tidligst (oldest target - lookahead)
+  // og senest (newest target). Vi trenger bare horisont 30 — den dekker alle
+  // dagene vi måler mot. Sortert ASC slik at vi enkelt kan finne nyeste FØR D.
+  let snapshots: IncomeForecastSnapshot[] = [];
+  try {
+    const conds = [eq(incomeForecastSnapshots.horizon, 30)];
+    conds.push(frontId
+      ? eq(incomeForecastSnapshots.frontId, frontId)
+      : sql`${incomeForecastSnapshots.frontId} IS NULL`,
+    );
+    // Hent snapshots fra (eldste mål - 90 dager) til siste mål — gir oss alle
+    // snapshots som potensielt forecastet noen av målene.
+    const lower = addDays(parseDateKey(startKey), -90);
+    const upper = addDays(parseDateKey(endKey), 1);
+    conds.push(gte(incomeForecastSnapshots.generatedAt, lower));
+    conds.push(lte(incomeForecastSnapshots.generatedAt, upper));
+    snapshots = await db
+      .select()
+      .from(incomeForecastSnapshots)
+      .where(and(...conds))
+      .orderBy(sql`${incomeForecastSnapshots.generatedAt} ASC`);
+  } catch (err) {
+    logger.warn("IncomeForecast", "computeForecastAccuracy snapshot fetch failed", { error: String(err) });
+  }
+
+  const out: AccuracyDay[] = [];
+  for (const date of targetDates) {
+    const dateMs = parseDateKey(date).getTime();
+    // Nyeste snapshot generert FØR dagens dato (Oslo-midnatt) som har D i forecastDates.
+    let chosen: IncomeForecastSnapshot | null = null;
+    let chosenIdx = -1;
+    for (let i = snapshots.length - 1; i >= 0; i--) {
+      const s = snapshots[i];
+      const genMs = s.generatedAt instanceof Date ? s.generatedAt.getTime() : new Date(s.generatedAt as unknown as string).getTime();
+      if (genMs >= dateMs) continue; // generert samme dag eller senere → kjente fakta, hopp over
+      const fcDates = (s.forecastDates as string[]) ?? [];
+      const idx = fcDates.indexOf(date);
+      if (idx === -1) continue;
+      chosen = s;
+      chosenIdx = idx;
+      break;
+    }
+
+    const actual = Math.round(actuals.get(date) ?? 0);
+    if (!chosen || chosenIdx === -1) {
+      out.push({ date, actual, p10: null, p50: null, p90: null, status: "no_forecast", snapshotId: null, snapshotGeneratedAt: null });
+      continue;
+    }
+
+    const subArr = (chosen.forecastSubscription as number[]) ?? [];
+    const sub = subArr[chosenIdx] ?? 0;
+    const p10 = Math.round(((chosen.forecastP10 as number[])[chosenIdx] ?? 0) + sub);
+    const p50 = Math.round(((chosen.forecastP50 as number[])[chosenIdx] ?? 0) + sub);
+    const p90 = Math.round(((chosen.forecastP90 as number[])[chosenIdx] ?? 0) + sub);
+    let status: AccuracyStatus;
+    if (actual < p10) status = "below";
+    else if (actual > p90) status = "above";
+    else status = "inside";
+    const genIso = chosen.generatedAt instanceof Date
+      ? chosen.generatedAt.toISOString()
+      : new Date(chosen.generatedAt as unknown as string).toISOString();
+    out.push({ date, actual, p10, p50, p90, status, snapshotId: chosen.id, snapshotGeneratedAt: genIso });
+  }
+  return out;
+}
+
+/**
+ * Sjekker treffsikkerheten og sender driftskø-varsel hvis tre dager på rad
+ * (slutter med siste komplette dag) ligger utenfor P10–P90-båndet. Returnerer
+ * et debug-objekt med utfallet.
+ */
+export async function checkForecastBandBreachAndAlert(frontId: string | null): Promise<{
+  breachStreak: number;
+  triggered: boolean;
+  status?: string;
+  channels?: string[];
+}> {
+  // Hent siste 5 dager. Streak må være sammenhengende KALENDER-dager —
+  // både "inside" og "no_forecast" bryter streaken (vi skal ikke alarmere
+  // basert på huller i prognose-historikken).
+  const recent = await computeForecastAccuracy(frontId, 5);
+  let streak = 0;
+  for (let i = recent.length - 1; i >= 0; i--) {
+    const s = recent[i].status;
+    if (s === "below" || s === "above") streak++;
+    else break;
+  }
+  if (streak < 3) return { breachStreak: streak, triggered: false };
+
+  const lastThree = recent.slice(-3);
+  const dir = lastThree.every((d) => d.status === "below") ? "under" : lastThree.every((d) => d.status === "above") ? "over" : "blandet";
+  const lines = lastThree.map((d) => `  • ${d.date}: faktisk ${d.actual} NOK (bånd ${d.p10}–${d.p90}, status ${d.status})`).join("\n");
+  const entityKey = `${frontId ?? "system"}|${lastThree[lastThree.length - 1].date}`;
+  const title = `Inntekts-prognose bommer 3 dager på rad (${dir})`;
+  const message = `Faktisk omsetning har ligget utenfor P10–P90-båndet de tre siste komplette dagene${frontId ? ` for front ${frontId}` : ""}.\n${lines}\n\nVurder å gjenoppbygge prognosen eller å undersøke trafikk-/kampanje-endringer.`;
+
+  try {
+    const { dispatchAdHocAlert } = await import("./notifications/driftsko-alerts");
+    const result = await dispatchAdHocAlert({
+      kind: "forecast_band_breach",
+      entityKey,
+      title,
+      message,
+      link: "/admin/_shell/inntekts-prognose",
+    });
+    return { breachStreak: streak, triggered: true, status: result.status, channels: result.channels };
+  } catch (err) {
+    logger.warn("IncomeForecast", "alert dispatch failed", { error: String(err) });
+    return { breachStreak: streak, triggered: true, status: "failed" };
+  }
+}
+
+/** Liste-visning over historiske snapshots (siste N dager) for /history-endepunktet. */
+export interface SnapshotHistoryRow {
+  id: string;
+  frontId: string | null;
+  horizon: number;
+  generatedAt: string;
+  modelVersion: string;
+  total30P10: number;
+  total30P50: number;
+  total30P90: number;
+  confidencePercent: number;
+}
+export async function listSnapshotHistory(
+  frontId: string | null,
+  days: number,
+  horizon: Horizon | null = null,
+): Promise<SnapshotHistoryRow[]> {
+  await ensureIncomeForecastTables();
+  const safeDays = Math.max(1, Math.min(days, 365));
+  const since = addDays(new Date(), -safeDays);
+  try {
+    const conds = [gte(incomeForecastSnapshots.generatedAt, since)];
+    conds.push(frontId
+      ? eq(incomeForecastSnapshots.frontId, frontId)
+      : sql`${incomeForecastSnapshots.frontId} IS NULL`,
+    );
+    if (horizon !== null) conds.push(eq(incomeForecastSnapshots.horizon, horizon));
+    const rows = await db
+      .select({
+        id: incomeForecastSnapshots.id,
+        frontId: incomeForecastSnapshots.frontId,
+        horizon: incomeForecastSnapshots.horizon,
+        generatedAt: incomeForecastSnapshots.generatedAt,
+        modelVersion: incomeForecastSnapshots.modelVersion,
+        total30P10: incomeForecastSnapshots.total30P10,
+        total30P50: incomeForecastSnapshots.total30P50,
+        total30P90: incomeForecastSnapshots.total30P90,
+        confidencePercent: incomeForecastSnapshots.confidencePercent,
+      })
+      .from(incomeForecastSnapshots)
+      .where(and(...conds))
+      .orderBy(sql`${incomeForecastSnapshots.generatedAt} DESC`)
+      .limit(500);
+    return rows.map((r) => ({
+      id: r.id,
+      frontId: r.frontId,
+      horizon: r.horizon,
+      generatedAt: r.generatedAt instanceof Date ? r.generatedAt.toISOString() : new Date(r.generatedAt as unknown as string).toISOString(),
+      modelVersion: r.modelVersion,
+      total30P10: r.total30P10,
+      total30P50: r.total30P50,
+      total30P90: r.total30P90,
+      confidencePercent: r.confidencePercent,
+    }));
+  } catch (err) {
+    logger.warn("IncomeForecast", "listSnapshotHistory failed", { error: String(err) });
+    return [];
+  }
+}
+
+// =====================================================================
 // Scheduler tick — én snapshot per (front, horisont) per nattlig kjøring.
 // =====================================================================
 
@@ -1000,6 +1246,13 @@ export async function processIncomeForecastTick(): Promise<{
     } catch (err) {
       failed++;
       logger.error("IncomeForecast", "snapshot failed", { frontId: fid, error: String(err) });
+    }
+    // Task #830 — etter at nytt snapshot er lagret, sjekk treffsikkerhet og
+    // varsle hvis tre dager på rad har bommet på P10–P90-båndet.
+    try {
+      await checkForecastBandBreachAndAlert(fid);
+    } catch (err) {
+      logger.warn("IncomeForecast", "band-breach check failed", { frontId: fid, error: String(err) });
     }
   }
   return { fronts: frontIds.length, snapshots, failed };

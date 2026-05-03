@@ -192,6 +192,25 @@ export default function InntektsPrognose() {
     queryFn: () => fetchJson<{ snapshot: ForecastSnapshot | null; message?: string }>("/api/admin/forecast/income?horizon=90"),
   });
 
+  // Task #830 — treffsikkerhet siste 14 dager.
+  const accuracyQ = useQuery({
+    queryKey: ["/api/admin/forecast/income/accuracy", 14],
+    queryFn: () => fetchJson<{
+      days: number;
+      accuracy: Array<{
+        date: string;
+        actual: number;
+        p10: number | null;
+        p50: number | null;
+        p90: number | null;
+        status: "inside" | "below" | "above" | "no_forecast";
+        snapshotId: string | null;
+        snapshotGeneratedAt: string | null;
+      }>;
+      summary: { total: number; inside: number; insidePercent: number; breachStreak: number };
+    }>("/api/admin/forecast/income/accuracy?days=14"),
+  });
+
   const regenerateMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/admin/forecast/income/regenerate?horizon=90`);
@@ -199,6 +218,7 @@ export default function InntektsPrognose() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/forecast/income"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/forecast/income/accuracy"] });
     },
   });
 
@@ -406,6 +426,78 @@ export default function InntektsPrognose() {
               </div>
             </Card>
           )}
+
+          {/* Task #830 — Treffsikkerhet siste 14 dager: faktisk vs P10/P50/P90. */}
+          <Card title="Treffsikkerhet — siste 14 dager (faktisk vs prognose)" className="mb-4">
+            {accuracyQ.isLoading && (
+              <div className="text-sm text-slate-500" data-testid="text-accuracy-loading">Beregner treffsikkerhet…</div>
+            )}
+            {!accuracyQ.isLoading && accuracyQ.data && (
+              <div data-testid="panel-accuracy">
+                <div className="flex flex-wrap items-center gap-3 mb-3 text-sm">
+                  <StatusPill tone={accuracyQ.data.summary.insidePercent >= 70 ? "ok" : accuracyQ.data.summary.insidePercent >= 40 ? "warn" : "crit"}>
+                    {accuracyQ.data.summary.inside}/{accuracyQ.data.summary.total} innenfor båndet
+                  </StatusPill>
+                  <span className="text-slate-600" data-testid="text-accuracy-percent">
+                    Treff-% (P10–P90): <strong>{accuracyQ.data.summary.insidePercent}%</strong>
+                  </span>
+                  {accuracyQ.data.summary.breachStreak >= 3 && (
+                    <StatusPill tone="crit">
+                      <span data-testid="badge-breach-streak">Bommer {accuracyQ.data.summary.breachStreak} dager på rad — driftskø-varsel utløses</span>
+                    </StatusPill>
+                  )}
+                  {accuracyQ.data.summary.breachStreak > 0 && accuracyQ.data.summary.breachStreak < 3 && (
+                    <StatusPill tone="warn">
+                      <span data-testid="badge-breach-warn">Bommer {accuracyQ.data.summary.breachStreak} dag(er) på rad</span>
+                    </StatusPill>
+                  )}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs" data-testid="table-accuracy">
+                    <thead>
+                      <tr className="text-left text-slate-500 border-b border-slate-200">
+                        <th className="py-1 pr-2">Dato</th>
+                        <th className="py-1 pr-2 text-right">Faktisk</th>
+                        <th className="py-1 pr-2 text-right">P10</th>
+                        <th className="py-1 pr-2 text-right">P50</th>
+                        <th className="py-1 pr-2 text-right">P90</th>
+                        <th className="py-1 pr-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {accuracyQ.data.accuracy.map((d) => {
+                        const tone: "ok" | "warn" | "crit" | "info" =
+                          d.status === "inside" ? "ok"
+                          : d.status === "below" || d.status === "above" ? "crit"
+                          : "info";
+                        const label =
+                          d.status === "inside" ? "innenfor"
+                          : d.status === "below" ? "under P10"
+                          : d.status === "above" ? "over P90"
+                          : "ingen prognose";
+                        return (
+                          <tr key={d.date} className="border-b border-slate-100" data-testid={`row-accuracy-${d.date}`}>
+                            <td className="py-1 pr-2 tabular-nums text-slate-700">{d.date}</td>
+                            <td className="py-1 pr-2 text-right tabular-nums text-slate-800">{formatNok(d.actual)}</td>
+                            <td className="py-1 pr-2 text-right tabular-nums text-slate-500">{d.p10 !== null ? formatNok(d.p10) : "—"}</td>
+                            <td className="py-1 pr-2 text-right tabular-nums text-slate-500">{d.p50 !== null ? formatNok(d.p50) : "—"}</td>
+                            <td className="py-1 pr-2 text-right tabular-nums text-slate-500">{d.p90 !== null ? formatNok(d.p90) : "—"}</td>
+                            <td className="py-1 pr-2"><StatusPill tone={tone}>{label}</StatusPill></td>
+                          </tr>
+                        );
+                      })}
+                      {accuracyQ.data.accuracy.length === 0 && (
+                        <tr><td colSpan={6} className="py-2 text-slate-500" data-testid="text-accuracy-empty">Ingen historiske dager å vurdere ennå.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-2 text-[11px] text-slate-400">
+                  Sammenligner faktisk omsetning per dag mot P10/P50/P90 fra det nyeste snapshotet generert før dagen. Driftskø-varsel utløses automatisk hvis tre dager på rad faller utenfor båndet.
+                </p>
+              </div>
+            )}
+          </Card>
 
           {/* Splitt engangs / abonnement / ad-drevet for valgt horisont. */}
           <Card title={`Splitt for ${horizon} dager: engangs vs abonnement vs annonse-drevet`} className="mb-4">
