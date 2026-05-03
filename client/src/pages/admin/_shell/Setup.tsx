@@ -308,9 +308,9 @@ export default function Setup() {
   const summary = useMemo(() => {
     if (!health.data) return null;
     const { totalDone, totalSteps, requiredOutstanding } = health.data;
-    // Guard mot NaN/Infinity når serveren returnerer 0 totale steg
-    // (kan skje før migrasjoner har kjørt eller hvis steg-listen er tom).
-    const pct = totalSteps > 0 ? Math.round((totalDone / totalSteps) * 100) : null;
+    // Guard mot NaN/Infinity ved totalSteps = 0 eller ugyldige tall.
+    const rawPct = totalSteps > 0 ? Math.round((totalDone / totalSteps) * 100) : NaN;
+    const pct = Number.isFinite(rawPct) ? rawPct : null;
     return { pct, pctLabel: pct === null ? "—" : `${pct}%`, requiredOutstanding };
   }, [health.data]);
 

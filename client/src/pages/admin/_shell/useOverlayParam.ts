@@ -1,18 +1,59 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const OVERLAY_STATE_KEY = "__overlayOwned";
+const OVERLAY_SYNC_EVENT = "overlay-param:sync";
+
+// Drawer-parametre styrt av useOverlayParam. Brukes til å rydde stale
+// søsken-parametre fra URL-en når en ny drawer åpnes.
+const KNOWN_OVERLAY_PARAMS = [
+  "abo",
+  "anmeldelse",
+  "artikkel",
+  "churn",
+  "faktura",
+  "flow",
+  "kampanje",
+  "kunde",
+  "lager",
+  "medlem",
+  "nokkel",
+  "ordre",
+  "policy",
+  "produkt",
+  "refusjon",
+  "regel",
+  "sak",
+  "segment",
+  "variant",
+  "webhook",
+] as const;
 
 function readParam(param: string): string | null {
   if (typeof window === "undefined") return null;
   return new URLSearchParams(window.location.search).get(param);
 }
 
-function buildUrl(param: string, value: string | null): string {
+function hasAnyKnownOverlay(): boolean {
+  if (typeof window === "undefined") return false;
+  const sp = new URLSearchParams(window.location.search);
+  return KNOWN_OVERLAY_PARAMS.some((p) => sp.has(p));
+}
+
+function buildUrl(
+  param: string,
+  value: string | null,
+  scrubOthers: boolean,
+): string {
   const url = new URL(window.location.href);
-  if (value === null) {
+  if (value === null || value === undefined || value === "") {
     url.searchParams.delete(param);
   } else {
     url.searchParams.set(param, value);
+    if (scrubOthers) {
+      for (const other of KNOWN_OVERLAY_PARAMS) {
+        if (other !== param) url.searchParams.delete(other);
+      }
+    }
   }
   return url.toString();
 }
@@ -21,6 +62,11 @@ function isOwnedState(state: unknown, param: string): boolean {
   if (!state || typeof state !== "object") return false;
   const marker = (state as Record<string, unknown>)[OVERLAY_STATE_KEY];
   return marker === param;
+}
+
+function notifySync() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(OVERLAY_SYNC_EVENT));
 }
 
 type OverlaySetter<T> = {
@@ -40,16 +86,17 @@ export function useOverlayParam<T>(
   const ownsHistoryRef = useRef(false);
 
   useEffect(() => {
-    const onPop = () => {
-      // Sync rene state-overganger fra URL — vi rydder *ikke* orphan-parametere
-      // her fordi datasettet kan være under første lasting (deep-link / bookmark).
-      // Eksplisitt close og drawer-bytte håndteres i `setOverlay` under.
+    const sync = () => {
       const id = readParam(param);
       setRecord(id ? resolve(id) : null);
       ownsHistoryRef.current = isOwnedState(window.history.state, param);
     };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    window.addEventListener("popstate", sync);
+    window.addEventListener(OVERLAY_SYNC_EVENT, sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener(OVERLAY_SYNC_EVENT, sync);
+    };
   }, [param, resolve]);
 
   const setOverlay = useCallback(
@@ -68,13 +115,24 @@ export function useOverlayParam<T>(
       }
 
       if (newId !== null && currentId === null) {
-        window.history.pushState(
-          { [OVERLAY_STATE_KEY]: param },
-          "",
-          buildUrl(param, newId),
-        );
-        ownsHistoryRef.current = true;
+        const otherOpen = hasAnyKnownOverlay();
+        if (otherOpen) {
+          window.history.replaceState(
+            { [OVERLAY_STATE_KEY]: param },
+            "",
+            buildUrl(param, newId, true),
+          );
+          ownsHistoryRef.current = false;
+        } else {
+          window.history.pushState(
+            { [OVERLAY_STATE_KEY]: param },
+            "",
+            buildUrl(param, newId, true),
+          );
+          ownsHistoryRef.current = true;
+        }
         setRecord(rec);
+        notifySync();
       } else if (newId === null && currentId !== null) {
         if (ownsHistoryRef.current) {
           ownsHistoryRef.current = false;
@@ -83,17 +141,19 @@ export function useOverlayParam<T>(
           window.history.replaceState(
             window.history.state,
             "",
-            buildUrl(param, null),
+            buildUrl(param, null, false),
           );
           setRecord(null);
+          notifySync();
         }
       } else {
         window.history.replaceState(
           window.history.state,
           "",
-          buildUrl(param, newId),
+          buildUrl(param, newId, true),
         );
         setRecord(rec);
+        notifySync();
       }
     }) as OverlaySetter<T>,
     [param],

@@ -136,8 +136,7 @@ export default function KundeVerkstedet() {
         </div>
       </div>
 
-      {/* Topp-banner ved 5xx eller nettverksfeil — bryter "evig skeleton"-loopen
-          ved at brukeren får en eksplisitt "Prøv igjen"-knapp. */}
+      {/* Feil-banner med retry — unngår evig skeleton ved 5xx. */}
       {customerStats.isError && (
         <ErrorBanner
           title="Kunne ikke hente kundestatistikk"

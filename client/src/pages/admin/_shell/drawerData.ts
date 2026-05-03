@@ -397,10 +397,13 @@ export function getLagerDrawerData(record: LagerRecord): LagerDrawerData {
   const annet1 = rangeInt(rng, 8, Math.max(record.beholdning + 10, 24));
   const annet2 = rangeInt(rng, 6, Math.max(record.beholdning + 8, 18));
   const totalt = record.beholdning + annet1 + annet2;
+  // Guard mot 0/0 = NaN når alle tre lager er tomme samtidig (sjeldent,
+  // men kan oppstå i fixture-data eller etter full tømming).
+  const andel = (n: number) => (totalt > 0 ? Math.round((n / totalt) * 100) : 0);
   const fordeling = [
-    { lokasjon: record.lager,   antall: record.beholdning, andel: Math.round((record.beholdning / totalt) * 100) },
-    { lokasjon: andreLagre[0],  antall: annet1,            andel: Math.round((annet1 / totalt) * 100) },
-    { lokasjon: andreLagre[1],  antall: annet2,            andel: Math.round((annet2 / totalt) * 100) },
+    { lokasjon: record.lager,   antall: record.beholdning, andel: andel(record.beholdning) },
+    { lokasjon: andreLagre[0],  antall: annet1,            andel: andel(annet1) },
+    { lokasjon: andreLagre[1],  antall: annet2,            andel: andel(annet2) },
   ];
 
   const innkjopBaseAntall = Math.max(150, Math.round(record.maks * 0.9));

@@ -336,17 +336,24 @@ export default function Abokampanjer() {
     },
   });
 
+  // cancelQueries før mutate for å stoppe race med pågående refetcher.
   const testOrder = useMutation({
     mutationFn: () => apiRequest<{ ok: boolean; orderId: string; subscriptionId: string | null }>(
       `/api/admin/subscription-campaigns/${selected!.id}/test-order`,
       { method: "POST", body: JSON.stringify({}) }
     ),
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: ["admin", "subscription-campaigns"] });
+      await queryClient.cancelQueries({ queryKey: ["/api/admin/sidebar-counts"] });
+    },
     onSuccess: (r) => {
       toast({ title: "Test-bestilling opprettet", description: `Ordre ${r.orderId.slice(0, 8)} • abonnement ${r.subscriptionId ? r.subscriptionId.slice(0, 8) : "—"}` });
+    },
+    onError: (err) => toast({ title: "Test-bestilling feilet", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaigns"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/sidebar-counts"] });
     },
-    onError: (err) => toast({ title: "Test-bestilling feilet", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
   });
 
   const cancelTests = useMutation({
@@ -354,11 +361,16 @@ export default function Abokampanjer() {
       `/api/admin/subscription-campaigns/${selected!.id}/cancel-test-subscriptions`,
       { method: "POST", body: JSON.stringify({}) }
     ),
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: ["admin", "subscription-campaigns"] });
+    },
     onSuccess: (r) => {
       toast({ title: `${r.cancelled} abonnement${r.cancelled === 1 ? "" : "er"} kansellert` });
-      queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaigns"] });
     },
     onError: (err) => toast({ title: "Kansellering feilet", description: err instanceof Error ? err.message : String(err), variant: "destructive" }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaigns"] });
+    },
   });
 
   // ---- KPIs across all campaigns ----
