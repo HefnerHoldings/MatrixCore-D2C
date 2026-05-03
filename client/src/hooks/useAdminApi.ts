@@ -2095,6 +2095,42 @@ export function useChangeSubscriptionPlan() {
   });
 }
 
+// Pro-rata swap: see server/services/subscription-actions.ts.
+export interface SwapPreviewResponse {
+  ok: true;
+  fromPlanId: string | null;
+  toPlanId: string;
+  newPlanName: string;
+  newCycleUnit: string;
+  newCycleValue: number;
+  currentNextBillingAt: string | null;
+  immediateNextBillingAt: string;
+  proration: {
+    cycleDays: number;
+    daysRemaining: number;
+    oldRecurringAmount: number;
+    newPlanPrice: number;
+    unusedCreditOre: number;
+    newChargeOre: number;
+    netChargeOre: number;
+    forfeitedCreditOre: number;
+  };
+}
+
+export type SwapTiming = "immediate" | "at_next_renewal";
+
+export async function fetchSwapPlanPreview(id: string, newPlanId: string): Promise<SwapPreviewResponse> {
+  return postSubscriptionAction(id, "swap-plan/preview", { newPlanId }) as Promise<SwapPreviewResponse>;
+}
+
+export function useSwapSubscriptionPlan() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; newPlanId: string; timing: SwapTiming }>({
+    mutationFn: ({ id, newPlanId, timing }) => postSubscriptionAction(id, "swap-plan", { newPlanId, timing }),
+    onSuccess: (_data, vars) => invalidateSubscriptionDetail(qc, vars.id),
+  });
+}
+
 export function useSetNextBilling() {
   const qc = useQueryClient();
   return useMutation<unknown, Error, { id: string; date: string }>({

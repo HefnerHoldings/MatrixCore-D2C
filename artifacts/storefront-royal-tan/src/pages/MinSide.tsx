@@ -41,12 +41,76 @@ interface PortalOrderDetail {
   shipments: PortalShipment[];
 }
 
+// Subscription summary returned by /api/customer-portal/me.
+interface PortalSubscription {
+  id: string;
+  engine: string;
+  status: string;
+  planId: string | null;
+  planName: string | null;
+  basePrice: number | null;
+  recurringAmount: number | null;
+  nextBillingAt: string | null;
+  cycleFrequencyUnit: string | null;
+  cycleFrequencyValue: number | null;
+  quantityPerDelivery: number | null;
+}
+
+interface SwapCandidate {
+  id: string;
+  name: string;
+  basePrice: number;
+  cycleFrequencyUnit: string;
+  cycleFrequencyValue: number;
+  quantityPerDelivery: number;
+}
+
+interface SwapPreview {
+  ok: true;
+  newPlanName: string;
+  immediateNextBillingAt: string;
+  proration: {
+    cycleDays: number;
+    daysRemaining: number;
+    unusedCreditOre: number;
+    newChargeOre: number;
+    netChargeOre: number;
+    forfeitedCreditOre: number;
+  };
+}
+
 async function portalFetch<T>(path: string, init: RequestInit = {}): Promise<T | null> {
   const url = `${ADMIN_BASE}${path}`;
-  const res = await fetch(url, { credentials: "include", ...init });
+  const res = await fetch(url, {
+    credentials: "include",
+    headers: init.body ? { "Content-Type": "application/json", ...(init.headers || {}) } : init.headers,
+    ...init,
+  });
   if (res.status === 401) return null; // ikke logget inn
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(body || `HTTP ${res.status}`);
+  }
   return (await res.json()) as T;
+}
+
+function oreToKr(ore: number | null | undefined): string {
+  if (ore == null) return "—";
+  return `${Math.round(ore / 100).toLocaleString("nb-NO")} kr`;
+}
+
+function formatNoDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" });
+  } catch { return "—"; }
+}
+
+function periodLabel(unit: string | null | undefined, value: number | null | undefined): string {
+  if (!unit) return "—";
+  const u = unit === "day" ? "dag" : unit === "week" ? "uke" : unit === "month" ? "mnd" : unit === "year" ? "år" : unit;
+  if (value && value > 1) return `${value} ${u}`;
+  return u;
 }
 
 export default function MinSide() {
@@ -92,14 +156,20 @@ export default function MinSide() {
 function PortalContent() {
   const [me, setMe] = useState<{ id: string; email?: string | null } | null>(null);
   const [orders, setOrders] = useState<PortalOrderSummary[] | null>(null);
+  const [subs, setSubs] = useState<PortalSubscription[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
+
+  const reloadSubs = async () => {
+    const meRes = await portalFetch<{ customer: { id: string; email?: string | null }; subscriptions: PortalSubscription[] }>("/api/customer-portal/me");
+    if (meRes) setSubs(meRes.subscriptions ?? []);
+  };
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const meRes = await portalFetch<{ customer: { id: string; email?: string | null } }>("/api/customer-portal/me");
+        const meRes = await portalFetch<{ customer: { id: string; email?: string | null }; subscriptions: PortalSubscription[] }>("/api/customer-portal/me");
         if (cancelled) return;
         if (!meRes) {
           setMe(null);
@@ -107,6 +177,7 @@ function PortalContent() {
           return;
         }
         setMe(meRes.customer);
+        setSubs(meRes.subscriptions ?? []);
         const ordersRes = await portalFetch<{ orders: PortalOrderSummary[] }>("/api/customer-portal/orders");
         if (cancelled) return;
         setOrders(ordersRes?.orders ?? []);
@@ -148,6 +219,18 @@ function PortalContent() {
   return (
     <div data-testid="card-portal-orders">
       <p className="rt-muted">Logget inn{me.email ? ` som ${me.email}` : ""}.</p>
+      {subs && subs.length > 0 && (
+        <div style={{ marginTop: 24 }}>
+          <h2>Mine abonnementer</h2>
+          <ul className="rt-card-list" style={{ listStyle: "none", padding: 0 }}>
+            {subs.map((s) => (
+              <li key={s.id} style={{ marginBottom: 16 }}>
+                <SubscriptionCard sub={s} onChanged={reloadSubs} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <h2 style={{ marginTop: 24 }}>Mine ordrer</h2>
       {!orders || orders.length === 0 ? (
         <p data-testid="text-no-orders">Du har ingen ordrer ennå.</p>
@@ -160,6 +243,209 @@ function PortalContent() {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+// Customer-facing subscription card with skip + swap controls.
+function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [swapOpen, setSwapOpen] = useState(false);
+
+  const isInternal = sub.engine === "internal";
+  const isCancelled = sub.status === "cancelled";
+
+  async function skipNext() {
+    setBusy("skip"); setErr(null); setMsg(null);
+    try {
+      await portalFetch(`/api/customer-portal/subscription/${sub.id}/skip-next`, { method: "POST" });
+      setMsg("Vi hopper over neste leveranse.");
+      await onChanged();
+    } catch (e) { setErr(String(e)); }
+    finally { setBusy(null); }
+  }
+
+  return (
+    <div className="rt-card" data-testid={`subscription-card-${sub.id}`}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+        <div>
+          <strong data-testid={`text-sub-plan-${sub.id}`}>{sub.planName ?? "Abonnement"}</strong>
+          <div className="rt-muted" style={{ fontSize: "0.85rem" }}>
+            {oreToKr(sub.recurringAmount ?? sub.basePrice)} / {periodLabel(sub.cycleFrequencyUnit, sub.cycleFrequencyValue)}
+            {sub.quantityPerDelivery && sub.quantityPerDelivery > 1 ? ` · ${sub.quantityPerDelivery} stk` : ""}
+          </div>
+        </div>
+        <span className="rt-muted" style={{ fontSize: "0.8rem", textTransform: "uppercase", letterSpacing: 1 }} data-testid={`text-sub-status-${sub.id}`}>{sub.status}</span>
+      </div>
+      <div style={{ marginTop: 8, fontSize: "0.9rem" }} data-testid={`text-sub-next-${sub.id}`}>
+        Neste leveranse: <strong>{formatNoDate(sub.nextBillingAt)}</strong>
+      </div>
+      {!isInternal && (
+        <p className="rt-muted" style={{ marginTop: 8, fontSize: "0.85rem" }}>
+          Dette abonnementet styres eksternt og kan ikke endres her.
+        </p>
+      )}
+      {isInternal && !isCancelled && (
+        <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={skipNext}
+            disabled={!!busy}
+            data-testid={`btn-skip-${sub.id}`}
+            className="rt-btn rt-btn--ghost"
+          >
+            {busy === "skip" ? "Hopper over…" : "Hopp over neste"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSwapOpen(true)}
+            disabled={!!busy}
+            data-testid={`btn-swap-${sub.id}`}
+            className="rt-btn rt-btn--ghost"
+          >
+            Bytt plan…
+          </button>
+        </div>
+      )}
+      {msg && <div style={{ marginTop: 8, color: "#2e7d32", fontSize: "0.85rem" }} data-testid={`text-sub-msg-${sub.id}`}>{msg}</div>}
+      {err && <div className="rt-error" style={{ marginTop: 8 }} data-testid={`text-sub-err-${sub.id}`}>{err}</div>}
+      {swapOpen && (
+        <SwapPlanDialog
+          sub={sub}
+          onClose={() => setSwapOpen(false)}
+          onSuccess={async (nextDate, planName, timing) => {
+            setSwapOpen(false);
+            setMsg(`Plan byttet til ${planName}${timing === "immediate" ? " (umiddelbart)" : " fra neste fornying"}. Neste leveranse: ${formatNoDate(nextDate)}.`);
+            await onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function SwapPlanDialog({ sub, onClose, onSuccess }: {
+  sub: PortalSubscription;
+  onClose: () => void;
+  onSuccess: (nextBillingAt: string | null, planName: string, timing: "immediate" | "at_next_renewal") => Promise<void>;
+}) {
+  const [candidates, setCandidates] = useState<SwapCandidate[] | null>(null);
+  const [selected, setSelected] = useState<string>("");
+  const [timing, setTiming] = useState<"immediate" | "at_next_renewal">("at_next_renewal");
+  const [preview, setPreview] = useState<SwapPreview | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    portalFetch<{ candidates: SwapCandidate[] }>(`/api/customer-portal/subscription/${sub.id}/swap-candidates`)
+      .then((r) => {
+        if (cancelled) return;
+        const list = r?.candidates ?? [];
+        setCandidates(list);
+        if (list.length > 0) setSelected(list[0].id);
+      })
+      .catch((e) => { if (!cancelled) setLoadErr(String(e)); });
+    return () => { cancelled = true; };
+  }, [sub.id]);
+
+  useEffect(() => {
+    if (!selected) { setPreview(null); return; }
+    let cancelled = false;
+    portalFetch<SwapPreview>(`/api/customer-portal/subscription/${sub.id}/swap-plan/preview`, {
+      method: "POST",
+      body: JSON.stringify({ newPlanId: selected }),
+    })
+      .then((r) => { if (!cancelled && r) setPreview(r); })
+      .catch((e) => { if (!cancelled) setLoadErr(String(e)); });
+    return () => { cancelled = true; };
+  }, [sub.id, selected]);
+
+  async function confirm() {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      await portalFetch(`/api/customer-portal/subscription/${sub.id}/swap-plan`, {
+        method: "POST",
+        body: JSON.stringify({ newPlanId: selected, timing }),
+      });
+      const candidate = candidates?.find((c) => c.id === selected);
+      await onSuccess(preview?.immediateNextBillingAt ?? sub.nextBillingAt, candidate?.name ?? "ny plan", timing);
+    } catch (e) { setLoadErr(String(e)); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      data-testid={`dialog-swap-${sub.id}`}
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}
+      onClick={onClose}
+    >
+      <div
+        className="rt-card"
+        style={{ maxWidth: 460, width: "100%", background: "#fff", padding: 24 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 style={{ marginTop: 0 }}>Bytt plan</h3>
+        <p className="rt-muted" style={{ fontSize: "0.85rem" }}>Velg en ny variant. Vi viser hva endringen koster før du bekrefter.</p>
+        {loadErr && <div className="rt-error" data-testid={`text-swap-err-${sub.id}`}>{loadErr}</div>}
+        {!candidates && !loadErr && <p className="rt-muted">Henter alternativer…</p>}
+        {candidates && candidates.length === 0 && (
+          <p className="rt-muted" data-testid={`text-no-candidates-${sub.id}`}>Ingen andre planer tilgjengelig akkurat nå.</p>
+        )}
+        {candidates && candidates.length > 0 && (
+          <>
+            <div style={{ marginTop: 12 }}>
+              <label style={{ fontSize: "0.78rem", textTransform: "uppercase", letterSpacing: 1, color: "#666" }}>Ny plan</label>
+              <select
+                value={selected}
+                onChange={(e) => setSelected(e.target.value)}
+                data-testid={`select-swap-plan-${sub.id}`}
+                style={{ display: "block", width: "100%", padding: "8px 10px", marginTop: 4, border: "1px solid #ddd", borderRadius: 6 }}
+              >
+                {candidates.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} — {oreToKr(c.basePrice)} / {periodLabel(c.cycleFrequencyUnit, c.cycleFrequencyValue)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <label style={{ fontSize: "0.78rem", textTransform: "uppercase", letterSpacing: 1, color: "#666" }}>Tidspunkt</label>
+              <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 6 }}>
+                <label style={{ fontSize: "0.9rem" }}>
+                  <input type="radio" checked={timing === "at_next_renewal"} onChange={() => setTiming("at_next_renewal")} data-testid={`radio-swap-next-${sub.id}`} />
+                  {" "}Fra neste leveranse
+                </label>
+                <label style={{ fontSize: "0.9rem" }}>
+                  <input type="radio" checked={timing === "immediate"} onChange={() => setTiming("immediate")} data-testid={`radio-swap-now-${sub.id}`} />
+                  {" "}Umiddelbart (vi trekker fra det du har til gode)
+                </label>
+              </div>
+            </div>
+            {preview && (
+              <div style={{ marginTop: 12, padding: 12, background: "#FAF8F5", borderRadius: 6, fontSize: "0.85rem" }} data-testid={`text-swap-preview-${sub.id}`}>
+                <div style={{ display: "flex", justifyContent: "space-between" }}><span>Til gode fra inneværende periode</span><strong>{oreToKr(preview.proration.unusedCreditOre)}</strong></div>
+                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Ny plan</span><strong>{oreToKr(preview.proration.newChargeOre)}</strong></div>
+                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, paddingTop: 6, borderTop: "1px solid #e8e4de" }}>
+                  <span>{timing === "immediate" ? "Belastes ved neste fornying" : "Belastes ved neste fornying (vanlig pris)"}</span>
+                  <strong>{oreToKr(timing === "immediate" ? preview.proration.netChargeOre : preview.proration.newChargeOre)}</strong>
+                </div>
+              </div>
+            )}
+            <div style={{ marginTop: 16, display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button type="button" className="rt-btn rt-btn--ghost" onClick={onClose} data-testid={`btn-cancel-swap-${sub.id}`}>Avbryt</button>
+              <button type="button" className="rt-btn" onClick={confirm} disabled={busy || !selected} data-testid={`btn-confirm-swap-${sub.id}`}>
+                {busy ? "Bytter…" : "Bekreft"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

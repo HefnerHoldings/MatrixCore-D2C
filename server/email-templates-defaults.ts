@@ -373,6 +373,21 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
 </div>`),
   },
   {
+    type: "subscription_swapped",
+    name: "Min side: Plan byttet",
+    subject: "Vi har byttet abonnements-planen din — Royal Tan",
+    variables: ["firstName", "newPlanName", "timingLine", "newDate"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:22px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">Du har byttet abonnementet ditt til <strong style="color:#1C1C1C">{{newPlanName}}</strong>. {{timingLine}}</p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:16px 20px;margin:0 0 20px">
+    <p style="color:#999;margin:0 0 4px;font-size:11px;letter-spacing:0.1em;text-transform:uppercase">Neste leveranse</p>
+    <p style="color:#1C1C1C;margin:0;font-size:14px"><strong>{{newDate}}</strong></p>
+  </div>
+  <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du kan endre eller si opp abonnementet når som helst på Min side.</p>
+</div>`),
+  },
+  {
     type: "subscription_cancelled",
     name: "Min side: Abonnement sagt opp",
     subject: "Abonnementet ditt er sagt opp — Royal Tan",
@@ -671,6 +686,7 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   subscription_paused: { firstName: "Ola", untilLine: "Vi starter den igjen 1. juli 2026." },
   subscription_resumed: { firstName: "Ola", newDate: "5. juli 2026" },
   subscription_cancelled: { firstName: "Ola", endingLine: "Vi sender én siste leveranse 5. mai før vi avslutter." },
+  subscription_swapped: { firstName: "Ola", newPlanName: "Royal Tan 90 kapsler", timingLine: "Endringen trer i kraft umiddelbart.", newDate: "5. juni 2026" },
   customer_address_changed: { firstName: "Ola", address: "Karl Johans gate 1", zipCode: "0154", city: "Oslo", fullAddress: "Karl Johans gate 1, 0154 Oslo" },
   shipping_confirmation: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", withdrawalDeadline: "13. mai 2026", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   shipping_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
