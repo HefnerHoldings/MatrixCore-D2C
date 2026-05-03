@@ -1,0 +1,92 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`<KategoriKort placeholder /> > matcher snapshot for placeholder-variant 1`] = `
+<section
+  data-block="KategoriKort"
+  data-testid="placeholder-KategoriKort"
+  data-variant="placeholder"
+  style="position: relative; border: 2px dashed rgb(148, 163, 184); border-radius: 8px; background: rgb(248, 250, 252); padding: 1.5rem 1.25rem 1.25rem; font-family: system-ui, sans-serif; color: rgb(51, 65, 85); min-height: 200px;"
+>
+  <span
+    style="position: absolute; top: -10px; left: 12px; background: rgb(30, 41, 59); color: rgb(248, 250, 252); padding: 2px 8px; border-radius: 999px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase;"
+  >
+    KategoriKort
+  </span>
+  <div
+    style="margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;"
+  >
+    <div
+      style="display: grid; gap: 6px;"
+    >
+      <div
+        data-testid="field-kategori.1.image"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 100px;"
+      >
+        <span>
+          🖼 
+          Bytt ut: 
+          kategori.1.image
+        </span>
+      </div>
+      <div
+        data-testid="field-kategori.1.navn"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          kategori.1.navn
+        </span>
+      </div>
+    </div>
+    <div
+      style="display: grid; gap: 6px;"
+    >
+      <div
+        data-testid="field-kategori.2.image"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 100px;"
+      >
+        <span>
+          🖼 
+          Bytt ut: 
+          kategori.2.image
+        </span>
+      </div>
+      <div
+        data-testid="field-kategori.2.navn"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          kategori.2.navn
+        </span>
+      </div>
+    </div>
+    <div
+      style="display: grid; gap: 6px;"
+    >
+      <div
+        data-testid="field-kategori.3.image"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 100px;"
+      >
+        <span>
+          🖼 
+          Bytt ut: 
+          kategori.3.image
+        </span>
+      </div>
+      <div
+        data-testid="field-kategori.3.navn"
+        style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+      >
+        <span>
+          📝 
+          Bytt ut: 
+          kategori.3.navn
+        </span>
+      </div>
+    </div>
+  </div>
+</section>
+`;

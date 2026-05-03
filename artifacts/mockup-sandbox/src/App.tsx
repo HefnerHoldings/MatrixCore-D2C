@@ -1,8 +1,11 @@
 import { useEffect, useState, type ComponentType } from "react";
 
 import { modules as discoveredModules } from "./.generated/mockup-components";
+import PreviewIndex from "./preview/index";
 
 type ModuleMap = Record<string, () => Promise<Record<string, unknown>>>;
+
+const PREVIEW_ROUTE_MODULES = import.meta.glob("./preview/**/*.tsx");
 
 function _resolveComponent(
   mod: Record<string, unknown>,
@@ -22,9 +25,13 @@ function _resolveComponent(
 function PreviewRenderer({
   componentPath,
   modules,
+  modulePrefix,
+  modulePathBuilder,
 }: {
   componentPath: string;
   modules: ModuleMap;
+  modulePrefix?: string;
+  modulePathBuilder?: (path: string) => string;
 }) {
   const [Component, setComponent] = useState<ComponentType | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +43,9 @@ function PreviewRenderer({
     setError(null);
 
     async function loadComponent(): Promise<void> {
-      const key = `./components/mockups/${componentPath}.tsx`;
+      const key = modulePathBuilder
+        ? modulePathBuilder(componentPath)
+        : `${modulePrefix ?? "./components/mockups/"}${componentPath}.tsx`;
       const loader = modules[key];
       if (!loader) {
         setError(`No component found at ${componentPath}.tsx`);
@@ -72,7 +81,7 @@ function PreviewRenderer({
     return () => {
       cancelled = true;
     };
-  }, [componentPath, modules]);
+  }, [componentPath, modules, modulePrefix, modulePathBuilder]);
 
   if (error) {
     return (
@@ -117,21 +126,53 @@ function Gallery() {
   );
 }
 
-function getPreviewPath(): string | null {
+function getLocalPath(): string {
   const basePath = getBasePath();
   const { pathname } = window.location;
-  const local =
-    basePath && pathname.startsWith(basePath)
-      ? pathname.slice(basePath.length) || "/"
-      : pathname;
+  return basePath && pathname.startsWith(basePath)
+    ? pathname.slice(basePath.length) || "/"
+    : pathname;
+}
+
+function getPreviewPath(): string | null {
+  const local = getLocalPath();
   const match = local.match(/^\/preview\/(.+)$/);
-  return match ? match[1] : null;
+  if (!match) return null;
+  // Strip eventual trailing slash; index-ruten håndteres separat.
+  return match[1].replace(/\/$/, "");
+}
+
+function isPreviewIndex(): boolean {
+  const local = getLocalPath();
+  return local === "/preview" || local === "/preview/";
+}
+
+function previewFileExists(path: string): boolean {
+  return (
+    `./preview/${path}.tsx` in PREVIEW_ROUTE_MODULES ||
+    `./preview/${path}/index.tsx` in PREVIEW_ROUTE_MODULES
+  );
 }
 
 function App() {
-  const previewPath = getPreviewPath();
+  if (isPreviewIndex()) {
+    return <PreviewIndex />;
+  }
 
+  const previewPath = getPreviewPath();
   if (previewPath) {
+    if (previewFileExists(previewPath)) {
+      return (
+        <PreviewRenderer
+          componentPath={previewPath}
+          modules={PREVIEW_ROUTE_MODULES}
+          modulePathBuilder={(p) => {
+            const direct = `./preview/${p}.tsx`;
+            return direct in PREVIEW_ROUTE_MODULES ? direct : `./preview/${p}/index.tsx`;
+          }}
+        />
+      );
+    }
     return (
       <PreviewRenderer
         componentPath={previewPath}

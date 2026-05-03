@@ -1,0 +1,70 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`<Footer placeholder /> > matcher snapshot for placeholder-variant 1`] = `
+<section
+  data-block="Footer"
+  data-testid="placeholder-Footer"
+  data-variant="placeholder"
+  style="position: relative; border: 2px dashed rgb(148, 163, 184); border-radius: 8px; background: rgb(248, 250, 252); padding: 1.5rem 1.25rem 1.25rem; font-family: system-ui, sans-serif; color: rgb(51, 65, 85); min-height: 220px;"
+>
+  <span
+    style="position: absolute; top: -10px; left: 12px; background: rgb(30, 41, 59); color: rgb(248, 250, 252); padding: 2px 8px; border-radius: 999px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase;"
+  >
+    Footer
+  </span>
+  <div
+    style="margin-top: 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;"
+  >
+    <div
+      data-testid="field-footer.kol.1"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 120px;"
+    >
+      <span>
+        📋 
+        Bytt ut: 
+        footer.kol.1
+      </span>
+    </div>
+    <div
+      data-testid="field-footer.kol.2"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 120px;"
+    >
+      <span>
+        📋 
+        Bytt ut: 
+        footer.kol.2
+      </span>
+    </div>
+    <div
+      data-testid="field-footer.kol.3"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 120px;"
+    >
+      <span>
+        📋 
+        Bytt ut: 
+        footer.kol.3
+      </span>
+    </div>
+    <div
+      data-testid="field-footer.nyhetsbrev"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 120px;"
+    >
+      <span>
+        📝 
+        Bytt ut: 
+        footer.nyhetsbrev
+      </span>
+    </div>
+  </div>
+  <div
+    data-testid="field-footer.copyright"
+    style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+  >
+    <span>
+      📝 
+      Bytt ut: 
+      footer.copyright
+    </span>
+  </div>
+</section>
+`;

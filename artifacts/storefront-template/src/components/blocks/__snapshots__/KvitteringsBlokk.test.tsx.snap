@@ -1,0 +1,70 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`<KvitteringsBlokk placeholder /> > matcher snapshot for placeholder-variant 1`] = `
+<section
+  data-block="KvitteringsBlokk"
+  data-testid="placeholder-KvitteringsBlokk"
+  data-variant="placeholder"
+  style="position: relative; border: 2px dashed rgb(148, 163, 184); border-radius: 8px; background: rgb(248, 250, 252); padding: 1.5rem 1.25rem 1.25rem; font-family: system-ui, sans-serif; color: rgb(51, 65, 85); min-height: 260px;"
+>
+  <span
+    style="position: absolute; top: -10px; left: 12px; background: rgb(30, 41, 59); color: rgb(248, 250, 252); padding: 2px 8px; border-radius: 999px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase;"
+  >
+    KvitteringsBlokk
+  </span>
+  <div
+    data-testid="field-kvittering.takk"
+    style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+  >
+    <span>
+      📝 
+      Bytt ut: 
+      kvittering.takk
+    </span>
+  </div>
+  <div
+    style="margin-top: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;"
+  >
+    <div
+      data-testid="field-kvittering.ordrenr"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+    >
+      <span>
+        📝 
+        Bytt ut: 
+        kvittering.ordrenr
+      </span>
+    </div>
+    <div
+      data-testid="field-kvittering.status"
+      style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+    >
+      <span>
+        📝 
+        Bytt ut: 
+        kvittering.status
+      </span>
+    </div>
+  </div>
+  <div
+    data-testid="field-kvittering.linjer"
+    style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 100px;"
+  >
+    <span>
+      📋 
+      Bytt ut: 
+      kvittering.linjer
+    </span>
+  </div>
+  <div
+    data-testid="field-kvittering.cta"
+    style="border: 1px dashed rgb(203, 213, 225); border-radius: 6px; background: rgb(255, 255, 255); display: flex; align-items: center; justify-content: center; color: rgb(100, 116, 139); font-size: 13px; padding: 0.5rem; text-align: center; min-height: 48px;"
+  >
+    <span>
+      🔘 
+      Bytt ut: 
+      kvittering.cta
+    </span>
+  </div>
+</section>
+`;
