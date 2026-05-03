@@ -280,8 +280,8 @@ const ANNONSE_MALER: { n: string; t: string; grad: string }[] = [
   { n: "Bronze Glow — video 02",     t: "Video",    grad: "from-amber-200 to-orange-400" },
   { n: "Selvbruning steg-for-steg",  t: "Karusell", grad: "from-rose-200 to-pink-400" },
   { n: "Sommer-tilbud — statisk",    t: "Bilde",    grad: "from-slate-200 to-slate-400" },
-  { n: "UGC Anna — før/etter",       t: "Video",    grad: "from-yellow-200 to-amber-400" },
-  { n: "Solveig testimonial",        t: "Story",    grad: "from-pink-200 to-rose-400" },
+  { n: "UGC før/etter",              t: "Video",    grad: "from-yellow-200 to-amber-400" },
+  { n: "Kunde-testimonial",          t: "Story",    grad: "from-pink-200 to-rose-400" },
   { n: "Bronze Drops produktklipp",  t: "Video",    grad: "from-orange-200 to-red-400" },
   { n: "After-sun bundle",           t: "Karusell", grad: "from-lime-200 to-emerald-400" },
 ];

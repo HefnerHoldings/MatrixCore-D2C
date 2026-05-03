@@ -38,8 +38,8 @@ export function useNervePaletteSelect(): NervePaletteSelectHandler | null {
 }
 
 /**
- * Innlogget admin-bruker som top-rail og audit-loggen tidligere viste hardkodet
- * (Silje Larsen). `null` betyr "ikke lastet enda" og lar shellet vise et lite
+ * Innlogget admin-bruker som top-rail og audit-loggen tidligere viste med
+ * hardkodet placeholder. `null` betyr "ikke lastet enda" og lar shellet vise et lite
  * skeleton i avatar-chipen. Verdien settes av en wrapper rundt
  * `AdminPageRenderer` som leser ekte sesjon via `useAdminMe()`.
  */
@@ -670,9 +670,9 @@ const DEFAULT_META_ICONS: Record<WorkspaceKey, string> = WORKSPACES.reduce((acc,
 
 type EnvKey = "prod" | "staging" | "dev";
 const ENVS: { key: EnvKey; label: string; host: string; desc: string; color: string; warn?: string }[] = [
-  { key: "prod",    label: "PROD",    host: "royal-tan.no",          desc: "Live · 8 kilder synket nå",                color: "#10b981" },
-  { key: "staging", label: "STAGING", host: "staging.royal-tan.no",  desc: "Speiling av prod · sist sync 12 min siden", color: "#f59e0b", warn: "Trygg sandkasse — endringer påvirker ikke kunder" },
-  { key: "dev",     label: "DEV",     host: "dev.royal-tan.no",      desc: "Utviklingsmiljø · syntetiske data",         color: "#3b82f6", warn: "Kun for utviklere — ingen ekte ordre eller kunder" },
+  { key: "prod",    label: "PROD",    host: "—",  desc: "Live · 8 kilder synket nå",                color: "#10b981" },
+  { key: "staging", label: "STAGING", host: "—",  desc: "Speiling av prod · sist sync 12 min siden", color: "#f59e0b", warn: "Trygg sandkasse — endringer påvirker ikke kunder" },
+  { key: "dev",     label: "DEV",     host: "—",  desc: "Utviklingsmiljø · syntetiske data",         color: "#3b82f6", warn: "Kun for utviklere — ingen ekte ordre eller kunder" },
 ];
 
 type SourceStatus = "live" | "ok" | "warn" | "off";
@@ -705,10 +705,6 @@ const PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
     { id: "a-artikkel",  label: "Generer artikkel",  sub: "AI-flyt fra prompt",          shortcut: "⌘G", kind: "action" },
     { id: "a-kampanje",  label: "Lansér kampanje",   sub: "Velg kanal + budsjett",       shortcut: "⌘L", kind: "action" },
     { id: "a-kobling",   label: "Koble ny kilde",    sub: "Shopify, Klaviyo, Meta…",     shortcut: "⌘+", kind: "action" },
-  ]},
-  { group: "Kunder", items: [
-    { id: "k-anna",   label: "Anna Bergersen",   sub: "VIP · 12 ordre · NOK 24 580",   kind: "customer", customerId: "AB" },
-    { id: "k-marius", label: "Marius Olsen",     sub: "Siste ordre #4892 · for 2 min",  kind: "customer", customerId: "MS" },
   ]},
 ];
 
