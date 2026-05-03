@@ -33,6 +33,10 @@ import {
   suggestFlow,
   improveFlow,
 } from "../services/survey-ai-assistant";
+import {
+  computeSurveyInsights,
+  buildSurveyInsightsCsv,
+} from "../services/survey-insights-service";
 
 const TAG = "AdminSurveys";
 
@@ -279,6 +283,40 @@ export function registerAdminSurveysRoutes(app: Express): void {
       res.json({ responses: rows });
     } catch (e) {
       logger.error(TAG, "responses failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #851 — Tilfredshets-undersøkelses-innsikt: NPS, snitt per
+  // kategori, fritekst-feed med sentiment-merker og konvertering på
+  // tilbudene (300 / 500 / 5000 kr). Eksport til CSV for nedlasting.
+  app.get("/api/admin/surveys/:id/insights", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const insights = await computeSurveyInsights(survey);
+      res.json(insights);
+    } catch (e) {
+      logger.error(TAG, "insights failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.get("/api/admin/surveys/:id/insights.csv", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const csv = await buildSurveyInsightsCsv(survey);
+      const fileName = `tilfredshet-${survey.slug || survey.id}.csv`;
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+      res.send(csv);
+    } catch (e) {
+      logger.error(TAG, "insights csv failed", { e: String(e) });
       res.status(500).json({ error: "internal_error" });
     }
   });

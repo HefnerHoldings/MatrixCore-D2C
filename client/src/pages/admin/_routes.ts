@@ -240,6 +240,9 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "undersokelse-bygger": "UndersokelseBygger",
       // Admin-godkjennings-kø for survey-tilbud (UGC + intervju).
       "godkjennings-ko": "GodkjenningsKo",
+      // Task #851 — Tilfredshets-undersøkelse 2026 dashbord (NPS,
+      // snitt per kategori, fritekst-feed, tilbuds-konvertering, CSV).
+      tilfredshet: "TilfredshetsUndersokelse",
     },
   },
   koblinger: {

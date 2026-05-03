@@ -327,6 +327,10 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
         { id: "undersokelser",       label: "Undersøkelser",           icon: <span>✎</span>, active: isActive("undersokelser") || isActive("undersokelse-bygger") },
         // Godkjennings-kø for åpne survey-tilbud (UGC + intervju).
         { id: "godkjennings-ko",     label: "Godkjennings-kø",         icon: <span>◫</span>, active: isActive("godkjennings-ko") },
+        // Task #851 — Tilfredshets-undersøkelse 2026 — aggregert
+        // dashbord med NPS, snitt per kategori, fritekst-sentiment-feed
+        // og tilbuds-konvertering (300 / 500 / 5000 kr).
+        { id: "tilfredshet",         label: "Tilfredshets-undersøkelse 2026", icon: <span>★</span>, active: isActive("tilfredshet") },
       ],
     },
   ];
