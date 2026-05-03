@@ -319,6 +319,13 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
         { id: "live",     label: "Live-shopping",          icon: <span>◉</span>, active: isActive("live") },
       ],
     },
+    {
+      // Undersøkelse-bygger og storefront-renderer.
+      label: "INNSIKT",
+      items: [
+        { id: "undersokelser",       label: "Undersøkelser",           icon: <span>✎</span>, active: isActive("undersokelser") || isActive("undersokelse-bygger") },
+      ],
+    },
   ];
 }
 

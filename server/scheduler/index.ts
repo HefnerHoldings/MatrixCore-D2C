@@ -198,6 +198,8 @@ async function runQuickTasks(): Promise<void> {
     // Task #824 — Quiz-konverterings-trakt: 2-timers påminnelse-jobb.
     // Idempotent via `reminder_sent_at`; plukker maks 50 om gangen.
     const { processQuizOfferReminders } = await import("../services/quiz-funnel");
+    // Daglig invitasjons-dispatcher for undersøkelser.
+    const { processSurveyInvitationDispatch } = await import("./survey-invitation-dispatcher");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -223,9 +225,10 @@ async function runQuickTasks(): Promise<void> {
       processAutomationFlowsJob(),
       runInboxSignalsTick(),
       processQuizOfferReminders(),
+      processSurveyInvitationDispatch(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);

@@ -1,0 +1,296 @@
+// Admin-API for undersøkelser:
+//   GET    /api/admin/surveys                 → liste
+//   POST   /api/admin/surveys                 → opprett (draft)
+//   GET    /api/admin/surveys/:id             → med versjoner + checklist
+//   PUT    /api/admin/surveys/:id             → oppdater metadata + draft-graf
+//   POST   /api/admin/surveys/:id/publish     → ny immutable versjon
+//   POST   /api/admin/surveys/:id/invitations → opprett invitasjon(er)
+//   GET    /api/admin/surveys/:id/responses   → liste svar
+//
+// Pre-publish-checklist håndheves: alle 4 boksene må være krysset av FØR
+// vi tillater publish. Front-eierskap håndheves på hver rute via
+// userCanAccessFront — ingen cross-front-tilgang ved kjent id.
+
+import type { Express, Request, Response } from "express";
+import { z } from "zod";
+import { eq, and, desc, asc } from "drizzle-orm";
+import { db } from "../db";
+import { logger } from "../logger";
+import { requireAdmin, userCanAccessFront } from "../auth";
+import {
+  surveys,
+  surveyVersions,
+  surveyInvitations,
+  surveyResponses,
+  surveyChecklist,
+} from "@shared/schema";
+import { ensureSurveyTables } from "../services/surveys-ensure";
+import { createSurveyToken } from "../services/survey-token";
+import { validateSurveyGraph, parseSurveyGraph } from "../services/surveys-graph";
+import { isFrontFeatureEnabled } from "../services/front-features";
+
+const TAG = "AdminSurveys";
+
+interface SessionShape { isAdmin?: boolean; role?: string; frontId?: string | null; userId?: string }
+
+function frontOf(req: Request): string | null {
+  const session = (req as Request & { session?: SessionShape }).session ?? {};
+  return session.frontId ?? null;
+}
+
+async function loadOwnedSurvey(req: Request, res: Response, id: string) {
+  const [survey] = await db.select().from(surveys).where(eq(surveys.id, id));
+  if (!survey) {
+    res.status(404).json({ error: "not_found" });
+    return null;
+  }
+  if (!userCanAccessFront(req, survey.frontId)) {
+    res.status(403).json({ error: "forbidden" });
+    return null;
+  }
+  return survey;
+}
+
+async function ensureFeatureEnabled(req: Request, res: Response, frontId: string | null): Promise<boolean> {
+  if (!frontId) return true;
+  try {
+    const enabled = await isFrontFeatureEnabled(frontId, "survey_builder");
+    if (!enabled) {
+      res.status(403).json({ error: "feature_disabled" });
+      return false;
+    }
+  } catch {
+    // ved feil — vær restriktiv (modulen er bak feature-flagg)
+    res.status(503).json({ error: "feature_check_failed" });
+    return false;
+  }
+  return true;
+}
+
+const createSurveyBody = z.object({
+  slug: z.string().min(1).max(120).regex(/^[a-z0-9-]+$/, "kun a-z, 0-9 og bindestrek"),
+  title: z.string().min(1).max(200),
+  description: z.string().max(1000).optional(),
+});
+
+const updateSurveyBody = z.object({
+  title: z.string().min(1).max(200).optional(),
+  description: z.string().max(1000).nullable().optional(),
+  draftGraph: z.unknown().optional(),
+  draftChecklist: z.unknown().optional(),
+});
+
+const publishBody = z.object({
+  graph: z.unknown(),
+  checklist: surveyChecklist,
+});
+
+const invitationsBody = z.object({
+  recipients: z.array(z.object({
+    email: z.string().email().max(200).optional(),
+    phone: z.string().min(4).max(32).optional(),
+    customerId: z.string().max(80).optional(),
+  })).min(1).max(500),
+  expiresInDays: z.number().int().min(1).max(60).default(14),
+});
+
+export function registerAdminSurveysRoutes(app: Express): void {
+  let ensured = false;
+  async function ensure() {
+    if (ensured) return;
+    await ensureSurveyTables();
+    ensured = true;
+  }
+
+  app.get("/api/admin/surveys", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const frontId = frontOf(req);
+      if (!await ensureFeatureEnabled(req, res, frontId)) return;
+      const rows = frontId
+        ? await db.select().from(surveys).where(eq(surveys.frontId, frontId)).orderBy(desc(surveys.updatedAt))
+        : await db.select().from(surveys).orderBy(desc(surveys.updatedAt));
+      res.json({ surveys: rows });
+    } catch (e) {
+      logger.error(TAG, "list failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.post("/api/admin/surveys", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const frontId = frontOf(req);
+      if (!frontId) return res.status(400).json({ error: "missing_front" });
+      if (!await ensureFeatureEnabled(req, res, frontId)) return;
+      const body = createSurveyBody.parse(req.body);
+      const session = (req as Request & { session?: SessionShape }).session ?? {};
+      const [row] = await db.insert(surveys).values({
+        frontId,
+        slug: body.slug,
+        title: body.title,
+        description: body.description ?? null,
+        createdBy: session.userId ?? null,
+      }).returning();
+      res.json({ survey: row });
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });
+      logger.error(TAG, "create failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.get("/api/admin/surveys/:id", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const versions = await db.select().from(surveyVersions)
+        .where(eq(surveyVersions.surveyId, survey.id))
+        .orderBy(asc(surveyVersions.version));
+      res.json({ survey, versions });
+    } catch (e) {
+      logger.error(TAG, "get failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.put("/api/admin/surveys/:id", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const body = updateSurveyBody.parse(req.body);
+      const patch: Record<string, unknown> = { updatedAt: new Date() };
+      if (body.title !== undefined) patch.title = body.title;
+      if (body.description !== undefined) patch.description = body.description;
+      if (body.draftGraph !== undefined) {
+        const parsed = parseSurveyGraph(body.draftGraph);
+        const checklist = body.draftChecklist ? surveyChecklist.partial().parse(body.draftChecklist) : {};
+        const [existingDraft] = await db.select().from(surveyVersions)
+          .where(and(eq(surveyVersions.surveyId, survey.id), eq(surveyVersions.version, 0)));
+        if (existingDraft) {
+          await db.update(surveyVersions)
+            .set({ graphJson: parsed, checklistJson: checklist })
+            .where(eq(surveyVersions.id, existingDraft.id));
+        } else {
+          await db.insert(surveyVersions).values({
+            surveyId: survey.id, version: 0, graphJson: parsed, checklistJson: checklist,
+          });
+        }
+      }
+      const [row] = await db.update(surveys).set(patch).where(eq(surveys.id, survey.id)).returning();
+      res.json({ survey: row });
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });
+      logger.error(TAG, "update failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.post("/api/admin/surveys/:id/publish", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const body = publishBody.parse(req.body);
+      const checklist = body.checklist;
+      if (!checklist.consentText || !checklist.rewardUnder1000 || !checklist.ageGate18 || !checklist.termsPage) {
+        return res.status(400).json({ error: "checklist_incomplete" });
+      }
+      const graph = parseSurveyGraph(body.graph);
+      const validation = validateSurveyGraph(graph);
+      if (!validation.ok) {
+        return res.status(400).json({ error: "graph_invalid", issues: validation.issues });
+      }
+      const versions = await db.select().from(surveyVersions)
+        .where(eq(surveyVersions.surveyId, survey.id))
+        .orderBy(desc(surveyVersions.version));
+      const nextVersion = Math.max(0, ...versions.map((v) => v.version)) + 1;
+      const session = (req as Request & { session?: SessionShape }).session ?? {};
+      const [version] = await db.insert(surveyVersions).values({
+        surveyId: survey.id,
+        version: nextVersion,
+        graphJson: graph,
+        checklistJson: checklist,
+        publishedAt: new Date(),
+        publishedBy: session.userId ?? null,
+      }).returning();
+      const [updated] = await db.update(surveys).set({
+        status: "published", currentVersionId: version.id, updatedAt: new Date(),
+      }).where(eq(surveys.id, survey.id)).returning();
+      res.json({ survey: updated, version });
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });
+      logger.error(TAG, "publish failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.post("/api/admin/surveys/:id/invitations", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const body = invitationsBody.parse(req.body);
+      if (!survey.currentVersionId) return res.status(400).json({ error: "not_published" });
+      const expiresAt = new Date(Date.now() + body.expiresInDays * 86400_000);
+      const rows = body.recipients.map((r) => {
+        const { tokenId } = createSurveyToken();
+        return {
+          surveyId: survey.id,
+          versionId: survey.currentVersionId!,
+          frontId: survey.frontId,
+          tokenId,
+          customerEmail: r.email ?? null,
+          customerPhone: r.phone ?? null,
+          customerId: r.customerId ?? null,
+          status: "pending",
+          expiresAt,
+        };
+      });
+      const inserted = await db.insert(surveyInvitations).values(rows).returning();
+      res.json({ invitations: inserted, count: inserted.length });
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });
+      logger.error(TAG, "invitations failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.get("/api/admin/surveys/:id/responses", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const rows = await db.select().from(surveyResponses)
+        .where(eq(surveyResponses.surveyId, survey.id))
+        .orderBy(desc(surveyResponses.completedAt));
+      res.json({ responses: rows });
+    } catch (e) {
+      logger.error(TAG, "responses failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.get("/api/admin/surveys/:id/invitations", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensure();
+      const survey = await loadOwnedSurvey(req, res, req.params.id);
+      if (!survey) return;
+      if (!await ensureFeatureEnabled(req, res, survey.frontId)) return;
+      const rows = await db.select().from(surveyInvitations)
+        .where(eq(surveyInvitations.surveyId, survey.id))
+        .orderBy(desc(surveyInvitations.createdAt));
+      res.json({ invitations: rows });
+    } catch (e) {
+      logger.error(TAG, "list invitations failed", { e: String(e) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+}

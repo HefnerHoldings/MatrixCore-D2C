@@ -229,6 +229,11 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // quiz). Krever feature `quiz_conversion_funnel`. Bor i Marked-
       // hubben fordi tilbud + kampanje-konverteringer hører hjemme her.
       "quiz-trakt": "QuizTrakt",
+      // Undersøkelse-bygger (visuell node-graf) og
+      // listevisning. Begge slugene mapper til samme komponent som
+      // håndterer både liste og editor (?id=…).
+      undersokelser: "UndersokelseBygger",
+      "undersokelse-bygger": "UndersokelseBygger",
     },
   },
   koblinger: {

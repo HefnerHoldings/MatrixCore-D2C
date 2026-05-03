@@ -13,6 +13,7 @@ export * from "./schema/accounting";
 export * from "./schema/checkout";
 export * from "./schema/behavioral";
 export * from "./schema/admin-modules";
+export * from "./schema/surveys";
 export * from "./schema/drift-konsoll";
 export * from "./schema/sales-engine";
 export * from "./schema/inventory-ext";

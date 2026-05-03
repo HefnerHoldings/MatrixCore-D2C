@@ -131,6 +131,8 @@ import { registerAdminLiveShoppingRoutes } from "./routes/admin-live-shopping";
 import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
+import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
+import { registerStorefrontSurveysRoutes } from "./routes/storefront-surveys";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
 import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
@@ -412,6 +414,9 @@ export async function registerRoutes(
   registerStorefrontV1Routes(app);
   registerConversionConfigRoutes(app);
   registerQuizFunnelReportRoutes(app);
+  // Undersøkelse-bygger og storefront-renderer.
+  registerAdminSurveysRoutes(app);
+  registerStorefrontSurveysRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
   // Task #821 — Multi-valuta + multi-locale.
   try {
