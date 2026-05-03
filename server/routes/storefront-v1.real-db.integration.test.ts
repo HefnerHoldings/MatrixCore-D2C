@@ -31,7 +31,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { db } from "../db";
 import {
@@ -41,14 +41,35 @@ import {
   productReviews,
   customers,
   customerAddresses,
+  quizRecommendationOffers,
+  quizAnswers,
+  quizStarts,
+  discountCodes,
+  frontConversionConfig,
+  frontFeatureFlags,
+  frontFeatureFlagEvents,
 } from "@shared/schema";
 import { registerStorefrontV1Routes } from "./storefront-v1";
 import { registerOrderRoutes } from "./orders";
 import { registerReviewRoutes } from "./reviews";
+import { registerQuizFunnelReportRoutes } from "./quiz-funnel-report";
 import {
   STOREFRONT_API_BASE,
   checkoutSubmitResponse,
 } from "@shared/contracts/storefront-v1";
+import {
+  setFrontFeature,
+  invalidateFrontFeatureCache,
+} from "../services/front-features";
+import { ensureConversionConfigTable } from "../services/conversion-config-ensure";
+import { ensureQuizRecommendationOffersTable } from "../services/quiz-recommendation-offers-ensure";
+import { ensureQuizStartsTable } from "../services/quiz-starts-ensure";
+import { ensureQuizAnswersTable } from "../services/quiz-answers-ensure";
+import {
+  issueQuizOffer,
+  processQuizOfferReminders,
+  _resetResendCacheForTests,
+} from "../services/quiz-funnel";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const SKIP = HAS_DB ? false : "DATABASE_URL ikke satt — hopper over";
@@ -347,5 +368,402 @@ describe("Task #567 — storefront-v1 mot ekte Postgres", { skip: SKIP }, () => 
     assert.equal(row.rating, 5);
     assert.equal(row.title, "Helt topp");
     assert.equal(row.content, "Beste produkt jeg har prøvd!");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task #840 — Quiz-konverterings-trakt ende-til-ende.
+// ---------------------------------------------------------------------------
+//
+// Trakten består av flere ledd:
+//   POST /quiz/answers  →  rad i `discount_codes`
+//                       →  rad i `quiz_recommendation_offers`
+//   POST /api/order/create m/koden  →  offer.redeemed_order_id settes
+//   processQuizOfferReminders()     →  offer.reminder_sent_at settes
+//   GET  /api/admin/quiz-funnel     →  riktige aggregater
+//
+// Vi bygger samme prod-stack som over (registerStorefrontV1Routes +
+// registerOrderRoutes + registerQuizFunnelReportRoutes), skrur på
+// `quiz`- og `quiz_conversion_funnel`-features for en isolert test-front,
+// publiserer en quiz-konfig med en regel som har `discount`, og verifiserer
+// hele kjeden mot ekte rader.
+
+const FUNNEL_FRONT_ID = "front-quiz-funnel-e2e-0001";
+const FUNNEL_FRONT_SLUG = "quiz-funnel-e2e";
+const FUNNEL_QUIZ_SLUG = "skintype-e2e";
+const FUNNEL_PRODUCT_SLUG = "royal-tan-quiz-e2e";
+
+function makeFunnelApp(opts: { admin?: boolean } = {}): express.Express {
+  const app = express();
+  app.use(express.json());
+  app.set("trust proxy", true);
+
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    const r = req as Request & {
+      session?: Record<string, unknown> & {
+        regenerate?: (cb: (err?: unknown) => void) => void;
+        save?: (cb: (err?: unknown) => void) => void;
+      };
+      sessionID?: string;
+    };
+    const session: Record<string, unknown> = {
+      regenerate(cb: (err?: unknown) => void) { cb(); },
+      save(cb: (err?: unknown) => void) { cb(); },
+    };
+    if (opts.admin) {
+      // Superadmin uten frontId → /api/admin/quiz-funnel slipper igjennom
+      // resolveScopedFrontId og leser ?frontId=... fra query.
+      session.isAdmin = true;
+      session.role = "superadmin";
+      session.frontId = null;
+    }
+    r.session = session as typeof r.session;
+    r.sessionID = `sess-funnel-${nextSeq()}`;
+    next();
+  });
+
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    (req as Request & { front?: unknown }).front = {
+      front: {
+        id: FUNNEL_FRONT_ID,
+        slug: FUNNEL_FRONT_SLUG,
+        name: "Quiz Funnel E2E",
+        isDefault: false,
+        isActive: true,
+      },
+    };
+    next();
+  });
+
+  registerOrderRoutes(app);
+  registerStorefrontV1Routes(app);
+  registerQuizFunnelReportRoutes(app);
+  return app;
+}
+
+describe("Task #840 — Quiz-konverterings-trakt ende-til-ende", { skip: SKIP }, () => {
+  const offerIds: string[] = [];
+  const codeIds: string[] = [];
+  const orderIdsToClean: string[] = [];
+  const customerIdsToClean: string[] = [];
+  const answerIdsToClean: string[] = [];
+  const startIdsToClean: string[] = [];
+  let prevReplitConnectorsHostname: string | undefined;
+
+  // Delt state mellom de fire underrtestene (de er bevisst ordnet slik
+  // at hvert ledd bygger på det forrige — slik dekker vi hele kjeden).
+  let issuedCode: string | null = null;
+  let issuedOfferId: string | null = null;
+
+  before(async () => {
+    // Resend må være "ikke konfigurert" så e-post-sti ender i
+    // status="skipped"/error="resend_not_configured" og ikke prøver å
+    // ringe en ekte SMTP-tjeneste under testen.
+    _resetResendCacheForTests();
+    prevReplitConnectorsHostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
+    delete process.env.REPLIT_CONNECTORS_HOSTNAME;
+
+    await ensureConversionConfigTable();
+    await ensureQuizRecommendationOffersTable();
+    await ensureQuizStartsTable();
+    await ensureQuizAnswersTable();
+
+    // Skru på `quiz` (gate på POST /quiz/answers) + `quiz_conversion_funnel`
+    // (gate i issueQuizOffer-grenen). Cache invalidate for å være sikker.
+    invalidateFrontFeatureCache(FUNNEL_FRONT_ID);
+    await setFrontFeature(FUNNEL_FRONT_ID, "quiz", true, null);
+    await setFrontFeature(FUNNEL_FRONT_ID, "quiz_conversion_funnel", true, null);
+    invalidateFrontFeatureCache(FUNNEL_FRONT_ID);
+
+    // Publiser quiz-konfig med en regel som matcher svaret vi sender og
+    // har `discount` satt. `scope: "all"` gjør at vi slipper å seede et
+    // produkt — `findProductIdBySlug` brukes bare for "recommended_product".
+    const quizConfigPayload = {
+      enabled: true,
+      quizzes: [
+        {
+          slug: FUNNEL_QUIZ_SLUG,
+          title: "Hudtype-quiz",
+          intro: null,
+          questions: [
+            {
+              id: "skin",
+              prompt: "Hva er din hudtype?",
+              options: [
+                { value: "fair", label: "Lys" },
+                { value: "olive", label: "Oliven" },
+              ],
+            },
+          ],
+          results: [
+            {
+              when: [{ questionId: "skin", value: "fair" }],
+              productSlug: FUNNEL_PRODUCT_SLUG,
+              headline: "Anbefalt for lys hud",
+              body: null,
+              discount: { kind: "percent", value: 15, hours: 24, scope: "all" },
+            },
+          ],
+        },
+      ],
+    };
+    // ON CONFLICT på (front_id, config_key) — slett og insert i stedet
+    // for å være tolerant for tidligere kjøringer som ikke ryddet.
+    try {
+      await db.delete(frontConversionConfig)
+        .where(and(eq(frontConversionConfig.frontId, FUNNEL_FRONT_ID), eq(frontConversionConfig.configKey, "quiz")));
+    } catch { /* ignore */ }
+    await db.insert(frontConversionConfig).values({
+      frontId: FUNNEL_FRONT_ID,
+      configKey: "quiz",
+      payload: quizConfigPayload,
+      updatedBy: null,
+    });
+  });
+
+  after(async () => {
+    // Rydd quiz_recommendation_offers + discount_codes først (FK-fri,
+    // men holder rapporten ren for senere kjøringer).
+    if (offerIds.length > 0) {
+      try { await db.delete(quizRecommendationOffers).where(inArray(quizRecommendationOffers.id, offerIds)); } catch { /* */ }
+    }
+    if (codeIds.length > 0) {
+      try { await db.delete(discountCodes).where(inArray(discountCodes.id, codeIds)); } catch { /* */ }
+    }
+    if (answerIdsToClean.length > 0) {
+      try { await db.delete(quizAnswers).where(inArray(quizAnswers.id, answerIdsToClean)); } catch { /* */ }
+    }
+    if (startIdsToClean.length > 0) {
+      try { await db.delete(quizStarts).where(inArray(quizStarts.id, startIdsToClean)); } catch { /* */ }
+    }
+    if (orderIdsToClean.length > 0) {
+      try { await db.delete(orderItems).where(inArray(orderItems.orderId, orderIdsToClean)); } catch { /* */ }
+      try { await db.delete(orders).where(inArray(orders.id, orderIdsToClean)); } catch { /* */ }
+    }
+    if (customerIdsToClean.length > 0) {
+      try { await db.delete(customerAddresses).where(inArray(customerAddresses.customerId, customerIdsToClean)); } catch { /* */ }
+      try { await db.delete(customers).where(inArray(customers.id, customerIdsToClean)); } catch { /* */ }
+    }
+    try {
+      await db.delete(frontConversionConfig)
+        .where(and(eq(frontConversionConfig.frontId, FUNNEL_FRONT_ID), eq(frontConversionConfig.configKey, "quiz")));
+    } catch { /* */ }
+    try { await db.delete(frontFeatureFlagEvents).where(eq(frontFeatureFlagEvents.frontId, FUNNEL_FRONT_ID)); } catch { /* */ }
+    try { await db.delete(frontFeatureFlags).where(eq(frontFeatureFlags.frontId, FUNNEL_FRONT_ID)); } catch { /* */ }
+    invalidateFrontFeatureCache(FUNNEL_FRONT_ID);
+    // Gjenopprett env-variabelen så ingen senere tester i samme prosess
+    // får uventet "Resend ikke konfigurert"-oppførsel.
+    if (prevReplitConnectorsHostname !== undefined) {
+      process.env.REPLIT_CONNECTORS_HOSTNAME = prevReplitConnectorsHostname;
+    }
+    _resetResendCacheForTests();
+  });
+
+  // -------------------------------------------------------------------------
+  // 1) POST /quiz/answers → rad i discount_codes + quiz_recommendation_offers.
+  // -------------------------------------------------------------------------
+  it("POST /quiz/answers utsteder discount_code + offer-rad når regelen treffer", async () => {
+    const app = makeFunnelApp();
+    const email = nextEmail("quiz-funnel");
+    const res = await request(app, "POST", `${STOREFRONT_API_BASE}/quiz/answers`, {
+      quizSlug: FUNNEL_QUIZ_SLUG,
+      answers: [{ questionId: "skin", value: "fair" }],
+      customerEmail: email,
+      marketingConsent: true,
+    });
+    assert.equal(res.status, 200, `Forventet 200, fikk ${res.status}: ${res.rawBody}`);
+
+    const json = res.body as {
+      ok: boolean;
+      answerId: string;
+      recommendation: { productSlug: string } | null;
+      discount: { code: string; kind: string; value: number; emailStatus: string } | null;
+    };
+    assert.equal(json.ok, true);
+    assert.ok(json.answerId, "answerId skulle vært satt");
+    answerIdsToClean.push(json.answerId);
+    assert.ok(json.recommendation, "recommendation skulle vært beregnet");
+    assert.equal(json.recommendation!.productSlug, FUNNEL_PRODUCT_SLUG);
+    assert.ok(json.discount, "discount skulle vært utstedt (funnel-feature på + regel m/discount)");
+    assert.ok(json.discount!.code.length > 0);
+    assert.equal(json.discount!.kind, "percent");
+    assert.equal(json.discount!.value, 15);
+    // Ingen Resend-kreds → "skipped" med error="resend_not_configured".
+    assert.equal(json.discount!.emailStatus, "skipped");
+
+    // Bekreft offer-rad ved oppslag på den utstedte koden.
+    const [offer] = await db.select()
+      .from(quizRecommendationOffers)
+      .where(eq(quizRecommendationOffers.discountCode, json.discount!.code));
+    assert.ok(offer, "offer-rad skulle vært skrevet i quiz_recommendation_offers");
+    offerIds.push(offer.id);
+    codeIds.push(offer.discountCodeId);
+    issuedCode = json.discount!.code;
+    issuedOfferId = offer.id;
+
+    assert.equal(offer.frontId, FUNNEL_FRONT_ID);
+    assert.equal(offer.quizSlug, FUNNEL_QUIZ_SLUG);
+    assert.equal(offer.productSlug, FUNNEL_PRODUCT_SLUG);
+    assert.equal(offer.answerId, json.answerId);
+    assert.equal(offer.customerEmail, email);
+    assert.equal(offer.marketingConsent, true);
+    assert.equal(offer.discountKind, "percent");
+    assert.equal(offer.discountValue, 15);
+    assert.equal(offer.emailStatus, "skipped");
+    assert.equal(offer.emailError, "resend_not_configured");
+    assert.equal(offer.redeemedOrderId, null);
+    assert.ok(offer.expiresAt instanceof Date && offer.expiresAt.getTime() > Date.now());
+
+    // Bekreft tilhørende discount_codes-rad — én-skudd, aktiv, scope=all.
+    const [code] = await db.select()
+      .from(discountCodes)
+      .where(eq(discountCodes.id, offer.discountCodeId));
+    assert.ok(code, "discount_codes-rad skulle vært skrevet");
+    assert.equal(code.code, json.discount!.code);
+    assert.equal(code.maxUses, 1, "én-skudds-kode");
+    assert.equal(code.discountType, "percentage");
+    assert.equal(code.discountValue, 15);
+    assert.equal(code.frontId, FUNNEL_FRONT_ID);
+    assert.equal(code.isActive, true);
+    assert.equal(code.scope, "all");
+  });
+
+  // -------------------------------------------------------------------------
+  // 2) Ordre med koden → offer.redeemed_order_id settes.
+  // -------------------------------------------------------------------------
+  it("POST /api/order/create med koden setter redeemed_order_id på offer-raden", async () => {
+    assert.ok(issuedCode, "Forrige test må ha utstedt en kode");
+    assert.ok(issuedOfferId);
+
+    const app = makeFunnelApp();
+    const phone = nextPhone();
+    const email = nextEmail("quiz-redeem");
+    const res = await request(app, "POST", "/api/order/create", {
+      firstName: "Per",
+      lastName: "Quiz",
+      address: "Quizveien 2",
+      zipCode: "0151",
+      city: "Oslo",
+      email,
+      phone,
+      discountCode: issuedCode,
+    });
+    assert.equal(res.status, 200, `Forventet 200, fikk ${res.status}: ${res.rawBody}`);
+    const json = res.body as { success: boolean; localOrderId: string };
+    assert.equal(json.success, true);
+    assert.ok(json.localOrderId, "localOrderId skulle vært returnert");
+    orderIdsToClean.push(json.localOrderId);
+
+    const [orderRow] = await db.select().from(orders).where(eq(orders.id, json.localOrderId));
+    assert.ok(orderRow, "ordre-rad skulle vært skrevet");
+    if (orderRow.customerId) customerIdsToClean.push(orderRow.customerId);
+    assert.equal(orderRow.discountCode, issuedCode);
+
+    // Vent kort og les tilbake offer — markQuizOfferRedeemed kalles
+    // synkront i create-handleren før HTTP-responsen, så den skal være
+    // satt umiddelbart etter at vi mottar status 200.
+    const [offer] = await db.select()
+      .from(quizRecommendationOffers)
+      .where(eq(quizRecommendationOffers.id, issuedOfferId!));
+    assert.equal(offer.redeemedOrderId, json.localOrderId, "redeemed_order_id skulle vært satt til ordren");
+    assert.ok(offer.redeemedAt instanceof Date, "redeemed_at skulle vært satt");
+  });
+
+  // -------------------------------------------------------------------------
+  // 3) processQuizOfferReminders → reminder_sent_at settes.
+  // -------------------------------------------------------------------------
+  it("processQuizOfferReminders setter reminder_sent_at for offer som utløper om <2t", async () => {
+    // Lag et nytt tilbud direkte via service med 1t expiry slik at det
+    // havner i reminder-vinduet (<2t igjen).
+    const issued = await issueQuizOffer({
+      frontId: FUNNEL_FRONT_ID,
+      answerId: `qa-840-${RUN_ID}-${nextSeq()}`,
+      quizSlug: FUNNEL_QUIZ_SLUG,
+      productSlug: FUNNEL_PRODUCT_SLUG,
+      customerEmail: nextEmail("quiz-reminder"),
+      // marketingConsent=false → reminder markeres som skipped/no_consent,
+      // men reminder_sent_at SKAL fortsatt settes for idempotens.
+      marketingConsent: false,
+      discount: { kind: "percent", value: 10, hours: 1, scope: "all" },
+    });
+    offerIds.push(issued.offer.id);
+    codeIds.push(issued.offer.discountCodeId);
+    assert.ok(issued.offer.expiresAt instanceof Date);
+    assert.ok(issued.offer.expiresAt.getTime() > Date.now());
+    assert.ok(issued.offer.expiresAt.getTime() <= Date.now() + 2 * 60 * 60 * 1000);
+    assert.equal(issued.offer.reminderSentAt, null);
+
+    const stats = await processQuizOfferReminders(new Date());
+    assert.ok(stats.sent + stats.skipped + stats.failed >= 1, `forventet >=1 håndtert, fikk ${JSON.stringify(stats)}`);
+
+    const [row] = await db.select()
+      .from(quizRecommendationOffers)
+      .where(eq(quizRecommendationOffers.id, issued.offer.id));
+    assert.ok(row.reminderSentAt instanceof Date, "reminder_sent_at skulle vært satt");
+    assert.equal(row.reminderEmailStatus, "skipped");
+    assert.equal(row.reminderEmailError, "no_consent");
+  });
+
+  // -------------------------------------------------------------------------
+  // 4) GET /api/admin/quiz-funnel returnerer riktige aggregater.
+  // -------------------------------------------------------------------------
+  it("GET /api/admin/quiz-funnel aggregerer startere, fullføringer, utstedte og innløste", async () => {
+    // Sørg for at vi har minst én starter-rad så aggregat-spørringen
+    // gir starters >= 1 for vår quiz.
+    const [start] = await db.insert(quizStarts).values({
+      frontId: FUNNEL_FRONT_ID,
+      quizSlug: FUNNEL_QUIZ_SLUG,
+      sessionToken: null,
+    }).returning({ id: quizStarts.id });
+    if (start) startIdsToClean.push(start.id);
+
+    const app = makeFunnelApp({ admin: true });
+    const res = await request(app, "GET", `/api/admin/quiz-funnel?frontId=${FUNNEL_FRONT_ID}&days=30`);
+    assert.equal(res.status, 200, `Forventet 200, fikk ${res.status}: ${res.rawBody}`);
+
+    const json = res.body as {
+      frontId: string | null;
+      scope: string;
+      totals: {
+        starters: number;
+        completions: number;
+        issued: number;
+        sent: number;
+        reminded: number;
+        redeemed: number;
+        revenueOre: number;
+        revenueKr: number;
+      };
+      perQuiz: Array<{
+        quizSlug: string;
+        starters: number;
+        completions: number;
+        issued: number;
+        redeemed: number;
+        revenueOre: number;
+      }>;
+      recent: Array<{ discountCode: string }>;
+    };
+
+    assert.equal(json.frontId, FUNNEL_FRONT_ID);
+    assert.ok(json.totals, "totals skulle vært returnert");
+    assert.ok(json.totals.starters >= 1, `starters>=1, fikk ${json.totals.starters}`);
+    assert.ok(json.totals.completions >= 1, `completions>=1, fikk ${json.totals.completions}`);
+    // Vi utstedte minst 2 tilbud (test 1 + test 3).
+    assert.ok(json.totals.issued >= 2, `issued>=2, fikk ${json.totals.issued}`);
+    assert.ok(json.totals.redeemed >= 1, `redeemed>=1, fikk ${json.totals.redeemed}`);
+    assert.ok(json.totals.reminded >= 1, `reminded>=1 (test 3), fikk ${json.totals.reminded}`);
+    assert.ok(json.totals.revenueOre > 0, `revenueOre>0, fikk ${json.totals.revenueOre}`);
+    assert.equal(json.totals.revenueKr, json.totals.revenueOre / 100);
+
+    const perQ = json.perQuiz.find((p) => p.quizSlug === FUNNEL_QUIZ_SLUG);
+    assert.ok(perQ, "perQuiz skulle inkludert vår quiz");
+    assert.ok(perQ!.issued >= 2);
+    assert.ok(perQ!.redeemed >= 1);
+    assert.ok(perQ!.revenueOre > 0);
+
+    // Den innløste koden skal dukke opp i recent-listen.
+    const recentForOurCode = json.recent.find((r) => r.discountCode === issuedCode);
+    assert.ok(recentForOurCode, "den innløste koden skulle vært i recent-listen");
   });
 });
