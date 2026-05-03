@@ -16,6 +16,38 @@ import {
 import { resolveAdminRoute } from "./_routes";
 import { useAdminMe } from "@/hooks/useAdminMe";
 import { AdminPageNameContext } from "./_shell/_states";
+import { useFeatureMode } from "@/hooks/useFeatureToggle";
+import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
+
+/**
+ * Task #783 — Bygg reverse-mapping fra component-navn (slik
+ * `_routes.ts` bruker) → catalog-key. F.eks. komponenten "McpKlienter"
+ * eksponeres på `/admin/matrixcore/mcp-klienter` og er katalogisert som
+ * `page:mcp-klienter`. Når en bruker (ikke superadmin) treffer URL-en
+ * direkte og siden er av, render vi en "ikke aktivert"-panel istedet for
+ * selve komponenten — slik at server-side toggles ikke kan omgås ved å
+ * bare kjenne URL-en.
+ */
+const COMPONENT_TO_PAGE_KEY: Record<string, string> = (() => {
+  // Kjører bare én gang — bygger fra `_routes.ts` HUB_ROUTES + katalogen.
+  const out: Record<string, string> = {};
+  // Vi tar denne uten direkte require — leser fra _routes.ts via dynamic
+  // ESM-import er overkill her; statisk lookup er trygt fordi mengden er liten.
+  const STATIC_LOOKUP: Array<[string, string]> = [
+    ["BestillingsPrognose", "page:bestilling-prognose"],
+    ["McpKlienter", "page:mcp-klienter"],
+    ["AiAssistent", "page:ai-copilot"],
+    ["AiCopilot", "page:ai-copilot"],
+    ["CheckoutMigrasjon", "page:checkout-migrasjon"],
+    ["DesignerOversikt", "page:designer"],
+    ["AutomatiseringsBygger", "page:autobygger"],
+    ["NattRapporter", "page:nattrapporter"],
+  ];
+  for (const [comp, key] of STATIC_LOOKUP) {
+    if (ADMIN_PAGE_CATALOG.some((p) => p.key === key)) out[comp] = key;
+  }
+  return out;
+})();
 
 const OrbWidget = lazy(() =>
   import("@/components/admin/OrbWidget").then((m) => ({ default: m.OrbWidget })),
@@ -112,6 +144,15 @@ interface AdminPageRendererProps {
  * NerveShell-context providers and the segment-overlay host.
  */
 function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRendererProps) {
+  const { user } = useAdminMe();
+  // Task #783 — Server-side gate: hvis siden er katalogisert og av for
+  // denne brukeren, render "ikke aktivert"-panel istedet for komponenten.
+  // Superadmin bypasses i useFeatureMode → effective-endepunktet selv.
+  const featureKey = componentName ? COMPONENT_TO_PAGE_KEY[componentName] : undefined;
+  const featureMode = useFeatureMode(featureKey ?? "");
+  const featureBlocked =
+    featureKey !== undefined && user?.role !== "superadmin" && featureMode === "off";
+
   const handleNavSelect = useAdminNavSelect();
   const handleHubSelect = useAdminHubStripSelect();
   const handlePaletteSelect = useAdminPaletteSelect();
@@ -128,6 +169,32 @@ function AdminPageRenderer({ componentName, hideBackFloater }: AdminPageRenderer
       return mod;
     });
   }, [componentName]);
+
+  if (featureBlocked) {
+    return (
+      <div
+        className="flex h-screen w-screen items-center justify-center bg-[#0B1220] text-slate-300"
+        data-testid="admin-page-feature-disabled"
+      >
+        <div className="max-w-md rounded border border-slate-800 bg-[#0E1626] p-6 text-center">
+          <p className="text-[11px] uppercase tracking-[0.18em] text-amber-400">
+            ⊘ funksjon ikke aktivert
+          </p>
+          <p className="mt-3 text-sm">
+            «{featureKey}» er ikke skrudd på for din bruker.
+            Kontakt en superadmin for å aktivere funksjonen i Funksjoner-panelet.
+          </p>
+          <Link
+            href="/admin"
+            className="mt-4 inline-block rounded border border-slate-700 px-3 py-1.5 text-[12px] text-slate-200 hover:bg-slate-800"
+            data-testid="link-back-admin"
+          >
+            ↶ tilbake til admin
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!Component) {
     return (

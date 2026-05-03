@@ -72,8 +72,10 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       jobber:              "Jobber",
       // Task #716 — Natt-rapport-historikk (les daglige rapporter i ettertid).
       nattrapporter:       "NattRapporter",
-      // Task #487 — Per-front feature toggling (storefront-features)
+      // Task #487 — Per-front feature toggling (storefront-features).
       "funksjoner-per-front": "FunksjonerPerFront",
+      // Task #783 — Funksjons-bryter 2.0: enhetlig (storefront + admin) side med 3 faner.
+      funksjoner: "Funksjoner",
       // Task #774 — Designer-Oversikt: per-front design-fremdrift med
       // sjekkliste over manglende blokker og direkte lenker til mockup-
       // sandbox-preview.

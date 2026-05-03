@@ -5,6 +5,7 @@ export * from "./schema/marketing";
 export * from "./schema/system";
 export * from "./schema/intelligence";
 export * from "./schema/fronts";
+export * from "./schema/feature-toggles";
 export * from "./schema/payments";
 export * from "./schema/billing";
 export * from "./schema/tenant-billing";

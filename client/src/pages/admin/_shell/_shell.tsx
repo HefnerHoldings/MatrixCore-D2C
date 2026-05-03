@@ -6,6 +6,7 @@ import { NotifPanel, useNotifUnreadCount } from "./NotifPanel";
 import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
 
 // Auto-vis rundtur ved første pålogging når localStorage ikke har sett-flagget.
 // Manuell åpning skjer alltid via "?"-knappen i topbaren.
@@ -506,6 +507,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         // og "Tøm demo-data" for trygg overgang fra demo til produksjon.
         { id: "temaer",                label: "Temaer",               icon: <span>◑</span>, active: isActive("temaer") },
         { id: "funksjoner-per-front",  label: "Funksjoner per front", icon: <span>⊞</span>, active: isActive("funksjoner-per-front") },
+        // Task #783 — Funksjons-bryter 2.0: enhetlig (storefront + admin) side med tre faner.
+        { id: "funksjoner",            label: "Funksjoner (alle)",    icon: <span>⊟</span>, active: isActive("funksjoner") },
         // Task #774 — Designer-Oversikt: hvor langt design-arbeidet
         // har kommet per front, med direkte mockup-sandbox-lenker.
         { id: "designer-oversikt",     label: "Designer-Oversikt",    icon: <span>▦</span>, active: isActive("designer-oversikt") },
@@ -754,6 +757,20 @@ export function NerveShell({
   const { toast } = useToast();
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
+  // Task #783 — leser /api/admin/feature-toggles/effective én gang per
+  // mount for å vite hvilke hubs/sider som skal skjules. Failer stille til
+  // null (alt synlig) hvis endepunktet ikke er tilgjengelig.
+  const featureEffectiveQ = useQuery({
+    queryKey: ["/api/admin/feature-toggles/effective"],
+    queryFn: async (): Promise<{ modules: Record<string, boolean>; pages: Record<string, boolean> }> => {
+      const res = await fetch("/api/admin/feature-toggles/effective", { credentials: "include" });
+      if (!res.ok) throw new Error(`feature-toggles effective: ${res.status}`);
+      return res.json();
+    },
+    staleTime: 30_000,
+    retry: false,
+  });
+  const featureEffective = featureEffectiveQ.data ?? null;
   const onPaletteSelect = useNervePaletteSelect();
 
   // Task #336 — Live sidebar-tellere fra `/api/admin/sidebar-counts`. Polls
@@ -1436,7 +1453,17 @@ export function NerveShell({
 
         {/* Hub tabs */}
         <div className="relative z-10 flex items-stretch">
-          {HUBS.map((h) => {
+          {HUBS.filter((h) => {
+            // Task #783 — Skjul hub-faner som er av i feature_toggles for
+            // innlogget bruker. Superadmin ser alt. Mapping under matcher
+            // ADMIN_MODULE_CATALOG.hubId → key.
+            if (user?.role === "superadmin") return true;
+            const moduleKey =
+              h.key === "matrixcore" ? "hub:matrix-core"
+                : `hub:${h.key}`;
+            const enabled = featureEffective?.modules[moduleKey];
+            return enabled !== false;
+          }).map((h) => {
             const isActive = activeHub === h.key;
             return (
               <button
@@ -1783,9 +1810,21 @@ export function NerveShell({
             // Task #607 — Filtrer ut nav-items som krever superadmin når
             // innlogget bruker ikke har rollen. Tomme seksjoner skjules helt
             // så vi ikke etterlater en overskrift uten innhold.
-            const visibleItems = section.items.filter(
-              (it) => !it.requiresSuperAdmin || user?.role === "superadmin",
-            );
+            // Task #783 — Filtrer også ut sider som er av i feature_toggles
+            // (page:<menuId>). Hubs er filtrert separat på hub-strippen via
+            // samme `effective`-kall (se HUB_STRIP_FILTER nedenfor).
+            const visibleItems = section.items.filter((it) => {
+              if (it.requiresSuperAdmin && user?.role !== "superadmin") return false;
+              if (user?.role === "superadmin") return true;
+              // Slå opp katalog-rad via menuId — id-en på nav-rader matcher
+              // catalog.menuId, IKKE alltid `page:<id>` (f.eks. "ai" → page:ai-copilot,
+              // "designer-oversikt" → page:designer).
+              const meta = ADMIN_PAGE_CATALOG.find((m) => m.menuId === it.id);
+              if (!meta) return true; // Ikke katalogisert = ingen toggle, alltid synlig.
+              const pageEnabled = featureEffective?.pages[meta.key];
+              if (pageEnabled === false) return false;
+              return true;
+            });
             if (visibleItems.length === 0) return null;
             return (
             <div key={section.label} className="mb-5">

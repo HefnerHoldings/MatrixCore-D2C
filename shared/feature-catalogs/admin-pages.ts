@@ -1,0 +1,75 @@
+// Task #783 — Katalog over enkelt admin-sider som kan skrus av/på.
+//
+// Vi fokuserer her på tunge / ikke-alle-trenger-sider. Default `off` for
+// vanlige brukere, `on` for superadmin. Siden mappes mot `_routes.ts`-
+// nøkkelen slik at venstremenyen kan filtrere ut elementer som er off.
+
+export interface AdminPageMeta {
+  /** `page:<route-id>` — stabil og lett å filtrere mot menyen. */
+  key: string;
+  /** Synlig navn i Funksjoner-fanen. */
+  label: string;
+  /** Kort forklaring. */
+  description: string;
+  /** Menyens "id" i `_shell.tsx` (matcher `_routes.ts`-keyen). */
+  menuId: string;
+  /** Default `false` — krever bevisst aktivering. */
+  defaultEnabled: boolean;
+  /** Setup-nøkler som må være oppfylt før siden kan aktiveres. */
+  requiresSetupKeys?: ReadonlyArray<string>;
+}
+
+export const ADMIN_PAGE_CATALOG: ReadonlyArray<AdminPageMeta> = [
+  {
+    key: "page:bestilling-prognose",
+    label: "Bestillings-prognose",
+    description: "ML-basert prognose for innkjøp og lager.",
+    menuId: "bestilling-prognose",
+    defaultEnabled: false,
+  },
+  {
+    key: "page:mcp-klienter",
+    label: "MCP-klienter (AI)",
+    description: "Agentic-handel via MCP. Eksperimentelt.",
+    menuId: "mcp-klienter",
+    defaultEnabled: false,
+    requiresSetupKeys: ["mcp.signing_key"],
+  },
+  {
+    key: "page:ai-copilot",
+    label: "AI-copilot",
+    description: "Proaktiv AI-assistent med skrivetilgang.",
+    menuId: "ai",
+    defaultEnabled: false,
+  },
+  {
+    key: "page:checkout-migrasjon",
+    label: "Checkout-migrasjon",
+    description: "Vipps Checkout → Kustom-migrasjon med roll-back.",
+    menuId: "checkout-migrasjon",
+    defaultEnabled: false,
+  },
+  {
+    key: "page:designer",
+    label: "Designer-Oversikt",
+    description: "Per-front design-fremdrift og mockup-sandbox.",
+    menuId: "designer-oversikt",
+    defaultEnabled: false,
+  },
+  {
+    key: "page:autobygger",
+    label: "Automatiserings-bygger",
+    description: "Visuell flow-bygger som faktisk kjører.",
+    menuId: "autobygger",
+    defaultEnabled: false,
+  },
+  {
+    key: "page:nattrapporter",
+    label: "Natt-rapporter",
+    description: "Daglige rapporter generert om natten.",
+    menuId: "nattrapporter",
+    defaultEnabled: false,
+  },
+];
+
+export type AdminPageKey = (typeof ADMIN_PAGE_CATALOG)[number]["key"];

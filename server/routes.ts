@@ -124,6 +124,7 @@ import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
+import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
 import { frontMiddleware } from "./middleware/front";
 import { tenantRateLimit } from "./middleware/tenant-rate-limit";
 import { ensureDefaultFront } from "./storage/fronts";
@@ -325,6 +326,15 @@ export async function registerRoutes(
   try {
     const { ensureFrontFeatureDisabledMessageColumn } = await import("./services/front-features");
     await ensureFrontFeatureDisabledMessageColumn();
+    // Task #783 — opprett feature_toggles-tabellene ved oppstart (idempotent).
+    const { ensureFeatureTogglesTables, backfillFromLegacyFrontFlags } = await import("./services/feature-toggles");
+    await ensureFeatureTogglesTables();
+    // Task #783 — engang-migrasjon av front_feature_flags inn i den nye
+    // feature_toggles-tabellen. Idempotent (NOT EXISTS-skjerming).
+    const bf = await backfillFromLegacyFrontFlags();
+    if (bf.migrated > 0) {
+      logger.info("FeatureToggles", `Migrert ${bf.migrated} legacy front-flagg til feature_toggles`);
+    }
   } catch (err: unknown) {
     logger.error("FrontFeatures", "ensureFrontFeatureDisabledMessageColumn failed", { error: err instanceof Error ? err.message : String(err) });
   }
@@ -393,6 +403,8 @@ export async function registerRoutes(
   registerStorefrontV1Routes(app);
   registerConversionConfigRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
+  // Task #783 — Funksjons-bryter 2.0 (storefront + admin-hubs + admin-sider).
+  registerFeatureTogglesAdminRoutes(app);
 
   // Engine SDK — drop-in JS for eksterne tenants (Invoyo m.fl.). Serveres
   // fra `public/sdk/v1/*`. Egen mount så CDN-cache + CORS kan settes
