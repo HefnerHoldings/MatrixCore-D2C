@@ -46,10 +46,14 @@ interface OfferRow {
   discountValue: number;
   variantKey: string | null;
   customerEmail: string | null;
+  customerPhone: string | null;
   marketingConsent: boolean;
   emailStatus: string;
   emailError: string | null;
+  smsStatus: string | null;
+  smsError: string | null;
   reminderEmailStatus: string | null;
+  reminderSmsStatus: string | null;
   redeemedOrderId: string | null;
   redeemedAt: Date | null;
   expiresAt: Date;
@@ -445,10 +449,14 @@ export function registerQuizFunnelReportRoutes(app: Express): void {
           discountValue: r.discountValue,
           variantKey: r.variantKey,
           customerEmail: r.customerEmail,
+          customerPhone: r.customerPhone,
           marketingConsent: r.marketingConsent,
           emailStatus: r.emailStatus,
           emailError: r.emailError,
+          smsStatus: r.smsStatus,
+          smsError: r.smsError,
           reminderEmailStatus: r.reminderEmailStatus,
+          reminderSmsStatus: r.reminderSmsStatus,
           redeemedOrderId: r.redeemedOrderId,
           redeemedAt: r.redeemedAt,
           expiresAt: r.expiresAt,
@@ -477,8 +485,10 @@ export function registerQuizFunnelReportRoutes(app: Express): void {
       const header = [
         "created_at", "quiz_slug", "product_slug", "discount_code",
         "discount_kind", "discount_value", "variant_key",
-        "customer_email", "marketing_consent",
-        "email_status", "reminder_email_status", "redeemed_order_id", "redeemed_at",
+        "customer_email", "customer_phone", "marketing_consent",
+        "email_status", "sms_status",
+        "reminder_email_status", "reminder_sms_status",
+        "redeemed_order_id", "redeemed_at",
         "expires_at", "revenue_ore",
       ];
       const lines = [header.join(",")];
@@ -487,8 +497,11 @@ export function registerQuizFunnelReportRoutes(app: Express): void {
           o.createdAt instanceof Date ? o.createdAt.toISOString() : String(o.createdAt),
           o.quizSlug, o.productSlug, o.discountCode,
           o.discountKind, o.discountValue, o.variantKey ?? "",
-          o.customerEmail ?? "", o.marketingConsent ? "true" : "false",
-          o.emailStatus, o.reminderEmailStatus ?? "", o.redeemedOrderId ?? "",
+          o.customerEmail ?? "", o.customerPhone ?? "",
+          o.marketingConsent ? "true" : "false",
+          o.emailStatus, o.smsStatus ?? "",
+          o.reminderEmailStatus ?? "", o.reminderSmsStatus ?? "",
+          o.redeemedOrderId ?? "",
           o.redeemedAt ? (o.redeemedAt instanceof Date ? o.redeemedAt.toISOString() : String(o.redeemedAt)) : "",
           o.expiresAt instanceof Date ? o.expiresAt.toISOString() : String(o.expiresAt),
           revenueByOfferId.get(o.id) ?? 0,

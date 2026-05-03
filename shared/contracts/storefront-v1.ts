@@ -597,9 +597,11 @@ export const quizAnswerSubmitRequest = z.object({
   answers: z.array(quizAnswerEntry).min(1).max(20),
   // Frivillig e-post for å motta auto-generert rabatt-kode.
   customerEmail: z.string().email().max(200).nullable().optional(),
+  // Frivillig telefonnummer. Krever samme markedsføring-samtykke som e-post.
+  customerPhone: z.string().min(4).max(32).nullable().optional(),
   // Eksplisitt markedsføring-samtykke. Må være true for at vi skal sende
-  // den umiddelbare e-posten ELLER 2-timers-påminnelsen. Null/false →
-  // koden returneres i HTTP-responsen, men ingen e-post sendes.
+  // den umiddelbare e-posten/SMS-en ELLER 2-timers-påminnelsen. Null/false
+  // → koden returneres i HTTP-responsen, men ingen e-post/SMS sendes.
   marketingConsent: z.boolean().nullable().optional(),
 });
 export type QuizAnswerSubmitRequest = z.infer<typeof quizAnswerSubmitRequest>;
@@ -613,8 +615,8 @@ export const quizDiscountAward = z.object({
   expiresAt: z.string(),
   emailStatus: z.enum(["sent", "skipped", "failed", "queued"]),
   // Task #839 — variantKey er satt når regelen hadde A/B-varianter.
-  // null/utelatt når fronten kjører single-discount.
   variantKey: z.string().min(1).max(60).nullable().optional(),
+  smsStatus: z.enum(["sent", "skipped", "failed", "queued"]).nullable().optional(),
 });
 export type QuizDiscountAward = z.infer<typeof quizDiscountAward>;
 

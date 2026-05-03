@@ -45,6 +45,7 @@ export default function Quiz() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState<{ answerId: string; recommendation: QuizRecommendation | null; discount: QuizDiscountAward | null } | null>(null);
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
@@ -59,7 +60,8 @@ export default function Quiz() {
   // vi har lov til å sende e-post (markedsføring-loven). Server avviser
   // sending uten samtykke uansett, men vi blokker også UI-stien.
   const emailEntered = email.trim().length > 0;
-  const consentRequired = emailEntered;
+  const phoneEntered = phone.trim().length > 0;
+  const consentRequired = emailEntered || phoneEntered;
   const canSubmit = !!quiz && !!answers[(quiz?.questions ?? [])[step]?.id ?? ""] && !submitting
     && (!consentRequired || marketingConsent);
 
@@ -141,7 +143,8 @@ export default function Quiz() {
         quizSlug: quiz.slug,
         sessionToken,
         customerEmail: emailEntered ? email.trim() : null,
-        marketingConsent: emailEntered ? marketingConsent : false,
+        customerPhone: phoneEntered ? phone.trim() : null,
+        marketingConsent: consentRequired ? marketingConsent : false,
         answers: Object.entries(answers).map(([questionId, value]) => ({
           questionId,
           value,
@@ -289,7 +292,7 @@ export default function Quiz() {
       )}
 
       {!submitted && !loading && !notConfigured && quiz && (
-        <DesignSlot id="quiz-email" label="Quiz-e-post (valgfri)" hint="Kunden må aktivt huke av samtykke før e-post sendes.">
+        <DesignSlot id="quiz-email" label="Quiz-kontakt (valgfri)" hint="Kunden må aktivt huke av samtykke før e-post/SMS sendes.">
           <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#444" }}>
             <span>E-post (valgfri — for å motta rabatt-koden din)</span>
             <input
@@ -301,7 +304,19 @@ export default function Quiz() {
               style={{ padding: "8px 10px", border: "1px solid #ccc", borderRadius: 6, fontSize: 13 }}
             />
           </label>
-          {emailEntered && (
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: "#444", marginTop: 8 }}>
+            <span>Mobilnummer (valgfri — vi sender koden også på SMS)</span>
+            <input
+              type="tel"
+              data-testid="input-quiz-phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+47 xxx xx xxx"
+              autoComplete="tel"
+              style={{ padding: "8px 10px", border: "1px solid #ccc", borderRadius: 6, fontSize: 13 }}
+            />
+          </label>
+          {consentRequired && (
             <label style={{ display: "flex", alignItems: "flex-start", gap: 6, marginTop: 8, fontSize: 12, color: "#444" }}>
               <input
                 type="checkbox"
@@ -311,8 +326,9 @@ export default function Quiz() {
                 style={{ marginTop: 3 }}
               />
               <span>
-                Ja, jeg samtykker til at dere kan sende meg rabatt-koden og én påminnelse på e-post.
-                Uten samtykke får du fortsatt koden vist her, men vi sender ingen e-post.
+                Ja, jeg samtykker til at dere kan sende meg rabatt-koden og én påminnelse på e-post
+                {phoneEntered ? " og/eller SMS" : ""}. Uten samtykke får du fortsatt koden vist her,
+                men vi sender ingenting.
               </span>
             </label>
           )}
@@ -406,9 +422,18 @@ export default function Quiz() {
                         Vi har også sendt koden til e-posten din.
                       </p>
                     )}
-                    {submitted.discount.emailStatus === "skipped" && (
+                    {submitted.discount.smsStatus === "sent" && (
+                      <p
+                        data-testid="text-quiz-discount-sms-sent"
+                        style={{ fontSize: 11, color: "#1c4f3a", marginTop: 4, marginBottom: 0 }}
+                      >
+                        Vi har også sendt koden på SMS.
+                      </p>
+                    )}
+                    {submitted.discount.emailStatus === "skipped"
+                      && (submitted.discount.smsStatus === "skipped" || !submitted.discount.smsStatus) && (
                       <p style={{ fontSize: 11, color: "#888", marginTop: 4, marginBottom: 0 }}>
-                        Koden er klar her — vi sender ikke e-post uten samtykke.
+                        Koden er klar her — vi sender ikke e-post eller SMS uten samtykke.
                       </p>
                     )}
                   </div>

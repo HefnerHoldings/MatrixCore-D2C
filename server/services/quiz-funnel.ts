@@ -12,6 +12,7 @@ import {
 import { logger } from "../logger";
 import { ensureQuizRecommendationOffersTable } from "./quiz-recommendation-offers-ensure";
 import { ensureDiscountCodeColumns } from "../storage/system";
+import { sendGenericSms } from "../sms";
 import type { QuizDiscount, QuizDiscountVariant } from "@shared/contracts/storefront-v1";
 
 const TAG = "QuizFunnel";
@@ -179,6 +180,66 @@ function renderEmail(args: {
   return { subject, html };
 }
 
+function renderSms(args: {
+  brandName: string;
+  code: string;
+  kind: "percent" | "fixed_ore" | "free_shipping";
+  value: number;
+  productSlug: string;
+  expiresAt: Date;
+  baseUrl: string;
+  reminder: boolean;
+}): string {
+  const valueLabel = formatDiscountValue(args.kind, args.value);
+  const productUrl = `${args.baseUrl}/produkt/${args.productSlug}`;
+  const expires = args.expiresAt.toLocaleString("nb-NO", {
+    timeZone: "Europe/Oslo",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const prefix = args.reminder ? "Påminnelse fra" : "Takk for at du tok quizen hos";
+  return `${prefix} ${args.brandName}: Din rabatt-kode ${args.code} (${valueLabel}) utløper ${expires}. Bruk: ${productUrl}`;
+}
+
+async function sendOfferSms(args: {
+  recipient: string;
+  frontId: string;
+  code: string;
+  kind: "percent" | "fixed_ore" | "free_shipping";
+  value: number;
+  productSlug: string;
+  expiresAt: Date;
+  reminder: boolean;
+}): Promise<{ status: "sent" | "skipped" | "failed"; error?: string }> {
+  const front = await loadFrontMeta(args.frontId);
+  const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+  const body = renderSms({
+    brandName: front.name,
+    code: args.code,
+    kind: args.kind,
+    value: args.value,
+    productSlug: args.productSlug,
+    expiresAt: args.expiresAt,
+    baseUrl,
+    reminder: args.reminder,
+  });
+  try {
+    const result = await sendGenericSms({
+      to: args.recipient,
+      body,
+      type: args.reminder ? "quiz_funnel_reminder_sms" : "quiz_funnel_offer_sms",
+      relatedEntityType: "quiz_recommendation_offer",
+      frontId: args.frontId,
+    });
+    if (result.ok) return { status: "sent" };
+    return { status: "failed", error: (result.error ?? "sms_failed").slice(0, 500) };
+  } catch (err) {
+    return { status: "failed", error: String(err).slice(0, 500) };
+  }
+}
+
 async function sendOfferEmail(args: {
   recipient: string;
   frontId: string;
@@ -230,9 +291,14 @@ export interface IssueQuizOfferArgs {
   productSlug: string;
   customerEmail: string | null;
   /**
+   * Frivillig telefonnummer. Hvis satt + samtykke gitt sendes koden
+   * også på SMS i tillegg til e-posten (samme samtykke-regler).
+   */
+  customerPhone?: string | null;
+  /**
    * Eksplisitt markedsføring-samtykke. Hvis false/null sendes ingen
-   * e-post selv om customerEmail er satt — koden returneres bare i
-   * HTTP-responsen og kunden ser den i UI-et.
+   * e-post/SMS selv om customerEmail/Phone er satt — koden returneres
+   * bare i HTTP-responsen og kunden ser den i UI-et.
    */
   marketingConsent: boolean;
   discount: QuizDiscount;
@@ -247,6 +313,7 @@ export interface IssueQuizOfferArgs {
 export interface IssueQuizOfferResult {
   offer: QuizRecommendationOffer;
   emailStatus: "sent" | "skipped" | "failed" | "queued";
+  smsStatus: "sent" | "skipped" | "failed" | "queued" | null;
   // Task #839 — utvalgt variant (null når regelen ikke hadde varianter).
   variantKey: string | null;
   // Effektive rabatt-felt (variant overstyrer root når valgt).
@@ -366,6 +433,33 @@ export async function issueQuizOffer(args: IssueQuizOfferArgs): Promise<IssueQui
     if (result.status === "sent") sentEmailAt = new Date();
   }
 
+  // smsStatus er null når kunden ikke har oppgitt telefonnummer.
+  const customerPhone = args.customerPhone?.trim() || null;
+  let smsStatus: "sent" | "skipped" | "failed" | "queued" | null = null;
+  let smsError: string | null = null;
+  let smsSentAt: Date | null = null;
+
+  if (customerPhone) {
+    if (!args.marketingConsent) {
+      smsStatus = "skipped";
+      smsError = "no_consent";
+    } else {
+      const result = await sendOfferSms({
+        recipient: customerPhone,
+        frontId: args.frontId,
+        code: createdCode.code,
+        kind: effective.kind,
+        value: effective.value,
+        productSlug: args.productSlug,
+        expiresAt,
+        reminder: false,
+      });
+      smsStatus = result.status;
+      smsError = result.error ?? null;
+      if (result.status === "sent") smsSentAt = new Date();
+    }
+  }
+
   const [offer] = await db.insert(quizRecommendationOffers).values({
     frontId: args.frontId,
     answerId: args.answerId,
@@ -377,14 +471,18 @@ export async function issueQuizOffer(args: IssueQuizOfferArgs): Promise<IssueQui
     discountValue: effective.value,
     variantKey,
     customerEmail: args.customerEmail,
+    customerPhone,
     marketingConsent: args.marketingConsent,
     emailStatus,
     emailError,
     sentEmailAt,
+    smsStatus,
+    smsError,
+    smsSentAt,
     expiresAt,
   }).returning();
 
-  return { offer, emailStatus, variantKey, kind: effective.kind, value: effective.value };
+  return { offer, emailStatus, smsStatus, variantKey, kind: effective.kind, value: effective.value };
 }
 
 /**
@@ -438,34 +536,69 @@ export async function processQuizOfferReminders(now: Date = new Date()): Promise
   let skipped = 0;
   let failed = 0;
   for (const offer of candidates) {
-    if (!offer.customerEmail || !offer.marketingConsent) {
-      const reason = !offer.customerEmail ? "no_recipient" : "no_consent";
+    if (!offer.marketingConsent) {
       await db.update(quizRecommendationOffers)
-        .set({ reminderSentAt: now, reminderEmailStatus: "skipped", reminderEmailError: reason })
+        .set({ reminderSentAt: now, reminderEmailStatus: "skipped", reminderEmailError: "no_consent" })
         .where(eq(quizRecommendationOffers.id, offer.id));
       skipped++;
       continue;
     }
-    const result = await sendOfferEmail({
-      recipient: offer.customerEmail,
-      frontId: offer.frontId,
-      code: offer.discountCode,
-      kind: (offer.discountKind as "percent" | "fixed_ore" | "free_shipping"),
-      value: offer.discountValue,
-      productSlug: offer.productSlug,
-      expiresAt: offer.expiresAt,
-      reminder: true,
-    });
+    const hasEmail = !!offer.customerEmail;
+    const hasPhone = !!offer.customerPhone;
+
+    if (!hasEmail && !hasPhone) {
+      await db.update(quizRecommendationOffers)
+        .set({ reminderSentAt: now, reminderEmailStatus: "skipped", reminderEmailError: "no_recipient" })
+        .where(eq(quizRecommendationOffers.id, offer.id));
+      skipped++;
+      continue;
+    }
+
+    let emailResult: { status: "sent" | "skipped" | "failed"; error?: string } | null = null;
+    let smsResult: { status: "sent" | "skipped" | "failed"; error?: string } | null = null;
+
+    if (hasEmail) {
+      emailResult = await sendOfferEmail({
+        recipient: offer.customerEmail!,
+        frontId: offer.frontId,
+        code: offer.discountCode,
+        kind: (offer.discountKind as "percent" | "fixed_ore" | "free_shipping"),
+        value: offer.discountValue,
+        productSlug: offer.productSlug,
+        expiresAt: offer.expiresAt,
+        reminder: true,
+      });
+    }
+
+    // SMS som fallback når e-post mangler eller feiler.
+    if (hasPhone && (!hasEmail || emailResult?.status === "failed")) {
+      smsResult = await sendOfferSms({
+        recipient: offer.customerPhone!,
+        frontId: offer.frontId,
+        code: offer.discountCode,
+        kind: (offer.discountKind as "percent" | "fixed_ore" | "free_shipping"),
+        value: offer.discountValue,
+        productSlug: offer.productSlug,
+        expiresAt: offer.expiresAt,
+        reminder: true,
+      });
+    }
+
     await db.update(quizRecommendationOffers)
       .set({
         reminderSentAt: now,
-        reminderEmailStatus: result.status,
-        reminderEmailError: result.error ?? null,
+        reminderEmailStatus: emailResult?.status ?? null,
+        reminderEmailError: emailResult?.error ?? null,
+        reminderSmsStatus: smsResult?.status ?? null,
+        reminderSmsError: smsResult?.error ?? null,
       })
       .where(eq(quizRecommendationOffers.id, offer.id));
-    if (result.status === "sent") sent++;
-    else if (result.status === "skipped") skipped++;
-    else failed++;
+
+    const statuses = [emailResult?.status, smsResult?.status].filter(Boolean);
+    if (statuses.includes("sent")) sent++;
+    else if (statuses.includes("skipped")) skipped++;
+    else if (statuses.includes("failed")) failed++;
+    else skipped++;
   }
   if (sent + skipped + failed > 0) {
     logger.info(TAG, `Påminnelse: ${sent} sendt, ${skipped} skipped, ${failed} feilet`);

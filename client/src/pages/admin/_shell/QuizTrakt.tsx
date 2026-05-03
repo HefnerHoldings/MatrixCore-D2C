@@ -45,10 +45,14 @@ interface RecentOffer {
   discountValue: number;
   variantKey: string | null;
   customerEmail: string | null;
+  customerPhone: string | null;
   marketingConsent: boolean;
   emailStatus: string;
   emailError: string | null;
+  smsStatus: string | null;
+  smsError: string | null;
   reminderEmailStatus: string | null;
+  reminderSmsStatus: string | null;
   redeemedOrderId: string | null;
   redeemedAt: string | null;
   expiresAt: string;
@@ -358,9 +362,12 @@ export default function QuizTrakt() {
                     <th className="py-1">Rabatt</th>
                     <th className="py-1">Variant</th>
                     <th className="py-1">E-post</th>
+                    <th className="py-1">Tlf</th>
                     <th className="py-1">Samtykke</th>
-                    <th className="py-1">Status</th>
-                    <th className="py-1">Påminnet</th>
+                    <th className="py-1">E-post status</th>
+                    <th className="py-1">SMS status</th>
+                    <th className="py-1">Påminnet (e-post)</th>
+                    <th className="py-1">Påminnet (SMS)</th>
                     <th className="py-1">Kjøpt</th>
                     <th className="py-1">Omsetning</th>
                     <th className="py-1">Utløper</th>
@@ -376,9 +383,14 @@ export default function QuizTrakt() {
                       <td className="py-1">{formatDiscount(o.discountKind, o.discountValue)}</td>
                       <td className="py-1 font-mono text-[10px]">{o.variantKey ?? "—"}</td>
                       <td className="py-1">{o.customerEmail ?? "—"}</td>
+                      <td className="py-1" data-testid={`text-phone-${o.id}`}>{o.customerPhone ?? "—"}</td>
                       <td className="py-1">{o.marketingConsent ? "Ja" : "Nei"}</td>
                       <td className="py-1">{o.emailStatus}{o.emailError ? ` (${o.emailError})` : ""}</td>
+                      <td className="py-1" data-testid={`text-sms-status-${o.id}`}>
+                        {o.smsStatus ? `${o.smsStatus}${o.smsError ? ` (${o.smsError})` : ""}` : "—"}
+                      </td>
                       <td className="py-1">{o.reminderEmailStatus ?? "—"}</td>
+                      <td className="py-1">{o.reminderSmsStatus ?? "—"}</td>
                       <td className="py-1">{o.redeemedAt ? formatDate(o.redeemedAt) : "—"}</td>
                       <td className="py-1">{o.revenueOre > 0 ? formatKr(o.revenueOre) : "—"}</td>
                       <td className="py-1">{formatDate(o.expiresAt)}</td>

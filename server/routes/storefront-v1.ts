@@ -1675,6 +1675,7 @@ export function registerStorefrontV1Routes(app: Express): void {
                 quizSlug: parsed.data.quizSlug,
                 productSlug: recommendation.productSlug,
                 customerEmail: parsed.data.customerEmail ?? null,
+                customerPhone: parsed.data.customerPhone ?? null,
                 marketingConsent: parsed.data.marketingConsent === true,
                 discount: matchedRule.discount,
                 // Task #839 — bærer sessionToken inn til variant-velgeren
@@ -1688,6 +1689,7 @@ export function registerStorefrontV1Routes(app: Express): void {
                 expiresAt: result.offer.expiresAt.toISOString(),
                 emailStatus: result.emailStatus,
                 variantKey: result.variantKey,
+                smsStatus: result.smsStatus,
               };
             }
           } catch (e) {

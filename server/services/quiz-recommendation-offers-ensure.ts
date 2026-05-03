@@ -36,9 +36,14 @@ export async function ensureQuizRecommendationOffersTable(): Promise<void> {
         )
       `);
       await db.execute(sql`ALTER TABLE quiz_recommendation_offers ADD COLUMN IF NOT EXISTS marketing_consent BOOLEAN NOT NULL DEFAULT FALSE`);
-      // Task #839 — A/B-test-variant per offer.
       await db.execute(sql`ALTER TABLE quiz_recommendation_offers ADD COLUMN IF NOT EXISTS variant_key TEXT`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS quiz_rec_offers_variant_idx ON quiz_recommendation_offers (quiz_slug, variant_key)`);
+      await db.execute(sql`ALTER TABLE quiz_recommendation_offers ADD COLUMN IF NOT EXISTS customer_phone TEXT`);
+      await db.execute(sql`ALTER TABLE quiz_recommendation_offers ADD COLUMN IF NOT EXISTS sms_status TEXT`);
+      await db.execute(sql`ALTER TABLE quiz_recommendation_offers ADD COLUMN IF NOT EXISTS sms_error TEXT`);
+      await db.execute(sql`ALTER TABLE quiz_recommendation_offers ADD COLUMN IF NOT EXISTS sms_sent_at TIMESTAMP`);
+      await db.execute(sql`ALTER TABLE quiz_recommendation_offers ADD COLUMN IF NOT EXISTS reminder_sms_status TEXT`);
+      await db.execute(sql`ALTER TABLE quiz_recommendation_offers ADD COLUMN IF NOT EXISTS reminder_sms_error TEXT`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS quiz_rec_offers_front_idx ON quiz_recommendation_offers (front_id)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS quiz_rec_offers_code_idx ON quiz_recommendation_offers (discount_code)`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS quiz_rec_offers_reminder_idx ON quiz_recommendation_offers (reminder_sent_at, expires_at)`);
