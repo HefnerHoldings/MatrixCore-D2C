@@ -156,6 +156,12 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #482 — Tema- og blokk-system per front
       tema: "Tema",
       blokker: "BlokkBibliotek",
+      // Task #776 — Blokk-galleri: sentralt galleri over alle preview-
+      // ruter (blokk-skall + side-varianter) fra mockup-sandkassen, med
+      // søk/filter/status, utenfor selve mockup-sandbox-iframen.
+      // Slug bevisst forskjellig fra `designer-oversikt` (Task #774, som
+      // bor under matrixcore-hubben og viser per-front design-fremdrift).
+      "blokk-galleri": "BlokkGalleri",
       prod: "Artikler",
       media: "Mediebibliotek",
       ko: "Artikler",

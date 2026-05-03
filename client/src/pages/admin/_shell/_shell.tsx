@@ -219,6 +219,10 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         // Task #482 — Tema- og blokk-system per front
         { id: "tema",     label: "Tema",                icon: <span>◐</span>, active: isActive("tema") },
         { id: "blokker",  label: "Blokk-bibliotek",     icon: <span>◫</span>, active: isActive("blokker") },
+        // Task #776 — sentralt blokk-galleri (preview-ruter fra mockup-sandkassen).
+        // ID bevisst forskjellig fra matrixcore-hubbens "designer-oversikt"
+        // (Task #774) for å unngå nav-id-kollisjon på tvers av hubber.
+        { id: "blokk-galleri", label: "Blokk-galleri", icon: <span>◳</span>, active: isActive("blokk-galleri") },
         { id: "prod",     label: "Produkt-tekster",     icon: <span>▣</span>, active: isActive("prod") },
         { id: "media",    label: "Mediebibliotek",      icon: <span>◧</span>, active: isActive("media") },
       ],
