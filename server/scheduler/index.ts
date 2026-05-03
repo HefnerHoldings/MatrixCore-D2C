@@ -198,6 +198,7 @@ async function runQuickTasks(): Promise<void> {
       processExpiredCheckouts(),
       processConversionRetry(),
       processReviewRequests(),
+      (await import("./ecommerce-jobs")).processWinbackQueue(),
       processScheduledRuns(),
       processSubscriptionRenewals(new Date(), { triggerSource: "scheduler" }),
       processBehavioralSessionAggregation(),
@@ -214,7 +215,7 @@ async function runQuickTasks(): Promise<void> {
       processAutomationFlowsJob(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);

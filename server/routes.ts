@@ -824,6 +824,9 @@ export async function registerRoutes(
     // Task #395 — utvid communication_logs med retry-felter + komposit-indeks
     const { ensureCommunicationLogColumns } = await import("./storage/system");
     await ensureCommunicationLogColumns();
+    // Task #748 — opprett customer_credits + winback_queue tabellene
+    const { ensureCreditAndWinbackTables } = await import("./services/credit-ensure");
+    await ensureCreditAndWinbackTables();
   } catch (err) {
     logger.warn("Routes", "Failed to ensure Orb tables", { error: err instanceof Error ? err.message : String(err) });
   }

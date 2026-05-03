@@ -562,3 +562,72 @@ export const insertAffiliatePayoutSchema = createInsertSchema(affiliatePayouts, 
 }).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertAffiliatePayout = z.infer<typeof insertAffiliatePayoutSchema>;
 export type AffiliatePayout = typeof affiliatePayouts.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #748 — Etter-kjøp-engasjement.
+//
+// 1. customer_credits — enkel intern kreditt-saldo per kunde (ledger).
+//    Brukes til anmeldelses-incentiv (100 kr tekst / 500 kr video) og
+//    referral-bonus i en flat-rabatt-form, før vi får et fullverdig
+//    lojalitetsprogram. Hver rad er en transaksjon (positivt = utbetalt
+//    kreditt, negativt = brukt). Saldo = SUM(amount) per kunde. Kun
+//    debet ved kjøp (kassen), ikke ved abo-fornying — dette håndheves i
+//    redeem-koden.
+// 2. winback_queue — én rad per planlagt steg i et win-back-flow
+//    trigget når et abonnement går til `cancelled`. Tre rader ved
+//    enqueueing (dag 7, 21, 45). Schedulerer plukker rader hvor
+//    fire_at <= now og status='pending'.
+// ---------------------------------------------------------------------
+export const CUSTOMER_CREDIT_KINDS = [
+  "review_text",
+  "review_video",
+  "referral",
+  "winback",
+  "manual_adjust",
+  "redeem",
+] as const;
+export const customerCredits = pgTable("customer_credits", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").notNull(),
+  amount: integer("amount").notNull(),
+  kind: text("kind").notNull(),
+  note: text("note"),
+  orderId: varchar("order_id"),
+  reviewId: varchar("review_id"),
+  videoReviewId: varchar("video_review_id"),
+  referralId: varchar("referral_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at"),
+}, (table) => [
+  index("customer_credits_customer_idx").on(table.customerId, table.createdAt),
+  index("customer_credits_kind_idx").on(table.kind),
+]);
+export const insertCustomerCreditSchema = createInsertSchema(customerCredits, {
+  kind: z.enum(CUSTOMER_CREDIT_KINDS),
+  amount: z.number().int(),
+}).omit({ id: true, createdAt: true });
+export type InsertCustomerCredit = z.infer<typeof insertCustomerCreditSchema>;
+export type CustomerCredit = typeof customerCredits.$inferSelect;
+
+export const WINBACK_QUEUE_STATUSES = ["pending", "sent", "skipped", "failed"] as const;
+export const winbackQueue = pgTable("winback_queue", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  subscriptionId: varchar("subscription_id").notNull(),
+  customerId: varchar("customer_id").notNull(),
+  step: integer("step").notNull(),
+  fireAt: timestamp("fire_at").notNull(),
+  status: text("status").notNull().default("pending"),
+  templateType: text("template_type").notNull(),
+  sentAt: timestamp("sent_at"),
+  failureReason: text("failure_reason"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("winback_queue_fire_idx").on(table.status, table.fireAt),
+  index("winback_queue_subscription_idx").on(table.subscriptionId),
+]);
+export const insertWinbackQueueSchema = createInsertSchema(winbackQueue, {
+  status: z.enum(WINBACK_QUEUE_STATUSES),
+  step: z.number().int().min(1).max(10),
+}).omit({ id: true, createdAt: true });
+export type InsertWinbackQueue = z.infer<typeof insertWinbackQueueSchema>;
+export type WinbackQueue = typeof winbackQueue.$inferSelect;

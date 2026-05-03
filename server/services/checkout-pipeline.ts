@@ -25,7 +25,7 @@ import {
   type OrderVerificationStatus,
 } from "@shared/schema/checkout";
 import { customerConsents } from "@shared/schema/fronts";
-import { orders, customers, type InsertOrder } from "@shared/schema/orders";
+import { orders, customers, type InsertOrder, type InsertCustomer } from "@shared/schema/orders";
 import { runFraudCheck } from "../fraud-engine";
 import { evaluateBehavioralRisk } from "./behavior-engine";
 import { recordOrderAndEvaluate } from "./identity-graph";
@@ -35,6 +35,7 @@ import { gateStatusForScore } from "./tracking-dispatcher";
 import { resolveCheckoutPolicy } from "../checkout/policy";
 import { normalizePhone, normalizeEmail } from "../checkout/normalize";
 import { logger } from "../logger";
+import { storage } from "../storage";
 
 const FINAL_BLOCK_SCORE = 91;
 const REVIEW_BAND_MIN = 61;
@@ -103,6 +104,17 @@ export const checkoutSubmitSchema = z.object({
   behaviorSessionId: z.string().nullable().optional(),
   referrer: z.string().nullable().optional(),
   landingPage: z.string().nullable().optional(),
+  // Task #748 — kunde kan løse inn intern kreditt (kr) på dette kjøpet.
+  // Server validerer mot ledger-saldo FØR ordren persisteres og reduserer
+  // orderValue selv — vi stoler aldri på at frontend allerede har trukket
+  // fra. Hvis kunden ber om mer kreditt enn de har tilgjengelig avvises
+  // checkouten. Abonnement-fornyelser bruker en separat kanal og berøres
+  // ikke av dette feltet.
+  creditApplied: z.number().int().nonnegative().optional(),
+  // Task #748 — verve-kode fanget på landingsside / via ?ref=. Når kunden
+  // gjennomfører første ordre konverteres den (idempotent) og 100 kr i
+  // intern kreditt utdeles til både verver og vervet kunde.
+  referralCode: z.string().min(1).max(40).nullable().optional(),
 });
 
 export type CheckoutSubmitInput = z.infer<typeof checkoutSubmitSchema>;
@@ -382,6 +394,46 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     };
   }
 
+  // Task #748 — kreditt-innløsning er en finansiell handling og må
+  // bevise at den som sender inn checkouten faktisk eier kontoen.
+  // Vi krever en fersk SMS-bekreftelse (verificationStatus === 'verified'),
+  // som beviser kontroll over kundens telefonnummer. Vi tar IKKE imot
+  // noe "innlogget" flagg fra request-body — det ville være trivielt
+  // å forfalske. Hvis kreditt-portalen senere får en server-side sesjon
+  // kan denne grenen utvides til også å akseptere det beviset, men
+  // aldri fra body.
+  if (input.creditApplied && input.creditApplied > 0) {
+    const phoneVerified = verificationStatus === "verified";
+    if (!phoneVerified) {
+      await logAttempt(input, ctx, "rate_limited", "credit_requires_auth");
+      return {
+        ok: false,
+        httpStatus: 422,
+        code: "verification_required",
+        message: "SMS-bekreftelse kreves for å bruke kreditt.",
+      };
+    }
+    if (existingCustomerId) {
+      const creditSvc = await import("./credit-service");
+      const balance = await creditSvc.getBalance(existingCustomerId);
+      if (input.creditApplied > balance) {
+        await logAttempt(input, ctx, "rate_limited", `credit_insufficient:${input.creditApplied}>${balance}`);
+        return {
+          ok: false,
+          httpStatus: 422,
+          code: "credit_insufficient",
+          // Ikke avslør eksakt saldo — bare at det ikke er nok.
+          message: "Du har ikke nok tilgjengelig kreditt for dette beløpet.",
+        };
+      }
+    }
+  }
+  // Den faktiske kappen + reduksjonen av orderValue gjøres inne i
+  // transaksjonen, etter at advisory-lock er tatt og saldoen er lest
+  // på nytt. Settes her som let så vi kan referere etterpå.
+  let creditToApply = 0;
+  let finalOrderValue = input.orderAmount;
+
   // 11+12+13) Atomisk: opprett ordre, fingerprint, consents, identity-graf
   const trackingGateStatus = gateStatusForScore(totalScore);
   const orderStatus = totalScore >= REVIEW_BAND_MIN ? "review" : "pending";
@@ -394,7 +446,7 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     address: input.address,
     zipCode: input.zipCode,
     city: input.city,
-    orderValue: input.orderAmount,
+    orderValue: finalOrderValue,
     currency: input.currency,
     status: orderStatus,
     paymentMethod: input.paymentMethod,
@@ -425,8 +477,39 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
   let createdOrderId: string;
   try {
     createdOrderId = await db.transaction(async (tx) => {
-      const [row] = await tx.insert(orders).values(orderInsert).returning({ id: orders.id });
+      // Task #748 — atomisk kreditt-debit: ta advisory-lock på customerId,
+      // les saldo på nytt, kapp mot ordretotalen, og inserter både
+      // ledger-debit OG ordre-rad i samme transaksjon. Hvis noe svikter
+      // rulles begge tilbake, så vi committer aldri en redusert ordre
+      // uten en korresponderende debit i ledgeren.
+      if (existingCustomerId && input.creditApplied && input.creditApplied > 0) {
+        const creditSvc = await import("./credit-service");
+        const redeemed = await creditSvc.redeemCredit({
+          customerId: existingCustomerId,
+          orderId: "pending", // dummy — vi oppdaterer note nedenfor med ekte id
+          requestedAmount: input.creditApplied,
+          orderTotal: input.orderAmount,
+        }, tx);
+        creditToApply = redeemed;
+        finalOrderValue = input.orderAmount - redeemed;
+      }
+
+      const [row] = await tx.insert(orders).values({ ...orderInsert, orderValue: finalOrderValue }).returning({ id: orders.id });
       const orderId = row.id;
+
+      // Oppdater debit-raden med ekte orderId så ledgeren refererer
+      // korrekt til ordren (inserten over brukte 'pending' før vi visste id-en).
+      if (creditToApply > 0 && existingCustomerId) {
+        await tx.execute(sql`
+          UPDATE customer_credits
+            SET order_id = ${orderId},
+                note = ${'Innløst ved kjøp ordre ' + orderId}
+            WHERE customer_id = ${existingCustomerId}
+              AND kind = 'redeem'
+              AND order_id = 'pending'
+              AND amount = ${-creditToApply}
+        `);
+      }
 
       // Task #301 — composite-score + signaturtreff (kolonnene legges til av
       // ensureBehavioralTables; ikke i Drizzle-schema for å unngå migrasjons-
@@ -531,6 +614,41 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
       orderId: createdOrderId,
       error: err instanceof Error ? err.message : String(err),
     });
+  }
+
+  // Task #748 — konverter verve-kode (idempotent). Tildeler 100 kr i
+  // intern kreditt til både verver og vervet kunde via referral-service,
+  // som internt bruker addCredit() med stabil idempotency-nøkkel.
+  // For førstegangs-kunder (eksisterende customerId mangler) gjør vi en
+  // upsert basert på telefon — det er den primære verve-bruken og må
+  // virke selv om kunden ikke har handlet før.
+  if (input.referralCode && input.referralCode.trim().length > 0) {
+    try {
+      let refereeCustomerId = existingCustomerId;
+      if (!refereeCustomerId) {
+        const upserted = await storage.upsertCustomerByPhone({
+          phone: phoneN,
+          email: input.email,
+          firstName: input.firstName,
+          lastName: input.lastName,
+          totalRevenue: 0,
+        } satisfies Partial<InsertCustomer> as InsertCustomer);
+        refereeCustomerId = upserted?.id ?? null;
+      }
+      if (refereeCustomerId) {
+        const referralSvc = await import("./referral-service");
+        await referralSvc.convertReferral({
+          code: input.referralCode.trim(),
+          refereeCustomerId,
+          refereeOrderId: createdOrderId,
+        });
+      }
+    } catch (err) {
+      logger.warn("CheckoutPipeline", "Referral conversion failed (order still committed)", {
+        orderId: createdOrderId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   await logAttempt(input, ctx, "allowed", `score:${totalScore} gate:${trackingGateStatus}`);

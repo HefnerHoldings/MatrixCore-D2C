@@ -7,6 +7,36 @@ import { logger } from "../logger";
 
 type ActionResult = { ok: boolean; subscription?: Subscription; error?: string };
 
+// Task #748 — felles enqueue av 3-stegs win-back-flow. Idempotent på
+// (subscriptionId, status='pending'). Kalles både fra cancelSubscription
+// (immediate cancel) og fra scheduler/subscription-renewals.ts når et
+// 'cancel at period end'-abonnement flippes til cancelled av period-end-
+// jobben. Holder enqueue-logikken ett sted så vi ikke får divergerende
+// tidsplaner.
+export async function enqueueWinbackFlow(subscriptionId: string, customerId: string): Promise<void> {
+  if (!subscriptionId || !customerId) return;
+  try {
+    const { db } = await import("../db");
+    const { winbackQueue } = await import("@shared/schema");
+    const { and, eq } = await import("drizzle-orm");
+    const existing = await db
+      .select({ id: winbackQueue.id })
+      .from(winbackQueue)
+      .where(and(eq(winbackQueue.subscriptionId, subscriptionId), eq(winbackQueue.status, "pending")))
+      .limit(1);
+    if (existing.length > 0) return;
+    const now = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    await db.insert(winbackQueue).values([
+      { subscriptionId, customerId, step: 1, fireAt: new Date(now + 7 * day), status: "pending", templateType: "winback_step1" },
+      { subscriptionId, customerId, step: 2, fireAt: new Date(now + 21 * day), status: "pending", templateType: "winback_step2" },
+      { subscriptionId, customerId, step: 3, fireAt: new Date(now + 45 * day), status: "pending", templateType: "winback_step3" },
+    ]);
+  } catch (err) {
+    logger.error("SubscriptionActions", `Failed to enqueue winback flow: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 function ensureInternal(sub: Subscription | undefined): Subscription | null {
   if (!sub) return null;
   if (sub.engine !== "internal") return null;
@@ -85,6 +115,18 @@ export async function cancelSubscription(id: string, opts: { atPeriodEnd: boolea
     payload: { atPeriodEnd: opts.atPeriodEnd },
     actor: opts.actor || "admin",
   });
+
+  // Task #748 — planlegg win-back-flow (3 steg) KUN når abonnementet
+  // faktisk kanselleres umiddelbart. Når kunden velger "avslutt ved
+  // periodeslutt" er abonnementet fortsatt aktivt fram til
+  // currentPeriodEnd — da hører ikke en win-back-epost hjemme. Den
+  // aktuelle enqueueringa skjer når status flippes til 'cancelled'
+  // (skjedd via period-end-jobben — se enqueueWinbackFlow-kallet i
+  // scheduler/subscription-renewals.ts etter recordRenewalOrder).
+  if (!opts.atPeriodEnd && sub.customerId) {
+    await enqueueWinbackFlow(id, sub.customerId);
+  }
+
   return { ok: true, subscription: updated };
 }
 

@@ -366,6 +366,31 @@ export function registerReviewRoutes(app: Express) {
       if (!review) {
         return res.status(404).json({ error: "Anmeldelse ikke funnet" });
       }
+      // Task #748 — utbetal 100 kr i intern kreditt for godkjent tekstanmeldelse.
+      // Idempotent på reviewId så gjentatt godkjenning ikke dobbeltkrediterer.
+      try {
+        const creditSvc = await import("../services/credit-service");
+        let customerId: string | null = null;
+        if (review.orderId) {
+          const { db } = await import("../db");
+          const { orders } = await import("@shared/schema");
+          const { eq } = await import("drizzle-orm");
+          const [order] = await db.select({ customerId: orders.customerId }).from(orders).where(eq(orders.id, review.orderId)).limit(1);
+          customerId = order?.customerId ?? null;
+        }
+        if (customerId) {
+          await creditSvc.addCredit({
+            customerId,
+            amount: creditSvc.REVIEW_TEXT_CREDIT,
+            kind: "review_text",
+            note: `Tekstanmeldelse #${review.id} godkjent`,
+            reviewId: review.id,
+            idempotent: true,
+          });
+        }
+      } catch (creditErr) {
+        logger.error("Reviews", "Kunne ikke utbetale kreditt for anmeldelse", { error: String(creditErr) });
+      }
       res.json(review);
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke godkjenne anmeldelse", { error: String(error) });
@@ -480,6 +505,29 @@ export function registerReviewRoutes(app: Express) {
           firstName: review.firstName || "Kunde",
           giftCardCode,
         }).catch(err => logger.error("Reviews", "Kunne ikke sende video-godkjennings-e-post", { error: String(err) }));
+      }
+      // Task #748 — utbetal 500 kr i intern kreditt for godkjent videoanmeldelse.
+      // Slår opp customerId via e-post (videoReviews har ikke FK til customers).
+      try {
+        const creditSvc = await import("../services/credit-service");
+        const { db } = await import("../db");
+        const { customers } = await import("@shared/schema");
+        const { eq } = await import("drizzle-orm");
+        if (review.email) {
+          const [cust] = await db.select({ id: customers.id }).from(customers).where(eq(customers.email, review.email)).limit(1);
+          if (cust?.id) {
+            await creditSvc.addCredit({
+              customerId: cust.id,
+              amount: creditSvc.REVIEW_VIDEO_CREDIT,
+              kind: "review_video",
+              note: `Videoanmeldelse #${review.id} godkjent`,
+              videoReviewId: review.id,
+              idempotent: true,
+            });
+          }
+        }
+      } catch (creditErr) {
+        logger.error("Reviews", "Kunne ikke utbetale kreditt for videoanmeldelse", { error: String(creditErr) });
       }
       res.json(review);
     } catch (error: unknown) {

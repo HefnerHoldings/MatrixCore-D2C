@@ -389,14 +389,18 @@ export async function sendReviewRequestEmail(params: {
   customerEmail: string;
   firstName: string;
   reviewUrl: string;
+  videoReviewUrl?: string;
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
+    const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+    const videoReviewUrl = params.videoReviewUrl || params.reviewUrl.replace("/anmeldelse", "/videoanmeldelse") || `${baseUrl}/videoanmeldelse`;
     const __tpl = await resolveTemplateWithDb("review_request", {
       firstName: escapeHtml(params.firstName),
       reviewUrl: params.reviewUrl,
+      videoReviewUrl,
     });
     if (!__tpl) return false;
     const { subject, html } = __tpl;
@@ -421,6 +425,9 @@ export async function sendOrderConfirmationEmail(params: {
   totalPrice: number;
   subscriptionInfo?: string;
   customerPhone?: string;
+  referralCode?: string;
+  referralUrl?: string;
+  recommendedProducts?: Array<{ name: string; price: number; url?: string }>;
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
@@ -430,6 +437,17 @@ export async function sendOrderConfirmationEmail(params: {
     const minSideUrl = params.customerPhone
       ? `${baseUrl}/min-side?phone=${encodeURIComponent(params.customerPhone)}`
       : `${baseUrl}/min-side`;
+
+    // Render anbefalte produkter som enkle linjer (1–2 stk).
+    const recommendedHtml = (params.recommendedProducts ?? [])
+      .slice(0, 2)
+      .map((p) => {
+        const label = `${escapeHtml(p.name)} — ${p.price} kr`;
+        return p.url
+          ? `<p style="margin:6px 0;color:#1C1C1C;font-size:13px"><a href="${escapeHtml(p.url)}" style="color:#C9A432;text-decoration:none">• ${label}</a></p>`
+          : `<p style="margin:6px 0;color:#1C1C1C;font-size:13px">• ${label}</p>`;
+      })
+      .join("");
 
     const __tpl = await resolveTemplateWithDb("order_confirmation", {
       firstName: escapeHtml(params.firstName),
@@ -441,6 +459,9 @@ export async function sendOrderConfirmationEmail(params: {
       totalPrice: String(params.totalPrice),
       subscriptionInfo: params.subscriptionInfo ? escapeHtml(params.subscriptionInfo) : "",
       minSideUrl,
+      referralCode: params.referralCode ? escapeHtml(params.referralCode) : "",
+      referralUrl: params.referralUrl || `${baseUrl}/verv`,
+      recommendedProducts: recommendedHtml || `<p style="margin:0;color:#999;font-size:13px">Se hele utvalget på <a href="${baseUrl}" style="color:#C9A432;text-decoration:none">betakaroten.plus</a></p>`,
     });
     if (!__tpl) return false;
     const { subject, html } = __tpl;
@@ -450,6 +471,46 @@ export async function sendOrderConfirmationEmail(params: {
     return true;
   } catch (error) {
     console.error('[Email] Failed to send order confirmation email:', error);
+    return false;
+  }
+}
+
+// Task #748 — Win-back-flow for kansellerte abonnenter. Step 1/2/3 styres
+// av samme sender med templateType-parameter; planlegges i `winback_queue`
+// og plukkes opp av processWinbackQueue.
+export async function sendWinbackEmail(params: {
+  customerEmail: string;
+  firstName: string;
+  templateType: "winback_step1" | "winback_step2" | "winback_step3";
+  reactivateUrl?: string;
+  discountAmount?: number;
+  discountCode?: string;
+}): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const baseUrl = process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+    const reactivateUrl = params.reactivateUrl || `${baseUrl}/min-side/abonnement?reaktiver=1`;
+
+    const vars: Record<string, string> = {
+      firstName: escapeHtml(params.firstName),
+      minSideUrl: `${baseUrl}/min-side`,
+      reactivateUrl,
+    };
+    if (params.templateType === "winback_step3") {
+      vars.discountAmount = String(params.discountAmount ?? 200);
+      vars.discountCode = escapeHtml(params.discountCode ?? "VELKOMMEN-TILBAKE");
+    }
+
+    const __tpl = await resolveTemplateWithDb(params.templateType, vars);
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
+
+    await logAndSend(client, { type: params.templateType, to: params.customerEmail, recipientName: params.firstName, from, subject, html });
+    console.log(`[Email] Winback ${params.templateType} sent to ${params.customerEmail}`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send winback email:', error);
     return false;
   }
 }

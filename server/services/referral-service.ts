@@ -102,13 +102,11 @@ export async function convertReferral(args: {
     return { converted: false, referrerPoints: 0, refereePoints: 0, referrerId: referral.referrerCustomerId };
   }
 
-  const program = await getActiveProgram();
-  if (!program) {
-    return { converted: false, referrerPoints: 0, refereePoints: 0, referrerId: referral.referrerCustomerId };
-  }
-
   // Marker konvertert først; hvis poeng-utdelinga svikter gir vi opp uten å
   // rulle tilbake — ledgerne er audit-able og admin kan korrigere.
+  // Task #748 — flat kreditt-utbetaling (under) er uavhengig av om et
+  // lojalitetsprogram er aktivt; vi må aldri hoppe over denne bare fordi
+  // points-systemet ikke er konfigurert.
   await db
     .update(referrals)
     .set({
@@ -119,34 +117,96 @@ export async function convertReferral(args: {
     })
     .where(eq(referrals.id, referral.id));
 
-  // Dobbel belønning — én ledger-rad per part så historikken er tydelig.
+  // Dobbel belønning i lojalitets-poeng — kun hvis et program er aktivt.
+  // Hvis ikke, hopp bare over poeng-utdelinga og fortsett med kreditt.
+  const program = await getActiveProgram();
+  if (program) {
+    try {
+      await recordEvent({
+        programId: program.programId,
+        customerId: referral.referrerCustomerId,
+        eventKind: "referral_completed",
+        points: referral.rewardPointsReferrer,
+        referralId: referral.id,
+        orderId: args.refereeOrderId,
+        note: `Verve-bonus for konvertering`,
+      });
+      await recordEvent({
+        programId: program.programId,
+        customerId: args.refereeCustomerId,
+        eventKind: "referral_signup",
+        points: referral.rewardPointsReferee,
+        referralId: referral.id,
+        orderId: args.refereeOrderId,
+        note: `Velkomst-bonus fra verve-lenke`,
+      });
+    } catch (err) {
+      logger.error("Referral", `Failed to award conversion points: ${(err as Error).message}`);
+    }
+  }
+
+  // Task #748 — verve-konvertering tildeler i tillegg 100 kr i intern
+  // kreditt til BÅDE verver og vervet kunde. Idempotent på referralId
+  // slik at gjentatte kall (eller kapp-pekere mot samme referral) ikke
+  // dobbel-bokfører beløpet i ledgeren.
   try {
-    await recordEvent({
-      programId: program.programId,
+    const creditSvc = await import("./credit-service");
+    const REFERRAL_CREDIT_KR = creditSvc.REFERRAL_CREDIT_DEFAULT;
+    await creditSvc.addCredit({
       customerId: referral.referrerCustomerId,
-      eventKind: "referral_completed",
-      points: referral.rewardPointsReferrer,
+      amount: REFERRAL_CREDIT_KR,
+      kind: "referral",
+      note: `Verve-bonus — kode ${referral.code}`,
       referralId: referral.id,
       orderId: args.refereeOrderId,
-      note: `Verve-bonus for konvertering`,
+      idempotent: true,
     });
-    await recordEvent({
-      programId: program.programId,
+    await creditSvc.addCredit({
       customerId: args.refereeCustomerId,
-      eventKind: "referral_signup",
-      points: referral.rewardPointsReferee,
+      amount: REFERRAL_CREDIT_KR,
+      kind: "referral",
+      note: `Velkomst-bonus fra verve-lenke ${referral.code}`,
       referralId: referral.id,
       orderId: args.refereeOrderId,
-      note: `Velkomst-bonus fra verve-lenke`,
+      idempotent: true,
     });
   } catch (err) {
-    logger.error("Referral", `Failed to award conversion points: ${(err as Error).message}`);
+    logger.error("Referral", `Failed to grant referral credit: ${(err as Error).message}`);
+  }
+
+  // Task #748 — verve-konvertering tildeler i tillegg 100 kr i intern
+  // kreditt til BÅDE verver og vervet kunde. Idempotent på referralId
+  // slik at gjentatte kall (eller kapp-pekere mot samme referral) ikke
+  // dobbel-bokfører beløpet i ledgeren.
+  try {
+    const creditSvc = await import("./credit-service");
+    const REFERRAL_CREDIT_KR = creditSvc.REFERRAL_CREDIT_DEFAULT;
+    await creditSvc.addCredit({
+      customerId: referral.referrerCustomerId,
+      amount: REFERRAL_CREDIT_KR,
+      kind: "referral",
+      note: `Verve-bonus — kode ${referral.code}`,
+      referralId: referral.id,
+      orderId: args.refereeOrderId,
+      idempotent: true,
+    });
+    await creditSvc.addCredit({
+      customerId: args.refereeCustomerId,
+      amount: REFERRAL_CREDIT_KR,
+      kind: "referral",
+      note: `Velkomst-bonus fra verve-lenke ${referral.code}`,
+      referralId: referral.id,
+      orderId: args.refereeOrderId,
+      idempotent: true,
+    });
+  } catch (err) {
+    logger.error("Referral", `Failed to grant referral credit: ${(err as Error).message}`);
   }
 
   return {
     converted: true,
-    referrerPoints: referral.rewardPointsReferrer,
-    refereePoints: referral.rewardPointsReferee,
+    referrerPoints: program ? referral.rewardPointsReferrer : 0,
+    refereePoints: program ? referral.rewardPointsReferee : 0,
     referrerId: referral.referrerCustomerId,
   };
 }

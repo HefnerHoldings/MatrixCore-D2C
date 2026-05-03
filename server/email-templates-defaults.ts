@@ -57,7 +57,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "order_confirmation",
     name: "Ordrebekreftelse",
     subject: "Takk for din bestilling, {{firstName}}!",
-    variables: ["firstName", "orderNumber", "productName", "productDescription", "productPrice", "shippingPrice", "totalPrice", "subscriptionInfo", "minSideUrl"],
+    variables: ["firstName", "orderNumber", "productName", "productDescription", "productPrice", "shippingPrice", "totalPrice", "subscriptionInfo", "minSideUrl", "referralCode", "referralUrl", "recommendedProducts"],
     htmlContent: `<div style="font-family:'Helvetica Neue',Arial,sans-serif;max-width:600px;margin:0 auto;overflow:hidden;border-radius:8px;background:#fff">
   <div style="background:#1C1C1C;color:#fff;position:relative">
     <div style="padding:32px 40px 24px;text-align:center;position:relative;z-index:2">
@@ -118,6 +118,17 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
       </div>
       <p style="margin:14px 0 0;font-size:11px;color:#999;text-align:center;word-break:break-all">betakaroten.plus/min-side</p>
     </div>
+    <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:22px 24px;margin-bottom:20px">
+      <p style="margin:0 0 6px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Inviter en venn — 100 kr til dere begge</p>
+      <p style="margin:0 0 14px;font-size:14px;color:#1C1C1C;line-height:1.6">
+        Del din personlige verve-kode <strong style="font-family:Georgia,serif;color:#C9A432;font-size:16px">{{referralCode}}</strong>. Når en venn handler første gang får begge <strong>100 kr i kreditt</strong>.
+      </p>
+      <div style="text-align:center"><a href="{{referralUrl}}" style="display:inline-block;background:#C9A432;color:#fff;text-decoration:none;font-size:13px;font-weight:600;letter-spacing:0.05em;padding:11px 24px;border-radius:6px">Inviter en venn →</a></div>
+    </div>
+    <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:18px 22px;margin-bottom:20px">
+      <p style="margin:0 0 10px;color:#666;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Andre liker også</p>
+      {{recommendedProducts}}
+    </div>
     <div style="background:#1C1C1C;color:#fff;border-radius:8px;padding:24px;text-align:center">
       <h3 style="margin:0 0 12px;font-size:16px;font-family:Georgia,serif;font-weight:400;color:#D4AF37">Trenger du hjelp?</h3>
       <p style="margin:0;font-size:13px;color:#aaa">support@vitapura.com | Tlf: 37 00 59 23</p>
@@ -173,23 +184,24 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   {
     type: "review_request",
     name: "Anmeldelsesforespørsel",
-    subject: "Hei {{firstName}} — hvordan går det med gløden?",
-    variables: ["firstName", "reviewUrl"],
+    subject: "Hei {{firstName}} — del din erfaring og få inntil 500 kr i kreditt",
+    variables: ["firstName", "reviewUrl", "videoReviewUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:28px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}}!</h2>
-  <p style="color:#666;line-height:1.7;margin:0 0 24px;font-size:14px">
-    Du har nå brukt Royal Tan en stund, og vi er nysgjerrige — hvordan går det med gløden? Din ærlige tilbakemelding betyr utrolig mye for oss.
+  <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+    Du har brukt Royal Tan i fire uker — vi er nysgjerrige på hva du synes. Velg formatet som passer deg, så takker vi med kreditt du kan bruke ved neste kjøp.
   </p>
-  <div style="background:#fff;border-radius:12px;padding:24px 28px;border:1px solid #e8e4de;margin-bottom:20px;text-align:center">
-    <p style="margin:0 0 14px;font-size:28px;letter-spacing:4px">⭐⭐⭐⭐⭐</p>
-    <h3 style="color:#1C1C1C;margin:0 0 6px;font-size:18px;font-weight:600;font-family:Georgia,serif">Hvordan var opplevelsen din?</h3>
-    <p style="color:#999;margin:0 0 16px;font-size:13px">Din tilbakemelding hjelper andre kunder</p>
-    <a href="{{reviewUrl}}" style="display:inline-block;background:linear-gradient(135deg,#D4AF37,#E5C76B,#D4AF37);color:#1C1C1C;padding:13px 36px;border-radius:50px;text-decoration:none;font-weight:700;font-size:14px">Skriv din anmeldelse</a>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:10px;padding:22px 24px;margin-bottom:14px">
+    <p style="margin:0 0 4px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Skriv anmeldelse — 100 kr i kreditt</p>
+    <p style="color:#555;margin:0 0 14px;font-size:13px;line-height:1.6">Bruk noen minutter på å dele din ærlige erfaring. Når anmeldelsen er godkjent, registreres <strong>100 kr i kreditt</strong> på kontoen din automatisk.</p>
+    <a href="{{reviewUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:11px 26px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.05em">Skriv anmeldelse →</a>
   </div>
-  <div style="background:#1C1C1C;border-radius:12px;padding:20px 24px">
-    <p style="color:#D4AF37;margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase">Tekstanmeldelse — 100 kr rabattkode</p>
-    <p style="color:#ccc;margin:0;font-size:13px;line-height:1.5">Del din ærlige erfaring og motta en rabattkode på <strong style="color:#D4AF37">100 kr</strong>.</p>
+  <div style="background:#1C1C1C;border-radius:10px;padding:22px 24px;color:#fff">
+    <p style="margin:0 0 4px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Spill inn videoanmeldelse — 500 kr i kreditt</p>
+    <p style="color:#ccc;margin:0 0 14px;font-size:13px;line-height:1.6">Hold opp telefonen og fortell hva du synes på 30–60 sekunder. Godkjent video gir <strong style="color:#D4AF37">500 kr i kreditt</strong>.</p>
+    <a href="{{videoReviewUrl}}" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:11px 26px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.05em">Spill inn video →</a>
   </div>
+  <p style="color:#999;font-size:11px;margin:18px 0 0;line-height:1.5">Kreditten kan brukes ved neste kjøp i kassen — den brukes ikke til abonnements-fornying.</p>
 </div>`),
   },
   {
@@ -559,6 +571,73 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Endringen gjelder fra og med din neste leveranse. Du kan endre adressen igjen når som helst på Min side.</p>
 </div>`),
   },
+  {
+    type: "winback_step1",
+    name: "Win-back steg 1 — påminnelse om verdi (dag 7)",
+    subject: "Hei {{firstName}}, vi savner deg allerede",
+    variables: ["firstName", "minSideUrl", "reactivateUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 16px;font-size:14px">
+    Du sa nylig opp abonnementet ditt — det er helt greit, og vi setter pris på tiden du har vært kunde. Vi ville bare minne om hva du går glipp av:
+  </p>
+  <ul style="color:#444;font-size:13px;line-height:1.8;margin:0 0 18px;padding-left:20px">
+    <li>Daglig betakaroten for naturlig, gylden glød</li>
+    <li>Levering rett til døra hver 30. dag — ingen påminnelser</li>
+    <li>Pause, hopp over eller endre når du vil</li>
+  </ul>
+  <div style="text-align:center;margin:18px 0">
+    <a href="{{reactivateUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Aktiver abonnementet på nytt</a>
+  </div>
+  <p style="color:#999;font-size:12px;margin:0">Du kan også styre kontoen din på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
+</div>`),
+  },
+  {
+    type: "winback_step2",
+    name: "Win-back steg 2 — sosial proof / nytt produkt (dag 21)",
+    subject: "{{firstName}}, dette sier andre etter 60 dager",
+    variables: ["firstName", "minSideUrl", "reactivateUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
+    De fleste av kundene våre rapporterer den synlige forskjellen først etter 4–6 uker — det er da betakaroten har bygget seg opp i huden.
+  </p>
+  <div style="background:#fff;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:18px 22px;margin-bottom:18px">
+    <p style="color:#1C1C1C;margin:0 0 6px;font-size:14px;font-style:italic;line-height:1.6">
+      "Tok flere uker før jeg så det selv, men nå kommenterer alle hudfargen min. Holder meg gylden hele året."
+    </p>
+    <p style="color:#999;margin:0;font-size:12px">— Maria, kunde i 9 måneder</p>
+  </div>
+  <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
+    Vi har også oppgradert formelen og pakker nå pakkene i mørkere kapsler som beskytter virkestoffene bedre.
+  </p>
+  <div style="text-align:center;margin:18px 0">
+    <a href="{{reactivateUrl}}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Prøv igjen — nye Royal Tan</a>
+  </div>
+  <p style="color:#999;font-size:12px;margin:0;text-align:center">Du finner oss alltid på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
+</div>`),
+  },
+  {
+    type: "winback_step3",
+    name: "Win-back steg 3 — rabatt-tilbud (dag 45)",
+    subject: "{{firstName}} — {{discountAmount}} kr i kreditt hvis du kommer tilbake",
+    variables: ["firstName", "discountAmount", "discountCode", "reactivateUrl", "minSideUrl"],
+    htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
+  <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
+  <p style="color:#666;line-height:1.7;margin:0 0 18px;font-size:14px">
+    Vi vil veldig gjerne ha deg tilbake. Som takk for at du har vært kunde, har vi reservert <strong>{{discountAmount}} kr i kreditt</strong> til neste bestilling.
+  </p>
+  <div style="background:#1C1C1C;color:#fff;border-radius:10px;padding:24px;margin-bottom:18px;text-align:center">
+    <p style="margin:0 0 6px;color:#D4AF37;font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase">Din kreditt</p>
+    <p style="margin:0 0 4px;font-size:36px;font-family:Georgia,serif;color:#fff">{{discountAmount}} kr</p>
+    <p style="margin:0;font-size:12px;color:#999">Bruk koden <strong style="color:#D4AF37">{{discountCode}}</strong> i kassen</p>
+  </div>
+  <div style="text-align:center;margin:18px 0">
+    <a href="{{reactivateUrl}}" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:13px 32px;border-radius:6px;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.06em;text-transform:uppercase">Hent tilbudet</a>
+  </div>
+  <p style="color:#999;font-size:11px;margin:0;text-align:center">Tilbudet er personlig og gjelder de neste 14 dagene. <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a></p>
+</div>`),
+  },
 ];
 
 export function getDefaultTemplate(type: string): DefaultTemplate | undefined {
@@ -573,10 +652,13 @@ export function interpolateTemplate(template: string, variables: Record<string, 
 
 export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   order_pending: { firstName: "Ola" },
-  order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "Royal Tan 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", subscriptionInfo: "", minSideUrl: "https://betakaroten.plus/min-side" },
+  order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "Royal Tan 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", subscriptionInfo: "", minSideUrl: "https://betakaroten.plus/min-side", referralCode: "OLA-7K2P", referralUrl: "https://betakaroten.plus/verv?code=OLA-7K2P", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Royal Tan Gold (90 kapsler) — 549 kr</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — 299 kr</p>" },
   fraud_alert: { orderId: "RT-9999", firstName: "Test", lastName: "Bruker", phone: "+47 123 45 678", email: "test@example.com", orderValue: "1599", fraudScore: "85", fraudFlags: "<li style='color:#ccc;margin:4px 0'>Mismatch mellom IP og leveringsadresse</li><li style='color:#ccc;margin:4px 0'>Nylig opprettet e-postadresse</li>" },
   abandoned_cart: { firstName: "Kari", recoveryLink: "https://betakaroten.plus/bestill?recover=abc123" },
-  review_request: { firstName: "Ola", reviewUrl: "https://betakaroten.plus/anmeldelse?token=abc123" },
+  review_request: { firstName: "Ola", reviewUrl: "https://betakaroten.plus/anmeldelse?token=abc123", videoReviewUrl: "https://betakaroten.plus/videoanmeldelse?token=abc123" },
+  winback_step1: { firstName: "Ola", minSideUrl: "https://betakaroten.plus/min-side", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1" },
+  winback_step2: { firstName: "Ola", minSideUrl: "https://betakaroten.plus/min-side", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1" },
+  winback_step3: { firstName: "Ola", discountAmount: "200", discountCode: "VELKOMMEN-TILBAKE", reactivateUrl: "https://betakaroten.plus/min-side/abonnement?reaktiver=1&kode=VELKOMMEN-TILBAKE", minSideUrl: "https://betakaroten.plus/min-side" },
   article_review: { articleTitle: "5 fordeler med betakaroten", articleExcerpt: "Betakaroten er et kraftig antioksidant som kan gi huden en naturlig gylden glød...", publishDate: "2026-04-20", sectionCount: "5", magicLinkUrl: "https://betakaroten.plus/admin/review/abc123" },
   content_plan: { monthName: "Mai", year: "2026", itemCount: "8", pillarCount: "3", researchCount: "2", adminUrl: "https://betakaroten.plus/admin?tab=autopilot" },
   portal_alert: { campaignName: "Sommer-kampanje 2026", kpiType: "CPA", actualValue: "285", threshold: "200", operatorLabel: "over", alertLabel: "ADVARSEL", alertColor: "#f59e0b" },

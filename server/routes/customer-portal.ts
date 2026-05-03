@@ -1400,6 +1400,35 @@ export function registerCustomerPortalRoutes(app: Express) {
     }
   });
 
+  // Task #748 — Intern kreditt-konto. Viser saldo + ledger til kunden.
+  // Innløsning skjer kun via kassen (server/checkout-flyten); det
+  // finnes derfor ingen redeem-endpoint her.
+  app.get("/api/customer-portal/credits", requireCustomerSession, async (req, res) => {
+    try {
+      const customerId = req.session.customerId!;
+      const creditSvc = await import("../services/credit-service");
+      const [balance, ledger] = await Promise.all([
+        creditSvc.getBalance(customerId),
+        creditSvc.listForCustomer(customerId, 100),
+      ]);
+      res.json({
+        balance,
+        currency: "NOK",
+        ledger: ledger.map((row) => ({
+          id: row.id,
+          amount: row.amount,
+          kind: row.kind,
+          note: row.note,
+          orderId: row.orderId,
+          createdAt: row.createdAt,
+        })),
+      });
+    } catch (err) {
+      logger.error("CustomerPortal", `credits fetch failed: ${(err as Error).message}`);
+      res.status(500).json({ error: "Kunne ikke hente kreditt-saldo" });
+    }
+  });
+
   app.get("/api/customer-portal/referrals", requireCustomerSession, async (req, res) => {
     try {
       const customerId = req.session.customerId!;

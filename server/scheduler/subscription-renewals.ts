@@ -266,6 +266,20 @@ export async function processSubscriptionRenewals(
           logger.warn("SubRenewals", `Billing adapter failed for order ${recorded.order.id}: ${String(err)}`);
         }
 
+        // Task #748 — periodeslutt-overgangen til 'cancelled' skjer her
+        // (recordRenewalOrder flipper status når sub.cancelAtPeriodEnd er
+        // true). Det er først NÅ kunden faktisk har mistet abonnementet,
+        // så det er det riktige tidspunktet å starte 3-stegs win-back-
+        // flowen. Helperen er idempotent på (subscriptionId, pending).
+        if (sub.cancelAtPeriodEnd && sub.customerId) {
+          try {
+            const { enqueueWinbackFlow } = await import("../services/subscription-actions");
+            await enqueueWinbackFlow(sub.id, sub.customerId);
+          } catch (err) {
+            logger.warn("SubRenewals", `Winback enqueue failed for ${sub.id}: ${String(err)}`);
+          }
+        }
+
         result.renewed += 1;
         result.totalAmountOre += orderTotalOre;
       } catch (err) {
