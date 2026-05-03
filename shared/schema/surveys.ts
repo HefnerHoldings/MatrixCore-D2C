@@ -119,6 +119,7 @@ export const surveyInvitations = pgTable(
     answeredAt: timestamp("answered_at"),
     expiresAt: timestamp("expires_at").notNull(),
     sendError: text("send_error"),
+    reminderSentAt: timestamp("reminder_sent_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
@@ -126,6 +127,7 @@ export const surveyInvitations = pgTable(
     index("survey_invitations_survey_idx").on(table.surveyId),
     index("survey_invitations_status_idx").on(table.status),
     index("survey_invitations_dispatch_idx").on(table.status, table.expiresAt),
+    index("survey_invitations_reminder_idx").on(table.status, table.sentAt, table.reminderSentAt),
   ],
 );
 export const insertSurveyInvitationSchema = createInsertSchema(surveyInvitations).omit({

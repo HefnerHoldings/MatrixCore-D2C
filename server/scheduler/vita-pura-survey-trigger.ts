@@ -225,7 +225,7 @@ export async function processVitaPuraSurveyTrigger(now: Date = new Date()): Prom
         });
         await db
           .update(surveyInvitations)
-          .set({ status: "sent" })
+          .set({ status: "sent", sentAt: new Date() })
           .where(eq(surveyInvitations.id, invitationId));
       } catch (mailErr) {
         logger.warn(TAG, "invitasjons-epost feilet", {
