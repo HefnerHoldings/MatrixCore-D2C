@@ -1,0 +1,370 @@
+import { useCallback, useMemo, useState } from "react";
+import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
+import { KampanjeDetaljDrawerOverlay, KampanjeRecord } from "./KampanjeDetaljDrawer";
+import { useOverlayParam } from "./useOverlayParam";
+import { formatNok, useAdCampaigns, useAdCreatives, useAdVariants, type AdCreative, type AdVariant, type AdCampaign } from "../../../hooks/useAdminApi";
+
+const accent = ACCENTS.pink;
+
+const PLATFORM_TAG: Record<string, string> = {
+  meta:      "bg-blue-100 text-blue-700",
+  facebook:  "bg-blue-100 text-blue-700",
+  instagram: "bg-pink-100 text-pink-700",
+  google:    "bg-amber-100 text-amber-700",
+  tiktok:    "bg-stone-200 text-stone-800",
+  email:     "bg-emerald-100 text-emerald-700",
+  sms:       "bg-violet-100 text-violet-700",
+};
+
+const FORMAT_TAG: Record<string, string> = {
+  image:    "bg-amber-100 text-amber-700",
+  carousel: "bg-rose-100 text-rose-700",
+  video:    "bg-violet-100 text-violet-700",
+  story:    "bg-pink-100 text-pink-700",
+};
+
+const PLACEHOLDER_GRADIENTS = [
+  "from-amber-200 to-orange-400",
+  "from-rose-200 to-pink-400",
+  "from-yellow-200 to-amber-400",
+  "from-fuchsia-200 to-purple-400",
+  "from-pink-200 to-rose-400",
+  "from-orange-200 to-red-400",
+  "from-lime-200 to-emerald-400",
+  "from-cyan-200 to-blue-400",
+];
+
+function gradientFor(idx: number) {
+  return PLACEHOLDER_GRADIENTS[idx % PLACEHOLDER_GRADIENTS.length];
+}
+
+function statusFromVariant(v: AdVariant | undefined): { tone: "ok" | "warn" | "crit"; label: string } {
+  if (!v) return { tone: "warn", label: "Ingen ytelse" };
+  if (v.status === "paused" || v.status === "stopped") return { tone: "crit", label: "Pauset" };
+  const ctr = v.ctr ?? 0;
+  if (ctr < 1 && (v.impressions ?? 0) > 1000) return { tone: "warn", label: "Slitt" };
+  return { tone: "ok", label: "Aktiv" };
+}
+
+function platformTag(p: string) {
+  return PLATFORM_TAG[(p || "").toLowerCase()] ?? "bg-slate-100 text-slate-700";
+}
+
+export default function Annonser() {
+  const creatives = useAdCreatives();
+  const variants = useAdVariants();
+  const campaigns = useAdCampaigns();
+
+  const campaignById = useMemo(() => {
+    const map = new Map<string, AdCampaign>();
+    (campaigns.data ?? []).forEach((c) => map.set(c.id, c));
+    return map;
+  }, [campaigns.data]);
+
+  const variantsByCreative = useMemo(() => {
+    const map = new Map<string, AdVariant[]>();
+    (variants.data ?? []).forEach((v) => {
+      const arr = map.get(v.creativeId) ?? [];
+      arr.push(v);
+      map.set(v.creativeId, arr);
+    });
+    return map;
+  }, [variants.data]);
+
+  const enriched = useMemo(() => {
+    return (creatives.data ?? []).map((c) => {
+      const list = variantsByCreative.get(c.id) ?? [];
+      const totals = list.reduce(
+        (acc, v) => ({
+          impressions: acc.impressions + (v.impressions ?? 0),
+          clicks: acc.clicks + (v.clicks ?? 0),
+          spend: acc.spend + (v.spend ?? 0),
+          revenue: acc.revenue + (v.revenue ?? 0),
+          conversions: acc.conversions + (v.conversions ?? 0),
+        }),
+        { impressions: 0, clicks: 0, spend: 0, revenue: 0, conversions: 0 },
+      );
+      const ctr = totals.impressions > 0 ? (totals.clicks / totals.impressions) * 100 : 0;
+      const roas = totals.spend > 0 ? totals.revenue / totals.spend : 0;
+      const tone = statusFromVariant(list[0]);
+      return { creative: c, totals, ctr, roas, list, tone };
+    });
+  }, [creatives.data, variantsByCreative]);
+
+  const sliterende = useMemo(() => enriched.filter((e) => e.tone.tone === "warn" || (e.ctr > 0 && e.ctr < 1.5)).slice(0, 5), [enriched]);
+  const toppRoas = useMemo(() => [...enriched].filter((e) => e.roas > 0).sort((a, b) => b.roas - a.roas).slice(0, 8), [enriched]);
+
+  const [filterFormat, setFilterFormat] = useState<string>("Alle");
+  const [filterKanal, setFilterKanal] = useState<string>("Alle");
+
+  const filtrert = useMemo(() => {
+    return enriched.filter((e) => {
+      const camp = campaignById.get(e.creative.campaignId);
+      const kanal = camp?.platform ?? "—";
+      if (filterKanal !== "Alle" && kanal !== filterKanal) return false;
+      if (filterFormat !== "Alle" && (camp?.campaignType ?? "—") !== filterFormat) return false;
+      return true;
+    });
+  }, [enriched, campaignById, filterFormat, filterKanal]);
+
+  const tilgjPlatformer = useMemo(() => Array.from(new Set((campaigns.data ?? []).map((c) => c.platform))).filter(Boolean), [campaigns.data]);
+  const tilgjFormater = useMemo(() => Array.from(new Set((campaigns.data ?? []).map((c) => c.campaignType ?? "—"))).filter(Boolean), [campaigns.data]);
+
+  const totals = useMemo(() => {
+    const all = enriched.flatMap((e) => e.list);
+    const s = all.reduce((acc, v) => ({
+      impressions: acc.impressions + (v.impressions ?? 0),
+      clicks: acc.clicks + (v.clicks ?? 0),
+      spend: acc.spend + (v.spend ?? 0),
+      revenue: acc.revenue + (v.revenue ?? 0),
+    }), { impressions: 0, clicks: 0, spend: 0, revenue: 0 });
+    return {
+      ...s,
+      ctr: s.impressions > 0 ? (s.clicks / s.impressions) * 100 : 0,
+      kostnadPerCreative: enriched.length > 0 ? s.spend / enriched.length : 0,
+      sliterAntall: sliterende.length,
+    };
+  }, [enriched, sliterende]);
+
+  const resolveKampanje = useCallback((id: string): KampanjeRecord | null => {
+    const c = campaignById.get(id);
+    if (!c) return null;
+    return { kode: c.id, navn: c.name, kanal: c.platform };
+  }, [campaignById]);
+  const [valgtKampanje, setValgtKampanje] = useOverlayParam<KampanjeRecord>("kampanje", resolveKampanje);
+
+  const isLoading = creatives.isLoading || variants.isLoading || campaigns.isLoading;
+  const isError = creatives.isError || variants.isError || campaigns.isError;
+  const isReady = creatives.isSuccess && variants.isSuccess && campaigns.isSuccess;
+
+  return (
+    <>
+    <NerveShell
+      activeHub="marked"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["Markedsføring", "Annonser"]}
+      pageTitle="Annonser"
+      pageSubtitle="Annonse-bibliotek på tvers av plattformer"
+      nav={markedNav("ann")}
+      accent={accent}
+      headerActions={
+        <>
+          <button className="text-sm border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50" data-testid="btn-upload-creative">↥ Last opp annonse</button>
+          <button className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-ai-generate-batch">◇ AI-generer batch</button>
+        </>
+      }
+    >
+      <div>
+        <div className="text-[22px] font-semibold text-slate-900">Annonser — alle aktive</div>
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-ads-summary">
+          {isLoading && "Laster annonser …"}
+          {isError && "Kunne ikke hente annonse-data."}
+          {isReady && (
+            <>
+              {enriched.length} kreative enheter på tvers av {tilgjPlatformer.length} plattformer ·
+              snitt-CTR {totals.ctr.toFixed(2)} %.
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-4 gap-4">
+        <KpiCard accent={accent} label="AKTIVE KREATIVE"
+          value={isReady ? String(enriched.length) : isError ? "—" : "…"}
+          sub={isReady ? `${tilgjPlatformer.length} plattformer` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone={isError ? "down" : "up"} icon="★" />
+        <KpiCard accent={accent} label="SLITER (CTR < 1,5 %)"
+          value={isReady ? String(totals.sliterAntall) : isError ? "—" : "…"}
+          sub="trenger ny variant"
+          delta={isError ? "feil" : "live"} deltaTone={totals.sliterAntall > 0 ? "down" : "up"} icon="!" />
+        <KpiCard accent={accent} label="GJ.SNITT-CTR"
+          value={isReady ? `${totals.ctr.toFixed(2)} %` : isError ? "—" : "…"}
+          sub={isReady ? `${formatNok(totals.impressions)} visninger` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone="neutral" icon="◎" />
+        <KpiCard accent={accent} label="SPEND-PER-CREATIVE"
+          value={isReady ? `kr ${formatNok(totals.kostnadPerCreative)}` : isError ? "—" : "…"}
+          sub={isReady ? `total kr ${formatNok(totals.spend)}` : "henter …"}
+          delta={isError ? "feil" : "live"} deltaTone="up" icon="$" />
+      </div>
+
+      {isReady ? (
+        <AiInsightRow
+          items={[
+            { tone: totals.sliterAntall > 0 ? "advarsel" : "mulighet", label: totals.sliterAntall > 0 ? "ADVARSEL" : "INFO", text: totals.sliterAntall > 0 ? `${totals.sliterAntall} annonser har CTR under 1,5 % — vurder å bytte` : "Ingen annonser med kritisk lav CTR akkurat nå", sub: totals.sliterAntall > 0 ? "Generer nye varianter via AI-creative-studio." : "Fortsett å overvåke frekvens og frekvens-tretthet." },
+            { tone: toppRoas[0] ? "mulighet" : "kritisk", label: "ANBEFALING", text: toppRoas[0] ? `«${toppRoas[0].creative.name}» har ${toppRoas[0].roas.toFixed(1)}x ROAS — skalér` : "Ingen ROAS-data registrert ennå", sub: toppRoas[0] ? `${formatNok(toppRoas[0].totals.revenue)} kr inntekt fra kr ${formatNok(toppRoas[0].totals.spend)} spend.` : "Sørg for at konverterings-pixel er aktiv." },
+          ]}
+        />
+      ) : (
+        <div className="text-[12px] text-slate-500" data-testid="text-ads-insights-pending">
+          {isError ? "Insights ikke tilgjengelig — annonse-data feilet." : "Insights venter på annonse-data …"}
+        </div>
+      )}
+
+      <div className="grid grid-cols-12 gap-4">
+      <Card
+        title="Annonse-bibliotek"
+        subtitle={isReady ? `${filtrert.length} av ${enriched.length} vist` : "Henter …"}
+        className="col-span-12"
+        action={
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="Søk annonser…"
+                className="text-[12px] border border-slate-200 rounded-md pl-7 pr-3 py-1.5 w-48 focus:outline-none focus:ring-1 focus:ring-pink-500"
+                data-testid="input-search-creatives"
+              />
+              <span className="absolute left-2 top-1.5 text-slate-400 text-[11px]">⌕</span>
+            </div>
+          </div>
+        }
+      >
+        {isReady && (
+          <div className="flex flex-wrap gap-3 mb-4">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Format</span>
+              {(["Alle", ...tilgjFormater] as string[]).map((f) => (
+                <button
+                  key={f}
+                  onClick={() => setFilterFormat(f)}
+                  className={`text-[11px] px-2.5 py-1 rounded-full border ${filterFormat === f ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                  data-testid={`chip-format-${f.toLowerCase()}`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] tracking-wider text-slate-500 uppercase mr-1">Kanal</span>
+              {(["Alle", ...tilgjPlatformer] as string[]).map((f) => (
+                <button
+                  key={f}
+                  onClick={() => setFilterKanal(f)}
+                  className={`text-[11px] px-2.5 py-1 rounded-full border ${filterKanal === f ? `${accent.soft} ${accent.text} border-transparent font-semibold` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                  data-testid={`chip-kanal-${f.toLowerCase()}`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {isLoading && <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-creatives-loading">Henter kreative …</div>}
+        {isError && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-creatives-error">Kunne ikke hente kreative.</div>}
+        {isReady && (
+          filtrert.length === 0 ? (
+            <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-creatives-empty">Ingen kreative matcher filteret.</div>
+          ) : (
+            <div className="grid grid-cols-4 gap-3">
+              {filtrert.map((e, i) => {
+                const c: AdCreative = e.creative;
+                const camp = campaignById.get(c.campaignId);
+                const tone = e.tone;
+                const kanal = camp?.platform ?? "—";
+                const format = camp?.campaignType ?? "—";
+                return (
+                  <div key={c.id} className="border border-slate-200 rounded-md overflow-hidden bg-white" data-testid={`card-creative-${i}`}>
+                    <div className={`relative aspect-video ${c.imageUrl ? "" : `bg-gradient-to-br ${gradientFor(i)}`}`}>
+                      {c.imageUrl ? (
+                        <img src={c.imageUrl} alt={c.name} className="absolute inset-0 w-full h-full object-cover" />
+                      ) : null}
+                      <span className={`absolute top-2 left-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${FORMAT_TAG[(format || "").toLowerCase()] ?? "bg-slate-100 text-slate-700"}`}>{format}</span>
+                      <span className={`absolute top-2 right-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${platformTag(kanal)}`}>{kanal}</span>
+                    </div>
+                    <div className="p-3">
+                      <div className="text-[12px] font-semibold text-slate-800 truncate" title={c.name}>{c.name}</div>
+                      <button
+                        type="button"
+                        onClick={() => camp && setValgtKampanje({ kode: camp.id, navn: camp.name, kanal: camp.platform }, camp.id)}
+                        className={`text-[10px] ${accent.text} truncate block hover:underline`}
+                        data-testid={`link-campaign-${i}`}
+                      >
+                        {camp?.name ?? "Ukjent kampanje"} →
+                      </button>
+                      <div className="flex items-center justify-between mt-2">
+                        <StatusPill tone={tone.tone}>{tone.label}</StatusPill>
+                        <span className="text-[10px] text-slate-500">Vis <span className="font-semibold text-slate-700 tabular-nums">{formatNok(e.totals.impressions)}</span></span>
+                      </div>
+                      <div className="flex items-center justify-between mt-1.5 text-[11px]">
+                        <span><span className="text-slate-500">ROAS </span><span className={`font-semibold tabular-nums ${e.roas <= 1 ? "text-rose-600" : e.roas < 3 ? "text-amber-600" : "text-emerald-600"}`}>{e.roas > 0 ? `${e.roas.toFixed(1)}x` : "—"}</span></span>
+                        <span><span className="text-slate-500">CTR </span><span className="font-semibold tabular-nums text-slate-800">{e.ctr > 0 ? `${e.ctr.toFixed(2)} %` : "—"}</span></span>
+                      </div>
+                      <div className="flex gap-1.5 mt-3">
+                        <button className="flex-1 text-[10px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50" data-testid={`btn-pause-${i}`}>▢ Pause</button>
+                        <button className={`flex-1 text-[10px] ${accent.bg} text-white rounded px-2 py-1`} data-testid={`btn-scale-${i}`}>↗ Skalér</button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        )}
+      </Card>
+      </div>
+
+      <div className="grid grid-cols-12 gap-4">
+        <Card title="Topp-annonser ROAS" subtitle="Sortert etter avkastning" className="col-span-7">
+          {isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter …</div>}
+          {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
+          {isReady && (
+            toppRoas.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-toppads-empty">Ingen ROAS-data ennå.</div>
+            ) : (
+              <>
+                <Bars
+                  data={toppRoas.map((e) => Number(e.roas.toFixed(2)))}
+                  color={accent.hex}
+                  labels={toppRoas.map((e) => e.creative.name.length > 14 ? e.creative.name.slice(0, 12) + "…" : e.creative.name)}
+                  height={180}
+                  highlight={0}
+                />
+                <div className="flex justify-between text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100">
+                  <div>Beste: <span className="font-semibold text-slate-800">{toppRoas[0].creative.name}</span> — {toppRoas[0].roas.toFixed(1)}x</div>
+                  <div>Snitt topp {toppRoas.length}: <span className="font-semibold text-slate-800">{(toppRoas.reduce((s, e) => s + e.roas, 0) / toppRoas.length).toFixed(1)}x</span></div>
+                </div>
+              </>
+            )
+          )}
+        </Card>
+
+        <Card
+          title="Sliter — bør byttes"
+          subtitle="Lav CTR eller pauset"
+          className="col-span-5"
+          action={<button className={`text-[11px] ${accent.text}`} data-testid="btn-replace-all">Bytt alle →</button>}
+        >
+          {isLoading && <div className="text-[12px] text-slate-500 py-8 text-center">Henter …</div>}
+          {isError && <div className="text-[12px] text-rose-600 py-8 text-center">Feil ved henting.</div>}
+          {isReady && (
+            sliterende.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-8 text-center" data-testid="text-trotte-empty">Ingen slitne annonser akkurat nå.</div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {sliterende.map((e, i) => (
+                  <li key={e.creative.id} className="py-2.5 flex items-center gap-3" data-testid={`row-trott-${i}`}>
+                    <div className={`w-12 h-12 rounded shrink-0 overflow-hidden ${e.creative.imageUrl ? "" : `bg-gradient-to-br ${gradientFor(i)}`}`}>
+                      {e.creative.imageUrl ? <img src={e.creative.imageUrl} alt="" className="w-full h-full object-cover" /> : null}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[12px] font-medium text-slate-800 truncate">{e.creative.name}</div>
+                      <div className="text-[10px] text-slate-500">Vis <span className="font-semibold text-slate-700 tabular-nums">{formatNok(e.totals.impressions)}</span></div>
+                    </div>
+                    <div className="text-right text-[11px] tabular-nums">
+                      <div className="text-slate-500">CTR: <span className="font-semibold text-slate-700">{e.ctr > 0 ? `${e.ctr.toFixed(2)} %` : "—"}</span></div>
+                      <div className="text-rose-600">ROAS: <span className="font-semibold">{e.roas > 0 ? `${e.roas.toFixed(1)}x` : "—"}</span></div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
+        </Card>
+      </div>
+    </NerveShell>
+    {valgtKampanje && <KampanjeDetaljDrawerOverlay record={valgtKampanje} onClose={() => setValgtKampanje(null)} />}
+    </>
+  );
+}

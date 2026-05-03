@@ -1,12 +1,142 @@
+import { useMemo, useState } from "react";
+import { useToast } from "@/hooks/use-toast";
+
 type StepState = "done" | "active" | "todo";
-const steps: { id: number; label: string; glyph: string; state: StepState }[] = [
-  { id: 1, label: "Koble Shopify",       glyph: "●", state: "active" },
-  { id: 2, label: "Importer produkter",  glyph: "◯", state: "todo"   },
-  { id: 3, label: "Sett brand",          glyph: "◯", state: "todo"   },
-  { id: 4, label: "Inviter team",        glyph: "◯", state: "todo"   },
+
+type StepDef = {
+  id: number;
+  label: string;
+  glyph: string;
+  title: string;
+  description: string;
+  nextLabel: string;
+};
+
+const STEP_DEFS: StepDef[] = [
+  {
+    id: 1,
+    label: "Koble Shopify",
+    glyph: "●",
+    title: "Koble Shopify-butikken din",
+    description:
+      "Vi henter produkter, ordre og kunder direkte fra Shopify. Du finner Admin-API-token under Apps → Develop apps i din Shopify-konto.",
+    nextLabel: "Neste — Importer produkter →",
+  },
+  {
+    id: 2,
+    label: "Importer produkter",
+    glyph: "◯",
+    title: "Importer produktene dine",
+    description:
+      "Vi henter alle aktive produkter fra Shopify og speiler dem inn i MatrixCORE. Du kan velge hva som skal synkroniseres automatisk videre.",
+    nextLabel: "Neste — Sett brand →",
+  },
+  {
+    id: 3,
+    label: "Sett brand",
+    glyph: "◯",
+    title: "Velg brand-uttrykk",
+    description:
+      "Last opp logo, velg hovedfarge og typografi. MatrixCORE bruker dette i e-post-maler, kvitteringer og kundeportalen.",
+    nextLabel: "Neste — Inviter team →",
+  },
+  {
+    id: 4,
+    label: "Inviter team",
+    glyph: "◯",
+    title: "Inviter team-medlemmene dine",
+    description:
+      "Legg til kollegaer på e-post og gi dem rolle (admin, kundeservice eller markedsføring). De får invitasjon med engangslenke.",
+    nextLabel: "Fullfør oppsett →",
+  },
 ];
 
 export default function OnboardingVeiviser() {
+  const { toast } = useToast();
+  const [activeStep, setActiveStep] = useState(1);
+  const [completed, setCompleted] = useState<number[]>([]);
+  const [shopifyDomain, setShopifyDomain] = useState("royal-tan.myshopify.com");
+  const [adminToken, setAdminToken] = useState("EKSEMPEL-TOKEN-IKKE-EKTE");
+  const webhookUrl = "https://api.eksempel.no/webhooks/shopify-orders-create";
+
+  type ConnState = "idle" | "testing" | "ok" | "error";
+  const [conn, setConn] = useState<ConnState>("ok");
+
+  const stepStates: Record<number, StepState> = useMemo(() => {
+    const result: Record<number, StepState> = {} as Record<number, StepState>;
+    for (const s of STEP_DEFS) {
+      if (completed.includes(s.id)) result[s.id] = "done";
+      else if (s.id === activeStep) result[s.id] = "active";
+      else result[s.id] = "todo";
+    }
+    return result;
+  }, [activeStep, completed]);
+
+  const current = STEP_DEFS.find((s) => s.id === activeStep) ?? STEP_DEFS[0];
+  const progressPct = Math.round(
+    ((completed.length + (completed.includes(activeStep) ? 0 : 0.5)) / STEP_DEFS.length) * 100,
+  );
+
+  const goToStep = (id: number) => {
+    if (id < 1 || id > STEP_DEFS.length) return;
+    setActiveStep(id);
+  };
+
+  const handleTestConnection = () => {
+    if (!shopifyDomain.trim() || !adminToken.trim()) {
+      setConn("error");
+      toast({
+        title: "Mangler felt",
+        description: "Fyll inn både domene og admin-token før du tester.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setConn("testing");
+    setTimeout(() => {
+      setConn("ok");
+      toast({
+        title: "Tilkobling OK",
+        description: "Fant 1 600 produkter og 248 ordre i Shopify-butikken.",
+      });
+    }, 700);
+  };
+
+  const handleNext = () => {
+    if (activeStep === 1 && conn !== "ok") {
+      toast({
+        title: "Test tilkoblingen først",
+        description: "Vi må verifisere Shopify-tilkoblingen før vi går videre.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setCompleted((prev) => (prev.includes(activeStep) ? prev : [...prev, activeStep]));
+    if (activeStep === STEP_DEFS.length) {
+      toast({
+        title: "Onboarding fullført",
+        description: "Du er klar til å bruke MatrixCORE.",
+      });
+      return;
+    }
+    goToStep(activeStep + 1);
+  };
+
+  const handleBack = () => {
+    if (activeStep === 1) {
+      toast({ title: "Du er på første steg" });
+      return;
+    }
+    goToStep(activeStep - 1);
+  };
+
+  const handleSkip = () => {
+    toast({
+      title: "Hoppet over for nå",
+      description: "Du kan fortsette oppsettet senere fra MatrixCORE-dashbordet.",
+    });
+  };
+
   return (
     <div className="min-h-screen flex bg-white" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
       <aside className="w-[320px] shrink-0 bg-slate-50 border-r border-slate-200 flex flex-col">
@@ -18,12 +148,16 @@ export default function OnboardingVeiviser() {
           </div>
         </div>
         <nav className="flex-1 px-4 py-6 space-y-1.5">
-          {steps.map((s) => {
-            const active = s.state === "active";
-            const done = s.state === "done";
+          {STEP_DEFS.map((s) => {
+            const state = stepStates[s.id];
+            const active = state === "active";
+            const done = state === "done";
+            const glyph = done ? "✓" : active ? "●" : "◯";
             return (
               <button
                 key={s.id}
+                type="button"
+                onClick={() => goToStep(s.id)}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-left text-sm transition ${
                   active ? "bg-white border border-slate-200 shadow-sm font-semibold text-slate-900"
                   : done ? "text-slate-700 hover:bg-white"
@@ -35,7 +169,7 @@ export default function OnboardingVeiviser() {
                   done ? "bg-emerald-100 text-emerald-700"
                   : active ? "bg-slate-900 text-white"
                   : "bg-slate-200 text-slate-400"
-                }`}>{s.glyph}</span>
+                }`}>{glyph}</span>
                 <span className="flex-1">{s.label}</span>
                 <span className="text-[10px] tabular-nums text-slate-400">Steg {s.id}</span>
               </button>
@@ -47,74 +181,179 @@ export default function OnboardingVeiviser() {
 
       <main className="flex-1 flex flex-col">
         <div className="flex-1 max-w-[640px] w-full mx-auto px-10 py-12">
-          <div className="text-[11px] tracking-wider text-slate-500 uppercase">Steg 1 av 4</div>
-          <h1 className="text-[28px] font-semibold text-slate-900 mt-1" data-testid="text-step-title">Koble Shopify-butikken din</h1>
-          <p className="text-sm text-slate-500 mt-2 leading-relaxed">
-            Vi henter produkter, ordre og kunder direkte fra Shopify. Du finner Admin-API-token under
-            <span className="font-mono"> Apps {"→"} Develop apps</span> i din Shopify-konto.
-          </p>
+          <div className="text-[11px] tracking-wider text-slate-500 uppercase" data-testid="text-step-counter">
+            Steg {current.id} av {STEP_DEFS.length}
+          </div>
+          <h1 className="text-[28px] font-semibold text-slate-900 mt-1" data-testid="text-step-title">{current.title}</h1>
+          <p className="text-sm text-slate-500 mt-2 leading-relaxed">{current.description}</p>
 
           <div className="mt-6">
             <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1.5">
               <span>Fremdrift</span>
-              <span className="tabular-nums">25 %</span>
+              <span className="tabular-nums" data-testid="text-progress">{progressPct} %</span>
             </div>
             <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-              <div className="h-full bg-slate-900" style={{ width: "25%" }} />
+              <div className="h-full bg-slate-900 transition-all" style={{ width: `${progressPct}%` }} />
             </div>
           </div>
 
-          <div className="mt-8 space-y-5">
-            <div>
-              <label className="text-[12px] font-medium text-slate-700">Shopify-domene</label>
-              <input
-                type="text"
-                defaultValue="royal-tan.myshopify.com"
-                className="mt-1.5 w-full text-sm border border-slate-200 rounded-md px-3 py-2 font-mono focus:outline-none focus:ring-1 focus:ring-slate-900"
-                data-testid="input-shopify-domene"
-              />
-              <div className="text-[11px] text-slate-500 mt-1">Bruk fullt myshopify.com-domene — ikke det offentlige.</div>
-            </div>
+          {current.id === 1 && (
+            <div className="mt-8 space-y-5" data-testid="panel-step-1">
+              <div>
+                <label className="text-[12px] font-medium text-slate-700">Shopify-domene</label>
+                <input
+                  type="text"
+                  value={shopifyDomain}
+                  onChange={(e) => { setShopifyDomain(e.target.value); setConn("idle"); }}
+                  className="mt-1.5 w-full text-sm border border-slate-200 rounded-md px-3 py-2 font-mono focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  data-testid="input-shopify-domene"
+                />
+                <div className="text-[11px] text-slate-500 mt-1">Bruk fullt myshopify.com-domene — ikke det offentlige.</div>
+              </div>
 
-            <div>
-              <label className="text-[12px] font-medium text-slate-700">Admin-API-token</label>
-              <input
-                type="password"
-                defaultValue="EKSEMPEL-TOKEN-IKKE-EKTE"
-                className="mt-1.5 w-full text-sm border border-slate-200 rounded-md px-3 py-2 font-mono focus:outline-none focus:ring-1 focus:ring-slate-900"
-                data-testid="input-admin-token"
-              />
-              <div className="text-[11px] text-slate-500 mt-1">Lim inn Admin-API-token fra Shopify-appen din.</div>
-            </div>
+              <div>
+                <label className="text-[12px] font-medium text-slate-700">Admin-API-token</label>
+                <input
+                  type="password"
+                  value={adminToken}
+                  onChange={(e) => { setAdminToken(e.target.value); setConn("idle"); }}
+                  className="mt-1.5 w-full text-sm border border-slate-200 rounded-md px-3 py-2 font-mono focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  data-testid="input-admin-token"
+                />
+                <div className="text-[11px] text-slate-500 mt-1">Lim inn Admin-API-token fra Shopify-appen din.</div>
+              </div>
 
-            <div>
-              <label className="text-[12px] font-medium text-slate-700">Webhook-URL</label>
-              <input
-                type="text"
-                readOnly
-                value="https://api.eksempel.no/webhooks/shopify-orders-create"
-                className="mt-1.5 w-full text-[12px] border border-slate-200 rounded-md px-3 py-2 font-mono bg-slate-50 text-slate-600"
-                data-testid="input-webhook-url"
-              />
-              <div className="text-[11px] text-slate-500 mt-1">Kopier denne inn i Shopify under Notifications {"→"} Webhooks.</div>
-            </div>
+              <div>
+                <label className="text-[12px] font-medium text-slate-700">Webhook-URL</label>
+                <input
+                  type="text"
+                  readOnly
+                  value={webhookUrl}
+                  className="mt-1.5 w-full text-[12px] border border-slate-200 rounded-md px-3 py-2 font-mono bg-slate-50 text-slate-600"
+                  data-testid="input-webhook-url"
+                />
+                <div className="text-[11px] text-slate-500 mt-1">Kopier denne inn i Shopify under Notifications → Webhooks.</div>
+              </div>
 
-            <div className="flex items-center gap-3 pt-2">
-              <button className="text-sm border border-slate-300 rounded-md px-3.5 py-2 hover:bg-slate-50" data-testid="btn-test-tilkobling">Test tilkobling</button>
-              <div className="flex items-center gap-2 text-[12px] text-emerald-700" data-testid="status-tilkobling">
-                <span className="w-5 h-5 rounded-full bg-emerald-100 grid place-items-center text-[10px]">✓</span>
-                <span>Tilkoblet — fant <span className="font-semibold tabular-nums">1 600</span> produkter, <span className="font-semibold tabular-nums">248</span> ordre</span>
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={handleTestConnection}
+                  disabled={conn === "testing"}
+                  className="text-sm border border-slate-300 rounded-md px-3.5 py-2 hover:bg-slate-50 disabled:opacity-60"
+                  data-testid="btn-test-tilkobling"
+                >
+                  {conn === "testing" ? "Tester…" : "Test tilkobling"}
+                </button>
+                {conn === "ok" && (
+                  <div className="flex items-center gap-2 text-[12px] text-emerald-700" data-testid="status-tilkobling">
+                    <span className="w-5 h-5 rounded-full bg-emerald-100 grid place-items-center text-[10px]">✓</span>
+                    <span>Tilkoblet — fant <span className="font-semibold tabular-nums">1 600</span> produkter, <span className="font-semibold tabular-nums">248</span> ordre</span>
+                  </div>
+                )}
+                {conn === "error" && (
+                  <div className="flex items-center gap-2 text-[12px] text-red-700" data-testid="status-tilkobling">
+                    <span className="w-5 h-5 rounded-full bg-red-100 grid place-items-center text-[10px]">✕</span>
+                    <span>Tilkobling feilet — sjekk domene og token.</span>
+                  </div>
+                )}
+                {conn === "idle" && (
+                  <div className="flex items-center gap-2 text-[12px] text-slate-500" data-testid="status-tilkobling">
+                    <span className="w-5 h-5 rounded-full bg-slate-100 grid place-items-center text-[10px]">·</span>
+                    <span>Ikke testet enda.</span>
+                  </div>
+                )}
               </div>
             </div>
-          </div>
+          )}
+
+          {current.id === 2 && (
+            <div className="mt-8 space-y-3 text-sm text-slate-700" data-testid="panel-step-2">
+              <div className="border border-slate-200 rounded-md px-4 py-3 flex items-center justify-between">
+                <span>Aktive produkter</span>
+                <span className="font-mono tabular-nums font-semibold">1 600</span>
+              </div>
+              <div className="border border-slate-200 rounded-md px-4 py-3 flex items-center justify-between">
+                <span>Varianter</span>
+                <span className="font-mono tabular-nums font-semibold">3 240</span>
+              </div>
+              <div className="border border-slate-200 rounded-md px-4 py-3 flex items-center justify-between">
+                <span>Bilder</span>
+                <span className="font-mono tabular-nums font-semibold">5 980</span>
+              </div>
+              <p className="text-[12px] text-slate-500 pt-1">
+                Trykk "Neste" for å starte importen. Den fortsetter i bakgrunnen.
+              </p>
+            </div>
+          )}
+
+          {current.id === 3 && (
+            <div className="mt-8 space-y-5 text-sm" data-testid="panel-step-3">
+              <div>
+                <label className="text-[12px] font-medium text-slate-700">Brand-navn</label>
+                <input
+                  type="text"
+                  defaultValue="Royal Tan"
+                  className="mt-1.5 w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  data-testid="input-brand-navn"
+                />
+              </div>
+              <div>
+                <label className="text-[12px] font-medium text-slate-700">Hovedfarge</label>
+                <input
+                  type="text"
+                  defaultValue="#0F172A"
+                  className="mt-1.5 w-full text-sm border border-slate-200 rounded-md px-3 py-2 font-mono focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  data-testid="input-brand-farge"
+                />
+              </div>
+            </div>
+          )}
+
+          {current.id === 4 && (
+            <div className="mt-8 space-y-3 text-sm" data-testid="panel-step-4">
+              <label className="text-[12px] font-medium text-slate-700">E-post til kollega</label>
+              <input
+                type="email"
+                placeholder="navn@firma.no"
+                className="w-full text-sm border border-slate-200 rounded-md px-3 py-2 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                data-testid="input-team-epost"
+              />
+              <p className="text-[12px] text-slate-500">
+                Du kan invitere flere senere fra Innstillinger → Team.
+              </p>
+            </div>
+          )}
         </div>
 
         <footer className="border-t border-slate-200 bg-white">
           <div className="max-w-[640px] mx-auto px-10 py-4 flex items-center justify-between">
-            <button className="text-[12px] text-slate-500 hover:text-slate-800 hover:underline" data-testid="link-hopp-over">Hopp over for nå</button>
+            <button
+              type="button"
+              onClick={handleSkip}
+              className="text-[12px] text-slate-500 hover:text-slate-800 hover:underline"
+              data-testid="link-hopp-over"
+            >
+              Hopp over for nå
+            </button>
             <div className="flex items-center gap-2">
-              <button className="text-sm border border-slate-200 rounded-md px-3.5 py-2 hover:bg-slate-50" data-testid="btn-tilbake">Tilbake</button>
-              <button className="text-sm bg-slate-900 text-white rounded-md px-4 py-2 hover:bg-black" data-testid="btn-neste">Neste — Importer produkter {"→"}</button>
+              <button
+                type="button"
+                onClick={handleBack}
+                disabled={activeStep === 1}
+                className="text-sm border border-slate-200 rounded-md px-3.5 py-2 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                data-testid="btn-tilbake"
+              >
+                Tilbake
+              </button>
+              <button
+                type="button"
+                onClick={handleNext}
+                className="text-sm bg-slate-900 text-white rounded-md px-4 py-2 hover:bg-black"
+                data-testid="btn-neste"
+              >
+                {current.nextLabel}
+              </button>
             </div>
           </div>
         </footer>

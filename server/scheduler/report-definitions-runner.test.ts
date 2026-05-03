@@ -214,12 +214,16 @@ for (const ds of REPORT_DATA_SOURCES) {
 // treffer DB-en når dataSource er ukjent eller mangler. Selve den
 // happy-path-rendringen (CSV/HTML/PDF) krever DB-tilgang og dekkes av
 // integration-suiten under (`*.integration.test.ts`).
+// Task #654 — "seo" og "ai_pulse" er nå gyldige; bruk en verdi som
+// garantert ikke matcher noen registry-oppføring (samme mønster som
+// `generateReportRows`-testen lenger ned).
 test("__testApi.generateReportPreview kaster på ukjent dataSource", async () => {
+  const unknownSource = "totally_made_up";
   await assert.rejects(
-    () => __testApi.generateReportPreview({ dataSource: "seo", format: "csv" }),
+    () => __testApi.generateReportPreview({ dataSource: unknownSource, format: "csv" }),
     (err: Error) => {
       assert.match(err.message, /Ukjent datakilde/);
-      assert.match(err.message, /seo/);
+      assert.match(err.message, new RegExp(unknownSource));
       for (const supported of REPORT_DATA_SOURCES) {
         assert.match(err.message, new RegExp(supported));
       }

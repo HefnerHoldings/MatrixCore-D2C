@@ -13,7 +13,7 @@ const accent = ACCENTS.emerald;
 type EventStatus = "ok" | "warn" | "crit";
 
 function statusBucket(status: string): EventStatus {
-  const s = status.toLowerCase();
+  const s = (status ?? "").toLowerCase();
   if (s === "completed" || s === "success" || s === "ok") return "ok";
   if (s === "failed" || s === "error") return "crit";
   return "warn";

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, real } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, real, foreignKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { articles, categories, users, keywordSuggestions } from "./core";
@@ -697,7 +697,10 @@ export interface BlueprintOutlineSection {
 
 export const articleBlueprints = pgTable("article_blueprints", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  contentPlanItemId: varchar("content_plan_item_id").references(() => contentPlanItems.id, { onDelete: "cascade" }).notNull(),
+  // Eksplisitt FK-navn under PostgreSQL-grensa på 63 tegn — auto-navnet
+  // `article_blueprints_content_plan_item_id_content_plan_items_id_fk`
+  // er 65 tegn og blir trunkert, så drizzle-kit havner i en drift-loop.
+  contentPlanItemId: varchar("content_plan_item_id").notNull(),
   articleId: varchar("article_id").references(() => articles.id, { onDelete: "set null" }),
   parentBlueprintId: varchar("parent_blueprint_id"),
   variantLabel: text("variant_label"),
@@ -732,6 +735,11 @@ export const articleBlueprints = pgTable("article_blueprints", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
+  foreignKey({
+    columns: [table.contentPlanItemId],
+    foreignColumns: [contentPlanItems.id],
+    name: "article_blueprints_plan_item_fk",
+  }).onDelete("cascade"),
   index("article_blueprints_plan_item_idx").on(table.contentPlanItemId),
   index("article_blueprints_article_idx").on(table.articleId),
   index("article_blueprints_status_idx").on(table.status),

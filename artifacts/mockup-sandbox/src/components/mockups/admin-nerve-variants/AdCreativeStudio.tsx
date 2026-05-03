@@ -259,7 +259,7 @@ export default function AdCreativeStudio() {
                           <img src={v.imageUrl || cre?.imageUrl || ""} alt="" className="absolute inset-0 w-full h-full object-cover" />
                         )}
                         <span className={`absolute top-2 left-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded ${PLATFORM_TAG[platform.toLowerCase()] ?? "bg-slate-100 text-slate-700"}`}>{platform}</span>
-                        <span className="absolute top-2 right-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded bg-white/85 text-slate-700">ROAS {(v.roas ?? 0).toFixed(1)}x</span>
+                        <span className="absolute top-2 right-2 text-[9px] font-mono tracking-wider px-1.5 py-0.5 rounded bg-white/85 text-slate-700">ROAS {(typeof v.roas === "number" ? v.roas : 0).toFixed(1)}x</span>
                         {!(v.imageUrl || cre?.imageUrl) && <div className="px-3 text-center text-white text-[12px] font-semibold drop-shadow leading-tight">{overlayText}</div>}
                       </div>
                       <div className="p-3">

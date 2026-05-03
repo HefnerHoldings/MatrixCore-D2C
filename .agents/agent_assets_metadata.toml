@@ -59,3 +59,9 @@ id = "ReSt4JURh0NlUodLifhsA"
 uri = "file://docs/architecture/fraud-detection-behavior-research.md"
 type = "text"
 title = "Svindeloppdaging — adferd + checkout-tiltak (forskningsnotat)"
+
+[[outputs]]
+id = "V8d6MHWuYusp57Befb5XD"
+uri = "file://.local/analyse-admin-og-konvertering-2026.md"
+type = "text"
+title = "Analyse: matrixCORE admin, abonnement, landingssider og konvertering — mai 2026"

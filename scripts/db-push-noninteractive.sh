@@ -73,4 +73,84 @@ EOSQL
 
 pre_push_data_cleanup
 
-exec python3 "$SCRIPT_DIR/db-push-pty.py" "$@"
+# Task #745: gjør schema-sync helt stille på kosmetisk drift, men la
+# reelle endringer skinne tydelig.
+#
+# drizzle-kit v0.31.4 har en kjent diff-bug der den alltid re-emitterer
+# SET DEFAULT for array- og jsonb-kolonner selv om Postgres allerede har
+# eksakt samme default-uttrykk. ~50 slike ALTER-statements har derfor
+# støyet ved hver `db:push`. De er idempotente no-ops, men de skjulte
+# faktiske drift-hendelser.
+#
+# Strategi:
+#  1. Kjør drizzle-kit via pty-wrapperen med --verbose, men FANG hele
+#     output i en tempfil i stedet for å streame den til terminalen.
+#  2. Etterpå klassifiserer vi hver emitterte statement med et SNEVERT
+#     mønster som kun matcher de kjente false-positivene (verdier som
+#     starter med '{' og slutter med '}' — array- og jsonb-objekt-
+#     literaler). En reell default-endring til f.eks. `'pending'::text`
+#     eller `0::int` matcher ikke og rapporteres som reell drift.
+#  3. Vi printer en kort statuslinje når DB er ren, eller listen over
+#     reelle endringer hvis noe har endret seg.
+#  4. Hvis drizzle-kit feiler (non-zero exit), dumper vi hele rå-output
+#     slik at utvikler kan diagnostisere — vi vil aldri svelge feil.
+LOG=$(mktemp -t db-push.XXXXXX.log)
+SNAPSHOT=$(mktemp -t db-push-defaults.XXXXXX.json)
+trap 'rm -f "$LOG" "$SNAPSHOT"' EXIT
+
+# Snapshot ALLE kolonne-defaults FØR vi kjører drizzle-kit. Filteret
+# bruker dette for å avgjøre om en SET DEFAULT-statement er kosmetisk
+# (DB hadde allerede samme verdi -> drizzle-kit diff-bug) eller reell
+# (verdien faktisk endret seg). Å querye etter push ville feilaktig
+# matche, fordi push allerede har applisert den nye verdien.
+if [ -n "${DATABASE_URL:-}" ] && command -v psql >/dev/null 2>&1; then
+  psql "$DATABASE_URL" -At <<'EOSQL' >"$SNAPSHOT" 2>/dev/null || echo "{}" >"$SNAPSHOT"
+SELECT json_object_agg(
+  c.relname || '.' || a.attname,
+  pg_get_expr(d.adbin, d.adrelid)
+)
+FROM pg_attrdef d
+JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+JOIN pg_class c ON c.oid = d.adrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public';
+EOSQL
+  # psql med tom resultatrad kan returnere blank linje -> normaliser
+  if ! [ -s "$SNAPSHOT" ] || [ "$(head -c1 "$SNAPSHOT")" != "{" ]; then
+    echo "{}" >"$SNAPSHOT"
+  fi
+else
+  echo "{}" >"$SNAPSHOT"
+fi
+
+set +e
+python3 "$SCRIPT_DIR/db-push-pty.py" "$@" >"$LOG" 2>&1
+RC=$?
+set -e
+
+if [ "$RC" -ne 0 ]; then
+  # Drizzle feilet: dump rå-loggen så feilen kan diagnostiseres, og
+  # propager statusen videre.
+  cat "$LOG"
+  echo "[db-push] FEIL: drizzle-kit avsluttet med exit-kode $RC." >&2
+  exit "$RC"
+fi
+
+# Suksess: la db-push-filter klassifisere statementene semantisk
+# mot pre-push-snapshotet. Filteret returnerer non-zero hvis loggen
+# tydeligvis inneholder DDL som ikke kan parses (fail-open).
+#
+# Bare send --pre-defaults når vi faktisk har et brukbart, ikke-tomt
+# snapshot. Hvis psql ikke er tilgjengelig (f.eks. minimal CI-image)
+# eller DATABASE_URL mangler, faller filteret tilbake til den smale
+# syntaks-baserte allow-listen i stedet for å se på en tom DB som
+# "alle defaults er nye = alle er reelle".
+SNAP_CONTENT=$(cat "$SNAPSHOT" 2>/dev/null || echo "{}")
+if [ "$SNAP_CONTENT" != "{}" ] && [ -n "$SNAP_CONTENT" ]; then
+  python3 "$SCRIPT_DIR/db-push-filter.py" --pre-defaults "$SNAPSHOT" "$LOG"
+else
+  python3 "$SCRIPT_DIR/db-push-filter.py" "$LOG"
+fi
+FILTER_RC=$?
+
+exit "$FILTER_RC"
