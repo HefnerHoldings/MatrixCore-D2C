@@ -87,6 +87,32 @@ export async function ensureLiveShoppingTables(): Promise<void> {
   return ensurePromise;
 }
 
+export type PspRow = {
+  provider?: string | null;
+  config?: Record<string, unknown> | null;
+};
+
+/**
+ * Ren beslutnings-helper: gitt aktive PSP-rader, returner true hvis
+ * minst én av dem kvalifiserer som "live-shopping-klar". Vipps er
+ * alltid OK; Stripe er OK fordi PSP-en er default Apple Pay-klar når
+ * domenet er verifisert. Eksportert separat slik at den kan testes
+ * uten DB.
+ */
+export function pspRowsSupportLiveShopping(rows: readonly PspRow[]): boolean {
+  for (const row of rows) {
+    if (row.provider === "vipps") return true;
+    if (row.provider === "stripe") {
+      const cfg = row.config ?? {};
+      if (cfg && (cfg.applePay === true || cfg.apple_pay === true || cfg.wallets === true)) {
+        return true;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * En front kan kun aktivere live_shopping hvis den har minst én
  * Vipps- eller Apple Pay-PSP konfigurert. Apple Pay kommer via
@@ -98,17 +124,6 @@ export async function frontHasLiveShoppingPsp(frontId: string): Promise<boolean>
     SELECT provider, config FROM payment_providers
     WHERE (front_id = ${frontId} OR front_id IS NULL) AND is_active = true
   `);
-  for (const r of (rows as { rows?: unknown[] }).rows ?? (rows as unknown as unknown[])) {
-    const row = r as { provider?: string; config?: Record<string, unknown> | null };
-    if (row.provider === "vipps") return true;
-    if (row.provider === "stripe") {
-      const cfg = row.config ?? {};
-      if (cfg && (cfg.applePay === true || cfg.apple_pay === true || cfg.wallets === true)) {
-        return true;
-      }
-      // Stripe-PSP er default Apple Pay-klar når domain er verifisert.
-      return true;
-    }
-  }
-  return false;
+  const list = ((rows as { rows?: unknown[] }).rows ?? (rows as unknown as unknown[])) as PspRow[];
+  return pspRowsSupportLiveShopping(list);
 }
