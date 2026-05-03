@@ -53,6 +53,42 @@ interface RedAlert {
   detail: string;
 }
 
+interface DesignProgressFrontRow {
+  frontId: string;
+  frontName: string;
+  total: number;
+  configured: number;
+  placeholder: number;
+  percent: number;
+}
+
+interface DesignProgressAggregate {
+  overallPercent: number;
+  totalFronts: number;
+  // Topp-N (3) fronter som mangler mest design — sortert lavest %, så
+  // høyest antall placeholder-slots. Fronter uten registrerte slots
+  // utelates (ingen meningsfull "mangler"-melding).
+  topMissing: Array<{ frontName: string; percent: number; placeholder: number; total: number }>;
+  byFrontId: Record<string, DesignProgressFrontRow>;
+}
+
+/**
+ * Per-front-scoped design-fremdrift som lagres på rapport og persisteres
+ * i automation_runs.details. Konsernvisning (overallPercent + topMissing)
+ * fylles KUN ut for default-fronten (admin/superadmin-konteksten); for
+ * partner-fronter er disse `null`/`[]` slik at andre fronters navn og
+ * status aldri lekker til partner-mottakere via e-post eller historikk.
+ */
+interface DesignProgressForReport {
+  ownPercent: number | null;
+  ownTotal: number;
+  ownConfigured: number;
+  ownPlaceholder: number;
+  overallPercent: number | null;
+  totalFronts: number;
+  topMissing: Array<{ frontName: string; percent: number; placeholder: number; total: number }>;
+}
+
 interface FrontReport {
   frontId: string;
   frontName: string;
@@ -63,6 +99,7 @@ interface FrontReport {
   flowRuns: FlowRunCounts;
   hypotheses: HypothesisRow[];
   alerts: RedAlert[];
+  designProgress: DesignProgressForReport;
   isQuiet: boolean;
 }
 
@@ -97,12 +134,84 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/**
+ * Aggregerer design-fremdrift på samme måte som
+ * GET /api/admin/design-progress (gjenbruker `summarizeFrontProgress` +
+ * `aggregateOverallPercent`). Kjøres én gang per nattrapport-runde slik
+ * at hver front-rapport får samme tall uten ekstra DB-spørringer ved
+ * render.
+ */
+async function aggregateDesignProgress(): Promise<DesignProgressAggregate> {
+  const { db } = await import("../db");
+  const { eq, inArray } = await import("drizzle-orm");
+  const { fronts, frontDesignProgress } = await import("@shared/schema");
+  const { summarizeFrontProgress, aggregateOverallPercent } = await import(
+    "../services/design-progress-scanner"
+  );
+
+  const allFronts = await db.select({
+    id: fronts.id,
+    name: fronts.name,
+  }).from(fronts).where(eq(fronts.isActive, true));
+
+  const rows = allFronts.length
+    ? await db.select({
+        frontId: frontDesignProgress.frontId,
+        surface: frontDesignProgress.surface,
+        slotId: frontDesignProgress.slotId,
+        status: frontDesignProgress.status,
+      }).from(frontDesignProgress)
+        .where(inArray(frontDesignProgress.frontId, allFronts.map((f) => f.id)))
+    : [];
+
+  const byFront = new Map<string, { surface: string; slotId: string; status: "configured" | "placeholder" }[]>();
+  for (const r of rows) {
+    const arr = byFront.get(r.frontId) ?? [];
+    const status: "configured" | "placeholder" =
+      r.status === "configured" ? "configured" : "placeholder";
+    arr.push({ surface: r.surface, slotId: r.slotId, status });
+    byFront.set(r.frontId, arr);
+  }
+
+  const summaries = allFronts.map((f) => {
+    const s = summarizeFrontProgress(f.id, byFront.get(f.id) ?? []);
+    return { ...s, frontName: f.name };
+  });
+  const overallPercent = aggregateOverallPercent(summaries);
+
+  const topMissing = summaries
+    .filter((s) => s.total > 0 && s.placeholder > 0)
+    .sort((a, b) => a.percent - b.percent || b.placeholder - a.placeholder)
+    .slice(0, 3)
+    .map((s) => ({
+      frontName: s.frontName,
+      percent: s.percent,
+      placeholder: s.placeholder,
+      total: s.total,
+    }));
+
+  const byFrontId: Record<string, DesignProgressFrontRow> = {};
+  for (const s of summaries) {
+    byFrontId[s.frontId] = {
+      frontId: s.frontId,
+      frontName: s.frontName,
+      total: s.total,
+      configured: s.configured,
+      placeholder: s.placeholder,
+      percent: s.percent,
+    };
+  }
+
+  return { overallPercent, totalFronts: summaries.length, topMissing, byFrontId };
+}
+
 async function aggregateForFront(
   frontId: string,
   frontName: string,
   isDefaultFront: boolean,
   windowStart: Date,
   windowEnd: Date,
+  designAggregate: DesignProgressAggregate,
 ): Promise<FrontReport> {
   const { db } = await import("../db");
   const { sql, and, eq, gte, lte, desc, isNotNull } = await import("drizzle-orm");
@@ -335,6 +444,20 @@ async function aggregateForFront(
     hypotheses.length === 0 &&
     alerts.length === 0;
 
+  // Bygg per-rapport-scoped design-fremdrift. Konsernvisningen
+  // (overallPercent + topMissing) bare for default-fronten — partner-
+  // fronter får aldri se andre fronters navn/status.
+  const ownRow = designAggregate.byFrontId[frontId] ?? null;
+  const designProgress: DesignProgressForReport = {
+    ownPercent: ownRow && ownRow.total > 0 ? ownRow.percent : null,
+    ownTotal: ownRow?.total ?? 0,
+    ownConfigured: ownRow?.configured ?? 0,
+    ownPlaceholder: ownRow?.placeholder ?? 0,
+    overallPercent: isDefaultFront ? designAggregate.overallPercent : null,
+    totalFronts: isDefaultFront ? designAggregate.totalFronts : 0,
+    topMissing: isDefaultFront ? designAggregate.topMissing : [],
+  };
+
   return {
     frontId,
     frontName,
@@ -345,6 +468,7 @@ async function aggregateForFront(
     flowRuns,
     hypotheses,
     alerts,
+    designProgress,
     isQuiet,
   };
 }
@@ -519,7 +643,44 @@ function renderEmail(report: FrontReport, opts: RenderOptions): { subject: strin
     }
   }
 
-  // Hvis alt er stille — kort, ærlig melding.
+  // Design-fremdrift — vises ALLTID (også på stille netter), siden
+  // dette er en oversikts-KPI som ledelsen vil ha uavhengig av aktivitet.
+  // Innholdet plukkes fra det forhåndsaggregerte `report.designProgress`
+  // (samme tall som /api/admin/design-progress) — ingen ekstra DB-
+  // spørringer ved render.
+  const designSectionHtml = (() => {
+    const dp = report.designProgress;
+    // Egen front-linje: alltid vist (mottaker har tilgang til denne fronten).
+    const ownLine = dp.ownPercent !== null
+      ? `<p style="margin:0;color:#d6d3d1;font-size:12px">Denne fronten: <strong style="color:#fafaf9">${dp.ownPercent}%</strong> ferdig (${dp.ownConfigured}/${dp.ownTotal} slots).</p>`
+      : dp.ownTotal === 0
+        ? `<p style="margin:0;color:#a8a29e;font-size:12px">Denne fronten har ingen registrerte design-slots ennå.</p>`
+        : `<p style="margin:0;color:#a8a29e;font-size:12px">Ingen design-status registrert.</p>`;
+    // Konsernvisning: kun for default-fronten (admin/superadmin). For
+    // partner-fronter er overallPercent === null og topMissing === [],
+    // så ingen andre fronters navn/status renderes.
+    let crossFront = "";
+    if (dp.overallPercent !== null) {
+      const totalLine = dp.totalFronts > 0
+        ? `<p style="margin:8px 0 0 0;color:#d6d3d1;font-size:12px">Totalt på tvers av ${dp.totalFronts} ${dp.totalFronts === 1 ? "front" : "fronter"}: <strong style="color:#fafaf9">${dp.overallPercent}%</strong> ferdig.</p>`
+        : `<p style="margin:8px 0 0 0;color:#a8a29e;font-size:12px">Ingen aktive fronter med design-slots.</p>`;
+      const missingHtml = dp.topMissing.length > 0
+        ? `<div style="margin:8px 0 0 0;color:#a8a29e;font-size:11px">Mangler mest:</div>
+           <ul style="margin:4px 0 0 0;padding-left:18px;color:#d6d3d1;font-size:12px">${
+             dp.topMissing.map((m) => `<li>${escapeHtml(m.frontName)}: ${m.percent}% (${m.placeholder} av ${m.total} mangler)</li>`).join("")
+           }</ul>`
+        : `<p style="margin:6px 0 0 0;color:#a8a29e;font-size:12px">Ingen fronter mangler design-slots — alt er konfigurert.</p>`;
+      crossFront = totalLine + missingHtml;
+    }
+    return `
+      <h2 style="margin:24px 0 8px 0;font-size:14px;color:#fafaf9">Design-fremdrift</h2>
+      ${ownLine}
+      ${crossFront}
+    `;
+  })();
+
+  // Hvis alt er stille — kort, ærlig melding (men design-fremdrift
+  // vises uansett under).
   let body: string;
   const allEmpty = sections.every((s) => s.includes("Ingen") || s.includes("Ingenting"));
   if (report.isQuiet || allEmpty) {
@@ -528,9 +689,10 @@ function renderEmail(report: FrontReport, opts: RenderOptions): { subject: strin
         Ingenting å rapportere for siste 24 timer (${escapeHtml(fmtTime(report.windowStart))} – ${escapeHtml(fmtTime(report.windowEnd))}).
         Systemet har vært stille.
       </p>
+      ${designSectionHtml}
     `;
   } else {
-    body = sections.join("");
+    body = sections.join("") + designSectionHtml;
   }
 
   const subject = `[MatrixCORE] Natt-rapport ${escapeHtml(report.frontName)} · ${dateLabel}`;
@@ -626,6 +788,16 @@ export async function processDailyNightReport(): Promise<NightReportResult> {
     const windowEnd = new Date();
     const windowStart = new Date(windowEnd.getTime() - 24 * 60 * 60 * 1000);
 
+    // Aggreger design-fremdrift én gang per runde — gjenbrukes i alle
+    // front-rapporter (ingen ekstra DB-spørringer ved render).
+    let designAggregate: DesignProgressAggregate;
+    try {
+      designAggregate = await aggregateDesignProgress();
+    } catch (err) {
+      logger.warn("DailyNightReport", "Design-fremdrift-aggregat feilet", { error: String(err) });
+      designAggregate = { overallPercent: 0, totalFronts: 0, topMissing: [], byFrontId: {} };
+    }
+
     for (const front of activeFronts) {
       // Cooldown: én rapport per (front, oslo-dato). Samme mønster som
       // novelty-quality-alerts (bruker automation_runs som låstabell).
@@ -651,6 +823,7 @@ export async function processDailyNightReport(): Promise<NightReportResult> {
           front.isDefault === true,
           windowStart,
           windowEnd,
+          designAggregate,
         );
         result.reportsBuilt++;
       } catch (err) {
@@ -776,6 +949,17 @@ export async function processDailyNightReport(): Promise<NightReportResult> {
             flowRunsFailed: report.flowRuns.failed,
             hypotheses: report.hypotheses.length,
             alerts: report.alerts.length,
+            // Konsernvisning persisteres KUN for default-fronten —
+            // partner-front-rader får null/[] slik at front-scoped admin
+            // som ser sin egen historikk aldri kan lese andre fronters
+            // navn eller status (jf. tilgangskontroll i
+            // GET /api/admin/night-reports/:id).
+            designOverallPercent: report.designProgress.overallPercent,
+            designTotalFronts: report.designProgress.totalFronts,
+            designOwnPercent: report.designProgress.ownPercent,
+            designOwnTotal: report.designProgress.ownTotal,
+            designOwnConfigured: report.designProgress.ownConfigured,
+            designTopMissing: report.designProgress.topMissing,
             recipients: recipients.length,
             sent,
             failed,
