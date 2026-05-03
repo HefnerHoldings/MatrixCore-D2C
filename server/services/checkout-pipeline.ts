@@ -479,6 +479,9 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     discountCode: null,
     discountAmount: 0,
     freeShipping: false,
+    // Task #805 — persister verve-koden ordren ble lagt med, slik at
+    // konverterings-belønningen kan tildeles ved leveranse.
+    referralCode: input.referralCode?.trim() || null,
   };
 
   let createdOrderId: string;
@@ -681,40 +684,58 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     });
   }
 
-  // Task #748 — konverter verve-kode (idempotent). Tildeler 100 kr i
-  // intern kreditt til både verver og vervet kunde via referral-service,
-  // som internt bruker addCredit() med stabil idempotency-nøkkel.
-  // For førstegangs-kunder (eksisterende customerId mangler) gjør vi en
-  // upsert basert på telefon — det er den primære verve-bruken og må
-  // virke selv om kunden ikke har handlet før.
-  if (input.referralCode && input.referralCode.trim().length > 0) {
-    try {
-      let refereeCustomerId = existingCustomerId;
-      if (!refereeCustomerId) {
-        const upserted = await storage.upsertCustomerByPhone({
-          phone: phoneN,
-          email: input.email,
-          firstName: input.firstName,
-          lastName: input.lastName,
-          totalRevenue: 0,
-        } satisfies Partial<InsertCustomer> as InsertCustomer);
-        refereeCustomerId = upserted?.id ?? null;
+  // Task #805 — opprett (eller hent) en permanent verve-kode for den
+  // kjøpende kunden umiddelbart ved ordre-fullføring, slik at koden
+  // finnes i `referrals`-tabellen og kan deles ut via ordre-bekreftelse
+  // og portal-API uten lazy-create. Best-effort: feil her må aldri
+  // hindre at selve ordren committes. Hvis vi ikke har en customerId
+  // for kjøperen ennå (førstegangskunde), upserter vi via telefon
+  // først så referral-raden får referrer_customer_id satt.
+  try {
+    let buyerCustomerId = existingCustomerId;
+    if (!buyerCustomerId && phoneN) {
+      const upserted = await storage.upsertCustomerByPhone({
+        phone: phoneN,
+        email: input.email,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        totalRevenue: 0,
+      } satisfies Partial<InsertCustomer> as InsertCustomer);
+      buyerCustomerId = upserted?.id ?? null;
+      // Backfill orders.customerId så ordre-oppslag senere kan finne
+      // koden via kunden uten å re-upserte.
+      if (buyerCustomerId) {
+        try {
+          await db.execute(sql`
+            UPDATE orders SET customer_id = ${buyerCustomerId}
+              WHERE id = ${createdOrderId} AND customer_id IS NULL
+          `);
+        } catch (err) {
+          logger.warn("CheckoutPipeline", "Backfill of orders.customer_id failed", {
+            orderId: createdOrderId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
-      if (refereeCustomerId) {
-        const referralSvc = await import("./referral-service");
-        await referralSvc.convertReferral({
-          code: input.referralCode.trim(),
-          refereeCustomerId,
-          refereeOrderId: createdOrderId,
-        });
-      }
-    } catch (err) {
-      logger.warn("CheckoutPipeline", "Referral conversion failed (order still committed)", {
-        orderId: createdOrderId,
-        error: err instanceof Error ? err.message : String(err),
-      });
     }
+    if (buyerCustomerId) {
+      const referralSvc = await import("./referral-service");
+      await referralSvc.getOrCreateReferralCode(buyerCustomerId);
+    }
+  } catch (err) {
+    logger.warn("CheckoutPipeline", "Referral code provisioning failed (order still committed)", {
+      orderId: createdOrderId,
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
+
+  // Task #805 — verve-konvertering (100 kr til verver + vervet kunde)
+  // skjer IKKE lenger ved checkout. Den er flyttet til delivery-hooken
+  // i `server/services/threepl/shipment-service.ts` (når ordren får
+  // status='completed'). Det matcher Done-kriteriet "krediteres ved
+  // leveranse" og hindrer at vi krediterer fraud-/cancelled-ordrer.
+  // Selve `referralCode` persisteres på ordren (over) slik at
+  // delivery-hooken finner riktig kode uten å re-parse request-state.
 
   await logAttempt(input, ctx, "allowed", `score:${totalScore} gate:${trackingGateStatus}`);
 

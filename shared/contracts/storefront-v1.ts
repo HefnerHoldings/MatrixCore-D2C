@@ -257,6 +257,11 @@ export const orderConfirmationResponse = z.object({
     email: z.string(),
   }),
   referralToken: z.string().min(1).optional(),
+  // Task #805 — kundens permanente verve-kode opprettet ved ordre-
+  // fullføring. Klienten kan vise koden direkte uten ekstra
+  // /referral/me-kall. Optional fordi gamle ordrer (før hooken) eller
+  // ordrer uten kjent customerId ikke har en kode tilgjengelig.
+  referralCode: z.string().min(1).optional(),
   lines: z.array(z.object({
     productSlug: slug.nullable(),
     name: z.string(),

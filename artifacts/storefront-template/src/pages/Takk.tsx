@@ -35,6 +35,7 @@ export default function Takk() {
         <ReferralCardForOrder
           orderId={order.orderId}
           referralToken={order.referralToken}
+          referralCode={order.referralCode}
           firstName={order.customer.firstName}
         />
       </DesignSlot>
@@ -45,11 +46,20 @@ export default function Takk() {
 function ReferralCardForOrder({
   orderId,
   referralToken,
+  referralCode,
   firstName,
-}: { orderId: string; referralToken?: string; firstName: string }) {
-  const [code, setCode] = useState<string | null>(null);
+}: { orderId: string; referralToken?: string; referralCode?: string; firstName: string }) {
+  // Task #805 — verve-koden er nå opprettet permanent ved ordre-fullføring
+  // og kommer i ordrebekreftelses-responsen. Vi bruker den direkte når den
+  // finnes; ellers faller vi tilbake til /referral/me-kallet (gamle ordrer
+  // før hooken, eller ordrer uten kjent kunde-id).
+  const [code, setCode] = useState<string | null>(referralCode ?? null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    if (referralCode) {
+      setCode(referralCode);
+      return;
+    }
     if (!referralToken) {
       setError("missing-token");
       return;
@@ -59,7 +69,7 @@ function ReferralCardForOrder({
       .then((r) => { if (!cancelled) setCode(r.code); })
       .catch((e) => { if (!cancelled) setError(String(e)); });
     return () => { cancelled = true; };
-  }, [orderId, referralToken]);
+  }, [orderId, referralToken, referralCode]);
   if (error) {
     return <p data-testid="text-referral-unavailable" style={{ fontSize: 12, color: "#888" }}>Verve-kode er ikke tilgjengelig for denne ordren ennå.</p>;
   }

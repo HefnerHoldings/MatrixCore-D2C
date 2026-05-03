@@ -457,6 +457,10 @@ export const orders = pgTable("orders", {
   frontId: varchar("front_id"),
   paymentMethod: text("payment_method"),
   paymentStatus: text("payment_status"),
+  // Task #805 — verve-koden ordren ble lagt med (?ref=KODE). Persisteres
+  // her slik at konverterings-belønningen (100 kr til verver + vervet)
+  // kan tildeles ved leveranse, ikke ved checkout.
+  referralCode: text("referral_code"),
   // Task #223: ordre-motor. 'woo' = speilet fra Woo, fakturerer via Woo.
   // 'internal' = full eierskap her, fakturerer via InvoiceService.
   engine: text("engine").default("woo"),

@@ -1013,6 +1013,24 @@ export function registerStorefrontV1Routes(app: Express): void {
         // Bare den som har sett ordrebekreftelsen (har orderId) får
         // også et signert token som beviser at klienten kjenner ordren.
         referralToken: signReferralToken(order.id),
+        // Task #805 — kundens permanente verve-kode. Hentes (eller
+        // opprettes idempotent som backstop hvis checkout-hooken ikke
+        // fikk satt en) fra `referrals`-tabellen. Best-effort: feil her
+        // skal ikke bryte ordre-bekreftelsen, da viser vi bare ingen
+        // kode og klienten kan eventuelt fall back til /referral/me.
+        ...(await (async () => {
+          if (!order.customerId) return {};
+          try {
+            const { code } = await getOrCreateReferralCode(order.customerId);
+            return { referralCode: code };
+          } catch (err) {
+            logger.warn("StorefrontV1", "Kunne ikke hente referral-kode for ordrebekreftelse", {
+              orderId: order.id,
+              error: String(err),
+            });
+            return {};
+          }
+        })()),
         lines: items.map((it) => ({
           productSlug: null,
           name: it.productName ?? "",
