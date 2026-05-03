@@ -803,3 +803,45 @@ export const insertReorderInvitationSchema = createInsertSchema(reorderInvitatio
 });
 export type InsertReorderInvitation = z.infer<typeof insertReorderInvitationSchema>;
 export type ReorderInvitation = typeof reorderInvitations.$inferSelect;
+
+// ---------------------------------------------------------------------
+// Task #785 — AR-lett "før-etter"-overlay for fargevalg på Royal Tan.
+//
+// Hver rad er én generering: kunden lastet opp et bilde, valgte en
+// fargenyanse, og vi kjørte OpenAI image-edit. `inputImageKey` peker på
+// objekt i privat object-storage (`<private-dir>/try-on/in/<id>.png`),
+// og `outputImageKey` på det genererte resultatet (`/try-on/out/...`).
+// `frontId` er obligatorisk så vi kan rate-limit + filtrere per butikk.
+// `customerId` er null inntil kunden eventuelt logger inn / kjøper.
+// `expiresAt` settes til createdAt + 24t; en cron-jobb sletter både rad
+// og objekt i storage etter at expiresAt er passert (GDPR-krav).
+// ---------------------------------------------------------------------
+export const TRY_ON_SESSION_STATUSES = ["pending", "ready", "failed"] as const;
+export type TryOnSessionStatus = (typeof TRY_ON_SESSION_STATUSES)[number];
+
+export const tryOnSessions = pgTable("try_on_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id").notNull(),
+  customerId: varchar("customer_id"),
+  productId: varchar("product_id").notNull(),
+  inputImageKey: text("input_image_key").notNull(),
+  outputImageKey: text("output_image_key"),
+  colorHex: text("color_hex").notNull(),
+  status: text("status").notNull().default("pending"),
+  errorMessage: text("error_message"),
+  ipHash: text("ip_hash"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+}, (table) => [
+  index("try_on_sessions_front_idx").on(table.frontId),
+  index("try_on_sessions_front_product_idx").on(table.frontId, table.productId),
+  index("try_on_sessions_expires_idx").on(table.expiresAt),
+  index("try_on_sessions_ip_hash_idx").on(table.ipHash, table.createdAt),
+]);
+
+export const insertTryOnSessionSchema = createInsertSchema(tryOnSessions).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertTryOnSession = z.infer<typeof insertTryOnSessionSchema>;
+export type TryOnSession = typeof tryOnSessions.$inferSelect;

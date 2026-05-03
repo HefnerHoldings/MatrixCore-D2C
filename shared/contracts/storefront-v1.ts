@@ -608,6 +608,10 @@ export const STOREFRONT_ROUTES = {
   // Re-bestilling (n) — Task #786
   reorderLookup:        { method: "GET",  path: "/reorder/:nonce" },
   reorderConfirm:       { method: "POST", path: "/reorder/:nonce/confirm" },
+
+  // Try-on / "Se på meg" (m) — Task #785
+  tryOnCreate:        { method: "POST", path: "/try-on/session" },
+  tryOnGet:           { method: "GET",  path: "/try-on/session/:id" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
@@ -628,6 +632,8 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   segmentHero:        "segment_personalization",
   quizAnswers:        "quiz",
   quizBySlug:         "quiz",
+  tryOnCreate:        "try_on",
+  tryOnGet:           "try_on",
 };
 
 // ---------------------------------------------------------------------
@@ -697,3 +703,45 @@ export const exitIntentLeadResponse = z.object({
   consentId: z.string().nullable(),
 });
 export type ExitIntentLeadResponse = z.infer<typeof exitIntentLeadResponse>;
+
+// ---------------------------------------------------------------------
+// (m) AR-lett "Se på meg" / try-on (Task #785)
+//
+// Klienten laster opp et bilde (base64-PNG/JPEG) sammen med ønsket
+// nyanse-hex og produktets id. Server validerer GDPR-samtykke, sjekker
+// rate-limit per IP (3/time), persisterer rad i `try_on_sessions`,
+// kaller OpenAI image-edit asynkront og returnerer session-id som
+// klienten kan polle på via GET. Bilder lagres i private object
+// storage og slettes etter 24 timer av en cron-jobb.
+// ---------------------------------------------------------------------
+export const tryOnSessionStatus = z.enum(["pending", "ready", "failed"]);
+export type TryOnSessionStatus = z.infer<typeof tryOnSessionStatus>;
+
+export const tryOnCreateRequest = z.object({
+  productId: uuid,
+  // 6-sifret hex med #-prefiks, f.eks. "#C68A5B".
+  colorHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+  // base64-encoded image (uten data:-prefiks). Server validerer størrelse
+  // (≤ 5 MB) og MIME (kun PNG/JPEG).
+  imageBase64: z.string().min(64),
+  imageMime: z.enum(["image/png", "image/jpeg"]),
+  // GDPR — eksplisitt samtykke til at bildet brukes til generering og
+  // slettes etter 24t. Server avviser uten dette flagget.
+  consent: z.literal(true),
+});
+export type TryOnCreateRequest = z.infer<typeof tryOnCreateRequest>;
+
+export const tryOnSessionView = z.object({
+  id: uuid,
+  productId: uuid,
+  colorHex: z.string(),
+  status: tryOnSessionStatus,
+  inputImageUrl: z.string().nullable(),
+  outputImageUrl: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  expiresAt: isoDate,
+});
+export type TryOnSessionView = z.infer<typeof tryOnSessionView>;
+
+export const tryOnCreateResponse = tryOnSessionView;
+export type TryOnCreateResponse = z.infer<typeof tryOnCreateResponse>;

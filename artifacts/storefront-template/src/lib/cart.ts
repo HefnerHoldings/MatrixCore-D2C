@@ -71,6 +71,34 @@ export function addBundleToCart(b: {
   write(lines);
 }
 
+// Enkel én-produkt-tillegg (ingen bundle). Brukes bl.a. fra try-on-modal
+// når kunden trykker "Legg i kurv" etter en generering. Vi tagger linjen
+// med en valgfri `note` (f.eks. "Royal Tan — Medium") slik at fronten
+// kan vise konteksten i mini-kurven.
+export function addProductToCart(p: {
+  productId: string;
+  sku?: string | null;
+  name: string | null;
+  unitPriceMinor: number | null;
+  qty?: number;
+  note?: string | null;
+}): void {
+  const lines = read();
+  const ts = Date.now().toString(36);
+  const sku = p.sku ?? p.productId;
+  lines.push({
+    id: `${sku}-${ts}-${Math.random().toString(36).slice(2, 8)}`,
+    sku,
+    qty: p.qty ?? 1,
+    unitPriceMinor: p.unitPriceMinor,
+    name: p.note ? `${p.name ?? sku} (${p.note})` : (p.name ?? null),
+    fromBundleSku: null,
+    fromBundleId: null,
+    fromBundleInstanceId: null,
+  });
+  write(lines);
+}
+
 export function removeCartLine(id: string): void {
   write(read().filter((l) => l.id !== id));
 }

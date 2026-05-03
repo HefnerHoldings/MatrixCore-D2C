@@ -537,3 +537,19 @@ export async function processReviewRequests(): Promise<void> {
     console.error("[Scheduler] Review request error:", error);
   }
 }
+
+// ---------------------------------------------------------------------
+// Task #785 — try-on cleanup. Slettes både rader og objekter når
+// `expires_at` har passert (24t). Kjøres fra runQuickTasks i scheduler.
+// ---------------------------------------------------------------------
+export async function processTryOnCleanup(): Promise<void> {
+  try {
+    const { cleanupExpiredTryOnSessions } = await import("../services/try-on-service");
+    const result = await cleanupExpiredTryOnSessions();
+    if (result.deleted > 0) {
+      console.log(`[Scheduler] TryOn cleanup: ${result.deleted}/${result.scanned} sessions deleted`);
+    }
+  } catch (err) {
+    console.error("[Scheduler] TryOn cleanup error:", err);
+  }
+}

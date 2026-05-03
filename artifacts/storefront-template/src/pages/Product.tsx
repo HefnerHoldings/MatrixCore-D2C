@@ -4,8 +4,9 @@ import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
+import { TryOnModal } from "@/components/TryOnModal";
 import { useBundles } from "@/hooks/useBundles";
-import { addBundleToCart } from "@/lib/cart";
+import { addBundleToCart, addProductToCart } from "@/lib/cart";
 import {
   isFeatureDisabled,
   type FrontCapabilities,
@@ -20,6 +21,8 @@ export default function Product() {
   const [reviews, setReviews] = useState<ReviewListResponse | "disabled" | null>(null);
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tryOnOpen, setTryOnOpen] = useState(false);
+  const [, setLocation] = useLocation();
 
   useEffect(() => {
     if (!slug) return;
@@ -69,6 +72,27 @@ export default function Product() {
         <p data-testid="text-product-description">{product.shortDescription}</p>
         <p><strong data-testid="text-product-price">{(product.priceMinor / 100).toFixed(2)} {product.currency}</strong></p>
 
+        {/* "Se på meg"-knapp gated på try_on-feature. */}
+        {caps?.features.try_on === true && (
+          <button
+            type="button"
+            data-testid="button-open-try-on"
+            onClick={() => setTryOnOpen(true)}
+            style={{
+              padding: "10px 20px",
+              border: "1px solid #0f172a",
+              background: "white",
+              color: "#0f172a",
+              borderRadius: 6,
+              cursor: "pointer",
+              fontWeight: 600,
+              marginRight: 8,
+            }}
+          >
+            Se på meg
+          </button>
+        )}
+
         {expressEnabled && (
           <ExpressCheckoutButtons
             priceText={`${(product.priceMinor / 100).toFixed(2)} ${product.currency}`}
@@ -76,6 +100,22 @@ export default function Product() {
           />
         )}
       </DesignSlot>
+
+      {tryOnOpen && (
+        <TryOnModal
+          productId={product.id}
+          onClose={() => setTryOnOpen(false)}
+          onAddToCart={(shade) => {
+            addProductToCart({
+              productId: product.id,
+              name: product.name,
+              unitPriceMinor: product.priceMinor,
+              note: `Royal Tan — ${shade.label}`,
+            });
+            setLocation(`/kasse?from=try-on&product=${encodeURIComponent(product.id)}`);
+          }}
+        />
+      )}
 
       <DesignSlot id="product-reviews" label="Anmeldelser" hint="Liste over kundenes anmeldelser, eller off-banner.">
         <h2>Anmeldelser</h2>

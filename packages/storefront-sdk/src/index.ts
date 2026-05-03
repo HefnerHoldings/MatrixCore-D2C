@@ -38,6 +38,10 @@ import {
   quizAnswerSubmitResponse,
   quizPublicResponse,
   type QuizAnswerSubmitRequest,
+  tryOnCreateRequest,
+  tryOnCreateResponse,
+  tryOnSessionView,
+  type TryOnCreateRequest,
   cookieBannerConfig,
   bundleListResponse,
   exitIntentConfig,
@@ -379,5 +383,19 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
         referralSharePayloadResponse,
       );
     },
+
+    // ---- Try-on / "Se på meg" (Task #785) ----
+    createTryOnSession: (body: TryOnCreateRequest) =>
+      post(
+        STOREFRONT_ROUTES.tryOnCreate.path,
+        body,
+        tryOnCreateRequest,
+        tryOnCreateResponse,
+      ),
+    getTryOnSession: (id: string) =>
+      get(
+        STOREFRONT_ROUTES.tryOnGet.path.replace(":id", encodeURIComponent(id)),
+        tryOnSessionView,
+      ),
   };
 }

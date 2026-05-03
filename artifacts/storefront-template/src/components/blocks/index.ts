@@ -18,6 +18,7 @@ export { MegaMeny, type MegaMenyProps, type MegaMenyVariant } from "./MegaMeny";
 export { QuizSteg, type QuizStegProps } from "./QuizSteg";
 export { KvitteringsBlokk, type KvitteringsBlokkProps } from "./KvitteringsBlokk";
 export { ReferralKortBlokk, type ReferralKortBlokkProps } from "./ReferralKortBlokk";
+export { TryOnBlokk, type TryOnBlokkProps } from "./TryOnBlokk";
 
 export const BLOCK_NAMES = [
   "HeroBlokk",
@@ -36,6 +37,7 @@ export const BLOCK_NAMES = [
   "QuizSteg",
   "KvitteringsBlokk",
   "ReferralKortBlokk",
+  "TryOnBlokk",
 ] as const;
 
 export type BlockName = (typeof BLOCK_NAMES)[number];

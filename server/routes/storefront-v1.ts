@@ -15,7 +15,7 @@
 // Når kontrakten endrer seg, lager vi v2 ved siden av — denne filen
 // representerer en STABIL grenseflate vi ikke skal bryte.
 
-import type { Express, Request, Response } from "express";
+import express, { type Express, type Request, type Response } from "express";
 import { z } from "zod";
 import crypto from "crypto";
 // Vi importerer singleton-instansen, ikke `* as storage` — sistnevnte
@@ -86,12 +86,23 @@ import {
 } from "@shared/contracts/storefront-v1";
 import { quizAnswers as quizAnswersTable } from "@shared/schema";
 import { ensureQuizAnswersTable } from "../services/quiz-answers-ensure";
-import { referralSharePayloadResponse, referralMyCodeResponse } from "@shared/contracts/storefront-v1";
+import {
+  referralSharePayloadResponse,
+  referralMyCodeResponse,
+  tryOnCreateRequest,
+  tryOnCreateResponse,
+  tryOnSessionView as tryOnSessionViewSchema,
+} from "@shared/contracts/storefront-v1";
 import {
   renderReferralCard,
   DEFAULT_TEMPLATE,
   type ReferralCardTemplate,
 } from "../services/referral-card-renderer";
+import {
+  createTryOnSession,
+  getTryOnSessionView,
+  TryOnError,
+} from "../services/try-on-service";
 
 const DEFAULT_EXIT_INTENT: ExitIntentConfig = {
   enabled: false,
@@ -1632,4 +1643,83 @@ export function registerStorefrontV1Routes(app: Express): void {
       res.status(500).json({ error: "internal_error" });
     }
   });
+  // -----------------------------------------------------------------
+  // (m) AR-lett "Se på meg" / try-on
+  //
+  // Klienten POST-er base64-bilde + ønsket nyanse + GDPR-samtykke.
+  // Tjenesten rate-limiter (3/IP/time per front), kjører OpenAI
+  // image-edit asynkront, og lar klienten polle GET-endepunktet.
+  // Ruter er gated av "try_on"-feature-flagget. Body-limit kommer fra
+  // den globale `express.json({ limit: "10mb" })` i server/index.ts.
+  app.post(
+    `${base}/try-on/session`,
+    requireFrontFeature("try_on"),
+    async (req: Request, res: Response) => {
+      const parsed = tryOnCreateRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig try-on-forespørsel", parsed.error.issues);
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      const ip = req.ip ?? null;
+      const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId ?? null;
+      try {
+        // GDPR — logg eksplisitt samtykke til at bildet brukes til
+        // generering og slettes etter 24t. Vi feiler hardt hvis loggen
+        // ikke kan skrives, slik at vi aldri genererer uten audit-spor.
+        try {
+          await recordConsent({
+            customerId,
+            visitorHash: null,
+            frontId,
+            purposes: { try_on_image: true },
+            source: "api",
+            ip,
+            userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
+          });
+        } catch (err) {
+          logger.error("StorefrontV1", "try-on: recordConsent feilet", { error: String(err) });
+          return res.status(500).json({ error: "consent_persist_failed" });
+        }
+
+        const view = await createTryOnSession({
+          frontId,
+          customerId,
+          productId: parsed.data.productId,
+          colorHex: parsed.data.colorHex,
+          imageBase64: parsed.data.imageBase64,
+          imageMime: parsed.data.imageMime,
+          ip,
+          consent: parsed.data.consent,
+        });
+        return ok(res, tryOnCreateResponse, view);
+      } catch (err) {
+        if (err instanceof TryOnError) {
+          if (err.code === "rate_limited") {
+            return res.status(429).json({ error: err.code, message: err.message });
+          }
+          if (err.code === "image_too_large" || err.code === "image_invalid" || err.code === "consent_required") {
+            return res.status(400).json({ error: err.code, message: err.message });
+          }
+        }
+        logger.error("StorefrontV1", "POST /try-on/session feilet", { error: String(err) });
+        return res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  app.get(
+    `${base}/try-on/session/:id`,
+    requireFrontFeature("try_on"),
+    async (req: Request, res: Response) => {
+      const frontId = frontIdOf(req);
+      if (!frontId) return notFound(res, "front_not_resolved");
+      try {
+        const view = await getTryOnSessionView(req.params.id, frontId);
+        if (!view) return notFound(res, "session_not_found");
+        return ok(res, tryOnSessionViewSchema, view);
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /try-on/session/:id feilet", { error: String(err) });
+        return res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
 }
