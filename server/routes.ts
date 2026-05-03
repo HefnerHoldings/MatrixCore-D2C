@@ -839,8 +839,10 @@ export async function registerRoutes(
     const { ensureBehavioralTables } = await import("./services/behavior-engine");
     await ensureBehavioralTables();
     // Task #395 — utvid communication_logs med retry-felter + komposit-indeks
-    const { ensureCommunicationLogColumns } = await import("./storage/system");
+    const { ensureCommunicationLogColumns, ensureDiscountCodeColumns } = await import("./storage/system");
     await ensureCommunicationLogColumns();
+    // Task #796 — idempotent ALTER for nye discount_codes-kolonner
+    await ensureDiscountCodeColumns();
     // Task #748 — opprett customer_credits + winback_queue tabellene
     const { ensureCreditAndWinbackTables } = await import("./services/credit-ensure");
     await ensureCreditAndWinbackTables();

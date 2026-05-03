@@ -1,8 +1,14 @@
 import { Router, type Request, type Response } from "express";
 import { storage } from "../storage";
 import { DEFAULT_TEMPLATES, getDefaultTemplate, interpolateTemplate, SAMPLE_DATA } from "../email-templates-defaults";
+import { requireAdmin } from "../auth";
 
 const router = Router();
+
+// Task #796 — alle e-postmal-endepunkt krever admin. Tidligere
+// var disse uten autorisasjon, slik at hvem som helst kunne
+// endre transaksjons-e-poster og trigge test-utsendelser via Resend.
+router.use("/api/admin/email-templates", requireAdmin);
 
 router.get("/api/admin/email-templates", async (_req: Request, res: Response) => {
   try {

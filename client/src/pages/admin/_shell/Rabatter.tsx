@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, ACCENTS, useNerveNavSelect } from "./_shell";
 import { RabattSkaperOverlay } from "./RabattSkaper";
 import { RabattKodeDetaljDrawerOverlay } from "./RabattKodeDetaljDrawer";
@@ -49,6 +50,22 @@ export default function Rabatter() {
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
   const stats = statsQ.data;
+  const queryClient = useQueryClient();
+
+  // Direkte aktiver/pause-toggle for rabatt-koder rett i tabellraden.
+  const toggleMutation = useMutation({
+    mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => {
+      const res = await fetch(`/api/admin/discount-codes/${id}`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive }),
+      });
+      if (!res.ok) throw new Error("Kunne ikke oppdatere status");
+      return res.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/admin/discount-codes"] }),
+  });
 
   const codes = codesQuery.data ?? [];
   const valgt = codes.find((c) => c.id === valgtId) ?? null;
@@ -144,11 +161,20 @@ export default function Rabatter() {
                       <span className={`text-[11px] font-medium px-2 py-0.5 rounded ${status.bg} ${status.tone}`} data-testid={`text-rabatt-status-${c.id}`}>{status.label}</span>
                     </td>
                     <td className="text-right">
-                      <button
-                        onClick={() => setValgtId(c.id)}
-                        className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700"
-                        data-testid={`btn-rabatt-aapne-${c.id}`}
-                      >Åpne →</button>
+                      <div className="inline-flex gap-1">
+                        <button
+                          onClick={(e) => { e.stopPropagation(); toggleMutation.mutate({ id: c.id, isActive: !c.isActive }); }}
+                          disabled={toggleMutation.isPending}
+                          className={`text-[11px] rounded-md px-2.5 py-1 border disabled:opacity-50 ${c.isActive ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100" : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"}`}
+                          data-testid={`btn-rabatt-toggle-${c.id}`}
+                          aria-pressed={c.isActive}
+                        >{c.isActive ? "Pause" : "Aktiver"}</button>
+                        <button
+                          onClick={() => setValgtId(c.id)}
+                          className="text-[11px] border border-slate-200 rounded-md px-2.5 py-1 hover:bg-slate-50 text-slate-700"
+                          data-testid={`btn-rabatt-aapne-${c.id}`}
+                        >Åpne →</button>
+                      </div>
                     </td>
                   </tr>
                 );

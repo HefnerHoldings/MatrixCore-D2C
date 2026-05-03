@@ -1074,12 +1074,18 @@ export const discountCodes = pgTable("discount_codes", {
   stackable: boolean("stackable").notNull().default(false),
   channels: text("channels").array().default(sql`'{}'::text[]`),
   audience: text("audience"),
+  // Målretting: front + scope. frontId=null betyr alle fronter.
+  // scope: 'all' | 'products' | 'categories'. scopeIds er produkt- eller kategori-IDer.
+  frontId: varchar("front_id"),
+  scope: text("scope").notNull().default("all"),
+  scopeIds: text("scope_ids").array().default(sql`'{}'::text[]`),
   createdByUserId: varchar("created_by_user_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("discount_codes_code_idx").on(table.code),
   index("discount_codes_active_idx").on(table.isActive, table.expiresAt),
+  index("discount_codes_front_idx").on(table.frontId),
 ]);
 
 export const insertDiscountCodeSchema = createInsertSchema(discountCodes).omit({

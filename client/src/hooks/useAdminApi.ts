@@ -2767,6 +2767,9 @@ export interface DiscountCodeRow {
   stackable: boolean;
   channels: string[] | null;
   audience: string | null;
+  frontId: string | null;
+  scope: "all" | "products" | "categories";
+  scopeIds: string[] | null;
   createdByUserId: string | null;
   createdAt: string;
   updatedAt: string;

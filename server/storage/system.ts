@@ -810,6 +810,36 @@ export async function deleteDiscountCode(id: string): Promise<void> {
   await db.delete(discountCodes).where(eq(discountCodes.id, id));
 }
 
+// Atomisk inkrement av usesCount når en kode innløses i checkout.
+// WHERE-klausulen sikrer at vi ikke overstiger maxUses ved samtidige
+// requests — uten dette ville to parallelle ordrer kunne lese samme
+// usesCount og begge passere maks-grensen. Returnerer `undefined` når
+// koden allerede er oppbrukt eller deaktivert, slik at kalleren kan
+// avvise innløsningen før ordren ferdigstilles.
+export async function incrementDiscountCodeUsesAtomic(id: string): Promise<DiscountCode | undefined> {
+  const [updated] = await db
+    .update(discountCodes)
+    .set({ usesCount: sql`${discountCodes.usesCount} + 1`, updatedAt: new Date() })
+    .where(sql`${discountCodes.id} = ${id}
+      AND ${discountCodes.isActive} = true
+      AND (${discountCodes.maxUses} IS NULL OR ${discountCodes.usesCount} < ${discountCodes.maxUses})
+      AND (${discountCodes.startsAt} IS NULL OR ${discountCodes.startsAt} <= NOW())
+      AND (${discountCodes.expiresAt} IS NULL OR ${discountCodes.expiresAt} >= NOW())`)
+    .returning();
+  return updated;
+}
+
+// Idempotent ALTER for nye discount_codes-kolonner (front_id, scope,
+// scope_ids) slik at deployede miljøer som ikke har kjørt
+// `npm run db:push` ennå ikke krasjer på SELECT/INSERT mot tabellen.
+// Følger mønsteret fra `ensureLoyaltyProgramColumns`.
+export async function ensureDiscountCodeColumns(): Promise<void> {
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS front_id VARCHAR`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'all'`);
+  await db.execute(sql`ALTER TABLE discount_codes ADD COLUMN IF NOT EXISTS scope_ids TEXT[] DEFAULT '{}'::text[]`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS discount_codes_front_idx ON discount_codes(front_id)`);
+}
+
 // =====================================================================
 // Task #395 — communication_logs utvidelse for E-post-utboks.
 // ensureCommunicationLogColumns kjøres ved oppstart (server/routes.ts) og
