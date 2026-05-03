@@ -783,6 +783,7 @@ export const STOREFRONT_FEATURE_KEYS = [
   "replenishment_prediction", // Proaktive ~7-dagers-før-tomt varsler m/ ferdig handlekurv
   "quiz_conversion_funnel", // Quiz-konverterings-trakt: rabatt-kode + e-post (Task #824)
   "survey_builder",       // Undersøkelse-bygger med storefront-renderer
+  "gift_card_balance_system", // Multi-front gavekort-saldo
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -818,6 +819,7 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   { key: "quiz_conversion_funnel", label: "Quiz-konverterings-trakt", description: "Auto-genererer one-shot-rabatt-kode og e-post når quiz-svar gir treff på regel med rabatt-konfig.", defaultEnabled: false },
   // Visuell undersøkelse-bygger med storefront-renderer.
   { key: "survey_builder", label: "Undersøkelser", description: "Bygg undersøkelser i node-graf, send signerte engangs-lenker og samle inn svar i storefronten.", defaultEnabled: false },
+  { key: "gift_card_balance_system", label: "Gavekort-saldo (multi-front)", description: "Saldo-baserte gavekort som kan brukes på tvers av virena.no, vitapura.com og jerngryter.no.", defaultEnabled: false },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {

@@ -37,6 +37,14 @@ interface DiscountApplied {
   freeShipping: boolean;
 }
 
+interface GiftCardApplied {
+  code: string;
+  balanceOre: number;
+  applicableOre: number;
+  currency: string;
+  expiresAt: string | null;
+}
+
 export default function Checkout() {
   const [draft, setDraft] = useState<CheckoutDraftResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +62,13 @@ export default function Checkout() {
   const [discount, setDiscount] = useState<DiscountApplied | null>(null);
   const [discountError, setDiscountError] = useState<string | null>(null);
   const [discountBusy, setDiscountBusy] = useState(false);
+  // gavekort-state: kunde skriver inn kode, vi pre-validerer
+  // mot /api/storefront/v1/gift-card/apply for å vise saldo + applicable
+  // beløp. Faktisk debet skjer atomisk på server-siden ved submit.
+  const [giftCardInput, setGiftCardInput] = useState("");
+  const [giftCard, setGiftCard] = useState<GiftCardApplied | null>(null);
+  const [giftCardError, setGiftCardError] = useState<string | null>(null);
+  const [giftCardBusy, setGiftCardBusy] = useState(false);
   // Pre-applied kode fra Quiz-trakten — ligger i sessionStorage og
   // skal automatisk fylle ut feltet og forsøke å validere én gang
   // når komponenten mounter.
@@ -209,6 +224,42 @@ export default function Checkout() {
     setDiscountInput("");
   }
 
+  // pre-validerer gavekort-koden mot serveren. Returnerer
+  // saldo + applicable beløp (lavest av saldo og ordretotal). Ingen
+  // debet skjer her — kortet trekkes atomisk i ordre-tx på submit.
+  async function applyGiftCard() {
+    const code = giftCardInput.trim();
+    if (!code) return;
+    setGiftCardBusy(true);
+    setGiftCardError(null);
+    try {
+      const res = await fetch("/api/storefront/v1/gift-card/apply", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, orderTotalOre: orderTotalOre }),
+      });
+      if (!res.ok) {
+        setGiftCard(null);
+        setGiftCardError(res.status === 404 ? "Gavekortet finnes ikke eller er ikke gyldig" : "Kunne ikke validere gavekort");
+        return;
+      }
+      const data = (await res.json()) as GiftCardApplied;
+      setGiftCard(data);
+    } catch {
+      setGiftCard(null);
+      setGiftCardError("Kunne ikke validere gavekort");
+    } finally {
+      setGiftCardBusy(false);
+    }
+  }
+
+  function clearGiftCard() {
+    setGiftCard(null);
+    setGiftCardError(null);
+    setGiftCardInput("");
+  }
+
   async function startDraft() {
     setBusy(true);
     setError(null);
@@ -227,6 +278,10 @@ export default function Checkout() {
         lines,
         customer: {},
         discountCode: discount?.code ?? null,
+        // sender gavekort-koden + ønsket trekk. Server-siden
+        // re-validerer og kaller redeemGiftCardInTx atomisk i ordre-tx.
+        giftCardCode: giftCard?.code ?? null,
+        appliedAmountOre: giftCard?.applicableOre ?? null,
         bnplMethod: selectedBnpl as "klarna_pay_later" | "klarna_pay_over_time" | "vipps_senere" | null,
       });
       setDraft(d);
@@ -278,7 +333,12 @@ export default function Checkout() {
   const accepted = preview?.acceptedPoints ?? 0;
   const discountOre = preview?.discountOre ?? 0;
   const codeDiscountOre = discount?.discountAmount ?? 0;
-  const totalAfterOre = Math.max(0, orderTotalOre - discountOre - codeDiscountOre);
+  // gavekort-trekket cappes mot ordretotal etter alle andre
+  // rabatter (server gjør samme cap autoritativt i ordre-tx).
+  const giftCardAppliedOre = giftCard
+    ? Math.min(giftCard.applicableOre, Math.max(0, orderTotalOre - discountOre - codeDiscountOre))
+    : 0;
+  const totalAfterOre = Math.max(0, orderTotalOre - discountOre - codeDiscountOre - giftCardAppliedOre);
 
   return (
     <section data-testid="page-checkout">
@@ -401,6 +461,52 @@ export default function Checkout() {
         </article>
       </DesignSlot>
 
+      <DesignSlot id="checkout-giftcard" label="Gavekort" hint="Kunden kan løse inn et gavekort som dekker hele eller deler av ordren.">
+        <article data-testid="card-gift-card" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
+          <h2 style={{ margin: 0 }}>Gavekort</h2>
+          <div style={{ display: "flex", gap: 8, marginTop: "0.5rem", flexWrap: "wrap" }}>
+            <input
+              type="text"
+              value={giftCardInput}
+              onChange={(e) => setGiftCardInput(e.target.value)}
+              placeholder="Skriv inn gavekort-kode"
+              data-testid="input-gift-card-code"
+              aria-label="Gavekort-kode"
+              disabled={giftCardBusy || giftCard !== null}
+              style={{ flex: 1, minWidth: 180, padding: "6px 10px", borderRadius: 4, border: "1px solid #ccc" }}
+            />
+            {giftCard === null ? (
+              <button
+                type="button"
+                onClick={applyGiftCard}
+                disabled={giftCardBusy || giftCardInput.trim().length === 0 || orderTotalOre <= 0}
+                data-testid="button-apply-gift-card"
+              >
+                {giftCardBusy ? "Validerer…" : "Bruk gavekort"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={clearGiftCard}
+                data-testid="button-remove-gift-card"
+              >
+                Fjern
+              </button>
+            )}
+          </div>
+          {giftCard && (
+            <p data-testid="text-gift-card-applied" style={{ color: "#117a3a", marginTop: "0.5rem", marginBottom: 0 }}>
+              Gavekort <strong>{giftCard.code}</strong> · saldo {(giftCard.balanceOre / 100).toFixed(2)} kr · brukes nå {(giftCardAppliedOre / 100).toFixed(2)} kr
+            </p>
+          )}
+          {giftCardError && (
+            <p data-testid="text-gift-card-error" style={{ color: "crimson", marginTop: "0.5rem", marginBottom: 0 }}>
+              {giftCardError}
+            </p>
+          )}
+        </article>
+      </DesignSlot>
+
       <DesignSlot id="checkout-totals" label="Totaler" hint="Sum-radene før knappen.">
       {cart.lines.length > 0 && (
         <dl data-testid="list-totals" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem" }}>
@@ -424,6 +530,12 @@ export default function Checkout() {
             <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
               <dt>Frakt</dt>
               <dd data-testid="text-total-free-shipping">Fri frakt</dd>
+            </div>
+          )}
+          {giftCard && giftCardAppliedOre > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
+              <dt>Gavekort {giftCard.code}</dt>
+              <dd data-testid="text-total-gift-card">−{(giftCardAppliedOre / 100).toFixed(2)} kr</dd>
             </div>
           )}
           <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, marginTop: "0.25rem" }}>

@@ -1533,6 +1533,53 @@ export function registerCustomerPortalRoutes(app: Express) {
     }
   });
 
+  // Multi-front gavekort. Innlogget kunde ser sine egne kort
+  // (kort utstedt til customerId) + transaksjons-historikk. Innløsning
+  // skjer kun via kassen. eksponer også som
+  // `/api/account/gift-cards` (Min-side-konvensjon).
+  const giftCardsHandler = async (req: Request, res: Response) => {
+    try {
+      const customerId = req.session.customerId!;
+      const svc = await import("../services/gift-card-balance-service");
+      // Min side må også vise kort utstedt fra admin der
+      // bare e-post ble lagt inn (customerId ikke bundet ved utstedelse).
+      // Vi slår derfor opp kundens verifiserte e-post fra session og
+      // utvider lookup-en til å OR-e på recipientEmail.
+      const [cust] = await db
+        .select({ email: customers.email })
+        .from(customers)
+        .where(eq(customers.id, customerId))
+        .limit(1);
+      const cards = await svc.listCardsForCustomerOrEmail(customerId, cust?.email ?? null);
+      const withTx = await Promise.all(cards.map(async (c) => ({
+        id: c.id,
+        code: c.code,
+        balanceOre: c.currentBalanceOre,
+        initialBalanceOre: c.initialBalanceOre,
+        status: c.status,
+        frontScope: c.frontScope,
+        frontIds: c.frontIds,
+        issuedAt: c.createdAt,
+        expiresAt: c.expiresAt,
+        transactions: (await svc.listTransactionsForCard(c.id)).map((t) => ({
+          id: t.id,
+          kind: t.kind,
+          amountOre: t.amountOre,
+          balanceAfterOre: t.balanceAfterOre,
+          orderId: t.orderId,
+          note: t.note,
+          createdAt: t.createdAt,
+        })),
+      })));
+      res.json({ cards: withTx });
+    } catch (err) {
+      logger.error("CustomerPortal", `gift-cards fetch failed: ${(err as Error).message}`);
+      res.status(500).json({ error: "Kunne ikke hente gavekort" });
+    }
+  };
+  app.get("/api/customer-portal/gift-cards", requireCustomerSession, giftCardsHandler);
+  app.get("/api/account/gift-cards", requireCustomerSession, giftCardsHandler);
+
   app.get("/api/customer-portal/referrals", requireCustomerSession, async (req, res) => {
     try {
       const customerId = req.session.customerId!;

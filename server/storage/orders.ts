@@ -17,8 +17,14 @@ import {
   pageViews,
 } from "@shared/schema";
 
-export async function createOrder(order: InsertOrder): Promise<Order> {
-  const [newOrder] = await db.insert(orders).values(order).returning();
+// Aksepterer en valgfri `executor` (tx eller `db`) slik at
+// kallere kan kjøre INSERT inne i en eksisterende transaksjon (atomisk
+// ordre + items + gavekort-debet). Default forblir `db` slik at alle
+// eksisterende kallesteder oppfører seg uendret.
+import type { DbOrTx } from "../services/gift-card-balance-service";
+
+export async function createOrder(order: InsertOrder, executor: DbOrTx = db): Promise<Order> {
+  const [newOrder] = await executor.insert(orders).values(order).returning();
   // Task #486 — meter ordrer per front for tenant-billing. Best-effort.
   if (newOrder?.frontId) {
     void (async () => {
@@ -31,9 +37,9 @@ export async function createOrder(order: InsertOrder): Promise<Order> {
   return newOrder;
 }
 
-export async function createOrderItems(items: InsertOrderItem[]): Promise<OrderItem[]> {
+export async function createOrderItems(items: InsertOrderItem[], executor: DbOrTx = db): Promise<OrderItem[]> {
   if (items.length === 0) return [];
-  return db.insert(orderItems).values(items).returning();
+  return executor.insert(orderItems).values(items).returning();
 }
 
 export async function getOrderItemsByOrderId(orderId: string): Promise<OrderItem[]> {

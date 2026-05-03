@@ -833,6 +833,17 @@ export async function registerRoutes(
     // eslint-disable-next-line no-console
     console.warn("ensureLiveShoppingTables failed at boot", err);
   });
+  // Gift card balances — best-effort on boot;
+  // service-laget kjører også ensure() før første DB-kall.
+  void (async () => {
+    try {
+      const { ensureGiftCardBalanceTables } = await import("./services/gift-card-balance-ensure");
+      await ensureGiftCardBalanceTables();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn("ensureGiftCardBalanceTables failed at boot", err);
+    }
+  })();
   registerDriftKonsollRoutes(app);
   registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);

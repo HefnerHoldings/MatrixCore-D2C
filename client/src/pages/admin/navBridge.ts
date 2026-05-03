@@ -132,6 +132,7 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     rma: { kind: "hubPage", hub: "nettbutikk", page: "rma" },
     loyal: { kind: "hubPage", hub: "nettbutikk", page: "loyal" },
     gavekort: { kind: "hubPage", hub: "nettbutikk", page: "gavekort" },
+    "gavekort-saldo": { kind: "hubPage", hub: "nettbutikk", page: "gavekort-saldo" },
     // ØKONOMI-seksjon — alle pekte fra nettbutikkNav.
     fakturaer: { kind: "hubPage", hub: "nettbutikk", page: "fakturaer" },
     regnskap: { kind: "hubPage", hub: "nettbutikk", page: "regnskap" },

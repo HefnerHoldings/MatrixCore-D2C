@@ -134,6 +134,7 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, active: isActive("svindel") },
         { id: "rabatt",   label: "Rabatter & koder",   icon: <span>%</span>, active: isActive("rabatt") },
         { id: "gavekort", label: "Gavekort",           icon: <span>◈</span>, active: isActive("gavekort") },
+        { id: "gavekort-saldo", label: "Gavekort-saldo", icon: <span>◉</span>, active: isActive("gavekort-saldo") },
       ],
     },
     {

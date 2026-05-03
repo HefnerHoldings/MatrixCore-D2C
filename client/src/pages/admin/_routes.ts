@@ -117,6 +117,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       svindel: "SvindelSenter",
       rabatt: "Rabatter",
       gavekort: "Gavekort",
+      // Task #841 — Multi-front gavekort-saldo (separat fra design-katalogen).
+      "gavekort-saldo": "GavekortAdministrasjon",
       prod: "Produkter",
       lager: "Lager",
       // Task #450 — innkjøps-ordrer mot leverandør.

@@ -279,6 +279,110 @@ export type InsertGiftCardDesign = z.infer<typeof insertGiftCardDesignSchema>;
 export type GiftCardDesign = typeof giftCardDesigns.$inferSelect;
 
 // ---------------------------------------------------------------------
+// Multi-front gavekort-saldo.
+//
+// `gift_cards` er bevisst IKKE scoped på `front_id` — koden skal kunne
+// brukes på tvers av alle fronter (virena.no, vitapura.com, jerngryter.no).
+// `issued_front_id` er bare opprinnelses-metadata (hvor ble den utstedt).
+// Saldoen lagres i øre (heltall) og er sannhetskilden — `gift_card_transactions`
+// er audit-trailen som skal summere til samme tall.
+// ---------------------------------------------------------------------
+// Statuser:
+//   active    — kan brukes
+//   exhausted — saldo nådde 0 via redeem (kan komme tilbake til active via refund)
+//   expired   — passerte expiresAt
+//   blocked   — sperret av admin midlertidig (kan reaktiveres)
+//   voided    — permanent annullert av admin (saldo nullstilt, audit-spor beholdt)
+export const GIFT_CARD_STATUSES = ["active", "exhausted", "expired", "blocked", "voided"] as const;
+export type GiftCardStatus = (typeof GIFT_CARD_STATUSES)[number];
+
+// Scope-modeller:
+//   global  — kan brukes på alle fronter (default)
+//   fronts  — kan kun brukes på frontIds-listen (f.eks. ["vitapura"])
+export const GIFT_CARD_SCOPES = ["global", "fronts"] as const;
+export type GiftCardScope = (typeof GIFT_CARD_SCOPES)[number];
+
+export const giftCards = pgTable("gift_cards", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  code: text("code").notNull().unique(),
+  initialBalanceOre: integer("initial_balance_ore").notNull(),
+  currentBalanceOre: integer("current_balance_ore").notNull(),
+  currency: text("currency").notNull().default("NOK"),
+  status: text("status").notNull().default("active"),
+  // Multi-front-scope. `global` = brukbar overalt; `fronts` = begrenset til
+  // `frontIds`-listen (per-front-begrensede kort).
+  frontScope: text("front_scope").notNull().default("global"),
+  frontIds: text("front_ids").array().notNull().default(sql`'{}'::text[]`),
+  // Hvilken front utstedte kortet (metadata, ikke en begrensning på bruk).
+  issuedFrontId: varchar("issued_front_id"),
+  // Kunden kortet ble utstedt til (eier i Min-side). Null = anonym/gave.
+  customerId: varchar("customer_id"),
+  recipientEmail: text("recipient_email"),
+  recipientName: text("recipient_name"),
+  designId: varchar("design_id"),
+  // Hvilken ordre skapte kortet (kjøp-flyt). Null hvis manuell admin-utstedelse.
+  purchaseOrderId: varchar("purchase_order_id"),
+  // Idempotens-nøkkel: (issueSource, sourceId) garanterer at samme
+  // utstedelses-trigger (purchase, refund, manual-import) bare kan
+  // produsere ett kort. NULL betyr ingen idempotens-binding.
+  issueSource: text("issue_source"),
+  sourceId: text("source_id"),
+  // Frittstående metadata (kortdesign-snapshot, kampanje-info, eksterne
+  // referanser). Holdt som jsonb for fremtidige felt uten migrering.
+  metadata: jsonb("metadata").notNull().default(sql`'{}'::jsonb`),
+  note: text("note"),
+  expiresAt: timestamp("expires_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("gift_cards_code_idx").on(table.code),
+  index("gift_cards_customer_idx").on(table.customerId),
+  index("gift_cards_issued_front_idx").on(table.issuedFrontId),
+  index("gift_cards_status_idx").on(table.status),
+  uniqueIndex("gift_cards_source_uq").on(table.issueSource, table.sourceId),
+]);
+
+export const insertGiftCardSchema = createInsertSchema(giftCards).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertGiftCard = z.infer<typeof insertGiftCardSchema>;
+export type GiftCard = typeof giftCards.$inferSelect;
+
+export const GIFT_CARD_TX_KINDS = ["issue", "redeem", "refund", "adjust", "expire", "void"] as const;
+export type GiftCardTxKind = (typeof GIFT_CARD_TX_KINDS)[number];
+
+export const giftCardTransactions = pgTable("gift_card_transactions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  giftCardId: varchar("gift_card_id").notNull(),
+  kind: text("kind").notNull(),
+  // Signed delta i øre. issue/refund/adjust(+) er positive,
+  // redeem/adjust(-)/expire er negative.
+  amountOre: integer("amount_ore").notNull(),
+  balanceAfterOre: integer("balance_after_ore").notNull(),
+  // Hvilken front transaksjonen skjedde på (cross-front sporing).
+  frontId: varchar("front_id"),
+  orderId: varchar("order_id"),
+  customerId: varchar("customer_id"),
+  performedBy: varchar("performed_by"),
+  note: text("note"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("gift_card_tx_card_idx").on(table.giftCardId, table.createdAt),
+  index("gift_card_tx_order_idx").on(table.orderId),
+  index("gift_card_tx_front_idx").on(table.frontId),
+  uniqueIndex("gift_card_tx_order_kind_uq").on(table.giftCardId, table.orderId, table.kind),
+]);
+
+export const insertGiftCardTransactionSchema = createInsertSchema(giftCardTransactions).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertGiftCardTransaction = z.infer<typeof insertGiftCardTransactionSchema>;
+export type GiftCardTransaction = typeof giftCardTransactions.$inferSelect;
+
+// ---------------------------------------------------------------------
 // 6. RabattSkaper — discount_definitions.
 // ---------------------------------------------------------------------
 export const discountDefinitions = pgTable("discount_definitions", {

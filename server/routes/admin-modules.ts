@@ -6,6 +6,7 @@ import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
+import { z } from "zod";
 // Task #655 — Forhåndsvis rapport-output før admin lagrer.
 import {
   generateReportPreview,
@@ -18,6 +19,7 @@ import {
   markPayout as markAffiliatePayout,
   ensurePartnerConfig as ensureAffiliateConfig,
 } from "../services/affiliate-commission-service";
+import { customers } from "@shared/schema";
 import {
   loyaltyPrograms,
   loyaltyRewards,
@@ -855,6 +857,231 @@ export function registerAdminModulesRoutes(app: Express): void {
       await db.delete(giftCardDesigns).where(eq(giftCardDesigns.id, owned.id));
       res.status(204).end();
     } catch (err) { fail(res, "DELETE gift-cards/designs", err); }
+  });
+
+  // =================================================================
+  // 5b. GIFT CARD BALANCES
+  // Multi-front: kortene scopes IKKE på frontId; alle admin-brukere kan se
+  // hele kortporteføljen siden kort kan brukes på tvers av butikkene.
+  // =================================================================
+  app.get("/api/admin/gift-cards", requireAdmin, async (req, res) => {
+    try {
+      const { listAllCards } = await import("../services/gift-card-balance-service");
+      const { page, pageSize, offset } = parsePagination(req);
+      const search = (req.query.search as string)?.trim() || undefined;
+      const status = (req.query.status as string)?.trim() as
+        | "active" | "blocked" | "exhausted" | "expired" | "voided" | undefined;
+      const result = await listAllCards({ search, status, limit: pageSize, offset });
+      res.json({ rows: result.rows, page, pageSize, total: result.total });
+    } catch (err) { fail(res, "GET gift-cards", err); }
+  });
+
+  app.get("/api/admin/gift-cards/:id/transactions", requireAdmin, async (req, res) => {
+    try {
+      const { listTransactionsForCard } = await import("../services/gift-card-balance-service");
+      const rows = await listTransactionsForCard(req.params.id);
+      res.json({ rows });
+    } catch (err) { fail(res, "GET gift-cards/transactions", err); }
+  });
+
+  // liability-rapport på dedikert path med månedlig
+  // breakdown inkludert utløpte kort. Beholder /liability som alias for
+  // bakoverkompatibilitet med tidligere admin-UI.
+  const liabilityHandler = async (_req: Request, res: Response) => {
+    try {
+      const { buildLiabilityReport } = await import("../services/gift-card-balance-service");
+      const report = await buildLiabilityReport();
+      res.json(report);
+    } catch (err) { fail(res, "GET gift-cards/liability-report", err); }
+  };
+  app.get("/api/admin/gift-cards/liability-report", requireAdmin, liabilityHandler);
+  app.get("/api/admin/gift-cards/liability", requireAdmin, liabilityHandler);
+
+  const issueGiftCardSchema = z.object({
+    amountOre: z.number().int().min(1).max(1_000_000_000),
+    issuedFrontId: z.string().uuid().nullish(),
+    customerId: z.string().uuid().nullish(),
+    recipientEmail: z.string().email().nullish(),
+    recipientName: z.string().min(1).max(120).nullish(),
+    designId: z.string().uuid().nullish(),
+    expiresAt: z.string().datetime().nullish(),
+    note: z.string().max(500).nullish(),
+    frontScope: z.enum(["global", "fronts"]).optional(),
+    frontIds: z.array(z.string().min(1)).optional(),
+    issueSource: z.string().min(1).max(64).nullish(),
+    sourceId: z.string().min(1).max(128).nullish(),
+    metadata: z.record(z.unknown()).optional(),
+  });
+
+  app.post("/api/admin/gift-cards", requireAdmin, async (req, res) => {
+    try {
+      const parsed = issueGiftCardSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const { issueGiftCard, GiftCardError } = await import("../services/gift-card-balance-service");
+      try {
+  // Auto-bind customerId fra recipientEmail når admin
+        // ikke valgte en konkret kunde. Dette gjør at kortet straks
+        // dukker opp på Min side hvis mottakeren har en eksisterende
+        // konto, og lar e-post-fallback-en i listCardsForCustomerOrEmail
+        // dekke resten.
+        let resolvedCustomerId = parsed.data.customerId ?? null;
+        if (!resolvedCustomerId && parsed.data.recipientEmail) {
+          const normalized = parsed.data.recipientEmail.trim().toLowerCase();
+          const [match] = await db
+            .select({ id: customers.id })
+            .from(customers)
+            .where(sql`lower(${customers.email}) = ${normalized}`)
+            .limit(1);
+          if (match) resolvedCustomerId = match.id;
+        }
+        const card = await issueGiftCard({
+          amountOre: parsed.data.amountOre,
+          issuedFrontId: parsed.data.issuedFrontId ?? getFrontId(req),
+          customerId: resolvedCustomerId,
+          recipientEmail: parsed.data.recipientEmail ?? null,
+          recipientName: parsed.data.recipientName ?? null,
+          designId: parsed.data.designId ?? null,
+          expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : undefined,
+          note: parsed.data.note ?? null,
+          performedBy: req.session.userId ?? null,
+          frontScope: parsed.data.frontScope,
+          frontIds: parsed.data.frontIds,
+          issueSource: parsed.data.issueSource ?? null,
+          sourceId: parsed.data.sourceId ?? null,
+          metadata: parsed.data.metadata,
+        });
+  // Send koden til mottakers e-post når den er satt.
+        // Non-fatal: utstedelse skal ikke rulles tilbake hvis Resend
+        // er nede; admin ser kortet og kan resende manuelt.
+        if (parsed.data.recipientEmail) {
+          try {
+            const { sendGiftCardIssuedEmail } = await import("../services/gift-card-email");
+            await sendGiftCardIssuedEmail({
+              card,
+              recipientEmail: parsed.data.recipientEmail,
+            });
+          } catch (mailErr) {
+            logger.warn(
+              "AdminGiftCards",
+              `Sending av gavekort-epost feilet for kort ${card.code}`,
+              { error: mailErr instanceof Error ? mailErr.message : String(mailErr) },
+            );
+          }
+        }
+        res.status(201).json(card);
+      } catch (err) {
+        if (err instanceof GiftCardError) {
+          return res.status(400).json({ error: err.message, reason: err.reason });
+        }
+        throw err;
+      }
+    } catch (err) { fail(res, "POST gift-cards", err); }
+  });
+
+  const adjustSchema = z.object({
+    deltaOre: z.number().int(),
+    note: z.string().min(1).max(500),
+  });
+  app.post("/api/admin/gift-cards/:id/adjust", requireAdmin, async (req, res) => {
+    try {
+      const parsed = adjustSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const { adjustGiftCard, GiftCardError } = await import("../services/gift-card-balance-service");
+      try {
+        const card = await adjustGiftCard({
+          giftCardId: req.params.id,
+          deltaOre: parsed.data.deltaOre,
+          note: parsed.data.note,
+          performedBy: req.session.userId ?? null,
+        });
+        res.json(card);
+      } catch (err) {
+        if (err instanceof GiftCardError) {
+          return res.status(400).json({ error: err.message, reason: err.reason });
+        }
+        throw err;
+      }
+    } catch (err) { fail(res, "POST gift-cards/adjust", err); }
+  });
+
+  // Status er begrenset til reaktiverbare overganger; varig annullering
+  // går via /void slik at audit-sporet er entydig.
+  const statusSchema = z.object({
+    status: z.enum(["active", "blocked"]),
+    note: z.string().max(500).nullish(),
+  });
+  app.post("/api/admin/gift-cards/:id/status", requireAdmin, async (req, res) => {
+    try {
+      const parsed = statusSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const { setGiftCardStatus, GiftCardError } = await import("../services/gift-card-balance-service");
+      try {
+        const card = await setGiftCardStatus(
+          req.params.id,
+          parsed.data.status,
+          { performedBy: req.session.userId ?? null, note: parsed.data.note ?? null },
+        );
+        res.json(card);
+      } catch (err) {
+        if (err instanceof GiftCardError) {
+          return res.status(400).json({ error: err.message, reason: err.reason });
+        }
+        throw err;
+      }
+    } catch (err) { fail(res, "POST gift-cards/status", err); }
+  });
+
+  // Refusjon — legger penger TILBAKE på kortet og logger som kind=refund
+  // (i motsetning til adjust). Brukes når en ordre refunderes eller kunden
+  // skal få tilbake et tidligere uttrekk. orderId/note dokumenterer hvorfor.
+  const refundSchema = z.object({
+    amountOre: z.number().int().positive(),
+    orderId: z.string().uuid().nullish(),
+    note: z.string().max(500).nullish(),
+  });
+  app.post("/api/admin/gift-cards/:id/refund", requireAdmin, async (req, res) => {
+    try {
+      const parsed = refundSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const { refundGiftCard, GiftCardError } = await import("../services/gift-card-balance-service");
+      try {
+        const result = await refundGiftCard({
+          giftCardId: req.params.id,
+          amountOre: parsed.data.amountOre,
+          orderId: parsed.data.orderId ?? null,
+          note: parsed.data.note ?? null,
+          performedBy: req.session.userId ?? null,
+        });
+        res.json(result);
+      } catch (err) {
+        if (err instanceof GiftCardError) {
+          return res.status(400).json({ error: err.message, reason: err.reason });
+        }
+        throw err;
+      }
+    } catch (err) { fail(res, "POST gift-cards/refund", err); }
+  });
+
+  // Permanent annullering — saldo nullstilles, status=voided, audit-spor beholdes.
+  const voidSchema = z.object({ note: z.string().min(1).max(500) });
+  app.post("/api/admin/gift-cards/:id/void", requireAdmin, async (req, res) => {
+    try {
+      const parsed = voidSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+      const { voidGiftCard, GiftCardError } = await import("../services/gift-card-balance-service");
+      try {
+        const card = await voidGiftCard(req.params.id, {
+          performedBy: req.session.userId ?? null,
+          note: parsed.data.note,
+        });
+        res.json(card);
+      } catch (err) {
+        if (err instanceof GiftCardError) {
+          return res.status(400).json({ error: err.message, reason: err.reason });
+        }
+        throw err;
+      }
+    } catch (err) { fail(res, "POST gift-cards/void", err); }
   });
 
   // =================================================================

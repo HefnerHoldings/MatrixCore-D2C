@@ -87,6 +87,16 @@ export const ADMIN_PAGE_CATALOG: ReadonlyArray<AdminPageMeta> = [
     menuId: "inntekts-prognose",
     defaultEnabled: false,
   },
+  // Multi-front gavekort-saldo. Admin-side (separat fra
+  // gavekort-design-katalogen) for utstedelse, sperring, justering og
+  // liability-rapport. Default off; krever bevisst aktivering.
+  {
+    key: "page:gavekort-saldo",
+    label: "Gavekort-saldo",
+    description: "Multi-front gavekort: utstedelse, saldo, sperring og liability-rapport.",
+    menuId: "gavekort-saldo",
+    defaultEnabled: true,
+  },
   {
     key: "page:tomt-snart",
     label: "Tomt-snart-prognose",
