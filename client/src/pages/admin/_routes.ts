@@ -60,6 +60,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       "regnskap-rapport": "RegnskapsRapport",
       // Driftskø — operativ kø av jobber (Task #429)
       driftsko: "Driftsko",
+      // Task #753 — Vipps Checkout → Kustom-migrasjon (helsesjekk + roll-back-bryter per front).
+      "checkout-migrasjon": "CheckoutMigrasjon",
       // Task #484 — Visuell workflow-builder (iPaaS-motor)
       workflows:             "Workflows",
       "workflows-bygger":    "WorkflowBygger",

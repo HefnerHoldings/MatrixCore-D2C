@@ -15,6 +15,7 @@ import { paymentProviders } from "@shared/schema/payments";
 import { sites } from "@shared/schema/system";
 import { StripeAdapter } from "./stripe-adapter";
 import { VippsAdapter } from "./vipps-adapter";
+import { KustomAdapter } from "./kustom-adapter";
 import { KlarnaAdapter, type KlarnaRegion, type KlarnaProductCode } from "./klarna-adapter";
 import {
   type PaymentProvider,
@@ -190,6 +191,19 @@ export async function resolveProvider(frontId: string | null, provider: string):
       clientSecret: cfg.secretKey,
       subscriptionKey: String(c.subscriptionKey ?? ""),
       merchantSerialNumber: String(c.merchantSerialNumber ?? ""),
+      webhookSecret: cfg.webhookSecret,
+    });
+  } else if (provider === "kustom") {
+    // Task #753 — Kustom Checkout (etterfølger til Vipps Checkout). Bruker
+    // samme `payment_providers`-rad-mønster: `secretKey` = Kustom API-nøkkel,
+    // `config.merchantId` = Kustom merchant-id.
+    const c = cfg.config ?? {};
+    adapter = new KustomAdapter({
+      frontId: cfg.frontId,
+      providerAccountId: cfg.providerAccountId,
+      mode: cfg.mode,
+      apiKey: cfg.secretKey,
+      merchantId: String(c.merchantId ?? ""),
       webhookSecret: cfg.webhookSecret,
     });
   } else if (provider === "klarna") {

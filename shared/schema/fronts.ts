@@ -130,6 +130,19 @@ export const fronts = pgTable("fronts", {
   contractCheckedAt: timestamp("contract_checked_at"),
   contractStatus: text("contract_status"), // "ok" | "failed" | null
   contractDetail: text("contract_detail"),
+  // Task #753 — Vipps Checkout → Kustom-migrasjon (tvunget Q2-Q4 2026).
+  // `checkoutProvider` styrer hvilken checkout-leverandør front bruker:
+  //   "vipps_checkout" (legacy, default) | "kustom" (ny etter migrasjon).
+  // Settes per front så vi kan migrere én front av gangen og rulle tilbake
+  // ved feil uten kode-endring. NB: dette er KUN Vipps Checkout-laget —
+  // Vipps ePayment / Recurring (server/services/payments/vipps-adapter.ts)
+  // er uberørt og fortsetter via samme kode-sti.
+  checkoutProvider: text("checkout_provider").default("vipps_checkout"),
+  // Tidspunkt + provider for siste vellykkede checkout-transaksjon. Brukes
+  // av admin-helsesjekken (`GET /api/admin/checkout-migration/health`) så
+  // operatør ser at migrasjonen "lever" på en gitt front.
+  checkoutLastSuccessAt: timestamp("checkout_last_success_at"),
+  checkoutLastSuccessProvider: text("checkout_last_success_provider"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -143,6 +156,16 @@ export const fronts = pgTable("fronts", {
 // fleksibilitet, men kode må bruke disse konstantene).
 export const FRONT_SSL_STATUSES = ["pending", "verifying", "active", "failed"] as const;
 export type FrontSslStatus = typeof FRONT_SSL_STATUSES[number];
+
+// Task #753 — Vipps Checkout → Kustom-migrasjon. Stabile koder for
+// `fronts.checkoutProvider`. Lesere/skrivere bruker disse konstantene
+// så feilstaving fanges av TS.
+export const CHECKOUT_PROVIDERS = ["vipps_checkout", "kustom"] as const;
+export type CheckoutProvider = typeof CHECKOUT_PROVIDERS[number];
+export const CHECKOUT_PROVIDER_LABELS: Record<CheckoutProvider, string> = {
+  vipps_checkout: "Vipps Checkout (legacy)",
+  kustom: "Kustom Checkout",
+};
 
 // Task #483 — Provisjonerings-stegene. ID-er er stabile kontrakter —
 // `provisioningProgress`-jsonb indekseres på dem.
