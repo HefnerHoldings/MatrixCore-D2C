@@ -221,6 +221,51 @@ export function registerStorefrontSurveysRoutes(app: Express): void {
               })
               .onConflictDoNothing({ target: [queue.kind, queue.subjectId] });
             logger.info(TAG, `support_followup køet for response ${response.id} (node=${node.id})`);
+
+            // Task #846 — speil hendelsen til kundeservice-innboksen via
+            // communication_logs slik at "Innboks"-fanen viser at en
+            // misfornøyd kunde venter på oppfølging. Vi unngår duplikater
+            // ved å sjekke om det allerede ligger en relatert rad for samme
+            // response.id.
+            try {
+              const { storage } = await import("../storage");
+              const { db: db2 } = await import("../db");
+              const { sql: sql2 } = await import("drizzle-orm");
+              const existing = await db2.execute(sql2`
+                SELECT id FROM communication_logs
+                 WHERE related_entity_type = 'survey_response'
+                   AND related_entity_id = ${response.id}
+                 LIMIT 1
+              `);
+              const hasRow = ((existing as unknown as { rows?: unknown[] }).rows ?? []).length > 0;
+              if (!hasRow) {
+                const summary = Object.values(body.freeText ?? {}).filter((v) => typeof v === "string").join("\n").slice(0, 1000);
+                await storage.createCommunicationLog({
+                  channel: "support",
+                  type: "survey_negative_followup",
+                  recipientAddress: invitation.customerEmail ?? "ukjent@kunde.invalid",
+                  recipientName: null,
+                  senderAddress: "system@matrixcore",
+                  subject: `Negativ tilfredshets-undersøkelse — krever oppfølging`,
+                  htmlContent: null,
+                  textContent: summary || "Kunden ga lav stjerne-score uten kommentar.",
+                  status: "queued",
+                  relatedEntityType: "survey_response",
+                  relatedEntityId: response.id,
+                  metadata: {
+                    surveyId: invitation.surveyId,
+                    versionId: invitation.versionId,
+                    invitationId: invitation.id,
+                    frontId: invitation.frontId,
+                    starScores: body.starScores,
+                    sentimentBucket: response.aiBucket ?? null,
+                    drilldownPath: `/admin/marked/tilfredshets-rapport?survey=${invitation.surveyId}&response=${response.id}`,
+                  },
+                });
+              }
+            } catch (logErr) {
+              logger.warn(TAG, "communication_logs handoff failed", { e: String(logErr) });
+            }
           }
         } catch (queueErr) {
           logger.warn(TAG, "support_followup queue failed", { e: String(queueErr) });

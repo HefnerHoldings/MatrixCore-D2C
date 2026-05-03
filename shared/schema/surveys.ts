@@ -120,6 +120,11 @@ export const surveyInvitations = pgTable(
     expiresAt: timestamp("expires_at").notNull(),
     sendError: text("send_error"),
     reminderSentAt: timestamp("reminder_sent_at"),
+    // Task #846 — A/B-test av invitasjons-emnefelt. Settes ved utsending når
+    // trigger-noden definerer minst to subjectVariants. NULL for invitasjoner
+    // utsendt før A/B-feltet ble lagt til (telles som "default" i rapporten).
+    subjectVariantKey: text("subject_variant_key"),
+    messageId: text("message_id"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [

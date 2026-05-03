@@ -248,8 +248,15 @@ export function registerAdminSurveysRoutes(app: Express): void {
       const body = invitationsBody.parse(req.body);
       if (!survey.currentVersionId) return res.status(400).json({ error: "not_published" });
       const expiresAt = new Date(Date.now() + body.expiresInDays * 86400_000);
+      // Task #846 — A/B-emnefelt: velg variant deterministisk per mottaker.
+      const { pickSubjectVariant } = await import("../services/survey-subject-variants");
       const rows = body.recipients.map((r) => {
         const { tokenId } = createSurveyToken();
+        const recipientKey = `${survey.id}:${r.email ?? r.phone ?? r.customerId ?? tokenId}`;
+        const variant = pickSubjectVariant({
+          surveyConfig: (survey as { config?: unknown }).config ?? null,
+          recipientKey,
+        });
         return {
           surveyId: survey.id,
           versionId: survey.currentVersionId!,
@@ -259,6 +266,7 @@ export function registerAdminSurveysRoutes(app: Express): void {
           customerPhone: r.phone ?? null,
           customerId: r.customerId ?? null,
           status: "pending",
+          subjectVariantKey: variant.key,
           expiresAt,
         };
       });

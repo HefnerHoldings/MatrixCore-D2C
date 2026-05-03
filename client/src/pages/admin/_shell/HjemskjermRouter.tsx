@@ -434,6 +434,84 @@ function NyligBesoktWidget() {
   );
 }
 
+// Task #846 — Tilfredshet-widget. Henter aggregat fra
+// /api/admin/surveys-widget-summary (NPS-snitt 30d + ventende godkjenninger
+// + dagens svar) og rendrer mini-trend som SVG-linje.
+function TilfredshetWidget() {
+  const q = useQuery({
+    queryKey: ["/api/admin/surveys-widget-summary"],
+    queryFn: () => fetchJson<{
+      pendingApprovals: number;
+      todayResponses: number;
+      trend30d: Array<{ date: string; score: number; count: number }>;
+    }>("/api/admin/surveys-widget-summary"),
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+  const trend = q.data?.trend30d ?? [];
+  const last = trend[trend.length - 1]?.score ?? 0;
+  const avg = trend.length > 0 ? trend.reduce((a, t) => a + (t.score ?? 0), 0) / trend.length : 0;
+  const tone = avg >= 0.4 ? "text-emerald-700" : avg >= 0 ? "text-slate-700" : "text-amber-700";
+  // Mini-spark-line.
+  const W = 200, H = 32;
+  const max = 1, min = -1;
+  const points = trend.length === 0
+    ? ""
+    : trend.map((t, i) => {
+        const x = (i / Math.max(1, trend.length - 1)) * W;
+        const y = H - ((t.score - min) / (max - min)) * H;
+        return `${x},${y}`;
+      }).join(" ");
+  return (
+    <Card
+      title="Tilfredshet"
+      subtitle="Snitt-sentiment siste 30d"
+      action={
+        <Link href="/admin/marked/tilfredshets-rapport" className="text-[11px] text-cyan-700 hover:underline" data-testid="link-tilfredshet-rapport">
+          Åpne rapport →
+        </Link>
+      }
+    >
+      {q.isLoading ? (
+        <div className="text-[12px] text-slate-500">Laster …</div>
+      ) : (
+        <div className="space-y-3" data-testid="widget-tilfredshet-body">
+          <div className="flex items-end justify-between">
+            <div>
+              <div className={`text-2xl font-mono tabular-nums ${tone}`} data-testid="text-tilfredshet-snitt">
+                {avg.toFixed(2)}
+              </div>
+              <div className="text-[11px] text-slate-500">snitt-bucket-vekt (-1 … +1)</div>
+            </div>
+            <div className="text-right">
+              <div className="text-[11px] text-slate-500">i dag</div>
+              <div className="text-[14px] font-mono tabular-nums" data-testid="text-tilfredshet-idag">
+                {q.data?.todayResponses ?? 0} svar
+              </div>
+            </div>
+          </div>
+          {points && (
+            <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-8" data-testid="svg-tilfredshet-trend" preserveAspectRatio="none">
+              <line x1="0" y1={H/2} x2={W} y2={H/2} stroke="#e2e8f0" strokeDasharray="2 2" />
+              <polyline points={points} fill="none" stroke="#0891b2" strokeWidth="1.5" />
+            </svg>
+          )}
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-slate-500">Siste dag: <span className="font-mono">{last.toFixed(2)}</span></span>
+            <Link
+              href="/admin/marked/godkjennings-ko"
+              className="text-amber-700 hover:underline"
+              data-testid="link-tilfredshet-pending"
+            >
+              {q.data?.pendingApprovals ?? 0} venter på godkjenning
+            </Link>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 const WIDGET_RENDERERS: Record<AdminHomeWidgetKey, () => JSX.Element> = {
   "kpi-omsetning": KpiOmsetningWidget,
   "kpi-ordre": KpiOrdreWidget,
@@ -451,6 +529,7 @@ const WIDGET_RENDERERS: Record<AdminHomeWidgetKey, () => JSX.Element> = {
   "hub-snarveier": HubSnarveierWidget,
   "favoritter": FavoritterWidget,
   "nylig-besokt": NyligBesoktWidget,
+  "tilfredshet": TilfredshetWidget,
 };
 
 function widgetSpan(meta: AdminHomeWidgetMeta | undefined): string {

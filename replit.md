@@ -1457,3 +1457,28 @@ Etter deploy / ved feilsøking — kjør i denne rekkefølgen mot prod-front:
 7. **Negativt svar:** Gjenta steg 6 med overall=1 → forventer at kortet fortsatt utstedes (auto-belønningen er uavhengig av sentiment), og at customer-care-flyt kan plukke kunden manuelt fra responses-vinduet.
 8. **UGC-tilbud:** Etter submit skal det opprettes 3 rader i `survey_open_offers` (image 30000 ore, video 50000 ore, interview 0 ore) med `status='open'`. Kunden ser disse under "Mine tilbud" på Min side.
 9. **Idempotens:** Re-trigger samme respons-handler (kjør `processVitaPuraSurveyTrigger()` to ganger på rad i quick task) — antall rader i `survey_invitations` for samme (surveyId, email) skal være eksakt 1.
+
+## Task #846 — Tilfredshets-undersøkelse: rapport, A/B og support-handoff (Mai 2026)
+
+Bygget oppå Vita Pura-undersøkelsen (#845) for å gi eier full innsikt + lukke loopen mot support.
+
+**Backend:**
+- `server/routes/admin-survey-report.ts` — ny rute-modul registrert i `server/routes.ts` etter `registerAdminSurveysRoutes`.
+  - `GET /api/admin/surveys-list` — alle undersøkelser per front (med totals).
+  - `GET /api/admin/surveys/:id/report` — KPI/NPS/sentiment-bucket-fordeling, A/B-emnefelt-test (to-proporsjons-z-test, p<0.05), belønnings-aggregat per type.
+  - `GET /api/admin/surveys/:id/responses` — cursor-paginert drill-down + AI-fritekst-sammendrag (24h cache i `survey_freetext_summary_cache`).
+  - `GET /api/admin/surveys/:id/export.csv|.xlsx` — eksport av `responses|ugc|interviews` (xlsx via `xlsx@0.18.5`, ingen CSV-injeksjon).
+  - `GET /api/admin/surveys-widget-summary` + `surveys-sentiment-trend` — driver hjem-widget og InntektsPrognose-overlay.
+- `server/services/surveys-ensure.ts` — ALTER+indekser for `survey_invitations.subject_variant_key` + `message_id`.
+- `server/routes/webhooks-resend.ts` — `email.opened`/`email.delivered` oppdaterer survey_invitations via messageId.
+- `server/routes/storefront-surveys.ts` — negativ branch skriver `communication_logs` med drilldown-URL og oppretter `support_followup`-rad (idempotent på (kind, subjectId)).
+- `server/services/ai-prompts-store.ts` — ny seed `survey_freetext_summarize` (editérbar i admin).
+
+**Frontend:**
+- `client/src/pages/admin/_shell/TilfredshetsRapport.tsx` (NY) — KPI-kort, sentiment-distribusjon, A/B-emnefelt-tabell med signifikans-markør, belønnings-summering, AI-fritekst-sammendrag (krever_oppfolging-flagg), eksport-knapper, drill-down med cursor-paginering.
+- `client/src/pages/admin/_shell/InntektsPrognose.tsx` — `SentimentSecondaryAxis` rendres under prognose-grafen som mini-linje 90 dager (rød prikk når score < -0.3).
+- `client/src/pages/admin/_shell/HjemskjermRouter.tsx` — `TilfredshetWidget` registrert i `WIDGET_RENDERERS`.
+- `shared/feature-catalogs/admin-home-widgets.ts` — `tilfredshet`-widget i `ADMIN_HOME_WIDGETS` + default i superadmin/admin/marketer-layouts.
+- INNSIKT-nav-element + `tilfredshets-rapport`-rute lagt til i `HUB_ROUTES.marked.pages`.
+
+**Tester:** `server/routes/admin-survey-report.test.ts` — 12 tester (twoProportionZ ved like/ulike proporsjoner, aggregateReportTotals KPI/sentiment/NPS/belønninger, buildSubjectVariantBreakdown baseline-valg + default-fallback, csvEscape/rowsToCsv quoting). Alle grønne. Plukkes opp av `bash scripts/run-tests.sh`.

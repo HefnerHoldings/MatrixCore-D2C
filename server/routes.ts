@@ -132,6 +132,7 @@ import { ensureLiveShoppingTables } from "./services/live-shopping-ensure";
 import { registerConversionConfigRoutes } from "./routes/conversion-config";
 import { registerQuizFunnelReportRoutes } from "./routes/quiz-funnel-report";
 import { registerAdminSurveysRoutes } from "./routes/admin-surveys";
+import { registerAdminSurveyReportRoutes } from "./routes/admin-survey-report";
 import { registerAdminAiPromptsRoutes } from "./routes/admin-ai-prompts";
 import { registerStorefrontSurveysRoutes } from "./routes/storefront-surveys";
 import { registerStorefrontSurveyOffersRoutes } from "./routes/storefront-survey-offers";
@@ -419,6 +420,7 @@ export async function registerRoutes(
   registerQuizFunnelReportRoutes(app);
   // Undersøkelse-bygger og storefront-renderer.
   registerAdminSurveysRoutes(app);
+  registerAdminSurveyReportRoutes(app);
   registerAdminAiPromptsRoutes(app);
   registerStorefrontSurveysRoutes(app);
   registerStorefrontSurveyOffersRoutes(app);

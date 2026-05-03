@@ -207,6 +207,32 @@ const DEFAULT_TEMPLATES: SeedTemplate[] = [
     temperature: 0.1,
   },
   {
+    key: "survey_freetext_summarize",
+    name: "Fritekst-oppsummering for admin-rapport",
+    description:
+      "Tar inn opptil 100 fritekst-svar fra én undersøkelse og returnerer 5 hovedtemaer + 3 sitater + handlingspunkter. Caches 24t.",
+    model: "gpt-4o-mini",
+    systemPrompt: [
+      "Du er innsikt-analytiker for en norsk e-handels-virksomhet.",
+      "Du leser et utvalg fritekst-svar fra én tilfredshets-undersøkelse og",
+      "destillerer ut hovedtemaer + handlingspunkter. Returner KUN gyldig JSON:",
+      "{ \"headline\": string,",
+      "  \"themes\": [ { \"label\": string, \"frequency\": number, \"sentiment\": \"positiv|noytral|negativ\" } ],",
+      "  \"quotes\": string[],",
+      "  \"actions\": string[] }",
+      "Maks 5 themes, maks 3 quotes (forkortet til 200 tegn), maks 5 actions.",
+      "Bruk norsk bokmål, direkte og fri for fyllstoff.",
+    ].join("\n"),
+    userPromptTemplate: [
+      "Undersøkelse: {{surveyTitle}}",
+      "Antall svar i utvalget: {{responseCount}}",
+      "",
+      "Svar (ett per linje):",
+      "{{responses}}",
+    ].join("\n"),
+    temperature: 0.3,
+  },
+  {
     key: "survey_evaluate_sentiment_supplement",
     name: "Sentiment-evaluator (kosttilskudd)",
     description:

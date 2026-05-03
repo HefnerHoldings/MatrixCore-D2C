@@ -25,7 +25,9 @@ export type AdminHomeWidgetKey =
   | "integrations-helse"
   | "hub-snarveier"
   | "favoritter"
-  | "nylig-besokt";
+  | "nylig-besokt"
+  // Task #846 — Tilfredshet (NPS-snitt + ventende godkjenninger + sentiment-trend).
+  | "tilfredshet";
 
 export interface AdminHomeWidgetMeta {
   key: AdminHomeWidgetKey;
@@ -53,13 +55,14 @@ export const ADMIN_HOME_WIDGETS: ReadonlyArray<AdminHomeWidgetMeta> = [
   { key: "hub-snarveier", label: "Hub-snarveier", description: "Direkte-lenker til Nettbutikk / Innhold / Marked / Koblinger.", category: "Snarvei", size: "md", roles: ["superadmin", "admin", "marketer", "editor", "viewer"] },
   { key: "favoritter", label: "Favoritter", description: "Sider du har stjernemerket.", category: "Snarvei", size: "sm", roles: ["superadmin", "admin", "marketer", "editor", "viewer"] },
   { key: "nylig-besokt", label: "Nylig besøkt", description: "Sider du har vært på sist.", category: "Snarvei", size: "sm", roles: ["superadmin", "admin", "marketer", "editor", "viewer"] },
+  { key: "tilfredshet", label: "Tilfredshet", description: "Snitt-sentiment siste 30d, dagens svar og ventende godkjenninger.", category: "Innsikt", size: "md", roles: ["superadmin", "admin", "marketer"] },
 ];
 
 export const DEFAULT_HOME_LAYOUTS: Record<AdminRole, ReadonlyArray<AdminHomeWidgetKey>> = {
   superadmin: [
     "kpi-omsetning", "kpi-ordre", "kpi-konvertering", "kpi-aktive-abonnement",
     "smart-inbox", "issues-inbox",
-    "ai-insights", "marketing-puls",
+    "ai-insights", "marketing-puls", "tilfredshet",
     "integrations-helse", "lager-varsler",
     "hub-snarveier", "aktivitet",
     "favoritter", "nylig-besokt",
@@ -67,13 +70,13 @@ export const DEFAULT_HOME_LAYOUTS: Record<AdminRole, ReadonlyArray<AdminHomeWidg
   admin: [
     "kpi-omsetning", "kpi-ordre", "kpi-konvertering", "kpi-aktive-abonnement",
     "smart-inbox", "issues-inbox",
-    "ai-insights", "lager-varsler",
+    "ai-insights", "tilfredshet", "lager-varsler",
     "hub-snarveier", "aktivitet",
     "favoritter", "nylig-besokt",
   ],
   marketer: [
     "kpi-omsetning", "kpi-konvertering",
-    "marketing-puls", "kanalsplit",
+    "marketing-puls", "kanalsplit", "tilfredshet",
     "ai-insights", "smart-inbox",
     "hub-snarveier", "favoritter", "nylig-besokt",
   ],

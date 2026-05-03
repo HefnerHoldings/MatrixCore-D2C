@@ -71,6 +71,12 @@ export async function ensureSurveyTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_invitations_dispatch_idx ON survey_invitations (status, expires_at)`);
       await db.execute(sql`ALTER TABLE survey_invitations ADD COLUMN IF NOT EXISTS reminder_sent_at TIMESTAMP`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_invitations_reminder_idx ON survey_invitations (status, sent_at, reminder_sent_at)`);
+      // Task #846 — A/B-test av invitasjons-emnefelt + Resend message-id-spor
+      // for åpne-rate-rapportering.
+      await db.execute(sql`ALTER TABLE survey_invitations ADD COLUMN IF NOT EXISTS subject_variant_key TEXT`);
+      await db.execute(sql`ALTER TABLE survey_invitations ADD COLUMN IF NOT EXISTS message_id TEXT`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_invitations_message_idx ON survey_invitations (message_id)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS survey_invitations_variant_idx ON survey_invitations (survey_id, subject_variant_key)`);
 
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS survey_responses (

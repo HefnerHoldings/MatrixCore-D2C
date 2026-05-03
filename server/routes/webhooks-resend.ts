@@ -175,6 +175,32 @@ export function registerResendWebhookRoutes(app: Express): void {
           }
         }
 
+        // Task #846 — Survey-invitasjoner: speil event til survey_invitations
+        // (openedAt + status='opened') så Tilfredshets-rapporten kan vise
+        // åpne-rate per A/B-emnefelt-variant.
+        if (eventKind === "opened" || eventKind === "delivered") {
+          try {
+            const { db } = await import("../db");
+            const { sql } = await import("drizzle-orm");
+            if (eventKind === "opened") {
+              await db.execute(sql`
+                UPDATE survey_invitations
+                   SET opened_at = COALESCE(opened_at, ${occurredAt}),
+                       status = CASE WHEN status IN ('pending','sent') THEN 'opened' ELSE status END
+                 WHERE message_id = ${messageId}
+              `);
+            } else {
+              await db.execute(sql`
+                UPDATE survey_invitations
+                   SET sent_at = COALESCE(sent_at, ${occurredAt})
+                 WHERE message_id = ${messageId} AND sent_at IS NULL
+              `);
+            }
+          } catch (err: unknown) {
+            logger.warn(TAG, "survey_invitations sync failed", { messageId, error: String(err) });
+          }
+        }
+
         // Signaler fraud-engine ved bounce/complaint på ordre-bundne mailer.
         if (outboxResult.orderId && (eventKind === "bounced" || eventKind === "complained")) {
           await recordBounceSignal({

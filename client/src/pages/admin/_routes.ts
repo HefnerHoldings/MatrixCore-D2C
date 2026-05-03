@@ -243,6 +243,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #851 — Tilfredshets-undersøkelse 2026 dashbord (NPS,
       // snitt per kategori, fritekst-feed, tilbuds-konvertering, CSV).
       tilfredshet: "TilfredshetsUndersokelse",
+      // Task #846 — Tilfredshets-rapport: per-survey KPI/sentiment/A/B + drill-down + eksport.
+      "tilfredshets-rapport": "TilfredshetsRapport",
     },
   },
   koblinger: {

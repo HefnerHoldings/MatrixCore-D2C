@@ -178,6 +178,13 @@ export async function processVitaPuraSurveyTrigger(now: Date = new Date()): Prom
 
     const { tokenId, token } = createSurveyToken();
     const expiresAt = new Date(now.getTime() + INVITATION_TTL_DAYS * 86400_000);
+    // Task #846 — A/B-emnefelt: velg variant deterministisk per mottaker så
+    // samme adresse alltid får samme variant (også på retries).
+    const { pickSubjectVariant } = await import("../services/survey-subject-variants");
+    const variant = pickSubjectVariant({
+      surveyConfig: (survey as { config?: unknown }).config ?? null,
+      recipientKey: `${survey.id}:${email ?? order.phone ?? customerId ?? order.id}`,
+    });
     let invitationId: string | null = null;
     try {
       const [row] = await db
@@ -191,6 +198,7 @@ export async function processVitaPuraSurveyTrigger(now: Date = new Date()): Prom
           customerPhone: order.phone ?? null,
           customerId,
           status: "pending",
+          subjectVariantKey: variant.key,
           state: { sourceOrderId: order.id, trigger: "vita_pura_post_purchase_30d" },
           expiresAt,
         })
@@ -209,12 +217,13 @@ export async function processVitaPuraSurveyTrigger(now: Date = new Date()): Prom
     // sende på nytt. Legger til frontId for tenant-billing-måling.
     if (email && invitationId) {
       try {
-        const { sendCustomerPortalEmail } = await import("../email");
+        const { sendCustomerPortalEmailWithMessageId } = await import("../email");
         const base = (process.env.STOREFRONT_PUBLIC_URL || "").replace(/\/$/, "");
         const surveyUrl = base ? `${base}/survey/${token}` : `/survey/${token}`;
-        await sendCustomerPortalEmail({
+        const result = await sendCustomerPortalEmailWithMessageId({
           to: email,
           templateType: "survey_invitation_satisfaction",
+          subjectOverride: variant.subject ?? undefined,
           variables: {
             firstName: "",
             surveyTitle: survey.title ?? "Vita Pura tilfredshets-undersøkelse 2026",
@@ -223,9 +232,15 @@ export async function processVitaPuraSurveyTrigger(now: Date = new Date()): Prom
               "100 kr gavekort utstedes automatisk når du fullfører undersøkelsen.",
           },
         });
+        // Task #846 — persistér Resend message_id slik at webhooken kan
+        // oppdatere openedAt/deliveredAt direkte på invitasjons-raden.
         await db
           .update(surveyInvitations)
-          .set({ status: "sent", sentAt: new Date() })
+          .set({
+            status: result.ok ? "sent" : "failed",
+            sentAt: result.ok ? new Date() : null,
+            messageId: result.messageId ?? null,
+          })
           .where(eq(surveyInvitations.id, invitationId));
       } catch (mailErr) {
         logger.warn(TAG, "invitasjons-epost feilet", {

@@ -331,6 +331,8 @@ export function markedNav(active?: ActiveMatch): NavSection[] {
         // dashbord med NPS, snitt per kategori, fritekst-sentiment-feed
         // og tilbuds-konvertering (300 / 500 / 5000 kr).
         { id: "tilfredshet",         label: "Tilfredshets-undersøkelse 2026", icon: <span>★</span>, active: isActive("tilfredshet") },
+        // Task #846 — Tilfredshets-rapport (per-undersøkelse KPI/sentiment/A/B + eksport).
+        { id: "tilfredshets-rapport", label: "Tilfredshets-rapport",   icon: <span>★</span>, active: isActive("tilfredshets-rapport") },
       ],
     },
   ];
