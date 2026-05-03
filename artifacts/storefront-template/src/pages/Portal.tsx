@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { DesignSlot } from "@/components/DesignSlot";
+import { ReferralShareCard } from "@/components/ReferralShareCard";
 import {
   isFeatureDisabled,
   type FrontCapabilities,
@@ -67,8 +68,34 @@ export default function Portal() {
       </DesignSlot>
 
       <DesignSlot id="portal-subscription" label="Abonnement" hint="Pause/fortsett/oppsigelse av aktivt abonnement." />
+
+      <DesignSlot id="portal-referral" label="Inviter en venn" hint="Personlig delbart bilde-kort med verve-kode.">
+        <PortalReferralCard />
+      </DesignSlot>
     </section>
   );
+}
+
+function PortalReferralCard() {
+  const [code, setCode] = useState<string | null>(null);
+  const [firstName, setFirstName] = useState<string | null>(null);
+  const [needsAuth, setNeedsAuth] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    sdk.getMyReferralCode()
+      .then((r) => { if (!cancelled) { setCode(r.code); setFirstName(r.firstName); } })
+      .catch((e) => {
+        if (cancelled) return;
+        const msg = String(e);
+        if (msg.includes("auth_required") || msg.includes("401")) setNeedsAuth(true);
+      });
+    return () => { cancelled = true; };
+  }, []);
+  if (needsAuth) {
+    return <p data-testid="text-referral-needs-auth" style={{ fontSize: 13, color: "#666" }}>Logg inn over for å se og dele din personlige verve-kode.</p>;
+  }
+  if (!code) return <p data-testid="text-referral-loading" style={{ fontSize: 13, color: "#666" }}>Henter verve-kode …</p>;
+  return <ReferralShareCard code={code} firstName={firstName} compact />;
 }
 
 function PortalAuthForm({ portalCustomMessage }: { portalCustomMessage?: string }) {

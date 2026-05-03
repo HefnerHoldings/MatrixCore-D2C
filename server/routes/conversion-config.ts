@@ -11,6 +11,18 @@ import { logger } from "../logger";
 import { requireAdmin } from "../auth";
 import { frontConversionConfig } from "@shared/schema";
 import { exitIntentConfig, segmentHeroVariant, quizConfig } from "@shared/contracts/storefront-v1";
+
+const referralCardConfig = z.object({
+  enabled: z.boolean().default(true),
+  headerColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  bodyColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  textColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  logoUrl: z.string().url().nullable().optional(),
+  headerImageUrl: z.string().url().nullable().optional(),
+  brandName: z.string().max(60).optional(),
+  rewardText: z.string().max(140).optional(),
+});
 import { ensureConversionConfigTable } from "../services/conversion-config-ensure";
 import { markSlotConfigured } from "../services/design-progress-scanner";
 
@@ -29,11 +41,12 @@ const PAYLOAD_SCHEMAS = {
   exit_intent: exitIntentConfig,
   segment_hero: segmentHeroPayload,
   quiz: quizConfig,
+  referral_card: referralCardConfig,
 } as const;
 type ConfigKey = keyof typeof PAYLOAD_SCHEMAS;
 
 function isConfigKey(s: string): s is ConfigKey {
-  return s === "exit_intent" || s === "segment_hero" || s === "quiz";
+  return s === "exit_intent" || s === "segment_hero" || s === "quiz" || s === "referral_card";
 }
 
 async function loadConfig(frontId: string | null, key: ConfigKey): Promise<unknown | null> {
@@ -45,6 +58,18 @@ async function loadConfig(frontId: string | null, key: ConfigKey): Promise<unkno
   return row ? row.payload : null;
 }
 
+async function loadConfigWithMeta(
+  frontId: string | null,
+  key: ConfigKey,
+): Promise<{ payload: unknown; updatedAt: Date | null } | null> {
+  await ensureConversionConfigTable();
+  const where = frontId
+    ? and(eq(frontConversionConfig.frontId, frontId), eq(frontConversionConfig.configKey, key))
+    : and(isNull(frontConversionConfig.frontId), eq(frontConversionConfig.configKey, key));
+  const [row] = await db.select().from(frontConversionConfig).where(where).limit(1);
+  return row ? { payload: row.payload, updatedAt: row.updatedAt ?? null } : null;
+}
+
 export async function readConversionConfig(
   frontId: string | null,
   key: ConfigKey,
@@ -52,6 +77,15 @@ export async function readConversionConfig(
   const own = frontId ? await loadConfig(frontId, key) : null;
   if (own) return own;
   return loadConfig(null, key);
+}
+
+export async function readConversionConfigWithMeta(
+  frontId: string | null,
+  key: ConfigKey,
+): Promise<{ payload: unknown; updatedAt: Date | null } | null> {
+  const own = frontId ? await loadConfigWithMeta(frontId, key) : null;
+  if (own) return own;
+  return loadConfigWithMeta(null, key);
 }
 
 export function registerConversionConfigRoutes(app: Express): void {

@@ -5,10 +5,12 @@ import { memoryLocation } from "wouter/memory-location";
 import { FeatureDisabledError } from "@matrixcore/storefront-sdk";
 
 const getCapabilitiesMock = vi.fn();
+const getMyReferralCodeMock = vi.fn();
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
     getCapabilities: (...args: unknown[]) => getCapabilitiesMock(...args),
+    getMyReferralCode: (...args: unknown[]) => getMyReferralCodeMock(...args),
   },
 }));
 
@@ -26,6 +28,8 @@ function renderAt(path: string) {
 describe("<Portal /> — disabledMessages-overstyring", () => {
   beforeEach(() => {
     getCapabilitiesMock.mockReset();
+    getMyReferralCodeMock.mockReset();
+    getMyReferralCodeMock.mockRejectedValue(new Error("auth_required"));
   });
 
   afterEach(() => {

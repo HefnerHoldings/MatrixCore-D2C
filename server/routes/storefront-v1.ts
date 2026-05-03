@@ -62,7 +62,9 @@ import { products as productsTable } from "@shared/schema";
 import { subscriptions as subscriptionsTable } from "@shared/schema";
 import { and, sql } from "drizzle-orm";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
-import { readConversionConfig } from "./conversion-config";
+import { readConversionConfig, readConversionConfigWithMeta } from "./conversion-config";
+import { getOrCreateReferralCode } from "../services/referral-service";
+import { signReferralToken, verifyReferralToken } from "../services/referral-token";
 import {
   bundleListResponse,
   exitIntentConfig,
@@ -81,6 +83,12 @@ import {
 } from "@shared/contracts/storefront-v1";
 import { quizAnswers as quizAnswersTable } from "@shared/schema";
 import { ensureQuizAnswersTable } from "../services/quiz-answers-ensure";
+import { referralSharePayloadResponse, referralMyCodeResponse } from "@shared/contracts/storefront-v1";
+import {
+  renderReferralCard,
+  DEFAULT_TEMPLATE,
+  type ReferralCardTemplate,
+} from "../services/referral-card-renderer";
 
 const DEFAULT_EXIT_INTENT: ExitIntentConfig = {
   enabled: false,
@@ -971,10 +979,15 @@ export function registerStorefrontV1Routes(app: Express): void {
         totalMinor: Math.round(Number(order.orderValue ?? 0) * 100),
         currency: "NOK",
         customer: {
+          customerId: order.customerId ?? null,
           firstName: order.firstName ?? "",
           lastName: order.lastName ?? "",
           email: order.email ?? "",
         },
+        // Stateless eierskapsbevis for /referral/me?orderId=...
+        // Bare den som har sett ordrebekreftelsen (har orderId) får
+        // også et signert token som beviser at klienten kjenner ordren.
+        referralToken: signReferralToken(order.id),
         lines: items.map((it) => ({
           productSlug: null,
           name: it.productName ?? "",
@@ -1382,4 +1395,170 @@ export function registerStorefrontV1Routes(app: Express): void {
       }
     },
   );
+
+  // (m) Verve-bilde-kort (Task #787)
+
+  const REFERRAL_CODE_RE = /^[A-Za-z0-9-]{1,32}$/;
+
+  async function loadReferralTemplateForFront(
+    frontId: string | null,
+  ): Promise<{ overrides: Partial<ReferralCardTemplate>; version: string | null }> {
+    try {
+      const meta = await readConversionConfigWithMeta(frontId, "referral_card");
+      if (!meta) return { overrides: {}, version: null };
+      const cfg = meta.payload as Partial<ReferralCardTemplate> & { enabled?: boolean };
+      if (cfg.enabled === false) return { overrides: {}, version: null };
+      const overrides: Partial<ReferralCardTemplate> = {};
+      if (cfg.headerColor) overrides.headerColor = cfg.headerColor;
+      if (cfg.bodyColor) overrides.bodyColor = cfg.bodyColor;
+      if (cfg.textColor) overrides.textColor = cfg.textColor;
+      if (cfg.accentColor) overrides.accentColor = cfg.accentColor;
+      if (cfg.logoUrl !== undefined) overrides.logoUrl = cfg.logoUrl;
+      if ((cfg as { headerImageUrl?: string | null }).headerImageUrl !== undefined) {
+        overrides.headerImageUrl = (cfg as { headerImageUrl?: string | null }).headerImageUrl ?? null;
+      }
+      if (cfg.brandName) overrides.brandName = cfg.brandName;
+      if (cfg.rewardText) overrides.rewardText = cfg.rewardText;
+      const version = meta.updatedAt ? meta.updatedAt.toISOString() : null;
+      return { overrides, version };
+    } catch (err) {
+      logger.warn("StorefrontV1", "loadReferralTemplateForFront feilet", { error: String(err) });
+      return { overrides: {}, version: null };
+    }
+  }
+
+  // Bygg en kanonisk origin for en front. Bruker request-host KUN hvis
+  // den matcher en av frontens registrerte hosts (domain/hostAliases) —
+  // ellers faller vi tilbake til frontens primære domene. Dette stenger
+  // host-header-injisering: en angriper som sender Host:evil.no får
+  // ikke generert en delelink til evil.no.
+  function buildCanonicalOrigin(req: Request): string {
+    const reqProto = (req.headers["x-forwarded-proto"] as string | undefined) ?? req.protocol ?? "https";
+    const reqHost = ((req.headers["x-forwarded-host"] as string | undefined)
+      ?? req.headers.host ?? "").toString().toLowerCase();
+    const front = req.front?.front;
+    const allowed = new Set<string>();
+    if (front?.domain) allowed.add(front.domain.toLowerCase());
+    for (const a of front?.hostAliases ?? []) {
+      if (typeof a === "string" && a.length > 0) allowed.add(a.toLowerCase());
+    }
+    const reqHostNoPort = reqHost.split(":")[0];
+    if (reqHost && (allowed.size === 0 || allowed.has(reqHost) || allowed.has(reqHostNoPort))) {
+      return `${reqProto}://${reqHost}`;
+    }
+    if (front?.domain) return `https://${front.domain}`;
+    return reqHost ? `${reqProto}://${reqHost}` : "";
+  }
+
+  app.get(`${base}/referral/card/:code.png`, async (req: Request, res: Response) => {
+    try {
+      const code = String(req.params.code ?? "").trim();
+      if (!REFERRAL_CODE_RE.test(code)) {
+        return badRequest(res, "Ugyldig verve-kode");
+      }
+      const firstName = typeof req.query.name === "string" ? req.query.name.slice(0, 40) : null;
+      const { overrides, version } = await loadReferralTemplateForFront(frontIdOf(req));
+      const brandName = overrides.brandName ?? req.front?.front?.name ?? DEFAULT_TEMPLATE.brandName;
+      const card = await renderReferralCard({
+        code,
+        firstName,
+        template: { ...overrides, brandName },
+        templateVersion: version,
+      });
+
+      const ifNoneMatch = req.headers["if-none-match"];
+      if (typeof ifNoneMatch === "string" && ifNoneMatch === card.etag) {
+        res.status(304).end();
+        return;
+      }
+
+      res.set("Content-Type", card.contentType);
+      res.set("ETag", card.etag);
+      res.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+      res.status(200).send(card.png);
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /referral/card/:code.png feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  app.get(`${base}/referral/share-payload`, async (req: Request, res: Response) => {
+    try {
+      const code = typeof req.query.code === "string" ? req.query.code.trim() : "";
+      if (!REFERRAL_CODE_RE.test(code)) {
+        return badRequest(res, "Ugyldig verve-kode");
+      }
+      const firstName = typeof req.query.name === "string" ? req.query.name.slice(0, 40) : null;
+      const { overrides, version } = await loadReferralTemplateForFront(frontIdOf(req));
+      const brandName = overrides.brandName ?? req.front?.front?.name ?? DEFAULT_TEMPLATE.brandName;
+      const slug = frontSlugOf(req);
+      const origin = buildCanonicalOrigin(req);
+      const codeUp = code.toUpperCase();
+      const path = `/?ref=${encodeURIComponent(codeUp)}&utm_source=referral&utm_medium=share&utm_campaign=${encodeURIComponent(slug)}`;
+      const url = `${origin}${path}`;
+      // Cache-bust på template-versjon (admin-endring av mal forny-er
+      // bildet på kunde-siden uten manuell purge). For nye koder er
+      // selve koden allerede unik i URL-en.
+      const cacheBust = version ? `&t=${encodeURIComponent(version)}` : "";
+      const imageUrl = `${origin}${base}/referral/card/${encodeURIComponent(code)}.png?v=${encodeURIComponent(codeUp)}${firstName ? `&name=${encodeURIComponent(firstName)}` : ""}${cacheBust}`;
+      const greeting = firstName ? `${firstName} har en gave til deg` : `${brandName} — gave fra en venn`;
+      const body = `Bruk koden ${codeUp} hos ${brandName} så får du 100 kr i kreditt. Jeg får også 100 kr når du handler.`;
+
+      ok(res, referralSharePayloadResponse, {
+        code: codeUp,
+        url,
+        title: greeting,
+        body,
+        imageUrl,
+      });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /referral/share-payload feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // GET /referral/me — kundens ekte verve-kode fra `referrals`. To
+  // kilder for eierskapsbevis:
+  //   (a) ?orderId=X&token=Y — token er HMAC-signert i
+  //       /orders/:orderId-responsen, så bare en klient som faktisk har
+  //       sett ordrebekreftelsen kan slå opp koden. Stenger IDOR.
+  //   (b) Portal-sesjon (req.session.customerId fra legacy-innlogging).
+  app.get(`${base}/referral/me`, async (req: Request, res: Response) => {
+    try {
+      const orderId = typeof req.query.orderId === "string" ? req.query.orderId.trim() : "";
+      const token = typeof req.query.token === "string" ? req.query.token.trim() : "";
+      const sessionCustomerId = (req.session as { customerId?: string } | undefined)?.customerId ?? null;
+
+      let customerId: string | null = null;
+      let firstName: string | null = null;
+      let source: "order" | "portal_session" = "portal_session";
+
+      if (orderId) {
+        if (!verifyReferralToken(orderId, token)) {
+          return res.status(403).json({ error: "invalid_token", message: "Ugyldig eller manglende referral-token" });
+        }
+        const order = await storage.getOrderById(orderId);
+        if (!order) return notFound(res, "order_not_found");
+        customerId = order.customerId ?? null;
+        firstName = order.firstName ?? null;
+        source = "order";
+      } else if (sessionCustomerId) {
+        customerId = sessionCustomerId;
+        try {
+          const customer = await storage.getCustomerById(sessionCustomerId);
+          firstName = customer?.firstName ?? null;
+        } catch { /* best-effort */ }
+        source = "portal_session";
+      } else {
+        return res.status(401).json({ error: "auth_required", message: "Trenger orderId+token eller portal-sesjon" });
+      }
+
+      if (!customerId) return notFound(res, "customer_not_linked");
+      const { code } = await getOrCreateReferralCode(customerId);
+      ok(res, referralMyCodeResponse, { code, firstName, source });
+    } catch (err) {
+      logger.error("StorefrontV1", "GET /referral/me feilet", { error: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useRoute } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { DesignSlot } from "@/components/DesignSlot";
+import { ReferralShareCard } from "@/components/ReferralShareCard";
 import type { OrderConfirmationResponse } from "@matrixcore/storefront-sdk";
 
 export default function Takk() {
@@ -30,9 +31,40 @@ export default function Takk() {
         <SameOrderUpsell currency={order.currency} orderId={order.orderNumber} />
       </DesignSlot>
 
-      <DesignSlot id="takk-share" label="Del / referral" hint="Inviter venner / del på sosiale medier." />
+      <DesignSlot id="takk-share" label="Del / referral" hint="Inviter venner / del på sosiale medier.">
+        <ReferralCardForOrder
+          orderId={order.orderId}
+          referralToken={order.referralToken}
+          firstName={order.customer.firstName}
+        />
+      </DesignSlot>
     </section>
   );
+}
+
+function ReferralCardForOrder({
+  orderId,
+  referralToken,
+  firstName,
+}: { orderId: string; referralToken?: string; firstName: string }) {
+  const [code, setCode] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!referralToken) {
+      setError("missing-token");
+      return;
+    }
+    let cancelled = false;
+    sdk.getMyReferralCode(orderId, referralToken)
+      .then((r) => { if (!cancelled) setCode(r.code); })
+      .catch((e) => { if (!cancelled) setError(String(e)); });
+    return () => { cancelled = true; };
+  }, [orderId, referralToken]);
+  if (error) {
+    return <p data-testid="text-referral-unavailable" style={{ fontSize: 12, color: "#888" }}>Verve-kode er ikke tilgjengelig for denne ordren ennå.</p>;
+  }
+  if (!code) return <p data-testid="text-referral-loading" style={{ fontSize: 12, color: "#888" }}>Henter verve-kode …</p>;
+  return <ReferralShareCard code={code} firstName={firstName} />;
 }
 
 // Task #746 — Same-order-add. Anbefaler 1-2 produkter med "Legg til i

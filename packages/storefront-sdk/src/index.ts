@@ -30,6 +30,8 @@ import {
   orderConfirmationResponse,
   reviewListResponse,
   reviewSubmitRequest,
+  referralMyCodeResponse,
+  referralSharePayloadResponse,
   consentRequest,
   trackingEventRequest,
   quizAnswerSubmitRequest,
@@ -360,5 +362,22 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
         quizAnswerSubmitRequest,
         quizAnswerSubmitResponse,
       ),
+
+    // ---- Verve-kode (Task #787) ----
+    getMyReferralCode: (orderId?: string, token?: string) => {
+      const params = new URLSearchParams();
+      if (orderId) params.set("orderId", orderId);
+      if (token) params.set("token", token);
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      return get(`${STOREFRONT_ROUTES.referralMyCode.path}${qs}`, referralMyCodeResponse);
+    },
+    getReferralSharePayload: (code: string, name?: string | null) => {
+      const qs = new URLSearchParams({ code });
+      if (name) qs.set("name", name);
+      return get(
+        `${STOREFRONT_ROUTES.referralSharePayload.path}?${qs.toString()}`,
+        referralSharePayloadResponse,
+      );
+    },
   };
 }

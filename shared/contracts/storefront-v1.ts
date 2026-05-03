@@ -240,10 +240,12 @@ export const orderConfirmationResponse = z.object({
   totalMinor: moneyMinor,
   currency: z.string().length(3),
   customer: z.object({
+    customerId: uuid.nullable(),
     firstName: z.string(),
     lastName: z.string(),
     email: z.string(),
   }),
+  referralToken: z.string().min(1).optional(),
   lines: z.array(z.object({
     productSlug: slug.nullable(),
     name: z.string(),
@@ -532,6 +534,25 @@ export const quizAnswerSubmitResponse = z.object({
 export type QuizAnswerSubmitResponse = z.infer<typeof quizAnswerSubmitResponse>;
 
 // ---------------------------------------------------------------------
+// (m) Verve-bilde-kort — personlig delbart kort med kode (Task #787)
+// ---------------------------------------------------------------------
+export const referralSharePayloadResponse = z.object({
+  code: z.string().min(1),
+  url: z.string(),
+  title: z.string(),
+  body: z.string(),
+  imageUrl: z.string(),
+});
+export type ReferralSharePayloadResponse = z.infer<typeof referralSharePayloadResponse>;
+
+export const referralMyCodeResponse = z.object({
+  code: z.string().min(1),
+  firstName: z.string().nullable(),
+  source: z.enum(["order", "portal_session"]),
+});
+export type ReferralMyCodeResponse = z.infer<typeof referralMyCodeResponse>;
+
+// ---------------------------------------------------------------------
 // Rute-katalog — én sannhet for både SDK og server-routes.
 // ---------------------------------------------------------------------
 export const STOREFRONT_API_BASE = "/api/storefront/v1" as const;
@@ -578,6 +599,11 @@ export const STOREFRONT_ROUTES = {
   // Quiz (l)
   quizAnswers:        { method: "POST", path: "/quiz/answers" },
   quizBySlug:         { method: "GET",  path: "/quiz/:slug" },
+
+  // Verve-bilde-kort (m)
+  referralCardImage:    { method: "GET", path: "/referral/card/:code.png" },
+  referralSharePayload: { method: "GET", path: "/referral/share-payload" },
+  referralMyCode:       { method: "GET", path: "/referral/me" },
 } as const;
 
 export type StorefrontRouteName = keyof typeof STOREFRONT_ROUTES;
