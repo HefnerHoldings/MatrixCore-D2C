@@ -118,6 +118,7 @@ import { registerAdminTemaerRoutes } from "./routes/admin-temaer";
 import { registerThemesRoutes } from "./routes/themes";
 import { registerTenantBillingRoutes } from "./routes/tenant-billing";
 import { registerStorefrontV1Routes } from "./routes/storefront-v1";
+import { registerConversionConfigRoutes } from "./routes/conversion-config";
 import { registerFrontFeaturesAdminRoutes } from "./routes/front-features-admin";
 import { frontMiddleware } from "./middleware/front";
 import { tenantRateLimit } from "./middleware/tenant-rate-limit";
@@ -374,6 +375,7 @@ export async function registerRoutes(
 
   // Task #487 — Storefront-kontrakt v1 + per-front feature toggling.
   registerStorefrontV1Routes(app);
+  registerConversionConfigRoutes(app);
   registerFrontFeaturesAdminRoutes(app);
 
   // Engine SDK — drop-in JS for eksterne tenants (Invoyo m.fl.). Serveres

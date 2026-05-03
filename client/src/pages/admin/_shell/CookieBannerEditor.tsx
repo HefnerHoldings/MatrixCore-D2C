@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useFronts } from "@/hooks/useAdminApi";
+import { ConversionConfigEditor } from "./ConversionConfigEditor";
 
 const accent = ACCENTS.emerald;
 const nav = innholdNav("cmp");
@@ -406,6 +407,9 @@ export default function CookieBannerEditor() {
           </table>
         )}
       </Card>
+
+      {/* Task #750 — Konverterings-redaktør (exit-intent + segment-hero). */}
+      <ConversionConfigEditor />
     </NerveShell>
   );
 }

@@ -316,6 +316,10 @@ export default function LandingsBygger() {
 
             <div className="border-t border-slate-100 pt-4">
               <div className="text-[10px] tracking-[0.15em] uppercase font-mono text-slate-500 mb-2">Topp-banner-blokk · egenskaper</div>
+              <div className="text-[11px] text-slate-600 mb-3 p-2 bg-violet-50 border border-violet-100 rounded" data-testid="note-segment-editor">
+                Hero-varianter per besøker-segment (Standard / Returnerende / Abonnent) redigeres i{" "}
+                <a href="/admin/innhold/cmp" className="text-violet-700 underline font-medium" data-testid="link-conversion-editor">Konverterings-editoren</a>.
+              </div>
               <div className="space-y-2.5">
                 <label className="block" data-testid="field-hero-title">
                   <span className="text-[11px] text-slate-600 block mb-1">Tittel</span>

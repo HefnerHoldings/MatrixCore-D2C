@@ -54,6 +54,44 @@ import {
 } from "@shared/contracts/storefront-v1";
 import { listFrontFeatures } from "../services/front-features";
 import { STOREFRONT_FEATURE_CATALOG } from "@shared/schema";
+import { db } from "../db";
+import { eq, inArray } from "drizzle-orm";
+import { bundles as bundlesTable, bundleComponents } from "@shared/schema";
+import { productInventory } from "@shared/schema";
+import { products as productsTable } from "@shared/schema";
+import { subscriptions as subscriptionsTable } from "@shared/schema";
+import { and, sql } from "drizzle-orm";
+import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
+import { readConversionConfig } from "./conversion-config";
+import {
+  bundleListResponse,
+  exitIntentConfig,
+  exitIntentLeadRequest,
+  exitIntentLeadResponse,
+  segmentHeroResponse,
+  segmentKey as segmentKeySchema,
+  type ExitIntentConfig,
+  type SegmentHeroVariant,
+} from "@shared/contracts/storefront-v1";
+
+const DEFAULT_EXIT_INTENT: ExitIntentConfig = {
+  enabled: false,
+  title: "Trenger du å tenke litt?",
+  body: "Få 10 % rabatt-kode på e-post — eller la AI-assistenten svare på spørsmål.",
+  kind: "discount",
+  ctaLabel: "Send meg rabattkoden",
+  dismissLabel: "Nei takk",
+  discountCode: "TENK10",
+  aiHandlerUrl: null,
+};
+
+const DEFAULT_HERO_ANONYMOUS: SegmentHeroVariant = {
+  title: "Velkommen — bygg din bronse uten sol",
+  body: "Naturlig brunfarge på 24 timer. Fri retur i 30 dager.",
+  ctaLabel: "Se utvalget",
+  ctaHref: "/kategori/self-tan",
+  trust: "Trygg betaling · 4,8/5 fra 1 240 kunder",
+};
 
 const base = STOREFRONT_API_BASE;
 
@@ -532,6 +570,180 @@ export function registerStorefrontV1Routes(app: Express): void {
     },
   );
 
+  // ---------------------------------------------------------------
+  // (h) Konvertering: bundles, exit-intent, segment-hero
+  // ---------------------------------------------------------------
+
+  // GET /bundles?productSku=… — aktive bundles, valgfritt filtrert til
+  // de som inneholder gitt komponent-SKU (bruker på produktsiden).
+  // Joiner inn produkt-id, navn og pris fra `product_inventory` så
+  // BundleBlock kan vise pen tekst og rabatt-prosent uten ekstra kall.
+  app.get(
+    `${base}/bundles`,
+    requireFrontFeature("bundles"),
+    async (req: Request, res: Response) => {
+      try {
+        await ensureInventoryExtTables();
+        const productSkuFilter = typeof req.query.productSku === "string" && req.query.productSku.trim()
+          ? req.query.productSku.trim()
+          : null;
+        const productIdFilter = typeof req.query.productId === "string" && req.query.productId.trim()
+          ? req.query.productId.trim()
+          : null;
+
+        const allBundles = await db.select().from(bundlesTable).where(eq(bundlesTable.status, "active"));
+        if (allBundles.length === 0) return ok(res, bundleListResponse, { bundles: [] });
+
+        const ids = allBundles.map((b) => b.id);
+        const allComponents = await db.select().from(bundleComponents).where(inArray(bundleComponents.bundleId, ids));
+
+        const componentSkus = Array.from(new Set(allComponents.map((c) => c.componentSku)));
+        const inventoryRows = componentSkus.length
+          ? await db.select().from(productInventory).where(inArray(productInventory.sku, componentSkus))
+          : [];
+        const invBySku = new Map(inventoryRows.map((r) => [r.sku, r]));
+
+        const componentsByBundle = new Map<string, typeof allComponents>();
+        for (const c of allComponents) {
+          const arr = componentsByBundle.get(c.bundleId) ?? [];
+          arr.push(c);
+          componentsByBundle.set(c.bundleId, arr);
+        }
+
+        let mapped = allBundles.map((b) => {
+          const comps = componentsByBundle.get(b.id) ?? [];
+          return {
+            id: b.id,
+            bundleSku: b.bundleSku,
+            name: b.name,
+            description: b.description ?? null,
+            bundlePriceMinor: b.priceOre ?? null,
+            currency: "NOK",
+            components: comps.map((c) => {
+              const inv = invBySku.get(c.componentSku);
+              return {
+                componentSku: c.componentSku,
+                quantity: c.quantity,
+                productId: inv?.productId ?? null,
+                name: inv?.productName ?? null,
+                unitPriceMinor: inv?.priceOre ?? null,
+              };
+            }),
+          };
+        });
+
+        // Filtrer på produkt-id (foretrukket — fronten kjenner ikke SKU)
+        // ved å først løse opp alle SKU-er som hører til det produktet
+        // gjennom productInventory.product_id, så matche mot bundle-
+        // komponentene. Faller tilbake til SKU-filter for kompatibilitet.
+        if (productIdFilter) {
+          const skuRows = await db
+            .select({ sku: productInventory.sku })
+            .from(productInventory)
+            .where(eq(productInventory.productId, productIdFilter));
+          const skus = new Set(skuRows.map((r) => r.sku));
+          if (skus.size === 0) {
+            mapped = [];
+          } else {
+            mapped = mapped.filter((b) => b.components.some((c) => skus.has(c.componentSku)));
+          }
+        } else if (productSkuFilter) {
+          mapped = mapped.filter((b) => b.components.some((c) => c.componentSku === productSkuFilter));
+        }
+
+        res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
+        ok(res, bundleListResponse, { bundles: mapped });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /bundles feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // GET /exit-intent — overlay-konfig (admin-konfigurerbar). Hvis fronten
+  // ikke har egen rad, bruker vi global default → og hvis ingen finnes,
+  // returnerer vi `enabled:false` så fronten skjuler overlayet.
+  app.get(
+    `${base}/exit-intent`,
+    requireFrontFeature("exit_intent"),
+    async (req: Request, res: Response) => {
+      try {
+        const stored = await readConversionConfig(frontIdOf(req), "exit_intent");
+        const parsed = stored ? exitIntentConfig.safeParse(stored) : null;
+        const data = parsed && parsed.success ? parsed.data : DEFAULT_EXIT_INTENT;
+        res.set("Cache-Control", "private, max-age=30");
+        ok(res, exitIntentConfig, data);
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /exit-intent feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
+  // GET /segment-hero — server-side segment-klassifisering + hero-varianter.
+  // Vi leser `mc_segment`-cookien fra request (forwarded via SDK
+  // `credentials:'include'`) eller `?segment=`-query (admin-preview).
+  // Klienten får tilbake både den valgte segment-strengen OG alle
+  // varianter slik at den kan rendre umiddelbart uten flicker.
+  app.get(
+    `${base}/segment-hero`,
+    requireFrontFeature("segment_personalization"),
+    async (req: Request, res: Response) => {
+      try {
+        const stored = await readConversionConfig(frontIdOf(req), "segment_hero") as
+          | { enabled?: boolean; variants?: Record<string, SegmentHeroVariant | null> }
+          | null;
+        const variants = {
+          anonymous: stored?.variants?.anonymous ?? DEFAULT_HERO_ANONYMOUS,
+          returning: stored?.variants?.returning ?? null,
+          subscriber: stored?.variants?.subscriber ?? null,
+        };
+        const enabled = stored?.enabled !== false;
+
+        // Server-side klassifisering, prioritert:
+        //   1. Aktiv kunde-sesjon med aktivt abonnement → "subscriber".
+        //      Dette overstyrer cookie/query siden det er autoritativt.
+        //   2. Eksplisitt admin-preview ?segment=… for redaktør-flyt.
+        //   3. mc_segment-cookie fra forrige besøk (returnerende).
+        //   4. Default "anonymous".
+        let segment: "anonymous" | "returning" | "subscriber" = "anonymous";
+
+        const customerId = (req as Request & { session?: { customerId?: string } }).session?.customerId;
+        if (customerId) {
+          try {
+            const activeSub = await db
+              .select({ id: subscriptionsTable.id })
+              .from(subscriptionsTable)
+              .where(and(
+                eq(subscriptionsTable.customerId, customerId),
+                inArray(subscriptionsTable.status, ["active", "trialing"]),
+              ))
+              .limit(1);
+            if (activeSub.length > 0) segment = "subscriber";
+            else segment = "returning";
+          } catch (err) {
+            logger.warn("StorefrontV1", "segment-hero: subscription-oppslag feilet", { error: String(err) });
+          }
+        }
+
+        if (segment === "anonymous") {
+          const cookieHeader = req.headers.cookie ?? "";
+          const cookieSeg = /(?:^|;\s*)mc_segment=([^;]+)/.exec(cookieHeader)?.[1] ?? null;
+          const querySeg = typeof req.query.segment === "string" ? req.query.segment : null;
+          const candidate = querySeg || (cookieSeg ? decodeURIComponent(cookieSeg) : null);
+          const validated = candidate ? segmentKeySchema.safeParse(candidate) : null;
+          if (validated && validated.success) segment = validated.data;
+        }
+
+        res.set("Cache-Control", "private, max-age=30");
+        ok(res, segmentHeroResponse, { segment, enabled, variants });
+      } catch (err) {
+        logger.error("StorefrontV1", "GET /segment-hero feilet", { error: String(err) });
+        res.status(500).json({ error: "internal_error" });
+      }
+    },
+  );
+
   // -----------------------------------------------------------------
   // (b) Checkout / ordre — proxy til eksisterende endepunkter
   // -----------------------------------------------------------------
@@ -539,12 +751,105 @@ export function registerStorefrontV1Routes(app: Express): void {
   app.post(`${base}/checkout/drafts`, async (req, res) => {
     const parsed = checkoutDraftRequest.safeParse(req.body);
     if (!parsed.success) return badRequest(res, "Ugyldig checkout-draft", parsed.error.issues);
-    // V1-stub: returnerer en draftId klient kan bruke til submit; selve
-    // pris-beregningen holdes i admin-domenet (se /api/checkout/* legacy).
     const draftId = `draft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const totalMinor = parsed.data.lines.reduce(
-      (sum, l) => sum + (l.unitPriceMinor ?? 0) * l.qty, 0,
-    );
+
+    // Autoritativ re-prising av bundle-linjer:
+    //   1. Grupper lines på `bundleInstanceId` (én per "Legg alle"-trykk).
+    //      Linjer uten instans-id behandles som vanlige produkt-linjer.
+    //   2. For hver gruppe slår vi opp bundle + bundleComponents i DB,
+    //      og krever at innsendte (componentSku, qty) matcher konfigurert
+    //      sammensetning eksakt. Mismatch ⇒ 400.
+    //   3. Hver gyldig bundle-instans legger `bundles.priceOre` til
+    //      summen — så to instanser av samme bundle prises to ganger.
+    //   4. Manglende eller inaktive bundleId ⇒ 400 (vi nekter å re-bruke
+    //      klientens unitPriceMinor for noe som hevder å være et bundle).
+    const lines = parsed.data.lines;
+
+    type BundleGroup = { bundleId: string; lines: typeof lines };
+    const bundleGroups = new Map<string, BundleGroup>();
+    const standaloneLines: typeof lines = [];
+    for (const l of lines) {
+      if (l.bundleInstanceId && l.bundleId) {
+        const g = bundleGroups.get(l.bundleInstanceId);
+        if (g) {
+          if (g.bundleId !== l.bundleId) {
+            return badRequest(res, "Bundle-instans inneholder linjer fra ulike bundles", { bundleInstanceId: l.bundleInstanceId });
+          }
+          g.lines.push(l);
+        } else {
+          bundleGroups.set(l.bundleInstanceId, { bundleId: l.bundleId, lines: [l] });
+        }
+      } else if (l.bundleId || l.bundleInstanceId) {
+        return badRequest(res, "Bundle-linje mangler bundleId eller bundleInstanceId", {
+          productId: l.productId,
+        });
+      } else {
+        standaloneLines.push(l);
+      }
+    }
+
+    let bundlePriceTotal = 0;
+    if (bundleGroups.size > 0) {
+      const uniqueBundleIds = Array.from(new Set(Array.from(bundleGroups.values()).map((g) => g.bundleId)));
+      let bundleRows: { id: string; priceOre: number | null; status: string }[] = [];
+      let componentRows: { bundleId: string; componentSku: string; quantity: number }[] = [];
+      try {
+        bundleRows = await db
+          .select({ id: bundlesTable.id, priceOre: bundlesTable.priceOre, status: bundlesTable.status })
+          .from(bundlesTable)
+          .where(inArray(bundlesTable.id, uniqueBundleIds));
+        componentRows = await db
+          .select({ bundleId: bundleComponents.bundleId, componentSku: bundleComponents.componentSku, quantity: bundleComponents.quantity })
+          .from(bundleComponents)
+          .where(inArray(bundleComponents.bundleId, uniqueBundleIds));
+      } catch (err) {
+        logger.error("StorefrontV1", "checkout/drafts: bundle DB-oppslag feilet", { error: String(err) });
+        return res.status(500).json({ error: "internal_error" });
+      }
+      const bundleById = new Map(bundleRows.map((r) => [r.id, r]));
+      const componentsByBundle = new Map<string, { componentSku: string; quantity: number }[]>();
+      for (const c of componentRows) {
+        const arr = componentsByBundle.get(c.bundleId) ?? [];
+        arr.push({ componentSku: c.componentSku, quantity: c.quantity });
+        componentsByBundle.set(c.bundleId, arr);
+      }
+
+      for (const [instanceId, group] of bundleGroups) {
+        const b = bundleById.get(group.bundleId);
+        if (!b || b.status !== "active" || typeof b.priceOre !== "number") {
+          return badRequest(res, "Ukjent eller inaktivt bundle", { bundleId: group.bundleId, bundleInstanceId: instanceId });
+        }
+        const expected = componentsByBundle.get(group.bundleId) ?? [];
+        if (expected.length === 0) {
+          return badRequest(res, "Bundle har ingen komponenter konfigurert", { bundleId: group.bundleId });
+        }
+        // Bygg multimap "expected SKU → qty" og "submitted SKU → qty";
+        // krev nøyaktig samme nøkler og tall.
+        const expectedMap = new Map<string, number>();
+        for (const c of expected) expectedMap.set(c.componentSku, (expectedMap.get(c.componentSku) ?? 0) + c.quantity);
+        const submittedMap = new Map<string, number>();
+        for (const l of group.lines) submittedMap.set(l.productId, (submittedMap.get(l.productId) ?? 0) + l.qty);
+        if (expectedMap.size !== submittedMap.size) {
+          return badRequest(res, "Bundle-komponenter matcher ikke konfigurasjonen", { bundleId: group.bundleId, bundleInstanceId: instanceId });
+        }
+        for (const [sku, qty] of expectedMap) {
+          if (submittedMap.get(sku) !== qty) {
+            return badRequest(res, "Bundle-komponenter matcher ikke konfigurasjonen", {
+              bundleId: group.bundleId,
+              bundleInstanceId: instanceId,
+              componentSku: sku,
+              expectedQty: qty,
+              submittedQty: submittedMap.get(sku) ?? 0,
+            });
+          }
+        }
+        bundlePriceTotal += b.priceOre;
+      }
+    }
+
+    const standaloneTotal = standaloneLines.reduce((s, l) => s + (l.unitPriceMinor ?? 0) * l.qty, 0);
+    const totalMinor = bundlePriceTotal + standaloneTotal;
+
     ok(res, checkoutDraftResponse, {
       draftId,
       totalMinor,
@@ -817,6 +1122,83 @@ export function registerStorefrontV1Routes(app: Express): void {
       });
       markForwardedThroughLegacy(res);
       res.status(legacy.status).json(legacy.body ?? { ok: true });
+    },
+  );
+
+  // -----------------------------------------------------------------
+  // (e2) Exit-intent lead-capture — gated på exit_intent
+  // -----------------------------------------------------------------
+  //
+  // Tar imot e-post fra exit-intent-overlayet, validerer den, lager en
+  // marketing-samtykke-rad i `consent_log` (slik at admin har audit-spor
+  // på at brukeren faktisk samtykket til markedsførings-kontakt) og
+  // returnerer den admin-konfigurerte rabattkoden tilbake til klienten.
+  // Klienten kan da vise koden umiddelbart; e-post-utsending kan kobles
+  // på senere via samme endpoint uten kontrakts-endring.
+  app.post(
+    `${base}/exit-intent/lead`,
+    requireFrontFeature("exit_intent"),
+    async (req: Request, res: Response) => {
+      const parsed = exitIntentLeadRequest.safeParse(req.body);
+      if (!parsed.success) return badRequest(res, "Ugyldig lead", parsed.error.issues);
+      const { email, code } = parsed.data;
+
+      // Hent admin-konfigurert kode hvis fronten ikke sendte med (gjør
+      // klienten authoritative-by-default men sikrer at server alltid
+      // svarer med en kode hvis admin har konfigurert én).
+      let resolvedCode: string | null = code ?? null;
+      try {
+        const stored = await readConversionConfig(frontIdOf(req), "exit_intent");
+        const exit = stored ? exitIntentConfig.safeParse(stored) : null;
+        if (!resolvedCode && exit?.success && exit.data.discountCode) {
+          resolvedCode = exit.data.discountCode;
+        }
+      } catch (err) {
+        logger.warn("StorefrontV1", "exit-intent/lead: kunne ikke lese konfig", { error: String(err) });
+      }
+
+      const visitorHash = (req.session as { visitorId?: string } | undefined)?.visitorId
+        ?? crypto
+          .createHash("sha256")
+          .update(`${req.sessionID ?? ""}|${email}`)
+          .digest("hex")
+          .slice(0, 32);
+      const ip = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim()
+        ?? req.ip
+        ?? null;
+
+      let consentId: string | null = null;
+      try {
+        const result = await recordConsent({
+          customerId: null,
+          visitorHash,
+          frontId: req.front?.front?.id ?? null,
+          purposes: { marketing: true },
+          source: "api",
+          ip,
+          userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
+        });
+        consentId = result.id;
+      } catch (err) {
+        logger.error("StorefrontV1", "exit-intent/lead: recordConsent feilet", {
+          error: String(err),
+        });
+        // Vi feiler hardt slik at klienten kan retry-e — det er bedre å
+        // miste en lead enn å stille tape audit-sporet.
+        return res.status(500).json({ error: "lead_persist_failed" });
+      }
+
+      logger.info("StorefrontV1", "exit-intent/lead: registrert", {
+        frontId: req.front?.front?.id ?? null,
+        emailDomain: email.split("@")[1] ?? null,
+        hasCode: Boolean(resolvedCode),
+      });
+
+      return ok(res, exitIntentLeadResponse, {
+        ok: true as const,
+        code: resolvedCode,
+        consentId,
+      });
     },
   );
 

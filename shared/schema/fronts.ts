@@ -750,6 +750,9 @@ export const STOREFRONT_FEATURE_KEYS = [
   "return_portal",        // selvbetjent retur (RMA) i portal
   "cookie_banner",        // CMP/cookie-banner-API
   "tracking_pixels",      // server-side tracking + pixel-relay
+  "bundles",              // "Kjøpes ofte sammen" på produktside og kasse
+  "exit_intent",          // exit-intent overlay/popup (rabatt eller AI)
+  "segment_personalization", // segment-aware hero-varianter
 ] as const;
 
 export type StorefrontFeatureKey = typeof STOREFRONT_FEATURE_KEYS[number];
@@ -774,6 +777,9 @@ export const STOREFRONT_FEATURE_CATALOG: ReadonlyArray<StorefrontFeatureMeta> = 
   { key: "return_portal",         label: "Retur-portal",        description: "Selvbetjent RMA / retur-flyt.",                                  defaultEnabled: false },
   { key: "cookie_banner",         label: "Cookie-banner",       description: "CMP-konfigurasjon og samtykke-API.",                            defaultEnabled: true },
   { key: "tracking_pixels",       label: "Tracking-pikseler",    description: "Server-side tracking og pixel-relay (Meta CAPI, GA4 osv.).",    defaultEnabled: true },
+  { key: "bundles",               label: "Bundles",             description: "«Kjøpes ofte sammen»-blokk på produktside og krysssalg i kassen.", defaultEnabled: true },
+  { key: "exit_intent",           label: "Exit-intent-tilbud",  description: "Popup ved utgang (mouse-leave / scroll-up / tilbake-knapp) med rabatt eller AI-handler.", defaultEnabled: false },
+  { key: "segment_personalization", label: "Segment-personalisering", description: "Hero-varianter per segment (anonym / returnerende / abonnent).", defaultEnabled: false },
 ];
 
 export const frontFeatureFlags = pgTable("front_feature_flags", {
@@ -842,3 +848,35 @@ export const insertFrontFeatureFlagEventSchema = createInsertSchema(frontFeature
 });
 export type InsertFrontFeatureFlagEvent = z.infer<typeof insertFrontFeatureFlagEventSchema>;
 export type FrontFeatureFlagEvent = typeof frontFeatureFlagEvents.$inferSelect;
+
+// =====================================================================
+// Konverterings-konfig per front (exit-intent, segment-hero).
+//
+// `front_conversion_config` lagrer JSON-payload per (frontId, configKey).
+// frontId = NULL gir global default som arves av alle fronter som ikke
+// har egen rad. configKey er en av "exit_intent" | "segment_hero".
+// payload er fritt strukturert — kontrakt-typene i
+// `shared/contracts/storefront-v1.ts` definerer den faktiske formen.
+// =====================================================================
+export const FRONT_CONVERSION_CONFIG_KEYS = ["exit_intent", "segment_hero"] as const;
+export type FrontConversionConfigKey = typeof FRONT_CONVERSION_CONFIG_KEYS[number];
+
+export const frontConversionConfig = pgTable("front_conversion_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  frontId: varchar("front_id"),
+  configKey: text("config_key").notNull(),
+  payload: jsonb("payload").notNull(),
+  updatedBy: varchar("updated_by"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("front_conversion_config_uq").on(table.frontId, table.configKey),
+  index("front_conversion_config_front_idx").on(table.frontId),
+  index("front_conversion_config_key_idx").on(table.configKey),
+]);
+
+export const insertFrontConversionConfigSchema = createInsertSchema(frontConversionConfig).omit({
+  id: true,
+  updatedAt: true,
+});
+export type InsertFrontConversionConfig = z.infer<typeof insertFrontConversionConfigSchema>;
+export type FrontConversionConfig = typeof frontConversionConfig.$inferSelect;

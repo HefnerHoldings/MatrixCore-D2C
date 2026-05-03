@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
-import { useRoute } from "wouter";
+import { useRoute, useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
+import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
+import { useBundles } from "@/hooks/useBundles";
+import { addBundleToCart } from "@/lib/cart";
 import {
   isFeatureDisabled,
   type FrontCapabilities,
@@ -21,9 +24,6 @@ export default function Product() {
     if (!slug) return;
     let cancelled = false;
     sdk.getProduct(slug).then((p) => !cancelled && setProduct(p)).catch((e) => !cancelled && setError(String(e)));
-    // Task #537 — hent capabilities for å få butikk-spesifikke
-    // disabled-meldinger. Defensiv typeof-sjekk så testene kan mocke en
-    // sdk uten getCapabilities; UI faller tilbake til default-tekst.
     if (typeof (sdk as { getCapabilities?: () => Promise<FrontCapabilities> }).getCapabilities === "function") {
       (sdk as { getCapabilities: () => Promise<FrontCapabilities> })
         .getCapabilities()
@@ -46,8 +46,6 @@ export default function Product() {
   if (error) return <div data-testid="text-product-error">Fant ikke produktet ({error}).</div>;
   if (!product) return <div data-testid="text-product-loading">Laster …</div>;
 
-  // Task #537 — bruk butikkens egen melding hvis admin har satt en, ellers
-  // default-banner. Trim for å beskytte mot tomme-streng-overrides.
   const reviewsCustomMessage = caps?.disabledMessages?.reviews?.trim() || undefined;
   const aiRecsCustomMessage = caps?.disabledMessages?.ai_recommendations?.trim() || undefined;
 
@@ -67,10 +65,35 @@ export default function Product() {
           : <ul data-testid="list-reviews">{reviews.reviews.map((r) => <li key={r.id} data-testid={`item-review-${r.id}`}>{r.rating}/5 — {r.body}</li>)}</ul>
       )}
 
+      <BundlesForProduct productId={product.id} />
+
       <h2>Anbefalt for deg</h2>
       {caps && caps.features.ai_recommendations === false
         ? <FeatureOffBanner feature="ai_recommendations" title={aiRecsCustomMessage} />
         : <p data-testid="text-recommendations-placeholder"><em>Personaliserte produktanbefalinger kommer her.</em></p>}
     </article>
   );
+}
+
+function BundlesForProduct({ productId }: { productId: string }) {
+  const { bundles, loading, disabled } = useBundles({ forProductId: productId });
+  const [, setLocation] = useLocation();
+  if (loading || disabled) return null;
+
+  const onAddBundle = (b: BundleViewModel) => {
+    addBundleToCart({
+      bundleId: b.id,
+      bundleSku: b.bundleSku,
+      bundlePriceMinor: b.bundlePriceMinor ?? null,
+      components: b.components.map((c) => ({
+        componentSku: c.componentSku,
+        quantity: c.quantity,
+        name: c.name ?? null,
+        unitPriceMinor: c.unitPriceMinor ?? null,
+      })),
+    });
+    setLocation(`/kasse?from=bundle&bundleSku=${encodeURIComponent(b.bundleSku)}`);
+  };
+
+  return <BundleBlock bundles={bundles} onAddBundle={onAddBundle} />;
 }

@@ -163,6 +163,15 @@ export const cartLine = z.object({
   qty: z.number().int().positive(),
   // Snapshot brukt på klient — server gjør re-prising.
   unitPriceMinor: moneyMinor.optional(),
+  // Settes når linjen kommer fra et bundle-tillegg ("Legg alle i kurv").
+  // Server bruker bundleId for å re-prise mot bundles.priceOre i stedet
+  // for å stole på klientens unitPriceMinor.
+  bundleId: uuid.nullable().optional(),
+  bundleSku: z.string().nullable().optional(),
+  // Klient-generert UUID per "Legg alle i kurv"-trykk. Server bruker
+  // den til å gruppere komponent-linjer som ett kjøp av samme bundle, så
+  // to instanser av samme bundle prises to ganger.
+  bundleInstanceId: z.string().min(1).nullable().optional(),
 });
 
 export const customerInput = z.object({
@@ -368,6 +377,75 @@ export const cookieBannerConfig = z.object({
 export type CookieBannerConfig = z.infer<typeof cookieBannerConfig>;
 
 // ---------------------------------------------------------------------
+// (i) Bundles — "Kjøpes ofte sammen" (Task #750)
+// ---------------------------------------------------------------------
+export const bundleComponent = z.object({
+  componentSku: z.string(),
+  quantity: z.number().int().positive(),
+  productId: uuid.nullable(),
+  name: z.string().nullable(),
+  unitPriceMinor: moneyMinor.nullable(),
+});
+export type BundleComponent = z.infer<typeof bundleComponent>;
+
+export const bundle = z.object({
+  id: uuid,
+  bundleSku: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  bundlePriceMinor: moneyMinor.nullable(),
+  currency: z.string().length(3).default("NOK"),
+  components: z.array(bundleComponent),
+});
+export type Bundle = z.infer<typeof bundle>;
+
+export const bundleListResponse = z.object({
+  bundles: z.array(bundle),
+});
+export type BundleListResponse = z.infer<typeof bundleListResponse>;
+
+// ---------------------------------------------------------------------
+// (j) Exit-intent-tilbud (Task #750)
+// ---------------------------------------------------------------------
+export const exitIntentConfig = z.object({
+  enabled: z.boolean(),
+  title: z.string(),
+  body: z.string(),
+  kind: z.enum(["discount", "ai"]),
+  ctaLabel: z.string(),
+  dismissLabel: z.string().default("Nei takk"),
+  discountCode: z.string().nullable(),
+  aiHandlerUrl: z.string().nullable(),
+});
+export type ExitIntentConfig = z.infer<typeof exitIntentConfig>;
+
+// ---------------------------------------------------------------------
+// (k) Segment-personalisering — hero per segment (Task #750)
+// ---------------------------------------------------------------------
+export const segmentKey = z.enum(["anonymous", "returning", "subscriber"]);
+export type SegmentKey = z.infer<typeof segmentKey>;
+
+export const segmentHeroVariant = z.object({
+  title: z.string(),
+  body: z.string(),
+  ctaLabel: z.string(),
+  ctaHref: z.string(),
+  trust: z.string().nullable(),
+});
+export type SegmentHeroVariant = z.infer<typeof segmentHeroVariant>;
+
+export const segmentHeroResponse = z.object({
+  segment: segmentKey,
+  enabled: z.boolean(),
+  variants: z.object({
+    anonymous: segmentHeroVariant,
+    returning: segmentHeroVariant.nullable(),
+    subscriber: segmentHeroVariant.nullable(),
+  }),
+});
+export type SegmentHeroResponse = z.infer<typeof segmentHeroResponse>;
+
+// ---------------------------------------------------------------------
 // Rute-katalog — én sannhet for både SDK og server-routes.
 // ---------------------------------------------------------------------
 export const STOREFRONT_API_BASE = "/api/storefront/v1" as const;
@@ -384,6 +462,9 @@ export const STOREFRONT_ROUTES = {
   capabilities:       { method: "GET",  path: "/capabilities" },
   landingPage:        { method: "GET",  path: "/landing/:slug" },
   cookieBanner:       { method: "GET",  path: "/cookie-banner" },
+  bundleList:         { method: "GET",  path: "/bundles" },
+  exitIntent:         { method: "GET",  path: "/exit-intent" },
+  segmentHero:        { method: "GET",  path: "/segment-hero" },
 
   // Checkout / ordre (b)
   checkoutDraft:      { method: "POST", path: "/checkout/drafts" },
@@ -402,6 +483,9 @@ export const STOREFRONT_ROUTES = {
   // Samtykker (e)
   consentSubmit:      { method: "POST", path: "/consent" },
 
+  // Exit-intent lead-capture (e2) — gated på exit_intent
+  exitIntentLead:     { method: "POST", path: "/exit-intent/lead" },
+
   // Tracking (f)
   trackingEvent:      { method: "POST", path: "/tracking/event" },
 } as const;
@@ -418,4 +502,24 @@ export const ROUTE_FEATURE_GATES: Partial<Record<StorefrontRouteName, string>> =
   reviewSubmit:       "reviews",
   cookieBanner:       "cookie_banner",
   trackingEvent:      "tracking_pixels",
+  bundleList:         "bundles",
+  exitIntent:         "exit_intent",
+  exitIntentLead:     "exit_intent",
+  segmentHero:        "segment_personalization",
 };
+
+// Exit-intent lead-capture: e-post + valgfri kode-referanse. Server
+// validerer e-posten, persisterer marketing-samtykke og returnerer den
+// kode-en admin har konfigurert (eller bekrefter at det er sendt).
+export const exitIntentLeadRequest = z.object({
+  email: z.string().email(),
+  code: z.string().max(64).nullable().optional(),
+});
+export type ExitIntentLeadRequest = z.infer<typeof exitIntentLeadRequest>;
+
+export const exitIntentLeadResponse = z.object({
+  ok: z.literal(true),
+  code: z.string().nullable(),
+  consentId: z.string().nullable(),
+});
+export type ExitIntentLeadResponse = z.infer<typeof exitIntentLeadResponse>;

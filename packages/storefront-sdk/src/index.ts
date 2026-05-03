@@ -33,10 +33,16 @@ import {
   consentRequest,
   trackingEventRequest,
   cookieBannerConfig,
+  bundleListResponse,
+  exitIntentConfig,
+  exitIntentLeadRequest,
+  exitIntentLeadResponse,
+  segmentHeroResponse,
   type CheckoutDraftRequest,
   type CheckoutSubmitRequest,
   type ReviewSubmitRequest,
   type ConsentRequest,
+  type ExitIntentLeadRequest,
   type TrackingEventRequest,
   type ErrorResponse,
 } from "../../../shared/contracts/storefront-v1";
@@ -169,6 +175,12 @@ export type StorefrontClient = ReturnType<typeof createStorefrontClient>;
 
 export function createStorefrontClient(opts: StorefrontClientOptions) {
   const fetcher = opts.fetchImpl ?? fetch;
+  // Storefront-fronten kan kjøre på et eget domene mot matrixcore-API-et
+  // (ulik origin). For at server-side segment-klassifisering skal kunne
+  // lese `mc_segment`-cookien, og for at consent/lead-skriving skal være
+  // tilskrevet samme session, må vi alltid sende cookies. CORS på server-
+  // siden tillater credentials for storefront-v1-routes.
+  const fetchInit: RequestInit = { credentials: "include" };
   const validate =
     opts.validate ??
     (typeof process !== "undefined" && process.env?.NODE_ENV !== "production");
@@ -201,6 +213,7 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     schema: S,
   ): Promise<z.output<S>> {
     const res = await fetcher(url(path), {
+      ...fetchInit,
       ...init,
       headers: buildHeaders(init.headers as Record<string, string> | undefined),
     });
@@ -272,6 +285,27 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
     getTheme: () => get(STOREFRONT_ROUTES.theme.path, theme),
     getCapabilities: () => get(STOREFRONT_ROUTES.capabilities.path, frontCapabilities),
     getCookieBanner: () => get(STOREFRONT_ROUTES.cookieBanner.path, cookieBannerConfig),
+
+    // ---- Konvertering ----
+    listBundles: (opts?: { productSku?: string; productId?: string }) => {
+      const params: string[] = [];
+      if (opts?.productSku) params.push(`productSku=${encodeURIComponent(opts.productSku)}`);
+      if (opts?.productId) params.push(`productId=${encodeURIComponent(opts.productId)}`);
+      const qs = params.length ? `?${params.join("&")}` : "";
+      return get(`${STOREFRONT_ROUTES.bundleList.path}${qs}`, bundleListResponse);
+    },
+    getExitIntent: () => get(STOREFRONT_ROUTES.exitIntent.path, exitIntentConfig),
+    getSegmentHero: (segmentHint?: string) => {
+      const qs = segmentHint ? `?segment=${encodeURIComponent(segmentHint)}` : "";
+      return get(`${STOREFRONT_ROUTES.segmentHero.path}${qs}`, segmentHeroResponse);
+    },
+    submitExitIntentLead: (body: ExitIntentLeadRequest) =>
+      post(
+        STOREFRONT_ROUTES.exitIntentLead.path,
+        body,
+        exitIntentLeadRequest,
+        exitIntentLeadResponse,
+      ),
 
     // ---- Checkout / ordre ----
     createCheckoutDraft: (body: CheckoutDraftRequest, idempotencyKey?: string) =>

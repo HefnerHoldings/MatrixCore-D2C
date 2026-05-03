@@ -5,10 +5,12 @@ import { memoryLocation } from "wouter/memory-location";
 import { FeatureDisabledError } from "@matrixcore/storefront-sdk";
 
 const createCheckoutDraftMock = vi.fn();
+const listBundlesMock = vi.fn();
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
     createCheckoutDraft: (...args: unknown[]) => createCheckoutDraftMock(...args),
+    listBundles: (...args: unknown[]) => listBundlesMock(...args),
   },
 }));
 
@@ -31,6 +33,9 @@ async function clickStart() {
 describe("<Checkout /> — feature_disabled-banner", () => {
   beforeEach(() => {
     createCheckoutDraftMock.mockReset();
+    listBundlesMock.mockReset();
+    listBundlesMock.mockResolvedValue({ bundles: [] });
+    sessionStorage.clear();
   });
 
   afterEach(() => {

@@ -7,12 +7,14 @@ import { FeatureDisabledError } from "@matrixcore/storefront-sdk";
 const getProductMock = vi.fn();
 const listReviewsMock = vi.fn();
 const getCapabilitiesMock = vi.fn();
+const listBundlesMock = vi.fn();
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
     getProduct: (...args: unknown[]) => getProductMock(...args),
     listReviews: (...args: unknown[]) => listReviewsMock(...args),
     getCapabilities: (...args: unknown[]) => getCapabilitiesMock(...args),
+    listBundles: (...args: unknown[]) => listBundlesMock(...args),
   },
 }));
 
@@ -44,6 +46,8 @@ describe("<Product /> — feature_disabled-banner", () => {
     getProductMock.mockReset();
     listReviewsMock.mockReset();
     getCapabilitiesMock.mockReset();
+    listBundlesMock.mockReset();
+    listBundlesMock.mockResolvedValue({ bundles: [] });
     getCapabilitiesMock.mockResolvedValue({
       frontId: "f1",
       frontSlug: "demo-front",
