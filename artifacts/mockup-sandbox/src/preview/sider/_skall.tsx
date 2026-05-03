@@ -1,4 +1,6 @@
+import { Children, cloneElement, isValidElement } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { useDemoFlag } from "@/hooks/useDemoFlag";
 
 export interface SideSkallProps {
   side: string;
@@ -37,11 +39,30 @@ const TAG_STYLE: CSSProperties = {
   textTransform: "uppercase",
 };
 
+const DEMO_BADGE_STYLE: CSSProperties = {
+  background: "#16a34a",
+  color: "#f8fafc",
+  padding: "2px 8px",
+  borderRadius: 999,
+  fontSize: 11,
+  letterSpacing: 0.4,
+  textTransform: "uppercase",
+};
+
 export function SideSkall({ side, beskrivelse, children }: SideSkallProps) {
+  const demo = useDemoFlag();
+  const decoratedChildren = demo
+    ? Children.map(children, (child) =>
+        isValidElement(child)
+          ? cloneElement(child, { demoData: true } as Record<string, unknown>)
+          : child,
+      )
+    : children;
   return (
     <main
       data-testid={`side-skall-${side}`}
       data-side={side}
+      {...(demo ? { "data-demo": "true" } : {})}
       style={PAGE_STYLE}
     >
       <header style={HEADER_STYLE}>
@@ -50,8 +71,9 @@ export function SideSkall({ side, beskrivelse, children }: SideSkallProps) {
         {beskrivelse && (
           <span style={{ color: "#cbd5f5", fontSize: 13 }}>{beskrivelse}</span>
         )}
+        {demo && <span style={DEMO_BADGE_STYLE}>data</span>}
       </header>
-      <div style={{ display: "grid", gap: 16 }}>{children}</div>
+      <div style={{ display: "grid", gap: 16 }}>{decoratedChildren}</div>
     </main>
   );
 }

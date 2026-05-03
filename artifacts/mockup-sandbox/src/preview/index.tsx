@@ -1,3 +1,5 @@
+import { useDemoFlag, buildDemoToggleHref } from "@/hooks/useDemoFlag";
+
 const PREVIEW_MODULES = import.meta.glob("./**/*.tsx", { eager: false });
 
 interface PreviewEntry {
@@ -47,8 +49,12 @@ interface TopSection {
 
 const SIDE_BLOCK = "sider";
 
-function renderEntryCard(entry: PreviewEntry, iframeHeight: number) {
-  const url = `${basePath()}/preview/${entry.path}`;
+function renderEntryCard(
+  entry: PreviewEntry,
+  iframeHeight: number,
+  demoSuffix: string,
+) {
+  const url = `${basePath()}/preview/${entry.path}${demoSuffix}`;
   return (
     <a
       key={entry.path}
@@ -88,6 +94,8 @@ function renderEntryCard(entry: PreviewEntry, iframeHeight: number) {
 
 export default function PreviewIndex() {
   const entries = discoverEntries();
+  const demo = useDemoFlag();
+  const demoSuffix = demo ? "?demo=1" : "";
   const sideEntries = entries.filter((e) => e.block === SIDE_BLOCK);
   const blokkEntries = entries.filter((e) => e.block !== SIDE_BLOCK);
   const blokkGroups = groupBy(blokkEntries);
@@ -120,13 +128,40 @@ export default function PreviewIndex() {
         color: "#0f172a",
       }}
     >
-      <header style={{ marginBottom: 24 }}>
-        <h1 style={{ margin: 0 }}>Forhåndsvisninger</h1>
-        <p style={{ color: "#475569", marginTop: 4 }}>
-          Sider setter blokkene sammen til hele forhåndsvisninger. Blokker viser
-          hver enkelt blokk i isolasjon. Klikk en variant for å åpne den i full
-          størrelse.
-        </p>
+      <header
+        style={{
+          marginBottom: 24,
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 16,
+        }}
+      >
+        <div>
+          <h1 style={{ margin: 0 }}>Forhåndsvisninger</h1>
+          <p style={{ color: "#475569", marginTop: 4 }}>
+            Sider setter blokkene sammen til hele forhåndsvisninger. Blokker viser
+            hver enkelt blokk i isolasjon. Klikk en variant for å åpne den i full
+            størrelse.
+          </p>
+        </div>
+        <a
+          data-testid="toggle-demo"
+          href={buildDemoToggleHref(!demo)}
+          style={{
+            display: "inline-block",
+            padding: "8px 14px",
+            borderRadius: 999,
+            background: demo ? "#16a34a" : "#0f172a",
+            color: "#f8fafc",
+            textDecoration: "none",
+            fontSize: 13,
+            fontWeight: 500,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {demo ? "Demo-data: PÅ — slå av" : "Demo-data: AV — slå på"}
+        </a>
       </header>
       <div style={{ display: "grid", gap: 40 }}>
         {topSections.map((section) => (
@@ -147,7 +182,9 @@ export default function PreviewIndex() {
                   gap: 16,
                 }}
               >
-                {section.entries.map((entry) => renderEntryCard(entry, 320))}
+                {section.entries.map((entry) =>
+                  renderEntryCard(entry, 320, demoSuffix),
+                )}
               </div>
             ) : (
               <div style={{ display: "grid", gap: 32 }}>
@@ -163,7 +200,7 @@ export default function PreviewIndex() {
                       }}
                     >
                       {blokkGroups[block].map((entry) =>
-                        renderEntryCard(entry, 220),
+                        renderEntryCard(entry, 220, demoSuffix),
                       )}
                     </div>
                   </div>

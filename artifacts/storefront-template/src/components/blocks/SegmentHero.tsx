@@ -2,22 +2,40 @@
 
 import { PlaceholderShell, PlaceholderField, PlaceholderGrid } from "./_placeholder";
 
-export type SegmentHeroVariant = "placeholder" | "anonym" | "returnerende" | "abonnent";
+export type SegmentHeroVariant =
+  | "placeholder"
+  | "anonym"
+  | "returnerende"
+  | "abonnent"
+  | "data";
 
 export interface SegmentHeroProps {
   variant?: SegmentHeroVariant;
+  demoData?: boolean;
 }
 
-export function SegmentHero({ variant = "placeholder" }: SegmentHeroProps) {
-  const label = variant === "placeholder" ? undefined : variant;
+export function SegmentHero({ variant = "placeholder", demoData = false }: SegmentHeroProps) {
+  const demo = demoData || variant === "data";
+  const layout: SegmentHeroVariant = variant === "data" ? "placeholder" : variant;
+  const label = layout === "placeholder" ? undefined : layout;
   return (
-    <PlaceholderShell blockName="SegmentHero" variantLabel={label} minHeight={240}>
+    <PlaceholderShell blockName="SegmentHero" variantLabel={label} minHeight={240} demo={demo}>
       <PlaceholderGrid columns={2}>
-        <PlaceholderField label={`segment.${variant}.image`} kind="image" minHeight={140} />
+        <PlaceholderField
+          label={`segment.${layout}.image`}
+          kind="image"
+          minHeight={140}
+          demo={demo}
+        />
         <div style={{ display: "grid", gap: 8 }}>
-          <PlaceholderField label={`segment.${variant}.title`} kind="text" />
-          <PlaceholderField label={`segment.${variant}.body`} kind="text" minHeight={80} />
-          <PlaceholderField label={`segment.${variant}.cta`} kind="button" />
+          <PlaceholderField label={`segment.${layout}.title`} kind="text" demo={demo} />
+          <PlaceholderField
+            label={`segment.${layout}.body`}
+            kind="text"
+            minHeight={80}
+            demo={demo}
+          />
+          <PlaceholderField label={`segment.${layout}.cta`} kind="button" demo={demo} />
         </div>
       </PlaceholderGrid>
     </PlaceholderShell>

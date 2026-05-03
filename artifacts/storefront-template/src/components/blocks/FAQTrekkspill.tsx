@@ -1,12 +1,17 @@
 import { PlaceholderShell, PlaceholderField, PlaceholderGrid } from "./_placeholder";
 
 export interface FAQTrekkspillProps {
-  variant?: "placeholder";
+  variant?: "placeholder" | "data";
+  demoData?: boolean;
 }
 
-export function FAQTrekkspill(_props: FAQTrekkspillProps = {}) {
+export function FAQTrekkspill({
+  variant = "placeholder",
+  demoData = false,
+}: FAQTrekkspillProps = {}) {
+  const demo = demoData || variant === "data";
   return (
-    <PlaceholderShell blockName="FAQTrekkspill" minHeight={220}>
+    <PlaceholderShell blockName="FAQTrekkspill" minHeight={220} demo={demo}>
       <PlaceholderGrid>
         {Array.from({ length: 4 }).map((_, i) => (
           <PlaceholderField
@@ -14,6 +19,7 @@ export function FAQTrekkspill(_props: FAQTrekkspillProps = {}) {
             label={`faq.${i + 1}.spørsmål`}
             kind="text"
             minHeight={44}
+            demo={demo}
           />
         ))}
       </PlaceholderGrid>

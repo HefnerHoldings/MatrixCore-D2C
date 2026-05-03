@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { getDemoValue, renderDemoValue } from "./_demoData";
 
 export interface PlaceholderShellProps {
   /** Navn på blokken. Vises som chips øverst i hjørnet. */
@@ -11,6 +12,8 @@ export interface PlaceholderShellProps {
   children?: ReactNode;
   /** Ekstra style-overrides på ytterboksen. */
   style?: CSSProperties;
+  /** Når true, vises blokken med "data"-styling og demo-badge. */
+  demo?: boolean;
 }
 
 const SHELL_STYLE: CSSProperties = {
@@ -21,6 +24,16 @@ const SHELL_STYLE: CSSProperties = {
   padding: "1.5rem 1.25rem 1.25rem",
   fontFamily: "system-ui, sans-serif",
   color: "#334155",
+};
+
+const SHELL_STYLE_DEMO: CSSProperties = {
+  position: "relative",
+  border: "1px solid #cbd5e1",
+  borderRadius: 8,
+  background: "#ffffff",
+  padding: "1.5rem 1.25rem 1.25rem",
+  fontFamily: "system-ui, sans-serif",
+  color: "#0f172a",
 };
 
 const LABEL_STYLE: CSSProperties = {
@@ -47,22 +60,42 @@ const VARIANT_STYLE: CSSProperties = {
   fontSize: 11,
 };
 
+const DEMO_BADGE_STYLE: CSSProperties = {
+  ...VARIANT_STYLE,
+  background: "#16a34a",
+  letterSpacing: 0.4,
+  textTransform: "uppercase",
+};
+
 export function PlaceholderShell({
   blockName,
   variantLabel,
   minHeight = 160,
   children,
   style,
+  demo = false,
 }: PlaceholderShellProps) {
+  const baseStyle = demo ? SHELL_STYLE_DEMO : SHELL_STYLE;
   return (
     <section
       data-testid={`placeholder-${blockName}`}
       data-block={blockName}
-      data-variant={variantLabel ?? "placeholder"}
-      style={{ ...SHELL_STYLE, minHeight, ...style }}
+      data-variant={variantLabel ?? (demo ? "data" : "placeholder")}
+      {...(demo ? { "data-demo": "true" } : {})}
+      style={{ ...baseStyle, minHeight, ...style }}
     >
       <span style={LABEL_STYLE}>{blockName}</span>
       {variantLabel && <span style={VARIANT_STYLE}>{variantLabel}</span>}
+      {demo && (
+        <span
+          style={{
+            ...DEMO_BADGE_STYLE,
+            right: variantLabel ? 70 : 12,
+          }}
+        >
+          data
+        </span>
+      )}
       {children}
     </section>
   );
@@ -76,6 +109,8 @@ export interface PlaceholderFieldProps {
   /** "image" | "text" | "button" | "video" — bare for ikon-hint. */
   kind?: "image" | "text" | "button" | "video" | "list";
   style?: CSSProperties;
+  /** Når true, slås demo-data på for feltet (rendrer realistisk innhold). */
+  demo?: boolean;
 }
 
 const FIELD_STYLE: CSSProperties = {
@@ -91,6 +126,20 @@ const FIELD_STYLE: CSSProperties = {
   textAlign: "center",
 };
 
+const FIELD_STYLE_DEMO: CSSProperties = {
+  border: "1px solid #e2e8f0",
+  borderRadius: 6,
+  background: "#ffffff",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  color: "#0f172a",
+  fontSize: 13,
+  padding: "0.5rem",
+  textAlign: "center",
+  overflow: "hidden",
+};
+
 const KIND_HINT: Record<NonNullable<PlaceholderFieldProps["kind"]>, string> = {
   image: "🖼",
   text: "📝",
@@ -104,7 +153,28 @@ export function PlaceholderField({
   minHeight = 48,
   kind,
   style,
+  demo = false,
 }: PlaceholderFieldProps) {
+  const demoValue = demo ? getDemoValue(label) : undefined;
+  if (demoValue !== undefined) {
+    const isMedia =
+      typeof demoValue === "object" &&
+      (demoValue.type === "image" || demoValue.type === "video");
+    return (
+      <div
+        data-testid={`field-${label}`}
+        data-demo="true"
+        style={{
+          ...FIELD_STYLE_DEMO,
+          minHeight,
+          padding: isMedia ? 0 : FIELD_STYLE_DEMO.padding,
+          ...style,
+        }}
+      >
+        {renderDemoValue(demoValue)}
+      </div>
+    );
+  }
   const hint = kind ? KIND_HINT[kind] : null;
   return (
     <div
