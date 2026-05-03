@@ -446,14 +446,20 @@ export default function FakturaAbo() {
             <div className="flex items-start justify-between mb-2">
               <div>
                 <div className="text-[10px] tracking-wider text-slate-500 uppercase">Aktiv plan</div>
-                <div className="text-lg font-semibold text-slate-900 mt-1">Enterprise</div>
+                <div className="text-lg font-semibold text-slate-900 mt-1" data-testid="text-aktiv-plan">{planValue}</div>
               </div>
               <div className="text-right">
                 <div className="text-[10px] tracking-wider text-slate-500 uppercase">Mnd.pris</div>
-                <div className="text-lg font-semibold text-slate-900 mt-1">kr 18 400</div>
+                <div className="text-lg font-semibold text-slate-900 mt-1" data-testid="text-mnd-pris">{priceValue}</div>
               </div>
             </div>
-            <div className="text-[11px] text-slate-500">Inkluderer alle hubs · 25 brukere · ubegrenset domener</div>
+            <div className="text-[11px] text-slate-500">
+              {billingLoading
+                ? "Henter plan-detaljer…"
+                : billing?.configured
+                ? `Neste faktura ${nextInvoiceValue.toLowerCase()}${nextInvoiceSub ? ` · ${nextInvoiceSub}` : ""}`
+                : "system_settings.platform_billing er ikke konfigurert ennå."}
+            </div>
           </div>
 
           <div className="space-y-3.5">

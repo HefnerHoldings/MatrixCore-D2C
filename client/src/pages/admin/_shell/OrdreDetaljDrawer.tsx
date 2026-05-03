@@ -5,6 +5,7 @@ import { loadOrderNotes, saveOrderNotes, nowHM, nowDateTime, nowTs } from "./_hu
 import { useMockApiResource } from "@/lib/useMockApi";
 import { DemoRolleToggle, LaastForklaring, useDemoRolle } from "./_demoRolle";
 import { useAdminMe } from "@/hooks/useAdminMe";
+import { useOrderMargin } from "@/hooks/useAdminApi";
 
 function FadedParent() {
   return (
@@ -449,6 +450,22 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
   const kanRedigere = (n: Notat) => ER_ADMIN || n.av === NAVAERENDE_BRUKER;
   const tidslinjeNotater = notater.filter((n) => n.av === NAVAERENDE_BRUKER);
 
+  const orderIdForMargin = r.id.startsWith("#") ? r.id.slice(1) : r.id;
+  const marginQ = useOrderMargin(orderIdForMargin);
+  const margin = marginQ.data;
+  const marginValue = marginQ.isLoading
+    ? "—"
+    : margin?.available && margin.marginPercent !== null
+    ? `${margin.marginPercent.toFixed(1)} %`
+    : "—";
+  const marginSub = marginQ.isLoading
+    ? "henter…"
+    : marginQ.isError
+    ? "kunne ikke beregne"
+    : margin?.available
+    ? `inntekt kr ${(margin.revenueOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 })} − kost kr ${(margin.cogsOre / 100).toLocaleString("nb-NO", { maximumFractionDigits: 0 })}`
+    : "ingen produkt-cost registrert for denne ordren";
+
   return (
     <div className="fixed inset-0 z-50" data-testid="overlay-ordre-detalj">
       <DemoRolleToggle navaerendeBruker={NAVAERENDE_BRUKER} />
@@ -498,6 +515,11 @@ export function OrdreDetaljDrawerOverlay({ onClose, record }: { onClose: () => v
                 <div className="flex justify-between"><span className="text-slate-500">Metode</span><span className="font-medium text-slate-800" data-testid="text-betalingsmetode">{detalj.betaling.metode}</span></div>
                 <div className="flex justify-between mt-1"><span className="text-slate-500">Sum</span><span className="font-semibold tabular-nums" data-testid="text-belop">{r.belop ?? "kr 1 890"}</span></div>
                 <div className="flex justify-between mt-1"><span className="text-slate-500">Ref.</span><span className="font-mono text-[12px] text-slate-700" data-testid="text-betalingsref">{detalj.betaling.ref}</span></div>
+                <div className="flex justify-between mt-1 pt-1 border-t border-slate-100">
+                  <span className="text-slate-500">Margin</span>
+                  <span className="font-semibold tabular-nums text-slate-800" data-testid="text-margin">{marginValue}</span>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5" data-testid="text-margin-sub">{marginSub}</div>
               </div>
             </section>
             <section>
