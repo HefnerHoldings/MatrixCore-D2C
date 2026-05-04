@@ -964,4 +964,82 @@ export function registerAdminConnectorRoutes(app: Express): void {
 
     res.json({ items, limit, filters: { connectorId, since, q } });
   });
+
+  // -------- Task #1002: Topp gjentakende mapping-alarmer siste N dager --------
+  // Aggregert visning over `connector_mapping_alert_history`. Drift kan
+  // se kronologisk recovery-historikk i `/history`-endepunktet, men det
+  // skjuler mønsteret "denne mappingen alarmerer hver dag". Dette
+  // endepunktet grupperer historikken pr. (connectorId, mappingId)
+  // innenfor et glidende vindu (default 7 dager) og returnerer de N
+  // mappingene som har flest historikk-rader — altså flest
+  // friskmeldinger, som er en proxy for hvor ofte alarmen har trigget
+  // og blitt løst i perioden.
+  //
+  // Hver rad inneholder antall alarmer, gjennomsnittlig varighet (ms)
+  // pr. alarm, og siste friskmeldingstidspunkt. Mapping-info joines fra
+  // `webhook_mappings` slik at orphan-rader (slettet regel) returneres
+  // med null-felt — UI-en bruker connectorId+mappingId til å åpne
+  // editoren akkurat som i de øvrige seksjonene.
+  const RECURRING_DEFAULT_DAYS = 7;
+  const RECURRING_MAX_DAYS = 90;
+  const RECURRING_DEFAULT_LIMIT = 10;
+  const RECURRING_MAX_LIMIT = 50;
+  app.get("/api/admin/connectors/mappings/health-alerts/recurring", requireAdmin, async (req: Request, res: Response) => {
+    const rawDays = typeof req.query.days === "string" ? Number.parseInt(req.query.days, 10) : RECURRING_DEFAULT_DAYS;
+    const days = Number.isFinite(rawDays) && rawDays > 0
+      ? Math.min(RECURRING_MAX_DAYS, rawDays)
+      : RECURRING_DEFAULT_DAYS;
+    const rawLimit = typeof req.query.limit === "string" ? Number.parseInt(req.query.limit, 10) : RECURRING_DEFAULT_LIMIT;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(RECURRING_MAX_LIMIT, rawLimit)
+      : RECURRING_DEFAULT_LIMIT;
+
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+    // Aggregér pr. (connectorId, mappingId) — `count(*)` gir antall
+    // friskmeldte alarmer i vinduet, `avg(resolvedAt - triggeredAt)`
+    // gir gjennomsnittlig varighet i sekunder (postgres-interval), og
+    // `max(resolvedAt)` lar oss vise når mappingen sist ble friskmeldt.
+    // Bruker SQL-aggregat fremfor å hente alle rader til Node — listen
+    // kan vokse til titusener over tid.
+    const rows = await db
+      .select({
+        mappingId: connectorMappingAlertHistory.mappingId,
+        connectorId: connectorMappingAlertHistory.connectorId,
+        alertCount: sql<number>`count(*)::int`.as("alert_count"),
+        avgDurationSec: sql<number>`coalesce(extract(epoch from avg(${connectorMappingAlertHistory.resolvedAt} - ${connectorMappingAlertHistory.triggeredAt})), 0)::float8`.as("avg_duration_sec"),
+        lastResolvedAt: sql<Date>`max(${connectorMappingAlertHistory.resolvedAt})`.as("last_resolved_at"),
+      })
+      .from(connectorMappingAlertHistory)
+      .where(gte(connectorMappingAlertHistory.resolvedAt, since))
+      .groupBy(connectorMappingAlertHistory.mappingId, connectorMappingAlertHistory.connectorId)
+      .orderBy(desc(sql`count(*)`), desc(sql`max(${connectorMappingAlertHistory.resolvedAt})`))
+      .limit(limit);
+
+    const mappingIds = Array.from(new Set(rows.map((r) => r.mappingId)));
+    const mappingRows = mappingIds.length > 0
+      ? await db.select().from(webhookMappings).where(inArray(webhookMappings.id, mappingIds))
+      : [];
+    const mappingById = new Map(mappingRows.map((m) => [m.id, m]));
+
+    const items = rows.map((r) => {
+      const m = mappingById.get(r.mappingId) ?? null;
+      const lastResolved = r.lastResolvedAt instanceof Date
+        ? r.lastResolvedAt
+        : new Date(r.lastResolvedAt);
+      return {
+        mappingId: r.mappingId,
+        connectorId: r.connectorId,
+        sourceEventType: m?.sourceEventType ?? null,
+        sourcePath: m?.sourcePath ?? null,
+        targetEvent: m?.targetEvent ?? null,
+        isActive: m?.isActive ?? null,
+        alertCount: Number(r.alertCount),
+        avgDurationMs: Math.max(0, Math.round(Number(r.avgDurationSec) * 1000)),
+        lastResolvedAt: lastResolved.toISOString(),
+      };
+    });
+
+    res.json({ items, days, limit, since: since.toISOString() });
+  });
 }

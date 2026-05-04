@@ -217,6 +217,23 @@ interface MonitorRunSummary {
   config: MonitorConfig;
 }
 
+// Task #1002 — én rad i topp-gjentakende-mappinger-aggregatet. Server
+// grupperer historikken pr. (connectorId, mappingId) over et glidende
+// vindu (default 7 dager) og returnerer telling, snitt-varighet og
+// siste friskmeldingstidspunkt. Mapping-info hentes fra
+// `webhook_mappings` og er null for orphan-rader.
+interface RecurringAlertItem {
+  mappingId: string;
+  connectorId: string;
+  sourceEventType: string | null;
+  sourcePath: string | null;
+  targetEvent: string | null;
+  isActive: boolean | null;
+  alertCount: number;
+  avgDurationMs: number;
+  lastResolvedAt: string;
+}
+
 // Task #989 — én rad i historikken over friskmeldte mapping-alarmer.
 // Server slår opp mapping-info fra `webhook_mappings` og setter feltene
 // til null hvis regelen i mellomtiden er slettet (orphan).
@@ -1097,6 +1114,17 @@ function MappingHealthAlertsPanel({
   // bor nå inni `ResolvedAlertsHistorySection` (Task #1001), men cache-en
   // invalideres fortsatt fra denne komponenten via prefix på queryKey.
 
+  // Task #1002 — topp gjentakende mappinger siste N dager. Drift bruker
+  // dette til å finne "topp-syndere" på tvers av kronologisk historikk.
+  // Vinduet (`recurringDays`) styres lokalt i panelet — ingen URL-state
+  // nødvendig siden visningen er en kort rapport.
+  const [recurringDays, setRecurringDays] = useState<number>(7);
+  const recurringQ = useQuery<{ items: RecurringAlertItem[]; days: number; limit: number; since: string }>({
+    queryKey: ["/api/admin/connectors/mappings/health-alerts/recurring", { days: recurringDays }],
+    queryFn: () => api(`/api/admin/connectors/mappings/health-alerts/recurring?days=${recurringDays}&limit=10`),
+    refetchInterval: 60_000,
+  });
+
   const runM = useMutation({
     mutationFn: () => api<{ ok: boolean; summary?: MonitorRunSummary; error?: string }>(
       "/api/admin/connectors/mappings/health-alerts/run",
@@ -1115,6 +1143,7 @@ function MappingHealthAlertsPanel({
       qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-alerts"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-summary"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-alerts/history"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/connectors/mappings/health-alerts/recurring"] });
     },
     onError: (err) => {
       setLastRun({
@@ -1430,6 +1459,15 @@ function MappingHealthAlertsPanel({
         />
       ) : null}
 
+      {/* ---------- Task #1002: Topp gjentakende mappinger siste N dager ---------- */}
+      <RecurringAlertsSection
+        installedById={installedById}
+        recurringQ={recurringQ}
+        days={recurringDays}
+        onChangeDays={setRecurringDays}
+        onOpenMapping={onOpenMapping}
+      />
+
       {/* ---------- Task #989: Historikk over friskmeldte alarmer ---------- */}
       <ResolvedAlertsHistorySection
         installedById={installedById}
@@ -1557,6 +1595,165 @@ function AckDialog({
         </div>
       </div>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------
+// Task #1002 — Topp gjentakende mappinger siste N dager.
+//
+// Den kronologiske historikk-listen viser én rad pr. friskmelding, men
+// drift vil ofte se "topp-syndere" — mappinger som alarmerer gjentatte
+// ganger. Denne seksjonen viser de mappingene som har flest historikk-
+// rader i et glidende vindu (default 7 dager), med antall alarmer,
+// gjennomsnittlig varighet og siste friskmelding. Klikk åpner samme
+// mapping-editor som de øvrige listene.
+// ------------------------------------------------------------------
+const RECURRING_DAY_PRESETS: Array<{ label: string; days: number }> = [
+  { label: "24t", days: 1 },
+  { label: "7 dager", days: 7 },
+  { label: "30 dager", days: 30 },
+  { label: "90 dager", days: 90 },
+];
+function RecurringAlertsSection({
+  installedById,
+  recurringQ,
+  days,
+  onChangeDays,
+  onOpenMapping,
+}: {
+  installedById: Map<string, InstalledConnector>;
+  recurringQ: ReturnType<typeof useQuery<{ items: RecurringAlertItem[]; days: number; limit: number; since: string }>>;
+  days: number;
+  onChangeDays: (d: number) => void;
+  onOpenMapping: (connectorId: string, mappingId: string) => void;
+}) {
+  const items = recurringQ.data?.items ?? [];
+  const isLoading = recurringQ.isLoading;
+  const isError = recurringQ.isError;
+
+  return (
+    <Card title={`Topp gjentakende mappinger siste ${days} ${days === 1 ? "dag" : "dager"}`}>
+      <div style={{ display: "grid", gap: 8 }} data-testid="panel-mapping-helse-recurring">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <div style={{ fontSize: 11, opacity: 0.7 }}>
+            Mapping-regler rangert etter antall friskmeldte alarmer i perioden — bruk listen til å
+            finne regler som alarmerer gjentatte ganger.
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {RECURRING_DAY_PRESETS.map((p) => {
+              const active = days === p.days;
+              return (
+                <button
+                  key={p.days}
+                  type="button"
+                  data-testid={`button-recurring-window-${p.days}`}
+                  onClick={() => onChangeDays(p.days)}
+                  style={{
+                    padding: "3px 8px", fontSize: 11, borderRadius: 3, cursor: "pointer",
+                    border: active ? "1px solid #4aa3c7" : "1px solid #2d4a5e",
+                    background: active ? "#143047" : "#0a1218",
+                    color: active ? "#cde3ee" : "#8aa3b3",
+                  }}
+                >{p.label}</button>
+              );
+            })}
+          </div>
+        </div>
+
+        {isError ? (
+          <div data-testid="text-mapping-helse-recurring-error" style={{ padding: 8, color: "#e0a3a3", fontSize: 12 }}>
+            Klarte ikke å hente topp-listen. Prøver automatisk på nytt.
+          </div>
+        ) : null}
+        {isLoading && !recurringQ.data ? (
+          <div
+            data-testid="text-mapping-helse-recurring-loading"
+            style={{ padding: 12, fontSize: 12, opacity: 0.6, textAlign: "center" }}
+          >
+            Henter topp-listen…
+          </div>
+        ) : null}
+        {!isLoading && !isError && items.length === 0 ? (
+          <div
+            data-testid="text-mapping-helse-recurring-empty"
+            style={{ padding: 12, fontSize: 12, opacity: 0.7, textAlign: "center" }}
+          >
+            Ingen friskmeldte alarmer registrert i perioden.
+          </div>
+        ) : null}
+
+        <div style={{ display: "grid", gap: 6 }}>
+          {items.map((r, idx) => {
+            const inst = installedById.get(r.connectorId);
+            const connectorLabel = inst?.displayName?.trim()
+              ? inst.displayName
+              : inst
+                ? `${KIND_LABEL[inst.kind]} · ${inst.provider}`
+                : `Slettet connector (${r.connectorId.slice(0, 8)}…)`;
+            const sourceLabel = r.sourcePath ?? "(slettet regel)";
+            const targetLabel = r.targetEvent ?? "(ukjent target)";
+            const eventLabel = r.sourceEventType && r.sourceEventType !== "*"
+              ? r.sourceEventType
+              : "alle events";
+            return (
+              <button
+                key={`${r.connectorId}:${r.mappingId}`}
+                data-testid={`row-helse-recurring-${r.mappingId}`}
+                onClick={() => onOpenMapping(r.connectorId, r.mappingId)}
+                title="Klikk for å åpne mapping-regelen for redigering"
+                style={{
+                  textAlign: "left", cursor: "pointer", font: "inherit", color: "#cde3ee",
+                  padding: "10px 12px", borderRadius: 4,
+                  border: "1px solid #5e4a2d", background: "#1a160e",
+                  display: "grid", gap: 4,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                  <span style={{ fontWeight: 600, color: "#e0c7a3" }}>
+                    <span
+                      data-testid={`text-helse-recurring-rank-${r.mappingId}`}
+                      style={{ display: "inline-block", minWidth: 22, opacity: 0.7 }}
+                    >#{idx + 1}</span>
+                    <span data-testid={`text-helse-recurring-connector-${r.mappingId}`}>
+                      {connectorLabel}
+                    </span>
+                  </span>
+                  <span
+                    data-testid={`text-helse-recurring-count-${r.mappingId}`}
+                    style={{
+                      fontSize: 11, padding: "2px 8px", borderRadius: 10,
+                      background: "#3a2e14", color: "#e0c7a3", fontWeight: 600,
+                    }}
+                  >
+                    {r.alertCount} alarm{r.alertCount === 1 ? "" : "er"}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, fontFamily: "monospace" }}>
+                  <code>{sourceLabel}</code>
+                  <span style={{ opacity: 0.6 }}> → </span>
+                  <code>{targetLabel}</code>
+                </div>
+                <div style={{ fontSize: 11, opacity: 0.85 }}>
+                  Snittvarighet{" "}
+                  <strong data-testid={`text-helse-recurring-avg-${r.mappingId}`}>
+                    {formatDuration(r.avgDurationMs)}
+                  </strong>
+                  {" "}· sist friskmeldt{" "}
+                  <strong data-testid={`text-helse-recurring-last-${r.mappingId}`}>
+                    {formatTriggeredAt(r.lastResolvedAt)}
+                  </strong>
+                  {" "}· event-type: {eventLabel}
+                  {r.isActive === false ? " · regel deaktivert" : ""}
+                </div>
+                <div style={{ fontSize: 10, opacity: 0.6 }}>
+                  Klikk for å åpne i mapping-editoren →
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </Card>
   );
 }
 

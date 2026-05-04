@@ -1,0 +1,312 @@
+// Task #1002 — Tester for GET /api/admin/connectors/mappings/health-alerts/recurring.
+// Verifiserer at endepunktet:
+//   1) aggregerer historikk pr. (connectorId, mappingId) og rangerer
+//      etter antall alarmer (desc) i et glidende vindu (default 7 dager)
+//   2) inkluderer mapping-info (sourcePath, targetEvent, sourceEventType)
+//      via join mot `webhook_mappings`, og returnerer null for orphan-rader
+//   3) regner gjennomsnittlig varighet (resolvedAt - triggeredAt) i ms
+//      og siste friskmeldingstidspunkt korrekt
+//   4) ekskluderer rader som er eldre enn vinduet
+//   5) returnerer tom items-liste når det ikke finnes historikk i vinduet
+//
+// Krever DATABASE_URL.
+
+import { describe, it, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { eq, inArray } from "drizzle-orm";
+import express from "express";
+import type { NextFunction, Request, Response } from "express";
+
+import { db } from "../db";
+import {
+  connectorsInstalled,
+  connectorAuditLog,
+  webhookMappings,
+  connectorMappingAlertHistory,
+} from "@shared/schema/connectors";
+import { registerConnector, clearRegistryForTests } from "../services/connectors/registry";
+import { _resetCachedKeyForTests } from "../services/connectors/secret-store";
+import { registerAdminConnectorRoutes } from "./admin-connectors";
+
+const HAS_DB = !!process.env.DATABASE_URL;
+const SKIP = HAS_DB ? false : "DATABASE_URL ikke satt — hopper over";
+
+function makeApp(): express.Express {
+  const app = express();
+  app.use(express.json());
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    (req as Request & { session?: Record<string, unknown> }).session = {
+      isAdmin: true,
+      userId: "test-admin",
+      role: "superadmin",
+      frontId: null,
+    };
+    (req as Request & { user?: { id?: string } }).user = { id: "test-admin" };
+    next();
+  });
+  registerAdminConnectorRoutes(app);
+  return app;
+}
+
+async function getJson(app: express.Express, path: string): Promise<{ status: number; body: unknown }> {
+  return new Promise((resolve) => {
+    const server = app.listen(0, () => {
+      const port = (server.address() as { port: number }).port;
+      const req = http.request(
+        { host: "127.0.0.1", port, path, method: "GET" },
+        (res: import("http").IncomingMessage) => {
+          let buf = "";
+          res.on("data", (c: Buffer) => (buf += c.toString("utf8")));
+          res.on("end", () => {
+            server.close();
+            try { resolve({ status: res.statusCode ?? 0, body: JSON.parse(buf) }); }
+            catch { resolve({ status: res.statusCode ?? 0, body: buf }); }
+          });
+        },
+      );
+      req.end();
+    });
+  });
+}
+
+interface RecurringItem {
+  mappingId: string;
+  connectorId: string;
+  sourceEventType: string | null;
+  sourcePath: string | null;
+  targetEvent: string | null;
+  isActive: boolean | null;
+  alertCount: number;
+  avgDurationMs: number;
+  lastResolvedAt: string;
+}
+
+interface RecurringResponse {
+  items: RecurringItem[];
+  days: number;
+  limit: number;
+  since: string;
+}
+
+describe("admin-connectors GET /mappings/health-alerts/recurring", { skip: SKIP }, () => {
+  let connectorId = "";
+  let hotMappingId = "";
+  let coldMappingId = "";
+  let orphanMappingId = "";
+
+  before(async () => {
+    delete process.env.CONNECTOR_MASTER_KEY;
+    if (process.env.NODE_ENV === "production") process.env.NODE_ENV = "test";
+    _resetCachedKeyForTests();
+
+    clearRegistryForTests();
+    registerConnector({
+      kind: "data",
+      provider: "recurring-test-stub",
+      displayName: "Recurring-test-stub",
+      description: "Stub",
+      requiredConfigFields: [],
+      supportsWebhooks: true,
+      supportsTest: false,
+      async testConnection() { return { ok: true }; },
+    });
+
+    await db.delete(connectorsInstalled).where(eq(connectorsInstalled.provider, "recurring-test-stub"));
+
+    const [c] = await db.insert(connectorsInstalled).values({
+      kind: "data", provider: "recurring-test-stub",
+      displayName: "Recurring-test connector", status: "active", config: {},
+      frontId: "front-recurring",
+    }).returning();
+    connectorId = c.id;
+
+    const [hot] = await db.insert(webhookMappings).values({
+      connectorId, sourceEventType: "*", sourcePath: "$.hot",
+      targetEvent: "x.hot", transform: "identity",
+    }).returning();
+    hotMappingId = hot.id;
+
+    const [cold] = await db.insert(webhookMappings).values({
+      connectorId, sourceEventType: "order.created", sourcePath: "$.cold",
+      targetEvent: "x.cold", transform: "identity",
+    }).returning();
+    coldMappingId = cold.id;
+
+    const [orphan] = await db.insert(webhookMappings).values({
+      connectorId, sourceEventType: "*", sourcePath: "$.orphan",
+      targetEvent: "x.orphan", transform: "identity",
+    }).returning();
+    orphanMappingId = orphan.id;
+    await db.delete(webhookMappings).where(eq(webhookMappings.id, orphanMappingId));
+  });
+
+  after(async () => {
+    if (connectorId) {
+      await db.delete(connectorMappingAlertHistory).where(
+        inArray(connectorMappingAlertHistory.connectorId, [connectorId]),
+      );
+      await db.delete(webhookMappings).where(eq(webhookMappings.connectorId, connectorId));
+      await db.delete(connectorAuditLog).where(eq(connectorAuditLog.connectorId, connectorId));
+      await db.delete(connectorsInstalled).where(eq(connectorsInstalled.id, connectorId));
+    }
+  });
+
+  beforeEach(async () => {
+    await db.delete(connectorMappingAlertHistory).where(
+      eq(connectorMappingAlertHistory.connectorId, connectorId),
+    );
+  });
+
+  it("rangerer mappinger etter antall historikk-rader og inkluderer mapping-info", async () => {
+    const now = Date.now();
+    // hotMapping: 3 alarmer i vinduet, varighet 1m / 2m / 3m → snitt = 2m
+    const hotRows = [
+      { trigOffsetSec: 60 * 60, durSec: 60 },
+      { trigOffsetSec: 30 * 60, durSec: 120 },
+      { trigOffsetSec: 10 * 60, durSec: 180 },
+    ];
+    for (const r of hotRows) {
+      const trig = new Date(now - r.trigOffsetSec * 1000);
+      const resolved = new Date(trig.getTime() + r.durSec * 1000);
+      await db.insert(connectorMappingAlertHistory).values({
+        mappingId: hotMappingId,
+        connectorId,
+        thresholdBp: 5000,
+        hitRateAtTriggerBp: 1000,
+        hitRateAtRecoveryBp: 6000,
+        evaluatedAtTrigger: 20,
+        hitsAtTrigger: 2,
+        evaluatedAtRecovery: 20,
+        hitsAtRecovery: 12,
+        triggeredAt: trig,
+        resolvedAt: resolved,
+      });
+    }
+    // coldMapping: 1 alarm
+    {
+      const trig = new Date(now - 2 * 60 * 60 * 1000);
+      const resolved = new Date(trig.getTime() + 30 * 1000);
+      await db.insert(connectorMappingAlertHistory).values({
+        mappingId: coldMappingId,
+        connectorId,
+        thresholdBp: 5000,
+        hitRateAtTriggerBp: 2000,
+        hitRateAtRecoveryBp: 7000,
+        evaluatedAtTrigger: 10,
+        hitsAtTrigger: 2,
+        evaluatedAtRecovery: 10,
+        hitsAtRecovery: 7,
+        triggeredAt: trig,
+        resolvedAt: resolved,
+      });
+    }
+
+    const app = makeApp();
+    const res = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring");
+    assert.equal(res.status, 200);
+    const body = res.body as RecurringResponse;
+    assert.equal(body.days, 7);
+    const ours = body.items.filter((i) => i.connectorId === connectorId);
+    assert.equal(ours.length, 2, "begge våre mappinger skal vises");
+    // Hot rangeres først pga. høyere alertCount
+    assert.equal(ours[0].mappingId, hotMappingId);
+    assert.equal(ours[0].alertCount, 3);
+    assert.equal(ours[0].sourcePath, "$.hot");
+    assert.equal(ours[0].targetEvent, "x.hot");
+    assert.equal(ours[0].sourceEventType, "*");
+    // Snitt-varighet = (60+120+180)/3 = 120s = 120000ms (toleranse for ms-presisjon)
+    assert.ok(Math.abs(ours[0].avgDurationMs - 120000) < 100, `forventet snitt ≈ 120000ms, fikk ${ours[0].avgDurationMs}`);
+    // Cold på rad 2
+    assert.equal(ours[1].mappingId, coldMappingId);
+    assert.equal(ours[1].alertCount, 1);
+    assert.ok(Math.abs(ours[1].avgDurationMs - 30000) < 100);
+  });
+
+  it("returnerer null mapping-felter for orphan-rader", async () => {
+    const trig = new Date(Date.now() - 60 * 60 * 1000);
+    const resolved = new Date(trig.getTime() + 60 * 1000);
+    await db.insert(connectorMappingAlertHistory).values({
+      mappingId: orphanMappingId,
+      connectorId,
+      thresholdBp: 5000,
+      hitRateAtTriggerBp: 1000,
+      hitRateAtRecoveryBp: 6000,
+      evaluatedAtTrigger: 20,
+      hitsAtTrigger: 2,
+      evaluatedAtRecovery: 20,
+      hitsAtRecovery: 12,
+      triggeredAt: trig,
+      resolvedAt: resolved,
+    });
+
+    const app = makeApp();
+    const res = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring");
+    assert.equal(res.status, 200);
+    const body = res.body as RecurringResponse;
+    const orphan = body.items.find((i) => i.mappingId === orphanMappingId);
+    assert.ok(orphan, "orphan-rad skal være med");
+    assert.equal(orphan!.sourcePath, null);
+    assert.equal(orphan!.targetEvent, null);
+    assert.equal(orphan!.sourceEventType, null);
+    assert.equal(orphan!.isActive, null);
+    assert.equal(orphan!.alertCount, 1);
+  });
+
+  it("ekskluderer rader eldre enn vinduet (days)", async () => {
+    // Én rad innenfor 24t, én rad 5 dager gammel.
+    const recentTrig = new Date(Date.now() - 60 * 60 * 1000);
+    const recentResolved = new Date(recentTrig.getTime() + 60 * 1000);
+    const oldTrig = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
+    const oldResolved = new Date(oldTrig.getTime() + 60 * 1000);
+    await db.insert(connectorMappingAlertHistory).values([
+      {
+        mappingId: hotMappingId, connectorId,
+        thresholdBp: 5000, hitRateAtTriggerBp: 1000, hitRateAtRecoveryBp: 6000,
+        evaluatedAtTrigger: 20, hitsAtTrigger: 2,
+        evaluatedAtRecovery: 20, hitsAtRecovery: 12,
+        triggeredAt: recentTrig, resolvedAt: recentResolved,
+      },
+      {
+        mappingId: hotMappingId, connectorId,
+        thresholdBp: 5000, hitRateAtTriggerBp: 1000, hitRateAtRecoveryBp: 6000,
+        evaluatedAtTrigger: 20, hitsAtTrigger: 2,
+        evaluatedAtRecovery: 20, hitsAtRecovery: 12,
+        triggeredAt: oldTrig, resolvedAt: oldResolved,
+      },
+    ]);
+
+    const app = makeApp();
+    const res = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring?days=1");
+    assert.equal(res.status, 200);
+    const body = res.body as RecurringResponse;
+    assert.equal(body.days, 1);
+    const hot = body.items.find((i) => i.mappingId === hotMappingId);
+    assert.ok(hot, "hot-mapping skal være med (én rad innenfor 24t)");
+    assert.equal(hot!.alertCount, 1, "kun raden innenfor 24t skal telles");
+  });
+
+  it("returnerer tom items-liste når det ikke er historikk i vinduet", async () => {
+    const app = makeApp();
+    const res = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring");
+    assert.equal(res.status, 200);
+    const body = res.body as RecurringResponse;
+    const ours = body.items.filter((i) => i.connectorId === connectorId);
+    assert.equal(ours.length, 0);
+  });
+
+  it("klemmer days/limit-parametre til lovlig område", async () => {
+    const app = makeApp();
+    const res1 = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring?days=9999&limit=9999");
+    assert.equal(res1.status, 200);
+    const body1 = res1.body as RecurringResponse;
+    assert.equal(body1.days, 90, "days clampes til 90");
+    assert.equal(body1.limit, 50, "limit clampes til 50");
+
+    const res2 = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring?days=foo&limit=bar");
+    assert.equal(res2.status, 200);
+    const body2 = res2.body as RecurringResponse;
+    assert.equal(body2.days, 7, "days faller tilbake til default ved ugyldig input");
+    assert.equal(body2.limit, 10, "limit faller tilbake til default ved ugyldig input");
+  });
+});
