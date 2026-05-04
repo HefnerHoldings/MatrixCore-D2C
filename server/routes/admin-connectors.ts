@@ -994,6 +994,16 @@ export function registerAdminConnectorRoutes(app: Express): void {
       ? Math.min(RECURRING_MAX_LIMIT, rawLimit)
       : RECURRING_DEFAULT_LIMIT;
 
+    // Task #1010 — valgfritt connector-filter. Drift bruker dette til å
+    // sammenligne mappinger innad i én støyende connector uten at andre
+    // installasjoner dominerer topp-listen. Tom/manglende streng
+    // behandles som "alle"; en ikke-tom verdi brukes uendret som
+    // eksakt-treff i SQL-spørringen — en ukjent UUID gir derfor en tom
+    // items-liste i stedet for å falle tilbake til alle connectors.
+    const connectorIdFilter = typeof req.query.connectorId === "string" && req.query.connectorId.trim() !== ""
+      ? req.query.connectorId.trim()
+      : null;
+
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
     // Aggregér pr. (connectorId, mappingId) — `count(*)` gir antall
@@ -1002,6 +1012,12 @@ export function registerAdminConnectorRoutes(app: Express): void {
     // `max(resolvedAt)` lar oss vise når mappingen sist ble friskmeldt.
     // Bruker SQL-aggregat fremfor å hente alle rader til Node — listen
     // kan vokse til titusener over tid.
+    const whereClause = connectorIdFilter
+      ? and(
+          gte(connectorMappingAlertHistory.resolvedAt, since),
+          eq(connectorMappingAlertHistory.connectorId, connectorIdFilter),
+        )
+      : gte(connectorMappingAlertHistory.resolvedAt, since);
     const rows = await db
       .select({
         mappingId: connectorMappingAlertHistory.mappingId,
@@ -1011,7 +1027,7 @@ export function registerAdminConnectorRoutes(app: Express): void {
         lastResolvedAt: sql<Date>`max(${connectorMappingAlertHistory.resolvedAt})`.as("last_resolved_at"),
       })
       .from(connectorMappingAlertHistory)
-      .where(gte(connectorMappingAlertHistory.resolvedAt, since))
+      .where(whereClause)
       .groupBy(connectorMappingAlertHistory.mappingId, connectorMappingAlertHistory.connectorId)
       .orderBy(desc(sql`count(*)`), desc(sql`max(${connectorMappingAlertHistory.resolvedAt})`))
       .limit(limit);
@@ -1040,6 +1056,14 @@ export function registerAdminConnectorRoutes(app: Express): void {
       };
     });
 
-    res.json({ items, days, limit, since: since.toISOString() });
+    res.json({
+      items,
+      days,
+      limit,
+      since: since.toISOString(),
+      // Task #1010 — ekko av filter-input slik at klienten kan vise
+      // hvilken connector som ble brukt i aggregeringen.
+      connectorId: connectorIdFilter,
+    });
   });
 }

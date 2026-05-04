@@ -1114,16 +1114,10 @@ function MappingHealthAlertsPanel({
   // bor nå inni `ResolvedAlertsHistorySection` (Task #1001), men cache-en
   // invalideres fortsatt fra denne komponenten via prefix på queryKey.
 
-  // Task #1002 — topp gjentakende mappinger siste N dager. Drift bruker
-  // dette til å finne "topp-syndere" på tvers av kronologisk historikk.
-  // Vinduet (`recurringDays`) styres lokalt i panelet — ingen URL-state
-  // nødvendig siden visningen er en kort rapport.
-  const [recurringDays, setRecurringDays] = useState<number>(7);
-  const recurringQ = useQuery<{ items: RecurringAlertItem[]; days: number; limit: number; since: string }>({
-    queryKey: ["/api/admin/connectors/mappings/health-alerts/recurring", { days: recurringDays }],
-    queryFn: () => api(`/api/admin/connectors/mappings/health-alerts/recurring?days=${recurringDays}&limit=10`),
-    refetchInterval: 60_000,
-  });
+  // Task #1002 / #1010 — topp gjentakende mappinger siste N dager flyttet
+  // til `RecurringAlertsSection` selv (eier vindu + connector-filter).
+  // Cache-en deler queryKey-prefix slik at invalidering fra parent (etter
+  // manuell helse-sjekk) fortsatt treffer alle filter-varianter.
 
   const runM = useMutation({
     mutationFn: () => api<{ ok: boolean; summary?: MonitorRunSummary; error?: string }>(
@@ -1459,12 +1453,9 @@ function MappingHealthAlertsPanel({
         />
       ) : null}
 
-      {/* ---------- Task #1002: Topp gjentakende mappinger siste N dager ---------- */}
+      {/* ---------- Task #1002 / #1010: Topp gjentakende mappinger siste N dager ---------- */}
       <RecurringAlertsSection
         installedById={installedById}
-        recurringQ={recurringQ}
-        days={recurringDays}
-        onChangeDays={setRecurringDays}
         onOpenMapping={onOpenMapping}
       />
 
@@ -1699,47 +1690,108 @@ function downloadRecurringCsv(
 }
 function RecurringAlertsSection({
   installedById,
-  recurringQ,
-  days,
-  onChangeDays,
   onOpenMapping,
 }: {
   installedById: Map<string, InstalledConnector>;
-  recurringQ: ReturnType<typeof useQuery<{ items: RecurringAlertItem[]; days: number; limit: number; since: string }>>;
-  days: number;
-  onChangeDays: (d: number) => void;
   onOpenMapping: (connectorId: string, mappingId: string) => void;
 }) {
+  // Task #1002 — vinduet (`days`) styres lokalt i seksjonen.
+  const [days, setDays] = useState<number>(7);
+  // Task #1010 — valgfritt connector-filter. Tom streng = "Alle". Når
+  // drift har mange installerte connectors blir topp-listen ofte
+  // dominert av én støyende — dette dropdown-et lar dem isolere én.
+  const [connectorFilter, setConnectorFilter] = useState<string>("");
+
+  const recurringQ = useQuery<{
+    items: RecurringAlertItem[];
+    days: number;
+    limit: number;
+    since: string;
+    connectorId: string | null;
+  }>({
+    queryKey: [
+      "/api/admin/connectors/mappings/health-alerts/recurring",
+      { days, connectorId: connectorFilter },
+    ],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      params.set("days", String(days));
+      params.set("limit", "10");
+      if (connectorFilter) params.set("connectorId", connectorFilter);
+      return api(`/api/admin/connectors/mappings/health-alerts/recurring?${params.toString()}`);
+    },
+    refetchInterval: 60_000,
+  });
   const items = recurringQ.data?.items ?? [];
   const isLoading = recurringQ.isLoading;
   const isError = recurringQ.isError;
 
+  // Liste av installerte connectors til dropdown-en, sortert alfabetisk
+  // på label slik at lange installasjons-lister er lette å scanne. Samme
+  // mønster som `ResolvedAlertsHistorySection`.
+  const connectorOptions = useMemo(() => {
+    const opts = Array.from(installedById.values()).map((inst) => ({
+      id: inst.id,
+      label: inst.displayName?.trim()
+        ? inst.displayName
+        : `${KIND_LABEL[inst.kind]} · ${inst.provider}`,
+    }));
+    opts.sort((a, b) => a.label.localeCompare(b.label));
+    return opts;
+  }, [installedById]);
+
+  // Tittelen reflekterer både vindu og evt. valgt connector slik at
+  // drift alltid ser hvilken aggregering som faktisk vises.
+  const windowLabel = `siste ${days} ${days === 1 ? "dag" : "dager"}`;
+  const selectedConnector = connectorFilter
+    ? connectorOptions.find((c) => c.id === connectorFilter)?.label ?? "ukjent connector"
+    : null;
+  const cardTitle = selectedConnector
+    ? `Topp gjentakende mappinger — ${selectedConnector} (${windowLabel})`
+    : `Topp gjentakende mappinger ${windowLabel}`;
+
   return (
-    <Card title={`Topp gjentakende mappinger siste ${days} ${days === 1 ? "dag" : "dager"}`}>
+    <Card title={cardTitle}>
       <div style={{ display: "grid", gap: 8 }} data-testid="panel-mapping-helse-recurring">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <div style={{ fontSize: 11, opacity: 0.7 }}>
             Mapping-regler rangert etter antall friskmeldte alarmer i perioden — bruk listen til å
             finne regler som alarmerer gjentatte ganger.
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            {RECURRING_DAY_PRESETS.map((p) => {
-              const active = days === p.days;
-              return (
-                <button
-                  key={p.days}
-                  type="button"
-                  data-testid={`button-recurring-window-${p.days}`}
-                  onClick={() => onChangeDays(p.days)}
-                  style={{
-                    padding: "3px 8px", fontSize: 11, borderRadius: 3, cursor: "pointer",
-                    border: active ? "1px solid #4aa3c7" : "1px solid #2d4a5e",
-                    background: active ? "#143047" : "#0a1218",
-                    color: active ? "#cde3ee" : "#8aa3b3",
-                  }}
-                >{p.label}</button>
-              );
-            })}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
+              <span style={{ opacity: 0.75 }}>Connector:</span>
+              <select
+                data-testid="select-recurring-connector-filter"
+                value={connectorFilter}
+                onChange={(e) => setConnectorFilter(e.target.value)}
+                style={{ padding: 4, background: "#0a1218", border: "1px solid #1f2d3d", color: "#cde3ee", borderRadius: 3, fontSize: 11 }}
+              >
+                <option value="">Alle</option>
+                {connectorOptions.map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
+                ))}
+              </select>
+            </label>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {RECURRING_DAY_PRESETS.map((p) => {
+                const active = days === p.days;
+                return (
+                  <button
+                    key={p.days}
+                    type="button"
+                    data-testid={`button-recurring-window-${p.days}`}
+                    onClick={() => setDays(p.days)}
+                    style={{
+                      padding: "3px 8px", fontSize: 11, borderRadius: 3, cursor: "pointer",
+                      border: active ? "1px solid #4aa3c7" : "1px solid #2d4a5e",
+                      background: active ? "#143047" : "#0a1218",
+                      color: active ? "#cde3ee" : "#8aa3b3",
+                    }}
+                  >{p.label}</button>
+                );
+              })}
+            </div>
             {/* Task #1011 — CSV-eksport for ukerapport. Disabled når
                 listen er tom (eller fortsatt laster) slik at drift ikke
                 ender opp med tomme vedlegg. Bygger CSV-en av items som

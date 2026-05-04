@@ -87,6 +87,7 @@ interface RecurringResponse {
   days: number;
   limit: number;
   since: string;
+  connectorId?: string | null;
 }
 
 describe("admin-connectors GET /mappings/health-alerts/recurring", { skip: SKIP }, () => {
@@ -293,6 +294,90 @@ describe("admin-connectors GET /mappings/health-alerts/recurring", { skip: SKIP 
     const body = res.body as RecurringResponse;
     const ours = body.items.filter((i) => i.connectorId === connectorId);
     assert.equal(ours.length, 0);
+  });
+
+  it("filtrerer aggregeringen til én connector når ?connectorId= er satt (Task #1010)", async () => {
+    // Sett opp en ekstra connector med egen mapping og historikk slik at vi
+    // kan verifisere at filteret faktisk ekskluderer fremmede connectors.
+    const [other] = await db.insert(connectorsInstalled).values({
+      kind: "data", provider: "recurring-test-stub",
+      displayName: "Recurring-test connector #2", status: "active", config: {},
+      frontId: "front-recurring-2",
+    }).returning();
+    const [otherMapping] = await db.insert(webhookMappings).values({
+      connectorId: other.id, sourceEventType: "*", sourcePath: "$.other",
+      targetEvent: "x.other", transform: "identity",
+    }).returning();
+    try {
+      const now = Date.now();
+      // Vår connector: 2 alarmer på hot
+      for (const offset of [3600, 1800]) {
+        const trig = new Date(now - offset * 1000);
+        await db.insert(connectorMappingAlertHistory).values({
+          mappingId: hotMappingId, connectorId,
+          thresholdBp: 5000, hitRateAtTriggerBp: 1000, hitRateAtRecoveryBp: 6000,
+          evaluatedAtTrigger: 20, hitsAtTrigger: 2,
+          evaluatedAtRecovery: 20, hitsAtRecovery: 12,
+          triggeredAt: trig, resolvedAt: new Date(trig.getTime() + 60_000),
+        });
+      }
+      // Annen connector: 5 alarmer (ville dominert topp-listen uten filter)
+      for (let i = 0; i < 5; i++) {
+        const trig = new Date(now - (1000 + i * 60) * 1000);
+        await db.insert(connectorMappingAlertHistory).values({
+          mappingId: otherMapping.id, connectorId: other.id,
+          thresholdBp: 5000, hitRateAtTriggerBp: 1000, hitRateAtRecoveryBp: 6000,
+          evaluatedAtTrigger: 20, hitsAtTrigger: 2,
+          evaluatedAtRecovery: 20, hitsAtRecovery: 12,
+          triggeredAt: trig, resolvedAt: new Date(trig.getTime() + 60_000),
+        });
+      }
+
+      const app = makeApp();
+
+      // Uten filter: begge connectors skal være med.
+      const allRes = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring");
+      assert.equal(allRes.status, 200);
+      const allBody = allRes.body as RecurringResponse;
+      const allConnectorIds = new Set(allBody.items.map((i) => i.connectorId));
+      assert.ok(allConnectorIds.has(connectorId), "vår connector skal vises uten filter");
+      assert.ok(allConnectorIds.has(other.id), "annen connector skal vises uten filter");
+      assert.equal(allBody.connectorId ?? null, null, "uten filter skal connectorId i responsen være null");
+
+      // Med filter: kun vår connector.
+      const filteredRes = await getJson(
+        app,
+        `/api/admin/connectors/mappings/health-alerts/recurring?connectorId=${connectorId}`,
+      );
+      assert.equal(filteredRes.status, 200);
+      const filteredBody = filteredRes.body as RecurringResponse;
+      assert.equal(filteredBody.connectorId, connectorId, "responsen ekkoer filter-input");
+      assert.ok(filteredBody.items.length > 0, "minst én rad skal matche");
+      for (const item of filteredBody.items) {
+        assert.equal(item.connectorId, connectorId, "ingen rader fra andre connectors");
+      }
+      const hot = filteredBody.items.find((i) => i.mappingId === hotMappingId);
+      assert.ok(hot, "hot-mapping skal være med under filteret");
+      assert.equal(hot!.alertCount, 2);
+
+      // Tom connectorId-streng skal behandles som "alle".
+      const emptyFilterRes = await getJson(
+        app,
+        "/api/admin/connectors/mappings/health-alerts/recurring?connectorId=",
+      );
+      assert.equal(emptyFilterRes.status, 200);
+      const emptyBody = emptyFilterRes.body as RecurringResponse;
+      assert.equal(emptyBody.connectorId ?? null, null, "tom streng = ingen filter");
+      const emptyConnectorIds = new Set(emptyBody.items.map((i) => i.connectorId));
+      assert.ok(emptyConnectorIds.has(other.id), "annen connector skal være med ved tom filter-streng");
+    } finally {
+      await db.delete(connectorMappingAlertHistory).where(
+        eq(connectorMappingAlertHistory.connectorId, other.id),
+      );
+      await db.delete(webhookMappings).where(eq(webhookMappings.connectorId, other.id));
+      await db.delete(connectorAuditLog).where(eq(connectorAuditLog.connectorId, other.id));
+      await db.delete(connectorsInstalled).where(eq(connectorsInstalled.id, other.id));
+    }
   });
 
   it("klemmer days/limit-parametre til lovlig område", async () => {
