@@ -70,6 +70,7 @@ import { registerChatRoutes } from "./routes/chat";
 import { registerExperimentRoutes } from "./routes/experiments";
 import { registerMarketingCenterRoutes } from "./routes/marketing-center";
 import { registerCampaignHubRoutes } from "./routes/campaign-hub";
+import { registerCrossFrontPublishingRoutes } from "./routes/cross-front-publishing";
 import { registerMarketingAiRoutes } from "./routes/marketing-ai";
 import { registerSupportRoutes } from "./routes/support";
 import { registerContentIntelligenceRoutes } from "./routes/content-intelligence";
@@ -927,6 +928,7 @@ export async function registerRoutes(
   registerExperimentRoutes(app);
   registerMarketingCenterRoutes(app);
   registerCampaignHubRoutes(app);
+  registerCrossFrontPublishingRoutes(app);
   registerMarketingAiRoutes(app);
   registerSupportRoutes(app);
   registerContentIntelligenceRoutes(app);

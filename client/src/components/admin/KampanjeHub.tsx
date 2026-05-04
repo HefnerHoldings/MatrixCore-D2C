@@ -5,10 +5,11 @@ import {
   ArrowLeft, Pause, Play, Edit3, Copy, Trash2, Download, Link as LinkIcon,
   Megaphone, FileText, FlaskConical, UsersRound, LineChart, Target,
   ExternalLink, Plus, X, BarChart3, DollarSign, MousePointerClick, Eye,
-  ShoppingCart, TrendingUp, Sparkles, AlertCircle,
+  ShoppingCart, TrendingUp, Sparkles, AlertCircle, Send,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { CrossFrontPublishDialog, CrossFrontSyncIndicator } from "@/components/admin/CrossFrontPublishDialog";
 import {
   LineChart as ReLineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid, Legend,
@@ -56,6 +57,8 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
   const [activeTab, setActiveTab] = useState<TabId>("annonser");
   const [days, setDays] = useState(30);
   const [showLinkPanel, setShowLinkPanel] = useState(false);
+  // Task #740 — modal for cross-front-publisering av kampanjen.
+  const [crossFrontDialogOpen, setCrossFrontDialogOpen] = useState(false);
   const { toast } = useToast();
   const qc = useQueryClient();
 
@@ -234,6 +237,15 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
             >
               <Copy size={12} /> Dupliser
             </button>
+            {/* Task #740 — Publiser samme kampanje til flere fronter samtidig. */}
+            <button
+              onClick={() => setCrossFrontDialogOpen(true)}
+              className="flex items-center gap-1.5 border border-stone-300 hover:border-stone-500 px-3 py-1.5 text-xs"
+              data-testid="button-open-cross-front-publish"
+              title="Publiser denne kampanjen til andre fronter samtidig"
+            >
+              <Send size={12} /> Publiser til flere fronter
+            </button>
             <button
               onClick={() => window.open(`/api/admin/export/report-pdf?type=campaigns&campaignId=${c.id}&period=${days}`, "_blank")}
               className="flex items-center gap-1.5 border border-stone-200 hover:border-stone-400 px-3 py-1.5 text-xs"
@@ -298,6 +310,16 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
 
         {/* Tools sidepanel */}
         <aside className="space-y-3" data-testid="aside-tools">
+          {/* Task #740 — Cross-front-publisering: «Synket fra»-merke,
+              kopi-liste og re-push-knapp. */}
+          <CrossFrontSyncIndicator
+            entityType="campaign"
+            entityId={campaignId}
+            currentFrontId={c.frontId ?? null}
+            fronts={frontsList}
+            onOpenPublishDialog={() => setCrossFrontDialogOpen(true)}
+          />
+
           <div className="bg-white border border-stone-200 p-4">
             <h3 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium mb-3">Verktøy</h3>
             <div className="space-y-1.5">
@@ -348,6 +370,16 @@ export function KampanjeHub({ campaignId }: KampanjeHubProps) {
           onClose={() => setShowLinkPanel(false)}
         />
       )}
+
+      {/* Task #740 — modal for å velge målfronter + per-front overrides. */}
+      <CrossFrontPublishDialog
+        open={crossFrontDialogOpen}
+        onClose={() => setCrossFrontDialogOpen(false)}
+        entityType="campaign"
+        entityId={campaignId}
+        currentFrontId={c.frontId ?? null}
+        defaults={{ name: c.name }}
+      />
     </div>
   );
 }

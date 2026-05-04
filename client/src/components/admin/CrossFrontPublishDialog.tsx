@@ -1,0 +1,554 @@
+// Task #740 — Modal for å publisere en artikkel eller kampanje til flere
+// fronter samtidig fra Article Hub / Kampanje-Hub.
+//
+// Dialogen viser fronter brukeren har skrivetilgang til (default-fronten +
+// egen front for partner-admin, alt for superadmin). For artikler kan
+// editor overstyre tittel, slug og hovedbilde per front; for kampanjer
+// kan editor overstyre navn per front. Fronter der det allerede finnes
+// en kopi av samme kilde markeres som "Allerede publisert" og kan ikke
+// velges på nytt — bruk "Re-push"-knappen i Hub-panelet for å oppdatere
+// dem fra kilden.
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Loader2, X, Send, Image as ImageIcon, Tag, Type } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+
+interface AccessibleFront {
+  id: string;
+  name: string;
+  slug: string;
+  isDefault: boolean | null;
+  isActive: boolean | null;
+}
+
+interface CloneSummary {
+  id: string;
+  frontId: string | null;
+}
+
+interface ClonesResponse {
+  clones: CloneSummary[];
+  source: { id: string; frontId: string | null } | null;
+  frontId: string | null;
+}
+
+interface ArticleTargetState {
+  selected: boolean;
+  title: string;
+  slug: string;
+  featuredImageUrl: string;
+}
+
+interface CampaignTargetState {
+  selected: boolean;
+  name: string;
+}
+
+interface BaseProps {
+  open: boolean;
+  onClose: () => void;
+  onPublished?: (createdCount: number) => void;
+}
+
+type Props = BaseProps & (
+  | {
+      entityType: "article";
+      entityId: string;
+      currentFrontId: string | null;
+      defaults: { title: string; slug: string; featuredImageUrl: string | null };
+    }
+  | {
+      entityType: "campaign";
+      entityId: string;
+      currentFrontId: string | null;
+      defaults: { name: string };
+    }
+);
+
+async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: "include",
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.error || errBody.message || `Feil (${res.status})`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function CrossFrontPublishDialog(props: Props) {
+  const { open, onClose, entityType, entityId, currentFrontId } = props;
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [articleTargets, setArticleTargets] = useState<Record<string, ArticleTargetState>>({});
+  const [campaignTargets, setCampaignTargets] = useState<Record<string, CampaignTargetState>>({});
+
+  const { data: fronts, isLoading: frontsLoading } = useQuery<AccessibleFront[]>({
+    queryKey: ["/api/admin/cross-front/fronts"],
+    queryFn: () => fetchJson("/api/admin/cross-front/fronts"),
+    enabled: open,
+  });
+
+  const clonesQueryKey = useMemo(() => (
+    entityType === "article"
+      ? `/api/admin/cross-front/articles/${entityId}/clones`
+      : `/api/admin/cross-front/campaigns/${entityId}/clones`
+  ), [entityType, entityId]);
+
+  const { data: clonesData } = useQuery<ClonesResponse>({
+    queryKey: [clonesQueryKey],
+    queryFn: () => fetchJson(clonesQueryKey),
+    enabled: open,
+  });
+
+  const existingFrontIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of clonesData?.clones ?? []) {
+      if (c.frontId) set.add(c.frontId);
+    }
+    return set;
+  }, [clonesData]);
+
+  // Eligible fronter: alle tilgjengelige fronter unntatt kildens egen front.
+  const eligibleFronts = useMemo(() => {
+    if (!fronts) return [];
+    return fronts.filter((f) => f.id !== currentFrontId);
+  }, [fronts, currentFrontId]);
+
+  // Initialiser per-front state én gang når fronts/data lastes.
+  useEffect(() => {
+    if (!open || !fronts) return;
+    if (entityType === "article") {
+      setArticleTargets((prev) => {
+        const next: Record<string, ArticleTargetState> = { ...prev };
+        for (const f of fronts) {
+          if (!next[f.id]) {
+            next[f.id] = {
+              selected: false,
+              title: props.defaults.title,
+              slug: `${props.defaults.slug}-${f.slug}`,
+              featuredImageUrl: props.defaults.featuredImageUrl ?? "",
+            };
+          }
+        }
+        return next;
+      });
+    } else {
+      setCampaignTargets((prev) => {
+        const next: Record<string, CampaignTargetState> = { ...prev };
+        for (const f of fronts) {
+          if (!next[f.id]) {
+            next[f.id] = {
+              selected: false,
+              name: `${props.defaults.name} (${f.name})`,
+            };
+          }
+        }
+        return next;
+      });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, fronts]);
+
+  const publishMutation = useMutation({
+    mutationFn: async () => {
+      if (entityType === "article") {
+        const targets = Object.entries(articleTargets)
+          .filter(([fid, t]) => t.selected && !existingFrontIds.has(fid))
+          .map(([frontId, t]) => ({
+            frontId,
+            title: t.title.trim() || undefined,
+            slug: t.slug.trim() || undefined,
+            featuredImageUrl: t.featuredImageUrl.trim() || null,
+          }));
+        if (targets.length === 0) throw new Error("Velg minst én front");
+        return fetchJson<{ success: boolean; created: unknown[]; skipped: unknown[] }>(
+          `/api/admin/cross-front/articles/${entityId}/publish-to-fronts`,
+          { method: "POST", body: JSON.stringify({ targets }) },
+        );
+      } else {
+        const targets = Object.entries(campaignTargets)
+          .filter(([fid, t]) => t.selected && !existingFrontIds.has(fid))
+          .map(([frontId, t]) => ({
+            frontId,
+            name: t.name.trim() || undefined,
+          }));
+        if (targets.length === 0) throw new Error("Velg minst én front");
+        return fetchJson<{ success: boolean; created: unknown[]; skipped: unknown[] }>(
+          `/api/admin/cross-front/campaigns/${entityId}/publish-to-fronts`,
+          { method: "POST", body: JSON.stringify({ targets }) },
+        );
+      }
+    },
+    onSuccess: (data) => {
+      const created = data.created.length;
+      toast({
+        title: "Publisert til fronter",
+        description: `Opprettet ${created} kop${created === 1 ? "i" : "ier"}`,
+      });
+      qc.invalidateQueries({ queryKey: [clonesQueryKey] });
+      props.onPublished?.(created);
+      onClose();
+    },
+    onError: (err: Error) => {
+      toast({ title: "Kunne ikke publisere", description: err.message, variant: "destructive" });
+    },
+  });
+
+  if (!open) return null;
+
+  const selectedCount = entityType === "article"
+    ? Object.entries(articleTargets).filter(([fid, t]) => t.selected && !existingFrontIds.has(fid)).length
+    : Object.entries(campaignTargets).filter(([fid, t]) => t.selected && !existingFrontIds.has(fid)).length;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      data-testid="dialog-cross-front-publish"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white border border-stone-200 max-w-3xl w-full max-h-[85vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200">
+          <div>
+            <h2 className="text-sm font-serif text-stone-900" data-testid="text-dialog-title">
+              Publiser til flere fronter
+            </h2>
+            <p className="text-[11px] text-stone-500 mt-0.5">
+              {entityType === "article"
+                ? "Velg fronter og overstyr tittel, slug og hovedbilde per front."
+                : "Velg fronter og overstyr navn per front."}
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-stone-400 hover:text-stone-700"
+            data-testid="button-close-dialog"
+            aria-label="Lukk"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+          {frontsLoading && (
+            <div className="flex items-center gap-2 text-stone-500 text-xs">
+              <Loader2 size={14} className="animate-spin" /> Laster fronter…
+            </div>
+          )}
+
+          {!frontsLoading && eligibleFronts.length === 0 && (
+            <p className="text-xs text-stone-500" data-testid="text-no-fronts">
+              Ingen andre fronter du har tilgang til. Be en superadmin om tilgang.
+            </p>
+          )}
+
+          {entityType === "article" && eligibleFronts.map((front) => {
+            const state = articleTargets[front.id];
+            if (!state) return null;
+            const alreadyPublished = existingFrontIds.has(front.id);
+            return (
+              <div
+                key={front.id}
+                className={`border ${state.selected && !alreadyPublished ? "border-stone-400 bg-stone-50" : "border-stone-200"} p-3`}
+                data-testid={`row-front-${front.id}`}
+              >
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={state.selected && !alreadyPublished}
+                    disabled={alreadyPublished}
+                    onChange={(e) => setArticleTargets((prev) => ({
+                      ...prev,
+                      [front.id]: { ...prev[front.id], selected: e.target.checked },
+                    }))}
+                    className="mt-1"
+                    data-testid={`checkbox-front-${front.id}`}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-stone-900">{front.name}</span>
+                      <span className="text-[10px] text-stone-400 uppercase tracking-wider">/{front.slug}</span>
+                      {front.isDefault && (
+                        <span className="text-[9px] uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200 px-1">Default</span>
+                      )}
+                      {alreadyPublished && (
+                        <span
+                          className="text-[9px] uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-1"
+                          data-testid={`badge-already-published-${front.id}`}
+                        >
+                          Allerede publisert
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </label>
+
+                {state.selected && !alreadyPublished && (
+                  <div className="mt-3 ml-6 grid grid-cols-1 gap-2">
+                    <label className="block">
+                      <span className="text-[10px] text-stone-500 uppercase tracking-wider flex items-center gap-1">
+                        <Type size={10} /> Tittel
+                      </span>
+                      <input
+                        type="text"
+                        value={state.title}
+                        onChange={(e) => setArticleTargets((prev) => ({
+                          ...prev,
+                          [front.id]: { ...prev[front.id], title: e.target.value },
+                        }))}
+                        className="w-full mt-1 border border-stone-200 px-2 py-1 text-xs"
+                        data-testid={`input-title-${front.id}`}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] text-stone-500 uppercase tracking-wider flex items-center gap-1">
+                        <Tag size={10} /> Slug
+                      </span>
+                      <input
+                        type="text"
+                        value={state.slug}
+                        onChange={(e) => setArticleTargets((prev) => ({
+                          ...prev,
+                          [front.id]: { ...prev[front.id], slug: e.target.value },
+                        }))}
+                        className="w-full mt-1 border border-stone-200 px-2 py-1 text-xs font-mono"
+                        data-testid={`input-slug-${front.id}`}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] text-stone-500 uppercase tracking-wider flex items-center gap-1">
+                        <ImageIcon size={10} /> Hovedbilde-URL (valgfritt)
+                      </span>
+                      <input
+                        type="text"
+                        value={state.featuredImageUrl}
+                        onChange={(e) => setArticleTargets((prev) => ({
+                          ...prev,
+                          [front.id]: { ...prev[front.id], featuredImageUrl: e.target.value },
+                        }))}
+                        placeholder="La stå tom for å arve fra kilde"
+                        className="w-full mt-1 border border-stone-200 px-2 py-1 text-xs"
+                        data-testid={`input-featured-image-${front.id}`}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {entityType === "campaign" && eligibleFronts.map((front) => {
+            const state = campaignTargets[front.id];
+            if (!state) return null;
+            const alreadyPublished = existingFrontIds.has(front.id);
+            return (
+              <div
+                key={front.id}
+                className={`border ${state.selected && !alreadyPublished ? "border-stone-400 bg-stone-50" : "border-stone-200"} p-3`}
+                data-testid={`row-front-${front.id}`}
+              >
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={state.selected && !alreadyPublished}
+                    disabled={alreadyPublished}
+                    onChange={(e) => setCampaignTargets((prev) => ({
+                      ...prev,
+                      [front.id]: { ...prev[front.id], selected: e.target.checked },
+                    }))}
+                    className="mt-1"
+                    data-testid={`checkbox-front-${front.id}`}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-stone-900">{front.name}</span>
+                      <span className="text-[10px] text-stone-400 uppercase tracking-wider">/{front.slug}</span>
+                      {front.isDefault && (
+                        <span className="text-[9px] uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200 px-1">Default</span>
+                      )}
+                      {alreadyPublished && (
+                        <span
+                          className="text-[9px] uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-1"
+                          data-testid={`badge-already-published-${front.id}`}
+                        >
+                          Allerede publisert
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </label>
+
+                {state.selected && !alreadyPublished && (
+                  <div className="mt-3 ml-6">
+                    <label className="block">
+                      <span className="text-[10px] text-stone-500 uppercase tracking-wider flex items-center gap-1">
+                        <Type size={10} /> Navn
+                      </span>
+                      <input
+                        type="text"
+                        value={state.name}
+                        onChange={(e) => setCampaignTargets((prev) => ({
+                          ...prev,
+                          [front.id]: { ...prev[front.id], name: e.target.value },
+                        }))}
+                        className="w-full mt-1 border border-stone-200 px-2 py-1 text-xs"
+                        data-testid={`input-name-${front.id}`}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center justify-between px-5 py-3 border-t border-stone-200 bg-stone-50">
+          <div className="text-[11px] text-stone-500">
+            {selectedCount > 0
+              ? `${selectedCount} front${selectedCount === 1 ? "" : "er"} valgt`
+              : "Velg minst én front"}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onClose}
+              className="text-xs px-3 py-1.5 border border-stone-300 hover:border-stone-500"
+              data-testid="button-cancel"
+            >
+              Avbryt
+            </button>
+            <button
+              onClick={() => publishMutation.mutate()}
+              disabled={selectedCount === 0 || publishMutation.isPending}
+              className="text-xs px-3 py-1.5 bg-stone-900 text-white hover:bg-stone-700 disabled:bg-stone-300 disabled:cursor-not-allowed flex items-center gap-1.5"
+              data-testid="button-publish-to-fronts"
+            >
+              {publishMutation.isPending
+                ? <Loader2 size={12} className="animate-spin" />
+                : <Send size={12} />}
+              Publiser
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ----- Sidepanel-knapper for «Synket fra»-merking + Re-push -----
+
+interface SyncIndicatorProps {
+  entityType: "article" | "campaign";
+  entityId: string;
+  currentFrontId: string | null;
+  fronts?: AccessibleFront[];
+  onOpenPublishDialog: () => void;
+}
+
+export function CrossFrontSyncIndicator({ entityType, entityId, currentFrontId, fronts, onOpenPublishDialog }: SyncIndicatorProps) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const clonesUrl = entityType === "article"
+    ? `/api/admin/cross-front/articles/${entityId}/clones`
+    : `/api/admin/cross-front/campaigns/${entityId}/clones`;
+
+  const { data, isLoading } = useQuery<ClonesResponse>({
+    queryKey: [clonesUrl],
+    queryFn: () => fetchJson(clonesUrl),
+  });
+
+  const repushMutation = useMutation({
+    mutationFn: async () => {
+      const url = entityType === "article"
+        ? `/api/admin/cross-front/articles/${entityId}/repush`
+        : `/api/admin/cross-front/campaigns/${entityId}/repush`;
+      return fetchJson<{ success: boolean; updatedIds: string[] }>(url, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+    },
+    onSuccess: (res) => {
+      const n = res.updatedIds.length;
+      toast({ title: "Re-pusher fullført", description: `${n} kop${n === 1 ? "i" : "ier"} oppdatert` });
+      qc.invalidateQueries({ queryKey: [clonesUrl] });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Re-push feilet", description: err.message, variant: "destructive" });
+    },
+  });
+
+  if (isLoading) return null;
+
+  const clones = data?.clones ?? [];
+  const source = data?.source ?? null;
+  const frontNameById = new Map((fronts ?? []).map((f) => [f.id, f.name]));
+
+  return (
+    <div className="space-y-2" data-testid="panel-cross-front-sync">
+      {source && (
+        <div
+          className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1.5 flex items-start gap-1.5"
+          data-testid="badge-synced-from"
+        >
+          <span className="text-[9px] uppercase tracking-wider font-semibold mt-0.5">Synket fra</span>
+          <span className="flex-1">
+            {entityType === "article" ? "artikkel" : "kampanje"} på{" "}
+            <strong>{frontNameById.get(source.frontId ?? "") ?? "ukjent front"}</strong>
+          </span>
+        </div>
+      )}
+
+      <div className="bg-white border border-stone-200 p-3">
+        <div className="flex items-center justify-between mb-2">
+          <h4 className="text-[10px] uppercase tracking-wide text-stone-400 font-medium">
+            Front-publisering
+          </h4>
+          <span className="text-[10px] text-stone-500" data-testid="text-clone-count">
+            {clones.length} kop{clones.length === 1 ? "i" : "ier"}
+          </span>
+        </div>
+
+        {clones.length > 0 && (
+          <ul className="space-y-1 mb-2">
+            {clones.map((c) => (
+              <li
+                key={c.id}
+                className="text-[11px] text-stone-700 flex items-center justify-between"
+                data-testid={`row-clone-${c.id}`}
+              >
+                <span className="truncate">{frontNameById.get(c.frontId ?? "") ?? "ukjent front"}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="flex flex-col gap-1.5">
+          <button
+            onClick={onOpenPublishDialog}
+            className="w-full text-xs px-2.5 py-1.5 border border-stone-300 hover:border-stone-500 text-stone-800"
+            data-testid="button-open-publish-dialog"
+          >
+            Publiser til flere fronter
+          </button>
+          {clones.length > 0 && (
+            <button
+              onClick={() => repushMutation.mutate()}
+              disabled={repushMutation.isPending}
+              className="w-full text-xs px-2.5 py-1.5 border border-amber-300 text-amber-800 hover:bg-amber-50 disabled:opacity-60 flex items-center justify-center gap-1.5"
+              data-testid="button-repush-clones"
+              title="Push gjeldende innhold til alle kopier (overstyrer ikke per-front title/slug/bilde)"
+            >
+              {repushMutation.isPending && <Loader2 size={11} className="animate-spin" />}
+              Re-push til {clones.length} kop{clones.length === 1 ? "i" : "ier"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

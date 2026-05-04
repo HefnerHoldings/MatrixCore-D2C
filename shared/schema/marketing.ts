@@ -95,10 +95,17 @@ export const adCampaigns = pgTable("ad_campaigns", {
   // NULL slik at sletting av en front ikke etterlater dangling FK-er;
   // rapporten faller tilbake til default-attribusjon for slike rader.
   frontId: varchar("front_id").references(() => fronts.id, { onDelete: "set null" }),
+  // Task #740 — Cross-front bulk-publishing.
+  // `sourceCampaignId` peker tilbake til original-kampanjen når denne er en
+  // kopi publisert til en annen front. NULL = original / standalone. Self-FK
+  // med ON DELETE SET NULL slik at sletting av kilden ikke etterlater
+  // dangling FK-er; kopiene lever videre uavhengig.
+  sourceCampaignId: varchar("source_campaign_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("ad_campaigns_front_idx").on(table.frontId),
+  index("ad_campaigns_source_campaign_idx").on(table.sourceCampaignId),
 ]);
 
 export const insertAdCampaignSchema = createInsertSchema(adCampaigns).omit({

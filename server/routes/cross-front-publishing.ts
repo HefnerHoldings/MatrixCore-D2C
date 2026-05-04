@@ -1,0 +1,605 @@
+// Task #740 — Cross-front bulk-publishing av artikler og kampanjer.
+//
+// Lar admin publisere samme artikkel eller kampanje til flere fronter i ett
+// kall. For hver målfront opprettes en ny rad i `articles` / `ad_campaigns`
+// med per-front overrides for tittel, slug og hovedbilde — koblet tilbake
+// til kilden via `source_article_id` / `source_campaign_id`.
+//
+// Endepunkter:
+//   GET  /api/admin/cross-front/fronts                            — fronter brukeren har skrivetilgang til
+//   GET  /api/admin/cross-front/articles/:id/clones               — eksisterende kopier av en artikkel
+//   POST /api/admin/cross-front/articles/:id/publish-to-fronts    — opprett kopier
+//   POST /api/admin/cross-front/articles/:id/repush               — re-push innhold til eksisterende kopier
+//   GET  /api/admin/cross-front/campaigns/:id/clones              — eksisterende kopier av en kampanje
+//   POST /api/admin/cross-front/campaigns/:id/publish-to-fronts   — opprett kopier
+//   POST /api/admin/cross-front/campaigns/:id/repush              — re-push felter til eksisterende kopier
+//
+// Tilgang: superadmin (users.frontId IS NULL) ser alle fronter og kan
+// publisere overalt. Front-bundet admin ser bare sin egen front + alle
+// fronter som ikke har en eier (NULL = global pool); de kan altså aldri
+// publisere inn i en annen partners front.
+//
+// Per-front audit-logging: én "cross_front_publish" og én "cross_front_repush"
+// rad per målfront, slik at sporing kan filtreres per front.
+import type { Express, Request } from "express";
+import { z } from "zod";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { requireAdmin } from "../auth";
+import { db } from "../db";
+import {
+  adCampaigns,
+  articles,
+  fronts,
+  users,
+} from "@shared/schema";
+import { isValidId } from "./shared";
+import { logAudit } from "../audit";
+import { logger } from "../logger";
+
+// ----- helpers -----
+
+interface AccessibleFront {
+  id: string;
+  name: string;
+  slug: string;
+  isDefault: boolean | null;
+  isActive: boolean | null;
+}
+
+async function getAccessibleFronts(req: Request): Promise<AccessibleFront[]> {
+  const userId = req.session?.userId;
+  let userFrontId: string | null = null;
+  if (userId) {
+    const [u] = await db.select({ frontId: users.frontId }).from(users).where(eq(users.id, userId)).limit(1);
+    userFrontId = u?.frontId ?? null;
+  }
+
+  const all = await db.select({
+    id: fronts.id,
+    name: fronts.name,
+    slug: fronts.slug,
+    isDefault: fronts.isDefault,
+    isActive: fronts.isActive,
+  }).from(fronts);
+
+  // Superadmin (frontId IS NULL) får alle. Front-bundet admin får sin egen
+  // front, samt default-fronten (felles innhold).
+  if (userFrontId === null) return all;
+  return all.filter((f) => f.id === userFrontId || f.isDefault === true);
+}
+
+function canPublishToFront(accessible: AccessibleFront[], frontId: string): boolean {
+  return accessible.some((f) => f.id === frontId);
+}
+
+// Sjekker om kalleren har lov til å lese/endre kilde-rader (artikkel eller
+// kampanje) på en gitt front. Sjekken må holdes i synk med
+// `getAccessibleFronts` slik at brukere ikke ser fronter i lista som de
+// likevel får 403 på når de prøver å publisere derfra.
+//
+// Regler:
+//   - Superadmin (users.frontId IS NULL): ingen begrensning.
+//   - Front-bundet admin: kilden må være på egen front, ELLER kilden er
+//     global (sourceFrontId IS NULL), ELLER kilden ligger på default-
+//     fronten (felles innhols-pool — speiler getAccessibleFronts).
+//
+// Hindrer IDOR: en partner-admin kan ikke lese/endre kilder eid av andre
+// partneres fronter selv om de gjetter eller får tilgang til IDene.
+async function canAccessSourceFront(req: Request, sourceFrontId: string | null): Promise<boolean> {
+  const userId = req.session?.userId;
+  if (!userId) return false;
+  const [u] = await db.select({ frontId: users.frontId }).from(users).where(eq(users.id, userId)).limit(1);
+  const userFrontId = u?.frontId ?? null;
+  // Superadmin: ingen begrensning.
+  if (userFrontId === null) return true;
+  // Global kilde (ingen front): tillat — felles innhold er lesbart for alle admins.
+  if (sourceFrontId === null) return true;
+  // Egen front: tillat.
+  if (sourceFrontId === userFrontId) return true;
+  // Default-front: tillat (matcher getAccessibleFronts som inkluderer
+  // default-fronten i pakken til front-bundet admin).
+  const [defaultFront] = await db.select({ id: fronts.id })
+    .from(fronts).where(eq(fronts.isDefault, true)).limit(1);
+  return defaultFront?.id === sourceFrontId;
+}
+
+function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[æå]/g, "a")
+    .replace(/ø/g, "o")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+// articles.slug har en global UNIQUE-constraint. For å unngå konflikt
+// genererer vi en front-suffikset slug, og legger på et lite suffix om
+// det fortsatt skulle kollidere (sjelden, men håndteres deterministisk).
+async function ensureUniqueArticleSlug(base: string, frontSlug: string): Promise<string> {
+  const cleanBase = slugify(base) || "artikkel";
+  const cleanFront = slugify(frontSlug) || "front";
+  const candidate = `${cleanBase}-${cleanFront}`;
+  const [existing] = await db.select({ id: articles.id }).from(articles).where(eq(articles.slug, candidate)).limit(1);
+  if (!existing) return candidate;
+  // Fallback: legg på kort tidsstempel-suffix.
+  return `${candidate}-${Date.now().toString(36)}`;
+}
+
+// ----- per-target validering -----
+
+const articleTargetSchema = z.object({
+  frontId: z.string().min(1),
+  title: z.string().trim().min(1).max(500).optional(),
+  slug: z.string().trim().min(1).max(200).optional(),
+  featuredImageUrl: z.string().trim().max(2048).nullable().optional(),
+});
+
+const campaignTargetSchema = z.object({
+  frontId: z.string().min(1),
+  name: z.string().trim().min(1).max(500).optional(),
+});
+
+const publishArticlesBody = z.object({
+  targets: z.array(articleTargetSchema).min(1).max(50),
+});
+
+const publishCampaignsBody = z.object({
+  targets: z.array(campaignTargetSchema).min(1).max(50),
+});
+
+// ----- felter som kopieres / re-pushes -----
+
+const ARTICLE_CLONE_FIELDS = [
+  "title", "excerpt", "content", "metaTitle", "metaDescription", "keywords",
+  "categoryId", "featuredImageUrl", "featuredImageAlt", "ctaHeadline",
+  "ctaSubheadline", "ctaCallToAction", "canonicalUrl", "ogTitle",
+  "ogDescription", "ogImage", "twitterTitle", "twitterDescription",
+  "twitterImage", "shortAnswer", "faqSchema", "definitions", "howToSteps",
+  "citations", "articleInternalLinks", "articleExternalLinks", "searchPhrase",
+] as const;
+
+const CAMPAIGN_CLONE_FIELDS = [
+  "name", "objective", "platform", "targetAudience", "budget", "budgetType",
+  "startDate", "endDate", "notes", "goalType", "goalValue", "utmSource",
+  "utmMedium", "pricingModel", "costPerUnit", "suggestedAngles",
+] as const;
+
+// ----- registrering -----
+
+export function registerCrossFrontPublishingRoutes(app: Express): void {
+
+  // ---------- shared: fronter brukeren har skrivetilgang til ----------
+  app.get("/api/admin/cross-front/fronts", requireAdmin, async (req, res) => {
+    try {
+      const accessible = await getAccessibleFronts(req);
+      res.json(accessible);
+    } catch (error) {
+      logger.error("CrossFront", "Liste fronter feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente fronter" });
+    }
+  });
+
+  // ============================================================
+  // ARTIKLER
+  // ============================================================
+
+  // Liste eksisterende kopier av en artikkel (for "Re-push"-panelet).
+  app.get("/api/admin/cross-front/articles/:articleId/clones", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      // Hent kilden først for autorisasjons-sjekk (hindrer IDOR-lekkasje
+      // av kopi-metadata på tvers av fronter).
+      const [self] = await db.select({
+        id: articles.id,
+        sourceArticleId: articles.sourceArticleId,
+        frontId: articles.frontId,
+      }).from(articles).where(eq(articles.id, articleId)).limit(1);
+
+      if (!self) return res.status(404).json({ error: "Artikkel ikke funnet" });
+      if (!(await canAccessSourceFront(req, self.frontId))) {
+        return res.status(403).json({ error: "Du har ikke tilgang til denne artikkelen" });
+      }
+
+      const clones = await db.select({
+        id: articles.id,
+        title: articles.title,
+        slug: articles.slug,
+        status: articles.status,
+        frontId: articles.frontId,
+        updatedAt: articles.updatedAt,
+        publishedAt: articles.publishedAt,
+      }).from(articles).where(eq(articles.sourceArticleId, articleId));
+
+      let sourceInfo: { id: string; title: string; frontId: string | null } | null = null;
+      if (self?.sourceArticleId) {
+        const [src] = await db.select({
+          id: articles.id, title: articles.title, frontId: articles.frontId,
+        }).from(articles).where(eq(articles.id, self.sourceArticleId)).limit(1);
+        if (src) sourceInfo = src;
+      }
+
+      res.json({ clones, source: sourceInfo, frontId: self?.frontId ?? null });
+    } catch (error) {
+      logger.error("CrossFront", "Liste kopier feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente kopier" });
+    }
+  });
+
+  // Opprett én artikkel-kopi per valgt front.
+  app.post("/api/admin/cross-front/articles/:articleId/publish-to-fronts", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const parsed = publishArticlesBody.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig forespørsel", details: parsed.error.flatten() });
+      }
+      const { targets } = parsed.data;
+
+      const [source] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!source) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      // IDOR-vakt: kalleren må ha tilgang til kildens front (eller være superadmin).
+      if (!(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Du har ikke tilgang til denne artikkelen" });
+      }
+
+      const accessible = await getAccessibleFronts(req);
+      const accessibleFrontMap = new Map(accessible.map((f) => [f.id, f]));
+
+      // Valider at alle målfronter eksisterer + er tilgjengelige + ikke er kilden selv.
+      for (const t of targets) {
+        const front = accessibleFrontMap.get(t.frontId);
+        if (!front) {
+          return res.status(403).json({ error: `Du har ikke tilgang til front ${t.frontId}` });
+        }
+        if (source.frontId === t.frontId) {
+          return res.status(400).json({ error: `Artikkelen tilhører allerede front ${front.name}` });
+        }
+      }
+
+      // Hindre dobbel-publisering: hopp over fronter der det allerede finnes
+      // en kopi av denne kilden (returner i `skipped` så UI kan vise det).
+      const existingClones = await db.select({ id: articles.id, frontId: articles.frontId })
+        .from(articles)
+        .where(eq(articles.sourceArticleId, articleId));
+      const existingByFront = new Map(existingClones.map((c) => [c.frontId, c.id]));
+
+      const created: Array<{ id: string; frontId: string; slug: string; title: string }> = [];
+      const skipped: Array<{ frontId: string; reason: string; existingId?: string }> = [];
+
+      for (const target of targets) {
+        const front = accessibleFrontMap.get(target.frontId)!;
+        if (existingByFront.has(target.frontId)) {
+          skipped.push({
+            frontId: target.frontId,
+            reason: "already_published",
+            existingId: existingByFront.get(target.frontId)!,
+          });
+          continue;
+        }
+
+        const baseTitle = target.title?.trim() || source.title;
+        const baseSlug = target.slug?.trim() || source.slug;
+        const uniqueSlug = await ensureUniqueArticleSlug(baseSlug, front.slug);
+
+        // Bygg insert-payload: kopier alle innholdsfelter, sett per-front
+        // overrides, koble til kilden, og start alltid i draft for review.
+        const cloneData: Record<string, unknown> = {};
+        for (const f of ARTICLE_CLONE_FIELDS) {
+          cloneData[f] = (source as Record<string, unknown>)[f];
+        }
+        cloneData.title = baseTitle;
+        cloneData.slug = uniqueSlug;
+        if (target.featuredImageUrl !== undefined) {
+          cloneData.featuredImageUrl = target.featuredImageUrl;
+        }
+        cloneData.frontId = target.frontId;
+        cloneData.sourceArticleId = articleId;
+        cloneData.status = "draft";
+        cloneData.imageStatus = source.imageStatus ?? "pending";
+        cloneData.updatedAt = new Date();
+
+        const [inserted] = await db.insert(articles).values(cloneData as never).returning({
+          id: articles.id, slug: articles.slug, title: articles.title,
+        });
+
+        created.push({ id: inserted.id, frontId: target.frontId, slug: inserted.slug, title: inserted.title });
+
+        // Per-front audit-logging — én rad per målfront for sporbarhet.
+        await logAudit(req, "cross_front_publish", "article", inserted.id, {
+          sourceArticleId: articleId,
+          sourceTitle: source.title,
+          frontId: target.frontId,
+          frontName: front.name,
+          slug: uniqueSlug,
+        });
+      }
+
+      // Sammendrags-rad på selve kilden så audit-historikken viser hele batchen.
+      await logAudit(req, "cross_front_publish_batch", "article", articleId, {
+        targetCount: targets.length,
+        createdCount: created.length,
+        skippedCount: skipped.length,
+        targetFrontIds: targets.map((t) => t.frontId),
+      });
+
+      res.json({ success: true, created, skipped });
+    } catch (error) {
+      logger.error("CrossFront", "Publiser artikkel til fronter feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke publisere til fronter" });
+    }
+  });
+
+  // Re-push innholds-felter fra kilde til alle eksisterende kopier (eller en
+  // valgt delmengde). Per-front overrides på title/slug/featuredImageUrl
+  // bevares — bare resten av tekst/innholds-feltene oppdateres.
+  app.post("/api/admin/cross-front/articles/:articleId/repush", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const targetIdsRaw = (req.body as { cloneIds?: unknown })?.cloneIds;
+      const targetIds = Array.isArray(targetIdsRaw)
+        ? targetIdsRaw.filter((x): x is string => typeof x === "string" && isValidId(x))
+        : null;
+
+      const [source] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!source) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      // IDOR-vakt: bare brukere med tilgang til kildens front kan utløse repush.
+      if (!(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Du har ikke tilgang til denne artikkelen" });
+      }
+
+      const allClones = await db.select().from(articles).where(eq(articles.sourceArticleId, articleId));
+      const clones = targetIds && targetIds.length > 0
+        ? allClones.filter((c) => targetIds.includes(c.id))
+        : allClones;
+
+      if (clones.length === 0) {
+        return res.status(400).json({ error: "Ingen kopier å re-pushe" });
+      }
+
+      // Felter som re-pushes (ikke title/slug/featuredImageUrl — de bevarer overrides).
+      const REPUSH_FIELDS: ReadonlyArray<typeof ARTICLE_CLONE_FIELDS[number]> = ARTICLE_CLONE_FIELDS.filter(
+        (f) => f !== "title" && f !== "slug" && f !== "featuredImageUrl",
+      );
+
+      const updateData: Record<string, unknown> = { updatedAt: new Date() };
+      for (const f of REPUSH_FIELDS) {
+        updateData[f] = (source as Record<string, unknown>)[f];
+      }
+
+      const updatedIds: string[] = [];
+      for (const clone of clones) {
+        await db.update(articles).set(updateData as never).where(eq(articles.id, clone.id));
+        updatedIds.push(clone.id);
+
+        await logAudit(req, "cross_front_repush", "article", clone.id, {
+          sourceArticleId: articleId,
+          frontId: clone.frontId,
+        });
+      }
+
+      await logAudit(req, "cross_front_repush_batch", "article", articleId, {
+        cloneCount: updatedIds.length,
+        cloneIds: updatedIds,
+      });
+
+      res.json({ success: true, updatedIds });
+    } catch (error) {
+      logger.error("CrossFront", "Re-push artikkel feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke re-pushe innhold" });
+    }
+  });
+
+  // ============================================================
+  // KAMPANJER
+  // ============================================================
+
+  app.get("/api/admin/cross-front/campaigns/:campaignId/clones", requireAdmin, async (req, res) => {
+    try {
+      const { campaignId } = req.params;
+      if (!isValidId(campaignId)) return res.status(400).json({ error: "Ugyldig kampanje-ID" });
+
+      // Hent self først for IDOR-vakt.
+      const [self] = await db.select({
+        id: adCampaigns.id,
+        sourceCampaignId: adCampaigns.sourceCampaignId,
+        frontId: adCampaigns.frontId,
+      }).from(adCampaigns).where(eq(adCampaigns.id, campaignId)).limit(1);
+
+      if (!self) return res.status(404).json({ error: "Kampanje ikke funnet" });
+      if (!(await canAccessSourceFront(req, self.frontId))) {
+        return res.status(403).json({ error: "Du har ikke tilgang til denne kampanjen" });
+      }
+
+      const clones = await db.select({
+        id: adCampaigns.id,
+        name: adCampaigns.name,
+        status: adCampaigns.status,
+        frontId: adCampaigns.frontId,
+        updatedAt: adCampaigns.updatedAt,
+      }).from(adCampaigns).where(eq(adCampaigns.sourceCampaignId, campaignId));
+
+      let sourceInfo: { id: string; name: string; frontId: string | null } | null = null;
+      if (self?.sourceCampaignId) {
+        const [src] = await db.select({
+          id: adCampaigns.id, name: adCampaigns.name, frontId: adCampaigns.frontId,
+        }).from(adCampaigns).where(eq(adCampaigns.id, self.sourceCampaignId)).limit(1);
+        if (src) sourceInfo = src;
+      }
+
+      res.json({ clones, source: sourceInfo, frontId: self?.frontId ?? null });
+    } catch (error) {
+      logger.error("CrossFront", "Liste kampanje-kopier feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente kopier" });
+    }
+  });
+
+  app.post("/api/admin/cross-front/campaigns/:campaignId/publish-to-fronts", requireAdmin, async (req, res) => {
+    try {
+      const { campaignId } = req.params;
+      if (!isValidId(campaignId)) return res.status(400).json({ error: "Ugyldig kampanje-ID" });
+
+      const parsed = publishCampaignsBody.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig forespørsel", details: parsed.error.flatten() });
+      }
+      const { targets } = parsed.data;
+
+      const [source] = await db.select().from(adCampaigns).where(eq(adCampaigns.id, campaignId)).limit(1);
+      if (!source) return res.status(404).json({ error: "Kampanje ikke funnet" });
+
+      // IDOR-vakt: kalleren må ha tilgang til kildens front.
+      if (!(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Du har ikke tilgang til denne kampanjen" });
+      }
+
+      const accessible = await getAccessibleFronts(req);
+      const accessibleFrontMap = new Map(accessible.map((f) => [f.id, f]));
+
+      for (const t of targets) {
+        const front = accessibleFrontMap.get(t.frontId);
+        if (!front) {
+          return res.status(403).json({ error: `Du har ikke tilgang til front ${t.frontId}` });
+        }
+        if (source.frontId === t.frontId) {
+          return res.status(400).json({ error: `Kampanjen tilhører allerede front ${front.name}` });
+        }
+      }
+
+      const existingClones = await db.select({ id: adCampaigns.id, frontId: adCampaigns.frontId })
+        .from(adCampaigns)
+        .where(eq(adCampaigns.sourceCampaignId, campaignId));
+      const existingByFront = new Map(existingClones.map((c) => [c.frontId, c.id]));
+
+      const created: Array<{ id: string; frontId: string; name: string }> = [];
+      const skipped: Array<{ frontId: string; reason: string; existingId?: string }> = [];
+
+      for (const target of targets) {
+        const front = accessibleFrontMap.get(target.frontId)!;
+        if (existingByFront.has(target.frontId)) {
+          skipped.push({
+            frontId: target.frontId,
+            reason: "already_published",
+            existingId: existingByFront.get(target.frontId)!,
+          });
+          continue;
+        }
+
+        const baseName = target.name?.trim() || `${source.name} (${front.name})`;
+
+        const cloneData: Record<string, unknown> = {};
+        for (const f of CAMPAIGN_CLONE_FIELDS) {
+          cloneData[f] = (source as Record<string, unknown>)[f];
+        }
+        cloneData.name = baseName;
+        cloneData.frontId = target.frontId;
+        cloneData.sourceCampaignId = campaignId;
+        // Start alltid i draft, og null ut akkumulerte tall + delings-token.
+        cloneData.status = "draft";
+        cloneData.totalSpend = 0;
+        cloneData.totalConversions = 0;
+        cloneData.totalRevenue = 0;
+        cloneData.shareToken = null;
+        cloneData.partnerId = null;
+        cloneData.articleId = null;
+        cloneData.source = "cross_front_clone";
+        cloneData.updatedAt = new Date();
+
+        const [inserted] = await db.insert(adCampaigns).values(cloneData as never).returning({
+          id: adCampaigns.id, name: adCampaigns.name,
+        });
+
+        created.push({ id: inserted.id, frontId: target.frontId, name: inserted.name });
+
+        await logAudit(req, "cross_front_publish", "ad_campaign", inserted.id, {
+          sourceCampaignId: campaignId,
+          sourceName: source.name,
+          frontId: target.frontId,
+          frontName: front.name,
+        });
+      }
+
+      await logAudit(req, "cross_front_publish_batch", "ad_campaign", campaignId, {
+        targetCount: targets.length,
+        createdCount: created.length,
+        skippedCount: skipped.length,
+        targetFrontIds: targets.map((t) => t.frontId),
+      });
+
+      res.json({ success: true, created, skipped });
+    } catch (error) {
+      logger.error("CrossFront", "Publiser kampanje til fronter feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke publisere til fronter" });
+    }
+  });
+
+  app.post("/api/admin/cross-front/campaigns/:campaignId/repush", requireAdmin, async (req, res) => {
+    try {
+      const { campaignId } = req.params;
+      if (!isValidId(campaignId)) return res.status(400).json({ error: "Ugyldig kampanje-ID" });
+
+      const targetIdsRaw = (req.body as { cloneIds?: unknown })?.cloneIds;
+      const targetIds = Array.isArray(targetIdsRaw)
+        ? targetIdsRaw.filter((x): x is string => typeof x === "string" && isValidId(x))
+        : null;
+
+      const [source] = await db.select().from(adCampaigns).where(eq(adCampaigns.id, campaignId)).limit(1);
+      if (!source) return res.status(404).json({ error: "Kampanje ikke funnet" });
+
+      // IDOR-vakt: bare brukere med tilgang til kildens front kan utløse repush.
+      if (!(await canAccessSourceFront(req, source.frontId))) {
+        return res.status(403).json({ error: "Du har ikke tilgang til denne kampanjen" });
+      }
+
+      const allClones = await db.select().from(adCampaigns).where(eq(adCampaigns.sourceCampaignId, campaignId));
+      const clones = targetIds && targetIds.length > 0
+        ? allClones.filter((c) => targetIds.includes(c.id))
+        : allClones;
+
+      if (clones.length === 0) {
+        return res.status(400).json({ error: "Ingen kopier å re-pushe" });
+      }
+
+      // Felter som re-pushes (ikke `name` — den bevarer per-front override).
+      const REPUSH_FIELDS: ReadonlyArray<typeof CAMPAIGN_CLONE_FIELDS[number]> = CAMPAIGN_CLONE_FIELDS.filter(
+        (f) => f !== "name",
+      );
+
+      const updateData: Record<string, unknown> = { updatedAt: new Date() };
+      for (const f of REPUSH_FIELDS) {
+        updateData[f] = (source as Record<string, unknown>)[f];
+      }
+
+      const updatedIds: string[] = [];
+      for (const clone of clones) {
+        await db.update(adCampaigns).set(updateData as never).where(eq(adCampaigns.id, clone.id));
+        updatedIds.push(clone.id);
+
+        await logAudit(req, "cross_front_repush", "ad_campaign", clone.id, {
+          sourceCampaignId: campaignId,
+          frontId: clone.frontId,
+        });
+      }
+
+      await logAudit(req, "cross_front_repush_batch", "ad_campaign", campaignId, {
+        cloneCount: updatedIds.length,
+        cloneIds: updatedIds,
+      });
+
+      res.json({ success: true, updatedIds });
+    } catch (error) {
+      logger.error("CrossFront", "Re-push kampanje feilet", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke re-pushe" });
+    }
+  });
+}
