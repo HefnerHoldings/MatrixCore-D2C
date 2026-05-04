@@ -707,11 +707,17 @@ const DEFAULT_META_ICONS: Record<WorkspaceKey, string> = WORKSPACES.reduce((acc,
 }, {} as Record<WorkspaceKey, string>);
 
 type EnvKey = "prod" | "staging" | "dev";
-const ENVS: { key: EnvKey; label: string; host: string; desc: string; color: string; warn?: string }[] = [
-  { key: "prod",    label: "PROD",    host: "—",  desc: "Live · 8 kilder synket nå",                color: "#10b981" },
-  { key: "staging", label: "STAGING", host: "—",  desc: "Speiling av prod · sist sync 12 min siden", color: "#f59e0b", warn: "Trygg sandkasse — endringer påvirker ikke kunder" },
-  { key: "dev",     label: "DEV",     host: "—",  desc: "Utviklingsmiljø · syntetiske data",         color: "#3b82f6", warn: "Kun for utviklere — ingen ekte ordre eller kunder" },
+// Task #801 — Verts-navn (host) hentes dynamisk fra `/api/admin/environments`
+// (se `useQuery` i `NerveShell`). Statisk metadata (label/desc/color/warn)
+// blir liggende her siden de er rent presentasjonelle. `host` er alltid
+// `null` her — `mergedEnvs` i komponenten erstatter feltet med ekte verdi
+// fra endepunktet, eller "—" mens dataen laster.
+const ENV_META: { key: EnvKey; label: string; desc: string; color: string; warn?: string }[] = [
+  { key: "prod",    label: "PROD",    desc: "Live · 8 kilder synket nå",                 color: "#10b981" },
+  { key: "staging", label: "STAGING", desc: "Speiling av prod · sist sync 12 min siden", color: "#f59e0b", warn: "Trygg sandkasse — endringer påvirker ikke kunder" },
+  { key: "dev",     label: "DEV",     desc: "Utviklingsmiljø · syntetiske data",         color: "#3b82f6", warn: "Kun for utviklere — ingen ekte ordre eller kunder" },
 ];
+type EnvEntry = (typeof ENV_META)[number] & { host: string; hostLoading: boolean };
 
 type SourceStatus = "live" | "ok" | "warn" | "off";
 const SOURCES: { key: string; label: string; sub: string; status: SourceStatus; mark: string; markBg: string }[] = [
@@ -806,6 +812,22 @@ export function NerveShell({
     retry: false,
   });
   const featureEffective = featureEffectiveQ.data ?? null;
+  // Task #801 — Henter ekte verts-navn for prod/staging/dev fra
+  // `/api/admin/environments`. Disse erstatter den hardkodede "—"-placeholderen
+  // i miljø-velgeren slik at admin-brukere ser hvilket faktisk domene hvert
+  // miljø peker på. Cacher i 5 min siden hosts svært sjelden endrer seg.
+  type EnvHostsResponse = { environments: { key: EnvKey; host: string | null }[] };
+  const envHostsQ = useQuery<EnvHostsResponse>({
+    queryKey: ["/api/admin/environments"],
+    queryFn: async (): Promise<EnvHostsResponse> => {
+      const res = await fetch("/api/admin/environments", { credentials: "include" });
+      if (!res.ok) throw new Error(`environments: ${res.status}`);
+      return res.json();
+    },
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const envHostsData = envHostsQ.data ?? null;
   const onPaletteSelect = useNervePaletteSelect();
 
   // Task #336 — Live sidebar-tellere fra `/api/admin/sidebar-counts`. Polls
@@ -1036,7 +1058,24 @@ export function NerveShell({
   const paletteOverlayRef = useRef<HTMLDivElement>(null);
   const paletteTriggerRef = useRef<HTMLElement | null>(null);
 
-  const env = ENVS.find((e) => e.key === activeEnv) || ENVS[0];
+  // Task #801 — Slå sammen statisk env-metadata med live verts-navn fra
+  // `/api/admin/environments`. Mens spørringen pågår viser vi "—" som
+  // placeholder (skeleton); når data er på plass byttes det ut med ekte
+  // host fra runtime-config / `site_settings`. Hvis et miljø ikke har en
+  // konfigurert vert (f.eks. ingen staging-domene satt) viser vi "ikke
+  // konfigurert" i stedet for å lyve med "—".
+  const mergedEnvs: EnvEntry[] = useMemo(() => {
+    const byKey = new Map(envHostsData?.environments?.map((e) => [e.key, e.host]) ?? []);
+    return ENV_META.map((meta) => {
+      const liveHost = byKey.get(meta.key);
+      const isLoading = envHostsQ.isLoading;
+      const host = isLoading
+        ? "—"
+        : (liveHost && liveHost.length > 0 ? liveHost : "ikke konfigurert");
+      return { ...meta, host, hostLoading: isLoading };
+    });
+  }, [envHostsData, envHostsQ.isLoading]);
+  const env = mergedEnvs.find((e) => e.key === activeEnv) || mergedEnvs[0];
   const workspace = effectiveWorkspaces.find((w) => w.key === activeWorkspace) || effectiveWorkspaces[0];
   const enabledCount = enabledSources.size;
 
@@ -1595,7 +1634,7 @@ export function NerveShell({
                   <div className="text-[12px] text-zinc-200 mt-0.5">Bytt aktivt miljø</div>
                 </div>
                 <div className="py-1.5">
-                  {ENVS.map((e) => {
+                  {mergedEnvs.map((e) => {
                     const active = e.key === activeEnv;
                     return (
                       <button
@@ -1614,7 +1653,12 @@ export function NerveShell({
                         <span className="flex-1 min-w-0">
                           <span className="flex items-center gap-2">
                             <span className="text-[11px] font-mono font-semibold tracking-[0.1em]" style={{ color: e.color }}>{e.label}</span>
-                            <span className="text-[10px] text-zinc-500 font-mono truncate">{e.host}</span>
+                            <span
+                              className={`text-[10px] text-zinc-500 font-mono truncate ${e.hostLoading ? "animate-pulse" : ""}`}
+                              data-testid={`text-env-host-${e.key}`}
+                            >
+                              {e.host}
+                            </span>
                           </span>
                           <span className="block text-[11px] text-zinc-400 mt-0.5">{e.desc}</span>
                           {e.warn && <span className="block text-[10px] text-amber-400/80 mt-1">! {e.warn}</span>}

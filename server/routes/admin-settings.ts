@@ -57,6 +57,38 @@ const createSiteSchema = z.object({
 
 const updateSiteSchema = createSiteSchema.partial();
 
+// Task #801 — Pure helper for å resolve verts-navn for prod/staging/dev fra
+// `site_settings` med fallback til runtime-config. Holdt ren (ingen IO) slik
+// at den kan unit-testes uten Express- eller DB-stack. Returverdiens
+// rekkefølge er stabil (prod, staging, dev) — klienten kan slå opp på `key`.
+export type ResolvedEnvironment = { key: "prod" | "staging" | "dev"; host: string | null };
+export function resolveEnvironmentHosts(
+  settings: Record<string, string | null | undefined>,
+  env: NodeJS.ProcessEnv,
+): ResolvedEnvironment[] {
+  const replitDomains = (env.REPLIT_DOMAINS || "")
+    .split(",")
+    .map((d) => d.trim())
+    .filter(Boolean);
+  const primaryReplitDomain = replitDomains[0] || null;
+  const replitDevDomain = (env.REPLIT_DEV_DOMAIN || "").trim() || null;
+
+  const pick = (settingsKey: string, envKey: string, fallback: string | null): string | null => {
+    const fromSettings = (settings[settingsKey] ?? "").toString().trim();
+    if (fromSettings) return fromSettings;
+    const fromEnv = (env[envKey] || "").trim();
+    if (fromEnv) return fromEnv;
+    return fallback || null;
+  };
+
+  return [
+    { key: "prod",    host: pick("envProdHost",    "ENV_PROD_HOST",    primaryReplitDomain) },
+    // Andre Replit-domene brukes ofte som staging når flere er konfigurert.
+    { key: "staging", host: pick("envStagingHost", "ENV_STAGING_HOST", replitDomains[1] || null) },
+    { key: "dev",     host: pick("envDevHost",     "ENV_DEV_HOST",     replitDevDomain) },
+  ];
+}
+
 const templateSchema = z.object({
   name: z.string().min(1, "Navn er påkrevd").max(200),
   description: z.string().max(1000).optional().nullable(),
@@ -558,6 +590,10 @@ export function registerAdminSettingsRoutes(app: Express) {
         "campaignAutoSuggest", "campaignDefaultPlatforms",
         "driftStaleSyncHours", "driftFailureRateThreshold",
         "orgNumber", "invoiceRecipients",
+        // Task #801 — verts-navn for prod/staging/dev som vises i miljø-velgeren
+        // i admin-shell. Kan settes manuelt; ellers faller endepunktet
+        // /api/admin/environments tilbake til runtime-config (REPLIT_DOMAINS).
+        "envProdHost", "envStagingHost", "envDevHost",
       ];
       const settings: Record<string, string | null> = {};
       for (const key of allowedKeys) {
@@ -637,6 +673,23 @@ export function registerAdminSettingsRoutes(app: Express) {
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke lagre faktura-mottakere", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke lagre faktura-mottakere" });
+    }
+  });
+
+  // Task #801 — Returnerer faktiske verts-navn for prod/staging/dev miljøene
+  // som miljø-velgeren i admin-shell viser. Hosts hentes fra `site_settings`
+  // (envProdHost / envStagingHost / envDevHost) hvis satt; ellers fra
+  // runtime-config (REPLIT_DOMAINS / REPLIT_DEV_DOMAIN). Hvis ingen kilde
+  // har en verdi returnerer vi `null` for den miljøet — klienten viser da
+  // "ikke konfigurert" (ikke en hardkodet placeholder).
+  app.get("/api/admin/environments", requireAdmin, async (_req, res) => {
+    try {
+      const settings = await storage.getSiteSettings();
+      const environments = resolveEnvironmentHosts(settings, process.env);
+      res.json({ environments });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente miljø-verts", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente miljøer" });
     }
   });
 
