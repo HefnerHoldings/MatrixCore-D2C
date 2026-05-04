@@ -92,6 +92,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #821 — Multi-valuta og multi-locale per front.
       "valuta-sprak": "ValutaSprak",
       backup:              "Backup",
+      // Task #1060 — In-memory cache-statistikk (rating-aggregat).
+      "cache-stats":       "CacheStatistikk",
       "innboks-makroer":   "InnboksMakroer",
       kunnskapsbase:       "Kunnskapsbase",
       // Task #449 — GDPR-saker (DSAR) kø

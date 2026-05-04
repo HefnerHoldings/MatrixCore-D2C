@@ -534,6 +534,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         // Task #823 — Inntekts-prognose 30/60/90 dager.
         { id: "inntekts-prognose", label: "Inntekts-prognose",  icon: <span>📈</span>, active: isActive("inntekts-prognose") },
         { id: "backup",            label: "Backup",             icon: <span>▤</span>, active: isActive("backup") },
+        // Task #1060 — In-memory cache-statistikk (rating-aggregat).
+        { id: "cache-stats",       label: "Cache-statistikk",   icon: <span>◬</span>, active: isActive("cache-stats") },
         { id: "innboks-makroer",   label: "Innboks-makroer/SLA", icon: <span>≡</span>, active: isActive("innboks-makroer") },
         { id: "kunnskapsbase",     label: "Kunnskapsbase",      icon: <span>✎</span>, active: isActive("kunnskapsbase") },
       ],

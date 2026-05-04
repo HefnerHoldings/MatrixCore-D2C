@@ -96,6 +96,7 @@ import { registerAdminConnectorRoutes } from "./routes/admin-connectors";
 import { registerConnectorWebhookRoutes } from "./routes/webhooks-connector";
 import { registerAdminModulesRoutes } from "./routes/admin-modules";
 import { registerDriftKonsollRoutes } from "./routes/drift-konsoll";
+import { registerAdminCacheStatsRoutes } from "./routes/admin-cache-stats";
 import { registerMarketingOrchestrationRoutes } from "./routes/marketing-orchestration";
 import { registerCheckoutRoutes } from "./routes/checkout";
 import { registerBnplRoutes } from "./routes/bnpl";
@@ -981,6 +982,7 @@ export async function registerRoutes(
     }
   })();
   registerDriftKonsollRoutes(app);
+  registerAdminCacheStatsRoutes(app);
   registerMarketingOrchestrationRoutes(app);
   registerCheckoutRoutes(app);
   registerCheckoutMigrationRoutes(app);
