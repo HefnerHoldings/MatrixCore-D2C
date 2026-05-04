@@ -3170,6 +3170,29 @@ export function usePlatformBilling() {
   });
 }
 
+export interface PlatformUsageItem {
+  key: string;
+  label: string;
+  used: number;
+  quota: number | null;
+  unit: string;
+  source: string;
+}
+
+export interface PlatformUsage {
+  periodStart: string;
+  periodEnd: string;
+  items: PlatformUsageItem[];
+}
+
+export function usePlatformUsage() {
+  return useQuery<PlatformUsage>({
+    queryKey: ["/api/admin/platform-usage"],
+    queryFn: () => fetchJson<PlatformUsage>("/api/admin/platform-usage"),
+    staleTime: 60_000,
+  });
+}
+
 export interface OrderMargin {
   orderId: string | null;
   orderNumber: string | null;

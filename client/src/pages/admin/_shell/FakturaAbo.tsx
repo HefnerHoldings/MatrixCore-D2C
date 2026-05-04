@@ -5,7 +5,7 @@ import { useOverlayParam } from "./useOverlayParam";
 import { formatHendelseTidKort, useAlleFakturaHendelser } from "./fakturaHendelser";
 import { useOrgSettings, useUpdateInvoiceRecipientsMutation, type InvoiceRecipient } from "@/hooks/useAdminApi";
 import { MockDataDisclaimer } from "./_states";
-import { usePlatformBilling } from "@/hooks/useAdminApi";
+import { usePlatformBilling, usePlatformUsage } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.cyan;
@@ -14,22 +14,20 @@ const accent = ACCENTS.cyan;
 const tabs = ["Oversikt", "Org-profil", "Faktura & abo", "Domener & lokaler", "Audit-logg", "AI-policies", "Team & roller"];
 const activeTab = "Faktura & abo";
 
-type Forbruk = { label: string; brukt: number; tak: number; enhet: string };
-
-const forbruk: Forbruk[] = [
-  { label: "AI-genereringer", brukt: 4200,  tak: 5000,  enhet: "" },
-  { label: "API-kall",        brukt: 28400, tak: 50000, enhet: "" },
-  { label: "Lagring",         brukt: 12,    tak: 25,    enhet: " GB" },
-  { label: "Brukere",         brukt: 12,    tak: 25,    enhet: "" },
-];
-
 const betalingsmetoder = [
   { type: "Visa **** 4242",   sub: "Utløper 12/27 · primær",       primary: true  },
   { type: "Apple Pay",        sub: "Backup · primær admin-konto",  primary: false },
   { type: "Faktura-EHF",      sub: "Bedrifts-faktura · 14 dgr",    primary: false },
 ];
 
-function ProgressBar({ brukt, tak }: { brukt: number; tak: number }) {
+function ProgressBar({ brukt, tak }: { brukt: number; tak: number | null }) {
+  if (tak == null || tak <= 0) {
+    return (
+      <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+        <div className="h-full bg-slate-300 rounded-full" style={{ width: `0%` }} />
+      </div>
+    );
+  }
   const pct = Math.min(100, Math.round((brukt / tak) * 100));
   const tone = pct >= 90 ? "bg-rose-500" : pct >= 75 ? "bg-amber-500" : accent.bg;
   return (
@@ -231,6 +229,15 @@ export default function FakturaAbo() {
   const billingQuery = usePlatformBilling();
   const billing = billingQuery.data;
   const billingLoading = billingQuery.isLoading;
+  const usageQuery = usePlatformUsage();
+  const usageData = usageQuery.data;
+  const usageLoading = usageQuery.isLoading;
+  const usageError = usageQuery.isError;
+  const usagePeriodLabel = usageData
+    ? `Periode ${formatNorskDato(usageData.periodStart)} — ${formatNorskDato(
+        new Date(new Date(usageData.periodEnd).getTime() - 24 * 60 * 60 * 1000).toISOString(),
+      )}`
+    : "Henter periode…";
   const planValue = billingLoading ? "—" : billing?.plan ?? "Ikke konfigurert";
   const priceValue = billingLoading
     ? "—"
@@ -441,7 +448,7 @@ export default function FakturaAbo() {
           </table>
         </Card>
 
-        <Card title="Plan & forbruk" subtitle="Periode 01.04.2026 — 30.04.2026" className="col-span-5">
+        <Card title="Plan & forbruk" subtitle={usagePeriodLabel} className="col-span-5">
           <div className="border border-slate-200 rounded-md p-4 mb-4 bg-slate-50">
             <div className="flex items-start justify-between mb-2">
               <div>
@@ -463,18 +470,40 @@ export default function FakturaAbo() {
           </div>
 
           <div className="space-y-3.5">
-            {forbruk.map((f, i) => {
-              const pct = Math.round((f.brukt / f.tak) * 100);
-              return (
-                <div key={i} data-testid={`forbruk-row-${i}`}>
-                  <div className="flex items-center justify-between text-[12px] mb-1">
-                    <span className="text-slate-700 font-medium">{f.label}</span>
-                    <span className="text-slate-500 tabular-nums">{f.brukt.toLocaleString("nb-NO")}{f.enhet} / {f.tak.toLocaleString("nb-NO")}{f.enhet} <span className="text-slate-400 ml-1">({pct}%)</span></span>
+            {usageLoading ? (
+              <div className="text-[12px] text-slate-500 py-4" data-testid="forbruk-loading">
+                Henter forbruks-tall…
+              </div>
+            ) : usageError ? (
+              <div className="text-[12px] text-rose-600 py-4" data-testid="forbruk-error">
+                Klarte ikke hente forbruks-tall.
+              </div>
+            ) : !usageData || usageData.items.length === 0 ? (
+              <div className="text-[12px] text-slate-500 py-4" data-testid="forbruk-empty">
+                Ingen forbruks-data tilgjengelig for denne perioden.
+              </div>
+            ) : (
+              usageData.items.map((f, i) => {
+                const hasQuota = f.quota != null && f.quota > 0;
+                const pct = hasQuota ? Math.round((f.used / (f.quota as number)) * 100) : null;
+                const usedLabel = `${f.used.toLocaleString("nb-NO")}${f.unit}`;
+                const quotaLabel = hasQuota
+                  ? `${(f.quota as number).toLocaleString("nb-NO")}${f.unit}`
+                  : "ingen tak";
+                return (
+                  <div key={f.key} data-testid={`forbruk-row-${i}`}>
+                    <div className="flex items-center justify-between text-[12px] mb-1">
+                      <span className="text-slate-700 font-medium" title={f.source}>{f.label}</span>
+                      <span className="text-slate-500 tabular-nums">
+                        {usedLabel} / {quotaLabel}
+                        {pct != null && <span className="text-slate-400 ml-1">({pct}%)</span>}
+                      </span>
+                    </div>
+                    <ProgressBar brukt={f.used} tak={f.quota} />
                   </div>
-                  <ProgressBar brukt={f.brukt} tak={f.tak} />
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
           <div className="flex gap-2 mt-5">

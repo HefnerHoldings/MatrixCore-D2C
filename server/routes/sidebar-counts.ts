@@ -16,6 +16,10 @@ import {
   communicationLogs,
   videoRenderJobs,
   scheduleRuns,
+  aiAuditLogs,
+  auditLogs,
+  mediaAssets,
+  users,
 } from "@shared/schema";
 import { sql, eq, and, gte, ne, inArray } from "drizzle-orm";
 
@@ -244,6 +248,100 @@ export function registerSidebarCountsRoutes(app: Express) {
     } catch (err) {
       console.error("[platform-billing] failed", err);
       return res.status(500).json({ error: "Klarte ikke hente plattform-fakturering" });
+    }
+  });
+
+  app.get("/api/admin/platform-usage", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const now = new Date();
+      const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+
+      const [billingRow] = await db
+        .select()
+        .from(systemSettings)
+        .where(eq(systemSettings.key, "platform_billing"))
+        .limit(1);
+      const billingValue = (billingRow?.value ?? null) as null | {
+        usageLimits?: {
+          aiGenerations?: number;
+          apiCalls?: number;
+          storageGb?: number;
+          users?: number;
+        };
+      };
+      const limits = billingValue?.usageLimits ?? {};
+
+      const [
+        aiRows,
+        apiRows,
+        storageRows,
+        userRows,
+      ] = await Promise.all([
+        db
+          .select({ c: sql<number>`count(*)::int` })
+          .from(aiAuditLogs)
+          .where(and(gte(aiAuditLogs.createdAt, periodStart), sql`${aiAuditLogs.createdAt} < ${periodEnd}`)),
+        db
+          .select({ c: sql<number>`count(*)::int` })
+          .from(auditLogs)
+          .where(and(gte(auditLogs.createdAt, periodStart), sql`${auditLogs.createdAt} < ${periodEnd}`)),
+        db
+          .select({ b: sql<number>`coalesce(sum(${mediaAssets.size}), 0)::bigint` })
+          .from(mediaAssets),
+        db
+          .select({ c: sql<number>`count(*)::int` })
+          .from(users)
+          .where(eq(users.active, true)),
+      ]);
+
+      const aiUsed = Number(aiRows[0]?.c ?? 0);
+      const apiUsed = Number(apiRows[0]?.c ?? 0);
+      const storageBytes = Number(storageRows[0]?.b ?? 0);
+      const storageGb = Math.round((storageBytes / (1024 * 1024 * 1024)) * 10) / 10;
+      const usersUsed = Number(userRows[0]?.c ?? 0);
+
+      return res.json({
+        periodStart: periodStart.toISOString(),
+        periodEnd: periodEnd.toISOString(),
+        items: [
+          {
+            key: "ai-generations",
+            label: "AI-genereringer",
+            used: aiUsed,
+            quota: typeof limits.aiGenerations === "number" ? limits.aiGenerations : null,
+            unit: "",
+            source: "ai_audit_logs (siden månedsstart)",
+          },
+          {
+            key: "api-calls",
+            label: "API-kall",
+            used: apiUsed,
+            quota: typeof limits.apiCalls === "number" ? limits.apiCalls : null,
+            unit: "",
+            source: "audit_logs (siden månedsstart)",
+          },
+          {
+            key: "storage",
+            label: "Lagring",
+            used: storageGb,
+            quota: typeof limits.storageGb === "number" ? limits.storageGb : null,
+            unit: " GB",
+            source: "sum(media_assets.size)",
+          },
+          {
+            key: "users",
+            label: "Brukere",
+            used: usersUsed,
+            quota: typeof limits.users === "number" ? limits.users : null,
+            unit: "",
+            source: "users where active=true",
+          },
+        ],
+      });
+    } catch (err) {
+      console.error("[platform-usage] failed", err);
+      return res.status(500).json({ error: "Klarte ikke hente plattform-forbruk" });
     }
   });
 
