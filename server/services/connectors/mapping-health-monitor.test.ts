@@ -26,7 +26,11 @@ import {
   webhookInbox,
 } from "@shared/schema/connectors";
 import { adminNotifications } from "@shared/schema/system";
-import { runMappingHealthMonitor } from "./mapping-health-monitor";
+import {
+  runMappingHealthMonitor,
+  cleanupMappingAlertHistory,
+  _resetHistoryCleanupRateLimitForTests,
+} from "./mapping-health-monitor";
 
 const HAS_DB = !!process.env.DATABASE_URL;
 const SKIP = HAS_DB ? false : "DATABASE_URL ikke satt — hopper over";
@@ -225,6 +229,136 @@ describe("mapping-health-monitor", { skip: SKIP }, () => {
       assert.equal(alerts.length, 0);
     } finally {
       process.env.CONNECTOR_MAPPING_HEALTH_MIN_SAMPLES = "20";
+    }
+  });
+
+  it("rydder gamle mapping-alarm-historikk-rader (Task #1003)", async () => {
+    // Sett retention til 30 dager for testen.
+    process.env.CONNECTOR_MAPPING_HEALTH_HISTORY_DAYS = "30";
+    _resetHistoryCleanupRateLimitForTests();
+    try {
+      const now = Date.now();
+      // Sett inn tre historikk-rader: én gammel (90 dager), én akkurat på
+      // grensen (29 dager — innenfor retention) og én fersk.
+      const oldRow = new Date(now - 90 * 24 * 60 * 60 * 1000);
+      const recentRow = new Date(now - 29 * 24 * 60 * 60 * 1000);
+      const freshRow = new Date(now - 1 * 60 * 60 * 1000);
+      await db.insert(connectorMappingAlertHistory).values([
+        {
+          mappingId: unhealthyMappingId,
+          connectorId,
+          thresholdBp: 5000,
+          hitRateAtTriggerBp: 0,
+          hitRateAtRecoveryBp: 10_000,
+          evaluatedAtTrigger: 25,
+          hitsAtTrigger: 0,
+          evaluatedAtRecovery: 25,
+          hitsAtRecovery: 25,
+          triggeredAt: new Date(oldRow.getTime() - 60_000),
+          resolvedAt: oldRow,
+        },
+        {
+          mappingId: unhealthyMappingId,
+          connectorId,
+          thresholdBp: 5000,
+          hitRateAtTriggerBp: 0,
+          hitRateAtRecoveryBp: 10_000,
+          evaluatedAtTrigger: 25,
+          hitsAtTrigger: 0,
+          evaluatedAtRecovery: 25,
+          hitsAtRecovery: 25,
+          triggeredAt: new Date(recentRow.getTime() - 60_000),
+          resolvedAt: recentRow,
+        },
+        {
+          mappingId: unhealthyMappingId,
+          connectorId,
+          thresholdBp: 5000,
+          hitRateAtTriggerBp: 0,
+          hitRateAtRecoveryBp: 10_000,
+          evaluatedAtTrigger: 25,
+          hitsAtTrigger: 0,
+          evaluatedAtRecovery: 25,
+          hitsAtRecovery: 25,
+          triggeredAt: new Date(freshRow.getTime() - 60_000),
+          resolvedAt: freshRow,
+        },
+      ]);
+
+      const beforeAll = await db.select().from(connectorMappingAlertHistory)
+        .where(eq(connectorMappingAlertHistory.connectorId, connectorId));
+      assert.equal(beforeAll.length, 3, "tre historikk-rader skal være satt inn");
+
+      const deleted = await cleanupMappingAlertHistory({ force: true });
+      assert.equal(deleted, 1, "kun den 90 dager gamle raden skal slettes");
+
+      const remaining = await db.select().from(connectorMappingAlertHistory)
+        .where(eq(connectorMappingAlertHistory.connectorId, connectorId));
+      assert.equal(remaining.length, 2, "to rader innenfor retention skal være igjen");
+      // Resterende rader skal være de to nyeste (resolvedAt innenfor 30 dager).
+      const resolvedAts = remaining.map((r) => r.resolvedAt.getTime()).sort();
+      assert.equal(resolvedAts[0], recentRow.getTime());
+      assert.equal(resolvedAts[1], freshRow.getTime());
+    } finally {
+      delete process.env.CONNECTOR_MAPPING_HEALTH_HISTORY_DAYS;
+      _resetHistoryCleanupRateLimitForTests();
+    }
+  });
+
+  it("rate-limiter cleanup-jobben slik at den ikke kjører på hvert monitor-kall", async () => {
+    process.env.CONNECTOR_MAPPING_HEALTH_HISTORY_DAYS = "30";
+    _resetHistoryCleanupRateLimitForTests();
+    try {
+      // Sett inn én gammel rad
+      const oldRow = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+      await db.insert(connectorMappingAlertHistory).values({
+        mappingId: unhealthyMappingId,
+        connectorId,
+        thresholdBp: 5000,
+        hitRateAtTriggerBp: 0,
+        hitRateAtRecoveryBp: 10_000,
+        evaluatedAtTrigger: 25,
+        hitsAtTrigger: 0,
+        evaluatedAtRecovery: 25,
+        hitsAtRecovery: 25,
+        triggeredAt: new Date(oldRow.getTime() - 60_000),
+        resolvedAt: oldRow,
+      });
+
+      // Første kjøring — skal slette raden
+      const first = await cleanupMappingAlertHistory();
+      assert.equal(first, 1, "første kjøring skal slette gammel rad");
+
+      // Sett inn en ny gammel rad
+      const oldRow2 = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+      await db.insert(connectorMappingAlertHistory).values({
+        mappingId: unhealthyMappingId,
+        connectorId,
+        thresholdBp: 5000,
+        hitRateAtTriggerBp: 0,
+        hitRateAtRecoveryBp: 10_000,
+        evaluatedAtTrigger: 25,
+        hitsAtTrigger: 0,
+        evaluatedAtRecovery: 25,
+        hitsAtRecovery: 25,
+        triggeredAt: new Date(oldRow2.getTime() - 60_000),
+        resolvedAt: oldRow2,
+      });
+
+      // Andre kjøring uten force — skal hoppes over pga. rate-limit
+      const second = await cleanupMappingAlertHistory();
+      assert.equal(second, 0, "andre kjøring skal hoppe over pga. rate-limit");
+
+      const stillThere = await db.select().from(connectorMappingAlertHistory)
+        .where(eq(connectorMappingAlertHistory.connectorId, connectorId));
+      assert.equal(stillThere.length, 1, "raden skal fortsatt være der etter rate-limited kjøring");
+
+      // Med force=true skal den kjøre uansett
+      const forced = await cleanupMappingAlertHistory({ force: true });
+      assert.equal(forced, 1, "force-kjøring skal slette uansett rate-limit");
+    } finally {
+      delete process.env.CONNECTOR_MAPPING_HEALTH_HISTORY_DAYS;
+      _resetHistoryCleanupRateLimitForTests();
     }
   });
 

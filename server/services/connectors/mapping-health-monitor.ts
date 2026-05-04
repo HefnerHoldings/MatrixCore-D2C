@@ -24,7 +24,7 @@
 //     env-variabler uten kodeendring.
 
 import { db } from "../../db";
-import { and, eq, desc, inArray, sql } from "drizzle-orm";
+import { and, eq, desc, inArray, lt, sql } from "drizzle-orm";
 import {
   connectorsInstalled,
   webhookInbox,
@@ -110,6 +110,12 @@ export interface MonitorConfig {
   recoveryBuffer: number;
   /** Minimum antall evaluerte webhooks før vi vurderer å varsle. */
   minEvaluated: number;
+  /**
+   * Task #1003 — retention for `connector_mapping_alert_history`. Rader med
+   * `resolvedAt` eldre enn dette antall dager slettes av en periodisk
+   * opprydningsjobb i monitoren. Default 90 dager.
+   */
+  historyRetentionDays: number;
 }
 
 export function getMonitorConfig(): MonitorConfig {
@@ -117,7 +123,10 @@ export function getMonitorConfig(): MonitorConfig {
   const minEvaluated = envInt("CONNECTOR_MAPPING_HEALTH_MIN_SAMPLES", 20, 1, SAMPLE_WINDOW);
   // Default 5 prosentpoengs hysterese: alarm < 50%, frisk >= 55%.
   const recoveryBuffer = envFloat("CONNECTOR_MAPPING_HEALTH_RECOVERY_BUFFER", 0.05);
-  return { threshold, minEvaluated, recoveryBuffer };
+  // Task #1003 — historikk-retention. Tillater 1..3650 dager (10 år) for
+  // fleksibilitet i miljøer som vil holde lengre/kortere historikk.
+  const historyRetentionDays = envInt("CONNECTOR_MAPPING_HEALTH_HISTORY_DAYS", 90, 1, 3650);
+  return { threshold, minEvaluated, recoveryBuffer, historyRetentionDays };
 }
 
 interface MappingHealth {
@@ -170,7 +179,70 @@ export interface MonitorRunSummary {
   newAlerts: number;
   recoveries: number;
   stillAlerting: number;
+  /**
+   * Task #1003 — antall historikk-rader som denne kjøringen ryddet bort
+   * fordi de var eldre enn `historyRetentionDays`. 0 hvis kjøringen
+   * hoppet over opprydningen pga. rate-limit.
+   */
+  historyRowsDeleted: number;
   config: MonitorConfig;
+}
+
+// Task #1003 — Cleanup-jobben er idempotent og billig (delete med indeks
+// på resolved_at), men selve monitoren kjører hvert 5. minutt. Vi ønsker
+// ikke å banke på DB-en med en delete så ofte når retention måles i dager.
+// Rate-limit til maks én cleanup-kjøring per time per prosess. Tester kan
+// tvinge en kjøring via `cleanupMappingAlertHistory({ force: true })`.
+const HISTORY_CLEANUP_MIN_INTERVAL_MS = 60 * 60 * 1000;
+let lastHistoryCleanupAt = 0;
+
+/**
+ * Task #1003 — slett mapping-alarm-historikk-rader eldre enn
+ * `CONNECTOR_MAPPING_HEALTH_HISTORY_DAYS` (default 90). Returnerer antall
+ * slettede rader. Rate-limites til en kjøring per time med mindre
+ * `force: true`. Synlig som `historyRowsDeleted` i monitor-summaryen og
+ * logget når noe faktisk ble slettet.
+ */
+export async function cleanupMappingAlertHistory(
+  opts: { force?: boolean; now?: number } = {},
+): Promise<number> {
+  const { force = false, now = Date.now() } = opts;
+  if (!force && now - lastHistoryCleanupAt < HISTORY_CLEANUP_MIN_INTERVAL_MS) {
+    return 0;
+  }
+  lastHistoryCleanupAt = now;
+
+  const retentionDays = envInt("CONNECTOR_MAPPING_HEALTH_HISTORY_DAYS", 90, 1, 3650);
+  const cutoff = new Date(now - retentionDays * 24 * 60 * 60 * 1000);
+
+  try {
+    // Bruk node-postgres' rowCount fremfor `RETURNING id` for å unngå å
+    // materialisere alle slettede ID-er i minnet ved første store
+    // backlog-rydding (kommentert i Task #1003 code review).
+    const result = await db
+      .delete(connectorMappingAlertHistory)
+      .where(lt(connectorMappingAlertHistory.resolvedAt, cutoff));
+    const deleted = (result as { rowCount?: number | null }).rowCount ?? 0;
+    if (deleted > 0) {
+      logger.info(TAG, "ryddet gamle mapping-alarm-historikk-rader", {
+        deleted,
+        retentionDays,
+        cutoff: cutoff.toISOString(),
+      });
+    }
+    return deleted;
+  } catch (err) {
+    logger.warn(TAG, "cleanupMappingAlertHistory feilet", {
+      error: err instanceof Error ? err.message : String(err),
+      retentionDays,
+    });
+    return 0;
+  }
+}
+
+/** Test-only: nullstill rate-limit-timestampet for cleanup-jobben. */
+export function _resetHistoryCleanupRateLimitForTests(): void {
+  lastHistoryCleanupAt = 0;
 }
 
 /** Skann alle aktive connectors og send alarm/friskmelding der det trengs. */
@@ -182,8 +254,14 @@ export async function runMappingHealthMonitor(): Promise<MonitorRunSummary> {
     newAlerts: 0,
     recoveries: 0,
     stillAlerting: 0,
+    historyRowsDeleted: 0,
     config,
   };
+
+  // Task #1003 — rydd gammel alarm-historikk så tabellen ikke vokser i det
+  // uendelige. Rate-limit i selve cleanup-funksjonen sørger for at vi
+  // ikke kjører delete på hvert 5-minutters monitor-kall.
+  summary.historyRowsDeleted = await cleanupMappingAlertHistory();
 
   // Task #580 — sørg for at unik-indeksen for ON CONFLICT-mål eksisterer
   // før vi gjør den første insert-en. Idempotent og memoisert.
