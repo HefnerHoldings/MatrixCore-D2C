@@ -2899,6 +2899,140 @@ export function useWithdrawals(opts?: { status?: string; limit?: number }) {
   });
 }
 
+// =====================================================================
+// Task #739 — Refusjoner / RMA
+// =====================================================================
+export type RefundStatus = "open" | "approved" | "rejected" | "received" | "done";
+export type RefundReason =
+  | "damaged"
+  | "wrong_item"
+  | "not_as_described"
+  | "late_delivery"
+  | "duplicate"
+  | "fraudulent"
+  | "requested_by_customer"
+  | "other";
+export type RefundType = "full" | "partial";
+
+export interface RefundRow {
+  id: string;
+  orderId: string;
+  frontId: string | null;
+  customerId: string | null;
+  type: RefundType;
+  amountOre: number;
+  currency: string;
+  reason: RefundReason;
+  reasonText: string | null;
+  status: RefundStatus;
+  createdBy: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  rejectedAt: string | null;
+  rejectionReason: string | null;
+  receivedAt: string | null;
+  restocked: boolean;
+  pspRefundReference: string | null;
+  pspRefundedAt: string | null;
+  adminNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RefundListItem {
+  refund: RefundRow;
+  order: {
+    id: string;
+    orderNumber: string | null;
+    orderValue: number;
+    status: string;
+    source: string | null;
+    firstName: string | null;
+    lastName: string | null;
+    phone: string | null;
+    email: string | null;
+  } | null;
+  customer: { id: string; firstName: string | null; lastName: string | null; phone: string; email: string | null } | null;
+  front: { id: string; name: string; slug: string } | null;
+}
+
+export interface RefundStats {
+  totalCount: number;
+  totalOre: number;
+  byStatus: Record<string, { count: number; sumOre: number }>;
+  byReason: Record<string, { count: number; sumOre: number }>;
+}
+
+export function useRefunds(opts?: { status?: RefundStatus[]; reason?: RefundReason[]; frontId?: string; limit?: number }) {
+  const params = new URLSearchParams();
+  if (opts?.status?.length) params.set("status", opts.status.join(","));
+  if (opts?.reason?.length) params.set("reason", opts.reason.join(","));
+  if (opts?.frontId) params.set("frontId", opts.frontId);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  const qs = params.toString();
+  const url = `/api/admin/refunds${qs ? `?${qs}` : ""}`;
+  return useQuery<{ refunds: RefundListItem[] }>({
+    queryKey: [url],
+    queryFn: () => fetchJson<{ refunds: RefundListItem[] }>(url),
+  });
+}
+
+export function useRefundStats() {
+  return useQuery<RefundStats>({
+    queryKey: ["/api/admin/refunds/stats"],
+    queryFn: () => fetchJson<RefundStats>("/api/admin/refunds/stats"),
+  });
+}
+
+export interface CreateRefundInput {
+  orderId: string;
+  type: RefundType;
+  amountOre?: number;
+  reason: RefundReason;
+  reasonText?: string | null;
+  adminNote?: string | null;
+  lines?: Array<{ orderItemId: string; quantity: number; warehouseId?: string | null }>;
+}
+
+export function useCreateRefund() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: CreateRefundInput) => {
+      const res = await apiRequest("POST", "/api/admin/refunds", body);
+      return res.json() as Promise<{ refund: RefundRow }>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/refunds"], exact: false });
+      qc.invalidateQueries({ queryKey: ["/api/admin/refunds/stats"] });
+    },
+  });
+}
+
+export type RefundPatchAction = "approve" | "reject" | "receive_restock" | "mark_done" | "set_psp_reference";
+
+export function usePatchRefund() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      id: string;
+      action: RefundPatchAction;
+      rejectionReason?: string;
+      adminNote?: string;
+      pspRefundReference?: string;
+      defaultWarehouseId?: string | null;
+      restock?: boolean;
+    }) => {
+      const { id, ...body } = input;
+      const res = await apiRequest("PATCH", `/api/admin/refunds/${id}`, body);
+      return res.json() as Promise<{ refund: RefundRow }>;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/refunds"], exact: false });
+      qc.invalidateQueries({ queryKey: ["/api/admin/refunds/stats"] });
+    },
+  });
+}
+
 export interface FrontSummary {
   id: string;
   slug: string;

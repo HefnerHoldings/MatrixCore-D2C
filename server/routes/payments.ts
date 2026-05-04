@@ -644,6 +644,59 @@ export function registerPaymentRoutes(app: Express): void {
           amount: parsed.data.amount,
           reason: parsed.data.reason,
         });
+
+        // Task #739 — speil PSP-refusjonen til `refunds`-tabellen så
+        // Refusjoner-skjermen og økonomi-rapporter ser dette uten å
+        // proxy-e fra `orders.status`. Best-effort: PSP-flyten er
+        // fremdeles autoritativ, vi logger bare hvis innsetting feiler.
+        try {
+          const { ensureRefundsTables } = await import("../services/refunds-ensure");
+          await ensureRefundsTables();
+          const { refunds } = await import("@shared/schema");
+          const { logAudit } = await import("../audit");
+          const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+          // Beløp: prøv adapterens svar (i øre) først, fall tilbake til
+          // request-amount eller hele ordrens orderValue.
+          const resAny = result as unknown as { amount?: number; id?: string; reference?: string };
+          const refundedOre = typeof resAny.amount === "number" && resAny.amount > 0
+            ? resAny.amount
+            : parsed.data.amount ?? Number(order?.orderValue ?? 0);
+          const isFull = !parsed.data.amount || refundedOre >= Number(order?.orderValue ?? 0);
+          const adminUser = req.session?.userId ?? "admin";
+          // Map PSP-reason til vår enum.
+          const reasonMap: Record<string, string> = {
+            duplicate: "duplicate",
+            fraudulent: "fraudulent",
+            requested_by_customer: "requested_by_customer",
+            other: "other",
+          };
+          const [created] = await db.insert(refunds).values({
+            orderId,
+            frontId: order?.frontId ?? payment.frontId ?? null,
+            customerId: order?.customerId ?? null,
+            type: isFull ? "full" : "partial",
+            amountOre: refundedOre,
+            currency: "NOK",
+            reason: reasonMap[parsed.data.reason ?? "other"] ?? "other",
+            status: "done",
+            createdBy: adminUser,
+            approvedBy: adminUser,
+            approvedAt: new Date(),
+            pspRefundReference: resAny.id ?? resAny.reference ?? null,
+            pspRefundedAt: new Date(),
+          }).returning();
+          await logAudit(req, "refund.psp_executed", "refund", created.id, {
+            orderId,
+            paymentId: payment.id,
+            provider: payment.provider,
+            amountOre: refundedOre,
+            type: isFull ? "full" : "partial",
+            pspRefundReference: created.pspRefundReference,
+          });
+        } catch (auditErr: unknown) {
+          logger.error(TAG, "refunds-row insert failed", { orderId, error: String(auditErr) });
+        }
+
         res.json({ ok: true, refund: result });
       } catch (err: unknown) {
         if (err instanceof PaymentProviderError) {

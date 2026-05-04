@@ -285,6 +285,112 @@ export type InsertWithdrawalRequest = z.infer<typeof insertWithdrawalRequestSche
 export type WithdrawalRequest = typeof withdrawalRequests.$inferSelect;
 
 // =====================================================================
+// refunds / RMA — Task #739. Inntil nå har Refusjoner-skjermen i admin
+// proxiet kansellerte/refunderte ordre fra `orders`, men det skiller
+// ikke mellom kunde-angre, betalings-feil og varereturer (RMA). Denne
+// tabellen er den kanoniske refusjons-/RMA-loggen som brukes både til
+// Refusjoner-listing, økonomi-rapporter og lager-tilbakeføring.
+//
+// Forholdet til andre tabeller:
+//   - `withdrawal_requests` (angrerett) — separat 14-dagers konsept fra
+//     kunde-portalen. Når en angrerett-sak refunderes kan vi opprette
+//     en refunds-rad som peker på samme orderId for økonomi-sporing,
+//     men de to tabellene er uavhengige.
+//   - `payment_events` — gjelder selve PSP-bevegelsen. `refunds` lagrer
+//     RMA-saksbehandlingen rundt den (godkjenning, varemottak, lager-
+//     tilbakeføring).
+//
+// Linjevise returer ligger i `refund_line_items` med peker til
+// `order_items` slik at vi kan returnere kun deler av en ordre og
+// tilbakeføre eksakt riktig antall til lager.
+// =====================================================================
+export const refunds = pgTable("refunds", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").notNull(),
+  frontId: varchar("front_id"),
+  customerId: varchar("customer_id"),
+  // 'full' eller 'partial' — partial krever line_items.
+  type: text("type").notNull().default("full"),
+  // Beløp i øre. For 'full' = ordrens total; for 'partial' = sum av linjer + ev. frakt-andel.
+  amountOre: integer("amount_ore").notNull().default(0),
+  currency: text("currency").notNull().default("NOK"),
+  // Enum-årsak. Fri tekst i `reasonText` for kontekst.
+  // 'damaged' | 'wrong_item' | 'not_as_described' | 'late_delivery' |
+  // 'duplicate' | 'fraudulent' | 'requested_by_customer' | 'other'
+  reason: text("reason").notNull().default("other"),
+  reasonText: text("reason_text"),
+  // 'open' | 'approved' | 'rejected' | 'received' | 'done'
+  // - open:     opprettet, venter behandling
+  // - approved: godkjent, venter retur eller PSP-refusjon
+  // - rejected: avvist, ingen pengeflyt
+  // - received: vare mottatt på lager, lager tilbakeført
+  // - done:     PSP-refusjon utført OG vare mottatt (eller full uten retur)
+  status: text("status").notNull().default("open"),
+  createdBy: text("created_by"),                // admin-bruker som opprettet
+  approvedBy: text("approved_by"),              // admin-bruker som godkjente
+  approvedAt: timestamp("approved_at"),
+  rejectedAt: timestamp("rejected_at"),
+  rejectionReason: text("rejection_reason"),
+  receivedAt: timestamp("received_at"),         // varemottak (RMA)
+  restocked: boolean("restocked").default(false).notNull(),
+  // PSP-referanse fra adapter (Stripe refund.id, Klarna refund_id osv.).
+  pspRefundReference: text("psp_refund_reference"),
+  pspRefundedAt: timestamp("psp_refunded_at"),
+  adminNote: text("admin_note"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("refunds_order_idx").on(table.orderId),
+  index("refunds_status_idx").on(table.status),
+  index("refunds_reason_idx").on(table.reason),
+  index("refunds_front_idx").on(table.frontId),
+  index("refunds_customer_idx").on(table.customerId),
+  index("refunds_created_idx").on(table.createdAt),
+]);
+
+export const insertRefundSchema = createInsertSchema(refunds).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertRefund = z.infer<typeof insertRefundSchema>;
+export type Refund = typeof refunds.$inferSelect;
+
+// Linjer for delvise returer. Én rad per `order_items`-linje som
+// returneres. Når refundet markeres `received` med `restock=true` blir
+// det opprettet én `stock_adjustments`-rad per linje (delta = +qty,
+// reason='rma_return'), og `stock_adjustment_id` lagres her for audit-
+// sporbarhet.
+export const refundLineItems = pgTable("refund_line_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  refundId: varchar("refund_id").notNull(),
+  orderItemId: varchar("order_item_id").notNull(),
+  sku: text("sku"),
+  productName: text("product_name").notNull(),
+  // Antall enheter som returneres (≤ orderItem.quantity).
+  quantity: integer("quantity").notNull().default(1),
+  // Snapshot av enhetspris i øre når refusjonen ble opprettet.
+  unitPriceOre: integer("unit_price_ore").notNull().default(0),
+  // Sum-refusjon for denne linjen i øre (typisk quantity * unitPriceOre).
+  lineAmountOre: integer("line_amount_ore").notNull().default(0),
+  // Lager-tilbakeføring: id på warehouse hvor varen ble tilbakeført,
+  // og id på `stock_adjustments`-raden vi skrev ved varemottak.
+  warehouseId: varchar("warehouse_id"),
+  stockAdjustmentId: varchar("stock_adjustment_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("refund_line_items_refund_idx").on(table.refundId),
+  index("refund_line_items_order_item_idx").on(table.orderItemId),
+]);
+
+export const insertRefundLineItemSchema = createInsertSchema(refundLineItems).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertRefundLineItem = z.infer<typeof insertRefundLineItemSchema>;
+export type RefundLineItem = typeof refundLineItems.$inferSelect;
+
+// =====================================================================
 // email_template_overrides — Task #224 (T3). Per-front-overstyring av
 // en mal. Mal velges via prioritet front-overstyring → admin-redigert
 // global → kompilert default. `engineMode` styrer om vi sender selv

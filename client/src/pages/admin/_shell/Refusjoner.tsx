@@ -1,9 +1,12 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, Donut, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { RefusjonsWizardOverlay, RefusjonRecord } from "./RefusjonsWizard";
 import { useOverlayParam } from "./useOverlayParam";
-import { useOrders, useOrderStats, formatNok, type OrderRow } from "@/hooks/useAdminApi";
+import {
+  useRefunds, useRefundStats, usePatchRefund, useFronts, formatNok,
+  type RefundListItem, type RefundStatus, type RefundReason,
+} from "@/hooks/useAdminApi";
 import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.blue;
@@ -11,12 +14,31 @@ const accent = ACCENTS.blue;
 // "Ordre" når brukeren er her, men URL-en /admin/nettbutikk/ref består.
 const nav = nettbutikkNav("ordre");
 
-const statusTone: Record<string, "info" | "warn" | "ok" | "neutral" | "crit"> = {
-  cancelled:  "neutral",
-  refunded:   "ok",
-  failed:     "crit",
-  fraud_held: "warn",
-  woo_failed: "crit",
+const statusTone: Record<RefundStatus, "info" | "warn" | "ok" | "neutral" | "crit"> = {
+  open:     "warn",
+  approved: "info",
+  rejected: "crit",
+  received: "info",
+  done:     "ok",
+};
+
+const statusLabel: Record<RefundStatus, string> = {
+  open:     "Åpen",
+  approved: "Godkjent",
+  rejected: "Avslått",
+  received: "Mottatt",
+  done:     "Ferdig",
+};
+
+const reasonLabel: Record<RefundReason, string> = {
+  damaged:               "Skadet",
+  wrong_item:            "Feil vare",
+  not_as_described:      "Ikke som beskrevet",
+  late_delivery:         "Sen levering",
+  duplicate:             "Duplikat",
+  fraudulent:            "Svindel",
+  requested_by_customer: "Kunde-forespørsel",
+  other:                 "Annet",
 };
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
@@ -26,51 +48,92 @@ function StateNote({ children, testId, tone = "info" }: { children: React.ReactN
   return <div className={`text-[12px] px-3 py-2 border rounded ${cls}`} data-testid={testId}>{children}</div>;
 }
 
-function ordreLabel(o: OrderRow): string {
-  const fn = (o.firstName || "").trim();
-  const ln = (o.lastName || "").trim();
-  return `${fn} ${ln}`.trim() || o.phone;
+function customerLabel(item: RefundListItem): string {
+  const fn = (item.customer?.firstName || item.order?.firstName || "").trim();
+  const ln = (item.customer?.lastName || item.order?.lastName || "").trim();
+  const name = `${fn} ${ln}`.trim();
+  return name || item.customer?.phone || item.order?.phone || item.order?.email || "—";
 }
 
-export default function Refusjoner() {
-  const ordersQ = useOrders({ limit: 200 });
-  const statsQ = useOrderStats(30);
+function orderRef(item: RefundListItem): string {
+  return item.order?.orderNumber || item.order?.id?.slice(0, 8) || item.refund.orderId.slice(0, 8);
+}
 
-  const all = ordersQ.data || [];
+const ALL_STATUSES: RefundStatus[] = ["open", "approved", "rejected", "received", "done"];
+const ALL_REASONS: RefundReason[] = [
+  "damaged", "wrong_item", "not_as_described", "late_delivery",
+  "duplicate", "fraudulent", "requested_by_customer", "other",
+];
+
+export default function Refusjoner() {
+  const [statusFilter, setStatusFilter] = useState<RefundStatus[]>([]);
+  const [reasonFilter, setReasonFilter] = useState<RefundReason[]>([]);
+  const [frontFilter, setFrontFilter] = useState<string>("");
+
+  const refundsQ = useRefunds({
+    status: statusFilter.length > 0 ? statusFilter : undefined,
+    reason: reasonFilter.length > 0 ? reasonFilter : undefined,
+    frontId: frontFilter || undefined,
+    limit: 200,
+  });
+  const statsQ = useRefundStats();
+  const frontsQ = useFronts();
+  const patchM = usePatchRefund();
+
+  const items = refundsQ.data?.refunds ?? [];
   const stats = statsQ.data;
 
-  const refunds = useMemo(
-    () => all.filter((o) => ["cancelled", "refunded", "failed", "fraud_held"].includes(o.status)),
-    [all],
+  const totalRefundedOre = useMemo(
+    () => items.reduce((s, it) => s + Number(it.refund.amountOre || 0), 0),
+    [items],
   );
 
   const statusBreakdown = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const o of refunds) m.set(o.status, (m.get(o.status) || 0) + 1);
+    const m = new Map<RefundStatus, number>();
+    for (const it of items) m.set(it.refund.status, (m.get(it.refund.status) || 0) + 1);
     return Array.from(m.entries());
-  }, [refunds]);
+  }, [items]);
 
-  const channelBars = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const o of refunds) {
-      const k = o.source || "ukjent";
-      m.set(k, (m.get(k) || 0) + 1);
-    }
-    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  }, [refunds]);
+  const reasonBars = useMemo(() => {
+    const m = new Map<RefundReason, number>();
+    for (const it of items) m.set(it.refund.reason, (m.get(it.refund.reason) || 0) + 1);
+    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  }, [items]);
 
-  const totalRefunded = refunds.reduce((s, o) => s + Number(o.orderValue || 0), 0);
+  const openCount = items.filter((it) => it.refund.status === "open").length;
+  const doneCount = items.filter((it) => it.refund.status === "done").length;
+  const restockedCount = items.filter((it) => it.refund.restocked).length;
 
   const resolveRefusjon = useCallback((id: string): RefusjonRecord | null => {
     if (id === "Ny") return { id: "Ny", ordre: "—", kunde: "Ikke valgt", belop: "kr 0" };
-    const o = refunds.find((x) => x.id === id);
-    if (!o) return null;
-    return { id: o.id, ordre: o.orderNumber || o.id.slice(0, 8), kunde: ordreLabel(o), belop: `kr ${formatNok(Number(o.orderValue || 0))}` };
-  }, [refunds]);
+    const it = items.find((x) => x.refund.id === id);
+    if (!it) return null;
+    return {
+      id: it.refund.id,
+      ordre: orderRef(it),
+      kunde: customerLabel(it),
+      belop: `kr ${formatNok(Number(it.refund.amountOre || 0) / 100)}`,
+    };
+  }, [items]);
 
   const [valgtRefusjon, setValgtRefusjon] = useOverlayParam<RefusjonRecord>("refusjon", resolveRefusjon);
   const onNavSelect = useNerveNavSelect();
   const goto = (id: string) => () => onNavSelect?.(id, "nettbutikk");
+
+  function toggleStatus(s: RefundStatus) {
+    setStatusFilter((cur) => cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]);
+  }
+  function toggleReason(r: RefundReason) {
+    setReasonFilter((cur) => cur.includes(r) ? cur.filter((x) => x !== r) : [...cur, r]);
+  }
+
+  async function quickAction(refundId: string, action: "approve" | "reject" | "receive_restock" | "mark_done") {
+    try {
+      await patchM.mutateAsync({ id: refundId, action, restock: action === "receive_restock" ? true : undefined });
+    } catch {
+      /* feilmelding håndteres av React Query */
+    }
+  }
 
   return (
     <>
@@ -91,69 +154,218 @@ export default function Refusjoner() {
       }
     >
       <HubTabs activeId="ref" tabs={ORDRE_HUB_TABS} />
-      <StateNote tone="warn" testId="state-disclaimer-ref">
-        Backend har ingen refusjoner-/RMA-tabell — siden viser kansellerte/refunderte/feilede ordre fra orders-tabellen som proxy for refusjons-volum.
-      </StateNote>
-
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Refusjons-saker</div>
-        <div className="text-sm text-slate-500 mt-0.5">
-          {ordersQ.isSuccess
-            ? `${refunds.length} saker i utvalget · totalt ${formatNok(totalRefunded)} kr.`
-            : "Henter ordre…"}
+        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-results-summary">
+          {refundsQ.isSuccess
+            ? `${items.length} saker i utvalget · totalt ${formatNok(totalRefundedOre / 100)} kr.`
+            : "Henter refusjoner…"}
         </div>
       </div>
 
       <div className="grid grid-cols-4 gap-4">
-        <KpiCard accent={accent} label="ÅPNE"                    value={String(refunds.filter((o) => o.status !== "refunded").length)} sub="venter behandling" delta={`${refunds.filter((o) => o.status === "refunded").length} ferdig`} deltaTone="up" icon="↶" />
-        <KpiCard accent={accent} label="UTVALG TOTALT"           value={String(refunds.length)} sub={`av ${all.length} hentet`} delta={stats ? `${stats.cancelledOrders} 30d` : "—"} deltaTone="neutral" icon="✓" />
-        <KpiCard accent={accent} label="REFUNDERT-BELØP"         value={`${Math.round(totalRefunded / 1000)}k`} sub="NOK · sum utvalg" delta={stats && stats.totalRevenue > 0 ? `${((totalRefunded / stats.totalRevenue) * 100).toFixed(1)} %` : "—"} deltaTone="down" icon="$" />
-        <KpiCard accent={accent} label="FEILEDE ORDRE"           value={stats ? String(stats.failedOrders) : "—"} sub="status: failed" delta="ref" deltaTone="neutral" icon="◔" />
+        <KpiCard
+          accent={accent}
+          label="ÅPNE"
+          value={String(openCount)}
+          sub="venter behandling"
+          delta={`${doneCount} ferdig`}
+          deltaTone="up"
+          icon="↶"
+        />
+        <KpiCard
+          accent={accent}
+          label="UTVALG TOTALT"
+          value={String(items.length)}
+          sub={stats ? `${stats.totalCount} totalt` : "—"}
+          delta={frontFilter ? "filtrert" : "alle fronter"}
+          deltaTone="neutral"
+          icon="✓"
+        />
+        <KpiCard
+          accent={accent}
+          label="REFUNDERT-BELØP"
+          value={`${Math.round(totalRefundedOre / 100 / 1000)}k`}
+          sub="NOK · sum utvalg"
+          delta={stats ? `${formatNok(stats.totalOre / 100)} totalt` : "—"}
+          deltaTone="down"
+          icon="$"
+        />
+        <KpiCard
+          accent={accent}
+          label="RESTOCK"
+          value={String(restockedCount)}
+          sub="varer lagt tilbake"
+          delta={`${items.length - restockedCount} ikke`}
+          deltaTone="neutral"
+          icon="◔"
+        />
       </div>
 
       <AiInsightRow
         items={[
-          { tone: refunds.length > 0 ? "advarsel" : "advarsel", label: "VOLUM",
-            text: `${refunds.length} refusjons-saker i utvalg`,
-            sub: ordersQ.isError ? `Feil: ${(ordersQ.error as Error).message}` : "Bygg refunds-tabell for å skille mellom kunde-angre og betalings-feil.",
+          { tone: openCount > 0 ? "advarsel" : "ok", label: "ÅPNE",
+            text: `${openCount} refusjons-saker venter`,
+            sub: openCount > 0 ? "Godkjenn eller avslå for å holde flyten i gang." : "Ingen åpne saker akkurat nå.",
             onClick: goto("rapport"), testId: "ai-ref-0" },
-          { tone: stats && stats.failedOrders > 0 ? "kritisk" : "advarsel", label: "FEILEDE",
-            text: stats ? `${stats.failedOrders} feilede betalinger 30d` : "Henter…",
-            sub: "Sjekk Vipps/Klarna-webhook-logs.",
+          { tone: stats && stats.byReason.fraudulent?.count ? "kritisk" : "advarsel", label: "SVINDEL",
+            text: stats?.byReason.fraudulent?.count ? `${stats.byReason.fraudulent.count} svindel-saker totalt` : "Ingen svindel-saker",
+            sub: "Sjekk fraud-score og PSP-webhook-logs.",
             onClick: goto("svindel"), testId: "ai-ref-1" },
         ]}
       />
 
+      <Card title="Filtre" subtitle="Status, årsak, front" className="">
+        <div className="space-y-3">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Status</div>
+            <div className="flex flex-wrap gap-1.5">
+              {ALL_STATUSES.map((s) => {
+                const on = statusFilter.includes(s);
+                return (
+                  <button
+                    key={s}
+                    onClick={() => toggleStatus(s)}
+                    className={`text-[11px] px-2 py-1 rounded border ${on ? `${accent.bg} text-white border-transparent` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                    data-testid={`filter-status-${s}`}
+                  >
+                    {statusLabel[s]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Årsak</div>
+            <div className="flex flex-wrap gap-1.5">
+              {ALL_REASONS.map((r) => {
+                const on = reasonFilter.includes(r);
+                return (
+                  <button
+                    key={r}
+                    onClick={() => toggleReason(r)}
+                    className={`text-[11px] px-2 py-1 rounded border ${on ? `${accent.bg} text-white border-transparent` : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                    data-testid={`filter-reason-${r}`}
+                  >
+                    {reasonLabel[r]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {frontsQ.data && frontsQ.data.length > 1 && (
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Front</div>
+              <select
+                value={frontFilter}
+                onChange={(e) => setFrontFilter(e.target.value)}
+                className="text-[12px] border border-slate-200 rounded px-2 py-1"
+                data-testid="filter-front"
+              >
+                <option value="">Alle fronter</option>
+                {frontsQ.data.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      </Card>
+
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Refusjons-saker" subtitle={`${refunds.length} i utvalg`} className="col-span-12">
-          {ordersQ.isLoading && <StateNote testId="state-ref-loading">Henter ordre…</StateNote>}
-          {ordersQ.isError && <StateNote testId="state-ref-error" tone="warn">Feil: {(ordersQ.error as Error).message}</StateNote>}
-          {ordersQ.isSuccess && refunds.length === 0 && <AdminEmptyState />}
-          {refunds.length > 0 && (
+        <Card title="Refusjons-saker" subtitle={`${items.length} i utvalg`} className="col-span-12">
+          {refundsQ.isLoading && <StateNote testId="state-ref-loading">Henter refusjoner…</StateNote>}
+          {refundsQ.isError && <StateNote testId="state-ref-error" tone="warn">Feil: {(refundsQ.error as Error).message}</StateNote>}
+          {refundsQ.isSuccess && items.length === 0 && <AdminEmptyState />}
+          {items.length > 0 && (
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">
                 <tr>
                   <th className="text-left py-2">Ordre</th>
                   <th className="text-left">Kunde</th>
-                  <th className="text-left">Kanal</th>
+                  <th className="text-left">Front</th>
+                  <th className="text-left">Årsak</th>
+                  <th className="text-left">Type</th>
                   <th className="text-right">Beløp</th>
                   <th className="text-left pl-4">Status</th>
                   <th className="text-right">Handling</th>
                 </tr>
               </thead>
               <tbody>
-                {refunds.slice(0, 20).map((o) => (
-                  <tr key={o.id} className="border-b border-slate-50 last:border-0" data-testid={`row-refusjon-${o.id}`}>
-                    <td className="py-2.5 font-mono text-[12px] text-slate-700">{o.orderNumber || o.id.slice(0, 8)}</td>
-                    <td className="text-slate-800">{ordreLabel(o)}</td>
-                    <td className="text-slate-600 text-[12px]">{o.source || "—"}</td>
-                    <td className="text-right font-semibold tabular-nums">{formatNok(Number(o.orderValue || 0))}</td>
-                    <td className="pl-4"><StatusPill tone={statusTone[o.status] || "neutral"}>{o.status}</StatusPill></td>
-                    <td className="text-right">
-                      <button onClick={() => setValgtRefusjon({ id: o.id, ordre: o.orderNumber || o.id.slice(0, 8), kunde: ordreLabel(o), belop: `kr ${formatNok(Number(o.orderValue || 0))}` }, o.id)} className={`text-[11px] ${accent.text} font-medium hover:underline`} data-testid={`btn-vis-${o.id}`}>Vis →</button>
-                    </td>
-                  </tr>
-                ))}
+                {items.slice(0, 50).map((it) => {
+                  const r = it.refund;
+                  return (
+                    <tr key={r.id} className="border-b border-slate-50 last:border-0" data-testid={`row-refusjon-${r.id}`}>
+                      <td className="py-2.5 font-mono text-[12px] text-slate-700">{orderRef(it)}</td>
+                      <td className="text-slate-800" data-testid={`cell-customer-${r.id}`}>{customerLabel(it)}</td>
+                      <td className="text-slate-500 text-[12px]">{it.front?.name || "—"}</td>
+                      <td className="text-slate-600 text-[12px]" data-testid={`cell-reason-${r.id}`}>{reasonLabel[r.reason]}</td>
+                      <td className="text-slate-500 text-[12px]">{r.type === "full" ? "Full" : "Delvis"}</td>
+                      <td className="text-right font-semibold tabular-nums" data-testid={`cell-amount-${r.id}`}>
+                        {formatNok(Number(r.amountOre || 0) / 100)}
+                      </td>
+                      <td className="pl-4" data-testid={`cell-status-${r.id}`}>
+                        <StatusPill tone={statusTone[r.status]}>{statusLabel[r.status]}</StatusPill>
+                      </td>
+                      <td className="text-right">
+                        <div className="flex justify-end gap-2">
+                          {r.status === "open" && (
+                            <>
+                              <button
+                                onClick={() => quickAction(r.id, "approve")}
+                                disabled={patchM.isPending}
+                                className="text-[11px] text-emerald-700 hover:underline disabled:opacity-50"
+                                data-testid={`btn-approve-${r.id}`}
+                              >
+                                Godkjenn
+                              </button>
+                              <button
+                                onClick={() => quickAction(r.id, "reject")}
+                                disabled={patchM.isPending}
+                                className="text-[11px] text-rose-700 hover:underline disabled:opacity-50"
+                                data-testid={`btn-reject-${r.id}`}
+                              >
+                                Avslå
+                              </button>
+                            </>
+                          )}
+                          {r.status === "approved" && (
+                            <button
+                              onClick={() => quickAction(r.id, "receive_restock")}
+                              disabled={patchM.isPending}
+                              className="text-[11px] text-indigo-700 hover:underline disabled:opacity-50"
+                              data-testid={`btn-receive-${r.id}`}
+                            >
+                              Mottatt + restock
+                            </button>
+                          )}
+                          {r.status === "received" && (
+                            <button
+                              onClick={() => quickAction(r.id, "mark_done")}
+                              disabled={patchM.isPending}
+                              className="text-[11px] text-emerald-700 hover:underline disabled:opacity-50"
+                              data-testid={`btn-done-${r.id}`}
+                            >
+                              Marker ferdig
+                            </button>
+                          )}
+                          <button
+                            onClick={() => setValgtRefusjon({
+                              id: r.id,
+                              ordre: orderRef(it),
+                              kunde: customerLabel(it),
+                              belop: `kr ${formatNok(Number(r.amountOre || 0) / 100)}`,
+                            }, r.id)}
+                            className={`text-[11px] ${accent.text} font-medium hover:underline`}
+                            data-testid={`btn-vis-${r.id}`}
+                          >
+                            Vis →
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -161,16 +373,21 @@ export default function Refusjoner() {
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <Card title="Status-fordeling" subtitle={`${refunds.length} saker`} className="col-span-6">
+        <Card title="Status-fordeling" subtitle={`${items.length} saker`} className="col-span-6">
           {statusBreakdown.length === 0 ? (
             <StateNote testId="state-status-empty">Ingen data.</StateNote>
           ) : (
             <div className="flex items-center gap-6">
-              <Donut value={refunds.length > 0 ? Math.round(((statusBreakdown.find((x) => x[0] === "refunded")?.[1] || 0) / refunds.length) * 100) : 0} label={String(refunds.length)} sub="SAKER" color={accent.hex} />
+              <Donut
+                value={items.length > 0 ? Math.round(((statusBreakdown.find((x) => x[0] === "done")?.[1] || 0) / items.length) * 100) : 0}
+                label={String(items.length)}
+                sub="SAKER"
+                color={accent.hex}
+              />
               <ul className="flex-1 text-[12px] space-y-2">
                 {statusBreakdown.map(([s, n], i) => (
-                  <li key={s} className="flex items-center justify-between" data-testid={`legend-arsak-${i}`}>
-                    <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />{s}</span>
+                  <li key={s} className="flex items-center justify-between" data-testid={`legend-status-${i}`}>
+                    <span className="flex items-center gap-2"><span className={`w-2 h-2 rounded-full ${accent.bg}`} />{statusLabel[s]}</span>
                     <span className="text-slate-500 tabular-nums">{n}</span>
                   </li>
                 ))}
@@ -179,14 +396,20 @@ export default function Refusjoner() {
           )}
         </Card>
 
-        <Card title="Refusjoner per kanal" subtitle="Fordeling i utvalget" className="col-span-6">
-          {channelBars.length === 0 ? (
-            <StateNote testId="state-channel-empty">Ingen data.</StateNote>
+        <Card title="Refusjoner per årsak" subtitle="Fordeling i utvalget" className="col-span-6">
+          {reasonBars.length === 0 ? (
+            <StateNote testId="state-reason-empty">Ingen data.</StateNote>
           ) : (
             <>
-              <Bars data={channelBars.map(([, n]) => n)} color={accent.hex} labels={channelBars.map(([k]) => k)} height={160} highlight={0} />
+              <Bars
+                data={reasonBars.map(([, n]) => n)}
+                color={accent.hex}
+                labels={reasonBars.map(([k]) => reasonLabel[k])}
+                height={160}
+                highlight={0}
+              />
               <div className="mt-3 pt-3 border-t border-slate-100 text-[11px] text-slate-500">
-                Topp-kanal: <span className="font-semibold text-slate-800">{channelBars[0][0]} — {channelBars[0][1]} saker</span>
+                Topp-årsak: <span className="font-semibold text-slate-800">{reasonLabel[reasonBars[0][0]]} — {reasonBars[0][1]} saker</span>
               </div>
             </>
           )}
