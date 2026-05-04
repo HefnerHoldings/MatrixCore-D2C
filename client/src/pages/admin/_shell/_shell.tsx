@@ -168,6 +168,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "innboks",  label: "Kundeservice-innboks", icon: <span>✉</span>, active: isActive("innboks") },
         { id: "rma",      label: "Returer",              icon: <span>↶</span>, active: isActive("rma") },
         { id: "tomt-snart", label: "Tomt-snart-prognose", icon: <span>⏳</span>, active: isActive("tomt-snart") },
+        // Task #808 — Admin-oversikt over re-bestillings-invitasjoner (én-klikk-lenker).
+        { id: "rebestillings-invitasjoner", label: "Re-bestillings-invitasjoner", icon: <span>↻</span>, active: isActive("rebestillings-invitasjoner") },
       ],
     },
     {

@@ -592,3 +592,203 @@ export async function confirmReorder(
   if (outcome.kind === "race") return { ok: false, error: "already_used_race" };
   return { ok: true, data: { orderId: outcome.orderId, orderNumber: outcome.orderNumber } };
 }
+
+// ---------------------------------------------------------------------
+// 4) Admin-API: liste + manuell (re-)utsending.
+//
+// Brukes av `/api/admin/reorder-invitations` for å gi support innsyn i
+// hvilke kunder som har fått hvilke én-klikk-lenker, og for å trigge en
+// helt ny invitasjon når en kunde ringer inn fordi e-posten manglet.
+// ---------------------------------------------------------------------
+
+export type AdminInvitationStatus = "active" | "used" | "expired";
+
+export interface AdminInvitationRow {
+  id: string;
+  customerId: string;
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  productId: string;
+  productName: string | null;
+  productSlug: string | null;
+  intervalDays: number;
+  createdAt: string;
+  expiresAt: string;
+  usedAt: string | null;
+  status: AdminInvitationStatus;
+}
+
+export interface ListAdminInvitationsArgs {
+  status?: AdminInvitationStatus | "all";
+  search?: string;
+  limit?: number;
+  now?: Date;
+}
+
+export async function listAdminInvitations(
+  args: ListAdminInvitationsArgs = {},
+): Promise<AdminInvitationRow[]> {
+  const limit = Math.max(1, Math.min(500, args.limit ?? 200));
+  const rows = await db
+    .select({
+      id: reorderInvitations.id,
+      customerId: reorderInvitations.customerId,
+      productId: reorderInvitations.productId,
+      intervalDays: reorderInvitations.intervalDays,
+      createdAt: reorderInvitations.createdAt,
+      expiresAt: reorderInvitations.expiresAt,
+      usedAt: reorderInvitations.usedAt,
+      customerEmail: customers.email,
+      customerPhone: customers.phone,
+      customerFirst: customers.firstName,
+      customerLast: customers.lastName,
+      productName: products.name,
+      productSlug: products.slug,
+    })
+    .from(reorderInvitations)
+    .leftJoin(customers, eq(customers.id, reorderInvitations.customerId))
+    .leftJoin(products, eq(products.id, reorderInvitations.productId))
+    .orderBy(desc(reorderInvitations.createdAt))
+    .limit(limit);
+
+  const now = args.now ?? new Date();
+  const search = (args.search ?? "").trim().toLowerCase();
+  const wantStatus = args.status && args.status !== "all" ? args.status : null;
+
+  const out: AdminInvitationRow[] = [];
+  for (const r of rows) {
+    const status: AdminInvitationStatus = r.usedAt
+      ? "used"
+      : r.expiresAt.getTime() < now.getTime()
+        ? "expired"
+        : "active";
+    if (wantStatus && status !== wantStatus) continue;
+    const fullName = [r.customerFirst, r.customerLast].filter(Boolean).join(" ").trim() || null;
+    if (search) {
+      const hay = [
+        fullName ?? "",
+        r.customerEmail ?? "",
+        r.customerPhone ?? "",
+        r.productName ?? "",
+        r.productSlug ?? "",
+        r.customerId,
+        r.productId,
+      ].join(" ").toLowerCase();
+      if (!hay.includes(search)) continue;
+    }
+    out.push({
+      id: r.id,
+      customerId: r.customerId,
+      customerName: fullName,
+      customerEmail: r.customerEmail,
+      customerPhone: r.customerPhone,
+      productId: r.productId,
+      productName: r.productName,
+      productSlug: r.productSlug,
+      intervalDays: r.intervalDays,
+      createdAt: r.createdAt.toISOString(),
+      expiresAt: r.expiresAt.toISOString(),
+      usedAt: r.usedAt ? r.usedAt.toISOString() : null,
+      status,
+    });
+  }
+  return out;
+}
+
+export type ManualSendErrorCode = "customer_missing" | "product_missing" | "send_failed";
+
+export interface ManualSendDeps {
+  sendInvitation?: GenerateInvitationsDeps["sendInvitation"];
+  now?: Date;
+}
+
+/**
+ * Admin-utløst manuell utsending. Lager en ny invitasjon (uavhengig av
+ * 14-dagers throttle) og sender e-post + SMS via vanlig dispatcher.
+ * Estimerer `intervalDays` fra siste to ordre dersom mulig — faller
+ * tilbake til 30 dager.
+ */
+export async function manuallySendInvitation(
+  args: { customerId: string; productId: string },
+  deps: ManualSendDeps = {},
+): Promise<
+  | { ok: true; data: { invitationId: string; expiresAt: string } }
+  | { ok: false; error: ManualSendErrorCode }
+> {
+  const now = deps.now ?? new Date();
+
+  const [customer] = await db
+    .select({ id: customers.id })
+    .from(customers)
+    .where(eq(customers.id, args.customerId))
+    .limit(1);
+  if (!customer) return { ok: false, error: "customer_missing" };
+
+  const [product] = await db
+    .select({ id: products.id })
+    .from(products)
+    .where(eq(products.id, args.productId))
+    .limit(1);
+  if (!product) return { ok: false, error: "product_missing" };
+
+  // Estimer intervall fra siste 2 ordre på (kunde, produkt) hvis vi har
+  // dem; ellers default 30. Manuell utsending skal gå selv om vi ikke
+  // ser et mønster.
+  const previous = await db
+    .select({ createdAt: orders.createdAt })
+    .from(orders)
+    .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .where(
+      and(
+        eq(orders.customerId, args.customerId),
+        eq(orderItems.productId, args.productId),
+      ),
+    )
+    .orderBy(desc(orders.createdAt))
+    .limit(2);
+  let intervalDays = 30;
+  if (previous.length === 2) {
+    const diffMs = previous[0].createdAt.getTime() - previous[1].createdAt.getTime();
+    const days = Math.round(diffMs / DAY_MS);
+    if (days >= 7 && days <= 180) intervalDays = days;
+  }
+
+  const rawNonce = generateNonce();
+  const expiresAt = new Date(now.getTime() + INVITE_TTL_DAYS * DAY_MS);
+  const [inserted] = await db
+    .insert(reorderInvitations)
+    .values({
+      customerId: args.customerId,
+      productId: args.productId,
+      nonce: hashNonce(rawNonce),
+      intervalDays,
+      expiresAt,
+    })
+    .returning();
+
+  const sender = deps.sendInvitation ?? defaultSendInvitation;
+  try {
+    await sender({
+      invitation: inserted,
+      rawNonce,
+      customerId: args.customerId,
+      productId: args.productId,
+    });
+  } catch (err) {
+    logger.warn(TAG, "Manuell utsending feilet — invitasjonen er likevel opprettet", {
+      error: String(err),
+      customerId: args.customerId,
+      productId: args.productId,
+    });
+    return { ok: false, error: "send_failed" };
+  }
+
+  return {
+    ok: true,
+    data: {
+      invitationId: inserted.id,
+      expiresAt: inserted.expiresAt.toISOString(),
+    },
+  };
+}

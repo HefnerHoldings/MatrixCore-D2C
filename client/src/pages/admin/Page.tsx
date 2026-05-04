@@ -45,6 +45,7 @@ const COMPONENT_TO_PAGE_KEY: Record<string, string> = (() => {
     ["NattRapporter", "page:nattrapporter"],
     ["InntektsPrognose", "page:inntekts-prognose"],
     ["TomtSnart", "page:tomt-snart"],
+    ["RebestillingsInvitasjoner", "page:rebestillings-invitasjoner"],
     ["AiPrompts", "page:ai-prompts"],
   ];
   for (const [comp, key] of STATIC_LOOKUP) {

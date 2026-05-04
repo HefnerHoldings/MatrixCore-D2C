@@ -171,6 +171,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       // Task #822 — BNPL: Klarna pay_later/pay_over_time + Vipps Senere stub.
       bnpl: "DelbetalingOgSenere",
       "tomt-snart": "TomtSnart",
+      // Task #808 — Re-bestillings-invitasjoner: admin-oversikt + manuell utsending.
+      "rebestillings-invitasjoner": "RebestillingsInvitasjoner",
     },
   },
   innhold: {

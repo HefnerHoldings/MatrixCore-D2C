@@ -50,6 +50,7 @@ import { registerAdminMeRoutes } from "./routes/admin-me";
 import { registerAdminHomeRoutes } from "./routes/admin-home";
 import { registerAdminDiscountCodeRoutes } from "./routes/admin-discount-codes";
 import { registerAdminReplenishmentRoutes } from "./routes/admin-replenishment";
+import { registerAdminReorderInvitationsRoutes } from "./routes/admin-reorder-invitations";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
 import { registerReviewRoutes } from "./routes/reviews";
 import { registerPipelineProposalRoutes } from "./routes/pipeline-proposals";
@@ -909,6 +910,7 @@ export async function registerRoutes(
   registerAdminInviteRoutes(app);
   registerAdminDiscountCodeRoutes(app);
   registerAdminReplenishmentRoutes(app);
+  registerAdminReorderInvitationsRoutes(app);
   registerContentCategoryRoutes(app);
   registerContentArticleRoutes(app);
   registerAnalyticsRoutes(app);
