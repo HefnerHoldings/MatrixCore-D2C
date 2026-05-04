@@ -376,6 +376,16 @@ async function runDailyTasks(): Promise<void> {
     const { processSupportFollowupSlaAlerts } = await import("./support-followup-sla-alerts");
     // Task #821 — daglig ECB-kursoppdatering for multi-valuta.
     const { syncEcbRates } = await import("../services/currency-service");
+    // Task #847 — nattlig auto-utløp av gavekort. `markExpiredGiftCards`
+    // kjøres ellers først når liability-rapporten åpnes; denne nattlige
+    // jobben sørger for at saldoer og kundens "Mine gavekort"-status er
+    // korrekte uavhengig av om en admin åpner rapporten.
+    const { markExpiredGiftCards } = await import("../services/gift-card-balance-service");
+    const expireGiftCardsTask = (async () => {
+      const count = await markExpiredGiftCards();
+      logger.info("Scheduler", `GiftCardExpiry: markerte ${count} kort som utløpt`);
+      return count;
+    })();
     // Task #823 — nattlig inntekts-prognose 30/60/90 dager. Gated på admin_module
     // toggle `income_forecast` (default off — krever superadmin-aktivering).
     const { processIncomeForecastTick } = await import("../services/income-forecast");
@@ -413,6 +423,7 @@ async function runDailyTasks(): Promise<void> {
       processVitaPuraSurveyReminders(),
       processSupportFollowupSlaAlerts(),
       syncEcbRates(),
+      expireGiftCardsTask,
       incomeForecastTask,
       generateReplenishmentPredictions({
         isFrontEnabled: async (frontId) => {
@@ -443,6 +454,7 @@ async function runDailyTasks(): Promise<void> {
       "VitaPuraSurveyReminder",
       "SupportFollowupSlaAlerts",
       "EcbRateSync",
+      "GiftCardExpiry",
       "IncomeForecast",
       "ReplenishmentPredictions",
     ];
