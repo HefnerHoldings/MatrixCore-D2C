@@ -305,6 +305,18 @@ export function registerOrderRoutes(app: Express) {
       const displayCurrencyForOrder = rawDisplayCcy && SUPPORTED_DISPLAY_CCY.has(rawDisplayCcy)
         ? rawDisplayCcy
         : null;
+      // Task #881 — display_locale lagres sammen med display_currency så
+      // kvitteringer kan formattere visnings-prisen etter samme språk
+      // som kunden valgte i storefronten. Vi godtar enhver locale-streng
+      // klienten sender, men capper lengden via Zod og lar formatPrice
+      // fall tilbake til base-locale hvis Intl ikke gjenkjenner den.
+      const SUPPORTED_DISPLAY_LOCALES = new Set(["nb-NO", "nn-NO", "sv-SE", "da-DK", "en-GB"]);
+      const rawDisplayLocale = typeof parsed.data.displayLocale === "string"
+        ? parsed.data.displayLocale.trim()
+        : null;
+      const displayLocaleForOrder = rawDisplayLocale && SUPPORTED_DISPLAY_LOCALES.has(rawDisplayLocale)
+        ? rawDisplayLocale
+        : null;
 
       const orderInsertValues = {
         wooOrderId: null,
@@ -317,6 +329,7 @@ export function registerOrderRoutes(app: Express) {
         city: parsed.data.city,
         orderValue: ORDER_TOTAL_KR,
         displayCurrency: displayCurrencyForOrder,
+        displayLocale: displayLocaleForOrder,
         status: orderStatus,
         utmSource: utmSource || null,
         utmMedium: utmMedium || null,

@@ -69,6 +69,10 @@ export async function ensureI18nColumns(): Promise<void> {
   // orders.display_currency — valutaen kunden så i checkout. Eksisterende
   // `currency`-kolonne tolkes nå som order_currency (autoritativ).
   await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS display_currency text;`);
+  // Task #881 — locale kunden så i checkout (nb-NO/en-GB/…). Brukes av
+  // kvittering-e-poster til å formattere display-valutaen etter samme
+  // språk som kunden valgte i storefronten.
+  await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS display_locale text;`);
 
   columnsEnsured = true;
 }

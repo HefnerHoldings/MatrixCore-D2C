@@ -390,6 +390,11 @@ export const orders = pgTable("orders", {
   currency: text("currency").default("NOK"),
   // Task #821 — valutaen kunden så i kassen (NOK forblir bokført currency).
   displayCurrency: text("display_currency"),
+  // Task #881 — locale kunden så i kassen (f.eks. "nb-NO" / "en-GB").
+  // Brukes av kvittering-e-poster til å formattere visnings-valuta etter
+  // samme språk som kunden valgte i storefronten. NULL = bruk
+  // base-locale (nb-NO).
+  displayLocale: text("display_locale"),
   status: text("status").default("pending"),
   utmSource: text("utm_source"),
   utmMedium: text("utm_medium"),

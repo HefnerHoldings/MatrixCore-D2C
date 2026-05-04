@@ -270,6 +270,32 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
       let referralCode: string | undefined;
       let referralUrl: string | undefined;
       let recommendedProducts: Array<{ name: string; price: number; url?: string }> | undefined;
+      // Task #881 — hent valutaen + locale kunden valgte i kassen, og
+      // siste kjente kurser, slik at e-posten kan vise pris i visnings-
+      // valuta + base-valuta i parantes (samme `formatPrice`-helper som
+      // storefronten). Best-effort: ved feil sendes e-posten i kun NOK.
+      let displayCurrency: string | null = null;
+      let displayLocale: string | null = null;
+      let currencyRates: Awaited<ReturnType<typeof import("@shared/lib/money").buildRatesTable>> | undefined;
+      try {
+        const order = await storage.getOrderById(ctx.localOrderId);
+        displayCurrency = order?.displayCurrency ?? null;
+        displayLocale = order?.displayLocale ?? null;
+        if (displayCurrency && displayCurrency !== "NOK") {
+          const i18nStore = await import("./storage/i18n");
+          const { buildRatesTable } = await import("@shared/lib/money");
+          const rateRows = await i18nStore.listLatestRates();
+          currencyRates = buildRatesTable(rateRows.map((r) => ({
+            baseCurrency: r.baseCurrency,
+            quoteCurrency: r.quoteCurrency,
+            rate: r.rate,
+          })));
+        }
+      } catch (ccyErr) {
+        logger.error("BackgroundOrder", `Display-currency lookup failed for order ${ctx.localOrderId}`, {
+          error: ccyErr instanceof Error ? ccyErr.message : String(ccyErr),
+        });
+      }
       // Slå opp customer på e-post/telefon (orderData har ikke customerId
       // direkte — checkout-pipeline kobler det på order-raden, men her
       // kjøres vi i bakgrunn og må selv finne det).
@@ -327,15 +353,17 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
         productPrice: 179,
         shippingPrice: 49,
         totalPrice: ctx.orderValue,
-        // Task #194 — dynamic subscription block driven by the resolved
-        // campaign offer (plan name, next delivery date, recurring price,
-        // terms, /min-side link). Empty string for one-shot orders so the
-        // template suppresses the block.
         subscriptionInfo: buildSubscriptionInfoText(ctx),
         customerPhone: ctx.orderData.phone,
         referralCode,
         referralUrl,
         recommendedProducts,
+        // Task #881 — videreformidle valgt visnings-valuta + locale + kurser
+        // til e-post-helperen så pris-strenger formatteres som
+        // "€X,XX (kr Y)" i stedet for kun NOK.
+        displayCurrency,
+        displayLocale,
+        currencyRates,
       });
     }
     if (ctx.orderData.phone) {

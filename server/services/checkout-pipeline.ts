@@ -67,6 +67,10 @@ export const checkoutSubmitSchema = z.object({
   // på ordren så kvittering/admin kan vise opprinnelig valg, mens
   // `currency` (ovenfor) forblir bokført regnskapsvaluta.
   displayCurrency: z.string().nullable().optional(),
+  // Task #881 — locale kunden så i kassen (nb-NO/en-GB/…). Lagres som
+  // `display_locale` på ordren så ordre-bekreftelses-e-posten kan
+  // formattere display-valutaen etter samme språk.
+  displayLocale: z.string().min(2).max(10).nullable().optional(),
   items: z.array(z.object({
     productId: z.string().nullable().optional(),
     productName: z.string(),
@@ -487,6 +491,7 @@ export async function createCheckout(rawInput: unknown, ctx: CheckoutContext): P
     orderValue: finalOrderValue,
     currency: input.currency,
     displayCurrency: input.displayCurrency ?? null,
+    displayLocale: input.displayLocale ?? null,
     status: orderStatus,
     paymentMethod: input.paymentMethod,
     paymentStatus: requirePsp ? "psp_pending" : (input.paymentMethod === "invoice" ? "invoice_pending" : "psp_pending"),

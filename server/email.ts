@@ -1,6 +1,7 @@
 import { Resend } from 'resend';
 import type { InsertCommunicationLog } from '@shared/schema';
 import { getDefaultTemplate, interpolateTemplate } from './email-templates-defaults';
+import { formatPrice, type RatesTable } from '@shared/lib/money';
 
 function escapeHtml(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -416,6 +417,41 @@ export async function sendReviewRequestEmail(params: {
   }
 }
 
+// Task #881 — formatter pris for ordre-kvitteringer. Hvis kunden valgte en
+// annen visnings-valuta i kassen (orders.display_currency != base) viser
+// vi visnings-prisen primært og base-prisen i parantes — slik takk-sidens
+// `order_currency_notice` allerede signaliserer. Når kursdata mangler
+// faller vi tilbake til kun base-valuta så vi aldri sender feil pris.
+export function formatOrderEmailPrice(opts: {
+  amountKr: number;
+  baseCurrency: string;
+  baseLocale: string;
+  displayCurrency: string | null;
+  displayLocale: string | null;
+  rates: RatesTable;
+}): string {
+  const amountMinor = Math.round(opts.amountKr * 100);
+  const baseLabel = formatPrice({
+    amountMinor,
+    currency: opts.baseCurrency,
+    locale: opts.baseLocale,
+  });
+  if (!opts.displayCurrency || opts.displayCurrency === opts.baseCurrency) {
+    return baseLabel;
+  }
+  const displayLabel = formatPrice({
+    amountMinor,
+    currency: opts.baseCurrency,
+    displayCurrency: opts.displayCurrency,
+    locale: opts.displayLocale ?? opts.baseLocale,
+    rates: opts.rates,
+  });
+  // formatPrice() faller tilbake til base-valutaen hvis kursen mangler;
+  // i så fall blir labelene like og vi unngår å duplisere strengen.
+  if (displayLabel === baseLabel) return baseLabel;
+  return `${displayLabel} (${baseLabel})`;
+}
+
 export async function sendOrderConfirmationEmail(params: {
   customerEmail: string;
   firstName: string;
@@ -430,6 +466,16 @@ export async function sendOrderConfirmationEmail(params: {
   referralCode?: string;
   referralUrl?: string;
   recommendedProducts?: Array<{ name: string; price: number; url?: string }>;
+  // Task #881 — visnings-valuta + locale fra orders.display_currency /
+  // display_locale. Når satt formatteres beløpene primært i denne
+  // valutaen med base-prisen i parantes. NULL = vis kun base-valuta
+  // (NOK / nb-NO).
+  displayCurrency?: string | null;
+  displayLocale?: string | null;
+  // Currency-rates-tabellen (NOK→quote osv.). Bygges av kallere via
+  // buildRatesTable(currency_rates). Brukes av formatOrderEmailPrice
+  // for å konvertere base→display.
+  currencyRates?: RatesTable;
 }): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
@@ -440,11 +486,38 @@ export async function sendOrderConfirmationEmail(params: {
       ? `${baseUrl}/min-side?phone=${encodeURIComponent(params.customerPhone)}`
       : `${baseUrl}/min-side`;
 
-    // Render anbefalte produkter som enkle linjer (1–2 stk).
+    // Task #881 — bygg formatterte pris-strenger som inkluderer både
+    // visnings- og base-valuta når kunden valgte en annen valuta i
+    // kassen. Bruker samme `formatPrice` fra `shared/lib/money.ts` som
+    // storefronten, så tall, separator og symbol-plassering matcher.
+    const baseCurrency = "NOK";
+    const baseLocale = "nb-NO";
+    const displayCurrency = params.displayCurrency ?? null;
+    const displayLocale = params.displayLocale ?? null;
+    const rates = params.currencyRates ?? {};
+    const productPriceFormatted = formatOrderEmailPrice({
+      amountKr: params.productPrice,
+      baseCurrency, baseLocale, displayCurrency, displayLocale, rates,
+    });
+    const shippingPriceFormatted = formatOrderEmailPrice({
+      amountKr: params.shippingPrice,
+      baseCurrency, baseLocale, displayCurrency, displayLocale, rates,
+    });
+    const totalPriceFormatted = formatOrderEmailPrice({
+      amountKr: params.totalPrice,
+      baseCurrency, baseLocale, displayCurrency, displayLocale, rates,
+    });
+
+    // Render anbefalte produkter som enkle linjer (1–2 stk). Pris
+    // formatteres med samme display+base-logikk som hovedordren.
     const recommendedHtml = (params.recommendedProducts ?? [])
       .slice(0, 2)
       .map((p) => {
-        const label = `${escapeHtml(p.name)} — ${p.price} kr`;
+        const priceLabel = formatOrderEmailPrice({
+          amountKr: p.price,
+          baseCurrency, baseLocale, displayCurrency, displayLocale, rates,
+        });
+        const label = `${escapeHtml(p.name)} — ${escapeHtml(priceLabel)}`;
         return p.url
           ? `<p style="margin:6px 0;color:#1C1C1C;font-size:13px"><a href="${escapeHtml(p.url)}" style="color:#C9A432;text-decoration:none">• ${label}</a></p>`
           : `<p style="margin:6px 0;color:#1C1C1C;font-size:13px">• ${label}</p>`;
@@ -456,9 +529,17 @@ export async function sendOrderConfirmationEmail(params: {
       orderNumber: escapeHtml(params.orderNumber),
       productName: escapeHtml(params.productName),
       productDescription: escapeHtml(params.productDescription),
+      // Behold de gamle numeriske variablene for bakoverkompatibilitet
+      // med admin-tilpassede maler — de viser fortsatt kun base-pris.
       productPrice: String(params.productPrice),
       shippingPrice: String(params.shippingPrice),
       totalPrice: String(params.totalPrice),
+      // Task #881 — nye formatterte variabler som default-templaten
+      // bruker. Inneholder visnings-valuta + base-valuta i parantes når
+      // kunden valgte en annen valuta i kassen.
+      productPriceFormatted: escapeHtml(productPriceFormatted),
+      shippingPriceFormatted: escapeHtml(shippingPriceFormatted),
+      totalPriceFormatted: escapeHtml(totalPriceFormatted),
       subscriptionInfo: params.subscriptionInfo ? escapeHtml(params.subscriptionInfo) : "",
       minSideUrl,
       referralCode: params.referralCode ? escapeHtml(params.referralCode) : "",

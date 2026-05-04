@@ -145,6 +145,10 @@ export const orderDataSchema = z.object({
   // Lagres som `orders.display_currency` slik at kvittering/admin kan
   // vise originalvalutaen selv om bokført `orders.currency` blir NOK.
   displayCurrency: z.string().length(3).nullish(),
+  // Task #881 — locale kunden så i kassen (nb-NO/en-GB/…). Lagres som
+  // `orders.display_locale` så ordre-bekreftelses-e-posten kan
+  // formattere display-valutaen etter samme språk.
+  displayLocale: z.string().min(2).max(10).nullish(),
   // Task #836 — kundens valgte BNPL-metode (Klarna pay_now/pay_later/
   // pay_over_time eller Vipps Senere). Forwardes hit fra storefront-v1
   // submit slik at den kan audit-loggees og senere brukes når PSP-

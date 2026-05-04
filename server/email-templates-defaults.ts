@@ -57,7 +57,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "order_confirmation",
     name: "Ordrebekreftelse",
     subject: "Takk for din bestilling, {{firstName}}!",
-    variables: ["firstName", "orderNumber", "productName", "productDescription", "productPrice", "shippingPrice", "totalPrice", "subscriptionInfo", "minSideUrl", "referralCode", "referralUrl", "recommendedProducts"],
+    variables: ["firstName", "orderNumber", "productName", "productDescription", "productPrice", "shippingPrice", "totalPrice", "productPriceFormatted", "shippingPriceFormatted", "totalPriceFormatted", "subscriptionInfo", "minSideUrl", "referralCode", "referralUrl", "recommendedProducts"],
     htmlContent: `<div style="font-family:'Helvetica Neue',Arial,sans-serif;max-width:600px;margin:0 auto;overflow:hidden;border-radius:8px;background:#fff">
   <div style="background:#1C1C1C;color:#fff;position:relative">
     <div style="padding:32px 40px 24px;text-align:center;position:relative;z-index:2">
@@ -92,14 +92,14 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
       <h3 style="margin:0 0 20px;font-size:14px;text-transform:uppercase;letter-spacing:0.1em;color:#1C1C1C;border-bottom:1px solid #e8e4de;padding-bottom:12px">Ordresammendrag</h3>
       <p style="margin:0 0 4px;font-size:15px;font-weight:600;color:#1C1C1C;font-family:Georgia,serif">{{productName}}</p>
       <p style="margin:0 0 8px;font-size:13px;color:#666">{{productDescription}}</p>
-      <p style="margin:0;font-size:14px;color:#1C1C1C">kr {{productPrice}},-</p>
+      <p style="margin:0;font-size:14px;color:#1C1C1C">{{productPriceFormatted}}</p>
       <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px"><tr>
         <td style="padding:4px 0;color:#666;font-size:13px">Frakt</td>
-        <td style="padding:4px 0;color:#666;font-size:13px;text-align:right">kr {{shippingPrice}},-</td>
+        <td style="padding:4px 0;color:#666;font-size:13px;text-align:right">{{shippingPriceFormatted}}</td>
       </tr></table>
       <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e8e4de;padding-top:12px"><tr>
         <td style="padding-top:12px;font-size:16px;font-weight:600;color:#1C1C1C">Totalt</td>
-        <td style="padding-top:12px;font-size:16px;font-weight:600;color:#C9A432;text-align:right">kr {{totalPrice}},-</td>
+        <td style="padding-top:12px;font-size:16px;font-weight:600;color:#C9A432;text-align:right">{{totalPriceFormatted}}</td>
       </tr></table>
     </div>
     <div style="background:#FAF8F5;border:1px solid #e8e4de;border-left:3px solid #D4AF37;border-radius:8px;padding:24px;margin-bottom:20px">
@@ -933,7 +933,7 @@ export function interpolateTemplate(template: string, variables: Record<string, 
 
 export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   order_pending: { firstName: "Ola" },
-  order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "Royal Tan 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", subscriptionInfo: "", minSideUrl: "https://betakaroten.plus/min-side", referralCode: "OLA-7K2P", referralUrl: "https://betakaroten.plus/verv?code=OLA-7K2P", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Royal Tan Gold (90 kapsler) — 549 kr</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — 299 kr</p>" },
+  order_confirmation: { firstName: "Ola", orderNumber: "RT-1234", productName: "Royal Tan 60 kapsler", productDescription: "Betakaroten-tilskudd for gylden glød", productPrice: "399", shippingPrice: "0", totalPrice: "399", productPriceFormatted: "kr 399", shippingPriceFormatted: "kr 0", totalPriceFormatted: "kr 399", subscriptionInfo: "", minSideUrl: "https://betakaroten.plus/min-side", referralCode: "OLA-7K2P", referralUrl: "https://betakaroten.plus/verv?code=OLA-7K2P", recommendedProducts: "<p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• Royal Tan Gold (90 kapsler) — kr 549</p><p style='margin:6px 0;color:#1C1C1C;font-size:13px'>• After Sun Glow Serum — kr 299</p>" },
   fraud_alert: { orderId: "RT-9999", firstName: "Test", lastName: "Bruker", phone: "+47 123 45 678", email: "test@example.com", orderValue: "1599", fraudScore: "85", fraudFlags: "<li style='color:#ccc;margin:4px 0'>Mismatch mellom IP og leveringsadresse</li><li style='color:#ccc;margin:4px 0'>Nylig opprettet e-postadresse</li>" },
   abandoned_cart: { firstName: "Kari", recoveryLink: "https://betakaroten.plus/bestill?recover=abc123" },
   review_request: { firstName: "Ola", reviewUrl: "https://betakaroten.plus/anmeldelse?token=abc123", videoReviewUrl: "https://betakaroten.plus/videoanmeldelse?token=abc123" },
