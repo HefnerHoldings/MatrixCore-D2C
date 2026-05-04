@@ -70,7 +70,7 @@ portal-load endringen — uten ny build.
 
 ## Onboarding av ny partner
 
-Tre steg, ingen ny build, ingen kode-endring:
+To steg, ingen ny build, ingen kode-endring, ingen manuell DNS:
 
 1. **Opprett front i admin.** Settings → Fronts → "Ny front". Sett:
    - `slug` (f.eks. `acme-foods`) — dette blir tenant-identifikatoren.
@@ -79,18 +79,58 @@ Tre steg, ingen ny build, ingen kode-endring:
    - `logoUrl` — URL til logo (transparent PNG/SVG, høyde ~64px).
    - `domain` (valgfri) — host-header som mapper til denne fronten på
      server-siden.
+
+   `POST /api/admin/fronts` kaller automatisk DNS-leverandøren
+   (Cloudflare eller Vercel — se under) og oppretter
+   `<slug>.partner.matrixcore.no` som CNAME mot vår portal-host.
+   Recorden er aktiv innen 1-2 minutter (DNS-propagering); selve
+   API-kallet tar ~1s. Resultatet lagres i
+   `front.provisioningProgress.dns_subdomain.data` og fqdn legges også
+   som host-alias på fronten.
 2. **Opprett partner-bruker.** Settings → Partners → "Ny partner".
    Knytt brukeren til kampanjene den skal se. (Partner-API-et er allerede
    tenant-aware — alt henger på `req.session.partnerId`.)
-3. **Sett URL-en.** Velg én av:
-   - **Subdomene (anbefalt):** Pek `acme-foods.partner.matrixcore.no` —
-     eller en egen partner-subdomene som `partner.acmefoods.no` — på
-     portal-deploymenten via DNS. Slug-en leses fra første label.
-   - **Sti-prefiks:** Send partneren til `/t/acme-foods/` på den
-     eksisterende portal-URL-en. Wouter-router-base settes automatisk.
-   - **Query-parameter:** For dev/preview, bruk `?tenant=acme-foods`.
 
-Send innloggings-URL + e-post/passord til partneren. Ferdig.
+Send innloggings-URL (`https://<slug>.partner.matrixcore.no`) +
+e-post/passord til partneren. Ferdig — fra ~5 min manuelt arbeid til
+<30 sek.
+
+### Alternative URL-mønstre
+
+Subdomenet er det vanlige produksjonsmønsteret, men portalen støtter
+også:
+
+- **Egen partner-subdomene** — peker f.eks. `partner.acmefoods.no` på
+  portal-deploymenten via DNS hos kunden selv. (Manuelt steg utenfor
+  vår automatikk.)
+- **Sti-prefiks** — send partneren til `/t/acme-foods/` på den
+  eksisterende portal-URL-en. Wouter-router-base settes automatisk.
+- **Query-parameter** — for dev/preview, bruk `?tenant=acme-foods`.
+
+### DNS-automatikk (Task #709)
+
+Auto-opprettelse skjer i `server/services/dns-provisioner.ts`. Hvilken
+leverandør som brukes velges via env:
+
+| Env                      | Verdi                                 |
+| ------------------------ | ------------------------------------- |
+| `DNS_PROVIDER`           | `cloudflare`, `vercel` eller `noop`   |
+| `PARTNER_SUBDOMAIN_BASE` | default: `partner.matrixcore.no`      |
+| `PARTNER_SUBDOMAIN_TARGET` | default: arver `FRONT_TARGET_CNAME` |
+| `CLOUDFLARE_API_TOKEN`   | API-token med `DNS:Edit` på sonen     |
+| `CLOUDFLARE_ZONE_ID`     | Zone-ID for partner-basisdomenet      |
+| `VERCEL_API_TOKEN`       | personal/team token med project-write |
+| `VERCEL_PROJECT_ID`      | portal-prosjektet                     |
+| `VERCEL_TEAM_ID`         | (valgfri) team-slug                   |
+
+Når `DNS_PROVIDER=noop` (eller kreds mangler) hopper vi bare over
+DNS-kallet og lar admin sette opp CNAME-en manuelt — det går ikke ut
+over front-opprettelsen. Re-trigging gjøres med
+`POST /api/admin/fronts/:id/dns-provision`.
+
+Status-endepunkt for admin-UI:
+`GET /api/admin/fronts/dns-provisioner/status` returnerer
+`{ provider, configured, sampleFqdn }`.
 
 ## Cookie-/sesjonshåndtering
 

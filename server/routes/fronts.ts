@@ -7,6 +7,12 @@ import { asyncHandler } from "./shared";
 import * as store from "../storage/fronts";
 import { invalidateFrontCache } from "../services/front-resolver";
 import { verifyDomainDns, enqueueSslIssuance, expectedRecordsFor, isValidHostname } from "../services/front-provisioning";
+import {
+  provisionPartnerSubdomain,
+  partnerSubdomainFor,
+  getConfiguredProvider,
+  isDnsProviderConfigured,
+} from "../services/dns-provisioner";
 import { buildBrandKitStream } from "../services/brand-kit-export";
 import { logger } from "../logger";
 import {
@@ -72,7 +78,104 @@ export function registerFrontsRoutes(app: Express): void {
     const parsed = insertFrontSchema.parse(req.body);
     const front = await store.createFront(parsed);
     invalidateFrontCache();
-    res.status(201).json(front);
+
+    // Task #709 — Auto-DNS: opprett `<slug>.partner.matrixcore.no` hos
+    // hosting-leverandøren samtidig som fronten lages. Selve opprettelsen
+    // tar ~1s (API-kall), DNS-propageringen følger etter (1-2 min). Vi
+    // venter ikke på propagering — kun på API-svaret. Hvis kallet feiler
+    // logger vi det på fronten og lar admin re-trigge senere; vi velter
+    // ALDRI selve front-opprettelsen.
+    let frontWithDns = front;
+    try {
+      const dns = await provisionPartnerSubdomain(parsed.slug);
+      const stamped: Record<string, unknown> = {
+        dns_subdomain: {
+          // `mismatch` regnes IKKE som done — admin må rette pekeren først.
+          done: dns.status === "created" || dns.status === "exists",
+          skipped: dns.status === "skipped",
+          completedAt: new Date().toISOString(),
+          data: {
+            provider: dns.provider,
+            status: dns.status,
+            fqdn: dns.fqdn,
+            target: dns.target,
+            recordId: dns.recordId,
+            error: dns.error,
+          },
+        },
+      };
+      const patched = await store.patchFrontProvisioning(front.id, stamped);
+      if (patched) frontWithDns = patched;
+
+      // Hvis DNS faktisk ble opprettet (eller fantes fra før), legg fqdn
+      // som host-alias på fronten slik at front-resolveren kan matche
+      // Host-headeren direkte uten å gå via subdomene-stripping. `mismatch`
+      // teller ikke — recorden peker feil sted.
+      if (dns.status === "created" || dns.status === "exists") {
+        const existingAliases = Array.isArray(frontWithDns.hostAliases) ? frontWithDns.hostAliases : [];
+        if (!existingAliases.includes(dns.fqdn)) {
+          const updated = await store.updateFront(front.id, {
+            hostAliases: [...existingAliases, dns.fqdn],
+          });
+          if (updated) frontWithDns = updated;
+          invalidateFrontCache(front.id);
+        }
+      }
+    } catch (err: unknown) {
+      // Beleilig sikkerhetsnett — provisionPartnerSubdomain kaster ikke,
+      // men patchFrontProvisioning kan feile (f.eks. DB-blip). Logg og
+      // fortsett — fronten er allerede opprettet.
+      logger.error("Fronts", "DNS-provisjonering feilet etter front-opprettelse", {
+        frontId: front.id,
+        slug: parsed.slug,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    res.status(201).json(frontWithDns);
+  }));
+
+  // Re-trigge DNS-provisjonering for en eksisterende front (idempotent —
+  // hvis recorden finnes hos leverandøren, returnerer vi status="exists").
+  app.post("/api/admin/fronts/:id/dns-provision", requireAdmin, asyncHandler(async (req, res) => {
+    const front = await store.getFrontById(req.params.id);
+    if (!front) return res.status(404).json({ error: "Front ikke funnet" });
+    const dns = await provisionPartnerSubdomain(front.slug);
+    await store.patchFrontProvisioning(front.id, {
+      dns_subdomain: {
+        done: dns.status === "created" || dns.status === "exists",
+        skipped: dns.status === "skipped",
+        completedAt: new Date().toISOString(),
+        data: {
+          provider: dns.provider,
+          status: dns.status,
+          fqdn: dns.fqdn,
+          target: dns.target,
+          recordId: dns.recordId,
+          error: dns.error,
+        },
+      },
+    });
+    if (dns.status === "created" || dns.status === "exists") {
+      const existingAliases = Array.isArray(front.hostAliases) ? front.hostAliases : [];
+      if (!existingAliases.includes(dns.fqdn)) {
+        await store.updateFront(front.id, {
+          hostAliases: [...existingAliases, dns.fqdn],
+        });
+        invalidateFrontCache(front.id);
+      }
+    }
+    res.json(dns);
+  }));
+
+  // Status på DNS-provisjoneringskonfigen (brukes av admin-UI for å vise om
+  // auto-DNS faktisk er aktivt eller om admin må gjøre det manuelt).
+  app.get("/api/admin/fronts/dns-provisioner/status", requireAdmin, asyncHandler(async (_req, res) => {
+    res.json({
+      provider: getConfiguredProvider(),
+      configured: isDnsProviderConfigured(),
+      sampleFqdn: partnerSubdomainFor("<slug>"),
+    });
   }));
 
   app.patch("/api/admin/fronts/:id", requireAdmin, asyncHandler(async (req, res) => {
