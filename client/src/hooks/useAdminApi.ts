@@ -48,6 +48,17 @@ export interface OrderStats {
   averageOrderValue: number;
   ordersBySource: { source: string; count: number; revenue: number }[];
   ordersByStatus: { status: string; count: number }[];
+  // Task #891 — forrige sammenlignbare vindu og %-delta. `previous` er null
+  // når forrige vindu mangler ordrer; deltaene er null når sammenligning
+  // ikke kan beregnes (UI faller tilbake til naken verdi).
+  previous?: {
+    totalOrders: number;
+    completedOrders: number;
+    cancelledOrders: number;
+    averageOrderValue: number;
+  } | null;
+  aovDeltaPct?: number | null;
+  cancelledDeltaPct?: number | null;
 }
 
 export interface OrderRow {

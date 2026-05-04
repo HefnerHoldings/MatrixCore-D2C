@@ -157,6 +157,14 @@ export interface IStorage {
     averageOrderValue: number;
     ordersBySource: { source: string; count: number; revenue: number }[];
     ordersByStatus: { status: string; count: number }[];
+    previous: {
+      totalOrders: number;
+      completedOrders: number;
+      cancelledOrders: number;
+      averageOrderValue: number;
+    } | null;
+    aovDeltaPct: number | null;
+    cancelledDeltaPct: number | null;
   }>;
 
   createFunnelEvent(event: InsertFunnelEvent): Promise<FunnelEvent>;

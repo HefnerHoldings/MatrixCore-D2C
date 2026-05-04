@@ -158,14 +158,21 @@ function PulseLineGraph({
 //   • Mobil: tap åpner, tap utenfor lukker (pointerdown-listener)
 // Skjermlesere får alltid teksten via en sr-only beskrivelse koblet med
 // `aria-describedby`, uavhengig av om popoveren er åpen eller ikke.
+//
+// Task #891 — `invertColors` snur fargekoden uten å endre pil-retningen.
+// Brukes på Kanselleringer i Pulse-toppen: pilen viser fortsatt om tallet
+// går opp eller ned, men fargen reflekterer at færre kanselleringer er
+// positivt (↓ grønn, ↑ rød).
 function DeltaArrow({
   deltaPct,
   previousLabel,
   testId,
+  invertColors = false,
 }: {
   deltaPct: number | null;
   previousLabel: string | null;
   testId: string;
+  invertColors?: boolean;
 }) {
   const wrapperRef = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
@@ -189,6 +196,7 @@ function DeltaArrow({
 
   if (deltaPct == null) return null;
   const isUp = deltaPct >= 0;
+  const isPositive = invertColors ? !isUp : isUp;
   const hasPrevious = previousLabel != null;
 
   return (
@@ -224,7 +232,7 @@ function DeltaArrow({
           }
         }}
         className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium tabular-nums rounded-sm cursor-help focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
-          isUp
+          isPositive
             ? "bg-emerald-100 text-emerald-800"
             : "bg-rose-100 text-rose-800"
         }`}
@@ -256,7 +264,7 @@ function DeltaArrow({
 }
 
 function MiniKPI({
-  label, value, sub, drillTo, onClick, testId, deltaPct, previousLabel,
+  label, value, sub, drillTo, onClick, testId, deltaPct, previousLabel, invertDeltaColors,
 }: {
   label: string;
   value: string;
@@ -271,6 +279,8 @@ function MiniKPI({
   // "Forrige 30d: 12 ordre / 540 sesjoner = 2.22 %". null skjuler tooltipen
   // (faller tilbake til "naken" pil med kun %-endringen i title).
   previousLabel?: string | null;
+  // Task #891 — for KPI-er der "ned" er bra (eks. Kanselleringer).
+  invertDeltaColors?: boolean;
 }) {
   // Task #892 — wrapperen er en <div role="button"> i stedet for <button>
   // slik at trend-pilen kan være sin egen fokuserbare popover-trigger uten
@@ -299,6 +309,7 @@ function MiniKPI({
           deltaPct={deltaPct ?? null}
           previousLabel={previousLabel ?? null}
           testId={`${testId}-delta`}
+          invertColors={invertDeltaColors}
         />
       </div>
       <div className="text-[11px] mt-1 text-slate-500">
@@ -503,6 +514,10 @@ export default function PulseToppen() {
             drillTo="Rapporter"
             onClick={goNav("rapport", "matrixcore")}
             testId="kpi-aov"
+            // Task #891 — vis kun trend når vi faktisk har en AOV i nåværende
+            // periode. Server returnerer null når forrige vindu mangler
+            // completed ordrer, så fallback til naken verdi skjer automatisk.
+            deltaPct={aov > 0 ? orderStats30.data?.aovDeltaPct ?? null : null}
           />
           {(() => {
             // Konverteringsrate-KPI bytter både visuelt uttrykk og drill-mål
@@ -623,6 +638,11 @@ export default function PulseToppen() {
             drillTo="Ordre"
             onClick={goNav("ordre", "nettbutikk")}
             testId="kpi-churn"
+            // Task #891 — invertert fargelogikk: færre kanselleringer (↓) er
+            // grønt, flere (↑) er rødt. Server returnerer null når forrige
+            // periode hadde 0 kanselleringer, så naken verdi vises der.
+            deltaPct={orderStats30.data?.cancelledDeltaPct ?? null}
+            invertDeltaColors
           />
         </div>
       </div>
