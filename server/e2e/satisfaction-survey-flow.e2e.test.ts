@@ -566,6 +566,201 @@ if (!HAS_DB) {
     }
   });
 
+  test("support /reply + /resolve logger 3 rader til kunde-tidslinjen + audit-spor", async () => {
+    // Task #886 — verifiserer at admin-survey-approvals-rutene faktisk lenker
+    // alle tre tråd-radene (initial handoff + utgående support-svar + lukket-
+    // notat) tilbake til samme survey_response.id slik at Kunde-Hub-
+    // tidslinjen kan rendre hele forløpet, og at survey_approval_audit får
+    // både `support_reply` og `resolve`.
+    assert.ok(surveyId && versionId);
+
+    // 1) Sett opp invitasjon + respons + queue-rad slik storefront-submit
+    //    gjør for en negativ besvarelse.
+    const { tokenId } = createSurveyToken();
+    const expiresAt = new Date(Date.now() + 30 * 86400_000);
+    const customerEmail = `e2e-reply+${Date.now()}@example.com`;
+    const [inv] = await db.insert(schema.surveyInvitations).values({
+      surveyId: surveyId!,
+      versionId: versionId!,
+      frontId: testFrontId,
+      customerEmail,
+      tokenId,
+      expiresAt,
+      status: "pending",
+    }).returning();
+    createdInvitationIds.push(inv.id);
+
+    const [response] = await db.insert(schema.surveyResponses).values({
+      surveyId: surveyId!,
+      versionId: versionId!,
+      invitationId: inv.id,
+      frontId: testFrontId,
+      starScores: { q_overall: 1 },
+      freeText: { q_improve: "Pakken kom i stykker." },
+      choices: {},
+    }).returning();
+    createdResponseIds.push(response.id);
+
+    const { ensureSurveyOfferTables } = await import("../services/survey-offers-ensure");
+    await ensureSurveyOfferTables();
+    const slaDueAt = new Date(Date.now() + 7 * 86400_000);
+    const [queueRow] = await db.insert(schema.surveyApprovalQueue).values({
+      offerId: null,
+      frontId: testFrontId,
+      kind: "support_followup",
+      subjectId: response.id,
+      slaDueAt,
+    }).returning();
+
+    // 2) Speil den initielle handoff-raden (slik storefront-submit gjør) så
+    //    vi etterpå kan telle 3 lenkede rader totalt.
+    const { storage } = await import("../storage");
+    await storage.createCommunicationLog({
+      channel: "support",
+      type: "survey_negative_followup",
+      recipientAddress: customerEmail,
+      recipientName: null,
+      senderAddress: "system@matrixcore",
+      subject: "Negativ tilfredshets-undersøkelse — krever oppfølging",
+      htmlContent: null,
+      textContent: "Pakken kom i stykker.",
+      status: "queued",
+      relatedEntityType: "survey_response",
+      relatedEntityId: response.id,
+      metadata: {
+        surveyId: surveyId!,
+        versionId: versionId!,
+        invitationId: inv.id,
+        frontId: testFrontId,
+      },
+    });
+
+    // 3) Mount admin-rutene med en stub-session som passerer requireAdmin.
+    const expressMod = await import("express");
+    const expressFn = (expressMod as { default?: typeof import("express") }).default ?? (expressMod as unknown as typeof import("express"));
+    const { registerAdminSurveyApprovalRoutes } = await import("../routes/admin-survey-approvals");
+    const app = expressFn();
+    app.use(expressFn.json());
+    app.use((req, _res, next) => {
+      (req as typeof req & { session?: Record<string, unknown> }).session = {
+        isAdmin: true,
+        userId: "test-admin",
+        role: "superadmin",
+        frontId: null,
+      };
+      next();
+    });
+    registerAdminSurveyApprovalRoutes(app as never);
+
+    const http = await import("node:http");
+    const server = http.createServer(app);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      // 4) POST /reply — utgående mal-svar. sendCustomerPortalEmail vil mest
+      //    sannsynlig returnere ok=false i test-miljø (ingen Resend-klient/
+      //    -mal), men ruten skal LIKEVEL skrive en communication_logs-rad
+      //    lenket til response.id.
+      const replyRes = await fetch(`${base}/api/admin/survey-approval-queue/${queueRow.id}/reply`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          templateType: "survey_followup_negative",
+          variables: { firstName: "Kunde" },
+        }),
+      });
+      assert.equal(replyRes.status, 200, `Forventet 200 fra /reply, fikk ${replyRes.status}`);
+      const replyJson = (await replyRes.json()) as { ok: boolean };
+      assert.equal(replyJson.ok, true);
+
+      // 5) POST /resolve — lukker saken med en gyldig årsak.
+      const resolveRes = await fetch(`${base}/api/admin/survey-approval-queue/${queueRow.id}/resolve`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          reason: "issue_resolved",
+          comment: "Sendt erstatning til kunden.",
+        }),
+      });
+      assert.equal(resolveRes.status, 200, `Forventet 200 fra /resolve, fikk ${resolveRes.status}`);
+      const resolveJson = (await resolveRes.json()) as { ok: boolean };
+      assert.equal(resolveJson.ok, true);
+
+      // 6) Verifiser tre communication_logs-rader lenket til samme
+      //    survey_response.id (initial handoff + utgående svar + lukket-notat).
+      const logs = await db
+        .select()
+        .from(schema.communicationLogs)
+        .where(and(
+          eq(schema.communicationLogs.relatedEntityType, "survey_response"),
+          eq(schema.communicationLogs.relatedEntityId, response.id),
+        ));
+      assert.equal(
+        logs.length,
+        3,
+        `Forventet 3 communication_logs-rader for response ${response.id}, fikk ${logs.length}: ${logs.map((l) => `${l.channel}/${l.type}`).join(", ")}`,
+      );
+
+      const types = logs.map((l) => l.type).sort();
+      assert.deepEqual(
+        types,
+        ["survey_followup_negative", "survey_negative_followup", "survey_negative_followup_resolved"],
+        `Forventet de tre typene (handoff, reply, resolved), fikk: ${types.join(", ")}`,
+      );
+
+      // Alle radene må peke på rett response.id (regresjons-vakt for at en
+      // fremtidig endring ikke glemmer å sette relatedEntityId).
+      for (const l of logs) {
+        assert.equal(l.relatedEntityType, "survey_response");
+        assert.equal(l.relatedEntityId, response.id);
+      }
+
+      // 7) Audit-tabellen må ha både `support_reply` og `resolve`.
+      const audit = await db
+        .select()
+        .from(schema.surveyApprovalAudit)
+        .where(eq(schema.surveyApprovalAudit.queueId, queueRow.id));
+      const actions = audit.map((a) => a.action).sort();
+      assert.ok(
+        actions.includes("support_reply"),
+        `Forventet audit action=support_reply, fikk: ${actions.join(", ")}`,
+      );
+      assert.ok(
+        actions.includes("resolve"),
+        `Forventet audit action=resolve, fikk: ${actions.join(", ")}`,
+      );
+
+      // Status på køen skal være "approved" (= loop lukket) etter /resolve.
+      const [finalRow] = await db
+        .select()
+        .from(schema.surveyApprovalQueue)
+        .where(eq(schema.surveyApprovalQueue.id, queueRow.id));
+      assert.equal(finalRow.status, "approved");
+    } finally {
+      // Best-effort opprydding — sletter logg-rader, audit-rader og kø-raden
+      // for denne test-kjøringen.
+      await db
+        .delete(schema.communicationLogs)
+        .where(and(
+          eq(schema.communicationLogs.relatedEntityType, "survey_response"),
+          eq(schema.communicationLogs.relatedEntityId, response.id),
+        ))
+        .catch(() => {});
+      await db
+        .delete(schema.surveyApprovalAudit)
+        .where(eq(schema.surveyApprovalAudit.queueId, queueRow.id))
+        .catch(() => {});
+      await db
+        .delete(schema.surveyApprovalQueue)
+        .where(eq(schema.surveyApprovalQueue.id, queueRow.id))
+        .catch(() => {});
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
   test("survey-token: opprett+verifiser round-trip", () => {
     const { tokenId, token } = createSurveyToken();
     assert.match(token, /^[a-f0-9]+\.[A-Za-z0-9_-]+$/);
