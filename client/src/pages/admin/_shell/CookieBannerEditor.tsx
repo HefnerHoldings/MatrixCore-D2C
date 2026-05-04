@@ -4,6 +4,7 @@
 // kan referere til hvilken banner-versjon kunden faktisk så.
 
 import { useState, useEffect, useMemo } from "react";
+import { useLocation, useSearch } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { NerveShell, innholdNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
 import { queryClient } from "@/lib/queryClient";
@@ -95,6 +96,20 @@ function emptyConfig(frontId: string | null): BannerConfig {
 export default function CookieBannerEditor() {
   const { toast } = useToast();
   const frontsQ = useFronts();
+  const [, setLocation] = useLocation();
+  const search = useSearch();
+  // Task #596 — kunde-detalj-skjermen lenker hit med `?customerId=…` slik
+  // at samtykke-historikken filtreres for én bestemt kunde direkte ved
+  // åpning. Filteret kan ryddes via "Vis alle"-knappen.
+  const initialCustomerId = useMemo(() => {
+    const params = new URLSearchParams(search);
+    return params.get("customerId") ?? "";
+  }, [search]);
+  const [customerFilter, setCustomerFilter] = useState<string>(initialCustomerId);
+  useEffect(() => {
+    setCustomerFilter(initialCustomerId);
+  }, [initialCustomerId]);
+
   const [selectedFrontId, setSelectedFrontId] = useState<string | "">("");
   // Task #588 — defaulter til "kun gjeldende" så rapport-bruk får et
   // dedupert bilde direkte. Toggles mellom isCurrent=true (default) og hele
@@ -108,13 +123,25 @@ export default function CookieBannerEditor() {
 
   // Task #588 — server-side filter på `is_current` + valgt front. URL-en er
   // del av query-key så filter-bytte invaliderer cachen riktig.
+  // Task #596 — `customerId` legges på når kunde-detalj-skjermen åpner
+  // dette panelet via deeplink.
   const consentsUrl = useMemo(() => {
     const params = new URLSearchParams();
     params.set("currentOnly", currentOnly ? "true" : "false");
     if (selectedFrontId) params.set("frontId", selectedFrontId);
+    if (customerFilter) params.set("customerId", customerFilter);
     params.set("limit", "200");
     return `/api/admin/cookie-banner/_/consents?${params.toString()}`;
-  }, [currentOnly, selectedFrontId]);
+  }, [currentOnly, selectedFrontId, customerFilter]);
+
+  function clearCustomerFilter() {
+    setCustomerFilter("");
+    // Fjern også query-paramen i URL slik at refresh ikke setter filteret tilbake.
+    const params = new URLSearchParams(search);
+    params.delete("customerId");
+    const qs = params.toString();
+    setLocation(qs ? `/admin/innhold/cmp?${qs}` : "/admin/innhold/cmp");
+  }
 
   // Task #595 — CSV-eksport bruker samme filter som tabellen, men ber om
   // høyere limit fordi revisor typisk vil ha hele utvalget. Tar med
@@ -374,6 +401,21 @@ export default function CookieBannerEditor() {
               ? `Front: ${(frontsQ.data ?? []).find((f) => f.id === selectedFrontId)?.name ?? selectedFrontId}`
               : "Front: alle (ingen filter)"}
           </span>
+          {customerFilter && (
+            <span
+              className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-0.5 flex items-center gap-1.5"
+              data-testid="text-consents-customer-filter"
+            >
+              Kunde: <span className="font-mono">{customerFilter.slice(0, 8)}</span>
+              <button
+                onClick={clearCustomerFilter}
+                className="text-emerald-700 hover:text-emerald-900 underline"
+                data-testid="btn-clear-customer-filter"
+              >
+                vis alle
+              </button>
+            </span>
+          )}
           <span className="ml-auto text-[11px] text-slate-500" data-testid="text-consents-count">
             {consents.length} rad{consents.length === 1 ? "" : "er"} vist
           </span>
@@ -397,7 +439,11 @@ export default function CookieBannerEditor() {
         {consentsQ.isLoading && <StateNote testId="state-consents-loading">Henter samtykker…</StateNote>}
         {consentsQ.isSuccess && consents.length === 0 && (
           <StateNote testId="state-consents-empty">
-            {currentOnly ? "Ingen gjeldende samtykker for valgt filter." : "Ingen samtykker logget ennå."}
+            {customerFilter
+              ? "Ingen samtykker registrert for denne kunden ennå."
+              : currentOnly
+                ? "Ingen gjeldende samtykker for valgt filter."
+                : "Ingen samtykker logget ennå."}
           </StateNote>
         )}
         {consents.length > 0 && (

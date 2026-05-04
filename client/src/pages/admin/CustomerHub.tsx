@@ -27,6 +27,7 @@ import {
   Clock,
   Activity,
   MessageSquare,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,6 +48,7 @@ import {
 } from "@/components/ui/dialog";
 import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
+import { useFronts } from "@/hooks/useAdminApi";
 import { AiMarkdown } from "@/components/admin/AiMarkdown";
 import { OrderDetailDialog } from "@/components/admin/OrdersTab-detail";
 import type { Order } from "@/components/admin/OrdersTab-types";
@@ -149,6 +151,20 @@ interface TimelineData {
     createdAt: string;
   }>;
   orders: CustomerOrder[];
+}
+
+// Task #596 — siste samtykke per front for kunden, hentet fra
+// `/api/admin/cookie-banner/_/consents?customerId=…&currentOnly=true`.
+interface ConsentRow {
+  id: string;
+  customerId: string | null;
+  visitorHash: string | null;
+  frontId: string | null;
+  purposes: Record<string, boolean>;
+  bannerVersion: number | null;
+  source: string;
+  isCurrent: boolean;
+  createdAt: string;
 }
 
 interface CommunicationLog {
@@ -425,6 +441,7 @@ function HubTabs({ active, onChange }: { active: HubTab; onChange: (t: HubTab) =
 function ProfileTab({ customer, addresses }: { customer: Customer; addresses: CustomerAddress[] }) {
   return (
     <div className="space-y-5" data-testid="panel-profile-tab">
+      <ActiveConsentsCard customerId={customer.id} />
       <div className="grid md:grid-cols-2 gap-5">
         <div className="border border-stone-200 bg-white p-5" data-testid="panel-customer-stats">
           <h3 className="text-sm font-medium text-stone-800 mb-3">Kundestatistikk</h3>
@@ -492,6 +509,149 @@ function Row({ label, value }: { label: string; value: string }) {
     <div className="flex justify-between items-center text-sm">
       <span className="text-stone-500">{label}</span>
       <span className="text-stone-800 font-medium">{value}</span>
+    </div>
+  );
+}
+
+// Task #596 — "Aktive samtykker"-widget. Henter siste isCurrent=true-rad
+// per front kunden har vært på via /api/admin/cookie-banner/_/consents
+// (endepunktet aksepterer customerId-filter siden Task #588). Kundeservice
+// kan dermed se "har kunden sagt ja til markedsføring?" uten å åpne CMP-
+// redaktøren — men "Se full historikk"-lenken sender dem dit med kunde-
+// filteret forhåndsutfylt om de trenger hele audit-loggen.
+function ActiveConsentsCard({ customerId }: { customerId: string }) {
+  const [, setLocation] = useLocation();
+  const frontsQ = useFronts();
+  const consentsUrl = `/api/admin/cookie-banner/_/consents?customerId=${encodeURIComponent(customerId)}&currentOnly=true&limit=50`;
+  const { data, isLoading, isError } = useQuery<{ consents: ConsentRow[] }>({
+    queryKey: ["customer-consents", customerId],
+    queryFn: () => apiRequest<{ consents: ConsentRow[] }>(consentsUrl),
+  });
+
+  // Endepunktet returnerer allerede kun isCurrent=true, men kunder kan ha
+  // én rad per front. Dedupliser defensivt på frontId og behold den
+  // nyeste createdAt om noe overlapper.
+  const byFront = useMemo(() => {
+    const map = new Map<string, ConsentRow>();
+    for (const c of data?.consents ?? []) {
+      const key = c.frontId ?? "__global__";
+      const existing = map.get(key);
+      if (!existing || new Date(c.createdAt).getTime() > new Date(existing.createdAt).getTime()) {
+        map.set(key, c);
+      }
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+  }, [data?.consents]);
+
+  const frontName = (id: string | null) => {
+    if (!id) return "Global";
+    return frontsQ.data?.find((f) => f.id === id)?.name ?? `Front ${id.slice(0, 8)}`;
+  };
+
+  const sourceLabel = (s: string) => {
+    switch (s) {
+      case "banner": return "banner";
+      case "preferences_modal": return "preferences";
+      case "admin_override": return "admin";
+      case "api": return "api";
+      default: return s;
+    }
+  };
+
+  const historyHref = `/admin/innhold/cmp?customerId=${encodeURIComponent(customerId)}`;
+
+  return (
+    <div className="border border-stone-200 bg-white p-5" data-testid="panel-active-consents">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
+          <ShieldCheck size={14} className="text-stone-600" /> Aktive samtykker
+          {byFront.length > 0 && (
+            <span className="text-xs text-stone-500 font-normal">({byFront.length} front{byFront.length === 1 ? "" : "er"})</span>
+          )}
+        </h3>
+        <button
+          type="button"
+          onClick={() => setLocation(historyHref)}
+          className="text-xs text-stone-600 hover:text-stone-900 flex items-center gap-1"
+          data-testid="link-consent-history"
+        >
+          Se full historikk <ExternalLink size={11} />
+        </button>
+      </div>
+
+      {isLoading && (
+        <div className="text-sm text-stone-500 italic" data-testid="loading-active-consents">
+          Henter samtykker…
+        </div>
+      )}
+
+      {isError && (
+        <div className="text-sm text-stone-500 italic" data-testid="error-active-consents">
+          Kunne ikke hente samtykker.
+        </div>
+      )}
+
+      {!isLoading && !isError && byFront.length === 0 && (
+        <p className="text-sm text-stone-500 italic" data-testid="empty-active-consents">
+          Ingen samtykker registrert for denne kunden ennå.
+        </p>
+      )}
+
+      {byFront.length > 0 && (
+        <div className="space-y-2">
+          {byFront.map((c) => {
+            const enabled = Object.entries(c.purposes ?? {})
+              .filter(([, v]) => v)
+              .map(([k]) => k);
+            const frontKey = c.frontId ?? "global";
+            return (
+              <div
+                key={c.id}
+                className="border border-stone-100 p-3"
+                data-testid={`row-active-consent-${frontKey}`}
+              >
+                <div className="flex items-center justify-between gap-3 mb-2">
+                  <span
+                    className="text-xs font-medium text-stone-700 flex items-center gap-1.5"
+                    data-testid={`text-consent-front-${frontKey}`}
+                  >
+                    <Globe size={11} className="text-stone-500" />
+                    {frontName(c.frontId)}
+                  </span>
+                  <span
+                    className="text-[11px] text-stone-500 shrink-0"
+                    data-testid={`text-consent-meta-${frontKey}`}
+                  >
+                    Oppdatert {formatDateTime(c.createdAt)} · kilde: {sourceLabel(c.source)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {enabled.length > 0 ? (
+                    enabled.map((k) => (
+                      <span
+                        key={k}
+                        className="px-2 py-0.5 bg-stone-100 text-stone-700 text-[11px] font-medium"
+                        data-testid={`pill-consent-${frontKey}-${k}`}
+                      >
+                        {k}
+                      </span>
+                    ))
+                  ) : (
+                    <span
+                      className="text-[11px] text-stone-500 italic"
+                      data-testid={`pill-consent-empty-${frontKey}`}
+                    >
+                      avvist alle
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
