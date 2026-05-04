@@ -4,10 +4,145 @@
 // aktive / brukt / utløpt, og lar support sende en helt ny invitasjon
 // manuelt for et utvalgt (kunde, produkt)-par.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
+
+interface CustomerOption {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+interface ProductOption {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+function customerLabel(c: CustomerOption): string {
+  const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim();
+  return name || c.email || c.phone || c.id.slice(0, 8);
+}
+
+function customerSubLabel(c: CustomerOption): string {
+  const parts = [c.email, c.phone].filter((v): v is string => !!v && v.trim().length > 0);
+  return parts.join(" · ");
+}
+
+function useDebounced<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(t);
+  }, [value, delayMs]);
+  return debounced;
+}
+
+interface AutocompleteProps<T> {
+  query: string;
+  setQuery: (s: string) => void;
+  selected: T | null;
+  setSelected: (t: T | null) => void;
+  results: T[];
+  isLoading: boolean;
+  placeholder: string;
+  renderLabel: (t: T) => string;
+  renderSub: (t: T) => string;
+  testIdPrefix: string;
+  inputWidth?: string;
+}
+
+function Autocomplete<T extends { id: string }>(props: AutocompleteProps<T>) {
+  const {
+    query, setQuery, selected, setSelected, results, isLoading,
+    placeholder, renderLabel, renderSub, testIdPrefix, inputWidth,
+  } = props;
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    function onClick(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, []);
+
+  if (selected) {
+    return (
+      <span
+        className="inline-flex items-center gap-2 px-2 py-1 mt-1 bg-cyan-50 border border-cyan-200 rounded text-[13px]"
+        data-testid={`${testIdPrefix}-chip`}
+      >
+        <span className="font-medium" data-testid={`${testIdPrefix}-chip-label`}>
+          {renderLabel(selected)}
+        </span>
+        {renderSub(selected) && (
+          <span className="text-slate-500">{renderSub(selected)}</span>
+        )}
+        <span className="text-slate-400 font-mono">#{selected.id.slice(0, 6)}</span>
+        <button
+          type="button"
+          onClick={() => { setSelected(null); setQuery(""); }}
+          className="ml-1 text-slate-500 hover:text-red-600"
+          aria-label="Fjern valg"
+          data-testid={`${testIdPrefix}-clear`}
+        >
+          ×
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <div ref={containerRef} className="relative mt-1" style={{ width: inputWidth ?? "18rem" }}>
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        placeholder={placeholder}
+        className="w-full px-2 py-1.5 border rounded text-sm"
+        data-testid={`${testIdPrefix}-input`}
+      />
+      {open && query.trim().length > 0 && (
+        <div
+          className="absolute z-20 mt-1 w-full max-h-64 overflow-auto bg-white border rounded shadow"
+          data-testid={`${testIdPrefix}-list`}
+        >
+          {isLoading && (
+            <div className="px-3 py-2 text-[12px] text-slate-500" data-testid={`${testIdPrefix}-loading`}>
+              Søker …
+            </div>
+          )}
+          {!isLoading && results.length === 0 && (
+            <div className="px-3 py-2 text-[12px] text-slate-500" data-testid={`${testIdPrefix}-empty`}>
+              Ingen treff.
+            </div>
+          )}
+          {!isLoading && results.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => { setSelected(r); setOpen(false); }}
+              className="w-full text-left px-3 py-2 text-[13px] hover:bg-slate-50 border-b last:border-b-0"
+              data-testid={`${testIdPrefix}-option-${r.id}`}
+            >
+              <div className="font-medium">{renderLabel(r)}</div>
+              {renderSub(r) && <div className="text-[11px] text-slate-500">{renderSub(r)}</div>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const accent = ACCENTS.cyan;
 const nav = nettbutikkNav("rebestillings-invitasjoner");
@@ -73,8 +208,29 @@ export default function RebestillingsInvitasjoner() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [feedbackKind, setFeedbackKind] = useState<"ok" | "err">("ok");
-  const [draftCustomerId, setDraftCustomerId] = useState("");
-  const [draftProductId, setDraftProductId] = useState("");
+  const [customerQuery, setCustomerQuery] = useState("");
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerOption | null>(null);
+  const [productQuery, setProductQuery] = useState("");
+  const [selectedProduct, setSelectedProduct] = useState<ProductOption | null>(null);
+
+  const debouncedCustomerQuery = useDebounced(customerQuery, 200);
+  const debouncedProductQuery = useDebounced(productQuery, 200);
+
+  const customerSearch = useQuery<CustomerOption[]>({
+    queryKey: ["admin", "customers", "autocomplete", debouncedCustomerQuery],
+    queryFn: () => fetchJson<CustomerOption[]>(
+      `/api/admin/customers?limit=10&search=${encodeURIComponent(debouncedCustomerQuery)}`,
+    ),
+    enabled: !selectedCustomer && debouncedCustomerQuery.trim().length > 0,
+  });
+
+  const productSearch = useQuery<ProductOption[]>({
+    queryKey: ["admin", "products", "autocomplete", debouncedProductQuery],
+    queryFn: () => fetchJson<ProductOption[]>(
+      `/api/admin/products?limit=10&search=${encodeURIComponent(debouncedProductQuery)}`,
+    ),
+    enabled: !selectedProduct && debouncedProductQuery.trim().length > 0,
+  });
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams();
@@ -128,13 +284,21 @@ export default function RebestillingsInvitasjoner() {
   });
 
   function handleManualSend() {
-    const cid = draftCustomerId.trim();
-    const pid = draftProductId.trim();
-    if (!cid || !pid) {
-      showFeedback("Fyll inn både kunde-ID og produkt-ID.", "err");
+    if (!selectedCustomer || !selectedProduct) {
+      showFeedback("Velg både kunde og produkt.", "err");
       return;
     }
-    sendMutation.mutate({ customerId: cid, productId: pid });
+    sendMutation.mutate(
+      { customerId: selectedCustomer.id, productId: selectedProduct.id },
+      {
+        onSuccess: () => {
+          setSelectedCustomer(null);
+          setSelectedProduct(null);
+          setCustomerQuery("");
+          setProductQuery("");
+        },
+      },
+    );
   }
 
   function handleResend(row: InvitationRow) {
@@ -163,29 +327,39 @@ export default function RebestillingsInvitasjoner() {
 
       <div className="mb-4">
         <Card title="Send manuell invitasjon">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="text-[12px] flex flex-col">
-              Kunde-ID
-              <input
-                type="text"
-                value={draftCustomerId}
-                onChange={(e) => setDraftCustomerId(e.target.value)}
-                placeholder="UUID"
-                className="mt-1 px-2 py-1.5 border rounded text-sm font-mono w-72"
-                data-testid="input-customer-id"
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="text-[12px] flex flex-col">
+              <span>Kunde</span>
+              <Autocomplete<CustomerOption>
+                query={customerQuery}
+                setQuery={setCustomerQuery}
+                selected={selectedCustomer}
+                setSelected={setSelectedCustomer}
+                results={customerSearch.data ?? []}
+                isLoading={customerSearch.isFetching}
+                placeholder="Søk på navn, e-post eller telefon"
+                renderLabel={customerLabel}
+                renderSub={customerSubLabel}
+                testIdPrefix="customer"
+                inputWidth="20rem"
               />
-            </label>
-            <label className="text-[12px] flex flex-col">
-              Produkt-ID
-              <input
-                type="text"
-                value={draftProductId}
-                onChange={(e) => setDraftProductId(e.target.value)}
-                placeholder="UUID"
-                className="mt-1 px-2 py-1.5 border rounded text-sm font-mono w-72"
-                data-testid="input-product-id"
+            </div>
+            <div className="text-[12px] flex flex-col">
+              <span>Produkt</span>
+              <Autocomplete<ProductOption>
+                query={productQuery}
+                setQuery={setProductQuery}
+                selected={selectedProduct}
+                setSelected={setSelectedProduct}
+                results={productSearch.data ?? []}
+                isLoading={productSearch.isFetching}
+                placeholder="Søk på navn eller slug"
+                renderLabel={(p) => p.name}
+                renderSub={(p) => p.slug}
+                testIdPrefix="product"
+                inputWidth="20rem"
               />
-            </label>
+            </div>
             <button
               type="button"
               onClick={handleManualSend}

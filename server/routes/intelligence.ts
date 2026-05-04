@@ -217,7 +217,14 @@ export function registerIntelligenceRoutes(app: Express) {
   app.get("/api/admin/products", requireAdmin, async (req, res) => {
     try {
       const limit = clampInt(req.query.limit as string | undefined, 100, 1, 500);
-      const rows = await db.select().from(products).orderBy(desc(products.updatedAt)).limit(limit);
+      const search = String(req.query.search ?? "").trim();
+      const baseQuery = db.select().from(products);
+      const rows = search.length > 0
+        ? await baseQuery.where(or(
+            sql`${products.name} ILIKE ${"%" + search + "%"}`,
+            sql`${products.slug} ILIKE ${"%" + search + "%"}`,
+          )).orderBy(desc(products.updatedAt)).limit(limit)
+        : await baseQuery.orderBy(desc(products.updatedAt)).limit(limit);
       res.json(rows);
     } catch (error) {
       console.error("Get products error:", error);
