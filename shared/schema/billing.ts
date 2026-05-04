@@ -478,6 +478,21 @@ export const consentLog = pgTable("consent_log", {
   index("consent_log_front_idx").on(table.frontId),
   index("consent_log_created_idx").on(table.createdAt),
   index("consent_log_current_idx").on(table.isCurrent),
+  // Task #594 — Partielle unique-indekser som håndhever "én current
+  // rad per identitet+front" på databasenivå. Disse fantes tidligere
+  // bare i migrasjon `0010_consent_log_is_current.sql`, så miljøer som
+  // bruker `db:push` (test-DB-en, friske preview-environments) hadde
+  // ingen DB-side beskyttelse mot duplikate is_current=true-rader.
+  // Helperen `recordConsent` baserte seg på dem som "siste forsvars-
+  // linje" hvis to skriv kjørte parallelt — uten dem kan en race
+  // produsere flere current-rader. Speilet i CRD-formatet i
+  // migrasjonen (COALESCE(front_id, '') for å håndtere NULL-front).
+  uniqueIndex("consent_log_current_customer_unique")
+    .on(table.customerId, sql`COALESCE(${table.frontId}, '')`)
+    .where(sql`is_current = true AND customer_id IS NOT NULL`),
+  uniqueIndex("consent_log_current_visitor_unique")
+    .on(table.visitorHash, sql`COALESCE(${table.frontId}, '')`)
+    .where(sql`is_current = true AND customer_id IS NULL AND visitor_hash IS NOT NULL`),
 ]);
 
 export const insertConsentLogSchema = createInsertSchema(consentLog).omit({
