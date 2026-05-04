@@ -45,6 +45,7 @@ function fullSideUrl(r: ProduktRecord) {
   return `${import.meta.env.BASE_URL}preview/admin-nerve-variants/ProduktDetalj?id=${encodeURIComponent(r.sku)}`;
 }
 
+
 export function ProduktDetaljDrawerOverlay({ onClose, record }: { onClose: () => void; record?: ProduktRecord }) {
   useEscClose(onClose);
   const r: ProduktRecord = record ?? standardRecord;

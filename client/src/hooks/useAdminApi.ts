@@ -149,6 +149,66 @@ export function useProductStats() {
   });
 }
 
+export interface ProductImageRow {
+  id: string;
+  productId: string;
+  url: string;
+  alt: string | null;
+  isPrimary: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export function useProductImages(productId: string | null | undefined) {
+  const url = productId ? `/api/admin/products/${productId}/images` : "";
+  return useQuery<ProductImageRow[]>({
+    queryKey: [url],
+    queryFn: async () => {
+      const data = await fetchJson<{ images: ProductImageRow[] }>(url);
+      return data.images;
+    },
+    enabled: !!productId,
+  });
+}
+
+function invalidateProductImages(qc: ReturnType<typeof useQueryClient>, productId: string) {
+  qc.invalidateQueries({ queryKey: [`/api/admin/products/${productId}/images`] });
+  qc.invalidateQueries({ queryKey: ["/api/admin/products"] });
+}
+
+export function useAddProductImage(productId: string) {
+  const qc = useQueryClient();
+  return useMutation<ProductImageRow, Error, { url: string; alt?: string | null; isPrimary?: boolean; sortOrder?: number }>({
+    mutationFn: async (body) => {
+      const res = await apiRequest("POST", `/api/admin/products/${productId}/images`, body);
+      return res.json();
+    },
+    onSuccess: () => invalidateProductImages(qc, productId),
+  });
+}
+
+export function useSetPrimaryProductImage(productId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, Error, string>({
+    mutationFn: async (imageId) => {
+      const res = await apiRequest("PUT", `/api/admin/products/${productId}/images/${imageId}/primary`);
+      return res.json();
+    },
+    onSuccess: () => invalidateProductImages(qc, productId),
+  });
+}
+
+export function useDeleteProductImage(productId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, Error, string>({
+    mutationFn: async (imageId) => {
+      const res = await apiRequest("DELETE", `/api/admin/products/${productId}/images/${imageId}`);
+      return res.json();
+    },
+    onSuccess: () => invalidateProductImages(qc, productId),
+  });
+}
+
 export interface ProductDetailInventory {
   sku: string;
   stockQuantity: number;
