@@ -267,7 +267,10 @@ export function createStorefrontApp(
 // (Task #575) og bare restarte storefront-prosessen — uten å SSH-e inn
 // for å bytte env. Eksplisitt env-satt verdi vinner alltid (drift kan
 // fortsatt overstyre lokalt om bootstrappen henger eller er ute).
-async function bootstrapDeployConfig(): Promise<{
+//
+// Eksportert (Task #902) slik at tester kan verifisere prioriterings-
+// rekkefølgen (env vinner over bootstrap, fallback ved fetch-feil).
+export async function bootstrapDeployConfig(): Promise<{
   adminBaseUrl: string;
   frontSlug: string;
   distDir?: string;
