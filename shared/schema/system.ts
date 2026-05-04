@@ -97,9 +97,11 @@ export const productReviews = pgTable("product_reviews", {
   // Task #622 — Stable join key fra anmeldelse → produkt for storefront-
   // aggregeringen (stjerne-snitt per produkt). Vi lagrer slug (ikke
   // productId) fordi review-skjemaet historisk har brukt slug, og
-  // produkter kan endre id ved re-import. Nullable for bakover-
-  // kompatibilitet med eksisterende rader; storefront-aggregatoren
-  // faller tilbake på order_items.productSlug når kolonnen er NULL.
+  // produkter kan endre id ved re-import. Forblir nullable: Task #1050
+  // har backfilt eldre rader der ordren entydig peker på ett produkt,
+  // men anmeldelser knyttet til multi-produkt-ordrer (eller helt uten
+  // orderId) kan fortsatt være NULL og inngår da ikke i per-produkt-
+  // aggregatet.
   productSlug: text("product_slug"),
   customerEmail: text("customer_email").notNull(),
   customerName: text("customer_name").notNull(),

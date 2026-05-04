@@ -13,14 +13,13 @@
 // og kontrakten påvirkes ikke.
 
 import { db } from "../db";
-import { and, eq, asc, desc, isNull, or, lte, gt, sql, inArray } from "drizzle-orm";
+import { and, eq, asc, desc, isNull, isNotNull, or, lte, gt, sql, inArray } from "drizzle-orm";
 import {
   products,
   productImages,
   productInventory,
   productEconomics,
   productReviews,
-  orderItems,
   subscriptionCampaigns,
   campaignLandingPages,
   campaignLandingBlocks,
@@ -69,10 +68,11 @@ export interface StorefrontProduct {
   // `imageUrl`/`imageAlt` peker på `gallery[0]` når listen er ikke-tom.
   gallery: ProductImageMeta[];
   // Task #622 — `rating` rapporteres når det finnes minst én godkjent
-  // anmeldelse som kan attributeres til produktet (via
-  // `product_reviews.product_slug` eller via `order_items` for gamle
-  // rader uten slug). Når ingen anmeldelser finnes er feltet null —
-  // kontrakten lar storefront-fronten skille mellom "ingen data" og
+  // anmeldelse som kan attributeres til produktet via
+  // `product_reviews.product_slug`. Eldre rader uten slug er backfilt
+  // av Task #1050 (`backfillReviewProductSlugs`) der ordren entydig
+  // peker på ett produkt. Når ingen anmeldelser finnes er feltet null
+  // — kontrakten lar storefront-fronten skille mellom "ingen data" og
   // "0/5 stjerner".
   rating: StorefrontProductRating | null;
 }
@@ -139,20 +139,16 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
   return result;
 }
 
-// Task #622 — Per-produkt stjerne-aggregat.
+// Task #622 / #1050 — Per-produkt stjerne-aggregat.
 //
 // Vi vil ha `{ average, count }` per produkt-slug for kun *godkjente*
-// anmeldelser. Anmeldelses-tabellen har ikke historisk hatt en
-// productId/slug-kolonne, så vi bruker to kilder samtidig og COALESCE-er:
-//
-//   1) `product_reviews.product_slug` — settes for nye anmeldelser
-//      som kommer inn med en eksplisitt produkt-tilknytning.
-//   2) `order_items.product_slug` — for eldre anmeldelser uten slug-
-//      kolonne hentes slugen fra ordren anmeldelsen viser til. Når
-//      ordren har flere linjer attribueres anmeldelsen til hver av
-//      dem (samme effektive vekt som om kunden anmeldte hver linje
-//      separat). Dette er den samme bro-tabellen som diskutert i
-//      task-beskrivelsen.
+// anmeldelser. `product_reviews.product_slug` settes nå direkte når
+// nye anmeldelser kommer inn (med eksplisitt produkt-tilknytning), og
+// gamle rader er backfilt av `backfillReviewProductSlugs` (Task #1050)
+// der ordren entydig peker på ett produkt. Vi leser derfor direkte fra
+// kolonnen — den tidligere COALESCE-grenen mot `order_items` er
+// fjernet, både for å droppe en unødig join per request og fordi den
+// dupliserte samme review på multi-linje-ordrer.
 //
 // Vi bruker SQL-aggregat så vi unngår å pull ned hele review-tabellen
 // per request. Resultatet caches per request via `getRatingAggregates`
@@ -161,23 +157,19 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
 async function getRatingAggregates(slugs: string[]): Promise<Map<string, StorefrontProductRating>> {
   const out = new Map<string, StorefrontProductRating>();
   if (slugs.length === 0) return out;
-  // Effektiv slug = COALESCE(productReviews.productSlug, orderItems.productSlug).
-  // LEFT JOIN på orderItems via orderId så vi ikke mister anmeldelser
-  // som har productSlug satt direkte (orderId kan være NULL).
-  const effectiveSlug = sql<string>`COALESCE(${productReviews.productSlug}, ${orderItems.productSlug})`;
   const rows = await db
     .select({
-      slug: effectiveSlug,
+      slug: productReviews.productSlug,
       avg: sql<string>`AVG(${productReviews.rating})::text`,
       cnt: sql<string>`COUNT(*)::text`,
     })
     .from(productReviews)
-    .leftJoin(orderItems, eq(orderItems.orderId, productReviews.orderId))
     .where(and(
       eq(productReviews.status, "approved"),
-      inArray(effectiveSlug, slugs),
+      isNotNull(productReviews.productSlug),
+      inArray(productReviews.productSlug, slugs),
     ))
-    .groupBy(effectiveSlug);
+    .groupBy(productReviews.productSlug);
   for (const r of rows) {
     if (!r.slug) continue;
     const count = Number(r.cnt);

@@ -443,6 +443,24 @@ export async function registerRoutes(
     logger.error("Fronts", "ensureDefaultFront failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
+  // Task #1050 — Backfill `product_reviews.product_slug` for gamle rader
+  // der ordren entydig peker på ett produkt. Idempotent (UPDATE ... WHERE
+  // product_slug IS NULL), så gjentatte oppstart er no-op etter første
+  // vellykkede kjøring. Lar storefront-aggregatoren lese slugen direkte
+  // i stedet for å COALESCE-e mot `order_items` per request.
+  try {
+    const { backfillReviewProductSlugs } = await import("./services/review-product-slug-backfill");
+    const { updated, remainingNull } = await backfillReviewProductSlugs();
+    if (updated > 0 || remainingNull > 0) {
+      logger.info(
+        "Reviews",
+        `Backfilled product_slug på ${updated} anmeldelse(r); ${remainingNull} rader uten slug gjenstår (multi-produkt-ordre eller mangler order_id)`,
+      );
+    }
+  } catch (err: unknown) {
+    logger.error("Reviews", "backfillReviewProductSlugs failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
   // Task #480 — EN-GANG backfill av front_users for eksisterende admin/superadmin.
   // Beskyttet av system_settings-flagg (`front_users_backfill_done_at`) slik at
   // re-oppstart ikke kan eskalere senere opprettede viewer/editor/marketer
