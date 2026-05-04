@@ -3,7 +3,14 @@ import { WordmarkRule } from "../matrixcore-logos/WordmarkRule";
 import HjelpTour from "./_HjelpTour";
 import FrontProvisioningWizard from "./FrontProvisioningWizard";
 import { NotifPanel, useNotifUnreadCount } from "./NotifPanel";
-import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
+import {
+  useSidebarCounts,
+  useGlobalSearch,
+  type SidebarHubKey,
+  type GlobalSearchCustomer,
+  type GlobalSearchOrder,
+  type GlobalSearchArticle,
+} from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
 import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureToggle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -745,8 +752,22 @@ const SOURCES: { key: string; label: string; sub: string; status: SourceStatus; 
   { key: "twilio",   label: "Twilio (SMS)",  sub: "OTP + varsler · 432 sendt",             status: "ok",   mark: "T", markBg: "#F22F46" },
 ];
 
-export type PaletteItem = { id: string; label: string; sub?: string; shortcut?: string; hub?: HubKey; kind: "page" | "action" | "customer"; customerId?: string };
-const PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
+export type PaletteItem = {
+  id: string;
+  label: string;
+  sub?: string;
+  shortcut?: string;
+  hub?: HubKey;
+  kind: "page" | "action" | "customer" | "order" | "article";
+  customerId?: string;
+  /**
+   * Task #802 — direkte URL for dynamiske treff (kunde-/ordre-/artikkel-rader
+   * fra `useGlobalSearch`). Når satt, ruter `useAdminPaletteSelect` rett til
+   * URL-en istedet for å bruke kind-spesifikk fallback.
+   */
+  href?: string;
+};
+const STATIC_PALETTE_GROUPS: { group: string; items: PaletteItem[] }[] = [
   { group: "Nylig", items: [
     { id: "p-butikk",  label: "Dashboard",       sub: "Nettbutikk · Hovedoversikt",         shortcut: "⌘1", hub: "nettbutikk", kind: "page" },
     { id: "p-gen-ko",  label: "Generering-kø",   sub: "Innholds-studio · 14 i kø",          shortcut: "⌘2", hub: "innhold",    kind: "page" },
@@ -1105,15 +1126,102 @@ export function NerveShell({
     brand:   effectiveWorkspaces.filter((w) => w.kind === "brand").length,
   };
 
-  // Flat palette list filtered by query
-  const flatPalette: { groupLabel: string; item: PaletteItem }[] = [];
-  PALETTE_GROUPS.forEach((g) => {
-    g.items.forEach((it) => {
-      if (!paletteQuery || (it.label + " " + (it.sub || "")).toLowerCase().includes(paletteQuery.toLowerCase())) {
-        flatPalette.push({ groupLabel: g.group, item: it });
-      }
-    });
+  // Task #802 — debounce paletteQuery slik at vi ikke spammer
+  // /api/admin/search ved hvert tastetrykk. Speiler 50ms-debouncen som
+  // KommandoPalett.tsx bruker for fullskjerm-versjonen.
+  const [paletteDebounced, setPaletteDebounced] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setPaletteDebounced(paletteQuery.trim()), 50);
+    return () => clearTimeout(t);
+  }, [paletteQuery]);
+
+  // Live globalt søk når paletten er åpen og brukeren har skrevet ≥2 tegn.
+  // Hooken er selv enabled-gated på denne grensen, så vi unngår tomme kall.
+  const paletteSearch = useGlobalSearch(paletteOpen ? paletteDebounced : "");
+  const paletteSearchHits = paletteSearch.data;
+  // Klamp markert rad til 0 når søk-resultatene endrer seg slik at ↑↓
+  // ikke står på en rad som ble fjernet av en nyere respons.
+  useEffect(() => {
+    setPaletteIdx(0);
+  }, [paletteDebounced, paletteSearchHits]);
+
+  const customerNameFor = (c: GlobalSearchCustomer): string => {
+    const name = `${c.firstName ?? ""} ${c.lastName ?? ""}`.trim();
+    return name || c.email || c.phone || "Ukjent kunde";
+  };
+  const orderNameFor = (o: GlobalSearchOrder): string => {
+    const name = `${o.firstName ?? ""} ${o.lastName ?? ""}`.trim();
+    return name || o.email || o.phone || "Ukjent kunde";
+  };
+  const fmtNok = (n: number): string => `kr ${Math.round(n).toLocaleString("nb-NO")}`;
+
+  const customerToPaletteItem = (c: GlobalSearchCustomer): PaletteItem => ({
+    id: `cust-${c.id}`,
+    label: customerNameFor(c),
+    sub: `${c.totalOrders} ordre · ${fmtNok(c.totalRevenue || 0)}${c.rfmSegment ? ` · ${c.rfmSegment}` : ""}`,
+    kind: "customer",
+    customerId: c.id,
   });
+  const orderToPaletteItem = (o: GlobalSearchOrder): PaletteItem => {
+    const ordreNr = o.wooOrderId ? `#${o.wooOrderId}` : `#${o.id.slice(0, 6)}`;
+    return {
+      id: `ord-${o.id}`,
+      label: `Ordre ${ordreNr}`,
+      sub: `${orderNameFor(o)} · ${fmtNok(o.orderValue || 0)} · ${o.status}`,
+      kind: "order",
+      hub: "nettbutikk",
+      href: `/admin/nettbutikk/ordre?focus=${encodeURIComponent(o.id)}`,
+    };
+  };
+  const articleToPaletteItem = (a: GlobalSearchArticle): PaletteItem => ({
+    id: `art-${a.id}`,
+    label: a.title || a.slug,
+    sub: `Artikkel · ${a.status}${a.publishedAt ? " · publisert" : ""}${a.category ? ` · ${a.category}` : ""}`,
+    kind: "article",
+    hub: "innhold",
+    href: `/admin/artikkel/${a.id}`,
+  });
+
+  // Flat palette list — dynamiske live-treff når brukeren søker, ellers
+  // de statiske side-/handlings-gruppene som "tomt søk"-visning.
+  const flatPalette = useMemo<{ groupLabel: string; item: PaletteItem }[]>(() => {
+    const out: { groupLabel: string; item: PaletteItem }[] = [];
+    const q = paletteDebounced.toLowerCase();
+    if (paletteDebounced.length >= 2) {
+      const customers = paletteSearchHits?.customers ?? [];
+      const orders = paletteSearchHits?.orders ?? [];
+      const articles = paletteSearchHits?.articles ?? [];
+      customers.slice(0, 5).forEach((c) =>
+        out.push({ groupLabel: "Kunder", item: customerToPaletteItem(c) }),
+      );
+      orders.slice(0, 5).forEach((o) =>
+        out.push({ groupLabel: "Ordrer", item: orderToPaletteItem(o) }),
+      );
+      articles.slice(0, 5).forEach((a) =>
+        out.push({ groupLabel: "Artikler", item: articleToPaletteItem(a) }),
+      );
+      // Behold matchende statiske handlinger/sider som sekundære treff slik
+      // at brukeren fortsatt kan hoppe til Hubs eller utløse handlinger
+      // mens de skriver et søk (f.eks. "kampanje" → "Lansér kampanje").
+      STATIC_PALETTE_GROUPS.forEach((g) => {
+        g.items.forEach((it) => {
+          if ((it.label + " " + (it.sub || "")).toLowerCase().includes(q)) {
+            out.push({ groupLabel: g.group, item: it });
+          }
+        });
+      });
+      return out;
+    }
+    // Tomt/for kort søk → vis statiske grupper (Nylig, Hubs, Handlinger).
+    STATIC_PALETTE_GROUPS.forEach((g) => {
+      g.items.forEach((it) => {
+        if (!paletteQuery || (it.label + " " + (it.sub || "")).toLowerCase().includes(q)) {
+          out.push({ groupLabel: g.group, item: it });
+        }
+      });
+    });
+    return out;
+  }, [paletteDebounced, paletteQuery, paletteSearchHits]);
 
   // Keyboard: ⌘K toggles palette globally, Esc closes any open overlay,
   // ↑↓ navigates palette items, Enter selects, Tab is trapped inside palette.
@@ -2322,16 +2430,19 @@ export function NerveShell({
                 type="text"
                 value={paletteQuery}
                 onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIdx(0); }}
-                placeholder="Søk eller hopp til…"
+                placeholder="Søk i kunder, ordrer, artikler …"
                 className="flex-1 bg-transparent text-[14px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none font-mono"
                 data-testid="input-palette-query"
               />
+              {paletteSearch.isFetching && paletteDebounced.length >= 2 && (
+                <span className="text-[9px] font-mono text-zinc-500" data-testid="status-palette-loading">søker…</span>
+              )}
               <kbd className="text-[9px] font-mono text-zinc-400 bg-white/[0.06] rounded px-1.5 py-0.5 leading-none" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)" }}>esc</kbd>
             </div>
 
             <div className="max-h-[55vh] overflow-y-auto py-2">
               {flatPalette.length === 0 && (
-                <div className="px-4 py-8 text-center">
+                <div className="px-4 py-8 text-center" data-testid="empty-palette-no-results">
                   <div className="text-[12px] text-zinc-400">Ingen treff for «{paletteQuery}»</div>
                   <div className="text-[10px] text-zinc-600 mt-1 font-mono">Prøv: «kampanje», «kunde», «ny ordre»</div>
                 </div>
@@ -2345,7 +2456,11 @@ export function NerveShell({
                   lastGroup = groupLabel;
                   const active = runningIdx === paletteIdx;
                   const hubColor = item.hub ? HUBS.find((h) => h.key === item.hub)?.color : undefined;
-                  const kindIcon = item.kind === "action" ? "+" : item.kind === "customer" ? "○" : "→";
+                  const kindIcon =
+                    item.kind === "action" ? "+" :
+                    item.kind === "customer" ? "○" :
+                    item.kind === "order" ? "#" :
+                    item.kind === "article" ? "¶" : "→";
                   return (
                     <div key={item.id}>
                       {showHeader && (

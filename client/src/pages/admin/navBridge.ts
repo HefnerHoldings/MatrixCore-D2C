@@ -348,6 +348,13 @@ export function useAdminPaletteSelect() {
   const hubStripSelect = useAdminHubStripSelect();
   return useCallback(
     (item: PaletteItem) => {
+      // Task #802 — dynamiske treff fra `useGlobalSearch` (ordre/artikkel)
+      // har en ferdig URL. Ruter direkte slik at vi slipper kind-spesifikk
+      // fallback-logikk for hver nye type.
+      if (item.href) {
+        setLocation(item.href);
+        return;
+      }
       // "page" med hub: rut via samme hub-strip-mapping for konsistens
       if (item.kind === "page" && item.hub) {
         hubStripSelect(item.hub);

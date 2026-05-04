@@ -28,6 +28,7 @@ vi.mock("../../matrixcore-logos/WordmarkRule", () => ({
 }));
 vi.mock("@/hooks/useAdminApi", () => ({
   useSidebarCounts: () => ({ counts: {}, isError: false, isLoading: false }),
+  useGlobalSearch: () => ({ data: undefined, isFetching: false }),
 }));
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: () => {}, dismiss: () => {} }),
