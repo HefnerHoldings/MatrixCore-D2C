@@ -222,6 +222,13 @@ interface MonitorRunSummary {
 // vindu (default 7 dager) og returnerer telling, snitt-varighet og
 // siste friskmeldingstidspunkt. Mapping-info hentes fra
 // `webhook_mappings` og er null for orphan-rader.
+//
+// Task #1013 — når includeAcked er PÅ slår serveren også inn aktive
+// ack'ede alarmer fra `connector_mapping_alerts`. `status` forteller om
+// raden bygger på en aktiv ack'et alarm ("kvittert") eller utelukkende
+// på friskmeldt historikk ("friskmeldt"). `lastResolvedAt` er null når
+// raden kun har en aktiv ack-alarm (mappingen er aldri friskmeldt i
+// vinduet), og `lastEventAt` brukes som visningssikker fallback.
 interface RecurringAlertItem {
   mappingId: string;
   connectorId: string;
@@ -230,8 +237,13 @@ interface RecurringAlertItem {
   targetEvent: string | null;
   isActive: boolean | null;
   alertCount: number;
+  resolvedCount: number;
+  ackedCount: number;
   avgDurationMs: number;
-  lastResolvedAt: string;
+  lastResolvedAt: string | null;
+  ackedAt: string | null;
+  lastEventAt: string;
+  status: "friskmeldt" | "kvittert";
 }
 
 // Task #989 — én rad i historikken over friskmeldte mapping-alarmer.
@@ -1114,10 +1126,11 @@ function MappingHealthAlertsPanel({
   // bor nå inni `ResolvedAlertsHistorySection` (Task #1001), men cache-en
   // invalideres fortsatt fra denne komponenten via prefix på queryKey.
 
-  // Task #1002 / #1010 — topp gjentakende mappinger siste N dager flyttet
-  // til `RecurringAlertsSection` selv (eier vindu + connector-filter).
-  // Cache-en deler queryKey-prefix slik at invalidering fra parent (etter
-  // manuell helse-sjekk) fortsatt treffer alle filter-varianter.
+  // Task #1002 / #1010 / #1013 — topp gjentakende mappinger siste N dager
+  // flyttet til `RecurringAlertsSection` selv (eier vindu, connector-filter
+  // og `includeAcked`-toggle). Cache-en deler queryKey-prefix slik at
+  // invalidering fra parent (etter manuell helse-sjekk) fortsatt treffer
+  // alle filter-varianter.
 
   const runM = useMutation({
     mutationFn: () => api<{ ok: boolean; summary?: MonitorRunSummary; error?: string }>(
@@ -1453,7 +1466,7 @@ function MappingHealthAlertsPanel({
         />
       ) : null}
 
-      {/* ---------- Task #1002 / #1010: Topp gjentakende mappinger siste N dager ---------- */}
+      {/* ---------- Task #1002 / #1010 / #1013: Topp gjentakende mappinger siste N dager ---------- */}
       <RecurringAlertsSection
         installedById={installedById}
         onOpenMapping={onOpenMapping}
@@ -1642,15 +1655,33 @@ function formatTimestampNb(iso: string): string {
 function buildRecurringCsv(
   items: RecurringAlertItem[],
   installedById: Map<string, InstalledConnector>,
+  options: { includeAcked: boolean } = { includeAcked: false },
 ): string {
-  const headers = [
-    "connector",
-    "source_path",
-    "target_event",
-    "antall_alarmer",
-    "snittvarighet_sekunder",
-    "sist_friskmeldt",
-  ];
+  // Task #1013 — `status`-kolonnen merker hver rad som "friskmeldt"
+  // eller "kvittert" når toggle er PÅ. Når toggle er AV inneholder
+  // listen kun friskmeldte rader, og status-kolonnen utelates for å
+  // beholde bakoverkompatibel CSV-form.
+  const includeAcked = options.includeAcked;
+  const headers = includeAcked
+    ? [
+        "connector",
+        "source_path",
+        "target_event",
+        "status",
+        "antall_alarmer",
+        "antall_friskmeldte",
+        "antall_kvitterte",
+        "snittvarighet_sekunder",
+        "sist_hendelse",
+      ]
+    : [
+        "connector",
+        "source_path",
+        "target_event",
+        "antall_alarmer",
+        "snittvarighet_sekunder",
+        "sist_friskmeldt",
+      ];
   const rows = items.map((r) => {
     const inst = installedById.get(r.connectorId);
     const connectorLabel = inst?.displayName?.trim()
@@ -1658,13 +1689,29 @@ function buildRecurringCsv(
       : inst
         ? `${KIND_LABEL[inst.kind]} · ${inst.provider}`
         : `Slettet connector (${r.connectorId})`;
+    if (includeAcked) {
+      // Når toggle er PÅ: bruk lastEventAt (resolved eller acked-tid)
+      // og inkluder status + delkolonner for friskmeldt/kvittert.
+      return [
+        connectorLabel,
+        r.sourcePath ?? "(slettet regel)",
+        r.targetEvent ?? "(ukjent target)",
+        r.status,
+        String(r.alertCount),
+        String(r.resolvedCount),
+        String(r.ackedCount),
+        formatSecondsNb(r.avgDurationMs),
+        formatTimestampNb(r.lastEventAt),
+      ].map(csvEscapeNb).join(";");
+    }
+    // Default-modus: kun historikk, original kolonneform.
     return [
       connectorLabel,
       r.sourcePath ?? "(slettet regel)",
       r.targetEvent ?? "(ukjent target)",
       String(r.alertCount),
       formatSecondsNb(r.avgDurationMs),
-      formatTimestampNb(r.lastResolvedAt),
+      formatTimestampNb(r.lastResolvedAt ?? r.lastEventAt),
     ].map(csvEscapeNb).join(";");
   });
   // CRLF-linjeskift gir best Excel-kompatibilitet på tvers av OS.
@@ -1674,15 +1721,19 @@ function downloadRecurringCsv(
   items: RecurringAlertItem[],
   installedById: Map<string, InstalledConnector>,
   days: number,
+  includeAcked: boolean,
 ): void {
-  const csv = buildRecurringCsv(items, installedById);
+  const csv = buildRecurringCsv(items, installedById, { includeAcked });
   // BOM så Excel ikke tolker æøå som mojibake.
   const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   const today = new Date().toISOString().slice(0, 10);
-  a.download = `mapping-toppliste-${days}d-${today}.csv`;
+  // Markér filnavnet med "alle" når kvitterte er med, "friskmeldt" ellers,
+  // slik at drift ser hvilken variant et vedlegg dekker.
+  const variant = includeAcked ? "alle" : "friskmeldt";
+  a.download = `mapping-toppliste-${variant}-${days}d-${today}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1697,6 +1748,10 @@ function RecurringAlertsSection({
 }) {
   // Task #1002 — vinduet (`days`) styres lokalt i seksjonen.
   const [days, setDays] = useState<number>(7);
+  // Task #1013 — toggle som lar drift inkludere aktive ack'ede alarmer
+  // (status="kvittert") sammen med friskmeldt-historikken. Default er
+  // AV slik at oppførselen er bakoverkompatibel.
+  const [includeAcked, setIncludeAcked] = useState<boolean>(false);
   // Task #1010 — valgfritt connector-filter. Tom streng = "Alle". Når
   // drift har mange installerte connectors blir topp-listen ofte
   // dominert av én støyende — dette dropdown-et lar dem isolere én.
@@ -1755,8 +1810,13 @@ function RecurringAlertsSection({
       <div style={{ display: "grid", gap: 8 }} data-testid="panel-mapping-helse-recurring">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <div style={{ fontSize: 11, opacity: 0.7 }}>
-            Mapping-regler rangert etter antall friskmeldte alarmer i perioden — bruk listen til å
-            finne regler som alarmerer gjentatte ganger.
+            {includeAcked ? (
+              <>Mapping-regler rangert etter antall hendelser i perioden — inkluderer både
+                friskmeldte alarmer og aktive ack&rsquo;ede alarmer som drift har kvittert ut.</>
+            ) : (
+              <>Mapping-regler rangert etter antall friskmeldte alarmer i perioden — bruk listen til å
+                finne regler som alarmerer gjentatte ganger.</>
+            )}
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11 }}>
@@ -1792,19 +1852,45 @@ function RecurringAlertsSection({
                 );
               })}
             </div>
+            {/* Task #1013 — toggle for "inkluder kvitterte". Default er
+                AV (kun friskmeldte = bakoverkompatibel oppførsel). Når
+                slått PÅ tar serveren også med aktive ack'ede alarmer fra
+                connector_mapping_alerts, slik at en mapping som drift
+                har kvittert ut og venter på leverandør for ikke
+                forsvinner fra topp-listen. */}
+            <label
+              style={{
+                display: "inline-flex", alignItems: "center", gap: 6,
+                fontSize: 11, color: "#cde3ee", cursor: "pointer",
+                padding: "3px 8px", borderRadius: 3,
+                border: includeAcked ? "1px solid #4aa3c7" : "1px solid #2d4a5e",
+                background: includeAcked ? "#143047" : "#0a1218",
+              }}
+            >
+              <input
+                type="checkbox"
+                data-testid="toggle-recurring-include-acked"
+                checked={includeAcked}
+                onChange={(e) => setIncludeAcked(e.target.checked)}
+                style={{ margin: 0 }}
+              />
+              Inkluder kvitterte
+            </label>
             {/* Task #1011 — CSV-eksport for ukerapport. Disabled når
                 listen er tom (eller fortsatt laster) slik at drift ikke
                 ender opp med tomme vedlegg. Bygger CSV-en av items som
                 allerede er hentet av recurringQ, så eksporten respekterer
-                valgt vindu uten å treffe serveren på nytt. */}
+                valgt vindu uten å treffe serveren på nytt.
+                Task #1013: CSV-en respekterer toggle-valget — header og
+                kolonner endres så drift ser hvilken status hver rad har. */}
             <button
               type="button"
               data-testid="button-recurring-export-csv"
               disabled={items.length === 0 || isLoading}
-              onClick={() => downloadRecurringCsv(items, installedById, days)}
+              onClick={() => downloadRecurringCsv(items, installedById, days, includeAcked)}
               title={items.length === 0
                 ? "Ingen rader å eksportere i valgt vindu"
-                : `Last ned topp ${items.length} mapping${items.length === 1 ? "" : "er"} som CSV`}
+                : `Last ned topp ${items.length} mapping${items.length === 1 ? "" : "er"} som CSV${includeAcked ? " (inkluderer kvitterte)" : ""}`}
               style={{
                 padding: "3px 10px", fontSize: 11, borderRadius: 3,
                 marginLeft: 6,
@@ -1835,7 +1921,9 @@ function RecurringAlertsSection({
             data-testid="text-mapping-helse-recurring-empty"
             style={{ padding: 12, fontSize: 12, opacity: 0.7, textAlign: "center" }}
           >
-            Ingen friskmeldte alarmer registrert i perioden.
+            {includeAcked
+              ? "Ingen friskmeldte eller kvitterte alarmer registrert i perioden."
+              : "Ingen friskmeldte alarmer registrert i perioden."}
           </div>
         ) : null}
 
@@ -1852,6 +1940,13 @@ function RecurringAlertsSection({
             const eventLabel = r.sourceEventType && r.sourceEventType !== "*"
               ? r.sourceEventType
               : "alle events";
+            // Task #1013 — rader uten friskmeldt historikk (kun acked)
+            // har lastResolvedAt = null. Bruk lastEventAt som
+            // visnings-fallback og endre etiketten så det ikke ser ut
+            // som om vi viser feil data.
+            const isAcked = r.status === "kvittert";
+            const lastTimestamp = r.lastResolvedAt ?? r.lastEventAt;
+            const lastLabel = r.lastResolvedAt ? "sist friskmeldt" : "sist kvittert";
             return (
               <button
                 key={`${r.connectorId}:${r.mappingId}`}
@@ -1861,12 +1956,13 @@ function RecurringAlertsSection({
                 style={{
                   textAlign: "left", cursor: "pointer", font: "inherit", color: "#cde3ee",
                   padding: "10px 12px", borderRadius: 4,
-                  border: "1px solid #5e4a2d", background: "#1a160e",
+                  border: isAcked ? "1px solid #2d4a5e" : "1px solid #5e4a2d",
+                  background: isAcked ? "#0e1a24" : "#1a160e",
                   display: "grid", gap: 4,
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                  <span style={{ fontWeight: 600, color: "#e0c7a3" }}>
+                  <span style={{ fontWeight: 600, color: isAcked ? "#a3c7e0" : "#e0c7a3" }}>
                     <span
                       data-testid={`text-helse-recurring-rank-${r.mappingId}`}
                       style={{ display: "inline-block", minWidth: 22, opacity: 0.7 }}
@@ -1874,12 +1970,25 @@ function RecurringAlertsSection({
                     <span data-testid={`text-helse-recurring-connector-${r.mappingId}`}>
                       {connectorLabel}
                     </span>
+                    {/* Task #1013 — status-badge så drift umiddelbart ser
+                        om en topp-rad er friskmeldt eller fortsatt acked. */}
+                    <span
+                      data-testid={`badge-helse-recurring-status-${r.mappingId}`}
+                      style={{
+                        marginLeft: 8, fontSize: 10, padding: "1px 6px", borderRadius: 10,
+                        background: isAcked ? "#2d4a5e" : "#143a2e",
+                        color: isAcked ? "#cde3ee" : "#a3e0c7",
+                        fontWeight: 400,
+                      }}
+                    >{isAcked ? "Kvittert" : "Friskmeldt"}</span>
                   </span>
                   <span
                     data-testid={`text-helse-recurring-count-${r.mappingId}`}
                     style={{
                       fontSize: 11, padding: "2px 8px", borderRadius: 10,
-                      background: "#3a2e14", color: "#e0c7a3", fontWeight: 600,
+                      background: isAcked ? "#143047" : "#3a2e14",
+                      color: isAcked ? "#cde3ee" : "#e0c7a3",
+                      fontWeight: 600,
                     }}
                   >
                     {r.alertCount} alarm{r.alertCount === 1 ? "" : "er"}
@@ -1895,9 +2004,9 @@ function RecurringAlertsSection({
                   <strong data-testid={`text-helse-recurring-avg-${r.mappingId}`}>
                     {formatDuration(r.avgDurationMs)}
                   </strong>
-                  {" "}· sist friskmeldt{" "}
+                  {" "}· {lastLabel}{" "}
                   <strong data-testid={`text-helse-recurring-last-${r.mappingId}`}>
-                    {formatTriggeredAt(r.lastResolvedAt)}
+                    {formatTriggeredAt(lastTimestamp)}
                   </strong>
                   {" "}· event-type: {eventLabel}
                   {r.isActive === false ? " · regel deaktivert" : ""}

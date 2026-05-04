@@ -980,6 +980,16 @@ export function registerAdminConnectorRoutes(app: Express): void {
   // `webhook_mappings` slik at orphan-rader (slettet regel) returneres
   // med null-felt — UI-en bruker connectorId+mappingId til å åpne
   // editoren akkurat som i de øvrige seksjonene.
+  //
+  // Task #1013: Med `?includeAcked=1` slår vi sammen aktive ack'ede
+  // alarmer (rader i `connector_mapping_alerts` med ackedAt satt) med
+  // historikken. En mapping som drift har kvittert ut men venter på
+  // leverandør for å løse, er ellers usynlig i topp-toppen siden den
+  // aldri når historikk-tabellen. Acked-alarmer teller med 1 i
+  // alertCount for samme (connectorId, mappingId), og status-feltet
+  // settes til "kvittert" når raden har en aktiv ack — ellers
+  // "friskmeldt". Snitt-varighet beregnes fortsatt kun fra historikken
+  // (acked-alarmen er per definisjon ikke ferdig).
   const RECURRING_DEFAULT_DAYS = 7;
   const RECURRING_MAX_DAYS = 90;
   const RECURRING_DEFAULT_LIMIT = 10;
@@ -993,6 +1003,7 @@ export function registerAdminConnectorRoutes(app: Express): void {
     const limit = Number.isFinite(rawLimit) && rawLimit > 0
       ? Math.min(RECURRING_MAX_LIMIT, rawLimit)
       : RECURRING_DEFAULT_LIMIT;
+    const includeAcked = req.query.includeAcked === "1" || req.query.includeAcked === "true";
 
     // Task #1010 — valgfritt connector-filter. Drift bruker dette til å
     // sammenligne mappinger innad i én støyende connector uten at andre
@@ -1012,13 +1023,20 @@ export function registerAdminConnectorRoutes(app: Express): void {
     // `max(resolvedAt)` lar oss vise når mappingen sist ble friskmeldt.
     // Bruker SQL-aggregat fremfor å hente alle rader til Node — listen
     // kan vokse til titusener over tid.
+    //
+    // Henter litt flere rader enn `limit` når includeAcked er PÅ, slik
+    // at sammenslåingen med ack'ede alarmer fortsatt kan rangere riktig
+    // når en acked-mapping slår ut en historikk-mapping fra topp-N.
+    // Task #1010: connector-filter brukes også her, og ackedRows-spørringen
+    // (lenger ned) respekterer samme filter for å holde datakildene konsistente.
     const whereClause = connectorIdFilter
       ? and(
           gte(connectorMappingAlertHistory.resolvedAt, since),
           eq(connectorMappingAlertHistory.connectorId, connectorIdFilter),
         )
       : gte(connectorMappingAlertHistory.resolvedAt, since);
-    const rows = await db
+    const fetchLimit = includeAcked ? Math.min(RECURRING_MAX_LIMIT * 2, limit * 4) : limit;
+    const historyRows = await db
       .select({
         mappingId: connectorMappingAlertHistory.mappingId,
         connectorId: connectorMappingAlertHistory.connectorId,
@@ -1030,19 +1048,117 @@ export function registerAdminConnectorRoutes(app: Express): void {
       .where(whereClause)
       .groupBy(connectorMappingAlertHistory.mappingId, connectorMappingAlertHistory.connectorId)
       .orderBy(desc(sql`count(*)`), desc(sql`max(${connectorMappingAlertHistory.resolvedAt})`))
-      .limit(limit);
+      .limit(fetchLimit);
 
-    const mappingIds = Array.from(new Set(rows.map((r) => r.mappingId)));
+    // Aggregert form pr. (connectorId, mappingId). `resolvedCount` er
+    // antall historikk-rader (friskmeldinger), `ackedCount` er enten 0
+    // eller 1 (unique-index på mappingId i connector_mapping_alerts
+    // garanterer maks én aktiv rad pr. mapping).
+    type Aggregate = {
+      mappingId: string;
+      connectorId: string;
+      resolvedCount: number;
+      ackedCount: number;
+      avgDurationSec: number;       // beregnes fra historikken
+      lastResolvedAt: Date | null;
+      ackedAt: Date | null;         // null hvis ingen aktiv ack
+      ackedTriggeredAt: Date | null; // når den aktive alarmen først ble utløst
+    };
+    const aggregates = new Map<string, Aggregate>();
+    const keyOf = (connectorId: string, mappingId: string) => `${connectorId}:${mappingId}`;
+
+    for (const r of historyRows) {
+      const lastResolved = r.lastResolvedAt instanceof Date
+        ? r.lastResolvedAt
+        : new Date(r.lastResolvedAt);
+      aggregates.set(keyOf(r.connectorId, r.mappingId), {
+        mappingId: r.mappingId,
+        connectorId: r.connectorId,
+        resolvedCount: Number(r.alertCount),
+        ackedCount: 0,
+        avgDurationSec: Number(r.avgDurationSec),
+        lastResolvedAt: lastResolved,
+        ackedAt: null,
+        ackedTriggeredAt: null,
+      });
+    }
+
+    // Task #1013 — slå inn aktive ack'ede alarmer. Vi henter rader fra
+    // connector_mapping_alerts med ackedAt satt, filtrert på samme
+    // tidsvindu via triggeredAt, så acked-alarmer som ble utløst utenfor
+    // vinduet ikke forurenser topp-listen.
+    if (includeAcked) {
+      const ackedRows = await db
+        .select({
+          mappingId: connectorMappingAlerts.mappingId,
+          connectorId: connectorMappingAlerts.connectorId,
+          ackedAt: connectorMappingAlerts.ackedAt,
+          triggeredAt: connectorMappingAlerts.triggeredAt,
+        })
+        .from(connectorMappingAlerts)
+        .where(and(
+          sql`${connectorMappingAlerts.ackedAt} is not null`,
+          gte(connectorMappingAlerts.triggeredAt, since),
+        ));
+
+      for (const a of ackedRows) {
+        const k = keyOf(a.connectorId, a.mappingId);
+        const ackedAt = a.ackedAt instanceof Date ? a.ackedAt : (a.ackedAt ? new Date(a.ackedAt) : null);
+        const triggered = a.triggeredAt instanceof Date ? a.triggeredAt : new Date(a.triggeredAt);
+        const existing = aggregates.get(k);
+        if (existing) {
+          existing.ackedCount = 1;
+          existing.ackedAt = ackedAt;
+          existing.ackedTriggeredAt = triggered;
+        } else {
+          aggregates.set(k, {
+            mappingId: a.mappingId,
+            connectorId: a.connectorId,
+            resolvedCount: 0,
+            ackedCount: 1,
+            avgDurationSec: 0,
+            lastResolvedAt: null,
+            ackedAt,
+            ackedTriggeredAt: triggered,
+          });
+        }
+      }
+    }
+
+    // Sorter på alertCount (synkende), så på siste hendelse (synkende),
+    // og kapp til limit. Samme rangering som ren historikk-modus, bare
+    // utvidet til å inkludere acked-tellingen når toggle er PÅ.
+    const sorted = Array.from(aggregates.values()).sort((a, b) => {
+      const aTotal = a.resolvedCount + a.ackedCount;
+      const bTotal = b.resolvedCount + b.ackedCount;
+      if (bTotal !== aTotal) return bTotal - aTotal;
+      const aLast = Math.max(
+        a.lastResolvedAt?.getTime() ?? 0,
+        a.ackedAt?.getTime() ?? 0,
+      );
+      const bLast = Math.max(
+        b.lastResolvedAt?.getTime() ?? 0,
+        b.ackedAt?.getTime() ?? 0,
+      );
+      return bLast - aLast;
+    }).slice(0, limit);
+
+    const mappingIds = Array.from(new Set(sorted.map((r) => r.mappingId)));
     const mappingRows = mappingIds.length > 0
       ? await db.select().from(webhookMappings).where(inArray(webhookMappings.id, mappingIds))
       : [];
     const mappingById = new Map(mappingRows.map((m) => [m.id, m]));
 
-    const items = rows.map((r) => {
+    const items = sorted.map((r) => {
       const m = mappingById.get(r.mappingId) ?? null;
-      const lastResolved = r.lastResolvedAt instanceof Date
-        ? r.lastResolvedAt
-        : new Date(r.lastResolvedAt);
+      const status: "friskmeldt" | "kvittert" = r.ackedCount > 0 ? "kvittert" : "friskmeldt";
+      // lastEventAt = nyeste hendelse for raden (resolved eller acked).
+      // Brukes av UI-en og CSV-en til å vise "sist hendelse" når en
+      // mapping kun har acked-alarmer og dermed ingen lastResolvedAt.
+      const lastEventMs = Math.max(
+        r.lastResolvedAt?.getTime() ?? 0,
+        r.ackedAt?.getTime() ?? 0,
+      );
       return {
         mappingId: r.mappingId,
         connectorId: r.connectorId,
@@ -1050,9 +1166,14 @@ export function registerAdminConnectorRoutes(app: Express): void {
         sourcePath: m?.sourcePath ?? null,
         targetEvent: m?.targetEvent ?? null,
         isActive: m?.isActive ?? null,
-        alertCount: Number(r.alertCount),
-        avgDurationMs: Math.max(0, Math.round(Number(r.avgDurationSec) * 1000)),
-        lastResolvedAt: lastResolved.toISOString(),
+        alertCount: r.resolvedCount + r.ackedCount,
+        resolvedCount: r.resolvedCount,
+        ackedCount: r.ackedCount,
+        avgDurationMs: Math.max(0, Math.round(r.avgDurationSec * 1000)),
+        lastResolvedAt: r.lastResolvedAt ? r.lastResolvedAt.toISOString() : null,
+        ackedAt: r.ackedAt ? r.ackedAt.toISOString() : null,
+        lastEventAt: new Date(lastEventMs).toISOString(),
+        status,
       };
     });
 
@@ -1064,6 +1185,8 @@ export function registerAdminConnectorRoutes(app: Express): void {
       // Task #1010 — ekko av filter-input slik at klienten kan vise
       // hvilken connector som ble brukt i aggregeringen.
       connectorId: connectorIdFilter,
+      // Task #1013 — ekko av toggle-input.
+      includeAcked,
     });
   });
 }

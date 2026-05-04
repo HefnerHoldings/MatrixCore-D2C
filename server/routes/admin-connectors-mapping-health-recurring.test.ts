@@ -24,6 +24,7 @@ import {
   connectorAuditLog,
   webhookMappings,
   connectorMappingAlertHistory,
+  connectorMappingAlerts,
 } from "@shared/schema/connectors";
 import { registerConnector, clearRegistryForTests } from "../services/connectors/registry";
 import { _resetCachedKeyForTests } from "../services/connectors/secret-store";
@@ -78,8 +79,13 @@ interface RecurringItem {
   targetEvent: string | null;
   isActive: boolean | null;
   alertCount: number;
+  resolvedCount: number;
+  ackedCount: number;
   avgDurationMs: number;
-  lastResolvedAt: string;
+  lastResolvedAt: string | null;
+  ackedAt: string | null;
+  lastEventAt: string;
+  status: "friskmeldt" | "kvittert";
 }
 
 interface RecurringResponse {
@@ -88,6 +94,7 @@ interface RecurringResponse {
   limit: number;
   since: string;
   connectorId?: string | null;
+  includeAcked: boolean;
 }
 
 describe("admin-connectors GET /mappings/health-alerts/recurring", { skip: SKIP }, () => {
@@ -157,6 +164,11 @@ describe("admin-connectors GET /mappings/health-alerts/recurring", { skip: SKIP 
     await db.delete(connectorMappingAlertHistory).where(
       eq(connectorMappingAlertHistory.connectorId, connectorId),
     );
+    // Task #1013 — også rens aktive ack'ede alarmer mellom tester slik
+    // at includeAcked-tester ikke lekker tilstand til hverandre.
+    await db.delete(connectorMappingAlerts).where(
+      eq(connectorMappingAlerts.connectorId, connectorId),
+    );
   });
 
   it("rangerer mappinger etter antall historikk-rader og inkluderer mapping-info", async () => {
@@ -208,19 +220,25 @@ describe("admin-connectors GET /mappings/health-alerts/recurring", { skip: SKIP 
     assert.equal(res.status, 200);
     const body = res.body as RecurringResponse;
     assert.equal(body.days, 7);
+    assert.equal(body.includeAcked, false, "default skal være includeAcked=false");
     const ours = body.items.filter((i) => i.connectorId === connectorId);
     assert.equal(ours.length, 2, "begge våre mappinger skal vises");
     // Hot rangeres først pga. høyere alertCount
     assert.equal(ours[0].mappingId, hotMappingId);
     assert.equal(ours[0].alertCount, 3);
+    assert.equal(ours[0].resolvedCount, 3, "alle 3 er friskmeldte");
+    assert.equal(ours[0].ackedCount, 0, "ingen acked når includeAcked=false");
+    assert.equal(ours[0].status, "friskmeldt");
     assert.equal(ours[0].sourcePath, "$.hot");
     assert.equal(ours[0].targetEvent, "x.hot");
     assert.equal(ours[0].sourceEventType, "*");
     // Snitt-varighet = (60+120+180)/3 = 120s = 120000ms (toleranse for ms-presisjon)
     assert.ok(Math.abs(ours[0].avgDurationMs - 120000) < 100, `forventet snitt ≈ 120000ms, fikk ${ours[0].avgDurationMs}`);
+    assert.ok(ours[0].lastResolvedAt, "skal ha lastResolvedAt for friskmeldte rader");
     // Cold på rad 2
     assert.equal(ours[1].mappingId, coldMappingId);
     assert.equal(ours[1].alertCount, 1);
+    assert.equal(ours[1].status, "friskmeldt");
     assert.ok(Math.abs(ours[1].avgDurationMs - 30000) < 100);
   });
 
@@ -393,5 +411,188 @@ describe("admin-connectors GET /mappings/health-alerts/recurring", { skip: SKIP 
     const body2 = res2.body as RecurringResponse;
     assert.equal(body2.days, 7, "days faller tilbake til default ved ugyldig input");
     assert.equal(body2.limit, 10, "limit faller tilbake til default ved ugyldig input");
+  });
+
+  // -----------------------------------------------------------------
+  // Task #1013 — includeAcked-toggle. Aktive ack'ede alarmer fra
+  // connector_mapping_alerts (ackedAt IS NOT NULL) skal slås sammen med
+  // historikken når toggle er PÅ. Default-spørringen skal forbli ren
+  // friskmeldt-historikk for bakoverkompatibilitet.
+  // -----------------------------------------------------------------
+  it("ekskluderer aktive ack'ede alarmer som default (kun friskmeldt historikk)", async () => {
+    // En aktiv ack'et alarm for coldMapping — ingen historikk i vinduet.
+    const trig = new Date(Date.now() - 60 * 60 * 1000);
+    const ackedAt = new Date(Date.now() - 30 * 60 * 1000);
+    await db.insert(connectorMappingAlerts).values({
+      mappingId: coldMappingId,
+      connectorId,
+      hitRate: 1000,
+      evaluated: 20,
+      hits: 2,
+      thresholdBp: 5000,
+      triggeredAt: trig,
+      ackedAt,
+      ackedBy: "drift",
+      ackComment: "venter på leverandør",
+      snoozeUntil: null,
+    });
+
+    const app = makeApp();
+    const res = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring");
+    assert.equal(res.status, 200);
+    const body = res.body as RecurringResponse;
+    assert.equal(body.includeAcked, false);
+    const ours = body.items.filter((i) => i.connectorId === connectorId);
+    assert.equal(ours.length, 0, "default-spørring skal ikke ta med ack'ede alarmer");
+  });
+
+  it("inkluderer aktive ack'ede alarmer når ?includeAcked=1 og merker dem 'kvittert'", async () => {
+    // hotMapping: 2 friskmeldte alarmer i vinduet
+    const now = Date.now();
+    for (const offset of [60 * 60, 30 * 60]) {
+      const trig = new Date(now - offset * 1000);
+      const resolved = new Date(trig.getTime() + 60 * 1000);
+      await db.insert(connectorMappingAlertHistory).values({
+        mappingId: hotMappingId, connectorId,
+        thresholdBp: 5000, hitRateAtTriggerBp: 1000, hitRateAtRecoveryBp: 6000,
+        evaluatedAtTrigger: 20, hitsAtTrigger: 2,
+        evaluatedAtRecovery: 20, hitsAtRecovery: 12,
+        triggeredAt: trig, resolvedAt: resolved,
+      });
+    }
+    // coldMapping: 0 historikk, 1 aktiv ack'et alarm
+    const coldTrig = new Date(now - 60 * 60 * 1000);
+    const coldAcked = new Date(now - 20 * 60 * 1000);
+    await db.insert(connectorMappingAlerts).values({
+      mappingId: coldMappingId,
+      connectorId,
+      hitRate: 1500,
+      evaluated: 20,
+      hits: 3,
+      thresholdBp: 5000,
+      triggeredAt: coldTrig,
+      ackedAt: coldAcked,
+      ackedBy: "drift",
+      ackComment: null,
+      snoozeUntil: null,
+    });
+
+    const app = makeApp();
+    const res = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring?includeAcked=1");
+    assert.equal(res.status, 200);
+    const body = res.body as RecurringResponse;
+    assert.equal(body.includeAcked, true);
+    const ours = body.items.filter((i) => i.connectorId === connectorId);
+    assert.equal(ours.length, 2, "begge mappinger skal vises (én friskmeldt, én ack'et)");
+
+    const hot = ours.find((i) => i.mappingId === hotMappingId)!;
+    assert.equal(hot.alertCount, 2);
+    assert.equal(hot.resolvedCount, 2);
+    assert.equal(hot.ackedCount, 0);
+    assert.equal(hot.status, "friskmeldt");
+    assert.ok(hot.lastResolvedAt, "friskmeldt rad skal ha lastResolvedAt");
+
+    const cold = ours.find((i) => i.mappingId === coldMappingId)!;
+    assert.equal(cold.alertCount, 1);
+    assert.equal(cold.resolvedCount, 0);
+    assert.equal(cold.ackedCount, 1);
+    assert.equal(cold.status, "kvittert");
+    assert.equal(cold.lastResolvedAt, null, "ack'et rad uten historikk skal ha null lastResolvedAt");
+    assert.ok(cold.ackedAt, "ack'et rad skal ha ackedAt");
+    assert.ok(cold.lastEventAt, "lastEventAt skal alltid være satt");
+  });
+
+  it("slår sammen historikk og aktiv ack for samme mapping (status='kvittert')", async () => {
+    // hotMapping: 1 friskmeldt + 1 aktiv ack — alertCount = 2, status = kvittert
+    const now = Date.now();
+    const trig1 = new Date(now - 60 * 60 * 1000);
+    const resolved1 = new Date(trig1.getTime() + 60 * 1000);
+    await db.insert(connectorMappingAlertHistory).values({
+      mappingId: hotMappingId, connectorId,
+      thresholdBp: 5000, hitRateAtTriggerBp: 1000, hitRateAtRecoveryBp: 6000,
+      evaluatedAtTrigger: 20, hitsAtTrigger: 2,
+      evaluatedAtRecovery: 20, hitsAtRecovery: 12,
+      triggeredAt: trig1, resolvedAt: resolved1,
+    });
+    const trig2 = new Date(now - 30 * 60 * 1000);
+    const ackedAt = new Date(now - 15 * 60 * 1000);
+    await db.insert(connectorMappingAlerts).values({
+      mappingId: hotMappingId,
+      connectorId,
+      hitRate: 1200,
+      evaluated: 20,
+      hits: 2,
+      thresholdBp: 5000,
+      triggeredAt: trig2,
+      ackedAt,
+      ackedBy: "drift",
+      ackComment: null,
+      snoozeUntil: null,
+    });
+
+    const app = makeApp();
+    const res = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring?includeAcked=1");
+    assert.equal(res.status, 200);
+    const body = res.body as RecurringResponse;
+    const hot = body.items.find((i) => i.mappingId === hotMappingId)!;
+    assert.ok(hot, "sammenslått rad skal være med");
+    assert.equal(hot.alertCount, 2, "skal telle både friskmeldt og acked");
+    assert.equal(hot.resolvedCount, 1);
+    assert.equal(hot.ackedCount, 1);
+    assert.equal(hot.status, "kvittert", "aktiv ack overstyrer status til 'kvittert'");
+    assert.ok(hot.lastResolvedAt, "skal beholde lastResolvedAt fra historikken");
+    assert.ok(hot.ackedAt, "skal vise når raden ble kvittert");
+  });
+
+  it("ignorerer ack'ede alarmer utløst utenfor vinduet", async () => {
+    // En ack'et alarm som ble utløst for 5 dager siden — skal ikke
+    // dukke opp i et 24t-vindu selv med includeAcked=1.
+    const oldTrig = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
+    const oldAcked = new Date(Date.now() - 4 * 24 * 60 * 60 * 1000);
+    await db.insert(connectorMappingAlerts).values({
+      mappingId: coldMappingId,
+      connectorId,
+      hitRate: 1500,
+      evaluated: 20,
+      hits: 3,
+      thresholdBp: 5000,
+      triggeredAt: oldTrig,
+      ackedAt: oldAcked,
+      ackedBy: "drift",
+      ackComment: null,
+      snoozeUntil: null,
+    });
+
+    const app = makeApp();
+    const res = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring?days=1&includeAcked=1");
+    assert.equal(res.status, 200);
+    const body = res.body as RecurringResponse;
+    const ours = body.items.filter((i) => i.connectorId === connectorId);
+    assert.equal(ours.length, 0, "gammel ack'et alarm skal være utenfor 24t-vinduet");
+  });
+
+  it("ignorerer aktive alarmer som ikke er ack'et (ackedAt = null)", async () => {
+    // Aktiv alarm uten ack — skal aldri telle med, selv med includeAcked=1.
+    const trig = new Date(Date.now() - 30 * 60 * 1000);
+    await db.insert(connectorMappingAlerts).values({
+      mappingId: coldMappingId,
+      connectorId,
+      hitRate: 1000,
+      evaluated: 20,
+      hits: 2,
+      thresholdBp: 5000,
+      triggeredAt: trig,
+      ackedAt: null,
+      ackedBy: null,
+      ackComment: null,
+      snoozeUntil: null,
+    });
+
+    const app = makeApp();
+    const res = await getJson(app, "/api/admin/connectors/mappings/health-alerts/recurring?includeAcked=1");
+    assert.equal(res.status, 200);
+    const body = res.body as RecurringResponse;
+    const ours = body.items.filter((i) => i.connectorId === connectorId);
+    assert.equal(ours.length, 0, "ikke-ack'ede alarmer skal aldri telle i topp-listen");
   });
 });
