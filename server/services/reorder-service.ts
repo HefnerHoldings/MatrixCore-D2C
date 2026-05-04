@@ -22,7 +22,7 @@
 //   - Brukes-én-gang via atomisk `UPDATE ... WHERE used_at IS NULL`.
 
 import crypto from "crypto";
-import { and, eq, gte, isNull, sql, desc } from "drizzle-orm";
+import { and, eq, gte, isNull, sql, desc, inArray } from "drizzle-orm";
 import { db } from "../db";
 import {
   reorderInvitations,
@@ -617,6 +617,29 @@ export interface AdminInvitationRow {
   expiresAt: string;
   usedAt: string | null;
   status: AdminInvitationStatus;
+  /**
+   * Task #1104 — for "brukt"-rader: ordren som confirmReorder opprettet.
+   * Vi linker invitasjonen til en order-rad ved å matche customerId,
+   * sourceKind='reorder' og produkt fra orderItems, og velge den ordren
+   * som ble opprettet nærmest invitasjonens usedAt-tidspunkt (samme tx).
+   */
+  order: {
+    id: string;
+    orderNumber: string | null;
+    orderValue: number | null;
+    currency: string | null;
+  } | null;
+}
+
+export interface AdminInvitationsList {
+  rows: AdminInvitationRow[];
+  /**
+   * Konverteringsrate for det filtrerte vinduet.
+   * `sent` = totalt antall invitasjoner i vinduet (alle statuser).
+   * `used` = antall som er løst inn (status = 'used').
+   * `rate` = used / sent (0 hvis sent=0).
+   */
+  conversion: { sent: number; used: number; rate: number };
 }
 
 export interface ListAdminInvitationsArgs {
@@ -628,7 +651,7 @@ export interface ListAdminInvitationsArgs {
 
 export async function listAdminInvitations(
   args: ListAdminInvitationsArgs = {},
-): Promise<AdminInvitationRow[]> {
+): Promise<AdminInvitationsList> {
   const limit = Math.max(1, Math.min(500, args.limit ?? 200));
   const rows = await db
     .select({
@@ -656,14 +679,32 @@ export async function listAdminInvitations(
   const search = (args.search ?? "").trim().toLowerCase();
   const wantStatus = args.status && args.status !== "all" ? args.status : null;
 
-  const out: AdminInvitationRow[] = [];
+  // Bygg pre-listen uten å bruke status-filteret ennå; vi bruker dette
+  // settet til å regne konverteringsraten slik at den reflekterer
+  // perioden (rad-vinduet + søk), ikke hvilken status admin filtrerer
+  // på. Hvis vi ikke gjorde dette ville `status=used` alltid gi 100 %.
+  type Pre = {
+    id: string;
+    customerId: string;
+    productId: string;
+    intervalDays: number;
+    createdAt: Date;
+    expiresAt: Date;
+    usedAt: Date | null;
+    fullName: string | null;
+    customerEmail: string | null;
+    customerPhone: string | null;
+    productName: string | null;
+    productSlug: string | null;
+    status: AdminInvitationStatus;
+  };
+  const preAll: Pre[] = [];
   for (const r of rows) {
     const status: AdminInvitationStatus = r.usedAt
       ? "used"
       : r.expiresAt.getTime() < now.getTime()
         ? "expired"
         : "active";
-    if (wantStatus && status !== wantStatus) continue;
     const fullName = [r.customerFirst, r.customerLast].filter(Boolean).join(" ").trim() || null;
     if (search) {
       const hay = [
@@ -677,23 +718,117 @@ export async function listAdminInvitations(
       ].join(" ").toLowerCase();
       if (!hay.includes(search)) continue;
     }
-    out.push({
+    preAll.push({
       id: r.id,
       customerId: r.customerId,
-      customerName: fullName,
+      productId: r.productId,
+      intervalDays: r.intervalDays,
+      createdAt: r.createdAt,
+      expiresAt: r.expiresAt,
+      usedAt: r.usedAt,
+      fullName,
       customerEmail: r.customerEmail,
       customerPhone: r.customerPhone,
-      productId: r.productId,
       productName: r.productName,
       productSlug: r.productSlug,
-      intervalDays: r.intervalDays,
-      createdAt: r.createdAt.toISOString(),
-      expiresAt: r.expiresAt.toISOString(),
-      usedAt: r.usedAt ? r.usedAt.toISOString() : null,
       status,
     });
   }
-  return out;
+
+  // Match brukte invitasjoner til ordren confirmReorder opprettet.
+  // Det finnes ingen eksplisitt FK, men i samme transaksjon settes
+  // `orders.sourceKind='reorder'` og `usedAt` på invitasjonen, så vi
+  // matcher på (customerId, productId, sourceKind='reorder') og velger
+  // ordren med createdAt nærmest usedAt.
+  // Anvend status-filteret på listen som vises (men IKKE på conversion-
+   // beregningen lenger ned, der vi bruker preAll).
+  const pre = wantStatus ? preAll.filter((p) => p.status === wantStatus) : preAll;
+  const usedRows = pre.filter((p) => p.usedAt && p.status === "used");
+  const orderByInv = new Map<string, AdminInvitationRow["order"]>();
+  if (usedRows.length > 0) {
+    const customerIds = Array.from(new Set(usedRows.map((p) => p.customerId)));
+    const productIds = Array.from(new Set(usedRows.map((p) => p.productId)));
+    const reorderRows = await db
+      .select({
+        id: orders.id,
+        customerId: orders.customerId,
+        productId: orderItems.productId,
+        wooOrderId: orders.wooOrderId,
+        orderValue: orders.orderValue,
+        currency: orders.currency,
+        createdAt: orders.createdAt,
+      })
+      .from(orders)
+      .innerJoin(orderItems, eq(orderItems.orderId, orders.id))
+      .where(
+        and(
+          eq(orders.sourceKind, "reorder"),
+          inArray(orders.customerId, customerIds),
+          inArray(orderItems.productId, productIds),
+        ),
+      );
+
+    // Index ordre-radene per (customerId, productId) for raskt oppslag.
+    const ordersByKey = new Map<string, typeof reorderRows>();
+    for (const o of reorderRows) {
+      if (!o.customerId || !o.productId) continue;
+      const key = `${o.customerId}::${o.productId}`;
+      const arr = ordersByKey.get(key) ?? [];
+      arr.push(o);
+      ordersByKey.set(key, arr);
+    }
+
+    for (const inv of usedRows) {
+      const key = `${inv.customerId}::${inv.productId}`;
+      const candidates = ordersByKey.get(key);
+      if (!candidates || candidates.length === 0) {
+        orderByInv.set(inv.id, null);
+        continue;
+      }
+      const usedTs = inv.usedAt!.getTime();
+      let best = candidates[0];
+      let bestDelta = Math.abs(best.createdAt.getTime() - usedTs);
+      for (let i = 1; i < candidates.length; i++) {
+        const c = candidates[i];
+        const d = Math.abs(c.createdAt.getTime() - usedTs);
+        if (d < bestDelta) {
+          best = c;
+          bestDelta = d;
+        }
+      }
+      orderByInv.set(inv.id, {
+        id: best.id,
+        orderNumber: best.wooOrderId ?? null,
+        orderValue: best.orderValue ?? null,
+        currency: best.currency ?? null,
+      });
+    }
+  }
+
+  const out: AdminInvitationRow[] = pre.map((p) => ({
+    id: p.id,
+    customerId: p.customerId,
+    customerName: p.fullName,
+    customerEmail: p.customerEmail,
+    customerPhone: p.customerPhone,
+    productId: p.productId,
+    productName: p.productName,
+    productSlug: p.productSlug,
+    intervalDays: p.intervalDays,
+    createdAt: p.createdAt.toISOString(),
+    expiresAt: p.expiresAt.toISOString(),
+    usedAt: p.usedAt ? p.usedAt.toISOString() : null,
+    status: p.status,
+    order: orderByInv.get(p.id) ?? null,
+  }));
+
+  // Konvertering regnes på preAll (uavhengig av status-filteret) slik at
+  // tallet ikke forfalskes når admin filtrerer på «brukt».
+  const sent = preAll.length;
+  const used = preAll.filter((r) => r.status === "used").length;
+  const rate = sent > 0 ? used / sent : 0;
+
+  return { rows: out, conversion: { sent, used, rate } };
 }
 
 export type ManualSendErrorCode = "customer_missing" | "product_missing" | "send_failed";

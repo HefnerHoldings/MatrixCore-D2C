@@ -36,8 +36,8 @@ export function registerAdminReorderInvitationsRoutes(app: Express) {
           ? (statusRaw as "active" | "used" | "expired" | "all")
           : "all";
         const search = typeof req.query.search === "string" ? req.query.search : undefined;
-        const rows = await listAdminInvitations({ status, search });
-        res.json({ rows });
+        const result = await listAdminInvitations({ status, search });
+        res.json(result);
       } catch (err) {
         logger.error(TAG, "Kunne ikke hente invitasjoner", { error: String(err) });
         res.status(500).json({ error: "list_failed" });

@@ -149,6 +149,13 @@ const nav = nettbutikkNav("rebestillings-invitasjoner");
 
 type Status = "active" | "used" | "expired";
 
+interface OrderRef {
+  id: string;
+  orderNumber: string | null;
+  orderValue: number | null;
+  currency: string | null;
+}
+
 interface InvitationRow {
   id: string;
   customerId: string;
@@ -163,10 +170,26 @@ interface InvitationRow {
   expiresAt: string;
   usedAt: string | null;
   status: Status;
+  order: OrderRef | null;
 }
 
 interface ListResponse {
   rows: InvitationRow[];
+  conversion: { sent: number; used: number; rate: number };
+}
+
+function formatMoney(amount: number | null, currency: string | null): string {
+  if (amount == null) return "—";
+  const cur = currency ?? "NOK";
+  try {
+    return new Intl.NumberFormat("nb-NO", {
+      style: "currency",
+      currency: cur,
+      maximumFractionDigits: 0,
+    }).format(amount);
+  } catch {
+    return `${amount} ${cur}`;
+  }
 }
 
 function formatDate(iso: string | null): string {
@@ -255,6 +278,12 @@ export default function RebestillingsInvitasjoner() {
     };
   }, [query.data]);
 
+  const conversion = query.data?.conversion ?? { sent: 0, used: 0, rate: 0 };
+  const conversionRevenue = useMemo(() => {
+    const rows = query.data?.rows ?? [];
+    return rows.reduce((sum, r) => sum + (r.order?.orderValue ?? 0), 0);
+  }, [query.data]);
+
   function showFeedback(text: string, kind: "ok" | "err") {
     setFeedback(text);
     setFeedbackKind(kind);
@@ -318,11 +347,23 @@ export default function RebestillingsInvitasjoner() {
       nav={nav}
       accent={accent}
     >
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
         <KpiCard accent={accent} label="Totalt" value={String(summary.total)} testId="kpi-total" />
         <KpiCard accent={accent} label="Aktive" value={String(summary.active)} testId="kpi-active" />
         <KpiCard accent={accent} label="Brukt" value={String(summary.used)} testId="kpi-used" />
         <KpiCard accent={accent} label="Utløpt" value={String(summary.expired)} testId="kpi-expired" />
+        <KpiCard
+          accent={accent}
+          label="Konvertering"
+          value={`${(conversion.rate * 100).toFixed(1)} %`}
+          testId="kpi-conversion-rate"
+        />
+        <KpiCard
+          accent={accent}
+          label="Omsetning fra invitasjoner"
+          value={formatMoney(conversionRevenue, "NOK")}
+          testId="kpi-conversion-revenue"
+        />
       </div>
 
       <div className="mb-4">
@@ -445,6 +486,7 @@ export default function RebestillingsInvitasjoner() {
                   <th className="py-2 px-3">Opprettet</th>
                   <th className="py-2 px-3">Utløp</th>
                   <th className="py-2 px-3">Brukt</th>
+                  <th className="py-2 px-3">Ordre</th>
                   <th className="py-2 px-3">Status</th>
                   <th className="py-2 px-3 text-right">Handling</th>
                 </tr>
@@ -475,6 +517,24 @@ export default function RebestillingsInvitasjoner() {
                     </td>
                     <td className="py-2 px-3 text-slate-600" data-testid={`text-used-${r.id}`}>
                       {formatDate(r.usedAt)}
+                    </td>
+                    <td className="py-2 px-3" data-testid={`text-order-${r.id}`}>
+                      {r.order ? (
+                        <a
+                          href={`/admin/nettbutikk/ordre?ordre=${r.order.id}`}
+                          className="text-cyan-700 hover:underline"
+                          data-testid={`link-order-${r.id}`}
+                        >
+                          <div className="font-mono text-[12px]">
+                            {r.order.orderNumber ?? `#${r.order.id.slice(0, 8)}`}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {formatMoney(r.order.orderValue, r.order.currency)}
+                          </div>
+                        </a>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
                     </td>
                     <td className="py-2 px-3">
                       <span
