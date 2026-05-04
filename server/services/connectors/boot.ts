@@ -12,6 +12,7 @@ import { listConnectors } from "./registry";
 import { processRetryQueue } from "./webhook-runner";
 import { migrateExistingSecrets } from "./migrate-existing-secrets";
 import { runMappingHealthMonitor } from "./mapping-health-monitor";
+import { ensureCriticalConnectorIndexes } from "./schema-self-heal";
 
 const TAG = "ConnectorBoot";
 
@@ -34,6 +35,18 @@ export function bootConnectorRegistry(): void {
   registerPaymentBridges();
   registerRoundOneProviders();
   logger.info(TAG, `registrert ${listConnectors().length} connectors i base-registry`);
+
+  // Task #601 — proaktivt sørge for at kritiske connector-indekser finnes
+  // før retry-køen og helse-monitoren begynner å gjøre upserts. Idempotent
+  // og memoisert; runtime-stier (webhook-ingest, secret-store, mapping-
+  // alerts) gjør samme sjekk lazy så en kald boot ikke er en forutsetning.
+  // Vi venter ikke på løftet — på samme måte som migrateExistingSecrets
+  // skal ikke server-oppstart blokkeres på at indeksene blir provisjonert.
+  if (process.env.NODE_ENV !== "test") {
+    ensureCriticalConnectorIndexes().catch((err) => {
+      logger.warn(TAG, "ensureCriticalConnectorIndexes feilet ved boot", { error: String(err) });
+    });
+  }
 
   // Task #488 — engangs-migrering av eksisterende API-nøkler inn i den
   // krypterte hvelven. Skjuler bak feature-flagget

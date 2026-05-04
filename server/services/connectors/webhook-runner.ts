@@ -20,6 +20,7 @@ import { getConnector } from "./registry";
 import { getSecrets } from "./secret-store";
 import { applyMappings, type MappingRule, type Transform } from "./mapping-evaluator";
 import { recordAudit } from "./audit";
+import { ensureCriticalConnectorIndexes } from "./schema-self-heal";
 import { logger } from "../../logger";
 
 const TAG = "WebhookRunner";
@@ -130,6 +131,10 @@ export async function ingestWebhook(args: IngestArgs): Promise<IngestResult> {
   //    nextAttemptAt settes til now() umiddelbart slik at retry-køen
   //    kan fange opp raden hvis prosessen krasjer mellom insert og det
   //    første dispatch-forsøket (deterministisk crash-recovery).
+  //    Task #601 — sikre at unique-indexen som ON CONFLICT lener seg på
+  //    faktisk finnes i DB før vi forsøker upserten. Memoisert, så bare
+  //    første kall i prosessen koster noe.
+  await ensureCriticalConnectorIndexes();
   const externalEventId = parsed?.eventId ?? deriveDedupeId(rawBody);
   try {
     const inserted = await db
