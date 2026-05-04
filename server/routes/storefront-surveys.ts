@@ -221,12 +221,18 @@ export function registerStorefrontSurveysRoutes(app: Express): void {
               })
               .onConflictDoNothing({ target: [queue.kind, queue.subjectId] });
             logger.info(TAG, `support_followup køet for response ${response.id} (node=${node.id})`);
+          }
 
-            // Task #846 — speil hendelsen til kundeservice-innboksen via
-            // communication_logs slik at "Innboks"-fanen viser at en
-            // misfornøyd kunde venter på oppfølging. Vi unngår duplikater
-            // ved å sjekke om det allerede ligger en relatert rad for samme
-            // response.id.
+          // Task #846 / #914 — speil hendelsen til kundeservice-innboksen via
+          // communication_logs slik at Kunde-Hub-tidslinjen viser den
+          // initielle handoff-raden ("misfornøyd kunde venter på
+          // oppfølging") som første milepæl i tråden. Skrives én gang per
+          // negativ submit, idempotent på (relatedEntityId, type) slik at
+          // gjentatte submit-kall (eller en framtidig retry-løkke) aldri
+          // produserer duplikater. Sjekken er smal — kun på selve handoff-
+          // typen — slik at andre rader på samme response (utgående reply,
+          // resolved-notat, etc.) ikke blokkerer den initielle raden.
+          if (supportNodes.length > 0) {
             try {
               const { storage } = await import("../storage");
               const { db: db2 } = await import("../db");
@@ -235,6 +241,7 @@ export function registerStorefrontSurveysRoutes(app: Express): void {
                 SELECT id FROM communication_logs
                  WHERE related_entity_type = 'survey_response'
                    AND related_entity_id = ${response.id}
+                   AND type = 'survey_negative_followup'
                  LIMIT 1
               `);
               const hasRow = ((existing as unknown as { rows?: unknown[] }).rows ?? []).length > 0;

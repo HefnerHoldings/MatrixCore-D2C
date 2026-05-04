@@ -566,6 +566,132 @@ if (!HAS_DB) {
     }
   });
 
+  test("HTTP submit-route: NEGATIV branch skriver eksakt én handoff-rad i communication_logs (idempotent)", async () => {
+    // Task #914 — regresjons-vakt for at submit-handleren selv skriver den
+    // initielle handoff-raden ("survey_negative_followup") som Kunde-Hub-
+    // tidslinjen viser som første milepæl. Tidligere måtte e2e-testene
+    // (Task #886, #905) lage raden manuelt for å speile produksjons-
+    // oppførselen — hvis submit-pathen i en framtidig refaktor glemmer å
+    // skrive raden, mister Kunde-Hub den første milepælen i tråden uten at
+    // noen test fanger det.
+    assert.ok(surveyId && versionId);
+
+    const expressMod = await import("express");
+    const expressFn = (expressMod as { default?: typeof import("express") }).default ?? (expressMod as unknown as typeof import("express"));
+    const { registerStorefrontSurveysRoutes } = await import("../routes/storefront-surveys");
+    const app = expressFn();
+    app.use(expressFn.json());
+    registerStorefrontSurveysRoutes(app as never);
+
+    const http = await import("node:http");
+    const server = http.createServer(app);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+
+    let responseId: string | null = null;
+    try {
+      const { tokenId, token } = createSurveyToken();
+      const expiresAt = new Date(Date.now() + 30 * 86400_000);
+      const customerEmail = `e2e-handoff+${Date.now()}@example.com`;
+      const [inv] = await db.insert(schema.surveyInvitations).values({
+        surveyId: surveyId!,
+        versionId: versionId!,
+        frontId: testFrontId,
+        customerEmail,
+        tokenId,
+        expiresAt,
+        status: "pending",
+      }).returning();
+      createdInvitationIds.push(inv.id);
+
+      // Negativ submit (1★) → submit-handleren må selv skrive handoff-raden.
+      const submitRes = await fetch(`${base}/api/storefront/v1/survey/${token}/submit`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          starScores: { q_overall: 1 },
+          choices: {},
+          freeText: { q_improve: "Pakken kom skadet." },
+        }),
+      });
+      assert.equal(submitRes.status, 200, `Forventet 200 fra submit, fikk ${submitRes.status}`);
+      const submitJson = (await submitRes.json()) as { ok: boolean; responseId: string };
+      assert.equal(submitJson.ok, true);
+      responseId = submitJson.responseId;
+      createdResponseIds.push(submitJson.responseId);
+
+      // Akkurat én handoff-rad lenket til response.id, og den må ha
+      // riktig channel/type slik at Kunde-Hub-tidslinjen renderer den.
+      const handoffLogs = await db
+        .select()
+        .from(schema.communicationLogs)
+        .where(and(
+          eq(schema.communicationLogs.relatedEntityType, "survey_response"),
+          eq(schema.communicationLogs.relatedEntityId, submitJson.responseId),
+          eq(schema.communicationLogs.type, "survey_negative_followup"),
+        ));
+      assert.equal(
+        handoffLogs.length,
+        1,
+        `Forventet eksakt én handoff-rad fra submit-handler, fikk ${handoffLogs.length}`,
+      );
+      assert.equal(handoffLogs[0].channel, "support");
+      assert.equal(handoffLogs[0].recipientAddress, customerEmail);
+      assert.ok(
+        (handoffLogs[0].textContent ?? "").includes("Pakken kom skadet."),
+        `textContent skal speile fritekst-svaret, fikk: ${handoffLogs[0].textContent}`,
+      );
+
+      // Idempotens: en re-submit mot samme token avvises med 410
+      // (already_answered), så ingen ny handoff-rad oppstår — selv om
+      // klienten skulle prøve å sende det negative svaret på nytt.
+      const secondRes = await fetch(`${base}/api/storefront/v1/survey/${token}/submit`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          starScores: { q_overall: 1 },
+          choices: {},
+          freeText: { q_improve: "duplikat-forsøk via HTTP" },
+        }),
+      });
+      assert.equal(secondRes.status, 410, `Forventet 410 (already_answered) på re-submit, fikk ${secondRes.status}`);
+
+      const handoffLogsAfter = await db
+        .select()
+        .from(schema.communicationLogs)
+        .where(and(
+          eq(schema.communicationLogs.relatedEntityType, "survey_response"),
+          eq(schema.communicationLogs.relatedEntityId, submitJson.responseId),
+          eq(schema.communicationLogs.type, "survey_negative_followup"),
+        ));
+      assert.equal(
+        handoffLogsAfter.length,
+        1,
+        `Etter re-submit må det fortsatt være eksakt én handoff-rad, fikk ${handoffLogsAfter.length}`,
+      );
+    } finally {
+      if (responseId) {
+        await db
+          .delete(schema.communicationLogs)
+          .where(and(
+            eq(schema.communicationLogs.relatedEntityType, "survey_response"),
+            eq(schema.communicationLogs.relatedEntityId, responseId),
+          ))
+          .catch(() => {});
+        await db
+          .delete(schema.surveyApprovalQueue)
+          .where(and(
+            eq(schema.surveyApprovalQueue.kind, "support_followup"),
+            eq(schema.surveyApprovalQueue.subjectId, responseId),
+          ))
+          .catch(() => {});
+      }
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
   test("support /reply + /resolve logger 3 rader til kunde-tidslinjen + audit-spor", async () => {
     // Task #886 — verifiserer at admin-survey-approvals-rutene faktisk lenker
     // alle tre tråd-radene (initial handoff + utgående support-svar + lukket-
