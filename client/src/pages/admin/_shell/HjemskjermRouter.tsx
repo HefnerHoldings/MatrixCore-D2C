@@ -571,10 +571,13 @@ export default function HjemskjermRouter() {
   // Task #834 — in-place redigering: når brukeren går inn i edit-mode tas det
   // en lokal kopi av layout (`draft`) som kan dras rundt med live preview.
   // Lagring sender hele rekkefølgen til den eksisterende PUT-endpointet.
+  // Task #868 — utvidet med add/remove direkte i edit-mode (✕ pr. tile,
+  // «+ Legg til widget»-popover som viser ikke-aktiverte widgets).
   const [editMode, setEditMode] = useState(false);
   const [draft, setDraft] = useState<AdminHomeWidgetKey[]>([]);
   const [dragKey, setDragKey] = useState<AdminHomeWidgetKey | null>(null);
   const [overKey, setOverKey] = useState<AdminHomeWidgetKey | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
 
   // Holder draft synkronisert med server-data så lenge vi ikke aktivt redigerer.
   useEffect(() => {
@@ -599,13 +602,34 @@ export default function HjemskjermRouter() {
   const enterEdit = () => {
     setDraft(widgets);
     setEditMode(true);
+    setAddOpen(false);
   };
   const cancelEdit = () => {
     setDraft(widgets);
     setEditMode(false);
     setDragKey(null);
     setOverKey(null);
+    setAddOpen(false);
   };
+
+  // Task #868 — fjerner widget fra draft. Selve lagringen skjer fortsatt via
+  // PUT-endpointet når brukeren trykker «Lagre layout».
+  const removeWidget = (key: AdminHomeWidgetKey) => {
+    setDraft((prev) => prev.filter((k) => k !== key));
+  };
+  // Task #868 — legger til en widget på slutten av draft. Begrenset til
+  // widgets som rollen har tilgang til (allowedKeys) og ikke allerede er
+  // aktivert.
+  const addWidget = (key: AdminHomeWidgetKey) => {
+    setDraft((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    setAddOpen(false);
+  };
+
+  // Tilgjengelige widgets for rollen som ikke allerede ligger i draft.
+  const availableToAdd = useMemo(() => {
+    const inDraft = new Set(draft);
+    return widgetsForRole(role).filter((w) => !inDraft.has(w.key));
+  }, [role, draft]);
 
   const onDragStart = (key: AdminHomeWidgetKey) => (e: React.DragEvent) => {
     setDragKey(key);
@@ -713,16 +737,58 @@ export default function HjemskjermRouter() {
       <div className="px-6 py-6" data-testid="hjemskjerm-router">
         {editMode && (
           <div
-            className="mb-4 flex items-center justify-between gap-3 rounded border border-cyan-300 bg-cyan-50 px-3 py-2 text-[12px] text-cyan-800"
+            className="mb-4 rounded border border-cyan-300 bg-cyan-50 px-3 py-2 text-[12px] text-cyan-800"
             data-testid="banner-edit-mode"
           >
-            <span>
-              <span className="font-mono mr-2">⋮⋮</span>
-              Dra widgets for å endre rekkefølgen. Endringer vises live, og lagres når du trykker «Lagre layout».
-            </span>
-            {dirty && (
-              <span className="font-mono text-amber-700" data-testid="status-edit-dirty">Ulagrede endringer</span>
-            )}
+            <div className="flex items-center justify-between gap-3">
+              <span>
+                <span className="font-mono mr-2">⋮⋮</span>
+                Dra widgets for å endre rekkefølgen, fjern med ✕, eller legg til nye fra knappen til høyre. Endringer vises live, og lagres når du trykker «Lagre layout».
+              </span>
+              <div className="flex items-center gap-2">
+                {dirty && (
+                  <span className="font-mono text-amber-700" data-testid="status-edit-dirty">Ulagrede endringer</span>
+                )}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setAddOpen((v) => !v)}
+                    disabled={availableToAdd.length === 0}
+                    className={`text-[11px] font-mono px-2.5 py-1 rounded border ${availableToAdd.length === 0 ? "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed" : "border-cyan-400 bg-white text-cyan-800 hover:bg-cyan-100"}`}
+                    data-testid="btn-add-widget-open"
+                    aria-expanded={addOpen}
+                  >
+                    + Legg til widget{availableToAdd.length > 0 ? ` (${availableToAdd.length})` : ""}
+                  </button>
+                  {addOpen && availableToAdd.length > 0 && (
+                    <div
+                      className="absolute right-0 mt-1 w-80 max-h-80 overflow-auto rounded border border-slate-200 bg-white shadow-lg z-20"
+                      data-testid="popover-add-widget"
+                    >
+                      <ul className="divide-y divide-slate-100">
+                        {availableToAdd.map((meta) => (
+                          <li key={meta.key} data-testid={`row-add-${meta.key}`}>
+                            <button
+                              type="button"
+                              onClick={() => addWidget(meta.key)}
+                              className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-start gap-2"
+                              data-testid={`btn-add-widget-${meta.key}`}
+                            >
+                              <span className="text-[11px] font-mono text-cyan-700 mt-0.5">+</span>
+                              <span className="flex-1 min-w-0">
+                                <span className="block text-[12px] font-medium text-slate-800 truncate">{meta.label}</span>
+                                <span className="block text-[10px] text-slate-500 truncate">{meta.description}</span>
+                              </span>
+                              <StatusPill tone="info">{meta.category}</StatusPill>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         )}
         {saveMut.isError && (
@@ -761,12 +827,30 @@ export default function HjemskjermRouter() {
                 >
                   <div className={editClass}>
                     {editMode && (
-                      <div
-                        className="absolute -top-2 left-2 z-10 rounded bg-slate-900 text-white text-[10px] font-mono px-1.5 py-0.5 shadow"
-                        data-testid={`drag-handle-${key}`}
-                      >
-                        ⋮⋮ {meta?.label ?? key}
-                      </div>
+                      <>
+                        <div
+                          className="absolute -top-2 left-2 z-10 rounded bg-slate-900 text-white text-[10px] font-mono px-1.5 py-0.5 shadow"
+                          data-testid={`drag-handle-${key}`}
+                        >
+                          ⋮⋮ {meta?.label ?? key}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeWidget(key);
+                          }}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          draggable={false}
+                          onDragStart={(e) => e.preventDefault()}
+                          title={`Fjern ${meta?.label ?? key}`}
+                          aria-label={`Fjern ${meta?.label ?? key}`}
+                          className="absolute -top-2 -right-2 z-10 h-6 w-6 rounded-full bg-white border border-slate-300 text-rose-600 hover:bg-rose-50 hover:border-rose-300 text-[12px] leading-none font-mono shadow flex items-center justify-center"
+                          data-testid={`btn-remove-widget-${key}`}
+                        >
+                          ✕
+                        </button>
+                      </>
                     )}
                     <Renderer />
                   </div>
