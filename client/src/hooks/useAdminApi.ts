@@ -3209,6 +3209,17 @@ export const adminModulesApi = {
   updateLoyaltyTierConfig: (id: string, body: Record<string, unknown>) => patchJson<LoyaltyTierConfigRow>(`/api/admin/loyalty/tier-configs/${id}`, body),
   deleteLoyaltyTierConfig: (id: string) => deleteRequest(`/api/admin/loyalty/tier-configs/${id}`),
 
+  // Task #757 — kunde-snapshot + ledger + manuell justering for admin-UI.
+  loyaltyCustomerLedger: (customerId: string, limit = 100) =>
+    fetchJson<LoyaltyCustomerLedgerResponse>(
+      `/api/admin/loyalty/customers/${encodeURIComponent(customerId)}/ledger?limit=${limit}`,
+    ),
+  loyaltyAdjustCustomer: (customerId: string, body: { points: number; note: string }) =>
+    postJson<{ success: boolean; balanceAfter: number; ledgerId: string }>(
+      `/api/admin/loyalty/customers/${encodeURIComponent(customerId)}/adjust`,
+      body,
+    ),
+
   // Task #453 — affiliate admin.
   affiliatePartners: () => fetchJson<{ rows: AffiliatePartnerWithConfig[] }>("/api/admin/affiliates/partners"),
   updateAffiliateConfig: (partnerId: string, body: Record<string, unknown>) =>
@@ -3480,6 +3491,38 @@ export interface LoyaltyTierConfigRow {
   pointsRequired: number; rewardMultiplierBps: number; perksJson: Record<string, unknown> | null;
   badgeColor: string | null; createdAt: string; updatedAt: string;
 }
+
+// Task #757 — kunde-snapshot + ledger-rader fra
+// `GET /api/admin/loyalty/customers/:id/ledger`. Server-en returnerer
+// snapshot øverst og ledger-historikk i `history`.
+export type LoyaltyLedgerEventKind =
+  | "purchase" | "review" | "referral_signup" | "referral_completed"
+  | "redeem" | "manual_adjust" | "expire";
+export interface LoyaltyLedgerRow {
+  id: string;
+  programId: string;
+  customerId: string;
+  eventKind: LoyaltyLedgerEventKind;
+  points: number;
+  balanceAfter: number;
+  orderId: string | null;
+  referralId: string | null;
+  rewardId: string | null;
+  note: string | null;
+  createdAt: string;
+}
+export interface LoyaltyResolvedTier {
+  id: string; sequence: number; name: string; threshold: number;
+  discountMode: string; discountValue: number; perkText: string | null;
+  isCurrent?: boolean; isNext?: boolean;
+}
+export interface LoyaltyCustomerLedgerResponse {
+  balance: number;
+  lifetimePoints: number;
+  currentTier: LoyaltyResolvedTier | null;
+  nextTier: LoyaltyResolvedTier | null;
+  history: LoyaltyLedgerRow[];
+}
 export interface AffiliatePartnerConfigRow {
   id: string; partnerId: string;
   commissionRateBps: number; payoutKind: "company" | "individual" | "external";
@@ -3611,6 +3654,17 @@ export function useLoyaltyRewards(programId?: string) {
   return useQuery<{ rows: LoyaltyRewardRow[] }>({
     queryKey: ["/api/admin/loyalty/rewards", programId ?? null],
     queryFn: () => adminModulesApi.loyaltyRewards(programId),
+  });
+}
+
+// Task #757 — kunde-ledger + snapshot. Brukes av MedlemDetaljDrawer for å
+// vise saldo, livstidspoeng og siste 100 ledger-rader, og for å invalidere
+// cache etter en manuell justering.
+export function useLoyaltyCustomerLedger(customerId: string | null | undefined, limit = 100) {
+  return useQuery<LoyaltyCustomerLedgerResponse>({
+    queryKey: ["/api/admin/loyalty/customers/ledger", customerId, limit],
+    queryFn: () => adminModulesApi.loyaltyCustomerLedger(customerId as string, limit),
+    enabled: !!customerId,
   });
 }
 export function useContentPipelines(opts: { page?: number; search?: string } = {}) {
