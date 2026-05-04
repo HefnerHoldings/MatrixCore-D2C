@@ -16,10 +16,11 @@
 //   - GET    /api/admin/connectors/inbox/:inboxId
 //   - POST   /api/admin/connectors/inbox/:inboxId/replay
 //   - GET    /api/admin/connectors/:id/audit
+//   - GET    /api/admin/connectors/:id/audit-log
 
 import type { Express, Request, Response } from "express";
 import { db } from "../db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, sql } from "drizzle-orm";
 import {
   connectorsInstalled,
   webhookMappings,
@@ -579,6 +580,50 @@ export function registerAdminConnectorRoutes(app: Express): void {
     const rows = await db.select().from(connectorAuditLog).where(eq(connectorAuditLog.connectorId, req.params.id))
       .orderBy(desc(connectorAuditLog.createdAt)).limit(200);
     res.json({ audit: rows });
+  });
+
+  // -------- Task #521: Paginert audit-tidslinje --------
+  // Brukes av "Historikk"-drawer på Integrasjoner-listen for å vise
+  // hvem som migrerte hemmeligheter (og alle andre livssyklus-hendelser)
+  // for én connector. 50 rader pr. side; klient blar med ?page=N.
+  // Returnerer kun sanitisert audit-detalj — recordAudit() har allerede
+  // ansvar for at rå secret-verdier aldri havner i details.
+  const auditLogQuerySchema = z.object({
+    page: z
+      .string()
+      .optional()
+      .transform((v) => (v ? Math.max(1, parseInt(v, 10) || 1) : 1)),
+  });
+  const AUDIT_LOG_PAGE_SIZE = 50;
+  app.get("/api/admin/connectors/:id/audit-log", requireAdmin, async (req: Request, res: Response) => {
+    const parsed = auditLogQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ ok: false, errors: parsed.error.flatten() });
+    const page = parsed.data.page;
+    const offset = (page - 1) * AUDIT_LOG_PAGE_SIZE;
+
+    const where = eq(connectorAuditLog.connectorId, req.params.id);
+
+    // Hent ett ekstra rad for å avgjøre `hasMore` uten en ekstra COUNT-spørring
+    // i den vanlige tilfellet. Vi henter også totalt antall så UI-en kan vise
+    // "side X av Y".
+    const [rows, totalRow] = await Promise.all([
+      db
+        .select()
+        .from(connectorAuditLog)
+        .where(where)
+        .orderBy(desc(connectorAuditLog.createdAt))
+        .limit(AUDIT_LOG_PAGE_SIZE + 1)
+        .offset(offset),
+      db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(connectorAuditLog)
+        .where(where),
+    ]);
+
+    const hasMore = rows.length > AUDIT_LOG_PAGE_SIZE;
+    const items = hasMore ? rows.slice(0, AUDIT_LOG_PAGE_SIZE) : rows;
+    const total = totalRow[0]?.n ?? 0;
+    res.json({ items, page, pageSize: AUDIT_LOG_PAGE_SIZE, hasMore, total });
   });
 
   // -------- Task #513: Mapping-helse-monitor --------
