@@ -9,6 +9,7 @@
 import BrandbookPageComponent from "@/components/admin/BrandbookPage";
 import { ACCENTS, NerveShell, matrixcoreNav } from "./_shell";
 import { MerkevareInfoBanner, MerkevareCrossLinks } from "./_MerkevareKontekst";
+import { BrandbookBruksPanel } from "./_BrandbookBruksPanel";
 
 const accent = ACCENTS.violet;
 
@@ -27,6 +28,7 @@ export default function Brandbook() {
       <div className="bg-stone-50 -m-6 p-6 min-h-full" data-testid="container-brandbook">
         <MerkevareInfoBanner />
         <BrandbookPageComponent />
+        <BrandbookBruksPanel />
         <MerkevareCrossLinks currentSlug="brandbook" />
       </div>
     </NerveShell>

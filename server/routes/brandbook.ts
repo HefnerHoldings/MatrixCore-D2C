@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { brandbooks, brandRules, type InsertBrandRule } from "@shared/schema";
 import * as brandbookEngine from "../engines/brandbook-engine";
 import { callAI } from "../ai-provider";
@@ -372,6 +372,106 @@ Returner KUN JSON, ingen annen tekst.`;
     } catch (err) {
       logger.error("Brandbook", "Generate failed", { error: String(err) });
       res.status(500).json({ error: "Brandbook generation failed" });
+    }
+  });
+
+  // Task #624 — Vis hvor merkevare-stemme/brandbook-feltene faktisk brukes.
+  //
+  // Returnerer en kuratert liste av admin-flater + AI-pipeline-steg som
+  // konsumerer brandbook-data, med live tellinger fra databasen der det er
+  // mulig (e-post-maler, produkter med beskrivelse, ad-varianter osv.).
+  // Brukes av Brandbook-flata for å gjøre det konkret hvor en endring i
+  // brandbook-stemmen får effekt.
+  app.get("/api/brandbook/usage-surfaces", requireAdmin, async (_req, res) => {
+    try {
+      const counts = (await db.execute(sql`
+        SELECT
+          (SELECT COUNT(*)::int FROM email_templates WHERE is_active = true) AS active_email_templates,
+          (SELECT COUNT(*)::int FROM products
+            WHERE status = 'active'
+              AND description IS NOT NULL
+              AND length(trim(description)) > 0) AS products_with_copy,
+          (SELECT COUNT(*)::int FROM ad_creative_variants WHERE status = 'active') AS active_ad_variants,
+          (SELECT COUNT(*)::int FROM creative_dna) AS dna_entries,
+          (SELECT COUNT(*)::int FROM strategy_briefs) AS strategy_briefs,
+          (SELECT COUNT(*)::int FROM ai_conversations
+            WHERE session_id LIKE 'kaptein-%' AND role = 'assistant') AS kaptein_responses
+      `)).rows[0] as {
+        active_email_templates: number;
+        products_with_copy: number;
+        active_ad_variants: number;
+        dna_entries: number;
+        strategy_briefs: number;
+        kaptein_responses: number;
+      };
+
+      const surfaces = [
+        {
+          slug: "ad-creative-studio",
+          label: "Ad creative-studio",
+          description:
+            "Hver annonse-variant genereres med brandbook-tone, godkjente påstander og forbudte påstander fra brand-rules.",
+          href: "/admin/marked/studio",
+          field: "Tone, godkjente/forbudte påstander, primær/sekundærfarge",
+          count: counts.active_ad_variants,
+          countLabel: "aktive annonse-varianter",
+        },
+        {
+          slug: "creative-dna",
+          label: "Annonse-DNA-katalog",
+          description:
+            "Pipeline-genererte DNA-mønstre arver tone og merkevarestemme fra strategibrief + brandbook.",
+          href: "/admin/matrixcore/annonse-dna",
+          field: "Tone-spekter, kreativ-matrise (hook × vinkel × format)",
+          count: counts.dna_entries,
+          countLabel: "DNA-oppføringer",
+        },
+        {
+          slug: "strategy-briefs",
+          label: "Strategibriefs",
+          description:
+            "Hver brief som genereres bruker brandbook-tone og brand-rules for å sette retningslinjer for kampanjen.",
+          href: "/admin/matrixcore/ai-prompts",
+          field: "Tone, posisjonering, godkjente påstander",
+          count: counts.strategy_briefs,
+          countLabel: "briefs",
+        },
+        {
+          slug: "email-templates",
+          label: "E-post-maler",
+          description:
+            "Aktive e-post-maler følger merkevarestemmen for emnefelt og brødtekst når Kaptein eller AI-flows genererer nye varianter.",
+          href: "/admin/matrixcore/epostmaler",
+          field: "Tone-kort for e-post, ordbruk, signatur",
+          count: counts.active_email_templates,
+          countLabel: "aktive maler",
+        },
+        {
+          slug: "product-copy",
+          label: "Produkttekster",
+          description:
+            "Produktbeskrivelser og USP-er genereres og polishes med tone-spekter og merkevarestemme fra brandbook.",
+          href: "/admin/nettbutikk/prod",
+          field: "Tone, USP-formuleringer, godkjente påstander",
+          count: counts.products_with_copy,
+          countLabel: "produkter med tekst",
+        },
+        {
+          slug: "kaptein-chat",
+          label: "Kaptein-chat (AI-assistent)",
+          description:
+            "Kaptein bruker merkevarestemme-overstyringen sammen med base-prompten i hvert svar.",
+          href: "/admin/matrixcore/ai-stemme",
+          field: "Merkevarestemme-overstyring (rolle, tone, retningslinjer)",
+          count: counts.kaptein_responses,
+          countLabel: "AI-svar generert",
+        },
+      ];
+
+      res.json({ surfaces });
+    } catch (err) {
+      logger.error("Brandbook", "Failed to fetch usage surfaces", { error: String(err) });
+      res.status(500).json({ error: "Failed to fetch usage surfaces" });
     }
   });
 

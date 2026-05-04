@@ -247,6 +247,82 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
     }
   });
 
+  // Task #624 — Vis genererte annonser som bruker hver Annonse-DNA-oppføring.
+  //
+  // Joiner `creative_dna` med `ad_creative_variants` (via variantId) og slår
+  // opp ad_creatives + ad_campaigns for tittel/kontekst. Brukes av
+  // Annonse-DNA-flata for å vise konkret hvilke annonser som ble generert med
+  // hvert mønster, med deep-link inn i ad creative-studio (?variant=…).
+  app.get("/api/creative-intelligence/creative-dna-with-variants", requireAdmin, async (req, res) => {
+    try {
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 50, 1), 200);
+      const rows = (await db.execute(sql`
+        SELECT
+          dna.id              AS dna_id,
+          dna.hook            AS dna_hook,
+          dna.trigger         AS dna_trigger,
+          dna.tone            AS dna_tone,
+          dna.format_pattern  AS dna_format_pattern,
+          dna.cta_type        AS dna_cta_type,
+          dna.funnel_stage    AS dna_funnel_stage,
+          dna.platform        AS dna_platform,
+          dna.created_at      AS dna_created_at,
+          v.id                AS variant_id,
+          v.variant_label     AS variant_label,
+          v.headline          AS variant_headline,
+          v.primary_text      AS variant_primary_text,
+          v.status            AS variant_status,
+          v.image_url         AS variant_image_url,
+          v.impressions       AS variant_impressions,
+          v.clicks            AS variant_clicks,
+          v.roas              AS variant_roas,
+          c.id                AS creative_id,
+          c.name              AS creative_name,
+          camp.id             AS campaign_id,
+          camp.name           AS campaign_name
+        FROM creative_dna dna
+        LEFT JOIN ad_creative_variants v ON v.id = dna.variant_id
+        LEFT JOIN ad_creatives c          ON c.id = v.creative_id
+        LEFT JOIN ad_campaigns  camp      ON camp.id = v.campaign_id
+        ORDER BY dna.created_at DESC
+        LIMIT ${limit}
+      `)).rows as Array<Record<string, unknown>>;
+
+      res.json(
+        rows.map((r) => ({
+          dnaId: r.dna_id as string,
+          hook: r.dna_hook as string | null,
+          trigger: r.dna_trigger as string | null,
+          tone: r.dna_tone as string | null,
+          formatPattern: r.dna_format_pattern as string | null,
+          ctaType: r.dna_cta_type as string | null,
+          funnelStage: r.dna_funnel_stage as string | null,
+          platform: r.dna_platform as string | null,
+          createdAt: r.dna_created_at as string,
+          variant: r.variant_id
+            ? {
+                id: r.variant_id as string,
+                label: r.variant_label as string | null,
+                headline: r.variant_headline as string | null,
+                primaryText: r.variant_primary_text as string | null,
+                status: r.variant_status as string | null,
+                imageUrl: r.variant_image_url as string | null,
+                impressions: (r.variant_impressions as number | null) ?? 0,
+                clicks: (r.variant_clicks as number | null) ?? 0,
+                roas: r.variant_roas as string | null,
+                creativeId: r.creative_id as string | null,
+                creativeName: r.creative_name as string | null,
+                campaignId: r.campaign_id as string | null,
+                campaignName: r.campaign_name as string | null,
+              }
+            : null,
+        })),
+      );
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch creative DNA with variants" });
+    }
+  });
+
   app.post("/api/creative-intelligence/creative-dna", requireAdmin, async (req, res) => {
     try {
       const parsed = insertCreativeDnaSchema.parse(req.body);

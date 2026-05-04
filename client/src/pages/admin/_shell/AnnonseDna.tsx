@@ -7,6 +7,7 @@
 import { CreativeDnaSection } from "@/components/admin/KreativIntelligensTab";
 import { ACCENTS, NerveShell, matrixcoreNav } from "./_shell";
 import { MerkevareInfoBanner, MerkevareCrossLinks } from "./_MerkevareKontekst";
+import { GenererteAnnonserPanel } from "./_GenererteAnnonserPanel";
 
 const accent = ACCENTS.violet;
 
@@ -27,6 +28,7 @@ export default function AnnonseDna() {
         <div className="bg-white border border-stone-200 p-6">
           <CreativeDnaSection />
         </div>
+        <GenererteAnnonserPanel />
         <MerkevareCrossLinks currentSlug="annonse-dna" />
       </div>
     </NerveShell>
