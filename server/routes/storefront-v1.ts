@@ -485,9 +485,12 @@ export function registerStorefrontV1Routes(app: Express): void {
   // Task #621: imageUrl/imageAlt populeres fra `product_images` (primær
   // eller første sortOrder). Relative paths (`/objects/...`) konverteres
   // til absolutt URL slik at zod `.url()`-validatoren godtar dem også
-  // når storefronten ligger på et eget domene. Rating settes null på
-  // listen for å unngå dyrt aggregat per request (kontrakten tillater
-  // det, og /reviews-endepunktet eksponerer det globale snittet).
+  // når storefronten ligger på et eget domene.
+  //
+  // Task #622: rating populeres nå per produkt fra godkjente anmeldelser
+  // (slug-basert aggregat i én ekstra spørring per request — ikke N+1).
+  // Når et produkt ikke har anmeldelser er feltet null så fronten kan
+  // skille "ingen data" fra "0/5 stjerner".
   app.get(`${base}/products`, async (req, res) => {
     try {
       const limitRaw = Number(req.query.limit ?? 100);
@@ -517,7 +520,7 @@ export function registerStorefrontV1Routes(app: Express): void {
           }))
           .filter((img): img is { url: string; alt: string | null } => img.url !== null),
         inStock: p.inStock,
-        rating: null,
+        rating: p.rating ?? null,
       }));
       res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
       ok(res, productListResponse, { products: productsOut, total: productsOut.length });
@@ -555,7 +558,8 @@ export function registerStorefrontV1Routes(app: Express): void {
           }))
           .filter((img): img is { url: string; alt: string | null } => img.url !== null),
         inStock: product.inStock,
-        rating: null,
+        // Task #622 — per-produkt stjerne-aggregat (godkjente anmeldelser).
+        rating: product.rating ?? null,
       };
       res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=60");
       ok(res, productSchema, data);
@@ -1361,6 +1365,11 @@ export function registerStorefrontV1Routes(app: Express): void {
         title: v.title ?? "",
         content: v.body,
         productId: v.productId ?? null,
+        // Task #622 — videresend slug så product_reviews.product_slug
+        // populeres ved innsending. Aggregatoren faller tilbake på
+        // order_items.product_slug hvis denne mangler, men direkte
+        // attribuering blir mer presis.
+        productSlug: v.productSlug ?? undefined,
         reviewToken: v.orderToken ?? undefined,
       };
       // Task #570 — Vi kaller `handleStorefrontReviewSubmit` (eks-`/api/reviews`-

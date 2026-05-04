@@ -219,6 +219,8 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
         priceMinor: 24900,
         comparePriceMinor: 39900,
         inStock: true,
+        // Task #622 — produkt uten godkjente anmeldelser → null.
+        rating: null,
       },
       {
         id: "22222222-2222-2222-2222-222222222222",
@@ -229,6 +231,9 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
         priceMinor: 19900,
         comparePriceMinor: null,
         inStock: false,
+        // Task #622 — produkt med aggregat → kontrakten godtar
+        // {average,count} og fronten viser stjerner.
+        rating: { average: 4.5, count: 12 },
       },
     ]);
     const app = makeApp();
@@ -248,6 +253,8 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
     assert.equal(p2.inStock, false);
     assert.equal(p2.comparePriceMinor, null);
     assert.equal(p2.shortDescription, null);
+    // Task #622 — kontrakts-shape for rating når aggregat finnes.
+    assert.deepEqual(p2.rating, { average: 4.5, count: 12 });
   });
 
   // ---- /products/:slug --------------------------------------------
@@ -269,6 +276,8 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
       priceMinor: 49900,
       comparePriceMinor: 59900,
       inStock: true,
+      // Task #622 — single-product detalje med eksempel-aggregat.
+      rating: { average: 4.8, count: 33 },
     }));
     const app = makeApp();
     const res = await get(app, `${STOREFRONT_API_BASE}/products/royal-tan`);
@@ -280,6 +289,8 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
     assert.equal(parsed.data.comparePriceMinor, 59900);
     assert.equal(parsed.data.inStock, true);
     assert.equal(parsed.data.imageUrl, null);
+    // Task #622 — rating videresendes fra storage til kontrakt-shape.
+    assert.deepEqual(parsed.data.rating, { average: 4.8, count: 33 });
   });
 
   // ---- /landing/:slug ---------------------------------------------

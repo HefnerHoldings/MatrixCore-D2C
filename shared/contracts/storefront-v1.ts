@@ -382,6 +382,10 @@ export type ReviewListResponse = z.infer<typeof reviewListResponse>;
 
 export const reviewSubmitRequest = z.object({
   productId: uuid.optional(),
+  // Task #622 — Storefronten skal helst sende slug i tillegg til (eller
+  // i stedet for) productId, slik at aggregatoren kan koble på en
+  // stabil nøkkel når katalogen re-importeres med nye id-er.
+  productSlug: slug.optional(),
   customerName: z.string().min(1),
   customerEmail: z.string().email(),
   rating: z.number().int().min(1).max(5),

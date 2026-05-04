@@ -19,6 +19,8 @@ import {
   productImages,
   productInventory,
   productEconomics,
+  productReviews,
+  orderItems,
   subscriptionCampaigns,
   campaignLandingPages,
   campaignLandingBlocks,
@@ -46,6 +48,11 @@ import { ensureCampaignLandingBlocksTable } from "../services/landing-blocks-ens
 // koste på read-stien per request. /reviews-endepunktet returnerer den
 // globale snittet.
 
+export interface StorefrontProductRating {
+  average: number;
+  count: number;
+}
+
 export interface StorefrontProduct {
   id: string;
   slug: string;
@@ -61,6 +68,13 @@ export interface StorefrontProduct {
   // admin-vyen viser dem (primær først, så sortOrder, så createdAt).
   // `imageUrl`/`imageAlt` peker på `gallery[0]` når listen er ikke-tom.
   gallery: ProductImageMeta[];
+  // Task #622 — `rating` rapporteres når det finnes minst én godkjent
+  // anmeldelse som kan attributeres til produktet (via
+  // `product_reviews.product_slug` eller via `order_items` for gamle
+  // rader uten slug). Når ingen anmeldelser finnes er feltet null —
+  // kontrakten lar storefront-fronten skille mellom "ingen data" og
+  // "0/5 stjerner".
+  rating: StorefrontProductRating | null;
 }
 
 interface RawJoinRow {
@@ -125,7 +139,60 @@ async function fetchProductImages(productIds: string[]): Promise<Map<string, Pro
   return result;
 }
 
-function mapRow(row: RawJoinRow, gallery: ProductImageMeta[] = []): StorefrontProduct {
+// Task #622 — Per-produkt stjerne-aggregat.
+//
+// Vi vil ha `{ average, count }` per produkt-slug for kun *godkjente*
+// anmeldelser. Anmeldelses-tabellen har ikke historisk hatt en
+// productId/slug-kolonne, så vi bruker to kilder samtidig og COALESCE-er:
+//
+//   1) `product_reviews.product_slug` — settes for nye anmeldelser
+//      som kommer inn med en eksplisitt produkt-tilknytning.
+//   2) `order_items.product_slug` — for eldre anmeldelser uten slug-
+//      kolonne hentes slugen fra ordren anmeldelsen viser til. Når
+//      ordren har flere linjer attribueres anmeldelsen til hver av
+//      dem (samme effektive vekt som om kunden anmeldte hver linje
+//      separat). Dette er den samme bro-tabellen som diskutert i
+//      task-beskrivelsen.
+//
+// Vi bruker SQL-aggregat så vi unngår å pull ned hele review-tabellen
+// per request. Resultatet caches per request via `getRatingAggregates`
+// i samme call-kjede; eventuelle eksterne caching-lag (CDN, redis)
+// håndteres allerede av router-laget via `Cache-Control`-headerne.
+async function getRatingAggregates(slugs: string[]): Promise<Map<string, StorefrontProductRating>> {
+  const out = new Map<string, StorefrontProductRating>();
+  if (slugs.length === 0) return out;
+  // Effektiv slug = COALESCE(productReviews.productSlug, orderItems.productSlug).
+  // LEFT JOIN på orderItems via orderId så vi ikke mister anmeldelser
+  // som har productSlug satt direkte (orderId kan være NULL).
+  const effectiveSlug = sql<string>`COALESCE(${productReviews.productSlug}, ${orderItems.productSlug})`;
+  const rows = await db
+    .select({
+      slug: effectiveSlug,
+      avg: sql<string>`AVG(${productReviews.rating})::text`,
+      cnt: sql<string>`COUNT(*)::text`,
+    })
+    .from(productReviews)
+    .leftJoin(orderItems, eq(orderItems.orderId, productReviews.orderId))
+    .where(and(
+      eq(productReviews.status, "approved"),
+      inArray(effectiveSlug, slugs),
+    ))
+    .groupBy(effectiveSlug);
+  for (const r of rows) {
+    if (!r.slug) continue;
+    const count = Number(r.cnt);
+    if (!Number.isFinite(count) || count <= 0) continue;
+    const average = Math.round(Number(r.avg) * 100) / 100;
+    out.set(r.slug, { average, count });
+  }
+  return out;
+}
+
+function mapRow(
+  row: RawJoinRow,
+  gallery: ProductImageMeta[] = [],
+  rating: StorefrontProductRating | null = null,
+): StorefrontProduct {
   // Pris-prioritet: inventory > economics > 0.
   const introMinor = row.introPrice != null ? Math.round(Number(row.introPrice) * 100) : 0;
   const monthlyMinor = row.monthlyPrice != null ? Math.round(Number(row.monthlyPrice) * 100) : 0;
@@ -162,6 +229,7 @@ function mapRow(row: RawJoinRow, gallery: ProductImageMeta[] = []): StorefrontPr
     imageUrl: primary?.url ?? null,
     imageAlt: primary?.alt ?? null,
     gallery,
+    rating,
   };
 }
 
@@ -202,8 +270,14 @@ export async function getStorefrontProducts(opts?: { limit?: number }): Promise<
     deduped.push(row);
     if (deduped.length >= limit) break;
   }
-  const images = await fetchProductImages(deduped.map((r) => r.id));
-  return deduped.map((r) => mapRow(r, images.get(r.id) ?? []));
+  // Task #622 — én aggregert spørring for alle slug-ene i denne batchen
+  // (vs. N+1 spørringer per produkt). Resultatet er en liten Map som
+  // mapRow leser direkte. Bilder hentes parallelt med samme strategi.
+  const [images, aggregates] = await Promise.all([
+    fetchProductImages(deduped.map((r) => r.id)),
+    getRatingAggregates(deduped.map((r) => r.slug)),
+  ]);
+  return deduped.map((r) => mapRow(r, images.get(r.id) ?? [], aggregates.get(r.slug) ?? null));
 }
 
 export async function getStorefrontProductBySlug(slug: string): Promise<StorefrontProduct | undefined> {
@@ -221,8 +295,14 @@ export async function getStorefrontProductBySlug(slug: string): Promise<Storefro
   if (rows.length === 0) return undefined;
   const withPrice = rows.find((r) => r.priceOre != null && r.priceOre > 0);
   const chosen = withPrice ?? rows[0];
-  const images = await fetchProductImages([chosen.id]);
-  return mapRow(chosen, images.get(chosen.id) ?? []);
+  // Task #622 — Samme aggregator som listen, kalt med kun denne ene
+  // slugen. Ingen rader → rating=null (kontrakten skiller "ingen data"
+  // fra "0/5"). Bilder hentes parallelt.
+  const [images, aggregates] = await Promise.all([
+    fetchProductImages([chosen.id]),
+    getRatingAggregates([chosen.slug]),
+  ]);
+  return mapRow(chosen, images.get(chosen.id) ?? [], aggregates.get(chosen.slug) ?? null);
 }
 
 // ---------------------------------------------------------------------

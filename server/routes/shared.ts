@@ -292,6 +292,10 @@ export const reviewSchema = z.object({
   villeAnbefalt: z.number().min(1).max(5).optional(),
   orderId: z.string().max(200).optional(),
   reviewToken: z.string().max(200).optional(),
+  // Task #622 — produkt-slug fra storefront-anmeldelses-skjemaet. Lagres
+  // på `product_reviews.product_slug` slik at storefront-aggregatoren
+  // kan attribute anmeldelsen til riktig produkt uten å gå via order_items.
+  productSlug: z.string().max(200).optional(),
   interviewInterest: z.boolean().optional(),
   interviewPhone: z.string().max(50).optional(),
   interviewPreferredTime: z.string().max(200).optional(),
