@@ -422,6 +422,108 @@ export function registerOrderRoutes(app: Express) {
     }
   });
 
+  // POST /api/admin/orders/:id/shipping-label/resend — Task #628.
+  // «Send på nytt» når kunden har mistet e-posten med fraktlapp.
+  // Overstyrer dispatcher-en sin idempotens-lås på (orderId, kind=
+  // shipping_label_ready) og kjører sendOrderEmail på nytt med PDF-
+  // vedlegget hentet fra eksisterende shipments-rad. Audit-loggføres.
+  app.post("/api/admin/orders/:id/shipping-label/resend", requireAdmin, async (req, res) => {
+    try {
+      const orderId = req.params.id;
+      const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+      if (!order) { res.status(404).json({ error: "Ordre finnes ikke" }); return; }
+      const recipientOverrideRaw = typeof req.body?.recipientOverride === "string" && req.body.recipientOverride.trim()
+        ? req.body.recipientOverride.trim()
+        : undefined;
+      if (!order.email && !recipientOverrideRaw) {
+        res.status(409).json({ error: "Ordren mangler e-post — angi recipientOverride" });
+        return;
+      }
+
+      const { shipments } = await import("@shared/schema/billing");
+      const [shipment] = await db.select().from(shipments)
+        .where(and(eq(shipments.orderId, orderId), sql`${shipments.trackingNumber} IS NOT NULL`))
+        .limit(1);
+      if (!shipment) {
+        res.status(409).json({ error: "Ingen fraktlapp er bestilt for denne ordren ennå" });
+        return;
+      }
+
+      const { sendOrderEmail } = await import("../services/email/dispatcher");
+      const { fetchLabelPdfBytes, carrierDisplayName, shippingLabelFilename } =
+        await import("../services/email/shipping-label-attachment");
+      const { shippingService } = await import("../services/shipping");
+
+      const pdfBytes = await fetchLabelPdfBytes(shipment.labelUrl);
+      const trackingUrl = shipment.trackingUrl
+        ?? (shipment.carrier && shipment.trackingNumber
+          ? shippingService.buildTrackingUrl(shipment.carrier as "postnord" | "bring", shipment.trackingNumber)
+          : null);
+
+      const result = await sendOrderEmail({
+        kind: "shipping_label_ready",
+        orderId: order.id,
+        forceResend: true,
+        recipientOverride: recipientOverrideRaw,
+        variables: {
+          trackingNumber: shipment.trackingNumber ?? "",
+          trackingUrl: trackingUrl ?? "",
+          carrierName: carrierDisplayName(shipment.carrier),
+        },
+        attachments: pdfBytes
+          ? [{
+              kind: "shipping_label",
+              pdf: pdfBytes,
+              filename: shippingLabelFilename({ trackingNumber: shipment.trackingNumber, prefix: "fraktlapp" }),
+              metadata: {
+                carrier: shipment.carrier,
+                trackingNumber: shipment.trackingNumber,
+                labelId: shipment.labelId,
+                resend: true,
+              },
+            }]
+          : undefined,
+      });
+
+      try {
+        const { logAudit } = await import("../audit");
+        await logAudit(req, "shipping_label.resend", "order", order.id, {
+          kind: "shipping_label_ready",
+          shipmentId: shipment.id,
+          trackingNumber: shipment.trackingNumber,
+          carrier: shipment.carrier,
+          recipient: recipientOverrideRaw ?? order.email,
+          dispatchStatus: result.status,
+          messageId: result.messageId,
+          hadAttachment: !!pdfBytes,
+        });
+      } catch (auditErr) {
+        logger.warn("Orders", "shipping-label resend audit log failed", { orderId, error: String(auditErr) });
+      }
+
+      if (result.status === "failed") {
+        res.status(502).json({
+          error: "Kunne ikke sende e-post på nytt",
+          reason: result.reason ?? "send_failed",
+          dispatch: result,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        dispatch: result,
+        recipient: recipientOverrideRaw ?? order.email,
+        trackingNumber: shipment.trackingNumber,
+        trackingUrl,
+        attachmentIncluded: !!pdfBytes,
+      });
+    } catch (err: unknown) {
+      logger.error("Orders", "shipping-label resend handler error", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
   // Orders - Get single order (admin only)
   app.get("/api/orders/:id", requireAdmin, async (req, res) => {
     try {

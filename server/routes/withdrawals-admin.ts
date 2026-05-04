@@ -185,6 +185,105 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
     }
   });
 
+  // POST /api/admin/withdrawals/:id/return-label/resend — Task #628.
+  // «Send på nytt» av returlapp-e-post når kunden har mistet
+  // bekreftelsen. Overstyrer dispatcher-en sin idempotens-lås på
+  // (orderId, kind=return_label_ready) og kjører sendOrderEmail på
+  // nytt med PDF-vedlegget hentet fra eksisterende withdrawal-rad.
+  // Audit-loggføres.
+  app.post("/api/admin/withdrawals/:id/return-label/resend", requireAdmin, async (req, res) => {
+    try {
+      const [row] = await db.select().from(withdrawalRequests).where(eq(withdrawalRequests.id, req.params.id)).limit(1);
+      if (!row) { res.status(404).json({ error: "not found" }); return; }
+      if (!row.trackingNumber || !row.shippingLabelUrl) {
+        res.status(409).json({ error: "Returlappen er ikke bestilt ennå — bruk «Hent ny fraktlapp» først" });
+        return;
+      }
+      const [order] = await db.select().from(orders).where(eq(orders.id, row.orderId)).limit(1);
+      if (!order) { res.status(409).json({ error: "Tilknyttet ordre finnes ikke" }); return; }
+      if (!order.email && !req.body?.recipientOverride) {
+        res.status(409).json({ error: "Ordren mangler e-post" });
+        return;
+      }
+
+      const { fetchLabelPdfBytes, carrierDisplayName, shippingLabelFilename } =
+        await import("../services/email/shipping-label-attachment");
+      const { shippingService } = await import("../services/shipping");
+
+      const pdfBytes = await fetchLabelPdfBytes(row.shippingLabelUrl);
+      const trackingUrl = row.carrier && row.trackingNumber
+        ? shippingService.buildTrackingUrl(row.carrier as "postnord" | "bring", row.trackingNumber)
+        : null;
+
+      const recipientOverride = typeof req.body?.recipientOverride === "string" && req.body.recipientOverride.trim()
+        ? req.body.recipientOverride.trim()
+        : undefined;
+
+      const result = await sendOrderEmail({
+        kind: "return_label_ready",
+        orderId: row.orderId,
+        forceResend: true,
+        recipientOverride,
+        variables: {
+          trackingNumber: row.trackingNumber ?? "",
+          trackingUrl: trackingUrl ?? "",
+          carrierName: carrierDisplayName(row.carrier),
+        },
+        attachments: pdfBytes
+          ? [{
+              kind: "shipping_label",
+              pdf: pdfBytes,
+              filename: shippingLabelFilename({ trackingNumber: row.trackingNumber, prefix: "returlapp" }),
+              metadata: {
+                carrier: row.carrier,
+                trackingNumber: row.trackingNumber,
+                labelId: row.shippingLabelId,
+                returnRequestId: row.id,
+                resend: true,
+              },
+            }]
+          : undefined,
+      });
+
+      try {
+        const { logAudit } = await import("../audit");
+        await logAudit(req, "return_label.resend", "withdrawal_request", row.id, {
+          kind: "return_label_ready",
+          orderId: row.orderId,
+          trackingNumber: row.trackingNumber,
+          carrier: row.carrier,
+          recipient: recipientOverride ?? order.email,
+          dispatchStatus: result.status,
+          messageId: result.messageId,
+          hadAttachment: !!pdfBytes,
+        });
+      } catch (auditErr) {
+        logger.warn(TAG, "return-label resend audit log failed", { withdrawalId: row.id, error: String(auditErr) });
+      }
+
+      if (result.status === "failed") {
+        res.status(502).json({
+          error: "Kunne ikke sende e-post på nytt",
+          reason: result.reason ?? "send_failed",
+          dispatch: result,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        dispatch: result,
+        recipient: recipientOverride ?? order.email,
+        trackingNumber: row.trackingNumber,
+        trackingUrl,
+        attachmentIncluded: !!pdfBytes,
+      });
+    } catch (err: unknown) {
+      logger.error(TAG, "return-label resend handler error", { error: String(err) });
+      res.status(500).json({ error: String(err) });
+    }
+  });
+
   // POST /api/admin/withdrawals/:id/retry-label — Task #611. Brukes når
   // returlapp-bestillingen feilet under create-flyt eller når PostNord/
   // Bring var nede. Idempotent: returnerer eksisterende label hvis vi

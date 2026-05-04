@@ -117,6 +117,34 @@ export default function Returbehandling() {
     },
   });
 
+  // Task #628 — «Send på nytt» av returlapp-e-posten når kunden har
+  // mistet eller slettet bekreftelsen. Overstyrer dispatcher-en sin
+  // idempotens-lås på server. Audit-loggføres automatisk.
+  const resendLabelMut = useMutation({
+    mutationFn: async (vars: { id: string }): Promise<{ ok: boolean; recipient: string; attachmentIncluded: boolean }> => {
+      const res = await fetch(`/api/admin/withdrawals/${vars.id}/return-label/resend`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(`${res.status} ${res.statusText}${text ? ` — ${text}` : ""}`);
+      }
+      return res.json();
+    },
+    onSuccess: (data) => {
+      const parts: string[] = [];
+      if (data.recipient) parts.push(`Sendt til ${data.recipient}`);
+      if (data.attachmentIncluded === false) parts.push("uten PDF-vedlegg");
+      toast({ title: "Returlapp-e-post sendt på nytt", description: parts.join(" · ") || undefined });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Kunne ikke sende på nytt", description: err.message, variant: "destructive" });
+    },
+  });
+
   // Task #611 — retry fraktlapp-bestilling når PostNord/Bring var nede
   // under create-flyt eller ordren manglet adresse. Idempotent på server.
   const retryLabelMut = useMutation({
@@ -355,6 +383,22 @@ export default function Returbehandling() {
                                   data-testid={`btn-retry-label-${w.id}`}
                                 >
                                   {retryLabelMut.isPending && retryLabelMut.variables?.id === w.id ? "Bestiller…" : "Hent ny fraktlapp"}
+                                </button>
+                              )}
+                              {/* Task #628 — «Send på nytt» av returlapp-e-posten når kunden har mistet bekreftelsen. */}
+                              {w.trackingNumber && w.shippingLabelUrl && (
+                                <button
+                                  disabled={resendLabelMut.isPending && resendLabelMut.variables?.id === w.id}
+                                  onClick={() => {
+                                    const epost = customer?.email || order?.email || "kunden";
+                                    if (window.confirm(`Send returlappen til ${epost} på nytt? Audit-loggføres.`)) {
+                                      resendLabelMut.mutate({ id: w.id });
+                                    }
+                                  }}
+                                  className="text-[11px] border border-slate-300 text-slate-700 rounded px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+                                  data-testid={`btn-resend-return-label-${w.id}`}
+                                >
+                                  {resendLabelMut.isPending && resendLabelMut.variables?.id === w.id ? "Sender…" : "✉ Send returlapp på nytt"}
                                 </button>
                               )}
                             </div>
