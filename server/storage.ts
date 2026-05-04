@@ -442,6 +442,12 @@ export class DatabaseStorage implements IStorage {
   getStorefrontProductBySlug = storefront.getStorefrontProductBySlug;
   getStorefrontLandingPageBySlug = storefront.getStorefrontLandingPageBySlug;
   getStorefrontReviews = storefront.getStorefrontReviews;
+  // Task #621 — produktbilder.
+  listProductImages = storefront.listProductImages;
+  listProductImagesBySlug = storefront.listProductImagesBySlug;
+  addProductImage = storefront.addProductImage;
+  setPrimaryProductImage = storefront.setPrimaryProductImage;
+  deleteProductImage = storefront.deleteProductImage;
 }
 
 export const storage = new DatabaseStorage();

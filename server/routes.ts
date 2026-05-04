@@ -841,6 +841,19 @@ export async function registerRoutes(
     // eslint-disable-next-line no-console
     console.warn("ensureLiveShoppingTables failed at boot", err);
   });
+  // Task #621 — Produktbilder. DDL idempotent, best-effort ved boot
+  // slik at admin og storefront kan lese fra `product_images` med en
+  // gang. Storage-funksjonene svelger feil hvis tabellen mangler,
+  // så frontend vil bare vise produkter uten bilder.
+  void (async () => {
+    try {
+      const { ensureProductImagesTable } = await import("./services/product-images-ensure");
+      await ensureProductImagesTable();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn("ensureProductImagesTable failed at boot", err);
+    }
+  })();
   // Gift card balances — best-effort on boot;
   // service-laget kjører også ensure() før første DB-kall.
   void (async () => {

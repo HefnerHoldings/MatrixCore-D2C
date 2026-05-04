@@ -395,6 +395,29 @@ async function callLegacy(
 }
 
 // ---------------------------------------------------------------------
+// Bilde-URL-helper (Task #621)
+// ---------------------------------------------------------------------
+// Produktbilder lagres ofte som relative paths (`/objects/...`) fordi
+// admin laster opp via Object Storage og lagrer GCS-stien direkte.
+// Kontrakten krever absolutte URLer (`z.string().url()`), så vi
+// konverterer her. Absolutte URLer slippes uendret igjennom.
+function toAbsoluteImageUrl(value: string | null, req: Request): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim()
+    || req.protocol
+    || "https";
+  const host = (req.headers["x-forwarded-host"] as string | undefined)?.split(",")[0]?.trim()
+    || req.get("host")
+    || "";
+  if (!host) return null;
+  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return `${proto}://${host}${path}`;
+}
+
+// ---------------------------------------------------------------------
 // Registrering
 // ---------------------------------------------------------------------
 
@@ -409,8 +432,11 @@ export function registerStorefrontV1Routes(app: Express): void {
   // aktive produkter fra `products`-tabellen via `getStorefrontProducts`,
   // som joiner inn pris (productInventory.priceOre / productEconomics)
   // og lagerstatus. Et produkt uten inventory-rad anses tilgjengelig
-  // (helperen håndterer fall-back). Bilder er ikke i schemaet enda —
-  // returnerer null på imageUrl/imageAlt; rating settes også null på
+  // (helperen håndterer fall-back).
+  // Task #621: imageUrl/imageAlt populeres fra `product_images` (primær
+  // eller første sortOrder). Relative paths (`/objects/...`) konverteres
+  // til absolutt URL slik at zod `.url()`-validatoren godtar dem også
+  // når storefronten ligger på et eget domene. Rating settes null på
   // listen for å unngå dyrt aggregat per request (kontrakten tillater
   // det, og /reviews-endepunktet eksponerer det globale snittet).
   app.get(`${base}/products`, async (req, res) => {
@@ -427,8 +453,8 @@ export function registerStorefrontV1Routes(app: Express): void {
         priceMinor: p.priceMinor,
         comparePriceMinor: p.comparePriceMinor,
         currency: "NOK",
-        imageUrl: null,
-        imageAlt: null,
+        imageUrl: toAbsoluteImageUrl(p.imageUrl ?? null, req),
+        imageAlt: p.imageAlt ?? null,
         inStock: p.inStock,
         rating: null,
       }));
@@ -442,6 +468,7 @@ export function registerStorefrontV1Routes(app: Express): void {
 
   // GET /products/:slug — enkeltprodukt. Task #610: erstattet 404-stub
   // med ekte oppslag mot products-tabellen via samme join som listen.
+  // Task #621: bilder via `product_images` (se kommentar over).
   app.get(`${base}/products/:slug`, async (req, res) => {
     try {
       const product = await storage.getStorefrontProductBySlug(req.params.slug);
@@ -455,8 +482,8 @@ export function registerStorefrontV1Routes(app: Express): void {
         priceMinor: product.priceMinor,
         comparePriceMinor: product.comparePriceMinor,
         currency: "NOK",
-        imageUrl: null,
-        imageAlt: null,
+        imageUrl: toAbsoluteImageUrl(product.imageUrl ?? null, req),
+        imageAlt: product.imageAlt ?? null,
         inStock: product.inStock,
         rating: null,
       };

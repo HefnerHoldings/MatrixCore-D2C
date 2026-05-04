@@ -69,7 +69,40 @@ export default function Product() {
 
   return (
     <article>
-      <DesignSlot id="product-gallery" label="Produkt-galleri" hint="Bilder/video-galleri øverst på siden." />
+      <DesignSlot id="product-gallery" label="Produkt-galleri" hint="Bilder/video-galleri øverst på siden.">
+        {product.imageUrl ? (
+          <img
+            src={product.imageUrl}
+            alt={product.imageAlt ?? product.name}
+            data-testid={`img-product-${product.slug}`}
+            style={{
+              display: "block",
+              width: "100%",
+              maxWidth: 640,
+              height: "auto",
+              borderRadius: 8,
+              objectFit: "cover",
+            }}
+          />
+        ) : (
+          <div
+            data-testid={`placeholder-product-image-${product.slug}`}
+            style={{
+              width: "100%",
+              maxWidth: 640,
+              aspectRatio: "1 / 1",
+              background: "linear-gradient(135deg, #f1f5f9, #e2e8f0)",
+              borderRadius: 8,
+              display: "grid",
+              placeItems: "center",
+              color: "#64748b",
+              fontSize: 14,
+            }}
+          >
+            Bilde kommer
+          </div>
+        )}
+      </DesignSlot>
 
       <DesignSlot id="product-summary" label="Produkt-sammendrag" hint="Navn, kort beskrivelse, pris og hovedhandling.">
         <h1 data-testid="text-product-name">{product.name}</h1>

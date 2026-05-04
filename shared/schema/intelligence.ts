@@ -31,6 +31,32 @@ export const insertProductSchema = createInsertSchema(products).omit({
 export type InsertProduct = z.infer<typeof insertProductSchema>;
 export type Product = typeof products.$inferSelect;
 
+// Task #621 — Produktbilder. Et produkt kan ha 0..N bilder. `isPrimary`
+// brukes av storefront for å vise hovedbildet i produktlister og
+// produktsider; `sortOrder` bestemmer galleri-rekkefølgen. URL kan være
+// en absolutt http(s)-URL eller en /objects/-bane fra Replit Object
+// Storage (admin laster opp via `/api/admin/ads/upload-image`-rutaen
+// som returnerer en /objects/-bane).
+export const productImages = pgTable("product_images", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
+  url: text("url").notNull(),
+  alt: text("alt"),
+  isPrimary: boolean("is_primary").default(false).notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_images_product_idx").on(table.productId),
+  index("product_images_primary_idx").on(table.productId, table.isPrimary),
+]);
+
+export const insertProductImageSchema = createInsertSchema(productImages).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProductImage = z.infer<typeof insertProductImageSchema>;
+export type ProductImage = typeof productImages.$inferSelect;
+
 export const productProfiles = pgTable("product_profiles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   productId: varchar("product_id").references(() => products.id).notNull(),
