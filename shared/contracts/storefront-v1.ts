@@ -481,6 +481,11 @@ export const localesRate = z.object({
   rate: z.number().positive(),
   source: z.string(),
   effectiveDate: z.string().nullable(),
+  // ISO-8601 tidspunkt for når kursen ble hentet/skrevet til DB. Brukes
+  // av storefronten til å vise hvor ferske kursene er i tooltip ved
+  // valuta-velgeren (Task #883). `null` for manuell rateMode der vi
+  // ikke har en hente-tid (admin-konfigurert faktor).
+  fetchedAt: z.string().datetime().nullable(),
 });
 export type LocalesRate = z.infer<typeof localesRate>;
 
@@ -492,6 +497,12 @@ export const localesResponse = z.object({
   rateMode: z.enum(["manual", "ecb_daily"]),
   priceSuffix: z.record(z.string(), z.string()),
   rates: z.array(localesRate),
+  // Task #883 — den nyeste fetched_at på tvers av alle kursene som
+  // serveren returnerer. Brukes som én samlet "sist oppdatert"-markør
+  // i fronten uten at klienten må iterere over hele rate-listen.
+  // `null` for fronter med rateMode='manual' (kursene er admin-konfig
+  // og har ingen hente-tid).
+  ratesFetchedAt: z.string().datetime().nullable(),
   catalog: z.object({
     currencies: z.array(z.string().length(3)),
     locales: z.array(z.string().min(2).max(10)),

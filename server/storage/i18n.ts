@@ -87,6 +87,17 @@ export async function getLatestRate(base: string, quote: string): Promise<Curren
   return row ?? null;
 }
 
+// Task #883 — den nyeste `fetched_at` på tvers av alle kursene. Brukes
+// av `ensureFreshEcbRates` for å avgjøre om en ny ECB-pull er nødvendig
+// og av `/storefront/v1/locales` for å eksponere én samlet "sist
+// oppdatert"-markør til fronten. Returnerer `null` for tom tabell.
+export async function getNewestRateFetchedAt(): Promise<Date | null> {
+  const [row] = await db.select({ fetchedAt: currencyRates.fetchedAt }).from(currencyRates)
+    .orderBy(desc(currencyRates.fetchedAt))
+    .limit(1);
+  return row?.fetchedAt ?? null;
+}
+
 export async function listLatestRates(base?: string): Promise<CurrencyRate[]> {
   // Henter siste rad per (base, quote). Bruker DISTINCT ON for ytelse.
   const where = base ? sql`WHERE base_currency = ${base}` : sql``;

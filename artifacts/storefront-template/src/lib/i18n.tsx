@@ -50,6 +50,12 @@ export interface I18nState {
   supportedCurrencies: string[];
   priceSuffix: string;
   rates: RatesTable;
+  /** Task #883 — ISO-tidspunkt for nyeste kurs-fetch fra ECB. `null` for
+   *  fronter med rateMode='manual' (admin-konfigurerte faktorer har
+   *  ingen hente-tid). Brukes av `LocalePicker` til å vise en "sist
+   *  oppdatert"-tooltip slik at kunden vet hvor ferske valutakursene
+   *  er når de bytter visnings-valuta. */
+  ratesFetchedAt: string | null;
   ready: boolean;
   setLocale: (locale: string) => void;
   setCurrency: (currency: string) => void;
@@ -103,6 +109,7 @@ const DEFAULT_STATE: I18nState = {
   supportedCurrencies: ["NOK"],
   priceSuffix: "",
   rates: {},
+  ratesFetchedAt: null,
   ready: false,
   setLocale: () => {},
   setCurrency: () => {},
@@ -146,6 +153,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [supportedCurrencies, setSupportedCurrencies] = useState<string[]>(["NOK"]);
   const [priceSuffixMap, setPriceSuffixMap] = useState<Record<string, string>>({});
   const [rates, setRates] = useState<RatesTable>({});
+  const [ratesFetchedAt, setRatesFetchedAt] = useState<string | null>(null);
   const [strings, setStrings] = useState<Record<string, string>>(() =>
     fallbackStrings(locale),
   );
@@ -174,6 +182,9 @@ export function I18nProvider({ children }: { children: ReactNode }) {
           tbl[rateKey(r.base, r.quote)] = r.rate;
         }
         setRates(tbl);
+        // Task #883 — `ratesFetchedAt` på response-nivå er den nyeste
+        // hente-tiden på tvers av kursene. `null` for manuell rateMode.
+        setRatesFetchedAt(cfg.ratesFetchedAt ?? null);
         if (!cfg.supportedLocales.includes(locale)) {
           setLocaleState(cfg.defaultLocale);
         }
@@ -260,6 +271,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       supportedCurrencies,
       priceSuffix,
       rates,
+      ratesFetchedAt,
       ready,
       setLocale,
       setCurrency,
@@ -274,6 +286,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       supportedCurrencies,
       priceSuffix,
       rates,
+      ratesFetchedAt,
       ready,
       setLocale,
       setCurrency,

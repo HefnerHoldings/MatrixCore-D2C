@@ -27,7 +27,7 @@ import { z } from "zod";
 import { requireAdmin, requireSuperAdmin, userCanAccessFront } from "../auth";
 import { asyncHandler } from "./shared";
 import * as store from "../storage/i18n";
-import { syncEcbRates } from "../services/currency-service";
+import { syncEcbRates, ensureFreshEcbRates } from "../services/currency-service";
 import {
   frontLocaleConfigSchema,
   insertCurrencyRateSchema,
@@ -186,6 +186,18 @@ export function registerI18nRoutes(app: Express): void {
     const ctx = (req as Request & { front?: FrontContext | null }).front ?? null;
     const frontId = ctx?.front?.id ?? null;
     const config = frontId ? await store.getFrontLocaleConfig(frontId) : null;
+
+    // Task #883 — pull-on-demand fallback. Hvis fronten kjører i ECB-modus
+    // og kursene er > 4t gamle, fyrer vi en bakgrunns-sync så neste request
+    // får ferskere data. Throttlet via `ensureFreshEcbRates` så samtidige
+    // klienter ikke trigger duplikat-fetcher. Eksplisitt fire-and-forget —
+    // vi vil ikke at denne respons-tiden skal henge på ECB-feeden.
+    if (config?.rateMode === "ecb_daily") {
+      void ensureFreshEcbRates().catch((err: unknown) => {
+        logger.warn(TAG, "ensureFreshEcbRates feilet", { error: err instanceof Error ? err.message : String(err) });
+      });
+    }
+
     const dbRates = await store.listLatestRates();
 
     // Front-konfigen styrer hvilke kurser storefronten faktisk får servert:
@@ -198,23 +210,32 @@ export function registerI18nRoutes(app: Express): void {
     const base = config?.baseCurrency ?? "NOK";
     const supported = config?.supportedCurrencies ?? ["NOK"];
     const manual = config?.manualRates ?? {};
-    const out: Array<{ base: string; quote: string; rate: number; source: string; effectiveDate: string | null }> = [];
+    const out: Array<{ base: string; quote: string; rate: number; source: string; effectiveDate: string | null; fetchedAt: string | null }> = [];
+    let newestFetchedAt: Date | null = null;
     if (config?.rateMode === "manual") {
       for (const quote of supported) {
         if (quote === base) continue;
         const factor = manual[quote];
         if (typeof factor === "number" && factor > 0) {
-          out.push({ base, quote, rate: factor, source: "manual_config", effectiveDate: null });
+          // manuell konfig-faktor har ingen hente-tid — la fetchedAt være null.
+          out.push({ base, quote, rate: factor, source: "manual_config", effectiveDate: null, fetchedAt: null });
         }
       }
     } else {
       for (const r of dbRates) {
+        const fetchedAt = r.fetchedAt instanceof Date
+          ? r.fetchedAt
+          : (r.fetchedAt ? new Date(r.fetchedAt as unknown as string) : null);
+        if (fetchedAt && (!newestFetchedAt || fetchedAt > newestFetchedAt)) {
+          newestFetchedAt = fetchedAt;
+        }
         out.push({
           base: r.baseCurrency,
           quote: r.quoteCurrency,
           rate: Number(r.rate),
           source: r.source,
           effectiveDate: r.effectiveDate,
+          fetchedAt: fetchedAt ? fetchedAt.toISOString() : null,
         });
       }
     }
@@ -227,6 +248,7 @@ export function registerI18nRoutes(app: Express): void {
       rateMode: config?.rateMode ?? "manual",
       priceSuffix: config?.priceSuffix ?? {},
       rates: out,
+      ratesFetchedAt: newestFetchedAt ? newestFetchedAt.toISOString() : null,
       catalog: { currencies: SUPPORTED_CURRENCIES, locales: SUPPORTED_LOCALES },
     });
   }));

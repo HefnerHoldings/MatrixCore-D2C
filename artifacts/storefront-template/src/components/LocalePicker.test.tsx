@@ -29,9 +29,10 @@ const MULTI_LOCALES = {
   supportedCurrencies: ["NOK", "EUR", "SEK"],
   priceSuffix: {},
   rates: [
-    { base: "NOK", quote: "EUR", rate: 0.085, fetchedAt: "2026-05-04" },
-    { base: "NOK", quote: "SEK", rate: 1.02, fetchedAt: "2026-05-04" },
+    { base: "NOK", quote: "EUR", rate: 0.085, fetchedAt: "2026-05-04T12:00:00.000Z" },
+    { base: "NOK", quote: "SEK", rate: 1.02, fetchedAt: "2026-05-04T12:00:00.000Z" },
   ],
+  ratesFetchedAt: "2026-05-04T12:00:00.000Z",
 };
 
 const SINGLE_LOCALES = {
@@ -41,6 +42,7 @@ const SINGLE_LOCALES = {
   supportedCurrencies: ["NOK"],
   priceSuffix: {},
   rates: [],
+  ratesFetchedAt: null,
 };
 
 beforeEach(() => {
@@ -129,5 +131,67 @@ describe("<LocalePicker />", () => {
     await waitFor(() =>
       expect(window.localStorage.getItem("mc_currency")).toBe("EUR"),
     );
+  });
+
+  // Task #883 — pille + tooltip skal vise "sist oppdatert"-tid kun når
+  // kunden ser på en ikke-base-valuta (kursen er da relevant). Tooltipen
+  // ligger på <label>, <select> og pilla slik at uansett hvor kunden
+  // peker får de samme info.
+  it("viser sist-oppdatert pille og tooltip når kunden bytter valuta", async () => {
+    window.localStorage.setItem("mc_currency", "EUR");
+    getLocalesMock.mockResolvedValueOnce(MULTI_LOCALES);
+    render(
+      <I18nProvider>
+        <LocalePicker />
+      </I18nProvider>,
+    );
+    const pill = await screen.findByTestId("text-rates-fetched-at");
+    expect(pill.textContent).toMatch(/Kurs/);
+    expect(pill.getAttribute("title")).toMatch(/sist oppdatert/i);
+    expect(screen.getByTestId("label-currency").getAttribute("title")).toMatch(/sist oppdatert/i);
+  });
+
+  it("skjuler sist-oppdatert pille når kunden ser på base-valuta (NOK)", async () => {
+    getLocalesMock.mockResolvedValueOnce(MULTI_LOCALES);
+    render(
+      <I18nProvider>
+        <LocalePicker />
+      </I18nProvider>,
+    );
+    await screen.findByTestId("select-currency");
+    expect(screen.queryByTestId("text-rates-fetched-at")).not.toBeInTheDocument();
+  });
+
+  it("skjuler sist-oppdatert pille når serveren ikke returnerer ratesFetchedAt", async () => {
+    window.localStorage.setItem("mc_currency", "EUR");
+    getLocalesMock.mockResolvedValueOnce({ ...MULTI_LOCALES, ratesFetchedAt: null });
+    render(
+      <I18nProvider>
+        <LocalePicker />
+      </I18nProvider>,
+    );
+    await screen.findByTestId("select-currency");
+    expect(screen.queryByTestId("text-rates-fetched-at")).not.toBeInTheDocument();
+  });
+});
+
+describe("formatRelativeFetched", () => {
+  // Importert lazy for å holde test-modulens topplinjer pene.
+  const now = new Date("2026-05-04T12:00:00.000Z");
+  it("returnerer 'nå nettopp' for under ett minutt", async () => {
+    const { formatRelativeFetched } = await import("./LocalePicker");
+    expect(formatRelativeFetched("2026-05-04T11:59:30.000Z", now)).toBe("nå nettopp");
+  });
+  it("formatterer minutter, timer og dager med korrekt entall/flertall", async () => {
+    const { formatRelativeFetched } = await import("./LocalePicker");
+    expect(formatRelativeFetched("2026-05-04T11:48:00.000Z", now)).toBe("12 min siden");
+    expect(formatRelativeFetched("2026-05-04T11:00:00.000Z", now)).toBe("1 time siden");
+    expect(formatRelativeFetched("2026-05-04T08:00:00.000Z", now)).toBe("4 timer siden");
+    expect(formatRelativeFetched("2026-05-03T12:00:00.000Z", now)).toBe("1 dag siden");
+    expect(formatRelativeFetched("2026-05-01T12:00:00.000Z", now)).toBe("3 dager siden");
+  });
+  it("håndterer ugyldig dato uten å kaste", async () => {
+    const { formatRelativeFetched } = await import("./LocalePicker");
+    expect(formatRelativeFetched("ikke-en-dato", now)).toBe("ukjent");
   });
 });
