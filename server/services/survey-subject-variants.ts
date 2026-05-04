@@ -16,6 +16,7 @@ export interface SubjectVariantConfig {
   key: string;
   weight: number;
   subject: string;
+  enabled: boolean;
 }
 
 export interface PickedVariant {
@@ -23,7 +24,7 @@ export interface PickedVariant {
   subject: string | null;
 }
 
-function parseVariants(configRaw: unknown): SubjectVariantConfig[] {
+export function parseSubjectVariants(configRaw: unknown): SubjectVariantConfig[] {
   if (!configRaw || typeof configRaw !== "object") return [];
   const list = (configRaw as { subjectVariants?: unknown }).subjectVariants;
   if (!Array.isArray(list)) return [];
@@ -33,8 +34,18 @@ function parseVariants(configRaw: unknown): SubjectVariantConfig[] {
     const key = String((v as { key?: unknown }).key ?? "").trim();
     const subject = String((v as { subject?: unknown }).subject ?? "").trim();
     const weight = Number((v as { weight?: unknown }).weight ?? 1);
+    // Task #857 — `enabled` defaulter til true så historiske configer (uten
+    // feltet) fortsetter å sende. Eier kan deaktivere uten å slette rapport-
+    // historikken ved å sette enabled=false.
+    const enabledRaw = (v as { enabled?: unknown }).enabled;
+    const enabled = enabledRaw === undefined ? true : Boolean(enabledRaw);
     if (!key || !subject) continue;
-    out.push({ key, subject, weight: Number.isFinite(weight) && weight > 0 ? weight : 1 });
+    out.push({
+      key,
+      subject,
+      weight: Number.isFinite(weight) && weight > 0 ? weight : 1,
+      enabled,
+    });
   }
   return out;
 }
@@ -43,9 +54,15 @@ export function pickSubjectVariant(args: {
   surveyConfig: unknown;
   recipientKey: string;
 }): PickedVariant {
-  const variants = parseVariants(args.surveyConfig);
+  // Task #857 — bare aktive varianter med vekt > 0 deltar i bucketing.
+  // Deaktiverte varianter beholdes i konfigen (for historikk i rapporten),
+  // men sendes ikke ut nye invitasjoner med dem.
+  const variants = parseSubjectVariants(args.surveyConfig).filter(
+    (v) => v.enabled && v.weight > 0,
+  );
   if (variants.length === 0) return { key: "default", subject: null };
   const totalWeight = variants.reduce((a, v) => a + v.weight, 0);
+  if (totalWeight <= 0) return { key: "default", subject: null };
   const hash = createHash("sha1").update(`${args.recipientKey}`).digest();
   // Bruk de første 4 bytes av sha1 som usignet 32-bit int for stabil bucketing.
   const bucket = hash.readUInt32BE(0) % totalWeight;

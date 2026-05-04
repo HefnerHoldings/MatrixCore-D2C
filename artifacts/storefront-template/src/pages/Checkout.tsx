@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { sdk } from "@/lib/sdk";
 import {
@@ -9,6 +9,8 @@ import {
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
 import { useBundles } from "@/hooks/useBundles";
+import { useTracking } from "@/hooks/useTracking";
+import { useI18n } from "@/lib/i18n";
 import {
   getCart,
   removeCartLine,
@@ -16,10 +18,6 @@ import {
   addBundleToCart,
   type CartSnapshot,
 } from "@/lib/cart";
-
-function fmt(minor: number, currency = "NOK"): string {
-  return `${(minor / 100).toFixed(2)} ${currency}`;
-}
 
 interface RedeemPreview {
   available: boolean;
@@ -54,6 +52,13 @@ export default function Checkout() {
   const { bundles: suggestedBundles } = useBundles();
   const [, setLocation] = useLocation();
   const [caps, setCaps] = useState<FrontCapabilities | null>(null);
+  // Tracking — `track` er stabil (useCallback med [] deps i useTracking)
+  // så useEffect-trigger kun ved mount, og purchase fyrer etter at
+  // draft-svaret faktisk har kommet tilbake.
+  const { track } = useTracking();
+  // Guard mot dobbel begin_checkout: én per komponent-lifecycle, uavhengig
+  // av re-renders eller side-eksterne useEffect-deps som måtte endre seg.
+  const beginCheckoutSentRef = useRef(false);
   const [points, setPoints] = useState(0);
   const [preview, setPreview] = useState<RedeemPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -69,6 +74,16 @@ export default function Checkout() {
   const [giftCard, setGiftCard] = useState<GiftCardApplied | null>(null);
   const [giftCardError, setGiftCardError] = useState<string | null>(null);
   const [giftCardBusy, setGiftCardBusy] = useState(false);
+  const {
+    locale,
+    currency: displayCurrency,
+    baseCurrency,
+    supportedCurrencies,
+    setCurrency,
+    formatPrice,
+    t,
+  } = useI18n();
+  const fmt = (minor: number, fromCurrency = "NOK") => formatPrice(minor, fromCurrency);
   // Pre-applied kode fra Quiz-trakten — ligger i sessionStorage og
   // skal automatisk fylle ut feltet og forsøke å validere én gang
   // når komponenten mounter.
@@ -78,6 +93,21 @@ export default function Checkout() {
   });
 
   useEffect(() => { setCart(getCart()); }, []);
+
+  // begin_checkout — fyrer én gang per kasse-mount så lenge kurven har
+  // minst én linje (ellers er det ingen "checkout" å begynne på).
+  // Re-renders trigger ikke nytt event fordi vi gater på en ref.
+  useEffect(() => {
+    if (beginCheckoutSentRef.current) return;
+    if (cart.lines.length === 0) return;
+    beginCheckoutSentRef.current = true;
+    void track({
+      eventName: "begin_checkout",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      valueMinor: cart.totalMinor,
+      payload: { lineCount: cart.lines.length },
+    });
+  }, [cart.lines.length, cart.totalMinor, track]);
   useEffect(() => {
     if (!pendingQuizCode) return;
     setDiscountInput(pendingQuizCode);
@@ -283,8 +313,30 @@ export default function Checkout() {
         giftCardCode: giftCard?.code ?? null,
         appliedAmountOre: giftCard?.applicableOre ?? null,
         bnplMethod: selectedBnpl as "klarna_pay_later" | "klarna_pay_over_time" | "vipps_senere" | null,
+        // Task #828 — fortell serveren hvilken valuta + locale kunden så
+        // i kassen, så `orders.display_currency`/`display_locale` kan
+        // lagres for kvitteringer/fronts som veksler valuta visuelt.
+        displayCurrency,
+        displayLocale: locale,
       });
       setDraft(d);
+      // purchase — fyrer én gang per vellykket bestilling. Vi bruker
+      // draft-svaret som kvittering siden submit fortsatt går mot
+      // legacy /api/order/create (se note nederst); draftId er en
+      // gyldig UUID og passerer trackingEventRequest.orderId-felten.
+      void track({
+        eventName: "purchase",
+        url: typeof window !== "undefined" ? window.location.pathname : null,
+        orderId: d.draftId,
+        valueMinor: d.totalMinor,
+        currency: d.currency,
+        payload: {
+          draftId: d.draftId,
+          lineCount: cart.lines.length,
+          discountCode: discount?.code ?? null,
+          giftCardCode: giftCard?.code ?? null,
+        },
+      });
       if (cart.lines.length > 0) {
         clearCart();
         setCart(getCart());
@@ -321,7 +373,7 @@ export default function Checkout() {
   if (disabled) {
     return (
       <section>
-        <h1>Kassen</h1>
+        <h1>{t("checkout.title")}</h1>
         <aside role="status" data-testid="banner-checkout-disabled" style={{ border: "1px solid #d9d9d9", background: "#f7f7f5", color: "#444", padding: "0.75rem 1rem", borderRadius: 6, margin: "0.5rem 0" }}>
           <strong>Kassen er ikke tilgjengelig på denne butikken.</strong>
         </aside>
@@ -342,8 +394,51 @@ export default function Checkout() {
 
   return (
     <section data-testid="page-checkout">
-      <h1>Kassen</h1>
+      <h1 data-testid="text-checkout-title">{t("checkout.title")}</h1>
       <DesignSlot id="checkout-trust" label="Kasse-trust-strip" hint="Trygghets-elementer (sikker betaling, fri retur, kontakt)." />
+
+      {/* Task #894 — Visningsvaluta-velger i kassen. Render-gated på
+          antall støttede valutaer (samme mønster som <LocalePicker />)
+          slik at fronter med kun én valuta ikke får en støy-kontroll.
+          Endring oppdaterer `useI18n().currency` som både brukes til
+          formatPrice (visuell omregning av cart/totaler) og til
+          `displayCurrency` i sdk.createCheckoutDraft-payloaden, så
+          ordren får riktig `display_currency` server-side. */}
+      {supportedCurrencies.length > 1 && (
+        <DesignSlot id="checkout-currency" label="Visningsvaluta" hint="Kunden velger hvilken valuta priser skal vises i. Ordren bokføres fortsatt i base-valutaen.">
+          <article
+            data-testid="card-display-currency"
+            style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}
+          >
+            <label
+              data-testid="label-checkout-currency"
+              style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+            >
+              <span style={{ fontWeight: 600 }}>{t("checkout.currency_label")}</span>
+              <select
+                data-testid="select-checkout-currency"
+                value={displayCurrency}
+                onChange={(e) => setCurrency(e.target.value)}
+                style={{ padding: "6px 10px", borderRadius: 4, border: "1px solid #ccc", minWidth: 100 }}
+              >
+                {supportedCurrencies.map((c) => (
+                  <option key={c} value={c} data-testid={`option-checkout-currency-${c}`}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {displayCurrency !== baseCurrency && (
+              <p
+                data-testid="text-checkout-currency-notice"
+                style={{ margin: "0.5rem 0 0", fontSize: "0.85em", color: "#475569" }}
+              >
+                {t("checkout.order_currency_notice", { currency: baseCurrency })}
+              </p>
+            )}
+          </article>
+        </DesignSlot>
+      )}
       {expressEnabled && (
         <DesignSlot id="checkout-express" label="Express-betaling" hint="Vipps / Apple Pay-knapper øverst i kassen.">
           <CheckoutExpressBlock />
@@ -353,7 +448,7 @@ export default function Checkout() {
       <DesignSlot id="checkout-cart" label="Kurv" hint="Linjer i kurven med pris og fjern-knapp.">
       {cart.lines.length > 0 ? (
         <div data-testid="block-cart">
-          <h2>Din kurv</h2>
+          <h2>{t("checkout.cart_title")}</h2>
           <ul data-testid="list-cart-lines" style={{ listStyle: "none", padding: 0, margin: 0 }}>
             {cart.lines.map((l) => (
               <li key={l.id} data-testid={`row-cart-${l.id}`} style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #eee", padding: "0.4rem 0" }}>
@@ -375,18 +470,18 @@ export default function Checkout() {
             ))}
           </ul>
           <p>
-            <strong data-testid="text-cart-total">Sum: {fmt(cart.totalMinor)}</strong>
+            <strong data-testid="text-cart-total">{t("checkout.cart_sum")}: {fmt(cart.totalMinor)}</strong>
           </p>
         </div>
       ) : (
-        <p data-testid="text-cart-empty"><em>Kurven er tom.</em></p>
+        <p data-testid="text-cart-empty"><em>{t("checkout.cart_empty")}</em></p>
       )}
       </DesignSlot>
 
       <DesignSlot id="checkout-loyalty" label="Lojalitet" hint="Slider for å løse inn poeng som rabatt.">
       {cart.lines.length > 0 && preview?.available ? (
         <article data-testid="card-loyalty-redeem" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
-          <h2 style={{ margin: 0 }}>Bruk lojalitetspoeng</h2>
+          <h2 style={{ margin: 0 }}>{t("checkout.loyalty_title")}</h2>
           <p style={{ margin: "0.25rem 0 0.75rem", fontSize: "0.9em", opacity: 0.8 }}>
             Saldo: <strong data-testid="text-loyalty-balance">{preview.balance} poeng</strong>{" "}
             · maks {preview.maxRedeemPct}% av ordren
@@ -404,7 +499,7 @@ export default function Checkout() {
           />
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85em" }}>
             <span data-testid="text-points-current">
-              {accepted} poeng = {(discountOre / 100).toFixed(2)} kr rabatt
+              {accepted} poeng = {fmt(discountOre)} rabatt
             </span>
             <span data-testid="text-points-max">{Math.min(preview.balance, maxPts)}</span>
           </div>
@@ -416,7 +511,7 @@ export default function Checkout() {
 
       <DesignSlot id="checkout-discount" label="Rabattkode" hint="Kunden kan løse inn en kampanjekode.">
         <article data-testid="card-discount-code" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
-          <h2 style={{ margin: 0 }}>Rabattkode</h2>
+          <h2 style={{ margin: 0 }}>{t("checkout.discount_title")}</h2>
           <div style={{ display: "flex", gap: 8, marginTop: "0.5rem", flexWrap: "wrap" }}>
             <input
               type="text"
@@ -463,7 +558,7 @@ export default function Checkout() {
 
       <DesignSlot id="checkout-giftcard" label="Gavekort" hint="Kunden kan løse inn et gavekort som dekker hele eller deler av ordren.">
         <article data-testid="card-gift-card" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
-          <h2 style={{ margin: 0 }}>Gavekort</h2>
+          <h2 style={{ margin: 0 }}>{t("checkout.giftcard_title")}</h2>
           <div style={{ display: "flex", gap: 8, marginTop: "0.5rem", flexWrap: "wrap" }}>
             <input
               type="text"
@@ -496,7 +591,7 @@ export default function Checkout() {
           </div>
           {giftCard && (
             <p data-testid="text-gift-card-applied" style={{ color: "#117a3a", marginTop: "0.5rem", marginBottom: 0 }}>
-              Gavekort <strong>{giftCard.code}</strong> · saldo {(giftCard.balanceOre / 100).toFixed(2)} kr · brukes nå {(giftCardAppliedOre / 100).toFixed(2)} kr
+              {t("checkout.giftcard_title")} <strong>{giftCard.code}</strong> · saldo {fmt(giftCard.balanceOre)} · brukes nå {fmt(giftCardAppliedOre)}
             </p>
           )}
           {giftCardError && (
@@ -511,19 +606,19 @@ export default function Checkout() {
       {cart.lines.length > 0 && (
         <dl data-testid="list-totals" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <dt>Sum varer</dt>
-            <dd data-testid="text-total-gross">{(orderTotalOre / 100).toFixed(2)} kr</dd>
+            <dt>{t("checkout.totals_subtotal")}</dt>
+            <dd data-testid="text-total-gross">{fmt(orderTotalOre)}</dd>
           </div>
           {discountOre > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
               <dt>Poeng-rabatt</dt>
-              <dd data-testid="text-total-discount">−{(discountOre / 100).toFixed(2)} kr</dd>
+              <dd data-testid="text-total-discount">−{fmt(discountOre)}</dd>
             </div>
           )}
           {discount && codeDiscountOre > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
-              <dt>Rabattkode {discount.code}</dt>
-              <dd data-testid="text-total-code-discount">−{(codeDiscountOre / 100).toFixed(2)} kr</dd>
+              <dt>{t("checkout.discount_title")} {discount.code}</dt>
+              <dd data-testid="text-total-code-discount">−{fmt(codeDiscountOre)}</dd>
             </div>
           )}
           {discount?.freeShipping && (
@@ -534,13 +629,13 @@ export default function Checkout() {
           )}
           {giftCard && giftCardAppliedOre > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", color: "#117a3a" }}>
-              <dt>Gavekort {giftCard.code}</dt>
-              <dd data-testid="text-total-gift-card">−{(giftCardAppliedOre / 100).toFixed(2)} kr</dd>
+              <dt>{t("checkout.giftcard_title")} {giftCard.code}</dt>
+              <dd data-testid="text-total-gift-card">−{fmt(giftCardAppliedOre)}</dd>
             </div>
           )}
           <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, marginTop: "0.25rem" }}>
-            <dt>Å betale</dt>
-            <dd data-testid="text-total-net">{(totalAfterOre / 100).toFixed(2)} kr</dd>
+            <dt>{t("checkout.totals_total")}</dt>
+            <dd data-testid="text-total-net">{fmt(totalAfterOre)}</dd>
           </div>
         </dl>
       )}
@@ -549,7 +644,7 @@ export default function Checkout() {
       <DesignSlot id="checkout-bnpl" label="Delbetaling og senere" hint="BNPL-valg: Klarna pay_later/pay_over_time + Vipps Senere.">
         {bnplOptions.length > 0 && (
           <article data-testid="card-bnpl" style={{ border: "1px solid #e3e3e0", borderRadius: 6, padding: "0.75rem 1rem", margin: "0.75rem 0" }}>
-            <h2 style={{ margin: 0 }}>Betal senere eller del opp</h2>
+            <h2 style={{ margin: 0 }}>{t("checkout.bnpl_title")}</h2>
             <p style={{ margin: "0.25rem 0 0.75rem", fontSize: "0.85em", opacity: 0.75 }}>
               Velg en delbetalingsmetode. Endelig godkjenning skjer hos leverandøren.
             </p>
@@ -575,7 +670,7 @@ export default function Checkout() {
                     </span>
                     {o.monthlyEstimateMinor != null && o.installmentMonths > 0 && (
                       <span data-testid={`text-bnpl-monthly-${o.method}`} style={{ fontSize: "0.85em", color: "#374151" }}>
-                        ca. {(o.monthlyEstimateMinor / 100).toFixed(0)} kr/mnd × {o.installmentMonths}
+                        ca. {fmt(o.monthlyEstimateMinor)}/mnd × {o.installmentMonths}
                       </span>
                     )}
                   </label>
@@ -626,6 +721,7 @@ function CheckoutExpressBlock() {
   const [busy, setBusy] = useState<"vipps" | "applepay" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const { locale, currency: displayCurrency } = useI18n();
   const applePaySupported =
     typeof window !== "undefined" &&
     typeof (window as { ApplePaySession?: { canMakePayments?: () => boolean } })
@@ -638,6 +734,10 @@ function CheckoutExpressBlock() {
       const draft = await sdk.createCheckoutDraft({
         lines: [{ productId: "demo-product", qty: 1, unitPriceMinor: 19900 }],
         customer: {},
+        // Task #828 — propager kundens valg så ordren får riktig
+        // display_currency/display_locale også via express-flytene.
+        displayCurrency,
+        displayLocale: locale,
       });
       setMsg(
         provider === "vipps"

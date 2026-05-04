@@ -9,6 +9,8 @@
 // produktside (filtrert på produktet) og fra checkout (alle aktive
 // suggested bundles). Fetching ligger i hooks/useBundles.
 
+import { useI18n } from "@/lib/i18n";
+
 export interface BundleComponentItem {
   componentSku: string;
   quantity: number;
@@ -47,11 +49,6 @@ function discountPct(b: BundleViewModel): number | null {
   return Math.round(((sum - b.bundlePriceMinor) / sum) * 100);
 }
 
-function fmt(minor: number | null | undefined, currency = "NOK"): string {
-  if (minor == null) return "—";
-  return `${(minor / 100).toFixed(2)} ${currency}`;
-}
-
 export function BundleBlock({
   bundles,
   onAddBundle,
@@ -59,6 +56,9 @@ export function BundleBlock({
   hideWhenEmpty = true,
   currency = "NOK",
 }: BundleBlockProps) {
+  const { formatPrice } = useI18n();
+  const fmt = (minor: number | null | undefined): string =>
+    minor == null ? "—" : formatPrice(minor, currency);
   if (bundles.length === 0) {
     if (hideWhenEmpty) return null;
     return (
@@ -83,7 +83,7 @@ export function BundleBlock({
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
                 <strong data-testid={`text-bundle-name-${b.bundleSku}`}>{b.name}</strong>
-                <span data-testid={`text-bundle-price-${b.bundleSku}`}>{fmt(b.bundlePriceMinor, currency)}</span>
+                <span data-testid={`text-bundle-price-${b.bundleSku}`}>{fmt(b.bundlePriceMinor)}</span>
               </div>
               {b.description && <p style={{ margin: "0.25rem 0", fontSize: "0.9em", color: "#475569" }}>{b.description}</p>}
               <ul data-testid={`list-bundle-components-${b.bundleSku}`} style={{ fontSize: "0.85em", color: "#475569", margin: "0.5rem 0", paddingLeft: "1.25rem" }}>

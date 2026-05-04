@@ -144,8 +144,31 @@ function PulseLineGraph({
   );
 }
 
+// Task #613 — Trend-pil mot forrige sammenlignbare periode.
+// Brukes i MiniKPI for å vise relativ %-endring vs forrige vindu med
+// samme grønn/rød fargekode som yoy-badgen i Salgs-pulsen.
+// `null` → ingen visning (UI faller tilbake til "naken" verdi).
+function DeltaArrow({ deltaPct, testId }: { deltaPct: number | null; testId: string }) {
+  if (deltaPct == null) return null;
+  const isUp = deltaPct >= 0;
+  return (
+    <span
+      data-testid={testId}
+      title={`${isUp ? "+" : ""}${deltaPct} % vs forrige periode`}
+      className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium tabular-nums rounded-sm ${
+        isUp
+          ? "bg-emerald-100 text-emerald-800"
+          : "bg-rose-100 text-rose-800"
+      }`}
+    >
+      <span aria-hidden>{isUp ? "↑" : "↓"}</span>
+      {isUp ? "+" : ""}{deltaPct} %
+    </span>
+  );
+}
+
 function MiniKPI({
-  label, value, sub, drillTo, onClick, testId,
+  label, value, sub, drillTo, onClick, testId, deltaPct,
 }: {
   label: string;
   value: string;
@@ -153,6 +176,9 @@ function MiniKPI({
   drillTo: string;
   onClick?: () => void;
   testId: string;
+  // Når satt → vis trend-pil ved siden av verdien. null betyr "ingen
+  // sammenligningsgrunnlag" (samme håndtering som yoy-badgen for omsetning).
+  deltaPct?: number | null;
 }) {
   return (
     <button
@@ -165,7 +191,10 @@ function MiniKPI({
         <span className="text-[11px] uppercase tracking-wider text-slate-500 font-medium">{label}</span>
         <span className="text-[12px] text-slate-300 group-hover:text-slate-600 transition-colors">›</span>
       </div>
-      <div className="text-xl font-semibold text-slate-900 leading-none tabular-nums">{value}</div>
+      <div className="flex items-baseline gap-2">
+        <div className="text-xl font-semibold text-slate-900 leading-none tabular-nums">{value}</div>
+        <DeltaArrow deltaPct={deltaPct ?? null} testId={`${testId}-delta`} />
+      </div>
       <div className="text-[11px] mt-1 text-slate-500">
         {sub}
         <span className="text-slate-400 ml-1">→ {drillTo}</span>
@@ -381,6 +410,10 @@ export default function PulseToppen() {
             let sub: string;
             let drillTo: string;
             let onClick: () => void;
+            // Task #613 — kun vis trend når vi har en faktisk verdi i nåværende
+            // periode (samme regel som badgen for omsetning). Fallback-tekstene
+            // for "ikke koblet" / "venter på sync" / "henter" forblir nakne.
+            let deltaPct: number | null = null;
             if (convRate.isError) {
               sub = "kunne ikke hente";
               drillTo = "Attribusjon";
@@ -404,6 +437,7 @@ export default function PulseToppen() {
               sub = `${conv.completedOrders} ordre / ${conv.sessions.toLocaleString("nb-NO")} sesjoner`;
               drillTo = "Attribusjon";
               onClick = goNav("attr", "marked");
+              deltaPct = conv.deltaPct ?? null;
             }
             return (
               <MiniKPI
@@ -413,6 +447,7 @@ export default function PulseToppen() {
                 drillTo={drillTo}
                 onClick={onClick}
                 testId="kpi-conv"
+                deltaPct={deltaPct}
               />
             );
           })()}
@@ -424,6 +459,10 @@ export default function PulseToppen() {
             const rate = rep?.repurchaseRate;
             let value = "—";
             let sub: string;
+            // Task #613 — kun vis trend når vi har en faktisk rate i nåværende
+            // periode. Fallback-tekstene ("ingen kunder", "henter", feil)
+            // forblir nakne slik tasken eksplisitt krever.
+            let deltaPct: number | null = null;
             if (repurchase.isError) {
               sub = "kunne ikke hente";
             } else if (!rep) {
@@ -433,6 +472,7 @@ export default function PulseToppen() {
             } else {
               value = `${(rate * 100).toFixed(1)} %`;
               sub = `${rep.repeatCustomers} av ${rep.totalCustomers} kunder · 90d`;
+              deltaPct = rep.deltaPct ?? null;
             }
             return (
               <MiniKPI
@@ -442,6 +482,7 @@ export default function PulseToppen() {
                 drillTo="Kunder (RFM)"
                 onClick={goNav("kunder", "nettbutikk")}
                 testId="kpi-repeat"
+                deltaPct={deltaPct}
               />
             );
           })()}

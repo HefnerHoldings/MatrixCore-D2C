@@ -42,6 +42,10 @@ export const surveys = pgTable(
     description: text("description"),
     status: text("status").notNull().default("draft"), // draft|published|archived
     currentVersionId: varchar("current_version_id"),
+    // Task #857 — eier-styrt admin-konfig som lever utenfor den
+    // immutable graf-versjonen. I dag inneholder den `subjectVariants`
+    // (A/B-emnefelt-test) — flere felter kan komme uten ny migrasjon.
+    config: jsonb("config").notNull().default(sql`'{}'::jsonb`),
     createdBy: varchar("created_by"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -60,6 +64,25 @@ export const insertSurveySchema = createInsertSchema(surveys).omit({
 });
 export type InsertSurvey = z.infer<typeof insertSurveySchema>;
 export type Survey = typeof surveys.$inferSelect;
+
+// Task #857 — Zod-skjema for A/B-emnefelt-varianter som eier kan
+// vedlikeholde direkte fra admin (uten utvikler). `key` er stabil over
+// tid (rapport-grupperingen er bygd på den), `subject` er teksten som
+// rendres i invitasjons-eposten, `weight` styrer hvor ofte varianten
+// velges, og `enabled=false` deaktiverer en variant uten å slette
+// historiske rapport-rader.
+export const surveySubjectVariant = z.object({
+  key: z.string().min(1).max(40).regex(/^[a-z0-9_-]+$/i, "kun a-z, 0-9, _ og -"),
+  subject: z.string().min(1).max(200),
+  weight: z.number().int().min(0).max(1000).default(50),
+  enabled: z.boolean().default(true),
+});
+export type SurveySubjectVariant = z.infer<typeof surveySubjectVariant>;
+
+export const surveyConfigSchema = z.object({
+  subjectVariants: z.array(surveySubjectVariant).max(20).optional(),
+}).partial();
+export type SurveyConfig = z.infer<typeof surveyConfigSchema>;
 
 // =====================================================================
 // Survey Versions (immutable snapshot)
@@ -365,6 +388,34 @@ export const REJECTION_REASON_LABELS: Record<SurveyRejectionReason, string> = {
   samtykke_uklart: "Samtykke uklart eller manglende",
   duplikat: "Duplikat eller tidligere mottatt",
   annet: "Annet (se kommentar)",
+};
+
+// Task #858 — lukkings-årsaker for support_followup-køen. Brukes når
+// kundeservice har fulgt opp et negativt svar og markerer raden som løst.
+// Status settes til "approved" (= loop lukket) og denne årsaken lagres i
+// `rejectionReason`-feltet (som er fritt tekst-felt) sammen med valgfri
+// kommentar.
+export const SUPPORT_FOLLOWUP_RESOLUTION_REASONS = [
+  "issue_resolved",
+  "customer_responded",
+  "no_response_needed",
+  "escalated_externally",
+  "duplicate",
+  "other",
+] as const;
+export type SupportFollowupResolutionReason =
+  typeof SUPPORT_FOLLOWUP_RESOLUTION_REASONS[number];
+
+export const SUPPORT_FOLLOWUP_RESOLUTION_LABELS: Record<
+  SupportFollowupResolutionReason,
+  string
+> = {
+  issue_resolved: "Saken løst — kunden er ivaretatt",
+  customer_responded: "Kunden har svart / avklart selv",
+  no_response_needed: "Ingen oppfølging nødvendig",
+  escalated_externally: "Eskalert til 3.-part (logistikk, leverandør o.l.)",
+  duplicate: "Duplikat — håndtert i annen kanal",
+  other: "Annet (se kommentar)",
 };
 export const insertSurveyUgcSubmissionSchema = createInsertSchema(surveyUgcSubmissions).omit({
   id: true,

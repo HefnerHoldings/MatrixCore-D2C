@@ -9,7 +9,7 @@
 
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
-import { computeRepurchaseRateFromCounts } from "./analytics-service";
+import { computeRepurchaseRateFromCounts, computeDeltaPct } from "./analytics-service";
 
 test("repurchase: tomt input → null rate, 0 i begge tellere", () => {
   const r = computeRepurchaseRateFromCounts([]);
@@ -76,4 +76,48 @@ test("repurchase: vindu og NULL-customer-tall propagerer uendret", () => {
   const r = computeRepurchaseRateFromCounts([1, 2], 60, 17);
   assert.equal(r.windowDays, 60);
   assert.equal(r.ordersWithoutCustomerId, 17);
+});
+
+test("repurchase: previous og deltaPct er null som standard fra ren helper", () => {
+  // Helperen kjenner kun én periode. DB-laget setter previous/deltaPct
+  // basert på en ekstra spørring; standardverdiene skal være null slik
+  // at UI tolker det som "vis ingen trend".
+  const r = computeRepurchaseRateFromCounts([1, 2], 90, 0);
+  assert.equal(r.previous, null);
+  assert.equal(r.deltaPct, null);
+});
+
+// Task #613 — trend-pil mot forrige periode
+test("deltaPct: positiv endring rundes til hele prosent", () => {
+  // 1 % → 1.5 % er en relativ økning på 50 %
+  assert.equal(computeDeltaPct(0.015, 0.01), 50);
+});
+
+test("deltaPct: negativ endring rundes til hele prosent", () => {
+  // 2 % → 1 % er en relativ nedgang på 50 %
+  assert.equal(computeDeltaPct(0.01, 0.02), -50);
+});
+
+test("deltaPct: ingen endring → 0 (vises som ↑ +0 %)", () => {
+  assert.equal(computeDeltaPct(0.012, 0.012), 0);
+});
+
+test("deltaPct: previous=null → null (mangler sammenligningsgrunnlag)", () => {
+  assert.equal(computeDeltaPct(0.012, null), null);
+});
+
+test("deltaPct: current=null → null (kan ikke regne uten verdi nå)", () => {
+  assert.equal(computeDeltaPct(null, 0.012), null);
+});
+
+test("deltaPct: previous=0 → null (kan ikke dele på null)", () => {
+  // Spesielt viktig for konvertering/gjenkjøp: hvis forrige rate var 0
+  // ville en naiv (cur - 0) / 0 gitt Infinity. Vi velger å ikke vise
+  // trend i det tilfellet i stedet for å vise "+∞ %".
+  assert.equal(computeDeltaPct(0.01, 0), null);
+});
+
+test("deltaPct: NaN/Infinity inputs → null (defensiv mot rar tallcoercion)", () => {
+  assert.equal(computeDeltaPct(NaN, 0.01), null);
+  assert.equal(computeDeltaPct(0.01, Infinity), null);
 });

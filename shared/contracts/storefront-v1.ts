@@ -216,6 +216,11 @@ export const checkoutDraftRequest = z.object({
   // Server bekrefter mot front_bnpl_config + bnpl_methods-feature før den
   // brukes; ukjente verdier blir ignorert i checkout-pipelinen.
   bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
+  // Task #828 — valutaen og locale-en kunden så i kassen. Lagres som
+  // `display_currency`/`display_locale` på ordren så kvitteringer kan
+  // gjenta opprinnelig valg, mens regnskap forblir i NOK.
+  displayCurrency: z.string().length(3).nullable().optional(),
+  displayLocale: z.string().min(2).max(10).nullable().optional(),
 });
 export type CheckoutDraftRequest = z.infer<typeof checkoutDraftRequest>;
 
@@ -251,6 +256,20 @@ export const checkoutSubmitRequest = z.object({
   // verifiserer at det er aktivt og skriver `buy_completed` med
   // verifisert orderId/totalMinor (klienten kan aldri gjøre det selv).
   liveShowSlug: z.string().min(1).max(160).nullable().optional(),
+  // Task #828 + #829 — valutaen og locale-en kunden så i kassen (kan
+  // avvike fra bokført `currency`). Server lagrer `display_currency` /
+  // `display_locale` på ordren; faktisk regnskap er fortsatt i NOK så
+  // kvitteringer/admin kan vise den opprinnelige visningsvalutaen.
+  displayCurrency: z.string().length(3).nullable().optional(),
+  displayLocale: z.string().min(2).max(10).nullable().optional(),
+  // Task #836 — kundens valgte BNPL-metode (Klarna pay_now/pay_later/
+  // pay_over_time eller Vipps Senere). Klienten sendte den allerede med
+  // i `checkoutDraftRequest` for prising; vi tar imot den her også slik
+  // at submit-pipelinen + den påfølgende `psp-session`-kallet kan
+  // persistere valget i `payments.metadata.bnplMethod`. Server
+  // revaliderer alltid mot `front_bnpl_config` + `bnpl_methods`-feature
+  // før det brukes — ukjente verdier blir ignorert i pipelinen.
+  bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullable().optional(),
 });
 export type CheckoutSubmitRequest = z.infer<typeof checkoutSubmitRequest>;
 
@@ -260,6 +279,10 @@ export const checkoutSubmitResponse = z.object({
   status: z.enum(["pending", "fraud_held", "confirmed"]),
   totalMinor: moneyMinor,
   currency: z.string().length(3),
+  // Task #829 — valutaen kunden så i kassen (= `orders.display_currency`).
+  // Returneres så takkesiden kan vise samme valuta som var aktiv
+  // når ordren ble lagt inn, uavhengig av bokført currency.
+  displayCurrency: z.string().length(3).nullable().optional(),
   receiptUrl: z.string().url().nullable().optional(),
 });
 export type CheckoutSubmitResponse = z.infer<typeof checkoutSubmitResponse>;
@@ -270,6 +293,9 @@ export const orderConfirmationResponse = z.object({
   status: z.string(),
   totalMinor: moneyMinor,
   currency: z.string().length(3),
+  // Task #829 — valutaen kunden så i kassen (= `orders.display_currency`).
+  // Optional fordi gamle ordrer (før Task #829) ikke har feltet utfylt.
+  displayCurrency: z.string().length(3).nullable().optional(),
   customer: z.object({
     customerId: uuid.nullable(),
     firstName: z.string(),
@@ -413,6 +439,51 @@ export const cookieBannerConfig = z.object({
   })),
 });
 export type CookieBannerConfig = z.infer<typeof cookieBannerConfig>;
+
+// ---------------------------------------------------------------------
+// (h2) I18n — språk- og valuta-velger på fronten (Task #828)
+// ---------------------------------------------------------------------
+//
+// To ressurser:
+//   * `i18nStringsResponse` — tekst-katalog for én locale, sammenslått
+//     fra DEFAULT_I18N_STRINGS + per-front overrides server-side. Brukes
+//     som fallback for hardkodede strenger i fronten.
+//   * `localesResponse` — front-konfig (støttede språk/valutaer + base-
+//     valuta) pluss en flat kurs-liste klienten kan mate inn i
+//     `formatPrice` for visuell omregning.
+//
+// Server-implementasjonene ligger i `server/routes/i18n.ts` og er
+// allerede aktive — denne kontrakten dokumenterer bare formen så SDK
+// og fronter kan dele samme typer.
+export const i18nStringsResponse = z.object({
+  locale: z.string().min(2).max(10),
+  strings: z.record(z.string(), z.string()),
+});
+export type I18nStringsResponse = z.infer<typeof i18nStringsResponse>;
+
+export const localesRate = z.object({
+  base: z.string().length(3),
+  quote: z.string().length(3),
+  rate: z.number().positive(),
+  source: z.string(),
+  effectiveDate: z.string().nullable(),
+});
+export type LocalesRate = z.infer<typeof localesRate>;
+
+export const localesResponse = z.object({
+  supportedLocales: z.array(z.string().min(2).max(10)).min(1),
+  defaultLocale: z.string().min(2).max(10),
+  supportedCurrencies: z.array(z.string().length(3)).min(1),
+  baseCurrency: z.string().length(3),
+  rateMode: z.enum(["manual", "ecb_daily"]),
+  priceSuffix: z.record(z.string(), z.string()),
+  rates: z.array(localesRate),
+  catalog: z.object({
+    currencies: z.array(z.string().length(3)),
+    locales: z.array(z.string().min(2).max(10)),
+  }),
+});
+export type LocalesResponse = z.infer<typeof localesResponse>;
 
 // ---------------------------------------------------------------------
 // (i) Bundles — "Kjøpes ofte sammen" (Task #750)
@@ -678,6 +749,10 @@ export const STOREFRONT_ROUTES = {
   bundleList:         { method: "GET",  path: "/bundles" },
   exitIntent:         { method: "GET",  path: "/exit-intent" },
   segmentHero:        { method: "GET",  path: "/segment-hero" },
+
+  // I18n / locale-velger (Task #828)
+  i18nStrings:        { method: "GET",  path: "/i18n" },
+  localesList:        { method: "GET",  path: "/locales" },
 
   // Checkout / ordre (b)
   checkoutDraft:      { method: "POST", path: "/checkout/drafts" },

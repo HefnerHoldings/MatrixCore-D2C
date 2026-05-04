@@ -3,6 +3,7 @@ import { useRoute } from "wouter";
 import { sdk } from "@/lib/sdk";
 import { DesignSlot } from "@/components/DesignSlot";
 import { ReferralShareCard } from "@/components/ReferralShareCard";
+import { useI18n } from "@/lib/i18n";
 import type { OrderConfirmationResponse } from "@matrixcore/storefront-sdk";
 
 export default function Takk() {
@@ -10,6 +11,7 @@ export default function Takk() {
   const orderId = params?.orderId;
   const [order, setOrder] = useState<OrderConfirmationResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { formatPrice, t } = useI18n();
   useEffect(() => {
     if (!orderId) return;
     sdk.getOrderConfirmation(orderId).then(setOrder).catch((e) => setError(String(e)));
@@ -22,7 +24,20 @@ export default function Takk() {
         <h1>Takk for bestillingen!</h1>
         <p>Ordrenummer: <strong>{order.orderNumber}</strong></p>
         <p>Status: {order.status}</p>
-        <p>Total: {(order.totalMinor / 100).toFixed(2)} {order.currency}</p>
+        <p data-testid="text-order-total">
+          Total: {formatPrice(order.totalMinor, order.currency)}
+          {order.displayCurrency && order.displayCurrency !== order.currency && (
+            <span data-testid="text-takk-display-currency" style={{ marginLeft: 6, color: "#666", fontSize: "0.9em" }}>
+              (vist som {order.displayCurrency} i kassen)
+            </span>
+          )}
+        </p>
+        {/* Task #828 — informér eksplisitt at bokført valuta er ordrens
+            (kan avvike fra det kunden ser hvis de har valgt visnings-
+            valuta). */}
+        <p data-testid="text-order-currency-notice" style={{ fontSize: "0.85em", color: "#666" }}>
+          {t("checkout.order_currency_notice", { currency: order.currency })}
+        </p>
       </DesignSlot>
 
       <DesignSlot id="takk-next-steps" label="Neste steg" hint="Hva skjer videre — sporing, e-post, kontakt." />
@@ -92,6 +107,7 @@ function SameOrderUpsell({ currency, orderId }: { currency: string; orderId: str
   const [added, setAdded] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { formatPrice } = useI18n();
   async function addToOrder(rec: Recommendation) {
     setBusy(rec.id);
     setError(null);
@@ -160,7 +176,7 @@ function SameOrderUpsell({ currency, orderId }: { currency: string; orderId: str
                 <div style={{ fontWeight: 600, fontSize: 13 }}>{rec.name}</div>
                 <div style={{ fontSize: 11, color: "#777" }}>{rec.reason}</div>
                 <div style={{ fontSize: 12, marginTop: 2 }}>
-                  {(rec.priceMinor / 100).toFixed(2)} {currency}
+                  {formatPrice(rec.priceMinor, currency)}
                 </div>
               </div>
               <button

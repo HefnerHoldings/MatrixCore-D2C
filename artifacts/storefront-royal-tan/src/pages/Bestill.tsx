@@ -116,6 +116,23 @@ export default function Bestill() {
               data-testid="input-qty"
             />
           </div>
+          {selectedProduct && selectedProduct.imageUrl && (
+            <div style={{ marginTop: 12 }} data-testid="wrap-product-image">
+              <img
+                src={selectedProduct.imageUrl}
+                alt={selectedProduct.imageAlt ?? selectedProduct.name}
+                data-testid={`img-product-${selectedProduct.slug}`}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  maxWidth: 320,
+                  height: "auto",
+                  borderRadius: 8,
+                  objectFit: "cover",
+                }}
+              />
+            </div>
+          )}
           {selectedProduct && (
             <p data-testid="text-total"><strong>Total:</strong> {(totalMinor / 100).toFixed(2)} {selectedProduct.currency}</p>
           )}

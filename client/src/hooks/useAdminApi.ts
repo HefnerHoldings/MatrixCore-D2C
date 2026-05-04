@@ -235,6 +235,7 @@ export interface DailySnapshot {
 }
 
 // Task #608 — Pulse-toppen: Konverteringsrate
+// Task #613 — utvidet med previous + deltaPct for trend-pil mot forrige periode.
 export interface ConversionRateSnapshot {
   windowDays: number;
   ga4Connected: boolean;
@@ -243,6 +244,12 @@ export interface ConversionRateSnapshot {
   completedOrders: number;
   conversionRate: number | null;
   awaitingFirstSync: boolean;
+  previous: {
+    sessions: number;
+    completedOrders: number;
+    conversionRate: number | null;
+  } | null;
+  deltaPct: number | null;
 }
 
 export function useConversionRate(days = 30) {
@@ -255,12 +262,19 @@ export function useConversionRate(days = 30) {
 }
 
 // Task #608 — Pulse-toppen: Gjenkjøpsandel
+// Task #613 — utvidet med previous + deltaPct for trend-pil mot forrige periode.
 export interface RepurchaseSnapshot {
   windowDays: number;
   totalCustomers: number;
   repeatCustomers: number;
   repurchaseRate: number | null;
   ordersWithoutCustomerId: number;
+  previous: {
+    totalCustomers: number;
+    repeatCustomers: number;
+    repurchaseRate: number | null;
+  } | null;
+  deltaPct: number | null;
 }
 
 export function useRepurchaseRate(days = 90) {
@@ -4114,6 +4128,8 @@ export interface AdminOrderRow {
   status: string;
   orderValue: number;
   currency: string | null;
+  /** Task #829 — valutaen kunden så i kassen (orders.display_currency). */
+  displayCurrency: string | null;
   phone: string;
   email: string | null;
   firstName: string | null;

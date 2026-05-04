@@ -592,6 +592,8 @@ export interface IStorage {
   ensureDefaultFront(): Promise<{ frontId: string; created: boolean }>;
 
   // Task #610 — storefront-v1 lese-helpers (se server/storage/storefront.ts).
+  // Task #621 — `imageUrl`/`imageAlt` populeres fra `product_images`-tabellen
+  // (primær-bildet, eller laveste sortOrder hvis ingen er flagget primær).
   getStorefrontProducts(opts?: { limit?: number }): Promise<Array<{
     id: string;
     slug: string;
@@ -601,6 +603,8 @@ export interface IStorage {
     priceMinor: number;
     comparePriceMinor: number | null;
     inStock: boolean;
+    imageUrl: string | null;
+    imageAlt: string | null;
   }>>;
   getStorefrontProductBySlug(slug: string): Promise<{
     id: string;
@@ -611,6 +615,8 @@ export interface IStorage {
     priceMinor: number;
     comparePriceMinor: number | null;
     inStock: boolean;
+    imageUrl: string | null;
+    imageAlt: string | null;
   } | undefined>;
   getStorefrontLandingPageBySlug(slug: string): Promise<{
     slug: string;
@@ -618,6 +624,43 @@ export interface IStorage {
     blocks: Array<{ kind: string; props: Record<string, unknown>; styling?: Record<string, unknown> }>;
     seo: { metaTitle: string | null; metaDescription: string | null; ogImage: string | null };
   } | undefined>;
+  // Task #621 — produktbilder (admin).
+  listProductImages(productId: string): Promise<Array<{
+    id: string;
+    productId: string;
+    url: string;
+    alt: string | null;
+    isPrimary: boolean;
+    sortOrder: number;
+    createdAt: string;
+  }>>;
+  listProductImagesBySlug(slug: string): Promise<Array<{
+    id: string;
+    productId: string;
+    url: string;
+    alt: string | null;
+    isPrimary: boolean;
+    sortOrder: number;
+    createdAt: string;
+  }>>;
+  addProductImage(input: {
+    productId: string;
+    url: string;
+    alt?: string | null;
+    isPrimary?: boolean;
+    sortOrder?: number;
+  }): Promise<{
+    id: string;
+    productId: string;
+    url: string;
+    alt: string | null;
+    isPrimary: boolean;
+    sortOrder: number;
+    createdAt: string;
+  }>;
+  setPrimaryProductImage(productId: string, imageId: string): Promise<boolean>;
+  deleteProductImage(productId: string, imageId: string): Promise<boolean>;
+
   getStorefrontReviews(opts?: { limit?: number }): Promise<{
     reviews: Array<{
       id: string;

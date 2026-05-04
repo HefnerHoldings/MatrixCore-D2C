@@ -1039,6 +1039,27 @@ skal snakke gjennom — i stedet for direkte mot interne admin-API-er.
   siden kontrakten er stateless og bruker `X-Front-Slug` istedenfor
   cookies. Se `docs/architecture/14-front-vs-admin.md` §8 for full
   drift-historie.
+- **Storefront deployment-konfig (Task #575, Mai 2026):** Drift kan endre
+  hvilken admin-URL Royal Tan-fronten prater med fra admin-UI-en under
+  MatrixCore → MULTI-FRONT → "Storefront-deploy", uten å SSH-e inn i
+  deployment-targetet. Verdiene (`adminBaseUrl`, `frontSlug`, valgfri
+  `distDir`) lagres i `system_settings.storefront_deploy_config` og audites
+  via `audit_logs` (entityType `storefront_deploy_config`). Endepunkter:
+  `/api/admin/storefront-deploy` (GET/PUT, requireAdmin),
+  `/api/admin/storefront-deploy/test` (server-side ping mot
+  `<adminBaseUrl>/api/storefront/v1/capabilities`),
+  `/api/admin/storefront-deploy/probe` (henter `/config.json` + `/healthz`
+  fra storefront-prosessen via `STOREFRONT_PUBLIC_URL`),
+  `/api/admin/storefront-deploy/confirm-restart` (eksplisitt restart-
+  bekreftelse — UI-en viser amber banner inntil drift har bekreftet at
+  storefront er restartet). Public bootstrap `/api/storefront/deploy-config`
+  (ingen auth) returnerer `{baseUrl, frontSlug}` slik at storefront-
+  prosessen kan plukke opp ønsket konfig ved oppstart hvis env
+  `STOREFRONT_BOOTSTRAP_ADMIN_URL` peker tilbake til admin (eksplisitte
+  env-verdier som `STOREFRONT_ADMIN_BASE_URL` vinner alltid). Alle
+  server-side fetch-er bak en SSRF-guard (krev https, blokker loopback /
+  private IPv4/IPv6 / `.local` / `.internal`), kan løsnes med
+  `STOREFRONT_DEPLOY_ALLOW_INSECURE=true` lokalt.
 - **Admin-rute-trim:** `client/src/App.tsx` har ingen public-sider
   lenger. Beholdte ruter: `/admin`, `/admin/innlogging`,
   `/admin/p/:component`, `/admin/artikkel/:articleId`,

@@ -17,6 +17,7 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 
 import {
+  bootstrapDeployConfig,
   buildRuntimeConfigScript,
   createStorefrontApp,
   injectRuntimeConfig,
@@ -378,5 +379,190 @@ test("/config.json speiler adminPreview-flagget basert på request", async () =>
     });
   } finally {
     rmSync(dist, { recursive: true, force: true });
+  }
+});
+
+// ---- Task #902: bootstrapDeployConfig prioritering ----------------------
+//
+// Storefront-prosessen kan hente sin runtime-config fra admin-deploymenten
+// ved oppstart hvis `STOREFRONT_BOOTSTRAP_ADMIN_URL` er satt. Vi må bekrefte
+// at:
+//   1) Eksplisitt env-variabel (`STOREFRONT_ADMIN_BASE_URL` /
+//      `STOREFRONT_FRONT_SLUG` / `STOREFRONT_DIST_DIR`) ALLTID vinner over
+//      bootstrap-svaret (drift kan overstyre lokalt).
+//   2) Når bootstrap-URL er satt og env-en er tom, brukes verdien fra
+//      bootstrap-svaret.
+//   3) Ved nettverksfeil/HTTP-feil under bootstrap, faller vi pent tilbake
+//      til defaults i stedet for å krasje prosessen.
+//   4) Når bootstrap-URL ikke er satt i det hele tatt, brukes env+default
+//      uten å forsøke noen fetch.
+
+type EnvKey =
+  | "STOREFRONT_ADMIN_BASE_URL"
+  | "STOREFRONT_FRONT_SLUG"
+  | "STOREFRONT_DIST_DIR"
+  | "STOREFRONT_BOOTSTRAP_ADMIN_URL";
+
+function snapshotEnv(): Record<EnvKey, string | undefined> {
+  return {
+    STOREFRONT_ADMIN_BASE_URL: process.env.STOREFRONT_ADMIN_BASE_URL,
+    STOREFRONT_FRONT_SLUG: process.env.STOREFRONT_FRONT_SLUG,
+    STOREFRONT_DIST_DIR: process.env.STOREFRONT_DIST_DIR,
+    STOREFRONT_BOOTSTRAP_ADMIN_URL: process.env.STOREFRONT_BOOTSTRAP_ADMIN_URL,
+  };
+}
+
+function restoreEnv(snap: Record<EnvKey, string | undefined>): void {
+  for (const k of Object.keys(snap) as EnvKey[]) {
+    const v = snap[k];
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+}
+
+function clearEnv(): void {
+  delete process.env.STOREFRONT_ADMIN_BASE_URL;
+  delete process.env.STOREFRONT_FRONT_SLUG;
+  delete process.env.STOREFRONT_DIST_DIR;
+  delete process.env.STOREFRONT_BOOTSTRAP_ADMIN_URL;
+}
+
+async function withMockedFetch<T>(
+  handler: (url: string) => Promise<Response> | Response,
+  fn: () => Promise<T>,
+): Promise<{ result: T; calls: string[] }> {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (input: unknown) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : (input as { url?: string })?.url ?? String(input);
+    calls.push(url);
+    return await handler(url);
+  }) as unknown as typeof fetch;
+  try {
+    const result = await fn();
+    return { result, calls };
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+test("bootstrapDeployConfig — eksplisitt env vinner over bootstrap-svaret", async () => {
+  const snap = snapshotEnv();
+  try {
+    clearEnv();
+    process.env.STOREFRONT_BOOTSTRAP_ADMIN_URL = "https://bootstrap.example";
+    process.env.STOREFRONT_ADMIN_BASE_URL = "https://env-admin.example";
+    process.env.STOREFRONT_FRONT_SLUG = "env-front";
+    process.env.STOREFRONT_DIST_DIR = "/tmp/env-dist";
+    const { result, calls } = await withMockedFetch(
+      async () =>
+        new Response(
+          JSON.stringify({
+            baseUrl: "https://bootstrap-admin.example",
+            frontSlug: "bootstrap-front",
+            distDir: "/tmp/bootstrap-dist",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      () => bootstrapDeployConfig(),
+    );
+    // Bootstrap kalles fortsatt — men env-verdiene må vinne i resultatet.
+    assert.equal(calls.length, 1);
+    assert.match(calls[0]!, /\/api\/storefront\/deploy-config$/);
+    assert.equal(result.adminBaseUrl, "https://env-admin.example");
+    assert.equal(result.frontSlug, "env-front");
+    assert.equal(result.distDir, "/tmp/env-dist");
+  } finally {
+    restoreEnv(snap);
+  }
+});
+
+test("bootstrapDeployConfig — bruker bootstrap-svaret når env er tom", async () => {
+  const snap = snapshotEnv();
+  try {
+    clearEnv();
+    process.env.STOREFRONT_BOOTSTRAP_ADMIN_URL = "https://bootstrap.example/";
+    const { result, calls } = await withMockedFetch(
+      async () =>
+        new Response(
+          JSON.stringify({
+            baseUrl: "https://bootstrap-admin.example",
+            frontSlug: "bootstrap-front",
+            distDir: "/tmp/bootstrap-dist",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      () => bootstrapDeployConfig(),
+    );
+    // Trailing slash skal trimmes før vi appender path.
+    assert.equal(calls[0], "https://bootstrap.example/api/storefront/deploy-config");
+    assert.equal(result.adminBaseUrl, "https://bootstrap-admin.example");
+    assert.equal(result.frontSlug, "bootstrap-front");
+    assert.equal(result.distDir, "/tmp/bootstrap-dist");
+  } finally {
+    restoreEnv(snap);
+  }
+});
+
+test("bootstrapDeployConfig — faller tilbake til defaults ved nettverksfeil", async () => {
+  const snap = snapshotEnv();
+  try {
+    clearEnv();
+    process.env.STOREFRONT_BOOTSTRAP_ADMIN_URL = "https://bootstrap.example";
+    const { result } = await withMockedFetch(
+      () => {
+        throw new Error("ECONNREFUSED");
+      },
+      () => bootstrapDeployConfig(),
+    );
+    // Ingen env, fetch feilet — vi får tomme/default-verdier, ikke crash.
+    assert.equal(result.adminBaseUrl, "");
+    assert.equal(result.frontSlug, "royal-tan");
+    assert.equal(result.distDir, undefined);
+  } finally {
+    restoreEnv(snap);
+  }
+});
+
+test("bootstrapDeployConfig — HTTP-feil fra bootstrap faller tilbake til env/default", async () => {
+  const snap = snapshotEnv();
+  try {
+    clearEnv();
+    process.env.STOREFRONT_BOOTSTRAP_ADMIN_URL = "https://bootstrap.example";
+    process.env.STOREFRONT_ADMIN_BASE_URL = "https://env-only.example";
+    const { result } = await withMockedFetch(
+      async () => new Response("kaboom", { status: 500 }),
+      () => bootstrapDeployConfig(),
+    );
+    // Env-verdien beholdes, slug faller til default.
+    assert.equal(result.adminBaseUrl, "https://env-only.example");
+    assert.equal(result.frontSlug, "royal-tan");
+    assert.equal(result.distDir, undefined);
+  } finally {
+    restoreEnv(snap);
+  }
+});
+
+test("bootstrapDeployConfig — ingen bootstrap-URL ⇒ ingen fetch, kun env+default", async () => {
+  const snap = snapshotEnv();
+  try {
+    clearEnv();
+    process.env.STOREFRONT_ADMIN_BASE_URL = "https://only-env.example";
+    const { result, calls } = await withMockedFetch(
+      () => {
+        throw new Error("burde aldri kalles");
+      },
+      () => bootstrapDeployConfig(),
+    );
+    assert.equal(calls.length, 0, "fetch skal ikke kalles uten bootstrap-URL");
+    assert.equal(result.adminBaseUrl, "https://only-env.example");
+    assert.equal(result.frontSlug, "royal-tan");
+  } finally {
+    restoreEnv(snap);
   }
 });

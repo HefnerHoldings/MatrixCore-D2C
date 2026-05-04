@@ -13,9 +13,14 @@ export type NotificationType =
   | "ai_visibility_alert"
   | "campaign_draft_ready"
   | "ad_data_reminder"
-  | "automation_failed";
+  | "automation_failed"
+  | "support_sla_breach"
+  // Task #900 — Storefront-prosessen svarer ikke på `/healthz` etter X
+  // mislykkede prober på rad. Behandles som kritisk så drift får rød
+  // venstre-rail-pil + websocket-broadcast.
+  | "storefront_down";
 
-const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed"];
+const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error", "automation_failed", "storefront_down"];
 
 export async function createAdminNotification(
   type: NotificationType,

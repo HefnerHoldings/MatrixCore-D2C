@@ -253,6 +253,30 @@ export async function evaluateBnplForCheckout(input: BnplEvaluateInput): Promise
   return out;
 }
 
+// ---------------------------------------------------------------------
+// Task #836 — eksplisitt metadata-feltbygger for PSP-adaptere.
+//
+// Klarna/Vipps-adapterne gjør `payments.metadata = { ..., ...args.metadata }`
+// for å bevare callernes metadata uten å vite om hvert felt. Det fungerer,
+// men gjør at en framtidig refaktor (f.eks. allowlist eller filtrering av
+// `args.metadata`) lett kan droppe `bnplMethod` uten å feile noen test —
+// og dermed stille bryte `kpi-bnpl-puls`-aggregatet som leser
+// `payments.metadata->>'bnplMethod'`.
+//
+// Denne hjelperen lar adapterne spre ett kjent felt eksplisitt (og
+// validere det mot `BNPL_METHODS`) slik at persistering av kundens
+// BNPL-valg er en kontrakt vi tester direkte i `bnpl.test.ts`, ikke
+// en bivirkning av at `args.metadata` tilfeldigvis blir spred siste.
+// ---------------------------------------------------------------------
+export function bnplMetadataField(
+  args: { metadata?: Record<string, unknown> | null | undefined },
+): { bnplMethod?: BnplMethod } {
+  const v = args?.metadata?.bnplMethod;
+  if (typeof v !== "string") return {};
+  if (!(BNPL_METHODS as readonly string[]).includes(v)) return {};
+  return { bnplMethod: v as BnplMethod };
+}
+
 export interface BnplPulsRow {
   method: BnplMethod;
   label: string;

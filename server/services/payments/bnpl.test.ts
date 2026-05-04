@@ -78,6 +78,33 @@ test("klarna — allowed_payment_methods reflekterer enabledProducts", async () 
   }
 });
 
+// Task #836 — `bnplMetadataField` er hjelperen Klarna/Vipps-adapterne
+// bruker for å spre `bnplMethod` eksplisitt inn i `payments.metadata`.
+// Den må: (a) returnere `{ bnplMethod }` for kjente verdier, (b)
+// returnere `{}` for ukjente strenger så vi ikke forurenser KPI-en,
+// (c) være null-/undefined-safe.
+test("bnplMetadataField — godtar kjente metoder", async () => {
+  const { bnplMetadataField } = await import("../bnpl-config");
+  for (const m of ["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"] as const) {
+    assert.deepEqual(bnplMetadataField({ metadata: { bnplMethod: m } }), { bnplMethod: m });
+  }
+});
+
+test("bnplMetadataField — avviser ukjente verdier", async () => {
+  const { bnplMetadataField } = await import("../bnpl-config");
+  assert.deepEqual(bnplMetadataField({ metadata: { bnplMethod: "stripe_klarna" } }), {});
+  assert.deepEqual(bnplMetadataField({ metadata: { bnplMethod: "" } }), {});
+  assert.deepEqual(bnplMetadataField({ metadata: { bnplMethod: 42 as unknown as string } }), {});
+});
+
+test("bnplMetadataField — håndterer manglende metadata trygt", async () => {
+  const { bnplMetadataField } = await import("../bnpl-config");
+  assert.deepEqual(bnplMetadataField({}), {});
+  assert.deepEqual(bnplMetadataField({ metadata: undefined }), {});
+  assert.deepEqual(bnplMetadataField({ metadata: null }), {});
+  assert.deepEqual(bnplMetadataField({ metadata: { other: "x" } }), {});
+});
+
 test("klarna — default enabledProducts dekker alle 3 metoder", async () => {
   const original = globalThis.fetch;
   let captured: Record<string, unknown> | null = null;

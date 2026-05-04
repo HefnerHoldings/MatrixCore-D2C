@@ -92,7 +92,11 @@ const SIDEBAR_LIVE_BADGE_IDS: Record<HubKey, readonly string[]> = {
   // badgen, så vi mapper sidebar-id `oversikt` til count-key
   // `koblinger-helse-feil` via SIDEBAR_BADGE_KEY_REMAP nedenfor.
   koblinger: ["oversikt", "feil"],
-  matrixcore: ["driftsko"],
+  // Task #900 — `storefront-deploy` viser rød pil når
+  // `storefrontDown=true` (live-statussjekken har talt threshold mange
+  // mislykkede prober på rad). Tellingen kommer fra
+  // `hubs.matrixcore["storefront-deploy"]` (1 = nede, 0 = oppe).
+  matrixcore: ["driftsko", "storefront-deploy"],
 };
 
 // Task #705 — Per-hub remap fra nav-item-id til count-key i
@@ -123,18 +127,17 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
     },
     {
       label: "SALG",
+      // Task #966 — IA-rydding: Refusjoner, gavekort-saldo og abo-kampanjer/-planer
+      // er ikke lenger egne sidebar-rader. De er flyttet inn som faner i sine
+      // respektive hubs (Ordre, Rabatter & gavekort, Abonnementer) for å gi
+      // færre, mer logiske inngangspunkter. Selve sidene/URL-ene består.
       items: [
-        { id: "ordre",    label: "Ordre",              icon: <span>$</span>, active: isActive("ordre") },
-        { id: "tilbud",   label: "Tilbud / Drafts",    icon: <span>✎</span>, active: isActive("tilbud") },
-        { id: "prislister", label: "Prislister (B2B)", icon: <span>≡</span>, active: isActive("prislister") },
-        { id: "abo",      label: "Abonnementer",       icon: <span>↻</span>, active: isActive("abo") },
-        { id: "abo-kampanjer", label: "Abo-kampanjer", icon: <span>◎</span>, active: isActive("abo-kampanjer") },
-        { id: "abo-planer",    label: "Abo-planer",    icon: <span>≣</span>, active: isActive("abo-planer") },
-        { id: "ref",      label: "Refusjoner",         icon: <span>↶</span>, active: isActive("ref") },
-        { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, active: isActive("svindel") },
-        { id: "rabatt",   label: "Rabatter & koder",   icon: <span>%</span>, active: isActive("rabatt") },
-        { id: "gavekort", label: "Gavekort",           icon: <span>◈</span>, active: isActive("gavekort") },
-        { id: "gavekort-saldo", label: "Gavekort-saldo", icon: <span>◉</span>, active: isActive("gavekort-saldo") },
+        { id: "ordre",    label: "Ordre",                icon: <span>$</span>, active: isActive("ordre") },
+        { id: "tilbud",   label: "Tilbud / Drafts",      icon: <span>✎</span>, active: isActive("tilbud") },
+        { id: "prislister", label: "Prislister (B2B)",   icon: <span>≡</span>, active: isActive("prislister") },
+        { id: "abo",      label: "Abonnementer",         icon: <span>↻</span>, active: isActive("abo") },
+        { id: "svindel",  label: "Svindel-senter",       icon: <span>◔</span>, active: isActive("svindel") },
+        { id: "rabatt",   label: "Rabatter & gavekort",  icon: <span>%</span>, active: isActive("rabatt") },
       ],
     },
     {
@@ -548,6 +551,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         // Task #774 — Designer-Oversikt: hvor langt design-arbeidet
         // har kommet per front, med direkte mockup-sandbox-lenker.
         { id: "designer-oversikt",     label: "Designer-Oversikt",    icon: <span>▦</span>, active: isActive("designer-oversikt") },
+        // Task #575 — Endre storefront-prosessens admin-URL fra UI uten SSH.
+        { id: "storefront-deploy",     label: "Storefront-deploy",    icon: <span>⇆</span>, active: isActive("storefront-deploy") },
         // Task #607 — Network-admin og Plattform-fakturering er flyttet til
         // ORGANISASJON-seksjonen (gjemt bak superadmin-rolle-sjekk).
       ],
@@ -1929,14 +1934,31 @@ export function NerveShell({
                         ) {
                           return null;
                         }
+                        // Task #900 — Samme prinsipp for storefront-deploy:
+                        // ingen "0"-pille når storefront er oppe. Pillen
+                        // dukker opp i rødt først når live-statussjekken
+                        // rapporterer utfall.
+                        if (
+                          sidebarHubKey === "matrixcore" &&
+                          it.id === "storefront-deploy" &&
+                          typeof value === "number" &&
+                          value === 0
+                        ) {
+                          return null;
+                        }
                         // Task #393 — kritiske helse-feil rendres rødt så
                         // driftsteamet ser dem uten å åpne hub-en.
                         // Task #705 — Etter sidebar-rydding ligger samme
                         // teller på Koblinger → "Oversikt" i stedet for en
                         // egen "Helse-feil"-rad. Begge id-ene gir rødt.
+                        // Task #900 — Storefront-deploy får samme rød-
+                        // pil-behandling: når live-statussjekken rapporterer
+                        // utfall (value=1) skal raden lyse rødt så drift
+                        // ser det fra venstre rail uten å åpne fanen.
                         const isCriticalBadge =
                           (it.id === "koblinger-helse-feil" ||
-                            (sidebarHubKey === "koblinger" && it.id === "oversikt")) &&
+                            (sidebarHubKey === "koblinger" && it.id === "oversikt") ||
+                            (sidebarHubKey === "matrixcore" && it.id === "storefront-deploy")) &&
                           typeof value === "number" &&
                           value > 0;
                         if (isCriticalBadge) {

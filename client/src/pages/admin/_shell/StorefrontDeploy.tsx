@@ -1,0 +1,1161 @@
+// Task #575 — Admin-flate: "Storefront deployment-konfig" under
+// MatrixCore → MULTI-FRONT.
+//
+// Lar drift bytte hvilken admin-URL Royal-Tan-fronten prater med, fra UI-en
+// (uten å SSH-e inn i deployment-targetet). Viser:
+//
+//   1. Live-status fra storefront-prosessen (`/config.json` + `/healthz`)
+//      hvis `STOREFRONT_PUBLIC_URL` er satt på server-en.
+//   2. Form for ny `adminBaseUrl` + `frontSlug` (+ valgfri `distDir`).
+//   3. "Test forbindelse" som server-side fetch-er
+//      `<adminBaseUrl>/api/storefront/v1/capabilities`.
+//   4. Sist endret av/når + audit-historikk.
+//   5. Eksplisitt restart-bekreftelse — etter "Lagre" må drift bekrefte at
+//      storefront-deploymenten er restartet før banneren forsvinner.
+import { useState, useMemo } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  Loader2,
+  Save,
+  Wifi,
+  AlertCircle,
+  CheckCircle2,
+  RefreshCw,
+  RotateCw,
+  AlertTriangle,
+  Info,
+  HeartPulse,
+  Zap,
+} from "lucide-react";
+import { apiRequest } from "@/lib/admin-utils";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { ACCENTS, NerveShell, matrixcoreNav, Card, StatusPill } from "./_shell";
+import {
+  EMPTY_STOREFRONT_DEPLOY_CONFIG,
+  EMPTY_STOREFRONT_HEALTH_CONFIG,
+  type StorefrontDeployConfig,
+  type StorefrontHealthConfig,
+} from "@shared/schema/fronts";
+
+const accent = ACCENTS.cyan;
+
+interface AuditEvent {
+  id: string;
+  action: string;
+  adminUser: string | number | null;
+  details: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+interface ProbeResult {
+  ok: boolean;
+  url: string;
+  config: { baseUrl: string | null; frontSlug: string | null } | null;
+  health: Record<string, unknown> | null;
+  error: string | null;
+}
+
+interface TestResult {
+  ok: boolean;
+  url: string;
+  status: number | null;
+  ms: number | null;
+  body: unknown;
+  error: string | null;
+}
+
+interface HealthEffective {
+  enabled: boolean;
+  intervalMinutes: number;
+  failureThreshold: number;
+  envOverrides: {
+    intervalMinutes: boolean;
+    failureThreshold: boolean;
+    enabled: boolean;
+  };
+}
+
+interface RestartResult {
+  ok: boolean;
+  phase: "verified" | "hook" | "poll";
+  hook: { status: number | null; ms: number; error?: string | null; body?: unknown } | null;
+  poll: {
+    matched: boolean;
+    attempts: number;
+    totalMs: number;
+    lastHealth: Record<string, unknown> | null;
+    lastError: string | null;
+  } | null;
+  config: StorefrontDeployConfig;
+}
+
+interface DeployConfigResponse {
+  config: StorefrontDeployConfig;
+  events: AuditEvent[];
+  live: ProbeResult | null;
+  // Task #900 — siste live-statussjekk-snapshot fra bakgrunnsjobben.
+  health: StorefrontHealthConfig;
+  // Task #900 — effektive verdier inkl. eventuelle env-overrides.
+  healthEffective: HealthEffective;
+  env: {
+    STOREFRONT_PUBLIC_URL: string | null;
+    STOREFRONT_ADMIN_BASE_URL: string | null;
+    STOREFRONT_FRONT_SLUG: string | null;
+    STOREFRONT_BOOTSTRAP_ADMIN_URL: string | null;
+    STOREFRONT_HEALTH_INTERVAL_MIN: string | null;
+    STOREFRONT_HEALTH_FAILURE_THRESHOLD: string | null;
+    STOREFRONT_HEALTH_ENABLED: string | null;
+  };
+  // Task #901 — eksponerer om STOREFRONT_RESTART_HOOK_URL er satt slik at
+  // UI-en kan aktivere/disable "Restart nå"-knappen og forklare hvorfor.
+  restartHook: {
+    configured: boolean;
+    method: string | null;
+    hasToken: boolean;
+  };
+}
+
+function formatTime(iso: string | null): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("nb-NO");
+  } catch {
+    return iso;
+  }
+}
+
+function StorefrontDeployPanel() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+
+  const { data, isLoading, error, refetch, isFetching } = useQuery<DeployConfigResponse>({
+    queryKey: ["/api/admin/storefront-deploy"],
+    queryFn: () => apiRequest<DeployConfigResponse>("/api/admin/storefront-deploy"),
+  });
+
+  const initial = data?.config ?? EMPTY_STOREFRONT_DEPLOY_CONFIG;
+  const initialHealth = data?.health ?? EMPTY_STOREFRONT_HEALTH_CONFIG;
+  const [adminBaseUrl, setAdminBaseUrl] = useState<string | null>(null);
+  const [frontSlug, setFrontSlug] = useState<string | null>(null);
+  const [distDir, setDistDir] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<TestResult | null>(null);
+  const [showRestartConfirm, setShowRestartConfirm] = useState(false);
+  // Task #900 — Lokal redigerings-state for health-config-formen.
+  // `null` betyr "ikke endret av bruker, bruk verdien fra serveren".
+  const [healthEnabled, setHealthEnabled] = useState<boolean | null>(null);
+  const [healthInterval, setHealthInterval] = useState<string | null>(null);
+  const [healthThreshold, setHealthThreshold] = useState<string | null>(null);
+  const [restartResult, setRestartResult] = useState<RestartResult | null>(null);
+
+  const formAdminBaseUrl = adminBaseUrl ?? initial.adminBaseUrl ?? "";
+  const formFrontSlug = frontSlug ?? initial.frontSlug ?? "royal-tan";
+  const formDistDir = distDir ?? initial.distDir ?? "";
+
+  const dirty = useMemo(
+    () =>
+      formAdminBaseUrl.trim() !== (initial.adminBaseUrl ?? "").trim() ||
+      formFrontSlug.trim() !== (initial.frontSlug ?? "").trim() ||
+      formDistDir.trim() !== (initial.distDir ?? "").trim(),
+    [formAdminBaseUrl, formFrontSlug, formDistDir, initial],
+  );
+
+  const saveMutation = useMutation({
+    mutationFn: (payload: { adminBaseUrl: string; frontSlug: string; distDir: string }) =>
+      apiRequest<{ config: StorefrontDeployConfig }>("/api/admin/storefront-deploy", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      toast({
+        title: "Konfig lagret",
+        description: "Storefront-prosessen må restartes før endringen får effekt.",
+      });
+      setAdminBaseUrl(null);
+      setFrontSlug(null);
+      setDistDir(null);
+      qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Kunne ikke lagre",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const testMutation = useMutation({
+    mutationFn: (payload: { adminBaseUrl: string; frontSlug: string }) =>
+      apiRequest<TestResult>("/api/admin/storefront-deploy/test", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: (result) => {
+      setTestResult(result);
+      if (result.ok) {
+        toast({ title: "Tilkobling OK", description: `${result.status} på ${result.ms}ms` });
+      } else {
+        toast({
+          title: "Test feilet",
+          description: result.error ?? `HTTP ${result.status ?? "?"}`,
+          variant: "destructive",
+        });
+      }
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Test feilet",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const probeMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<ProbeResult>("/api/admin/storefront-deploy/probe", {
+        method: "POST",
+        body: JSON.stringify({}),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Probe feilet",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Task #900 — Lagrer health-config (intervall, terskel, av/på).
+  const saveHealthMutation = useMutation({
+    mutationFn: (payload: Partial<Pick<StorefrontHealthConfig, "enabled" | "intervalMinutes" | "failureThreshold">>) =>
+      apiRequest<{ health: StorefrontHealthConfig }>(
+        "/api/admin/storefront-deploy/health-config",
+        { method: "PATCH", body: JSON.stringify(payload) },
+      ),
+    onSuccess: () => {
+      toast({ title: "Live-statussjekk oppdatert" });
+      setHealthEnabled(null);
+      setHealthInterval(null);
+      setHealthThreshold(null);
+      qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Kunne ikke lagre",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Task #900 — Kjører live-statussjekken her og nå (uten å vente på
+  // neste scheduler-tikk). Brukes av "Sjekk nå"-knappen.
+  const runHealthNowMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ health: StorefrontHealthConfig | null }>(
+        "/api/admin/storefront-deploy/health-run-now",
+        { method: "POST", body: JSON.stringify({}) },
+      ),
+    onSuccess: (result) => {
+      if (result.health?.lastProbeOk) {
+        toast({ title: "Live-sjekk OK", description: `Storefront svarte (${result.health.lastProbeStatus ?? "?"}).` });
+      } else {
+        toast({
+          title: "Live-sjekk feilet",
+          description: result.health?.lastProbeError ?? "Storefront svarte ikke.",
+          variant: "destructive",
+        });
+      }
+      qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Kunne ikke kjøre live-sjekk",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const confirmRestartMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ config: StorefrontDeployConfig }>(
+        "/api/admin/storefront-deploy/confirm-restart",
+        { method: "POST", body: JSON.stringify({}) },
+      ),
+    onSuccess: () => {
+      toast({ title: "Restart bekreftet", description: "Storefront kjører nå mot ny admin-URL." });
+      setShowRestartConfirm(false);
+      qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Kunne ikke bekrefte",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Task #901 — auto-restart via konfigurert deploy-hook. Kall trigger på
+  // serveren, server poller deretter /healthz og returnerer endelig status.
+  const restartMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<RestartResult>("/api/admin/storefront-deploy/restart", {
+        method: "POST",
+        body: JSON.stringify({}),
+      }),
+    onSuccess: (result) => {
+      setRestartResult(result);
+      if (result.ok) {
+        toast({
+          title: "Storefront restartet",
+          description: `Verifisert via /healthz etter ${result.poll?.attempts ?? "?"} forsøk.`,
+        });
+        setShowRestartConfirm(false);
+        qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+      } else if (result.phase === "poll") {
+        toast({
+          title: "Restart trigget — venter på fronten",
+          description:
+            result.poll?.lastError ?? "Storefront rakk ikke å speile ny config før timeout.",
+          variant: "destructive",
+        });
+        qc.invalidateQueries({ queryKey: ["/api/admin/storefront-deploy"] });
+      } else {
+        toast({
+          title: "Restart-hook feilet",
+          description: result.hook?.error ?? "Ukjent feil ved kall til deploy-hook.",
+          variant: "destructive",
+        });
+      }
+    },
+    onError: (err: unknown) => {
+      toast({
+        title: "Kunne ikke restarte",
+        description: err instanceof Error ? err.message : "Ukjent feil",
+        variant: "destructive",
+      });
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-16" data-testid="loading-storefront-deploy">
+        <Loader2 size={20} className="animate-spin text-stone-400" />
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div
+        className="flex items-start gap-3 border border-red-200 bg-red-50 p-4"
+        data-testid="error-storefront-deploy"
+      >
+        <AlertCircle size={16} className="text-red-600 mt-0.5" />
+        <div className="text-sm text-red-700">
+          Kunne ikke laste storefront-deploy-konfig: {(error as Error | null)?.message ?? "Ukjent feil"}
+        </div>
+      </div>
+    );
+  }
+
+  const cfg = data.config;
+  const live = data.live;
+  const liveBaseUrlMatches =
+    live?.config?.baseUrl && cfg.adminBaseUrl
+      ? live.config.baseUrl.replace(/\/+$/, "") === cfg.adminBaseUrl.replace(/\/+$/, "")
+      : null;
+
+  return (
+    <div className="space-y-6" data-testid="container-storefront-deploy">
+      {cfg.restartPending && (
+        <div
+          className="flex items-start gap-3 border border-amber-300 bg-amber-50 p-4"
+          data-testid="banner-restart-pending"
+        >
+          <AlertTriangle size={18} className="text-amber-700 mt-0.5 flex-shrink-0" />
+          <div className="flex-1">
+            <div className="text-sm font-semibold text-amber-900">Restart kreves</div>
+            <p className="text-xs text-amber-800 mt-1">
+              Du har lagret en ny admin-URL, men storefront-prosessen må startes på
+              nytt før endringen får effekt.
+              {data.restartHook.configured
+                ? " Trykk \u201cRestart n\u00e5\u201d for at admin skal trigge deploy-hooken og verifisere via /healthz, eller bekreft selv hvis du har gjort det manuelt."
+                : " Restart deploymenten manuelt og bekreft under når storefront-en er oppe igjen."}
+            </p>
+            <div className="flex items-center gap-2 mt-3 flex-wrap">
+              {data.restartHook.configured && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setRestartResult(null);
+                    restartMutation.mutate();
+                  }}
+                  disabled={restartMutation.isPending}
+                  className="bg-amber-700 hover:bg-amber-800 text-white"
+                  data-testid="button-restart-now"
+                >
+                  {restartMutation.isPending ? (
+                    <Loader2 size={14} className="animate-spin mr-2" />
+                  ) : (
+                    <Zap size={14} className="mr-2" />
+                  )}
+                  {restartMutation.isPending ? "Restarter…" : "Restart nå"}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant={data.restartHook.configured ? "outline" : "default"}
+                onClick={() => setShowRestartConfirm(true)}
+                className={
+                  data.restartHook.configured
+                    ? "border-amber-300 text-amber-900 hover:bg-amber-100"
+                    : "bg-amber-600 hover:bg-amber-700 text-white"
+                }
+                data-testid="button-open-restart-confirm"
+              >
+                Bekreft restart utført
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => probeMutation.mutate()}
+                disabled={probeMutation.isPending}
+                data-testid="button-reprobe-storefront"
+              >
+                {probeMutation.isPending ? (
+                  <Loader2 size={14} className="animate-spin mr-2" />
+                ) : (
+                  <RefreshCw size={14} className="mr-2" />
+                )}
+                Sjekk live-status på nytt
+              </Button>
+            </div>
+            {!data.restartHook.configured && (
+              <div
+                className="flex items-start gap-2 text-[11px] text-amber-800 mt-3 pt-2 border-t border-amber-200"
+                data-testid="text-restart-hook-missing"
+              >
+                <Info size={12} className="text-amber-700 mt-0.5" />
+                <div>
+                  Sett <code className="font-mono">STOREFRONT_RESTART_HOOK_URL</code> (og evt.{" "}
+                  <code className="font-mono">STOREFRONT_RESTART_HOOK_TOKEN</code>) på admin-
+                  serveren for å aktivere "Restart nå"-knappen — uten den må drift restarte
+                  storefront-deploymenten manuelt og bekrefte her.
+                </div>
+              </div>
+            )}
+            {restartResult && (
+              <div
+                className={`mt-3 border p-3 text-[11px] ${
+                  restartResult.ok
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                    : "border-red-200 bg-red-50 text-red-900"
+                }`}
+                data-testid="block-restart-result"
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  {restartResult.ok ? (
+                    <CheckCircle2 size={14} className="text-emerald-700" />
+                  ) : (
+                    <AlertCircle size={14} className="text-red-700" />
+                  )}
+                  {restartResult.ok
+                    ? `Storefront restartet og verifisert (${restartResult.poll?.attempts ?? "?"} polling-forsøk, ${restartResult.poll?.totalMs ?? 0}ms)`
+                    : restartResult.phase === "poll"
+                      ? "Restart-hook OK, men /healthz speilet ikke ny config før timeout"
+                      : "Restart-hook feilet"}
+                </div>
+                {restartResult.hook && (
+                  <div className="mt-1">
+                    Hook: HTTP {restartResult.hook.status ?? "—"} ({restartResult.hook.ms}ms)
+                    {restartResult.hook.error && <> — {restartResult.hook.error}</>}
+                  </div>
+                )}
+                {restartResult.poll && !restartResult.ok && restartResult.poll.lastError && (
+                  <div className="mt-1" data-testid="text-restart-poll-error">
+                    Polling: {restartResult.poll.lastError}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <Card
+        title="Live-status fra storefront"
+        subtitle={
+          data.env.STOREFRONT_PUBLIC_URL
+            ? `Probet ${data.env.STOREFRONT_PUBLIC_URL}`
+            : "STOREFRONT_PUBLIC_URL er ikke satt på server — kan ikke probe live"
+        }
+        action={
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            data-testid="button-refresh-live"
+          >
+            {isFetching ? (
+              <Loader2 size={14} className="animate-spin mr-2" />
+            ) : (
+              <RefreshCw size={14} className="mr-2" />
+            )}
+            Oppdater
+          </Button>
+        }
+      >
+        {!data.env.STOREFRONT_PUBLIC_URL ? (
+          <div className="flex items-start gap-2 text-xs text-stone-500" data-testid="text-live-noenv">
+            <Info size={14} className="text-stone-400 mt-0.5" />
+            <div>
+              Sett env-variabelen <code className="font-mono text-stone-700">STOREFRONT_PUBLIC_URL</code>{" "}
+              på admin-serveren for å aktivere live-probing av storefront-prosessen.
+            </div>
+          </div>
+        ) : !live ? (
+          <div className="text-xs text-stone-500">Ingen live-data.</div>
+        ) : (
+          <div className="space-y-3" data-testid="block-live-status">
+            <div className="flex items-center gap-2">
+              {live.ok ? (
+                <StatusPill tone="ok">Storefront svarer</StatusPill>
+              ) : (
+                <StatusPill tone="crit">Storefront utilgjengelig</StatusPill>
+              )}
+              {liveBaseUrlMatches === true && (
+                <StatusPill tone="ok">Matcher lagret konfig</StatusPill>
+              )}
+              {liveBaseUrlMatches === false && (
+                <StatusPill tone="warn">Avviker fra lagret konfig</StatusPill>
+              )}
+            </div>
+            {live.ok ? (
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
+                <dt className="text-stone-500">Storefront URL</dt>
+                <dd className="font-mono text-stone-800" data-testid="text-live-storefront-url">
+                  {live.url}
+                </dd>
+                <dt className="text-stone-500">Aktiv adminBaseUrl</dt>
+                <dd className="font-mono text-stone-800" data-testid="text-live-admin-base-url">
+                  {live.config?.baseUrl ?? "—"}
+                </dd>
+                <dt className="text-stone-500">Aktiv frontSlug</dt>
+                <dd className="font-mono text-stone-800" data-testid="text-live-front-slug">
+                  {live.config?.frontSlug ?? "—"}
+                </dd>
+                {live.health && (
+                  <>
+                    <dt className="text-stone-500">Healthz</dt>
+                    <dd className="font-mono text-stone-700 text-[11px]" data-testid="text-live-healthz">
+                      {JSON.stringify(live.health)}
+                    </dd>
+                  </>
+                )}
+              </dl>
+            ) : (
+              <div className="text-xs text-red-700" data-testid="text-live-error">
+                {live.error ?? "Ukjent feil ved probing av storefront."}
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {(() => {
+        // Task #900 — Live-statussjekk-kort: viser siste mislykkede sjekk,
+        // teller på "siste utfall på rad", konfig-form for intervall/terskel/
+        // av-på, og en "Sjekk nå"-knapp som tvinger probe umiddelbart.
+        const health = data.health;
+        const eff = data.healthEffective;
+        const formEnabled = healthEnabled ?? health.enabled;
+        const formInterval = healthInterval ?? String(health.intervalMinutes);
+        const formThreshold = healthThreshold ?? String(health.failureThreshold);
+        const intervalNum = Number.parseInt(formInterval, 10);
+        const thresholdNum = Number.parseInt(formThreshold, 10);
+        const intervalValid = Number.isFinite(intervalNum) && intervalNum >= 1 && intervalNum <= 1440;
+        const thresholdValid = Number.isFinite(thresholdNum) && thresholdNum >= 1 && thresholdNum <= 20;
+        const dirtyHealth =
+          formEnabled !== health.enabled ||
+          (intervalValid && intervalNum !== health.intervalMinutes) ||
+          (thresholdValid && thresholdNum !== health.failureThreshold);
+        const failures = health.consecutiveFailures ?? 0;
+        const isDown = failures >= eff.failureThreshold && eff.failureThreshold >= 1;
+        const noUrl = !data.env.STOREFRONT_PUBLIC_URL;
+        return (
+          <Card
+            title="Live-statussjekk"
+            subtitle={
+              noUrl
+                ? "STOREFRONT_PUBLIC_URL er ikke satt — bakgrunnsjobben er deaktivert."
+                : `Pinger ${data.env.STOREFRONT_PUBLIC_URL}/healthz hvert ${eff.intervalMinutes}. min. Varsler drift etter ${eff.failureThreshold} mislykkede sjekker på rad.`
+            }
+            action={
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => runHealthNowMutation.mutate()}
+                disabled={runHealthNowMutation.isPending || noUrl}
+                data-testid="button-health-run-now"
+              >
+                {runHealthNowMutation.isPending ? (
+                  <Loader2 size={14} className="animate-spin mr-2" />
+                ) : (
+                  <HeartPulse size={14} className="mr-2" />
+                )}
+                Sjekk nå
+              </Button>
+            }
+          >
+            <div className="space-y-4" data-testid="block-health">
+              <div className="flex flex-wrap items-center gap-2">
+                {!eff.enabled ? (
+                  <StatusPill tone="warn">Deaktivert</StatusPill>
+                ) : isDown ? (
+                  <StatusPill tone="crit">Storefront nede ({failures} feil på rad)</StatusPill>
+                ) : health.lastProbeAt == null ? (
+                  <StatusPill tone="warn">Ikke probet ennå</StatusPill>
+                ) : health.lastProbeOk ? (
+                  <StatusPill tone="ok">OK</StatusPill>
+                ) : (
+                  <StatusPill tone="warn">{failures} feil — under terskel</StatusPill>
+                )}
+                {eff.envOverrides.enabled && (
+                  <StatusPill tone="warn">Av/på styrt av env</StatusPill>
+                )}
+              </div>
+
+              <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-xs">
+                <dt className="text-stone-500">Sist sjekket</dt>
+                <dd className="text-stone-800" data-testid="text-health-last-probe">
+                  {formatTime(health.lastProbeAt)}
+                  {health.lastProbeAt && (
+                    <span className="text-stone-500">
+                      {" "}— {health.lastProbeOk ? "OK" : "feilet"}
+                      {health.lastProbeStatus != null && ` (HTTP ${health.lastProbeStatus})`}
+                    </span>
+                  )}
+                </dd>
+
+                <dt className="text-stone-500">Siste mislykkede sjekk</dt>
+                <dd className="text-stone-800" data-testid="text-health-last-failure">
+                  {health.lastFailureAt ? (
+                    <>
+                      {formatTime(health.lastFailureAt)}
+                      {health.lastProbeError && !health.lastProbeOk && (
+                        <span className="block font-mono text-[11px] text-red-700 mt-0.5">
+                          {health.lastProbeError}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-stone-400">Aldri</span>
+                  )}
+                </dd>
+
+                <dt className="text-stone-500">Siste vellykkede sjekk</dt>
+                <dd className="text-stone-800" data-testid="text-health-last-success">
+                  {health.lastSuccessAt ? formatTime(health.lastSuccessAt) : <span className="text-stone-400">Aldri</span>}
+                </dd>
+
+                <dt className="text-stone-500">Mislykkede sjekker på rad</dt>
+                <dd className="text-stone-800 font-mono" data-testid="text-health-consecutive">
+                  {failures} / {eff.failureThreshold}
+                </dd>
+
+                <dt className="text-stone-500">Siste varsel sendt</dt>
+                <dd className="text-stone-800" data-testid="text-health-last-alert">
+                  {health.lastAlertAt ? formatTime(health.lastAlertAt) : <span className="text-stone-400">—</span>}
+                </dd>
+              </dl>
+
+              <div className="border-t border-stone-100 pt-4 space-y-3">
+                <div className="text-xs font-medium text-stone-700">Innstillinger</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="flex items-center gap-2 text-xs text-stone-700">
+                    <input
+                      type="checkbox"
+                      checked={formEnabled}
+                      onChange={(e) => setHealthEnabled(e.target.checked)}
+                      disabled={eff.envOverrides.enabled}
+                      data-testid="input-health-enabled"
+                    />
+                    Aktiv
+                  </label>
+                  <div>
+                    <label
+                      htmlFor="healthInterval"
+                      className="block text-[11px] font-medium text-stone-700 mb-1"
+                    >
+                      Intervall (minutter)
+                      {eff.envOverrides.intervalMinutes && (
+                        <span className="ml-1 text-amber-700">(env overstyrer)</span>
+                      )}
+                    </label>
+                    <Input
+                      id="healthInterval"
+                      type="number"
+                      min={1}
+                      max={1440}
+                      value={formInterval}
+                      onChange={(e) => setHealthInterval(e.target.value)}
+                      className="font-mono text-xs"
+                      data-testid="input-health-interval"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="healthThreshold"
+                      className="block text-[11px] font-medium text-stone-700 mb-1"
+                    >
+                      Terskel (feil på rad)
+                      {eff.envOverrides.failureThreshold && (
+                        <span className="ml-1 text-amber-700">(env overstyrer)</span>
+                      )}
+                    </label>
+                    <Input
+                      id="healthThreshold"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={formThreshold}
+                      onChange={(e) => setHealthThreshold(e.target.value)}
+                      className="font-mono text-xs"
+                      data-testid="input-health-threshold"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      saveHealthMutation.mutate({
+                        enabled: formEnabled,
+                        intervalMinutes: intervalNum,
+                        failureThreshold: thresholdNum,
+                      })
+                    }
+                    disabled={
+                      !dirtyHealth ||
+                      !intervalValid ||
+                      !thresholdValid ||
+                      saveHealthMutation.isPending
+                    }
+                    className="bg-cyan-700 hover:bg-cyan-800 text-white"
+                    data-testid="button-save-health"
+                  >
+                    {saveHealthMutation.isPending ? (
+                      <Loader2 size={14} className="animate-spin mr-2" />
+                    ) : (
+                      <Save size={14} className="mr-2" />
+                    )}
+                    Lagre
+                  </Button>
+                  {dirtyHealth && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setHealthEnabled(null);
+                        setHealthInterval(null);
+                        setHealthThreshold(null);
+                      }}
+                      disabled={saveHealthMutation.isPending}
+                      className="text-stone-500"
+                      data-testid="button-discard-health"
+                    >
+                      Forkast
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
+
+      <Card
+        title="Lagret konfig"
+        subtitle="Sannheten i databasen — det storefront-prosessen vil prate med etter neste restart."
+      >
+        <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
+          <dt className="text-stone-500">adminBaseUrl</dt>
+          <dd className="font-mono text-stone-800" data-testid="text-saved-admin-base-url">
+            {cfg.adminBaseUrl || <span className="text-stone-400">— ikke satt —</span>}
+          </dd>
+          <dt className="text-stone-500">frontSlug</dt>
+          <dd className="font-mono text-stone-800" data-testid="text-saved-front-slug">
+            {cfg.frontSlug}
+          </dd>
+          <dt className="text-stone-500">distDir override</dt>
+          <dd className="font-mono text-stone-800" data-testid="text-saved-dist-dir">
+            {cfg.distDir || <span className="text-stone-400">— bruker default —</span>}
+          </dd>
+          <dt className="text-stone-500">Sist endret</dt>
+          <dd className="text-stone-800" data-testid="text-saved-updated">
+            {formatTime(cfg.updatedAt)}
+            {cfg.updatedBy && <span className="text-stone-500"> av {cfg.updatedBy}</span>}
+          </dd>
+          <dt className="text-stone-500">Sist restart bekreftet</dt>
+          <dd className="text-stone-800" data-testid="text-saved-last-restart">
+            {formatTime(cfg.lastRestartAt)}
+            {cfg.lastRestartBy && <span className="text-stone-500"> av {cfg.lastRestartBy}</span>}
+          </dd>
+        </div>
+
+        {(data.env.STOREFRONT_ADMIN_BASE_URL || data.env.STOREFRONT_FRONT_SLUG) && (
+          <div
+            className="mt-4 pt-3 border-t border-stone-100 flex items-start gap-2 text-[11px] text-stone-500"
+            data-testid="text-env-overrides"
+          >
+            <Info size={12} className="text-stone-400 mt-0.5" />
+            <div>
+              Env-variabler er satt på storefront-prosessen (
+              {data.env.STOREFRONT_ADMIN_BASE_URL && (
+                <code className="font-mono">STOREFRONT_ADMIN_BASE_URL</code>
+              )}
+              {data.env.STOREFRONT_ADMIN_BASE_URL && data.env.STOREFRONT_FRONT_SLUG && ", "}
+              {data.env.STOREFRONT_FRONT_SLUG && (
+                <code className="font-mono">STOREFRONT_FRONT_SLUG</code>
+              )}
+              ) og vil overstyre det som lagres her ved oppstart.
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <Card
+        title="Endre konfig"
+        subtitle="Lagre ny admin-URL eller front-slug. Test først, deretter lagre — deretter restart deploymenten."
+      >
+        <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="adminBaseUrl"
+              className="block text-xs font-medium text-stone-700 mb-1"
+            >
+              Admin-base-URL
+            </label>
+            <p className="text-[11px] text-stone-500 mb-2">
+              Full https-URL til admin-deploymenten storefront skal prate med. Eks:{" "}
+              <code className="font-mono">https://admin.matrixcore.no</code>
+            </p>
+            <Input
+              id="adminBaseUrl"
+              type="url"
+              value={formAdminBaseUrl}
+              onChange={(e) => setAdminBaseUrl(e.target.value)}
+              placeholder="https://admin.example.no"
+              className="font-mono text-xs"
+              data-testid="input-admin-base-url"
+            />
+          </div>
+          <div>
+            <label htmlFor="frontSlug" className="block text-xs font-medium text-stone-700 mb-1">
+              Front-slug
+            </label>
+            <p className="text-[11px] text-stone-500 mb-2">
+              Hvilken front denne storefront-instansen serverer (sendes som{" "}
+              <code className="font-mono">X-Front-Slug</code>). Eks:{" "}
+              <code className="font-mono">royal-tan</code>
+            </p>
+            <Input
+              id="frontSlug"
+              value={formFrontSlug}
+              onChange={(e) => setFrontSlug(e.target.value)}
+              placeholder="royal-tan"
+              className="font-mono text-xs"
+              data-testid="input-front-slug"
+            />
+          </div>
+          <div>
+            <label htmlFor="distDir" className="block text-xs font-medium text-stone-700 mb-1">
+              Dist-dir override <span className="text-stone-400">(valgfri)</span>
+            </label>
+            <p className="text-[11px] text-stone-500 mb-2">
+              Override av <code className="font-mono">STOREFRONT_DIST_DIR</code>. La stå tom for å
+              bruke default ("dist/storefront-royal-tan").
+            </p>
+            <Input
+              id="distDir"
+              value={formDistDir}
+              onChange={(e) => setDistDir(e.target.value)}
+              placeholder="dist/storefront-royal-tan"
+              className="font-mono text-xs"
+              data-testid="input-dist-dir"
+            />
+          </div>
+
+          {testResult && (
+            <div
+              className={`text-xs border p-3 ${
+                testResult.ok
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-red-200 bg-red-50 text-red-800"
+              }`}
+              data-testid="block-test-result"
+            >
+              <div className="flex items-center gap-2 font-semibold">
+                {testResult.ok ? (
+                  <CheckCircle2 size={14} className="text-emerald-700" />
+                ) : (
+                  <AlertCircle size={14} className="text-red-700" />
+                )}
+                {testResult.ok
+                  ? `Tilkobling OK — HTTP ${testResult.status} (${testResult.ms}ms)`
+                  : `Test feilet${testResult.status ? ` — HTTP ${testResult.status}` : ""}`}
+              </div>
+              <div className="mt-1 font-mono text-[10px] break-all">{testResult.url}</div>
+              {testResult.error && (
+                <div className="mt-1 text-[11px]" data-testid="text-test-error">
+                  {testResult.error}
+                </div>
+              )}
+              {testResult.ok && testResult.body !== null && (
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-[10px] uppercase tracking-wide">
+                    Vis svar-body
+                  </summary>
+                  <pre className="mt-1 text-[10px] whitespace-pre-wrap font-mono bg-white/60 p-2">
+                    {JSON.stringify(testResult.body, null, 2)}
+                  </pre>
+                </details>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 pt-3 border-t border-stone-100">
+            <Button
+              variant="outline"
+              onClick={() =>
+                testMutation.mutate({
+                  adminBaseUrl: formAdminBaseUrl.trim(),
+                  frontSlug: formFrontSlug.trim(),
+                })
+              }
+              disabled={!formAdminBaseUrl.trim() || testMutation.isPending}
+              data-testid="button-test-connection"
+            >
+              {testMutation.isPending ? (
+                <Loader2 size={14} className="animate-spin mr-2" />
+              ) : (
+                <Wifi size={14} className="mr-2" />
+              )}
+              Test forbindelse
+            </Button>
+            <Button
+              onClick={() =>
+                saveMutation.mutate({
+                  adminBaseUrl: formAdminBaseUrl.trim(),
+                  frontSlug: formFrontSlug.trim(),
+                  distDir: formDistDir.trim(),
+                })
+              }
+              disabled={!dirty || !formAdminBaseUrl.trim() || saveMutation.isPending}
+              className="bg-cyan-700 hover:bg-cyan-800 text-white"
+              data-testid="button-save-config"
+            >
+              {saveMutation.isPending ? (
+                <Loader2 size={14} className="animate-spin mr-2" />
+              ) : (
+                <Save size={14} className="mr-2" />
+              )}
+              Lagre konfig
+            </Button>
+            {dirty && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setAdminBaseUrl(null);
+                  setFrontSlug(null);
+                  setDistDir(null);
+                  setTestResult(null);
+                }}
+                disabled={saveMutation.isPending}
+                className="text-stone-500"
+                data-testid="button-discard-changes"
+              >
+                Forkast
+              </Button>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      <Card
+        title="Endrings-historikk"
+        subtitle="Siste 20 endringer av storefront-deploy-konfig (audit-logg)."
+      >
+        {data.events.length === 0 ? (
+          <div className="text-xs text-stone-500" data-testid="text-no-events">
+            Ingen endringer logget ennå.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs" data-testid="table-events">
+              <thead>
+                <tr className="text-left text-stone-500 border-b border-stone-200">
+                  <th className="py-2 pr-3 font-medium">Når</th>
+                  <th className="py-2 pr-3 font-medium">Av</th>
+                  <th className="py-2 pr-3 font-medium">Handling</th>
+                  <th className="py-2 font-medium">Detaljer</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.events.map((ev) => (
+                  <tr
+                    key={ev.id}
+                    className="border-b border-stone-100 align-top"
+                    data-testid={`row-event-${ev.id}`}
+                  >
+                    <td className="py-2 pr-3 text-stone-700 whitespace-nowrap font-mono text-[11px]">
+                      {formatTime(ev.createdAt)}
+                    </td>
+                    <td className="py-2 pr-3 text-stone-700 whitespace-nowrap">
+                      {ev.adminUser ?? "—"}
+                    </td>
+                    <td className="py-2 pr-3 text-stone-700 whitespace-nowrap font-mono text-[11px]">
+                      {ev.action.replace(/^storefront_deploy\./, "")}
+                    </td>
+                    <td className="py-2 text-stone-600 font-mono text-[10px]">
+                      {ev.details ? JSON.stringify(ev.details) : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {showRestartConfirm && (
+        <div
+          className="fixed inset-0 bg-stone-900/50 flex items-center justify-center z-50 p-4"
+          onClick={() =>
+            !confirmRestartMutation.isPending &&
+            !restartMutation.isPending &&
+            setShowRestartConfirm(false)
+          }
+          data-testid="modal-restart-confirm"
+        >
+          <div
+            className="bg-white border border-stone-200 max-w-md w-full p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3 mb-3">
+              <RotateCw size={18} className="text-amber-700 mt-0.5" />
+              <div>
+                <h3 className="text-sm font-semibold text-stone-900">Restart storefront</h3>
+                <p className="text-xs text-stone-600 mt-1">
+                  {data.restartHook.configured
+                    ? "Trykk \u201cRestart n\u00e5\u201d for at admin skal kalle deploy-hooken og polle /healthz til den speiler ny config. Eller bekreft selv hvis du har restartet manuelt."
+                    : "Restart-hook er ikke konfigurert p\u00e5 admin-serveren. Restart storefront-deploymenten manuelt og bekreft her n\u00e5r den er oppe igjen."}
+                </p>
+              </div>
+            </div>
+            <div className="bg-stone-50 border border-stone-200 p-3 text-[11px] text-stone-700 mb-4">
+              <div>
+                <span className="text-stone-500">adminBaseUrl:</span>{" "}
+                <span className="font-mono">{cfg.adminBaseUrl || "—"}</span>
+              </div>
+              <div>
+                <span className="text-stone-500">frontSlug:</span>{" "}
+                <span className="font-mono">{cfg.frontSlug}</span>
+              </div>
+              {data.restartHook.configured && (
+                <div className="mt-1 text-stone-500">
+                  Hook: {data.restartHook.method}
+                  {data.restartHook.hasToken ? " (Bearer)" : ""}
+                </div>
+              )}
+            </div>
+            {restartMutation.isPending && (
+              <div
+                className="border border-amber-200 bg-amber-50 text-amber-900 text-[11px] p-2 mb-3 flex items-center gap-2"
+                data-testid="text-restart-progress"
+              >
+                <Loader2 size={12} className="animate-spin" />
+                Trigger restart-hook og venter på at /healthz speiler ny config…
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 flex-wrap">
+              <Button
+                variant="ghost"
+                onClick={() => setShowRestartConfirm(false)}
+                disabled={confirmRestartMutation.isPending || restartMutation.isPending}
+                data-testid="button-cancel-restart"
+              >
+                Avbryt
+              </Button>
+              {data.restartHook.configured && (
+                <Button
+                  onClick={() => {
+                    setRestartResult(null);
+                    restartMutation.mutate();
+                  }}
+                  disabled={restartMutation.isPending || confirmRestartMutation.isPending}
+                  className="bg-amber-700 hover:bg-amber-800 text-white"
+                  data-testid="button-restart-now-modal"
+                >
+                  {restartMutation.isPending ? (
+                    <Loader2 size={14} className="animate-spin mr-2" />
+                  ) : (
+                    <Zap size={14} className="mr-2" />
+                  )}
+                  {restartMutation.isPending ? "Restarter…" : "Restart nå"}
+                </Button>
+              )}
+              <Button
+                variant={data.restartHook.configured ? "outline" : "default"}
+                onClick={() => confirmRestartMutation.mutate()}
+                disabled={confirmRestartMutation.isPending || restartMutation.isPending}
+                className={
+                  data.restartHook.configured
+                    ? ""
+                    : "bg-amber-600 hover:bg-amber-700 text-white"
+                }
+                data-testid="button-confirm-restart"
+              >
+                {confirmRestartMutation.isPending ? (
+                  <Loader2 size={14} className="animate-spin mr-2" />
+                ) : (
+                  <CheckCircle2 size={14} className="mr-2" />
+                )}
+                {data.restartHook.configured ? "Restart er utført manuelt" : "Ja, restart er utført"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function StorefrontDeploy() {
+  return (
+    <NerveShell
+      activeHub="matrixcore"
+      brand="Royal Tan"
+      productName="MATRIX"
+      pageCrumbs={["MatrixCore", "Multi-front", "Storefront-deploy"]}
+      pageTitle="Storefront deployment-konfig"
+      pageSubtitle="Endre storefrontens admin-URL og front-slug uten å SSH-e inn"
+      nav={matrixcoreNav("storefront-deploy")}
+      accent={accent}
+    >
+      <div className="bg-stone-50 -m-6 p-6 min-h-full">
+        <StorefrontDeployPanel />
+      </div>
+    </NerveShell>
+  );
+}

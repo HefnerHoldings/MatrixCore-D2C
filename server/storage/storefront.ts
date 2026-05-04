@@ -13,9 +13,10 @@
 // og kontrakten påvirkes ikke.
 
 import { db } from "../db";
-import { and, eq, desc, isNull, or, lte, gt, sql } from "drizzle-orm";
+import { and, eq, desc, isNull, or, lte, gt, sql, inArray } from "drizzle-orm";
 import {
   products,
+  productImages,
   productInventory,
   productEconomics,
   subscriptionCampaigns,
@@ -52,6 +53,8 @@ export interface StorefrontProduct {
   priceMinor: number;
   comparePriceMinor: number | null;
   inStock: boolean;
+  imageUrl: string | null;
+  imageAlt: string | null;
 }
 
 interface RawJoinRow {
@@ -68,7 +71,48 @@ interface RawJoinRow {
   monthlyPrice: number | null;
 }
 
-function mapRow(row: RawJoinRow): StorefrontProduct {
+interface ProductImageMeta {
+  url: string;
+  alt: string | null;
+}
+
+// Henter primærbildet (eller laveste sortOrder) per produkt-id. Bruker en
+// vindusfunksjon over (productId, isPrimary DESC, sortOrder ASC, createdAt ASC)
+// slik at admin sin "sett som primær"-flagg vinner uansett rekkefølge.
+async function fetchPrimaryImages(productIds: string[]): Promise<Map<string, ProductImageMeta>> {
+  if (productIds.length === 0) return new Map();
+  const result = new Map<string, ProductImageMeta>();
+  try {
+    const rows = await db
+      .select({
+        productId: productImages.productId,
+        url: productImages.url,
+        alt: productImages.alt,
+        isPrimary: productImages.isPrimary,
+        sortOrder: productImages.sortOrder,
+        createdAt: productImages.createdAt,
+      })
+      .from(productImages)
+      .where(inArray(productImages.productId, productIds))
+      .orderBy(
+        productImages.productId,
+        desc(productImages.isPrimary),
+        productImages.sortOrder,
+        productImages.createdAt,
+      );
+    for (const row of rows) {
+      if (!result.has(row.productId)) {
+        result.set(row.productId, { url: row.url, alt: row.alt });
+      }
+    }
+  } catch {
+    // Tabellen finnes kanskje ikke i en frisk DB før ensure har kjørt.
+    // Vi svelger feilen — produktene returneres uten bilder.
+  }
+  return result;
+}
+
+function mapRow(row: RawJoinRow, image?: ProductImageMeta | null): StorefrontProduct {
   // Pris-prioritet: inventory > economics > 0.
   const introMinor = row.introPrice != null ? Math.round(Number(row.introPrice) * 100) : 0;
   const monthlyMinor = row.monthlyPrice != null ? Math.round(Number(row.monthlyPrice) * 100) : 0;
@@ -101,6 +145,8 @@ function mapRow(row: RawJoinRow): StorefrontProduct {
     priceMinor,
     comparePriceMinor,
     inStock,
+    imageUrl: image?.url ?? null,
+    imageAlt: image?.alt ?? null,
   };
 }
 
@@ -141,7 +187,8 @@ export async function getStorefrontProducts(opts?: { limit?: number }): Promise<
     deduped.push(row);
     if (deduped.length >= limit) break;
   }
-  return deduped.map(mapRow);
+  const images = await fetchPrimaryImages(deduped.map((r) => r.id));
+  return deduped.map((r) => mapRow(r, images.get(r.id) ?? null));
 }
 
 export async function getStorefrontProductBySlug(slug: string): Promise<StorefrontProduct | undefined> {
@@ -158,7 +205,134 @@ export async function getStorefrontProductBySlug(slug: string): Promise<Storefro
     .limit(5)) as RawJoinRow[];
   if (rows.length === 0) return undefined;
   const withPrice = rows.find((r) => r.priceOre != null && r.priceOre > 0);
-  return mapRow(withPrice ?? rows[0]);
+  const chosen = withPrice ?? rows[0];
+  const images = await fetchPrimaryImages([chosen.id]);
+  return mapRow(chosen, images.get(chosen.id) ?? null);
+}
+
+// ---------------------------------------------------------------------
+// Produktbilder — admin-CRUD
+// ---------------------------------------------------------------------
+//
+// Listen er hele bildebiblioteket per produkt sortert etter primær +
+// sortOrder; brukes både av admin sin produkt-detaljvy og av storefront
+// sin galleri-blokk når den blir tilkoblet.
+
+export interface ProductImageRecord {
+  id: string;
+  productId: string;
+  url: string;
+  alt: string | null;
+  isPrimary: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
+function mapImageRecord(row: typeof productImages.$inferSelect): ProductImageRecord {
+  return {
+    id: row.id,
+    productId: row.productId,
+    url: row.url,
+    alt: row.alt,
+    isPrimary: row.isPrimary,
+    sortOrder: row.sortOrder,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function listProductImages(productId: string): Promise<ProductImageRecord[]> {
+  const rows = await db
+    .select()
+    .from(productImages)
+    .where(eq(productImages.productId, productId))
+    .orderBy(desc(productImages.isPrimary), productImages.sortOrder, productImages.createdAt);
+  return rows.map(mapImageRecord);
+}
+
+export async function listProductImagesBySlug(slug: string): Promise<ProductImageRecord[]> {
+  const [product] = await db.select({ id: products.id }).from(products).where(eq(products.slug, slug)).limit(1);
+  if (!product) return [];
+  return listProductImages(product.id);
+}
+
+export async function addProductImage(input: {
+  productId: string;
+  url: string;
+  alt?: string | null;
+  isPrimary?: boolean;
+  sortOrder?: number;
+}): Promise<ProductImageRecord> {
+  const wantsPrimary = !!input.isPrimary;
+  return db.transaction(async (tx) => {
+    // Eksplisitt primær-flagg degraderer alle eksisterende bilder først.
+    if (wantsPrimary) {
+      await tx.update(productImages)
+        .set({ isPrimary: false })
+        .where(eq(productImages.productId, input.productId));
+    }
+    const [inserted] = await tx
+      .insert(productImages)
+      .values({
+        productId: input.productId,
+        url: input.url,
+        alt: input.alt ?? null,
+        isPrimary: wantsPrimary,
+        sortOrder: input.sortOrder ?? 0,
+      })
+      .returning();
+    // Hvis ingen primær finnes etter innsetting (typisk: første bildet,
+    // eller alle eksisterende ble lagt inn uten flagg), promoter denne
+    // automatisk slik at storefront alltid har et bilde å vise.
+    const [primary] = await tx
+      .select({ id: productImages.id })
+      .from(productImages)
+      .where(and(eq(productImages.productId, input.productId), eq(productImages.isPrimary, true)))
+      .limit(1);
+    if (!primary) {
+      await tx.update(productImages).set({ isPrimary: true }).where(eq(productImages.id, inserted.id));
+      inserted.isPrimary = true;
+    }
+    return mapImageRecord(inserted);
+  });
+}
+
+export async function setPrimaryProductImage(productId: string, imageId: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [target] = await tx
+      .select({ id: productImages.id })
+      .from(productImages)
+      .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+      .limit(1);
+    if (!target) return false;
+    await tx.update(productImages)
+      .set({ isPrimary: false })
+      .where(eq(productImages.productId, productId));
+    await tx.update(productImages)
+      .set({ isPrimary: true })
+      .where(eq(productImages.id, imageId));
+    return true;
+  });
+}
+
+export async function deleteProductImage(productId: string, imageId: string): Promise<boolean> {
+  const result = await db
+    .delete(productImages)
+    .where(and(eq(productImages.id, imageId), eq(productImages.productId, productId)))
+    .returning({ id: productImages.id, wasPrimary: productImages.isPrimary });
+  if (result.length === 0) return false;
+  // Hvis vi slettet primær-bildet, forfremm neste i sortert rekkefølge.
+  if (result[0].wasPrimary) {
+    const [next] = await db
+      .select({ id: productImages.id })
+      .from(productImages)
+      .where(eq(productImages.productId, productId))
+      .orderBy(productImages.sortOrder, productImages.createdAt)
+      .limit(1);
+    if (next) {
+      await db.update(productImages).set({ isPrimary: true }).where(eq(productImages.id, next.id));
+    }
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------

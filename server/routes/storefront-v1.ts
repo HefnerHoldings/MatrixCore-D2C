@@ -395,6 +395,29 @@ async function callLegacy(
 }
 
 // ---------------------------------------------------------------------
+// Bilde-URL-helper (Task #621)
+// ---------------------------------------------------------------------
+// Produktbilder lagres ofte som relative paths (`/objects/...`) fordi
+// admin laster opp via Object Storage og lagrer GCS-stien direkte.
+// Kontrakten krever absolutte URLer (`z.string().url()`), så vi
+// konverterer her. Absolutte URLer slippes uendret igjennom.
+function toAbsoluteImageUrl(value: string | null, req: Request): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim()
+    || req.protocol
+    || "https";
+  const host = (req.headers["x-forwarded-host"] as string | undefined)?.split(",")[0]?.trim()
+    || req.get("host")
+    || "";
+  if (!host) return null;
+  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return `${proto}://${host}${path}`;
+}
+
+// ---------------------------------------------------------------------
 // Registrering
 // ---------------------------------------------------------------------
 
@@ -409,8 +432,11 @@ export function registerStorefrontV1Routes(app: Express): void {
   // aktive produkter fra `products`-tabellen via `getStorefrontProducts`,
   // som joiner inn pris (productInventory.priceOre / productEconomics)
   // og lagerstatus. Et produkt uten inventory-rad anses tilgjengelig
-  // (helperen håndterer fall-back). Bilder er ikke i schemaet enda —
-  // returnerer null på imageUrl/imageAlt; rating settes også null på
+  // (helperen håndterer fall-back).
+  // Task #621: imageUrl/imageAlt populeres fra `product_images` (primær
+  // eller første sortOrder). Relative paths (`/objects/...`) konverteres
+  // til absolutt URL slik at zod `.url()`-validatoren godtar dem også
+  // når storefronten ligger på et eget domene. Rating settes null på
   // listen for å unngå dyrt aggregat per request (kontrakten tillater
   // det, og /reviews-endepunktet eksponerer det globale snittet).
   app.get(`${base}/products`, async (req, res) => {
@@ -427,8 +453,8 @@ export function registerStorefrontV1Routes(app: Express): void {
         priceMinor: p.priceMinor,
         comparePriceMinor: p.comparePriceMinor,
         currency: "NOK",
-        imageUrl: null,
-        imageAlt: null,
+        imageUrl: toAbsoluteImageUrl(p.imageUrl ?? null, req),
+        imageAlt: p.imageAlt ?? null,
         inStock: p.inStock,
         rating: null,
       }));
@@ -442,6 +468,7 @@ export function registerStorefrontV1Routes(app: Express): void {
 
   // GET /products/:slug — enkeltprodukt. Task #610: erstattet 404-stub
   // med ekte oppslag mot products-tabellen via samme join som listen.
+  // Task #621: bilder via `product_images` (se kommentar over).
   app.get(`${base}/products/:slug`, async (req, res) => {
     try {
       const product = await storage.getStorefrontProductBySlug(req.params.slug);
@@ -455,8 +482,8 @@ export function registerStorefrontV1Routes(app: Express): void {
         priceMinor: product.priceMinor,
         comparePriceMinor: product.comparePriceMinor,
         currency: "NOK",
-        imageUrl: null,
-        imageAlt: null,
+        imageUrl: toAbsoluteImageUrl(product.imageUrl ?? null, req),
+        imageAlt: product.imageAlt ?? null,
         inStock: product.inStock,
         rating: null,
       };
@@ -942,12 +969,25 @@ export function registerStorefrontV1Routes(app: Express): void {
       // Rabattkode forwardes rå; legacy /api/order/create slår opp,
       // re-validerer og innløser usesCount inne i ordre-transaksjonen.
       discountCode: v.discountCode ?? null,
+      // Task #836 — videresend kundens BNPL-valg til legacy ordre-
+      // opprettelse slik at det persistéres på ordren (audit i
+      // `checkout_attempts.metadata.bnplMethod` + senere oppslag fra
+      // `psp-session` som setter `payments.metadata.bnplMethod`).
+      // Server-siden revaliderer mot `front_bnpl_config`/`bnpl_methods`-
+      // feature; ukjente verdier ignoreres trygt.
+      bnplMethod: v.bnplMethod ?? null,
       // gavekort forwardes til legacy som lookup-er,
       // re-validerer scope/saldo og kaller redeemGiftCardInTx atomisk
       // i samme ordre-tx. Klientens `appliedAmountOre` brukes som hint;
       // serveren capper alltid mot saldo og ordretotal.
       giftCardCode: v.giftCardCode ?? null,
       appliedAmountOre: v.appliedAmountOre ?? null,
+      // Task #829 + #828 — visnings-valuta + locale fra storefronten.
+      // Legacy /api/order/create plukker disse opp via createOrder-
+      // pipelinen og lagrer dem på `orders.display_currency` /
+      // `display_locale` så kvitteringer/admin kan vise dem.
+      displayCurrency: v.displayCurrency ?? null,
+      displayLocale: v.displayLocale ?? null,
     };
 
     const legacy = await callLegacy(app, req, {
@@ -1027,12 +1067,26 @@ export function registerStorefrontV1Routes(app: Express): void {
       }
     }
 
+    // Task #829 — slå opp `display_currency` på den nylig opprettede
+    // ordren slik at klienten kan vise samme valuta som ble vist i
+    // kassen. Falles tilbake til klient-hint hvis oppslaget feiler.
+    let displayCurrencyForRes: string | null = null;
+    try {
+      const order = await storage.getOrderById(lb.localOrderId);
+      const dc = (order as { displayCurrency?: string | null } | undefined)?.displayCurrency;
+      if (typeof dc === "string" && dc.length === 3) displayCurrencyForRes = dc;
+    } catch { /* best-effort */ }
+    if (!displayCurrencyForRes && typeof v.displayCurrency === "string" && v.displayCurrency.length === 3) {
+      displayCurrencyForRes = v.displayCurrency.toUpperCase();
+    }
+
     ok(res, checkoutSubmitResponse, {
       orderId: lb.localOrderId,
       orderNumber,
       status: v1Status,
       totalMinor,
       currency: "NOK",
+      displayCurrency: displayCurrencyForRes,
       receiptUrl: null,
     });
   });
@@ -1051,6 +1105,9 @@ export function registerStorefrontV1Routes(app: Express): void {
         // refererte `order.totalAmount` som ikke finnes på schemaet.
         totalMinor: Math.round(Number(order.orderValue ?? 0) * 100),
         currency: "NOK",
+        // Task #829 — valutaen kunden så i kassen. Lagret på orden
+        // som `display_currency`; kan være null for gamle ordrer.
+        displayCurrency: (order as { displayCurrency?: string | null }).displayCurrency ?? null,
         customer: {
           customerId: order.customerId ?? null,
           firstName: order.firstName ?? "",

@@ -294,6 +294,10 @@ export function registerCheckoutRoutes(app: Express): void {
           city: orders.city,
           orderValue: orders.orderValue,
           currency: orders.currency,
+          // Task #829 — valutaen kunden så i kassen. Returneres så
+          // takkesiden / kvitteringen kan vise opprinnelig valuta
+          // selv om bokført currency er NOK.
+          displayCurrency: orders.displayCurrency,
           status: orders.status,
           paymentMethod: orders.paymentMethod,
           paymentStatus: orders.paymentStatus,

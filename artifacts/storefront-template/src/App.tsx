@@ -18,9 +18,13 @@ import { TrackingRoot } from "./components/TrackingRoot";
 import { HelloFrontBanner } from "./components/HelloFrontBanner";
 import { ExitIntentOverlay } from "./components/ExitIntentOverlay";
 import { DesignChecklistOverlay } from "./components/DesignChecklistOverlay";
+import { CookieBanner } from "./components/CookieBanner";
+import { LocalePicker } from "./components/LocalePicker";
+import { I18nProvider } from "./lib/i18n";
 
 export default function App() {
   return (
+    <I18nProvider>
     <div style={{ fontFamily: "system-ui, sans-serif", maxWidth: 960, margin: "0 auto", padding: 16 }}>
       <TrackingRoot />
       <HelloFrontBanner />
@@ -30,15 +34,24 @@ export default function App() {
       <ExitIntentOverlay />
       {/* Task #772 — Design-checklist øverst, kun aktiv i ?design=1 / dev. */}
       <DesignChecklistOverlay />
+      {/* Task #581 — Cookie-banner mountes globalt slik at samtykke-dialogen
+          vises på alle storefront-ruter. Komponenten henter konfig via SDK
+          og rendrer ingenting når feature er av i prod (se task #563). */}
+      <CookieBanner />
       <header style={{ marginBottom: 24, borderBottom: "1px solid #eee", paddingBottom: 12 }}>
-        <nav style={{ display: "flex", gap: 16, fontSize: 14, flexWrap: "wrap" }}>
-          <Link href="/">Hjem</Link>
-          <Link href="/portal">Min side</Link>
-          <Link href="/quiz">Quiz</Link>
-          <Link href="/om-oss">Om oss</Link>
-          <Link href="/kontakt">Kontakt</Link>
-          <Link href="/vilkar">Vilkår</Link>
-        </nav>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+          <nav style={{ display: "flex", gap: 16, fontSize: 14, flexWrap: "wrap" }}>
+            <Link href="/">Hjem</Link>
+            <Link href="/portal">Min side</Link>
+            <Link href="/quiz">Quiz</Link>
+            <Link href="/om-oss">Om oss</Link>
+            <Link href="/kontakt">Kontakt</Link>
+            <Link href="/vilkar">Vilkår</Link>
+          </nav>
+          {/* Task #828 — Språk + valuta-velger. Vises kun når fronten
+              støtter mer enn én verdi i hver dimensjon. */}
+          <LocalePicker />
+        </div>
       </header>
       <main>
         <Switch>
@@ -64,5 +77,6 @@ export default function App() {
         </Switch>
       </main>
     </div>
+    </I18nProvider>
   );
 }

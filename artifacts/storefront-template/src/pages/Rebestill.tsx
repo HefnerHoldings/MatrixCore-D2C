@@ -13,14 +13,11 @@ import type {
   ReorderConfirmResponse,
   ReorderAddress,
 } from "@matrixcore/storefront-sdk";
+import { useI18n } from "../lib/i18n";
 
 interface FetchError {
   status: number;
   code: string;
-}
-
-function fmt(minor: number, currency = "NOK"): string {
-  return `${(minor / 100).toFixed(2)} ${currency}`;
 }
 
 async function lookupNonce(nonce: string): Promise<ReorderLookupResponse> {
@@ -79,6 +76,7 @@ export default function Rebestill() {
   const [editingAddress, setEditingAddress] = useState(false);
   const [overrideAddress, setOverrideAddress] = useState<Partial<ReorderAddress>>({});
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const { formatPrice } = useI18n();
 
   const nonce = params?.nonce ?? "";
 
@@ -141,7 +139,7 @@ export default function Rebestill() {
         style={{ border: "1px solid #eee", padding: 16, marginBottom: 16 }}
       >
         <strong>{data.product.name}</strong>
-        <div data-testid="text-rebestill-price">{fmt(data.product.priceMinor, data.product.currency)}</div>
+        <div data-testid="text-rebestill-price">{formatPrice(data.product.priceMinor, data.product.currency)}</div>
       </section>
 
       <section

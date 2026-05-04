@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, LineChart, Bars, Donut, Sparkline, ACCENTS, useNerveNavSelect } from "./_shell";
+import { HubTabs, ABO_HUB_TABS } from "./HubTabs";
 import { ChurnRisikoDetaljDrawerOverlay, ChurnRisikoRecord } from "./ChurnRisikoDetaljDrawer";
 import { AbonnementDetaljDrawer } from "@/components/admin/AbonnementDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
@@ -1070,7 +1071,7 @@ export default function AbonnementsMotoren() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Abo-motor", "Hovedoversikt"]}
+      pageCrumbs={["Nettbutikk", "Abonnementer", "Kunder"]}
       pageTitle="Abonnements-motoren"
       pageSubtitle="MRR, fornying og at-risk — sanntid fra abonnement-tabellen"
       nav={nav}
@@ -1097,6 +1098,7 @@ export default function AbonnementsMotoren() {
         </>
       }
     >
+      <HubTabs activeId="abo" tabs={ABO_HUB_TABS} />
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Abonnement-status</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-page-subtitle">

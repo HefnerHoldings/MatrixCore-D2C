@@ -202,6 +202,11 @@ async function runQuickTasks(): Promise<void> {
     const { processSurveyInvitationDispatch } = await import("./survey-invitation-dispatcher");
     // Reminder + utløp + drift-alert for åpne survey-tilbud.
     const { processSurveyOfferReminders } = await import("./survey-offer-reminder-dispatcher");
+    // Task #900 — Live-statussjekk av storefront. Pinger /healthz hvert
+    // X. min (default 5) og varsler drift når terskelen for mislykkede
+    // sjekker passeres. Egen intern guard, så å kalle hvert quick-tick
+    // er trygt.
+    const { processStorefrontHealthCheck } = await import("./storefront-health-check");
     const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
@@ -229,9 +234,10 @@ async function runQuickTasks(): Promise<void> {
       processQuizOfferReminders(),
       processSurveyInvitationDispatch(),
       processSurveyOfferReminders(),
+      processStorefrontHealthCheck(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ExpiredCheckouts", "TryOnCleanup", "ConversionRetry", "ReviewRequests", "WinbackQueue", "ScheduledRuns", "SubscriptionRenewals", "BehavioralAggregation", "SourceHealthChecks", "DriftskoAlerts", "SslIssuance", "SmsFlows", "ContentPipelines", "ReportDefinitions", "AutomationFlows", "InboxSignals", "QuizOfferReminders", "SurveyDispatch", "SurveyOfferReminders", "StorefrontHealthCheck"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -365,8 +371,21 @@ async function runDailyTasks(): Promise<void> {
     // hvis kunden ikke har svart. Egen jobb med egen idempotens-markør
     // (`reminder_sent_at`).
     const { processVitaPuraSurveyReminders } = await import("./vita-pura-survey-reminder");
+    // Task #885 — varsler support proaktivt når en negativ-svar-sak
+    // (support_followup) går over 7-dagers-SLA. Idempotent per kø-rad.
+    const { processSupportFollowupSlaAlerts } = await import("./support-followup-sla-alerts");
     // Task #821 — daglig ECB-kursoppdatering for multi-valuta.
     const { syncEcbRates } = await import("../services/currency-service");
+    // Task #847 — nattlig auto-utløp av gavekort. `markExpiredGiftCards`
+    // kjøres ellers først når liability-rapporten åpnes; denne nattlige
+    // jobben sørger for at saldoer og kundens "Mine gavekort"-status er
+    // korrekte uavhengig av om en admin åpner rapporten.
+    const { markExpiredGiftCards } = await import("../services/gift-card-balance-service");
+    const expireGiftCardsTask = (async () => {
+      const count = await markExpiredGiftCards();
+      logger.info("Scheduler", `GiftCardExpiry: markerte ${count} kort som utløpt`);
+      return count;
+    })();
     // Task #823 — nattlig inntekts-prognose 30/60/90 dager. Gated på admin_module
     // toggle `income_forecast` (default off — krever superadmin-aktivering).
     const { processIncomeForecastTick } = await import("../services/income-forecast");
@@ -402,7 +421,9 @@ async function runDailyTasks(): Promise<void> {
       generateReorderInvitations(),
       processVitaPuraSurveyTrigger(),
       processVitaPuraSurveyReminders(),
+      processSupportFollowupSlaAlerts(),
       syncEcbRates(),
+      expireGiftCardsTask,
       incomeForecastTask,
       generateReplenishmentPredictions({
         isFrontEnabled: async (frontId) => {
@@ -431,7 +452,9 @@ async function runDailyTasks(): Promise<void> {
       "ReorderInvitations",
       "VitaPuraSurveyTrigger",
       "VitaPuraSurveyReminder",
+      "SupportFollowupSlaAlerts",
       "EcbRateSync",
+      "GiftCardExpiry",
       "IncomeForecast",
       "ReplenishmentPredictions",
     ];

@@ -1,6 +1,6 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ACCENTS,
   Card,
@@ -53,6 +53,16 @@ function useHomeLayout(role: AdminRole | null) {
     enabled: !!role,
     staleTime: 30_000,
   });
+}
+
+async function putLayout(role: AdminRole, widgets: AdminHomeWidgetKey[]): Promise<void> {
+  const res = await fetch(`/api/admin/home/layout/${role}`, {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ widgets, hidden: [] }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Kunne ikke lagre");
 }
 
 type UserPrefsResponse = { recentRoutes: string[]; favorites: string[] };
@@ -543,6 +553,8 @@ export default function HjemskjermRouter() {
   const { user } = useAdminMe();
   const role = (user?.role ?? "viewer") as AdminRole;
   const layoutQ = useHomeLayout(role);
+  const qc = useQueryClient();
+  const canEdit = role === "admin" || role === "superadmin";
 
   const widgets: AdminHomeWidgetKey[] = useMemo(() => {
     const allowed = new Set(widgetsForRole(role).map((w) => w.key));
@@ -556,10 +568,135 @@ export default function HjemskjermRouter() {
     return map;
   }, []);
 
+  // Task #834 — in-place redigering: når brukeren går inn i edit-mode tas det
+  // en lokal kopi av layout (`draft`) som kan dras rundt med live preview.
+  // Lagring sender hele rekkefølgen til den eksisterende PUT-endpointet.
+  const [editMode, setEditMode] = useState(false);
+  const [draft, setDraft] = useState<AdminHomeWidgetKey[]>([]);
+  const [dragKey, setDragKey] = useState<AdminHomeWidgetKey | null>(null);
+  const [overKey, setOverKey] = useState<AdminHomeWidgetKey | null>(null);
+
+  // Holder draft synkronisert med server-data så lenge vi ikke aktivt redigerer.
+  useEffect(() => {
+    if (!editMode) setDraft(widgets);
+  }, [widgets, editMode]);
+
+  const dirty = useMemo(() => {
+    if (draft.length !== widgets.length) return true;
+    return draft.some((k, i) => widgets[i] !== k);
+  }, [draft, widgets]);
+
+  const saveMut = useMutation({
+    mutationFn: () => putLayout(role, draft),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/admin/home/layout/${role}`] });
+      setEditMode(false);
+      setDragKey(null);
+      setOverKey(null);
+    },
+  });
+
+  const enterEdit = () => {
+    setDraft(widgets);
+    setEditMode(true);
+  };
+  const cancelEdit = () => {
+    setDraft(widgets);
+    setEditMode(false);
+    setDragKey(null);
+    setOverKey(null);
+  };
+
+  const onDragStart = (key: AdminHomeWidgetKey) => (e: React.DragEvent) => {
+    setDragKey(key);
+    e.dataTransfer.effectAllowed = "move";
+    // Kreves av Firefox for at drag skal starte i det hele tatt.
+    try { e.dataTransfer.setData("text/plain", key); } catch { /* noop */ }
+  };
+  const onDragOver = (overKeyArg: AdminHomeWidgetKey) => (e: React.DragEvent) => {
+    if (!dragKey) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (dragKey === overKeyArg) return;
+    if (overKey !== overKeyArg) setOverKey(overKeyArg);
+    setDraft((prev) => {
+      const fromIdx = prev.indexOf(dragKey);
+      const toIdx = prev.indexOf(overKeyArg);
+      if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev;
+      const next = [...prev];
+      next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, dragKey);
+      return next;
+    });
+  };
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragKey(null);
+    setOverKey(null);
+  };
+  const onDragEnd = () => {
+    setDragKey(null);
+    setOverKey(null);
+  };
+
   const nav = useMemo(() => matrixcoreNav("start"), []);
-  const subtitle = layoutQ.data?.isDefault
-    ? `Rolle-tilpasset hjemskjerm — standard oppsett for ${user?.roleLabel ?? role}`
-    : `Rolle-tilpasset hjemskjerm — egen oppsett for ${user?.roleLabel ?? role}`;
+  const subtitle = editMode
+    ? "Redigeringsmodus — dra widgets for å endre rekkefølge"
+    : layoutQ.data?.isDefault
+      ? `Rolle-tilpasset hjemskjerm — standard oppsett for ${user?.roleLabel ?? role}`
+      : `Rolle-tilpasset hjemskjerm — egen oppsett for ${user?.roleLabel ?? role}`;
+
+  const headerActions = canEdit ? (
+    editMode ? (
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={cancelEdit}
+          disabled={saveMut.isPending}
+          className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+          data-testid="btn-edit-cancel"
+        >
+          Avbryt
+        </button>
+        <button
+          type="button"
+          onClick={() => saveMut.mutate()}
+          disabled={!dirty || saveMut.isPending}
+          className={`text-[11px] font-mono px-3 py-1.5 rounded ${dirty && !saveMut.isPending ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-slate-100 text-slate-400 cursor-not-allowed"}`}
+          data-testid="btn-edit-save"
+        >
+          {saveMut.isPending ? "Lagrer…" : "Lagre layout"}
+        </button>
+        <Link
+          href="/admin/matrixcore/hjemskjerm-oppsett"
+          className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+          data-testid="link-hjemskjerm-oppsett"
+        >
+          ◫ Avansert
+        </Link>
+      </div>
+    ) : (
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={enterEdit}
+          className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+          data-testid="btn-edit-enter"
+        >
+          ✎ Rediger layout
+        </button>
+        <Link
+          href="/admin/matrixcore/hjemskjerm-oppsett"
+          className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+          data-testid="link-hjemskjerm-oppsett"
+        >
+          ◫ Tilpass hjemskjerm
+        </Link>
+      </div>
+    )
+  ) : null;
+
+  const renderList = editMode ? draft : widgets;
 
   return (
     <NerveShell
@@ -571,22 +708,29 @@ export default function HjemskjermRouter() {
       nav={nav}
       accent={accent}
       activeHub="matrixcore"
-      headerActions={
-        // Task #819 — kun admin/superadmin kan endre layout, så skjul
-        // editor-lenken for andre roller (de får bare se sin egen layout).
-        role === "admin" || role === "superadmin" ? (
-          <Link
-            href="/admin/matrixcore/hjemskjerm-oppsett"
-            className="text-[11px] font-mono px-3 py-1.5 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
-            data-testid="link-hjemskjerm-oppsett"
-          >
-            ◫ Tilpass hjemskjerm
-          </Link>
-        ) : null
-      }
+      headerActions={headerActions}
     >
       <div className="px-6 py-6" data-testid="hjemskjerm-router">
-        {widgets.length === 0 ? (
+        {editMode && (
+          <div
+            className="mb-4 flex items-center justify-between gap-3 rounded border border-cyan-300 bg-cyan-50 px-3 py-2 text-[12px] text-cyan-800"
+            data-testid="banner-edit-mode"
+          >
+            <span>
+              <span className="font-mono mr-2">⋮⋮</span>
+              Dra widgets for å endre rekkefølgen. Endringer vises live, og lagres når du trykker «Lagre layout».
+            </span>
+            {dirty && (
+              <span className="font-mono text-amber-700" data-testid="status-edit-dirty">Ulagrede endringer</span>
+            )}
+          </div>
+        )}
+        {saveMut.isError && (
+          <div className="mb-4 text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2" data-testid="error-edit-save">
+            Kunne ikke lagre: {(saveMut.error as Error).message}
+          </div>
+        )}
+        {renderList.length === 0 ? (
           <Card title="Ingen widgets aktivert" subtitle="Rollen din har ingen aktive hjemskjerm-widgets">
             <div className="text-[12px] text-slate-500">
               Be en admin om å konfigurere hjemskjermen for rollen{" "}
@@ -595,13 +739,37 @@ export default function HjemskjermRouter() {
           </Card>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="grid-widgets">
-            {widgets.map((key) => {
+            {renderList.map((key) => {
               const Renderer = WIDGET_RENDERERS[key];
               const meta = metaByKey.get(key);
               if (!Renderer) return null;
+              const isDragging = editMode && dragKey === key;
+              const isOver = editMode && overKey === key && dragKey !== key;
+              const editClass = editMode
+                ? `relative rounded outline-dashed outline-2 outline-offset-2 ${isDragging ? "outline-cyan-500 opacity-60" : isOver ? "outline-cyan-400" : "outline-slate-300"}`
+                : "";
               return (
-                <div key={key} className={widgetSpan(meta)} data-testid={`widget-${key}`}>
-                  <Renderer />
+                <div
+                  key={key}
+                  className={`${widgetSpan(meta)} ${editMode ? "cursor-move" : ""}`}
+                  data-testid={`widget-${key}`}
+                  draggable={editMode}
+                  onDragStart={editMode ? onDragStart(key) : undefined}
+                  onDragOver={editMode ? onDragOver(key) : undefined}
+                  onDrop={editMode ? onDrop : undefined}
+                  onDragEnd={editMode ? onDragEnd : undefined}
+                >
+                  <div className={editClass}>
+                    {editMode && (
+                      <div
+                        className="absolute -top-2 left-2 z-10 rounded bg-slate-900 text-white text-[10px] font-mono px-1.5 py-0.5 shadow"
+                        data-testid={`drag-handle-${key}`}
+                      >
+                        ⋮⋮ {meta?.label ?? key}
+                      </div>
+                    )}
+                    <Renderer />
+                  </div>
                 </div>
               );
             })}

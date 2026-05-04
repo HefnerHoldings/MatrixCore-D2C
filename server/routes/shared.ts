@@ -141,6 +141,16 @@ export const orderDataSchema = z.object({
   giftCardCode: z.string().min(1).max(64).nullish(),
   appliedAmountOre: z.number().int().min(0).max(1_000_000_000).nullish(),
   giftCardAmountOre: z.number().int().min(0).max(1_000_000_000).nullish(),
+  // Task #829 — valutaen kunden så i kassen (NOK/SEK/DKK/EUR/USD …).
+  // Lagres som `orders.display_currency` slik at kvittering/admin kan
+  // vise originalvalutaen selv om bokført `orders.currency` blir NOK.
+  displayCurrency: z.string().length(3).nullish(),
+  // Task #836 — kundens valgte BNPL-metode (Klarna pay_now/pay_later/
+  // pay_over_time eller Vipps Senere). Forwardes hit fra storefront-v1
+  // submit slik at den kan audit-loggees og senere brukes når PSP-
+  // sesjonen opprettes (`payments.metadata.bnplMethod` driver
+  // `kpi-bnpl-puls`-aggregatet i admin-dashboardet).
+  bnplMethod: z.enum(["klarna_pay_now", "klarna_pay_later", "klarna_pay_over_time", "vipps_senere"]).nullish(),
 });
 
 export const abandonedCartSchema = z.object({

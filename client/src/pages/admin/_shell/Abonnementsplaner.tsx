@@ -11,6 +11,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, ACCENTS, Card, KpiCard } from "./_shell";
+import { HubTabs, ABO_HUB_TABS } from "./HubTabs";
 import { useToast } from "@/hooks/use-toast";
 import {
   useSubscriptionPlans,
@@ -24,7 +25,8 @@ import {
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("abo-planer");
+// Task #966 — Abo-planer er nå en fane i Abonnement-hub-en.
+const nav = nettbutikkNav("abo");
 
 // ---------- Form state ----------
 
@@ -362,7 +364,7 @@ export default function Abonnementsplaner() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Abo-motor", "Abo-planer"]}
+      pageCrumbs={["Nettbutikk", "Abonnementer", "Abo-planer"]}
       pageTitle="Abonnementsplaner"
       pageSubtitle="Definer planer, pris-faser og lojalitetsnivåer for interne abonnementer"
       nav={nav}
@@ -377,6 +379,7 @@ export default function Abonnementsplaner() {
         </button>
       }
     >
+      <HubTabs activeId="abo-planer" tabs={ABO_HUB_TABS} />
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard label="Antall planer" value={String(totalPlans)} accent={accent} testId="kpi-total-plans" />
         <KpiCard label="Aktive planer" value={String(activePlans)} accent={accent} testId="kpi-active-plans" />

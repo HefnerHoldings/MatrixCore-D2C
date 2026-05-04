@@ -504,6 +504,75 @@ describe("storefront-v1 integrasjon — forwarding mot ekte legacy + deprecation
     assert.equal(v1Res.currency, "NOK");
   });
 
+  // Task #829 — verifiserer at valutaen kunden så i kassen blir
+  // skrevet til orders.display_currency. Vi sender `displayCurrency: "EUR"`
+  // i v1-body, sjekker at oversatt body videresendt til legacy
+  // /api/order/create inneholder samme verdi (i upper-case), og at
+  // legacy storage.createOrder mottok feltet som del av insert-vals.
+  // Til slutt at v1-responsen reflekterer EUR via getOrderById-stubben.
+  it("POST /checkout/submit lagrer displayCurrency på ordren og returnerer den i kontrakten", async () => {
+    const app = makeApp();
+    const capturedCreateVals: { vals: Record<string, unknown> | null } = { vals: null };
+    const savedCreateOrder = (storage as unknown as Record<string, unknown>).createOrder;
+    const savedGetOrderById = (storage as unknown as Record<string, unknown>).getOrderById;
+    (storage as unknown as Record<string, unknown>).createOrder = (async (vals: Record<string, unknown>) => {
+      capturedCreateVals.vals = vals;
+      return {
+        id: "order-local-829",
+        wooOrderId: "WOO-829",
+        orderValue: "499.00",
+        status: (vals.status as string | undefined) ?? "processing",
+        firstName: vals.firstName as string,
+        lastName: vals.lastName as string,
+        email: vals.email as string,
+        phone: vals.phone as string,
+        displayCurrency: vals.displayCurrency as string | null | undefined,
+      };
+    });
+    (storage as unknown as Record<string, unknown>).getOrderById = (async (id: string) => ({
+      id,
+      wooOrderId: "WOO-829",
+      orderValue: "499.00",
+      status: "pending",
+      firstName: "Ola",
+      lastName: "Nordmann",
+      email: "ola@example.com",
+      displayCurrency: "EUR",
+    }));
+    try {
+      const res = await request(app, "POST", `${STOREFRONT_API_BASE}/checkout/submit`, {
+        lines: [{ productId: "11111111-1111-1111-1111-111111111111", qty: 1, unitPriceMinor: 49900 }],
+        customer: {
+          firstName: "Ola", lastName: "Nordmann", address: "Veien 1", zipCode: "0150",
+          city: "Oslo", email: "ola@example.com", phone: "99887766",
+        },
+        displayCurrency: "EUR",
+      });
+      assert.equal(res.status, 200, `Body: ${res.rawBody}`);
+
+      // 1) Forwarding-handleren har skrevet displayCurrency inn i den
+      //    oversatte legacy-body-en.
+      const cap = captured.orderCreate;
+      assert.ok(cap, "Forventet at /api/order/create ble truffet");
+      assert.equal((cap.body as Record<string, unknown>).displayCurrency, "EUR");
+
+      // 2) Legacy-handleren har sendt videre samme felt til
+      //    storage.createOrder — beviser at orden persister med den
+      //    valgte visningsvalutaen.
+      assert.ok(capturedCreateVals.vals, "createOrder skulle ha blitt kalt");
+      assert.equal(capturedCreateVals.vals!.displayCurrency, "EUR");
+
+      // 3) V1-responsen eksponerer feltet som del av kontrakten.
+      const body = res.body as Record<string, unknown>;
+      const parsed = checkoutSubmitResponse.safeParse(body);
+      assert.ok(parsed.success, `Respons brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+      assert.equal(body.displayCurrency, "EUR");
+    } finally {
+      (storage as unknown as Record<string, unknown>).createOrder = savedCreateOrder;
+      (storage as unknown as Record<string, unknown>).getOrderById = savedGetOrderById;
+    }
+  });
+
   it("POST /checkout/submit propagerer fraud-hold når fraud-engine flagger ordren", async () => {
     const app = makeApp();
     // Lar runFraudCheck flagge ved å gi en blokkert kunde-rad.

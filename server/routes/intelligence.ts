@@ -329,6 +329,24 @@ export function registerIntelligenceRoutes(app: Express) {
         sales = undefined;
       }
 
+      // Task #621 — produktbilder. Best-effort: hvis tabellen mangler
+      // eller spørringen feiler, returner tom liste i stedet for å
+      // krasje detaljvisningen.
+      let images: Array<{ id: string; url: string; alt: string | null; isPrimary: boolean; sortOrder: number; createdAt: string }> = [];
+      try {
+        const rows = await storage.listProductImages(product.id);
+        images = rows.map((row) => ({
+          id: row.id,
+          url: row.url,
+          alt: row.alt,
+          isPrimary: row.isPrimary,
+          sortOrder: row.sortOrder,
+          createdAt: row.createdAt,
+        }));
+      } catch (imgErr) {
+        images = [];
+      }
+
       res.json({
         id: product.id,
         name: product.name,
@@ -337,6 +355,7 @@ export function registerIntelligenceRoutes(app: Express) {
         status: product.status,
         createdAt: product.createdAt.toISOString(),
         updatedAt: product.updatedAt.toISOString(),
+        images,
         inventory: inventory ? {
           sku: inventory.sku,
           stockQuantity: Number(inventory.stockQuantity ?? 0),
@@ -364,6 +383,107 @@ export function registerIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Get product detail error:", error);
       res.status(500).json({ error: "Kunne ikke hente produkt" });
+    }
+  });
+
+  // ------------------------------------------------------------------
+  // Task #621 — Admin: produktbilder (CRUD).
+  // ------------------------------------------------------------------
+  // Disse endepunktene lar admin laste opp/markere/slette produktbilder.
+  // Selve filopplastingen skjer via Object Storage (admin-pane eller
+  // `/api/admin/ads/upload-image`); her registrerer vi bare URL-en og
+  // metadata. Det første bildet promoteres automatisk til primær, og
+  // når man sletter primærbildet velges neste sortOrder som ny primær.
+
+  // GET /api/admin/products/:id/images — lister bilder for et produkt.
+  // `:id` kan være enten UUID eller slug.
+  app.get("/api/admin/products/:id/images", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler produkt-id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      const rows = isUuid
+        ? await storage.listProductImages(idRaw)
+        : await storage.listProductImagesBySlug(idRaw);
+      res.json({ images: rows });
+    } catch (error) {
+      console.error("List product images error:", error);
+      res.status(500).json({ error: "Kunne ikke hente produktbilder" });
+    }
+  });
+
+  // POST /api/admin/products/:id/images — registrer et nytt bilde.
+  // Body: { url: string, alt?: string, isPrimary?: boolean, sortOrder?: number }
+  app.post("/api/admin/products/:id/images", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      if (!idRaw) return res.status(400).json({ error: "Mangler produkt-id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+
+      // Resolv produkt-UUID hvis kalleren bruker slug.
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+
+      const url = String(req.body?.url ?? "").trim();
+      if (!url) return res.status(400).json({ error: "Mangler url" });
+      const alt = req.body?.alt === undefined || req.body?.alt === null ? null : String(req.body.alt);
+      const isPrimary = req.body?.isPrimary === true || req.body?.isPrimary === "true";
+      const sortOrderRaw = Number(req.body?.sortOrder);
+      const sortOrder = Number.isFinite(sortOrderRaw) ? sortOrderRaw : 0;
+
+      const created = await storage.addProductImage({ productId, url, alt, isPrimary, sortOrder });
+      res.status(201).json(created);
+    } catch (error) {
+      console.error("Add product image error:", error);
+      res.status(500).json({ error: "Kunne ikke legge til bilde" });
+    }
+  });
+
+  // PUT /api/admin/products/:id/images/:imageId/primary — sett primær.
+  app.put("/api/admin/products/:id/images/:imageId/primary", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      const imageId = String(req.params.imageId || "").trim();
+      if (!idRaw || !imageId) return res.status(400).json({ error: "Mangler id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+      const ok = await storage.setPrimaryProductImage(productId, imageId);
+      if (!ok) return res.status(404).json({ error: "Bilde ikke funnet" });
+      res.json({ ok: true });
+    } catch (error) {
+      console.error("Set primary product image error:", error);
+      res.status(500).json({ error: "Kunne ikke sette primærbilde" });
+    }
+  });
+
+  // DELETE /api/admin/products/:id/images/:imageId — slett et bilde.
+  app.delete("/api/admin/products/:id/images/:imageId", requireAdmin, async (req, res) => {
+    try {
+      const idRaw = String(req.params.id || "").trim();
+      const imageId = String(req.params.imageId || "").trim();
+      if (!idRaw || !imageId) return res.status(400).json({ error: "Mangler id" });
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idRaw);
+      let productId = idRaw;
+      if (!isUuid) {
+        const found = (await db.select().from(products).where(eq(products.slug, idRaw)).limit(1))[0];
+        if (!found) return res.status(404).json({ error: "Produkt ikke funnet", id: idRaw });
+        productId = found.id;
+      }
+      const ok = await storage.deleteProductImage(productId, imageId);
+      if (!ok) return res.status(404).json({ error: "Bilde ikke funnet" });
+      res.json({ ok: true });
+    } catch (error) {
+      console.error("Delete product image error:", error);
+      res.status(500).json({ error: "Kunne ikke slette bilde" });
     }
   });
 

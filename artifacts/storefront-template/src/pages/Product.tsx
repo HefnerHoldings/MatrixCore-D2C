@@ -6,7 +6,9 @@ import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
 import { TryOnModal } from "@/components/TryOnModal";
 import { useBundles } from "@/hooks/useBundles";
+import { useTracking } from "@/hooks/useTracking";
 import { addBundleToCart, addProductToCart } from "@/lib/cart";
+import { useI18n } from "@/lib/i18n";
 import {
   isFeatureDisabled,
   type FrontCapabilities,
@@ -23,6 +25,8 @@ export default function Product() {
   const [error, setError] = useState<string | null>(null);
   const [tryOnOpen, setTryOnOpen] = useState(false);
   const [, setLocation] = useLocation();
+  const { track } = useTracking();
+  const { formatPrice } = useI18n();
 
   useEffect(() => {
     if (!slug) return;
@@ -65,12 +69,45 @@ export default function Product() {
 
   return (
     <article>
-      <DesignSlot id="product-gallery" label="Produkt-galleri" hint="Bilder/video-galleri øverst på siden." />
+      <DesignSlot id="product-gallery" label="Produkt-galleri" hint="Bilder/video-galleri øverst på siden.">
+        {product.imageUrl ? (
+          <img
+            src={product.imageUrl}
+            alt={product.imageAlt ?? product.name}
+            data-testid={`img-product-${product.slug}`}
+            style={{
+              display: "block",
+              width: "100%",
+              maxWidth: 640,
+              height: "auto",
+              borderRadius: 8,
+              objectFit: "cover",
+            }}
+          />
+        ) : (
+          <div
+            data-testid={`placeholder-product-image-${product.slug}`}
+            style={{
+              width: "100%",
+              maxWidth: 640,
+              aspectRatio: "1 / 1",
+              background: "linear-gradient(135deg, #f1f5f9, #e2e8f0)",
+              borderRadius: 8,
+              display: "grid",
+              placeItems: "center",
+              color: "#64748b",
+              fontSize: 14,
+            }}
+          >
+            Bilde kommer
+          </div>
+        )}
+      </DesignSlot>
 
       <DesignSlot id="product-summary" label="Produkt-sammendrag" hint="Navn, kort beskrivelse, pris og hovedhandling.">
         <h1 data-testid="text-product-name">{product.name}</h1>
         <p data-testid="text-product-description">{product.shortDescription}</p>
-        <p><strong data-testid="text-product-price">{(product.priceMinor / 100).toFixed(2)} {product.currency}</strong></p>
+        <p><strong data-testid="text-product-price">{formatPrice(product.priceMinor, product.currency)}</strong></p>
 
         {/* "Se på meg"-knapp gated på try_on-feature. */}
         {caps?.features.try_on === true && (
@@ -95,7 +132,7 @@ export default function Product() {
 
         {expressEnabled && (
           <ExpressCheckoutButtons
-            priceText={`${(product.priceMinor / 100).toFixed(2)} ${product.currency}`}
+            priceText={formatPrice(product.priceMinor, product.currency)}
             productId={product.id}
           />
         )}
@@ -111,6 +148,19 @@ export default function Product() {
               name: product.name,
               unitPriceMinor: product.priceMinor,
               note: `Royal Tan — ${shade.label}`,
+            });
+            void track({
+              eventName: "add_to_cart",
+              url: typeof window !== "undefined" ? window.location.pathname : null,
+              valueMinor: product.priceMinor,
+              currency: product.currency,
+              payload: {
+                productId: product.id,
+                productSlug: product.slug,
+                qty: 1,
+                source: "try_on",
+                shadeId: shade.id,
+              },
             });
             setLocation(`/kasse?from=try-on&product=${encodeURIComponent(product.id)}`);
           }}
@@ -146,6 +196,9 @@ export default function Product() {
 function BundlesForProduct({ productId }: { productId: string }) {
   const { bundles, loading, disabled } = useBundles({ forProductId: productId });
   const [, setLocation] = useLocation();
+  // `track` er stabil (useCallback med [] deps i useTracking) så vi
+  // kan trygt referere den her uten å trigge re-render-løkker.
+  const { track } = useTracking();
   if (loading || disabled) return null;
 
   const onAddBundle = (b: BundleViewModel) => {
@@ -159,6 +212,22 @@ function BundlesForProduct({ productId }: { productId: string }) {
         name: c.name ?? null,
         unitPriceMinor: c.unitPriceMinor ?? null,
       })),
+    });
+    const componentSum = b.components.reduce(
+      (s, c) => s + (c.unitPriceMinor ?? 0) * c.quantity,
+      0,
+    );
+    void track({
+      eventName: "add_to_cart",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      valueMinor: b.bundlePriceMinor ?? componentSum,
+      payload: {
+        productId,
+        bundleId: b.id,
+        bundleSku: b.bundleSku,
+        source: "bundle",
+        componentCount: b.components.length,
+      },
     });
     setLocation(`/kasse?from=bundle&bundleSku=${encodeURIComponent(b.bundleSku)}`);
   };
@@ -176,6 +245,7 @@ function ExpressCheckoutButtons({
   const [busy, setBusy] = useState<"vipps" | "applepay" | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { locale, currency: displayCurrency } = useI18n();
   const applePaySupported =
     typeof window !== "undefined" &&
     typeof (window as { ApplePaySession?: { canMakePayments?: () => boolean } })
@@ -189,6 +259,10 @@ function ExpressCheckoutButtons({
       const draft = await sdk.createCheckoutDraft({
         lines: [{ productId, qty: 1 }],
         customer: {},
+        // Task #828 — express-flytene må også sende valgt valuta/locale
+        // så ordren lagres med samme display_currency/display_locale.
+        displayCurrency,
+        displayLocale: locale,
       });
       setMsg(
         provider === "vipps"

@@ -231,7 +231,9 @@ export type AlertKind =
   // Task #830 — inntekts-prognose treffsikkerhet
   | "forecast_band_breach"
   // admin-godkjennings-kø for survey-tilbud
-  | "survey_approval_backlog";
+  | "survey_approval_backlog"
+  // Task #593 — vakt mot to gjeldende consent-rader for samme identitet
+  | "consent_log_duplicate_current";
 
 const KIND_LABELS: Record<AlertKind, string> = {
   schedule_run_failed: "Schedule-kjøring feilet",
@@ -241,6 +243,7 @@ const KIND_LABELS: Record<AlertKind, string> = {
   dispute_deadline_near: "Tviste-frist nærmer seg",
   forecast_band_breach: "Inntekts-prognose bommer",
   survey_approval_backlog: "Survey-godkjennings-kø lar vente",
+  consent_log_duplicate_current: "Dobbelt gjeldende samtykke",
 };
 
 interface AlertCandidate {
@@ -249,6 +252,10 @@ interface AlertCandidate {
   title: string;
   message: string;
   link?: string | null;
+  // Valgfri metadata som ikke vises i e-post/SMS, men som scan-funksjoner
+  // kan stappe inn for at processDriftskoAlerts skal logge mer presist
+  // (f.eks. totalGroups + totalExtraRows for consent-duplikat-vakten).
+  logMeta?: Record<string, unknown>;
 }
 
 function escapeHtml(str: string): string {
@@ -564,12 +571,183 @@ async function findDisputesNearDeadline(leadHours: number): Promise<AlertCandida
   }
 }
 
+// Task #593 — Vakt mot at en kunde noensinne ender opp med to gjeldende
+// consent-rader. `recordConsent` (Task #565) garanterer dette i koden, og
+// de partielle unique-indeksene (`consent_log_current_customer_unique` /
+// `consent_log_current_visitor_unique`) er sikkerhetsnettet. Hvis indeksen
+// noen gang skulle være avslått eller skrivelogikken endres, vil admin-
+// rapporter stille deduplisere problemet vekk. Denne sjekken fanger
+// regresjonen før tallene når ledelsen.
+//
+// Vi mirrorer indeks-betingelsene presist for å unngå falske positiver:
+//   * Customer-grenen: `customer_id IS NOT NULL`, gruppert på
+//     (customer_id, COALESCE(front_id, '')).
+//   * Visitor-grenen: `customer_id IS NULL AND visitor_hash IS NOT NULL`,
+//     gruppert på (visitor_hash, COALESCE(front_id, '')).
+// Visitor-grenen ekskluderer eksplisitt rader hvor customer_id er satt —
+// ellers ville en kunde med roterende session-fingeravtrykk se ut som et
+// duplikat på tvers av grenene.
+
+interface ConsentDuplicateRow {
+  identity_kind: "customer" | "visitor";
+  identity_value: string;
+  front_id: string | null;
+  dup_count: number;
+  example_ids: string[];
+  last_created_at: Date | string;
+}
+
+interface ConsentDuplicateTotalsRow {
+  total_groups: number;
+  total_extra_rows: number;
+}
+
+async function findConsentLogDuplicateCurrent(): Promise<AlertCandidate[]> {
+  try {
+    // To separate spørringer slik at varsel-meldingen rapporterer den
+    // EKTE alvorligheten (alle grupper / alle ekstra-rader), ikke bare en
+    // sample. Eksempel-spørringen er begrenset til 20 grupper for å holde
+    // body-størrelsen håndterbar; aggregat-spørringen teller alt.
+    // Vi grupperer på COALESCE(front_id, '') for å speile semantikken i
+    // de partielle unique-indeksene (consent_log_current_customer_unique /
+    // consent_log_current_visitor_unique i migrations/0010). PostgreSQL
+    // behandler NULL som distinkt i indekser med mindre vi normaliserer,
+    // så uten COALESCE her ville vakten oversett rader der front_id er
+    // NULL i én rad og '' i en annen — nettopp den kanten indeksene
+    // beskytter mot.
+    const totalsRows = (await db.execute(sql`
+      WITH customer_dups AS (
+        SELECT COUNT(*)::int AS dup_count
+        FROM consent_log
+        WHERE is_current = true AND customer_id IS NOT NULL
+        GROUP BY customer_id, COALESCE(front_id, '')
+        HAVING COUNT(*) > 1
+      ),
+      visitor_dups AS (
+        SELECT COUNT(*)::int AS dup_count
+        FROM consent_log
+        WHERE is_current = true
+          AND customer_id IS NULL
+          AND visitor_hash IS NOT NULL
+        GROUP BY visitor_hash, COALESCE(front_id, '')
+        HAVING COUNT(*) > 1
+      ),
+      all_dups AS (
+        SELECT dup_count FROM customer_dups
+        UNION ALL
+        SELECT dup_count FROM visitor_dups
+      )
+      SELECT
+        COUNT(*)::int AS total_groups,
+        COALESCE(SUM(dup_count - 1), 0)::int AS total_extra_rows
+      FROM all_dups
+    `)).rows as unknown as ConsentDuplicateTotalsRow[];
+
+    const totalGroups = Number(totalsRows[0]?.total_groups ?? 0);
+    const totalExtraRows = Number(totalsRows[0]?.total_extra_rows ?? 0);
+    if (totalGroups === 0) return [];
+
+    // Samme COALESCE-normalisering her — viser display-frontId via
+    // MIN(front_id) slik at meldingen får en konkret verdi (eller NULL
+    // hvis alle radene i gruppen mangler den) uten å påvirke grupperingen.
+    const rows = (await db.execute(sql`
+      WITH customer_dups AS (
+        SELECT
+          'customer'::text AS identity_kind,
+          customer_id AS identity_value,
+          MIN(front_id) AS front_id,
+          COUNT(*)::int AS dup_count,
+          ARRAY_AGG(id ORDER BY created_at DESC) AS example_ids,
+          MAX(created_at) AS last_created_at
+        FROM consent_log
+        WHERE is_current = true AND customer_id IS NOT NULL
+        GROUP BY customer_id, COALESCE(front_id, '')
+        HAVING COUNT(*) > 1
+      ),
+      visitor_dups AS (
+        SELECT
+          'visitor'::text AS identity_kind,
+          visitor_hash AS identity_value,
+          MIN(front_id) AS front_id,
+          COUNT(*)::int AS dup_count,
+          ARRAY_AGG(id ORDER BY created_at DESC) AS example_ids,
+          MAX(created_at) AS last_created_at
+        FROM consent_log
+        WHERE is_current = true
+          AND customer_id IS NULL
+          AND visitor_hash IS NOT NULL
+        GROUP BY visitor_hash, COALESCE(front_id, '')
+        HAVING COUNT(*) > 1
+      )
+      SELECT * FROM customer_dups
+      UNION ALL
+      SELECT * FROM visitor_dups
+      ORDER BY dup_count DESC, last_created_at DESC
+      LIMIT 20
+    `)).rows as unknown as ConsentDuplicateRow[];
+
+    // Vi sender ETT oppsummerende varsel per skann med eksempel-rader i
+    // body, ikke ett varsel per gruppe. En regresjon vil typisk ramme mange
+    // identiteter samtidig (et indeks-drop / en bug i recordConsent), og
+    // operatøren trenger først og fremst en signal-rad pluss nok eksempler
+    // til å reproducere problemet.
+    const examples = rows.slice(0, 5).map((r) => {
+      const idLabel = r.identity_kind === "customer"
+        ? `customer=${r.identity_value}`
+        : `visitor=${String(r.identity_value).slice(0, 12)}…`;
+      const frontLabel = r.front_id ? `front=${r.front_id}` : "front=(global)";
+      const sampleIds = (r.example_ids ?? []).slice(0, 3).join(", ");
+      return `  • ${idLabel} ${frontLabel} — ${r.dup_count} current-rader (id: ${sampleIds})`;
+    }).join("\n");
+
+    const moreInSample = rows.length > 5 ? `\n  … og ${rows.length - 5} flere grupper i eksempel-utvalget.` : "";
+    const moreBeyondSample = totalGroups > rows.length
+      ? `\n  … pluss ${totalGroups - rows.length} grupper utover de første ${rows.length} (sortert på antall).`
+      : "";
+    const more = `${moreInSample}${moreBeyondSample}`;
+
+    const title = `${totalGroups} (kunde|besøkende, front)-gruppe${totalGroups === 1 ? "" : "r"} har >1 gjeldende consent-rad`;
+    const message =
+      `consent_log inneholder ${totalExtraRows} ekstra is_current=true-rad(er) som bryter ` +
+      `garantien fra recordConsent (Task #565) og de partielle unique-indeksene ` +
+      `(consent_log_current_customer_unique / consent_log_current_visitor_unique).\n\n` +
+      `Eksempel-grupper (sortert på antall):\n${examples}${more}\n\n` +
+      `Sjekk at indeksene fortsatt eksisterer (\\d consent_log) og at ingen ny ` +
+      `skrive-vei omgår recordConsent. Etter at årsaken er fikset kan eldre ` +
+      `duplikater demotes manuelt med samme partition-by-logikk som backfillen ` +
+      `i migrations/0010_consent_log_is_current.sql.`;
+
+    // EntityKey er stabil per skann-type — dedup-vinduet (default 30 min)
+    // sørger for at vi ikke spammer mens problemet vedvarer, men sjekken i
+    // seg selv kjører hver time så operatøren får oppfrisket varsel hvis
+    // tellingen vokser eller blir liggende.
+    return [{
+      kind: "consent_log_duplicate_current",
+      entityKey: "consent_log_duplicate_current_summary",
+      title,
+      message,
+      link: "/admin/_shell/driftsko",
+      logMeta: { totalGroups, totalExtraRows, sampledGroups: rows.length },
+    }];
+  } catch (err) {
+    logger.error("DriftskoAlerts", "findConsentLogDuplicateCurrent feilet", { error: String(err) });
+    return [];
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Hovedjobb
 // ---------------------------------------------------------------------------
 
 let lastRun = 0;
 const MIN_INTERVAL_MS = 60 * 1000;
+
+// Task #593 — Consent-duplikat-skannen er en regresjons-vakt og trenger
+// ikke kjøre hvert minutt sammen med de andre kandidatene; én gang i timen
+// holder. Vi tracker siste skann separat slik at den ikke blir
+// piggy-backet på den per-minutt throttlen.
+let lastConsentDuplicateScanAt = 0;
+const CONSENT_DUPLICATE_INTERVAL_MS = 60 * 60 * 1000;
 
 export async function processDriftskoAlerts(options: { force?: boolean } = {}): Promise<{
   scanned: number;
@@ -605,6 +783,26 @@ export async function processDriftskoAlerts(options: { force?: boolean } = {}): 
   // Task #447 — finans-overvåking
   candidates.push(...(await findMissingPayouts(settings.thresholds.payoutMissingHours)));
   candidates.push(...(await findDisputesNearDeadline(settings.thresholds.disputeDeadlineLeadHours)));
+
+  // Task #593 — Consent-duplikat-vakt. Kjører maks én gang i timen, eller
+  // umiddelbart hvis force er satt (admin trykker "Kjør skann nå"). Vi
+  // logger hver kjøring på info-nivå slik at operatøren ser når sjekken
+  // begynte og at den fortsatt går — uavhengig av om den fant duplikater.
+  if (options.force || now - lastConsentDuplicateScanAt >= CONSENT_DUPLICATE_INTERVAL_MS) {
+    lastConsentDuplicateScanAt = now;
+    const consentCandidates = await findConsentLogDuplicateCurrent();
+    const consentMeta = consentCandidates[0]?.logMeta ?? {};
+    logger.info(
+      "DriftskoAlerts",
+      `Consent-duplikat-skann kjørt — ${consentCandidates.length === 0 ? "ingen brudd" : `${consentCandidates.length} varsel-kandidat(er)`}`,
+      {
+        triggered: consentCandidates.length > 0,
+        force: Boolean(options.force),
+        ...consentMeta,
+      },
+    );
+    candidates.push(...consentCandidates);
+  }
 
   let dispatched = 0;
   let skipped = 0;

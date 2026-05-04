@@ -11,6 +11,7 @@ import crypto from "crypto";
 import { db } from "../../db";
 import { eq, and, sql } from "drizzle-orm";
 import { payments } from "@shared/schema/payments";
+import { bnplMetadataField } from "../bnpl-config";
 import {
   type PaymentProvider,
   type PaymentProviderMode,
@@ -270,6 +271,13 @@ export class KlarnaAdapter implements PaymentProvider {
           enabledProducts: this.enabledProducts,
           htmlSnippet: created.html_snippet,
           ...(args.metadata ?? {}),
+          // Task #836 — eksplisitt persistering av valgt BNPL-metode.
+          // Spreaden over inkluderer den allerede via `args.metadata`,
+          // men `bnplMetadataField` validerer mot `BNPL_METHODS` og
+          // sikrer at `kpi-bnpl-puls`-aggregatet (som leser
+          // `payments.metadata->>'bnplMethod'`) aldri blir stille brutt
+          // av en framtidig refaktor som filtrerer `args.metadata`.
+          ...bnplMetadataField(args),
         },
       })
       .returning({ id: payments.id });

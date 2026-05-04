@@ -23,6 +23,110 @@ import crypto from "crypto";
 
 const TAG = "CookieBanner";
 
+// =====================================================================
+// CSV-eksport (Task #595) — eksportert som rene helpere slik at
+// regresjonstester kan verifisere både filter-propagering og at
+// formel-injection ikke slipper gjennom uten å booting en full
+// Express + DB-stack.
+// =====================================================================
+
+// CSV/Excel/Sheets evaluerer celler som starter med `=`, `+`, `-`, `@`,
+// `\t`, `\r` eller `\n` som formler — selv inne i quoted strings. Et
+// payload-felt som `=HYPERLINK("https://evil","klikk")` blir altså
+// utført når en revisor åpner CSV-en. Vi nullifiserer dette ved å
+// prefikse med en tab — den vises ikke i Excel og hindrer at strengen
+// tolkes som formel. Tab-prefiks foretrekkes fremfor apostrof fordi
+// apostrofen blir synlig i andre verktøy (Numbers, LibreOffice).
+const FORMULA_TRIGGER = /^[=+\-@\t\r\n]/;
+export function neutralizeCsvCell(raw: unknown): string {
+  if (raw === null || raw === undefined) return "";
+  const s = typeof raw === "string" ? raw : String(raw);
+  return FORMULA_TRIGGER.test(s) ? `\t${s}` : s;
+}
+
+function escapeCsvCell(raw: unknown): string {
+  const safe = neutralizeCsvCell(raw);
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+// Filnavn-deler kan komme fra frontId-strings (i praksis UUID, men vi
+// stoler ikke på det i en Content-Disposition-header). Tillat kun
+// alfanumerisk + `.`, `_` og `-`; alt annet blir `_` for å hindre
+// header-injection eller path-rare tegn.
+export function sanitizeFilenamePart(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 64);
+}
+
+export interface ConsentCsvRow {
+  createdAt: Date | string;
+  customerId: string | null;
+  visitorHash: string | null;
+  frontId: string | null;
+  source: string | null;
+  bannerVersion: number | null;
+  isCurrent: boolean;
+  purposes: Record<string, unknown> | null;
+}
+
+export function buildConsentCsv(rows: ConsentCsvRow[]): string {
+  const categorySet = new Set<string>();
+  for (const r of rows) {
+    const p = r.purposes;
+    if (p && typeof p === "object") for (const k of Object.keys(p)) categorySet.add(k);
+  }
+  // Alfabetisk for at to eksporter er sammenlignbare med diff/Excel.
+  const categories = Array.from(categorySet).sort();
+  const header = [
+    "tidspunkt",
+    "kunde_eller_visitor",
+    "kilde",
+    "banner_versjon",
+    "front_id",
+    "is_current",
+    ...categories,
+  ];
+  const lines: string[] = [header.map(escapeCsvCell).join(",")];
+  for (const r of rows) {
+    const subject = r.customerId
+      ? `customer:${r.customerId}`
+      : (r.visitorHash ? `anon:${r.visitorHash}` : "");
+    const purp = (r.purposes ?? {}) as Record<string, unknown>;
+    const catCols = categories.map((c) => {
+      const v = purp[c];
+      if (v === true) return "true";
+      if (v === false) return "false";
+      return "";
+    });
+    const ts = r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt);
+    lines.push([
+      ts,
+      subject,
+      r.source ?? "",
+      r.bannerVersion ?? "",
+      r.frontId ?? "",
+      r.isCurrent ? "true" : "false",
+      ...catCols,
+    ].map(escapeCsvCell).join(","));
+  }
+  // BOM for at Excel åpner æøå riktig + CRLF for at de fleste verktøy
+  // håndterer linje-skift som forventet.
+  return "\uFEFF" + lines.join("\r\n") + "\r\n";
+}
+
+export function buildConsentCsvFilename(opts: {
+  currentOnly: boolean;
+  frontId?: string | null;
+  date?: Date;
+}): string {
+  const date = opts.date ?? new Date();
+  const datePart = date.toISOString().slice(0, 10);
+  const filterPart = opts.currentOnly ? "gjeldende" : "all-historikk";
+  const frontPart = opts.frontId
+    ? `front-${sanitizeFilenamePart(opts.frontId).slice(0, 8) || "ukjent"}`
+    : "alle-fronter";
+  return `samtykker-${frontPart}-${filterPart}-${datePart}.csv`;
+}
+
 const DEFAULT_PURPOSES = [
   {
     key: "necessary",
@@ -159,9 +263,19 @@ export function registerCookieBannerRoutes(app: Express): void {
   // historikken (GDPR / sporbarhet). Støtter også per-front og per-kunde
   // filter slik at samme endepunkt kan brukes fra både CMP-redaktøren og
   // kunde-detalj-skjermer.
+  //
+  // Task #595 — `?format=csv` returnerer en revisor-vennlig CSV som
+  // respekterer akkurat de samme filterne (currentOnly + frontId +
+  // customerId). CSV-en er stabil mellom kjøringer (kategorier sorteres
+  // alfabetisk) slik at compliance kan diff'e to eksporter mot hverandre.
   app.get("/api/admin/cookie-banner/:id/consents", requireAdmin, async (req, res) => {
     try {
-      const limit = Math.min(parseInt((req.query.limit as string) ?? "100", 10), 500);
+      const wantsCsv = (req.query.format as string | undefined)?.toLowerCase() === "csv";
+      // CSV-eksport tar typisk hele historikken for en revisor; tabellen
+      // i UI-en holder seg på 500. Vi øker taket for CSV men beholder en
+      // hard grense så vi ikke ved et uhell streamer hele basen.
+      const requestedLimit = parseInt((req.query.limit as string) ?? (wantsCsv ? "5000" : "100"), 10);
+      const limit = Math.min(Number.isFinite(requestedLimit) ? requestedLimit : 100, wantsCsv ? 10000 : 500);
       const currentOnly = (req.query.currentOnly as string | undefined)?.toLowerCase() !== "false";
       const frontId = typeof req.query.frontId === "string" && req.query.frontId.length > 0
         ? req.query.frontId
@@ -179,6 +293,16 @@ export function registerCookieBannerRoutes(app: Express): void {
         .where(conds.length > 0 ? and(...conds) : undefined)
         .orderBy(desc(consentLog.createdAt))
         .limit(limit);
+
+      if (wantsCsv) {
+        const csv = buildConsentCsv(rows as ConsentCsvRow[]);
+        const fileName = buildConsentCsvFilename({ currentOnly, frontId });
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+        res.send(csv);
+        return;
+      }
+
       res.json({ consents: rows, filters: { currentOnly, frontId: frontId ?? null, customerId: customerId ?? null } });
     } catch (err) {
       logger.error(TAG, "consents list failed", { error: String(err) });
