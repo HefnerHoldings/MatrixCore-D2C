@@ -19,12 +19,18 @@ const HUB_CRUMB: Record<HubName, string> = {
   matrixcore: "MatrixCore", nettbutikk: "Nettbutikk", innhold: "Innhold & SEO", marked: "Marked & vekst", koblinger: "Koblinger",
 };
 
-type FieldGroup = { label: string; color: string; soft: string; fields: string[] };
+type FieldGroup = { label: string; color: string; soft: string; fields: string[]; badge?: string };
+// Task #674 — SEO og AI-PULSE speiler kolonnene som
+// `server/scheduler/report-definitions-runner.ts` eksponerer for de samme
+// datakildene, slik at felt-biblioteket viser hva som faktisk havner i
+// rapporten når admin velger "SEO" eller "AI-pulse" i drawer-en.
 const fieldGroups: FieldGroup[] = [
   { label: "ORDRE",     color: "text-blue-700",    soft: "bg-blue-50",    fields: ["ordrenummer", "beløp", "kunde", "status", "kanal", "dato"] },
   { label: "PRODUKT",   color: "text-emerald-700", soft: "bg-emerald-50", fields: ["navn", "SKU", "kategori", "lagerbeholdning", "pris", "kostpris"] },
   { label: "KAMPANJE",  color: "text-pink-700",    soft: "bg-pink-50",    fields: ["navn", "ROAS", "spend", "konverteringer", "CPA", "CTR"] },
   { label: "ARTIKKEL",  color: "text-violet-700",  soft: "bg-violet-50",  fields: ["tittel", "visninger", "CTR", "konvertering", "publisert", "forfatter"] },
+  { label: "SEO",       color: "text-sky-700",     soft: "bg-sky-50",     fields: ["id", "title", "slug", "seoScore", "readabilityScore", "llmScore", "lastScoredAt"] },
+  { label: "AI-PULSE",  color: "text-amber-700",   soft: "bg-amber-50",   fields: ["dateKey", "signalType", "severity", "title", "message", "status", "frontId"], badge: "P" },
 ];
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
@@ -600,7 +606,7 @@ export default function RapportBygger() {
                     <li key={f} className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-slate-700 border border-slate-200 rounded hover:bg-slate-50" data-testid={`field-${g.label.toLowerCase()}-${i}`}>
                       <span className="text-slate-400 text-[10px] font-mono select-none">≡</span>
                       <span className="flex-1">{f}</span>
-                      <span className={`text-[9px] tracking-wider px-1 py-0.5 rounded ${g.soft} ${g.color}`}>{g.label.charAt(0)}</span>
+                      <span className={`text-[9px] tracking-wider px-1 py-0.5 rounded ${g.soft} ${g.color}`}>{g.badge ?? g.label.charAt(0)}</span>
                     </li>
                   ))}
                 </ul>
