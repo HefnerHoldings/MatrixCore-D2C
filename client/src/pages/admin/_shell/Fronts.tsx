@@ -7,6 +7,7 @@ import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
 import { LoadingPanel, ErrorBanner, describeError } from "./_states";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
+import { FrontUsageHistoryChart } from "@/components/admin/FrontUsageHistoryChart";
 
 const accent = ACCENTS.cyan;
 
@@ -125,6 +126,7 @@ export default function Fronts() {
   });
 
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
+  const [usageFrontId, setUsageFrontId] = useState<string | null>(null);
   const [form, setForm] = useState<FrontFormState>(EMPTY_FORM);
   const editing = useMemo(() => {
     if (editingId && editingId !== "new") return fronts.data?.find((f) => f.id === editingId) ?? null;
@@ -215,6 +217,14 @@ export default function Fronts() {
       {fronts.isLoading && <LoadingPanel label="Laster fronter …" />}
       {fronts.error && <ErrorBanner title="Kunne ikke hente fronter" detail={describeError(fronts.error)} onRetry={() => fronts.refetch()} />}
 
+      {usageFrontId && (
+        <FrontUsageModal
+          frontId={usageFrontId}
+          frontName={fronts.data?.find((f) => f.id === usageFrontId)?.name}
+          onClose={() => setUsageFrontId(null)}
+        />
+      )}
+
       {editingId !== null && (
         <FrontEditorModal
           form={form}
@@ -290,6 +300,14 @@ export default function Fronts() {
                       >
                         Brand-kit
                       </a>
+                      <button
+                        type="button"
+                        onClick={() => setUsageFrontId(f.id)}
+                        className="text-[11px] border border-slate-200 rounded px-2 py-1 hover:bg-slate-50"
+                        data-testid={`btn-usage-${f.id}`}
+                      >
+                        Forbruk 12 md
+                      </button>
                       <button
                         type="button"
                         onClick={() => setEditingId(f.id)}
@@ -529,5 +547,43 @@ function ProfileSelect(props: {
         <div className="text-[10px] text-slate-400 mt-1">{props.emptyHint}</div>
       )}
     </label>
+  );
+}
+
+function FrontUsageModal(props: { frontId: string; frontName?: string; onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm grid place-items-center p-6 overflow-y-auto"
+      onClick={props.onClose}
+      data-testid="modal-front-usage"
+    >
+      <div className="bg-white rounded-lg max-w-3xl w-full shadow-xl my-8" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-4 border-b border-slate-100">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900" data-testid="text-usage-title">
+              12-måneders forbruk
+            </h2>
+            {props.frontName && (
+              <div className="text-[12px] text-slate-500 mt-0.5">{props.frontName}</div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={props.onClose}
+            className="text-slate-400 hover:text-slate-700"
+            data-testid="btn-close-usage"
+          >
+            ✕
+          </button>
+        </div>
+        <div className="p-4">
+          <FrontUsageHistoryChart frontId={props.frontId} frontName={props.frontName} months={12} />
+          <div className="text-[10px] text-slate-400 mt-3 leading-relaxed">
+            Kvote-linjen er nåværende plan-grense; røde stolper er måneder hvor forbruket gikk over kvoten.
+            Historiske perioder kan ha vært på andre planer — markeringen er en nåtids-referanse for vurdering av planen.
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
