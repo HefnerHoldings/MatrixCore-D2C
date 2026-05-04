@@ -1,10 +1,66 @@
 import { Resend } from 'resend';
 import type { InsertCommunicationLog } from '@shared/schema';
 import { getDefaultTemplate, interpolateTemplate } from './email-templates-defaults';
-import { formatPrice, type RatesTable } from '@shared/lib/money';
+import { formatPrice, formatPriceWithBase, buildRatesTable, type RatesTable } from '@shared/lib/money';
 
 function escapeHtml(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Task #895 — last alle valuta-kurser fra DB inn i en flat ratetabell.
+// Cache ikke nødvendig her: én ekstra SELECT per ordrebekreftelse er
+// neglisjerbart, og vi vil alltid ha siste kurs. Kaster aldri — ved
+// feil returnerer vi en tom tabell slik at formatPriceWithBase faller
+// tilbake til regnskapsvalutaen.
+async function loadCurrencyRatesTable(): Promise<RatesTable> {
+  try {
+    const { listLatestRates } = await import('./storage/i18n');
+    const rows = await listLatestRates();
+    return buildRatesTable(rows);
+  } catch (err) {
+    console.error('[Email] Failed to load currency rates, falling back to base currency only:', err);
+    return {};
+  }
+}
+
+// Task #895 — felles formatter for ordrekvitteringens pris-felter.
+// Eksportert for at tester kan verifisere at malen får riktig
+// valuta-symbol uten å gå via Resend. Beløpene er i hele valuta-enheter
+// (kroner/euro/dollar) — ikke minor units — fordi det er det
+// `sendOrderConfirmationEmail` blir kalt med fra dagens kallere.
+export interface BuildOrderPriceVarsInput {
+  productPrice: number;
+  shippingPrice: number;
+  totalPrice: number;
+  orderCurrency: string;
+  displayCurrency: string | null;
+  locale: string;
+  /** Kun for tester — injeksjon av rates-tabell uten å treffe DB. */
+  rates?: RatesTable;
+}
+
+export interface OrderPriceVars {
+  productPriceFormatted: string;
+  shippingPriceFormatted: string;
+  totalPriceFormatted: string;
+}
+
+export async function buildOrderPriceVars(input: BuildOrderPriceVarsInput): Promise<OrderPriceVars> {
+  const orderCcy = (input.orderCurrency || 'NOK').toUpperCase();
+  const displayCcy = input.displayCurrency ? input.displayCurrency.toUpperCase() : null;
+  const rates = input.rates ?? (displayCcy && displayCcy !== orderCcy ? await loadCurrencyRatesTable() : {});
+  const fmt = (amountMajor: number) => formatPriceWithBase({
+    amountMinor: Math.round(amountMajor * 100),
+    baseCurrency: orderCcy,
+    displayCurrency: displayCcy,
+    locale: input.locale,
+    rates,
+  });
+  return {
+    productPriceFormatted: fmt(input.productPrice),
+    shippingPriceFormatted: fmt(input.shippingPrice),
+    totalPriceFormatted: fmt(input.totalPrice),
+  };
 }
 
 async function logCommunication(data: InsertCommunicationLog): Promise<void> {

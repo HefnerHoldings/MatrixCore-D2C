@@ -86,6 +86,46 @@ export function formatNok(amountMinor: number): string {
   return formatPrice({ amountMinor, currency: "NOK", locale: "nb-NO" });
 }
 
+// Task #895 — formatter beløp i visningsvalutaen kunden så i kassen,
+// med regnskapsvalutaen i parentes for at kvitteringer/PDF skal vise
+// «det kunden så» uten å miste sporet til den autoritative NOK-verdien
+// som faktura og bokføring opererer på. Faller tilbake til kun
+// regnskapsvalutaen hvis displayCurrency mangler eller ikke kan
+// konverteres (manglende kurs).
+export interface FormatPriceWithBaseOptions {
+  amountMinor: number;
+  baseCurrency: string;
+  displayCurrency?: string | null;
+  locale: SupportedLocale | string;
+  rates?: RatesTable;
+  /** Default true: viser «(NOK 399)» i parentes når displayCurrency != base. */
+  showBaseInParens?: boolean;
+}
+
+export function formatPriceWithBase(opts: FormatPriceWithBaseOptions): string {
+  const baseFormatted = formatPrice({
+    amountMinor: opts.amountMinor,
+    currency: opts.baseCurrency,
+    locale: opts.locale,
+  });
+  const dc = opts.displayCurrency && opts.displayCurrency !== opts.baseCurrency
+    ? opts.displayCurrency
+    : null;
+  if (!dc) return baseFormatted;
+  const displayFormatted = formatPrice({
+    amountMinor: opts.amountMinor,
+    currency: opts.baseCurrency,
+    locale: opts.locale,
+    displayCurrency: dc,
+    rates: opts.rates,
+  });
+  // Hvis konvertering mislyktes (manglende kurs), faller formatPrice
+  // tilbake til base — da er det ikke noe poeng i å duplisere strengen.
+  if (displayFormatted === baseFormatted) return baseFormatted;
+  if (opts.showBaseInParens === false) return displayFormatted;
+  return `${displayFormatted} (${baseFormatted})`;
+}
+
 export interface RateRow {
   baseCurrency: string;
   quoteCurrency: string;
