@@ -19,6 +19,7 @@ import { logger } from "../../logger";
 import { issueInvoice } from "../billing/invoice-service";
 import { signedArchiveUrl } from "../billing/archive";
 import { sendOrderEmail } from "../email/dispatcher";
+import { buildSingleAmountVar } from "../../email";
 import { generateWithdrawalFormPdf } from "../email/withdrawal-pdf";
 import { resolveFrontById, resolveDefaultFront } from "../front-resolver";
 import { customers, termsVersions } from "@shared/schema";
@@ -204,11 +205,18 @@ export async function markShipped(args: MarkShippedArgs): Promise<Shipment> {
   const [order] = await db.select().from(orders).where(eq(orders.id, ship.orderId));
   let invoicePdfPath: string | null = null;
   let invoiceNumber: string | null = null;
+  // Task #935 — beholder hele invoice-raden + KID slik at invoice_issued
+  // kan rendre {{invoiceTotalFormatted}}, {{dueDate}} og {{kid}}
+  // (variablene var deklarert i malen men ble ikke fylt inn før).
+  let issuedInvoice: typeof invoices.$inferSelect | null = null;
+  let issuedKid: string | null = null;
   if (order && order.deliveryMethod === "email") {
     try {
       const result = await issueInvoice(order.id);
       invoicePdfPath = result.pdfPath || null;
       invoiceNumber = result.invoiceNumber || null;
+      issuedInvoice = result.invoice ?? null;
+      issuedKid = result.kid ?? null;
     } catch (err: unknown) {
       logger.error(TAG, "Invoice issuance on shipped failed", { orderId: order.id, error: String(err) });
     }
@@ -286,6 +294,39 @@ export async function markShipped(args: MarkShippedArgs): Promise<Shipment> {
       // Hvis e-postlevering, send egen invoice_issued-mail i tillegg
       // (uavhengig kind = idempotent egen rad).
       if (order.deliveryMethod === "email" && invoicePdfPath) {
+        // Task #935 — bygg valuta-aware `invoiceTotalFormatted`,
+        // formater dueDate på nb-NO og fyll {{kid}} fra issueInvoice.
+        // Faktura-amount er i øre (minor units) og bokført i NOK; vi
+        // viser den i ordrens displayCurrency med NOK i parens.
+        const invoiceCurrency = issuedInvoice?.currency ?? "NOK";
+        const displayCcy = order.displayCurrency ?? null;
+        const displayLocale = order.displayLocale ?? "nb-NO";
+        const amountMinor = issuedInvoice?.amount ?? 0;
+        let invoiceTotalFormatted = "";
+        let invoiceTotalLegacy = "";
+        try {
+          invoiceTotalFormatted = await buildSingleAmountVar({
+            amountMinor,
+            orderCurrency: invoiceCurrency,
+            displayCurrency: displayCcy,
+            locale: displayLocale,
+          });
+          invoiceTotalLegacy = (amountMinor / 100).toLocaleString("nb-NO", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+        } catch (err: unknown) {
+          logger.warn(TAG, "invoiceTotalFormatted build failed", { orderId: order.id, error: String(err) });
+          invoiceTotalLegacy = (amountMinor / 100).toLocaleString("nb-NO", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+          invoiceTotalFormatted = `kr ${invoiceTotalLegacy}`;
+        }
+        const dueDateLabel = issuedInvoice?.dueAt
+          ? new Date(issuedInvoice.dueAt).toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" })
+          : "";
+
         await sendOrderEmail({
           kind: "invoice_issued",
           orderId: order.id,
@@ -296,6 +337,10 @@ export async function markShipped(args: MarkShippedArgs): Promise<Shipment> {
           }],
           variables: {
             invoiceNumber: invoiceNumber ?? "",
+            invoiceTotal: invoiceTotalLegacy,
+            invoiceTotalFormatted,
+            dueDate: dueDateLabel,
+            kid: issuedKid ?? "",
             accountNumber: ctx?.company?.bankAccount ?? "",
           },
         });

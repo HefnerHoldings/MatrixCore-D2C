@@ -57,6 +57,35 @@ export async function buildOrderPriceVars(input: BuildOrderPriceVarsInput): Prom
   };
 }
 
+// Task #935 — variant av `buildOrderPriceVars` for kvitterings-maler som
+// bare har ett beløp (refusjon, faktura-utstedt). Tar minor units (øre)
+// så vi unngår øre→kr-konverteringer i kallere som henter direkte fra
+// `invoices.amount` / `withdrawal_requests.refund_amount`. Returnerer
+// samme «displayCcy (NOK)»-streng som `buildOrderPriceVars` bruker,
+// med samme rates-fallback (tom tabell ⇒ kun base).
+export interface BuildSingleAmountVarInput {
+  /** Beløp i minor units (øre for NOK). */
+  amountMinor: number;
+  orderCurrency: string;
+  displayCurrency: string | null;
+  locale: string;
+  /** Kun for tester — injeksjon av rates-tabell uten å treffe DB. */
+  rates?: RatesTable;
+}
+
+export async function buildSingleAmountVar(input: BuildSingleAmountVarInput): Promise<string> {
+  const orderCcy = (input.orderCurrency || 'NOK').toUpperCase();
+  const displayCcy = input.displayCurrency ? input.displayCurrency.toUpperCase() : null;
+  const rates = input.rates ?? (displayCcy && displayCcy !== orderCcy ? await loadCurrencyRatesTable() : {});
+  return formatPriceWithBase({
+    amountMinor: Math.round(input.amountMinor),
+    baseCurrency: orderCcy,
+    displayCurrency: displayCcy,
+    locale: input.locale,
+    rates,
+  });
+}
+
 async function logCommunication(data: InsertCommunicationLog): Promise<void> {
   try {
     const { storage } = await import('./storage');

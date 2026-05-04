@@ -480,7 +480,11 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "invoice_issued",
     name: "Faktura utstedt",
     subject: "Faktura {{invoiceNumber}} — Royal Tan",
-    variables: ["firstName", "invoiceNumber", "invoiceTotal", "dueDate", "kid", "accountNumber", "minSideUrl"],
+    // Task #935 — `invoiceTotalFormatted` rendrer beløpet i ordrens
+    // displayCurrency med NOK i parens (samme mønster som
+    // order_confirmation). Beholder `invoiceTotal` for bakoverkompat
+    // med admin-tilpassede maler som fortsatt har «kr {{invoiceTotal}}».
+    variables: ["firstName", "invoiceNumber", "invoiceTotal", "invoiceTotalFormatted", "dueDate", "kid", "accountNumber", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
@@ -489,7 +493,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
     <table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;color:#333">
       <tr><td style="padding:4px 0;color:#888">Fakturanummer</td><td style="padding:4px 0;text-align:right"><strong>{{invoiceNumber}}</strong></td></tr>
-      <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>kr {{invoiceTotal}}</strong></td></tr>
+      <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>{{invoiceTotalFormatted}}</strong></td></tr>
       <tr><td style="padding:4px 0;color:#888">Forfall</td><td style="padding:4px 0;text-align:right">{{dueDate}}</td></tr>
       <tr><td style="padding:4px 0;color:#888">KID</td><td style="padding:4px 0;text-align:right;font-family:monospace">{{kid}}</td></tr>
       <tr><td style="padding:4px 0;color:#888">Kontonummer</td><td style="padding:4px 0;text-align:right;font-family:monospace">{{accountNumber}}</td></tr>
@@ -525,12 +529,15 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "withdrawal_approved",
     name: "Angrerett godkjent",
     subject: "Din angremelding er godkjent — Royal Tan",
-    variables: ["firstName", "orderNumber", "refundAmount", "minSideUrl"],
+    // Task #935 — `refundAmountFormatted` rendrer beløpet i ordrens
+    // displayCurrency med NOK i parens. `refundAmount` beholdes for
+    // bakoverkompat med admin-redigerte maler.
+    variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
     Din angremelding for ordre <strong>{{orderNumber}}</strong> er godkjent.
-    Vi refunderer <strong>kr {{refundAmount}}</strong> til samme betalingsmiddel du brukte ved kjøp.
+    Vi refunderer <strong>{{refundAmountFormatted}}</strong> til samme betalingsmiddel du brukte ved kjøp.
     Refusjonen kan ta 3–10 virkedager før den er synlig på kontoen din, avhengig av bank.
   </p>
   <p style="color:#999;font-size:12px;line-height:1.5;margin:0">Du finner saken på <a href="{{minSideUrl}}" style="color:#C9A432">Min side</a>.</p>
@@ -557,7 +564,10 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     type: "refund_receipt",
     name: "Refusjons-kvittering",
     subject: "Refusjon utført — Royal Tan",
-    variables: ["firstName", "orderNumber", "refundAmount", "refundReference", "minSideUrl"],
+    // Task #935 — `refundAmountFormatted` rendrer beløpet i ordrens
+    // displayCurrency med NOK i parens. `refundAmount` beholdes for
+    // bakoverkompat med admin-redigerte maler.
+    variables: ["firstName", "orderNumber", "refundAmount", "refundAmountFormatted", "refundReference", "minSideUrl"],
     htmlContent: wrap(`<div style="background:#FAF8F5;padding:32px 40px">
   <h2 style="color:#1C1C1C;margin:0 0 8px;font-size:24px;font-weight:400;font-family:Georgia,serif">Hei {{firstName}},</h2>
   <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
@@ -565,7 +575,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
   </p>
   <div style="background:#fff;border:1px solid #e8e4de;border-radius:8px;padding:20px 24px;margin:0 0 20px">
     <table width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;color:#333">
-      <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>kr {{refundAmount}}</strong></td></tr>
+      <tr><td style="padding:4px 0;color:#888">Beløp</td><td style="padding:4px 0;text-align:right"><strong>{{refundAmountFormatted}}</strong></td></tr>
       <tr><td style="padding:4px 0;color:#888">Referanse</td><td style="padding:4px 0;text-align:right;font-family:monospace">{{refundReference}}</td></tr>
     </table>
   </div>
@@ -957,11 +967,11 @@ export const SAMPLE_DATA: Record<string, Record<string, string>> = {
   shipping_confirmation: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "Posten", withdrawalDeadline: "13. mai 2026", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   shipping_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-998877", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-998877", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   return_label_ready: { firstName: "Ola", orderNumber: "RT-1234", trackingNumber: "PB-NO-RET-123", trackingUrl: "https://sporing.posten.no/sporing?KOLLINUMMER=PB-NO-RET-123", carrierName: "PostNord", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
-  invoice_issued: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", dueDate: "20. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
+  invoice_issued: { firstName: "Ola", invoiceNumber: "F-2026-000123", invoiceTotal: "399,00", invoiceTotalFormatted: "kr 399,00", dueDate: "20. mai 2026", kid: "1234567890", accountNumber: "1503 12 34567", supportEmail: "support@vitapura.com", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_received: { firstName: "Ola", orderNumber: "RT-1234", minSideUrl: "https://betakaroten.plus/min-side" },
-  withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", minSideUrl: "https://betakaroten.plus/min-side" },
+  withdrawal_approved: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", minSideUrl: "https://betakaroten.plus/min-side" },
   withdrawal_rejected: { firstName: "Ola", orderNumber: "RT-1234", rejectionReason: "Vi har ikke mottatt varen i retur innen rimelig tid.", supportEmail: "support@vitapura.com" },
-  refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
+  refund_receipt: { firstName: "Ola", orderNumber: "RT-1234", refundAmount: "399,00", refundAmountFormatted: "kr 399,00", refundReference: "REF-2026-000123", minSideUrl: "https://betakaroten.plus/min-side" },
   reorder_invitation: { firstName: "Ola", intervalDays: "28", reorderUrl: "https://betakaroten.plus/rebestill/abc123def456" },
   replenishment_prediction: { firstName: "Ola", productName: "Royal Tan 60 kapsler", daysUntilRunout: "7", prefillUrl: "https://betakaroten.plus/forhandsfyll/abc123def456" },
 };

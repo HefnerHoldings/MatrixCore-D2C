@@ -14,6 +14,7 @@ import {
 import { asc } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { sendOrderEmail } from "../services/email/dispatcher";
+import { buildSingleAmountVar } from "../email";
 import { logger } from "../logger";
 
 const TAG = "WithdrawalsAdmin";
@@ -107,12 +108,17 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
       const updates: Record<string, unknown> = { adminNote: parsed.data.adminNote ?? row.adminNote, updatedAt: new Date() };
       let emailKind: "withdrawal_approved" | "withdrawal_rejected" | "refund_receipt" | null = null;
       let extraVars: Record<string, string> = {};
+      // Refusjons-beløp i øre (minor units). Brukes nedenfor til å bygge
+      // både den gamle `refundAmount`-strengen og — Task #935 — den
+      // valuta-aware `refundAmountFormatted` etter at vi har lastet ordren.
+      let refundAmountMinor: number | null = null;
 
       if (parsed.data.action === "approve") {
         if (row.status === "pending") updates.status = "approved";
         emailKind = "withdrawal_approved";
-        extraVars.refundAmount = parsed.data.refundAmount
-          ? (parsed.data.refundAmount / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        refundAmountMinor = parsed.data.refundAmount ?? null;
+        extraVars.refundAmount = refundAmountMinor !== null
+          ? (refundAmountMinor / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
           : "";
       } else if (parsed.data.action === "reject") {
         if (row.status === "pending") updates.status = "rejected";
@@ -124,15 +130,43 @@ export function registerWithdrawalsAdminRoutes(app: Express): void {
         if (parsed.data.refundAmount) updates.refundAmount = parsed.data.refundAmount;
         if (parsed.data.refundReference) updates.refundReference = parsed.data.refundReference;
         emailKind = "refund_receipt";
-        extraVars.refundAmount = parsed.data.refundAmount
-          ? (parsed.data.refundAmount / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-          : "0,00";
+        refundAmountMinor = parsed.data.refundAmount ?? 0;
+        extraVars.refundAmount = (refundAmountMinor / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         extraVars.refundReference = parsed.data.refundReference ?? "";
       }
 
       const [updated] = await db.update(withdrawalRequests).set(updates).where(eq(withdrawalRequests.id, row.id)).returning();
 
       if (emailKind) {
+        // Task #935 — bygg valuta-aware `refundAmountFormatted` ved å
+        // lese ordrens displayCurrency / displayLocale. Dette speiler
+        // hva kunden så i kassen så kvitterings-eposten matcher
+        // takk-siden og order_confirmation. Vi setter alltid feltet for
+        // approved/receipt-kindene (selv om refundAmount mangler — da
+        // til tom streng) så defaultmalens {{refundAmountFormatted}}
+        // aldri rendres uinterpolert.
+        if (emailKind === "withdrawal_approved" || emailKind === "refund_receipt") {
+          if (refundAmountMinor !== null) {
+            try {
+              const [order] = await db.select().from(orders).where(eq(orders.id, row.orderId)).limit(1);
+              const baseCcy = order?.currency ?? "NOK";
+              const displayCcy = order?.displayCurrency ?? null;
+              const displayLocale = order?.displayLocale ?? "nb-NO";
+              extraVars.refundAmountFormatted = await buildSingleAmountVar({
+                amountMinor: refundAmountMinor,
+                orderCurrency: baseCcy,
+                displayCurrency: displayCcy,
+                locale: displayLocale,
+              });
+            } catch (err: unknown) {
+              logger.warn(TAG, "refundAmountFormatted build failed", { withdrawalId: row.id, error: String(err) });
+              extraVars.refundAmountFormatted = extraVars.refundAmount ? `kr ${extraVars.refundAmount}` : "";
+            }
+          } else {
+            extraVars.refundAmountFormatted = "";
+          }
+        }
+
         try {
           await sendOrderEmail({
             kind: emailKind,
