@@ -26,6 +26,7 @@ import {
   surveyUgcSubmissions,
   surveyInterviewIntents,
   giftCards,
+  fronts,
   SENTIMENT_BUCKETS,
   type SentimentBucket,
 } from "@shared/schema";
@@ -234,6 +235,55 @@ export function buildSubjectVariantBreakdown(
       significant: pValue !== null && pValue < 0.05,
     };
   });
+}
+
+// =====================================================================
+// Task #860 — Ukentlig aggregat for tilfredshets-undersøkelser.
+//
+// Brukes av admin-dashbordet (`Undersokelser.tsx`) til å vise per-uke
+// status for invitasjoner, påminnelser og svar (før / etter påminnelse)
+// for valgt front og dato-vindu. Erstatter den hardkodede demo-tabellen
+// med ekte tall fra `survey_invitations` + `survey_responses`.
+//
+// En "uke" = ISO-uke (mandag-søndag), gruppert på `survey_invitations.created_at`
+// — altså kohort-vis: hvor mange invitasjoner gikk ut den uken, hvor mange
+// av de ble fulgt opp med påminnelse, og hvor mange svar kom inn før vs.
+// etter at påminnelsen ble sendt.
+// =====================================================================
+export interface WeeklySurveyAggregateRaw {
+  weekStart: string;       // YYYY-MM-DD (mandag i ISO-uka)
+  isoWeek: string;         // YYYY-Www (f.eks. "2026-W18")
+  invitasjoner: number;
+  paaminnelser: number;
+  svarFor: number;
+  svarEtter: number;
+}
+
+export interface WeeklySurveyAggregateRow extends WeeklySurveyAggregateRaw {
+  uke: string;             // "U18 · 27. apr"
+}
+
+const NB_MONTH_SHORT = [
+  "jan", "feb", "mar", "apr", "mai", "jun",
+  "jul", "aug", "sep", "okt", "nov", "des",
+];
+
+export function formatWeeklyAggregateLabel(weekStart: string, isoWeek: string): string {
+  const weekMatch = isoWeek.match(/W(\d{1,2})$/);
+  const weekNum = weekMatch ? weekMatch[1].padStart(2, "0") : "??";
+  // weekStart kommer som YYYY-MM-DD i UTC fra Postgres `to_char`.
+  const m = weekStart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return `U${weekNum} · ${weekStart}`;
+  const day = Number(m[3]);
+  const monthIdx = Number(m[2]) - 1;
+  const month = NB_MONTH_SHORT[monthIdx] ?? m[2];
+  return `U${weekNum} · ${day}. ${month}`;
+}
+
+export function decorateWeeklyAggregateRows(
+  raw: WeeklySurveyAggregateRaw[],
+): WeeklySurveyAggregateRow[] {
+  return raw.map((r) => ({ ...r, uke: formatWeeklyAggregateLabel(r.weekStart, r.isoWeek) }));
 }
 
 // =====================================================================
@@ -778,6 +828,107 @@ export function registerAdminSurveyReportRoutes(app: Express): void {
       });
     } catch (err) {
       logger.error(TAG, "GET /api/admin/surveys-widget-summary feilet", { err: String(err) });
+      res.status(500).json({ error: "internal_error" });
+    }
+  });
+
+  // Task #860 — Per-uke aggregat for tilfredshets-undersøkelse-dashbordet.
+  // Query: ?front=<slug|all>&weeks=<1-52>
+  // Front-scope:
+  //   - Superadmin (uten frontId i session) kan be om "all" eller en spesifikk slug.
+  //   - Andre admin-roller låses til sin egen frontId (uavhengig av query-param).
+  app.get("/api/admin/surveys-weekly-aggregate", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      await ensureSurveyTables();
+      const session = sessionOf(req);
+      const weeks = Math.max(1, Math.min(52, Number(req.query.weeks) || 8));
+      const requestedFront = typeof req.query.front === "string" ? req.query.front.trim() : "";
+
+      // Resolve frontId-filter. Mockup-en sender "alle"/"all"/"" for hele
+      // bakside-aggregatet. Ikke-superadmin får alltid sin egen frontId.
+      let frontIdFilter: string | null = null;
+      let frontSlug: string | null = null;
+      const wantsAll = requestedFront === "" || requestedFront === "all" || requestedFront === "alle";
+
+      if (session.role !== "superadmin") {
+        if (!session.frontId) {
+          return res.json({ front: null, frontSlug: null, weeks, rows: [] });
+        }
+        frontIdFilter = session.frontId;
+        const [f] = await db.select({ slug: fronts.slug }).from(fronts).where(eq(fronts.id, session.frontId)).limit(1);
+        frontSlug = f?.slug ?? null;
+      } else if (!wantsAll) {
+        // Superadmin har bedt om en spesifikk front via slug.
+        const [f] = await db.select({ id: fronts.id, slug: fronts.slug }).from(fronts).where(eq(fronts.slug, requestedFront)).limit(1);
+        if (!f) {
+          return res.json({ front: null, frontSlug: requestedFront, weeks, rows: [] });
+        }
+        if (!userCanAccessFront(req, f.id)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+        frontIdFilter = f.id;
+        frontSlug = f.slug;
+      }
+
+      // Cutoff = mandag i ISO-uka som ligger `weeks - 1` uker bakover, slik at
+      // GROUP BY date_trunc('week', …) gir nøyaktig `weeks` mulige bøtter.
+      const now = new Date();
+      const cutoff = new Date(now.getTime() - (weeks * 7 + 7) * 24 * 60 * 60 * 1000);
+
+      // SQL: kohort-aggregat per ISO-uke. COUNT(DISTINCT) brukes for å unngå
+      // dobbeltelling ved LEFT JOIN mot survey_responses (1 invitasjon kan
+      // i teorien matches av 0 eller 1 svar, men FILTER + DISTINCT er trygt).
+      const filterParts: ReturnType<typeof sql>[] = [
+        sql`si.created_at >= ${cutoff}`,
+      ];
+      if (frontIdFilter) {
+        filterParts.push(sql`si.front_id = ${frontIdFilter}`);
+      }
+      const whereClause = filterParts.reduce<ReturnType<typeof sql>>((acc, part, i) => {
+        return i === 0 ? part : sql`${acc} AND ${part}`;
+      }, sql``);
+
+      const result = await db.execute(sql`
+        SELECT
+          to_char(date_trunc('week', si.created_at), 'YYYY-MM-DD') AS week_start,
+          to_char(date_trunc('week', si.created_at), 'IYYY"-W"IW') AS iso_week,
+          COUNT(DISTINCT si.id)::int AS invitasjoner,
+          COUNT(DISTINCT si.id) FILTER (WHERE si.reminder_sent_at IS NOT NULL)::int AS paaminnelser,
+          COUNT(DISTINCT sr.id) FILTER (
+            WHERE sr.completed_at IS NOT NULL
+              AND (si.reminder_sent_at IS NULL OR sr.completed_at < si.reminder_sent_at)
+          )::int AS svar_for,
+          COUNT(DISTINCT sr.id) FILTER (
+            WHERE sr.completed_at IS NOT NULL
+              AND si.reminder_sent_at IS NOT NULL
+              AND sr.completed_at >= si.reminder_sent_at
+          )::int AS svar_etter
+        FROM survey_invitations si
+        LEFT JOIN survey_responses sr ON sr.invitation_id = si.id
+        WHERE ${whereClause}
+        GROUP BY date_trunc('week', si.created_at)
+        ORDER BY date_trunc('week', si.created_at) DESC
+        LIMIT ${weeks}
+      `);
+
+      const rawRows = ((result as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? []).map<WeeklySurveyAggregateRaw>((r) => ({
+        weekStart: String(r.week_start ?? ""),
+        isoWeek: String(r.iso_week ?? ""),
+        invitasjoner: Number(r.invitasjoner ?? 0),
+        paaminnelser: Number(r.paaminnelser ?? 0),
+        svarFor: Number(r.svar_for ?? 0),
+        svarEtter: Number(r.svar_etter ?? 0),
+      }));
+      const rows = decorateWeeklyAggregateRows(rawRows);
+
+      res.json({
+        front: frontIdFilter,
+        frontSlug,
+        weeks,
+        rows,
+      });
+    } catch (err) {
+      logger.error(TAG, "GET /api/admin/surveys-weekly-aggregate feilet", { err: String(err) });
       res.status(500).json({ error: "internal_error" });
     }
   });

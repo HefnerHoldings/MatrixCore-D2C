@@ -17,6 +17,8 @@ import {
   aggregateReportTotals,
   buildSubjectVariantBreakdown,
   csvEscape,
+  decorateWeeklyAggregateRows,
+  formatWeeklyAggregateLabel,
   rowsToCsv,
   twoProportionZ,
 } from "./admin-survey-report";
@@ -148,6 +150,41 @@ describe("buildSubjectVariantBreakdown", () => {
     assert.equal(rows[0].invitations, 2);
     assert.equal(rows[0].opens, 1);
     assert.equal(rows[0].openRate, 0.5);
+  });
+});
+
+describe("formatWeeklyAggregateLabel / decorateWeeklyAggregateRows (Task #860)", () => {
+  it("formaterer ISO-uke + dato til norsk «Uxx · D. mnd»-label", () => {
+    assert.equal(formatWeeklyAggregateLabel("2026-04-27", "2026-W18"), "U18 · 27. apr");
+    assert.equal(formatWeeklyAggregateLabel("2026-01-05", "2026-W02"), "U02 · 5. jan");
+    assert.equal(formatWeeklyAggregateLabel("2026-12-28", "2026-W53"), "U53 · 28. des");
+  });
+
+  it("padder enkelt-sifrede uker til to siffer", () => {
+    assert.equal(formatWeeklyAggregateLabel("2026-03-02", "2026-W10"), "U10 · 2. mar");
+    assert.equal(formatWeeklyAggregateLabel("2026-02-23", "2026-W9"), "U09 · 23. feb");
+  });
+
+  it("faller tilbake til rå weekStart hvis dato-strengen er korrupt", () => {
+    assert.equal(formatWeeklyAggregateLabel("ikke-en-dato", "2026-W18"), "U18 · ikke-en-dato");
+    assert.equal(formatWeeklyAggregateLabel("2026-04-27", "rar"), "U?? · 27. apr");
+  });
+
+  it("decorateWeeklyAggregateRows beholder rå-tall og legger på «uke»-label", () => {
+    const decorated = decorateWeeklyAggregateRows([
+      { weekStart: "2026-04-27", isoWeek: "2026-W18", invitasjoner: 142, paaminnelser: 47, svarFor: 31, svarEtter: 11 },
+      { weekStart: "2026-04-20", isoWeek: "2026-W17", invitasjoner: 138, paaminnelser: 0,  svarFor: 28, svarEtter: 0  },
+    ]);
+    assert.equal(decorated.length, 2);
+    assert.equal(decorated[0].uke, "U18 · 27. apr");
+    assert.equal(decorated[0].invitasjoner, 142);
+    assert.equal(decorated[0].svarEtter, 11);
+    assert.equal(decorated[1].uke, "U17 · 20. apr");
+    assert.equal(decorated[1].paaminnelser, 0);
+  });
+
+  it("håndterer tom rad-liste uten å feile", () => {
+    assert.deepEqual(decorateWeeklyAggregateRows([]), []);
   });
 });
 

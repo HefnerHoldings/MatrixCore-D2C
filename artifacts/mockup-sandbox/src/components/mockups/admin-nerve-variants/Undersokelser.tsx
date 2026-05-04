@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { fetchJson } from "../../../hooks/useAdminApi";
 import { NerveShell, KpiCard, AiInsightRow, Card, Bars, StatusPill, ACCENTS, markedNav } from "./_shell";
 
 const accent = ACCENTS.pink;
@@ -6,33 +8,22 @@ const accent = ACCENTS.pink;
 type FrontKey = "alle" | "vita-pura" | "royal-tan" | "nordic-glow";
 type WindowKey = "4uker" | "8uker" | "12uker" | "26uker";
 
-type WeekRow = {
+interface WeeklyAggregateRow {
   uke: string;
-  iso: string;
+  weekStart: string;
+  isoWeek: string;
   invitasjoner: number;
   paaminnelser: number;
-  svarFor: number;     // svar mottatt før påminnelse ble sendt
-  svarEtter: number;   // svar mottatt etter påminnelse
-  front: FrontKey;
-};
+  svarFor: number;
+  svarEtter: number;
+}
 
-const ALLE_UKER: WeekRow[] = [
-  { uke: "U18 · 27. apr", iso: "2026-W18", invitasjoner: 312, paaminnelser: 184, svarFor: 41, svarEtter: 38, front: "vita-pura" },
-  { uke: "U17 · 20. apr", iso: "2026-W17", invitasjoner: 298, paaminnelser: 176, svarFor: 38, svarEtter: 41, front: "vita-pura" },
-  { uke: "U16 · 13. apr", iso: "2026-W16", invitasjoner: 304, paaminnelser: 188, svarFor: 36, svarEtter: 44, front: "vita-pura" },
-  { uke: "U15 · 6. apr",  iso: "2026-W15", invitasjoner: 286, paaminnelser: 174, svarFor: 34, svarEtter: 39, front: "vita-pura" },
-  { uke: "U14 · 30. mar", iso: "2026-W14", invitasjoner: 274, paaminnelser: 168, svarFor: 31, svarEtter: 36, front: "vita-pura" },
-  { uke: "U13 · 23. mar", iso: "2026-W13", invitasjoner: 268, paaminnelser: 162, svarFor: 29, svarEtter: 31, front: "vita-pura" },
-  { uke: "U12 · 16. mar", iso: "2026-W12", invitasjoner: 252, paaminnelser: 158, svarFor: 28, svarEtter: 27, front: "vita-pura" },
-  { uke: "U11 · 9. mar",  iso: "2026-W11", invitasjoner: 248, paaminnelser: 0,   svarFor: 27, svarEtter: 0,  front: "vita-pura" },
-  { uke: "U10 · 2. mar",  iso: "2026-W10", invitasjoner: 236, paaminnelser: 0,   svarFor: 24, svarEtter: 0,  front: "vita-pura" },
-  { uke: "U09 · 23. feb", iso: "2026-W09", invitasjoner: 224, paaminnelser: 0,   svarFor: 22, svarEtter: 0,  front: "vita-pura" },
-  // Andre fronter (mindre volum, kun for filter-demo)
-  { uke: "U18 · 27. apr", iso: "2026-W18", invitasjoner: 142, paaminnelser: 84,  svarFor: 18, svarEtter: 17, front: "royal-tan" },
-  { uke: "U17 · 20. apr", iso: "2026-W17", invitasjoner: 138, paaminnelser: 78,  svarFor: 16, svarEtter: 19, front: "royal-tan" },
-  { uke: "U18 · 27. apr", iso: "2026-W18", invitasjoner: 96,  paaminnelser: 56,  svarFor: 11, svarEtter: 13, front: "nordic-glow" },
-  { uke: "U17 · 20. apr", iso: "2026-W17", invitasjoner: 92,  paaminnelser: 54,  svarFor: 10, svarEtter: 12, front: "nordic-glow" },
-];
+interface WeeklyAggregateResponse {
+  front: string | null;
+  frontSlug: string | null;
+  weeks: number;
+  rows: WeeklyAggregateRow[];
+}
 
 const FRONT_LABELS: Record<FrontKey, string> = {
   "alle": "Alle fronter",
@@ -61,24 +52,16 @@ export default function Undersokelser() {
   const [front, setFront] = useState<FrontKey>("vita-pura");
   const [vindu, setVindu] = useState<WindowKey>("8uker");
 
-  const filtered = useMemo(() => {
-    const rows = front === "alle" ? ALLE_UKER : ALLE_UKER.filter((r) => r.front === front);
-    // Aggreger per uke (iso) når "alle" er valgt
-    const byWeek = new Map<string, WeekRow>();
-    for (const r of rows) {
-      const ex = byWeek.get(r.iso);
-      if (!ex) {
-        byWeek.set(r.iso, { ...r, front });
-      } else {
-        ex.invitasjoner += r.invitasjoner;
-        ex.paaminnelser += r.paaminnelser;
-        ex.svarFor      += r.svarFor;
-        ex.svarEtter    += r.svarEtter;
-      }
-    }
-    const sorted = Array.from(byWeek.values()).sort((a, b) => b.iso.localeCompare(a.iso));
-    return sorted.slice(0, WINDOW_WEEKS[vindu]);
-  }, [front, vindu]);
+  const weeks = WINDOW_WEEKS[vindu];
+  const frontParam = front === "alle" ? "all" : front;
+  const url = `/api/admin/surveys-weekly-aggregate?front=${encodeURIComponent(frontParam)}&weeks=${weeks}`;
+  const { data, isLoading, error } = useQuery<WeeklyAggregateResponse>({
+    queryKey: [url],
+    queryFn: () => fetchJson<WeeklyAggregateResponse>(url),
+    refetchInterval: 60_000,
+  });
+
+  const filtered: WeeklyAggregateRow[] = useMemo(() => data?.rows ?? [], [data]);
 
   const sum = useMemo(() => {
     return filtered.reduce(
@@ -102,7 +85,10 @@ export default function Undersokelser() {
     const tot = r.svarFor + r.svarEtter;
     return r.invitasjoner > 0 ? Math.round((tot / r.invitasjoner) * 1000) / 10 : 0;
   });
-  const trendLabels = trendUker.map((r) => r.iso.slice(5));
+  const trendLabels = trendUker.map((r) => r.isoWeek.slice(5));
+
+  const errorMessage = error instanceof Error ? error.message : error ? String(error) : null;
+  const isEmpty = !isLoading && !errorMessage && filtered.length === 0;
 
   return (
     <NerveShell
@@ -131,14 +117,28 @@ export default function Undersokelser() {
         </>
       }
     >
-      <div>
-        <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">
-          {FRONT_LABELS[front]} · {WINDOW_LABELS[vindu]}
-        </div>
-        <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
-          Invitasjon utløses 14 dg etter levert ordre · påminnelse 5 dg etter invitasjon dersom svar mangler.
-        </div>
-      </div>
+      {/* Tittel-fronten avledes fra API-responsen så ikke-superadmins ikke
+          ser misvisende navn når backend tvinger session.frontId. */}
+      {(() => {
+        const apiSlug = data?.frontSlug ?? null;
+        const isAll = data?.front === null && (front === "alle" || !apiSlug);
+        const effectiveLabel = isAll
+          ? FRONT_LABELS["alle"]
+          : (apiSlug && (FRONT_LABELS as Record<string, string>)[apiSlug]) ?? FRONT_LABELS[front];
+        const scopeNote = !isLoading && apiSlug && front !== "alle" && front !== apiSlug
+          ? ` (begrenset til ${effectiveLabel} av tilgangsnivå)`
+          : "";
+        return (
+          <div>
+            <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">
+              {effectiveLabel} · {WINDOW_LABELS[vindu]}
+            </div>
+            <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">
+              Invitasjon utløses 14 dg etter levert ordre · påminnelse 5 dg etter invitasjon dersom svar mangler.{scopeNote}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Filtre */}
       <div className="flex flex-wrap items-center gap-3 bg-white border border-slate-200 rounded-md px-3 py-2.5">
@@ -177,9 +177,18 @@ export default function Undersokelser() {
           </div>
         </div>
         <div className="ml-auto text-[11px] text-slate-500" data-testid="text-row-count">
-          {filtered.length} uker · {sum.invitasjoner.toLocaleString("no-NO")} invitasjoner
+          {isLoading ? "Henter…" : `${filtered.length} uker · ${sum.invitasjoner.toLocaleString("no-NO")} invitasjoner`}
         </div>
       </div>
+
+      {errorMessage && (
+        <div
+          className="text-[12px] text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2"
+          data-testid="text-load-error"
+        >
+          Kunne ikke hente aggregat fra databasen: {errorMessage}
+        </div>
+      )}
 
       <div className="grid grid-cols-4 gap-4">
         <KpiCard
@@ -268,6 +277,20 @@ export default function Undersokelser() {
               </tr>
             </thead>
             <tbody>
+              {isLoading && (
+                <tr>
+                  <td colSpan={8} className="py-6 text-center text-[12px] text-slate-500" data-testid="row-loading">
+                    Henter aggregat fra databasen…
+                  </td>
+                </tr>
+              )}
+              {isEmpty && (
+                <tr>
+                  <td colSpan={8} className="py-6 text-center text-[12px] text-slate-500" data-testid="row-empty">
+                    Ingen invitasjoner i valgt periode.
+                  </td>
+                </tr>
+              )}
               {filtered.map((r) => {
                 const tot = r.svarFor + r.svarEtter;
                 const p = r.invitasjoner > 0 ? (tot / r.invitasjoner) * 100 : 0;
@@ -277,27 +300,27 @@ export default function Undersokelser() {
                   r.paaminnelser === 0 ? "Ingen påminnelse" : p >= 25 ? "På mål" : "Under mål";
                 return (
                   <tr
-                    key={r.iso}
+                    key={r.isoWeek}
                     className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60"
-                    data-testid={`row-week-${r.iso}`}
+                    data-testid={`row-week-${r.isoWeek}`}
                   >
                     <td className="py-2 text-slate-800 font-medium">{r.uke}</td>
-                    <td className="text-right tabular-nums text-slate-700" data-testid={`text-invitasjoner-${r.iso}`}>
+                    <td className="text-right tabular-nums text-slate-700" data-testid={`text-invitasjoner-${r.isoWeek}`}>
                       {r.invitasjoner.toLocaleString("no-NO")}
                     </td>
-                    <td className="text-right tabular-nums text-slate-700" data-testid={`text-paaminnelser-${r.iso}`}>
+                    <td className="text-right tabular-nums text-slate-700" data-testid={`text-paaminnelser-${r.isoWeek}`}>
                       {r.paaminnelser > 0 ? r.paaminnelser.toLocaleString("no-NO") : "—"}
                     </td>
-                    <td className="text-right tabular-nums text-slate-500" data-testid={`text-svar-for-${r.iso}`}>
+                    <td className="text-right tabular-nums text-slate-500" data-testid={`text-svar-for-${r.isoWeek}`}>
                       {r.svarFor}
                     </td>
-                    <td className={`text-right tabular-nums font-semibold ${r.svarEtter > 0 ? accent.text : "text-slate-400"}`} data-testid={`text-svar-etter-${r.iso}`}>
+                    <td className={`text-right tabular-nums font-semibold ${r.svarEtter > 0 ? accent.text : "text-slate-400"}`} data-testid={`text-svar-etter-${r.isoWeek}`}>
                       {r.svarEtter > 0 ? `+${r.svarEtter}` : "—"}
                     </td>
-                    <td className="text-right tabular-nums font-semibold text-slate-900" data-testid={`text-svar-totalt-${r.iso}`}>
+                    <td className="text-right tabular-nums font-semibold text-slate-900" data-testid={`text-svar-totalt-${r.isoWeek}`}>
                       {tot}
                     </td>
-                    <td className="text-right tabular-nums font-semibold text-slate-900" data-testid={`text-svar-pct-${r.iso}`}>
+                    <td className="text-right tabular-nums font-semibold text-slate-900" data-testid={`text-svar-pct-${r.isoWeek}`}>
                       {pct(tot, r.invitasjoner)}
                     </td>
                     <td className="text-right pr-2">
@@ -337,7 +360,7 @@ export default function Undersokelser() {
             </>
           ) : (
             <div className="text-[12px] text-slate-500 px-3 py-2 bg-slate-50 border border-slate-100 rounded">
-              Ingen data i valgt periode.
+              {isLoading ? "Henter trend…" : "Ingen data i valgt periode."}
             </div>
           )}
         </Card>
