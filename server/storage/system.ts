@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { eq, ne, desc, and, gte, lte, sql, count, isNull, or, gt } from "drizzle-orm";
+import { eq, ne, desc, and, gte, lte, sql, count, isNull, or, gt, asc } from "drizzle-orm";
 import {
   type Site, type InsertSite, sites,
   type ApiKey, type InsertApiKey, apiKeys,
@@ -21,6 +21,8 @@ import {
   type EmailEvent, type InsertEmailEvent, emailEvents,
   type SmsLog, type InsertSmsLog, smsLog,
   emailOutbox,
+  orderItems,
+  products,
 } from "@shared/schema";
 
 export async function getSites(): Promise<Site[]> {
@@ -153,27 +155,135 @@ export async function getWebhookDeliveries(webhookId: string, limit: number = 50
     .limit(limit);
 }
 
-export async function getProductReviews(options?: { status?: string; limit?: number }): Promise<ProductReview[]> {
+export async function getProductReviews(options?: {
+  status?: string;
+  limit?: number;
+  // Task #1057 — `missingProductLink` lar admin-vyen filtrere på
+  // anmeldelser som mangler produkt-tilknytning og ennå ikke er
+  // vurdert manuelt. Vi krever begge betingelsene fordi en moderator
+  // som har valgt "ingen tilknytning" allerede har behandlet raden,
+  // og den skal da ut av køen selv om `productSlug` fortsatt er null.
+  missingProductLink?: boolean;
+}): Promise<ProductReview[]> {
   const excludePending = ne(productReviews.status, "token_pending");
-
-  if (options?.status && options?.limit) {
-    return db.select().from(productReviews)
-      .where(eq(productReviews.status, options.status))
-      .orderBy(desc(productReviews.createdAt))
-      .limit(options.limit);
-  }
+  const filters = [] as Array<ReturnType<typeof eq>>;
   if (options?.status) {
-    return db.select().from(productReviews)
-      .where(eq(productReviews.status, options.status))
-      .orderBy(desc(productReviews.createdAt));
+    filters.push(eq(productReviews.status, options.status));
+  } else {
+    filters.push(excludePending);
   }
+  if (options?.missingProductLink) {
+    filters.push(isNull(productReviews.productSlug));
+    filters.push(eq(productReviews.productLinkReviewed, false));
+  }
+  let q = db.select().from(productReviews)
+    .where(filters.length === 1 ? filters[0] : and(...filters))
+    .orderBy(desc(productReviews.createdAt));
   if (options?.limit) {
-    return db.select().from(productReviews)
-      .where(excludePending)
-      .orderBy(desc(productReviews.createdAt))
-      .limit(options.limit);
+    q = q.limit(options.limit) as typeof q;
   }
-  return db.select().from(productReviews).where(excludePending).orderBy(desc(productReviews.createdAt));
+  return q;
+}
+
+// Task #1057 — Henter de produkt-valgene en moderator skal kunne velge
+// mellom når en anmeldelse uten `productSlug` skal lenkes manuelt.
+//
+// Returnerer to lister:
+//   - `orderProducts`: distinkte produkt-slugs som faktisk lå på
+//     anmeldelsens ordre (fra `order_items`). Dette er anbefalte valg
+//     fordi attribusjonen mest sannsynlig hører til ett av disse.
+//   - `allProducts`: hele aktive katalogen, brukt som "free pick"-
+//     fallback når anmeldelsen ikke har orderId, eller når moderator
+//     vet at ordren mangler den faktiske produkt-linjen.
+//
+// Begge listene leverer `{ slug, name }` så UI kan vise lesbare navn.
+export interface ReviewProductOption {
+  slug: string;
+  name: string;
+}
+export async function getReviewProductOptions(reviewId: string): Promise<{
+  review: ProductReview | undefined;
+  orderProducts: ReviewProductOption[];
+  allProducts: ReviewProductOption[];
+}> {
+  const [review] = await db.select().from(productReviews).where(eq(productReviews.id, reviewId));
+  if (!review) {
+    return { review: undefined, orderProducts: [], allProducts: [] };
+  }
+
+  // Slå opp alle linjer på ordren via `order_items.product_slug` og
+  // berik med katalog-navn der vi har det. Vi tar bare distinkte slugs
+  // og hopper over linjer uten slug (snapshot fra fri-tekst-import).
+  let orderProducts: ReviewProductOption[] = [];
+  if (review.orderId) {
+    const itemRows = await db
+      .select({
+        slug: orderItems.productSlug,
+        snapshotName: orderItems.productName,
+      })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, review.orderId));
+    const seen = new Set<string>();
+    for (const it of itemRows) {
+      if (!it.slug || seen.has(it.slug)) continue;
+      seen.add(it.slug);
+      orderProducts.push({ slug: it.slug, name: it.snapshotName || it.slug });
+    }
+    if (orderProducts.length > 0) {
+      const catalog = await db
+        .select({ slug: products.slug, name: products.name })
+        .from(products)
+        .where(sql`${products.slug} = ANY(${orderProducts.map((p) => p.slug)})`);
+      const byCatalog = new Map(catalog.map((p) => [p.slug, p.name]));
+      orderProducts = orderProducts.map((p) => ({
+        slug: p.slug,
+        name: byCatalog.get(p.slug) ?? p.name,
+      }));
+    }
+  }
+
+  const allRows = await db
+    .select({ slug: products.slug, name: products.name })
+    .from(products)
+    .where(eq(products.status, "active"))
+    .orderBy(asc(products.name));
+  const allProducts: ReviewProductOption[] = allRows.map((r) => ({ slug: r.slug, name: r.name }));
+
+  return { review, orderProducts, allProducts };
+}
+
+// Task #1057 — Setter `productSlug` (eller bekrefter "ingen tilknytning"
+// ved å sende `null`) på en anmeldelse, og markerer raden som vurdert
+// så den fjernes fra "mangler produkt"-køen. Returnerer den oppdaterte
+// raden, eller undefined hvis id-en ikke finnes.
+export async function linkReviewProduct(
+  id: string,
+  productSlug: string | null,
+): Promise<ProductReview | undefined> {
+  const [updated] = await db
+    .update(productReviews)
+    .set({
+      productSlug,
+      productLinkReviewed: true,
+    })
+    .where(eq(productReviews.id, id))
+    .returning();
+  return updated;
+}
+
+// Task #1057 — Antall anmeldelser som fortsatt venter på manuell
+// produkt-tilknytning (NULL slug og ikke vurdert). Brukes til badge i
+// admin-UI så moderatorer ser køen vokse.
+export async function countReviewsMissingProductLink(): Promise<number> {
+  const [row] = await db
+    .select({ cnt: sql<number>`COUNT(*)::int` })
+    .from(productReviews)
+    .where(and(
+      ne(productReviews.status, "token_pending"),
+      isNull(productReviews.productSlug),
+      eq(productReviews.productLinkReviewed, false),
+    ));
+  return Number(row?.cnt ?? 0);
 }
 
 export async function getProductReviewById(id: string): Promise<ProductReview | undefined> {

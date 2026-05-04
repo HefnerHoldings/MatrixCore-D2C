@@ -357,6 +357,10 @@ export class DatabaseStorage implements IStorage {
   rejectVideoReview = system.rejectVideoReview;
   deleteVideoReview = system.deleteVideoReview;
   markProductReviewRewardSent = system.markProductReviewRewardSent;
+  // Task #1057 — manuell produkt-tilknytning av anmeldelser.
+  getReviewProductOptions = system.getReviewProductOptions;
+  linkReviewProduct = system.linkReviewProduct;
+  countReviewsMissingProductLink = system.countReviewsMissingProductLink;
   markVideoReviewGiftSent = system.markVideoReviewGiftSent;
   createAiConversation = system.createAiConversation;
   getAiConversationsBySession = system.getAiConversationsBySession;

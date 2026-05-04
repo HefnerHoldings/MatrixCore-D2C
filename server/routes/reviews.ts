@@ -4,7 +4,7 @@ import { requireAdmin } from "../auth";
 import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
 import { db } from "../db";
 import { eq, and, sql } from "drizzle-orm";
-import { productEconomics, customers, orderItems } from "@shared/schema";
+import { productEconomics, customers, orderItems, products } from "@shared/schema";
 import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 import { logger } from "../logger";
 import { sendVideoApprovedEmail } from "../email";
@@ -183,15 +183,108 @@ export function registerReviewRoutes(app: Express) {
 
   app.get("/api/admin/reviews", requireAdmin, async (req, res) => {
     try {
-      const { status, limit } = req.query;
-      const options: { status?: string; limit?: number } = {};
+      const { status, limit, missingProductLink } = req.query;
+      const options: { status?: string; limit?: number; missingProductLink?: boolean } = {};
       if (status && typeof status === "string") options.status = status;
       if (limit && typeof limit === "string") options.limit = parseInt(limit);
+      // Task #1057 — Filter for "anmeldelser uten produkt-tilknytning".
+      // Aksepterer både "1", "true" og "yes" så fronten kan bruke det
+      // som passer enklest med URLSearchParams.
+      if (typeof missingProductLink === "string" && /^(1|true|yes)$/i.test(missingProductLink)) {
+        options.missingProductLink = true;
+      }
       const reviews = await storage.getProductReviews(options);
       res.json(reviews);
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke hente anmeldelser", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente anmeldelser" });
+    }
+  });
+
+  // Task #1057 — Tellere for admin-UI: hvor mange anmeldelser venter på
+  // manuell produkt-tilknytning. Endepunktet er bevisst lett (ren
+  // COUNT) så det kan polles uten å trekke hele review-tabellen.
+  app.get("/api/admin/reviews/missing-product-link/count", requireAdmin, async (_req, res) => {
+    try {
+      const count = await storage.countReviewsMissingProductLink();
+      res.json({ count });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke telle anmeldelser uten produkt", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke telle anmeldelser uten produkt" });
+    }
+  });
+
+  // Task #1057 — Henter produkt-valg for manuell tilknytning. Fronten
+  // bruker `orderProducts` som anbefalte valg (dropdown) og faller
+  // tilbake til `allProducts` når ordren mangler eller ikke har
+  // matchende linjer.
+  app.get("/api/admin/reviews/:id/product-options", requireAdmin, async (req, res) => {
+    try {
+      const { review, orderProducts, allProducts } = await storage.getReviewProductOptions(req.params.id);
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json({
+        reviewId: review.id,
+        currentProductSlug: review.productSlug,
+        productLinkReviewed: review.productLinkReviewed,
+        orderId: review.orderId,
+        orderProducts,
+        allProducts,
+      });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke hente produkt-valg", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente produkt-valg" });
+    }
+  });
+
+  // Task #1057 — Setter manuell produkt-tilknytning på en anmeldelse.
+  // `productSlug: null` (eller tom streng) = "ingen tilknytning".
+  // I begge tilfeller markeres raden som vurdert slik at den ikke
+  // dukker opp igjen i "mangler produkt"-køen.
+  app.post("/api/admin/reviews/:id/link-product", requireAdmin, async (req, res) => {
+    try {
+      const raw = req.body?.productSlug;
+      let productSlug: string | null;
+      if (raw === null || raw === undefined || raw === "") {
+        productSlug = null;
+      } else if (typeof raw === "string") {
+        productSlug = raw.trim() || null;
+      } else {
+        return res.status(400).json({ error: "productSlug må være en streng eller null" });
+      }
+      // Hvis en slug er gitt: valider at den faktisk finnes i katalogen
+      // så vi ikke linker mot tomme/typo-slugs som faller ut av
+      // storefront-aggregatet.
+      if (productSlug) {
+        const [hit] = await db.select({ slug: products.slug }).from(products).where(eq(products.slug, productSlug)).limit(1);
+        if (!hit) {
+          return res.status(400).json({ error: "Ukjent produkt-slug", slug: productSlug });
+        }
+      }
+      // Hent gammel slug før oppdatering så vi kan invalidere
+      // rating-cachen for begge produktene (Task #1052-cache).
+      const before = await storage.getProductReviewById(req.params.id);
+      const updated = await storage.linkReviewProduct(req.params.id, productSlug);
+      if (!updated) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      // Cachen i `getRatingAggregates` må refreshes både for det gamle
+      // og det nye produktet, ellers viser storefront stale stjerner i
+      // opp til 60 sekunder etter manuell tilknytning.
+      if (before?.productSlug && before.productSlug !== updated.productSlug) {
+        invalidateRatingAggregateCache(before.productSlug);
+      }
+      if (updated.productSlug) {
+        invalidateRatingAggregateCache(updated.productSlug);
+      } else if (!before?.productSlug) {
+        // Begge er null (bekreftet "ingen tilknytning") — ingenting å
+        // invalidere, raden var og blir utenfor aggregatet.
+      }
+      res.json(updated);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke lenke anmeldelse til produkt", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lenke anmeldelse til produkt" });
     }
   });
 

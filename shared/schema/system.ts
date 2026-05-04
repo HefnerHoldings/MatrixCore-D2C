@@ -103,6 +103,15 @@ export const productReviews = pgTable("product_reviews", {
   // orderId) kan fortsatt være NULL og inngår da ikke i per-produkt-
   // aggregatet.
   productSlug: text("product_slug"),
+  // Task #1057 — Når en moderator har sett på en anmeldelse uten
+  // `productSlug` og bevisst valgt "ingen tilknytning" (f.eks. fordi
+  // anmeldelsen ikke gjelder et katalog-produkt), settes denne til
+  // true. Det skiller "ikke vurdert ennå" fra "vurdert, ingen kobling"
+  // slik at admin-køen for manglende lenker ikke fortsetter å vise
+  // ferdig-vurderte rader. Når `productSlug` settes (manuelt eller
+  // automatisk) regnes også raden som vurdert, så filteret bare
+  // surfacer rader som faktisk trenger handling.
+  productLinkReviewed: boolean("product_link_reviewed").default(false).notNull(),
   customerEmail: text("customer_email").notNull(),
   customerName: text("customer_name").notNull(),
   rating: integer("rating").notNull(),
@@ -139,6 +148,7 @@ export const insertProductReviewSchema = createInsertSchema(productReviews).omit
   notHelpfulCount: true,
   rewardSent: true,
   rewardSentAt: true,
+  productLinkReviewed: true,
 });
 
 export type InsertProductReview = z.infer<typeof insertProductReviewSchema>;
