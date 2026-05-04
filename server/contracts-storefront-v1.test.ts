@@ -81,11 +81,25 @@ test("category, articleSummary, theme, capabilities — minimale roundtrips", ()
     id: "a1", slug: "a", title: "T", excerpt: null, publishedAt: null,
     featuredImageUrl: null, featuredImageAlt: null,
   });
-  theme.parse({
+  // Task #710 — theme skal kunne parses BÅDE uten og med portalBg/Card/Deep
+  // (alle valgfrie hex-strenger med null-fallback).
+  const minimalTheme = theme.parse({
     frontId: "f1", frontSlug: "f", frontName: "F",
     primaryColor: null, logoUrl: null, faviconUrl: null, fonts: null,
     brandingExtra: {},
   });
+  assert.equal(minimalTheme.portalBg, null);
+  assert.equal(minimalTheme.portalCard, null);
+  assert.equal(minimalTheme.portalCardDeep, null);
+  const lightTheme = theme.parse({
+    frontId: "f1", frontSlug: "f", frontName: "F",
+    primaryColor: "#D4AF37", logoUrl: null, faviconUrl: null, fonts: null,
+    portalBg: "#F7F6F2", portalCard: "#FFFFFF", portalCardDeep: "#EFEDE7",
+    brandingExtra: { portalBg: "#F7F6F2", portalCard: "#FFFFFF", portalCardDeep: "#EFEDE7" },
+  });
+  assert.equal(lightTheme.portalBg, "#F7F6F2");
+  assert.equal(lightTheme.portalCard, "#FFFFFF");
+  assert.equal(lightTheme.portalCardDeep, "#EFEDE7");
   // Task #487 + #537 — frontCapabilities skal kunne parses både uten
   // og med `disabledMessages`. Default-verdien er tom record.
   const minimal = frontCapabilities.parse({ frontId: "f1", frontSlug: "f", features: { reviews: true } });

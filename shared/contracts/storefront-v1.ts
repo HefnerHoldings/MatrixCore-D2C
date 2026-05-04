@@ -138,6 +138,10 @@ export const articleListResponse = z.object({
 export type ArticleListResponse = z.infer<typeof articleListResponse>;
 
 // Tema for fronten — frontend slår opp logo, farge og typografi her.
+//
+// Task #710 — `portalBg`/`portalCard`/`portalCardDeep` lar tenant
+// overstyre portalens shell-farger (lys/mørk/egendefinert). Alle tre er
+// nullable; portalen faller tilbake til default-mørk hvis de mangler.
 export const theme = z.object({
   frontId: uuid,
   frontSlug: slug,
@@ -149,6 +153,9 @@ export const theme = z.object({
     heading: z.string(),
     body: z.string(),
   }).nullable(),
+  portalBg: z.string().nullable().default(null),
+  portalCard: z.string().nullable().default(null),
+  portalCardDeep: z.string().nullable().default(null),
   brandingExtra: z.record(z.unknown()).default({}),
 });
 export type Theme = z.infer<typeof theme>;

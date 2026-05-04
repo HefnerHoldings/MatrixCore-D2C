@@ -619,6 +619,15 @@ export function registerStorefrontV1Routes(app: Express): void {
   });
 
   // GET /theme — frontens branding (logo, farge, fonter).
+  //
+  // Task #710 — Plukker også ut `portalBg`/`portalCard`/`portalCardDeep`
+  // fra `brandingExtra` (alle hex). Portal-bundlen setter dem som CSS-
+  // variabler hvis de finnes; ellers brukes default-mørk shell.
+  // Vi validerer hex-formatet her så portal-koden aldri trenger å
+  // forsvare seg mot rotete data.
+  const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+  const pickHex = (v: unknown): string | null =>
+    typeof v === "string" && HEX_RE.test(v) ? v : null;
   app.get(`${base}/theme`, async (req, res) => {
     const f = req.front?.front;
     if (!f) return notFound(res, "front_not_resolved");
@@ -631,6 +640,9 @@ export function registerStorefrontV1Routes(app: Express): void {
       logoUrl: f.logoUrl ?? null,
       faviconUrl: (branding.faviconUrl as string | undefined) ?? null,
       fonts: (branding.fonts as { heading: string; body: string } | undefined) ?? null,
+      portalBg:       pickHex(branding.portalBg),
+      portalCard:     pickHex(branding.portalCard),
+      portalCardDeep: pickHex(branding.portalCardDeep),
       brandingExtra: branding,
     };
     res.set("Cache-Control", "public, max-age=300");
