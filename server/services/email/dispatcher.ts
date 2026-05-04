@@ -45,6 +45,11 @@ export const DEFAULT_ENGINE_POLICIES: Record<string, "always" | "never" | "if_wo
   refund_receipt: "always",
   shipping_label_ready: "always",
   return_label_ready: "always",
+  // Task #631 — proaktive sporings-varsler. Sendes uavhengig av engine
+  // siden Woo ikke har tilsvarende live-sporings-trigger.
+  shipment_out_for_delivery: "always",
+  shipment_delivered: "always",
+  withdrawal_returned_at_warehouse: "always",
 };
 
 export interface EmailAttachment {

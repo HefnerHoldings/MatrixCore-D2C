@@ -28,6 +28,32 @@ import { desc } from "drizzle-orm";
 const TAG = "ShipmentService";
 
 /**
+ * Task #631 — fellesnavn for carrier-rendring i kunde-e-poster.
+ * Faller tilbake til "Posten" når carrier er ukjent slik at malene
+ * alltid har en lesbar verdi.
+ */
+export function carrierDisplayName(carrier: string | null | undefined): string {
+  const c = (carrier ?? "").toLowerCase();
+  if (c.includes("postnord")) return "PostNord";
+  if (c.includes("posten")) return "Posten";
+  if (c.includes("bring")) return "Bring";
+  if (c.includes("helthjem")) return "Helthjem";
+  return carrier && carrier.length > 0 ? carrier : "Posten";
+}
+
+/**
+ * Task #631 — bygg en kunde-vennlig sporings-URL basert på carrier.
+ * PostNord/Posten deler tracking-side; Bring har egen.
+ */
+export function buildTrackingUrl(carrier: string | null | undefined, trackingNumber: string): string {
+  const c = (carrier ?? "").toLowerCase();
+  if (c.includes("posten") || c.includes("postnord")) {
+    return `https://sporing.posten.no/sporing?KOLLINUMMER=${encodeURIComponent(trackingNumber)}`;
+  }
+  return `https://tracking.bring.no/tracking/${encodeURIComponent(trackingNumber)}`;
+}
+
+/**
  * Task #615 — deterministisk fingerprint for tracking-events som
  * mangler stabil rawId fra carrier (f.eks. Bring v2 returnerer ikke
  * id pr. event). Brukes som rawId slik at UNIQUE-indeksen
@@ -446,9 +472,10 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
   // Persister normaliserte events (best-effort — feiler vi her må vi
   // ikke rulle tilbake JSONB-oppdateringen, og dedup-uniqueIndex tar
   // race-conditions hvis to pollere kjører samtidig).
+  let persistedNewTypes = new Set<string>();
   if (newEvents.length > 0) {
     try {
-      await db.insert(shipmentTrackingEvents).values(newEvents.map((ev) => ({
+      const inserted = await db.insert(shipmentTrackingEvents).values(newEvents.map((ev) => ({
         subjectType: "shipment",
         subjectId: ship.id,
         carrier,
@@ -459,9 +486,51 @@ export async function appendTrackingEvents(args: AppendTrackingArgs): Promise<Sh
         description: ev.description ?? null,
         rawId: ev.rawId,
         raw: ev.raw ?? null,
-      }))).onConflictDoNothing();
+      }))).onConflictDoNothing().returning({ type: shipmentTrackingEvents.type });
+      // Bruk DB-bekreftede inserts som sannhet for hva som er "nytt" —
+      // unngår at en JSONB-only ny event (uten DB-insert pga. race med
+      // annen poller) trigger duplikate varsler.
+      persistedNewTypes = new Set(inserted.map((r) => r.type));
     } catch (err: unknown) {
       logger.warn(TAG, "shipment_tracking_events insert failed", { shipmentId: ship.id, error: String(err) });
+    }
+  }
+
+  // Task #631 — proaktive sporings-varsler. Sender e-post til kunden
+  // når carrier rapporterer 'out_for_delivery' eller 'delivered'.
+  // Idempotent via UNIQUE(orderId, kind) i email_outbox så vi kan
+  // trygt kalle igjen uten å duplisere — best-effort, vi feiler ikke
+  // tracking-flyten hvis e-posten ikke går igjennom.
+  if (persistedNewTypes.size > 0) {
+    const trackingNumber = updated.trackingNumber ?? ship.trackingNumber ?? "";
+    const carrierName = carrierDisplayName(carrier);
+    const trackingUrl = trackingNumber ? buildTrackingUrl(carrier, trackingNumber) : "";
+    const baseVars: Record<string, string> = {
+      trackingNumber,
+      trackingUrl,
+      carrierName,
+    };
+    if (persistedNewTypes.has("out_for_delivery")) {
+      try {
+        await sendOrderEmail({
+          kind: "shipment_out_for_delivery",
+          orderId: ship.orderId,
+          variables: baseVars,
+        });
+      } catch (err: unknown) {
+        logger.warn(TAG, "shipment_out_for_delivery email failed", { orderId: ship.orderId, error: String(err) });
+      }
+    }
+    if (persistedNewTypes.has("delivered")) {
+      try {
+        await sendOrderEmail({
+          kind: "shipment_delivered",
+          orderId: ship.orderId,
+          variables: baseVars,
+        });
+      } catch (err: unknown) {
+        logger.warn(TAG, "shipment_delivered email failed", { orderId: ship.orderId, error: String(err) });
+      }
     }
   }
 
