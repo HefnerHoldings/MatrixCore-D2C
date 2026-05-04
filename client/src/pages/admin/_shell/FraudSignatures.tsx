@@ -10,6 +10,7 @@
 // kjøres først som dry-run slik at brukeren ser hva som vil skje.
 import { useEffect, useMemo, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, Card, ACCENTS } from "./_shell";
+import { HubTabs, SVINDEL_HUB_TABS } from "./HubTabs";
 import {
   usePendingPromotionSignatures,
   useBulkLabelSignaturesMutation,
@@ -19,7 +20,7 @@ import {
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("fraud-signatures");
+const nav = nettbutikkNav("svindel");
 
 interface BehaviorSignature {
   id: string;
@@ -162,12 +163,13 @@ export default function FraudSignatures() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Risiko", "Signaturer"]}
+      pageCrumbs={["Nettbutikk", "Svindel & risiko", "Signaturer"]}
       pageTitle="Adferds-signaturer"
       pageSubtitle="Aktive, kandidater og pensjonerte mønstre — bekreft eller pensjoner for å justere stoppkraft."
       nav={nav}
       accent={accent}
     >
+      <HubTabs activeId="fraud-signatures" tabs={SVINDEL_HUB_TABS} />
       <div className="space-y-4" data-testid="page-fraud-signatures">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <KpiCard accent={accent} label="Aktive signaturer" value={String(stats.active)} testId="kpi-sig-active" />

@@ -62,3 +62,26 @@ export const ABO_HUB_TABS: HubTab[] = [
   { id: "abo-kampanjer", label: "Abo-kampanjer", href: "/admin/nettbutikk/abo-kampanjer" },
   { id: "abo-planer", label: "Abo-planer", href: "/admin/nettbutikk/abo-planer" },
 ];
+
+// Task #966 Fase 2 — Svindel-hub samler tidligere "Svindel-senter" (SALG) +
+// "Review-kø" + "Adferds-profiler" + "Signaturer" (RISIKO).
+export const SVINDEL_HUB_TABS: HubTab[] = [
+  { id: "svindel", label: "Svindel-senter", href: "/admin/nettbutikk/svindel" },
+  { id: "review", label: "Review-kø", href: "/admin/nettbutikk/review" },
+  { id: "fraud-profiles", label: "Adferds-profiler", href: "/admin/nettbutikk/fraud-profiles" },
+  { id: "fraud-signatures", label: "Signaturer", href: "/admin/nettbutikk/fraud-signatures" },
+];
+
+// Task #966 Fase 2 — Avstemming-hub samler PSP-avstemming + Bank-matching.
+export const AVSTEMMING_HUB_TABS: HubTab[] = [
+  { id: "avstemming", label: "PSP-avstemming", href: "/admin/nettbutikk/avstemming" },
+  { id: "regnskap-import", label: "Bank-matching", href: "/admin/nettbutikk/regnskap-import" },
+];
+
+// Task #966 Fase 2 — Lager-hub samler Lager + Innkjøps-ordrer + Pris-import.
+// Bundles & kit forblir egen rad (produkt-konstruksjon, ikke forsyning).
+export const LAGER_HUB_TABS: HubTab[] = [
+  { id: "lager", label: "Lager", href: "/admin/nettbutikk/lager" },
+  { id: "innkjop", label: "Innkjøps-ordrer", href: "/admin/nettbutikk/innkjop" },
+  { id: "pris-import", label: "Pris-import", href: "/admin/nettbutikk/pris-import" },
+];

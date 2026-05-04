@@ -127,28 +127,29 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
     },
     {
       label: "SALG",
-      // Task #966 — IA-rydding: Refusjoner, gavekort-saldo og abo-kampanjer/-planer
-      // er ikke lenger egne sidebar-rader. De er flyttet inn som faner i sine
-      // respektive hubs (Ordre, Rabatter & gavekort, Abonnementer) for å gi
-      // færre, mer logiske inngangspunkter. Selve sidene/URL-ene består.
+      // Task #966 — IA-rydding (Fase 1+2):
+      // - Refusjoner, gavekort-saldo og abo-kampanjer/-planer er flyttet inn
+      //   som faner i Ordre/Rabatter/Abonnementer-hubs.
+      // - Svindel-senter er konsolidert med Review-kø/Adferds-profiler/
+      //   Signaturer (tidligere RISIKO-seksjon) til "Svindel & risiko".
+      // Selve sidene/URL-ene består.
       items: [
         { id: "ordre",    label: "Ordre",                icon: <span>$</span>, active: isActive("ordre") },
         { id: "tilbud",   label: "Tilbud / Drafts",      icon: <span>✎</span>, active: isActive("tilbud") },
         { id: "prislister", label: "Prislister (B2B)",   icon: <span>≡</span>, active: isActive("prislister") },
         { id: "abo",      label: "Abonnementer",         icon: <span>↻</span>, active: isActive("abo") },
-        { id: "svindel",  label: "Svindel-senter",       icon: <span>◔</span>, active: isActive("svindel") },
+        { id: "svindel",  label: "Svindel & risiko",     icon: <span>◔</span>, active: isActive("svindel") },
         { id: "rabatt",   label: "Rabatter & gavekort",  icon: <span>%</span>, active: isActive("rabatt") },
       ],
     },
     {
       label: "KATALOG",
+      // Task #966 Fase 2 — Lager + Innkjøps-ordrer + Pris-import samlet til
+      // én "Lager"-rad. Bundles & kit forblir (produkt-konstruksjon).
       items: [
         { id: "prod",     label: "Produkter",          icon: <span>▣</span>, active: isActive("prod") },
         { id: "lager",    label: "Lager",              icon: <span>▦</span>, active: isActive("lager") },
-        // Task #450 — innkjøp + bundles + bulk-pris.
-        { id: "innkjop",  label: "Innkjøps-ordrer",    icon: <span>⊞</span>, active: isActive("innkjop") },
         { id: "bundles",  label: "Bundles & kit",      icon: <span>◇</span>, active: isActive("bundles") },
-        { id: "pris-import", label: "Pris-import",     icon: <span>↧</span>, active: isActive("pris-import") },
         { id: "anm",      label: "Anmeldelser",        icon: <span>★</span>, active: isActive("anm") },
       ],
     },
@@ -170,12 +171,12 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
     },
     {
       label: "ØKONOMI",
+      // Task #966 Fase 2 — Bank-matching + PSP-avstemming samlet til
+      // én "Avstemming"-rad. Standard-fane = PSP-avstemming.
       items: [
         { id: "fakturaer", label: "Fakturaer",  icon: <span>¶</span>, active: isActive("fakturaer") },
         { id: "regnskap",  label: "Regnskap",   icon: <span>∑</span>, active: isActive("regnskap") },
-        { id: "regnskap-import", label: "Bank-matching", icon: <span>≈</span>, active: isActive("regnskap-import") },
-        // Task #447 — finans-avstemming og tviste-innboks
-        { id: "avstemming", label: "PSP-avstemming", icon: <span>⇌</span>, active: isActive("avstemming") },
+        { id: "avstemming", label: "Avstemming", icon: <span>⇌</span>, active: isActive("avstemming") },
         { id: "tvister",    label: "Tvister",        icon: <span>⚖</span>, active: isActive("tvister") },
         { id: "inkasso",   label: "Inkasso",    icon: <span>!</span>, active: isActive("inkasso") },
         { id: "mva-land",  label: "MVA per land", icon: <span>◌</span>, active: isActive("mva-land") },
@@ -183,15 +184,8 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
         { id: "bnpl",      label: "Delbetaling og senere", icon: <span>≑</span>, active: isActive("bnpl") },
       ],
     },
-    {
-      label: "RISIKO",
-      items: [
-        { id: "review", label: "Review-kø", icon: <span>◔</span>, active: isActive("review") },
-        // Task #301 — adferdsmotor
-        { id: "fraud-profiles", label: "Adferds-profiler", icon: <span>◉</span>, active: isActive("fraud-profiles") },
-        { id: "fraud-signatures", label: "Signaturer", icon: <span>※</span>, active: isActive("fraud-signatures") },
-      ],
-    },
+    // Task #966 Fase 2 — RISIKO-seksjonen er fjernet. Review-kø, Adferds-
+    // profiler og Signaturer er nå faner under "Svindel & risiko" i SALG.
   ];
 }
 

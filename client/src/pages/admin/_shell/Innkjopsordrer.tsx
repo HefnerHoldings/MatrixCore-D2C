@@ -7,10 +7,11 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, Card, StatusPill, ACCENTS } from "./_shell";
+import { HubTabs, LAGER_HUB_TABS } from "./HubTabs";
 import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("innkjop");
+const nav = nettbutikkNav("lager");
 
 interface POLine {
   id: string;
@@ -323,7 +324,7 @@ export default function Innkjopsordrer() {
         activeHub="nettbutikk"
         brand="Royal Tan"
         productName="MATRIX"
-        pageCrumbs={["Nettbutikk", "Innkjøps-ordrer"]}
+        pageCrumbs={["Nettbutikk", "Lager", "Innkjøps-ordrer"]}
         pageTitle="Innkjøps-ordrer"
         pageSubtitle="Innkjøp mot leverandører — opprett, send og motta varer som oppdaterer lager"
         nav={nav}
@@ -336,6 +337,7 @@ export default function Innkjopsordrer() {
           >+ Ny innkjøpsordre</button>
         }
       >
+        <HubTabs activeId="innkjop" tabs={LAGER_HUB_TABS} />
         <div className="grid grid-cols-4 gap-4">
           <KpiCard accent={accent} label="TOTALT" value={String(counts.total)} sub="alle ordrer" delta="" deltaTone="neutral" icon="⊞" />
           <KpiCard accent={accent} label="UTKAST" value={String(counts.draft)} sub="ikke sendt" delta={counts.draft > 0 ? "krever oppfølging" : "ingen"} deltaTone="neutral" icon="✎" />
