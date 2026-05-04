@@ -204,17 +204,22 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     affiliates: { kind: "hubPage", hub: "marked", page: "affiliates" },
   },
   koblinger: {
-    // Alle interne nav-id-er navigerer til /admin/koblinger/<page> som rendrer
-    // KoblingerHub. Hub-en leser :page-segmentet og setter aktiv intern tab
-    // via TAB_ALIAS — inkl. webhooks / apinokler / synclog som rendrer
-    // Webhooks/ApiNokler/SyncLogg EMBEDDED inline i samme NerveShell.
-    // Når brukeren allerede er inne i KoblingerHub fanger den lokale
-    // NerveNavSelectProvider id-en først og bytter tab uten URL-endring.
+    // Hver entry her speiler en id som faktisk emittes fra koblinger-sidebaren
+    // (`koblingerNav` i `_shell.tsx`). Når brukeren klikker en sidebar-rad
+    // sender NerveShell id-en gjennom `useAdminNavSelect`, som slår opp her
+    // og setter URL-en. Når brukeren allerede er inne i KoblingerHub fanger
+    // den lokale `NerveNavSelectProvider` id-en først og bytter intern tab
+    // uten URL-endring.
+    //
+    // Task #705 + #714 — De interne fane-sluggene (`butikker`, `landings`,
+    // `kanaler`, `import`, `webhooks`, `apinokler`, `synclog`,
+    // `koblinger-helse-feil`) ligger IKKE her lenger fordi de ble fjernet
+    // fra sidebaren i Task #705. Bookmarks som `/admin/koblinger/webhooks`
+    // virker fortsatt — wouter-routen i `_routes.ts` mapper page-slugen
+    // direkte til `KoblingerHub`, som leser slug fra URL-en og åpner riktig
+    // fane. navBridge er kun i loop-en for sidebar-/palette-klikk, ikke for
+    // direkte URL-navigasjon.
     oversikt: { kind: "hub", hub: "koblinger" },
-    butikker: { kind: "hubPage", hub: "koblinger", page: "butikker" },
-    landings: { kind: "hubPage", hub: "koblinger", page: "landings" },
-    kanaler: { kind: "hubPage", hub: "koblinger", page: "kanaler" },
-    import: { kind: "hubPage", hub: "koblinger", page: "import" },
     // Standalone-sider — ikke embedded som tabs i KoblingerHub.
     tracking: { kind: "hubPage", hub: "koblinger", page: "tracking" },
     feil: { kind: "hubPage", hub: "koblinger", page: "feil" },
@@ -224,9 +229,6 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     ga4: { kind: "hubPage", hub: "koblinger", page: "ga4" },
     // Task #704 — Tracking-konfig-veiviser (standalone-side).
     "tracking-veiviser": { kind: "hubPage", hub: "koblinger", page: "tracking-veiviser" },
-    webhooks: { kind: "hubPage", hub: "koblinger", page: "webhooks" },
-    apinokler: { kind: "hubPage", hub: "koblinger", page: "apinokler" },
-    synclog: { kind: "hubPage", hub: "koblinger", page: "synclog" },
     // Task #260 — Webhook-replay-side. 3-segments-rute
     // /admin/koblinger/betalinger/replay rendrer WebhookReplay.
     "betalinger/replay": { kind: "hubPage", hub: "koblinger", page: "betalinger/replay" },
