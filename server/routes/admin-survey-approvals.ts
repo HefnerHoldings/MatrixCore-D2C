@@ -31,6 +31,7 @@ import {
   SUPPORT_FOLLOWUP_RESOLUTION_LABELS,
 } from "@shared/schema";
 import { sendCustomerPortalEmail, sendGenericEmail } from "../email";
+import { sendGenericSms } from "../sms";
 import { ensureSurveyOfferTables } from "../services/survey-offers-ensure";
 import { logApprovalAudit } from "../services/survey-offers-service";
 import { issueGiftCard } from "../services/gift-card-balance-service";
@@ -69,14 +70,31 @@ const SUPPORT_REPLY_TEMPLATES = [
   "portal_alert",
   "support_freeform_reply",
 ] as const;
+// Task #884 — SMS-svar støttes som alternativ kanal til e-post i negativ-
+// svar-køen. SMS bruker alltid fritekst (bodyOverride), ettersom vi ikke
+// har et template-system for SMS som speiler e-postmalene. Mottakeren
+// hentes fra survey_invitations.customer_phone, med offer.customer_phone
+// som fallback.
 const replyBody = z
   .object({
+    channel: z.enum(["email", "sms"]).default("email"),
     templateType: z.string().min(1).max(120).default("survey_followup_negative"),
     variables: z.record(z.string(), z.string().max(2000)).default({}),
     subjectOverride: z.string().min(1).max(200).optional(),
     bodyOverride: z.string().min(1).max(8000).optional(),
   })
   .superRefine((val, ctx) => {
+    if (val.channel === "sms") {
+      // SMS krever en faktisk meldingstekst.
+      if (!val.bodyOverride || val.bodyOverride.trim().length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["bodyOverride"],
+          message: "SMS-svar krever en meldingstekst (bodyOverride).",
+        });
+      }
+      return;
+    }
     const isFreeform = !!(val.bodyOverride && val.subjectOverride);
     if (!isFreeform && !SUPPORT_REPLY_TEMPLATES.includes(val.templateType as (typeof SUPPORT_REPLY_TEMPLATES)[number])) {
       ctx.addIssue({
@@ -507,17 +525,73 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
         .limit(1);
       if (!response) return res.status(404).json({ error: "response_missing" });
       let recipientEmail: string | null = null;
+      let recipientPhone: string | null = null;
       if (response.invitationId) {
         const [inv] = await db
-          .select({ email: surveyInvitations.customerEmail })
+          .select({
+            email: surveyInvitations.customerEmail,
+            phone: surveyInvitations.customerPhone,
+          })
           .from(surveyInvitations)
           .where(eq(surveyInvitations.id, response.invitationId))
           .limit(1);
         recipientEmail = inv?.email ?? null;
+        recipientPhone = inv?.phone ?? null;
       }
-      if (!recipientEmail) return res.status(400).json({ error: "mangler_kunde_epost" });
+      // Task #884 — fallback til offer.customerPhone hvis invitasjonen
+      // ikke har telefon. Mange kunder oppgir kun telefon i undersøkelsen.
+      if (!recipientPhone && row.offerId) {
+        const [offerRow] = await db
+          .select({ phone: surveyOpenOffers.customerPhone, email: surveyOpenOffers.customerEmail })
+          .from(surveyOpenOffers)
+          .where(eq(surveyOpenOffers.id, row.offerId))
+          .limit(1);
+        if (!recipientPhone) recipientPhone = offerRow?.phone ?? null;
+        if (!recipientEmail) recipientEmail = offerRow?.email ?? null;
+      }
 
       const session = sessionOf(req);
+
+      // Task #884 — SMS-grenen: send via Twilio og logg til
+      // communication_logs (channel=sms). sendGenericSms logger selv med
+      // riktig relatedEntityType/relatedEntityId, så vi unngår dobbel-
+      // logging i Kunde-Hub-tidslinjen.
+      if (body.channel === "sms") {
+        if (!recipientPhone) return res.status(400).json({ error: "mangler_kunde_telefon" });
+        let sentOk = false;
+        let sendError: string | null = null;
+        try {
+          const r = await sendGenericSms({
+            to: recipientPhone,
+            body: body.bodyOverride!,
+            type: "survey_negative_followup_sms",
+            relatedEntityType: "survey_response",
+            relatedEntityId: response.id,
+            frontId: row.frontId,
+          });
+          sentOk = r.ok;
+          if (!r.ok) sendError = r.error ?? "ukjent feil";
+        } catch (e) {
+          sendError = String(e);
+          logger.warn(TAG, "sms reply send failed", { e: String(e) });
+        }
+        await logApprovalAudit({
+          queueId: row.id,
+          actorId: session.userId ?? null,
+          actorName: null,
+          action: "support_reply",
+          details: {
+            channel: "sms",
+            recipientPhone,
+            sentOk,
+            error: sendError,
+          },
+        });
+        return res.json({ ok: true, sentOk, channel: "sms", recipientPhone, error: sendError });
+      }
+
+      if (!recipientEmail) return res.status(400).json({ error: "mangler_kunde_epost" });
+
       const useFreeText = !!(body.bodyOverride && body.subjectOverride);
       let sentOk = false;
 
@@ -602,13 +676,14 @@ export function registerAdminSurveyApprovalRoutes(app: Express): void {
         actorName: null,
         action: "support_reply",
         details: {
+          channel: "email",
           templateType: useFreeText ? "support_freeform_reply" : body.templateType,
           recipientEmail,
           sentOk,
         },
       });
 
-      res.json({ ok: true, sentOk, recipientEmail });
+      res.json({ ok: true, sentOk, channel: "email", recipientEmail });
     } catch (e) {
       if (e instanceof z.ZodError) return res.status(400).json({ error: "invalid", issues: e.issues });
       logger.error(TAG, "reply feilet", { e: String(e) });

@@ -68,7 +68,7 @@ interface OfferDetail {
   // Task #858 — kun satt for support_followup-rader.
   response: SurveyResponseRow | null;
   survey: { id: string; title?: string } | null;
-  invitation: { customerEmail: string | null; customerName: string | null } | null;
+  invitation: { customerEmail: string | null; customerName: string | null; customerPhone: string | null } | null;
   questionLabels: Record<string, string> | null;
   communications: CommunicationLogRow[];
 }
@@ -122,6 +122,9 @@ export default function GodkjenningsKo(): JSX.Element {
   const [rejectComment, setRejectComment] = useState("");
 
   // Task #858 — state for svar-panel og lukkings-skjema (support-fanen).
+  // Task #884 — `replyChannel` velger e-post (mal eller fritekst) eller SMS
+  // (alltid fritekst) som leveringskanal for svaret.
+  const [replyChannel, setReplyChannel] = useState<"email" | "sms">("email");
   const [replyMode, setReplyMode] = useState<"template" | "freeform">("template");
   const [replyTemplate, setReplyTemplate] = useState("survey_followup_negative");
   const [replyFirstName, setReplyFirstName] = useState("");
@@ -129,6 +132,7 @@ export default function GodkjenningsKo(): JSX.Element {
   const [replySupportEmail, setReplySupportEmail] = useState("");
   const [replySubject, setReplySubject] = useState("");
   const [replyBody, setReplyBody] = useState("");
+  const [replySmsBody, setReplySmsBody] = useState("");
   const [replyBusy, setReplyBusy] = useState(false);
   const [replyMessage, setReplyMessage] = useState<string | null>(null);
   const [resolveOpen, setResolveOpen] = useState(false);
@@ -231,37 +235,59 @@ export default function GodkjenningsKo(): JSX.Element {
   }
 
   // Task #858 — send svar til kunden (mal eller fritekst).
+  // Task #884 — utvidet med SMS som alternativ kanal (alltid fritekst).
   async function submitReply() {
     if (!detail) return;
     setReplyBusy(true);
     setReplyMessage(null);
     try {
-      const body = replyMode === "freeform"
-        ? {
-            templateType: "support_freeform_reply",
-            variables: { firstName: replyFirstName },
-            subjectOverride: replySubject,
-            bodyOverride: replyBody,
-          }
-        : {
-            templateType: replyTemplate,
-            variables: {
-              firstName: replyFirstName,
-              supportPhone: replySupportPhone,
-              supportEmail: replySupportEmail,
-            },
-          };
-      const res = await api<{ ok: boolean; sentOk: boolean; recipientEmail: string }>(
+      let body: Record<string, unknown>;
+      if (replyChannel === "sms") {
+        body = {
+          channel: "sms",
+          bodyOverride: replySmsBody,
+        };
+      } else if (replyMode === "freeform") {
+        body = {
+          channel: "email",
+          templateType: "support_freeform_reply",
+          variables: { firstName: replyFirstName },
+          subjectOverride: replySubject,
+          bodyOverride: replyBody,
+        };
+      } else {
+        body = {
+          channel: "email",
+          templateType: replyTemplate,
+          variables: {
+            firstName: replyFirstName,
+            supportPhone: replySupportPhone,
+            supportEmail: replySupportEmail,
+          },
+        };
+      }
+      const res = await api<{
+        ok: boolean;
+        sentOk: boolean;
+        channel?: "email" | "sms";
+        recipientEmail?: string;
+        recipientPhone?: string;
+        error?: string | null;
+      }>(
         `/api/admin/survey-approval-queue/${detail.row.id}/reply`,
         { method: "POST", body: JSON.stringify(body) },
       );
+      const channel = res.channel ?? replyChannel;
+      const recipient = channel === "sms" ? res.recipientPhone : res.recipientEmail;
+      const channelLabel = channel === "sms" ? "SMS" : "E-post";
       setReplyMessage(
         res.sentOk
-          ? `Svar sendt til ${res.recipientEmail}.`
-          : `Logget i utboks (Resend rapporterte feil for ${res.recipientEmail}).`,
+          ? `${channelLabel} sendt til ${recipient ?? "kunden"}.`
+          : `Logget i utboks — ${channelLabel.toLowerCase()}-utsending feilet${res.error ? ` (${res.error})` : ""} for ${recipient ?? "kunden"}.`,
       );
       setReplySubject("");
       setReplyBody("");
+      setReplySmsBody("");
       setVersion((v) => v + 1);
     } catch (e) { setError(String(e)); }
     finally { setReplyBusy(false); }
@@ -473,19 +499,60 @@ export default function GodkjenningsKo(): JSX.Element {
                     </div>
                   )}
 
-                  {detail.row.status === "pending" && (
+                  {detail.row.status === "pending" && (() => {
+                    // Task #884 — finn telefon-mottaker (invitasjon → offer
+                    // som backup) og deaktiver SMS-knappen hvis ingen finnes.
+                    const recipientPhone =
+                      detail.invitation?.customerPhone ?? detail.offer?.customerPhone ?? null;
+                    const recipientEmail =
+                      detail.invitation?.customerEmail ?? detail.offer?.customerEmail ?? null;
+                    const smsDisabled = !recipientPhone;
+                    const sendDisabled =
+                      replyBusy ||
+                      (replyChannel === "sms" && (smsDisabled || !replySmsBody.trim())) ||
+                      (replyChannel === "email" && replyMode === "freeform" && (!replySubject || !replyBody));
+                    return (
                     <div style={{ marginBottom: 12, padding: 12, background: "#eef2ff", border: "1px solid #c7d2fe", borderRadius: 6 }} data-testid="panel-support-reply">
                       <div style={{ fontWeight: 600, marginBottom: 8 }}>Send svar til kunden</div>
-                      <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+
+                      {/* Task #884 — kanal-velger: e-post eller SMS. */}
+                      <div style={{ display: "flex", gap: 12, marginBottom: 10 }}>
                         <label style={{ fontSize: "0.85rem" }}>
-                          <input type="radio" data-testid="radio-reply-template" checked={replyMode === "template"} onChange={() => setReplyMode("template")} /> Mal
+                          <input type="radio" data-testid="radio-channel-email"
+                            checked={replyChannel === "email"}
+                            onChange={() => setReplyChannel("email")} /> E-post {recipientEmail ? `(${recipientEmail})` : "(mangler)"}
                         </label>
-                        <label style={{ fontSize: "0.85rem" }}>
-                          <input type="radio" data-testid="radio-reply-freeform" checked={replyMode === "freeform"} onChange={() => setReplyMode("freeform")} /> Fritekst
+                        <label style={{ fontSize: "0.85rem", color: smsDisabled ? "#94a3b8" : undefined }}>
+                          <input type="radio" data-testid="radio-channel-sms"
+                            checked={replyChannel === "sms"}
+                            disabled={smsDisabled}
+                            onChange={() => setReplyChannel("sms")} /> SMS {recipientPhone ? `(${recipientPhone})` : "(mangler telefonnummer)"}
                         </label>
                       </div>
 
-                      {replyMode === "template" ? (
+                      {replyChannel === "email" && (
+                        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                          <label style={{ fontSize: "0.85rem" }}>
+                            <input type="radio" data-testid="radio-reply-template" checked={replyMode === "template"} onChange={() => setReplyMode("template")} /> Mal
+                          </label>
+                          <label style={{ fontSize: "0.85rem" }}>
+                            <input type="radio" data-testid="radio-reply-freeform" checked={replyMode === "freeform"} onChange={() => setReplyMode("freeform")} /> Fritekst
+                          </label>
+                        </div>
+                      )}
+
+                      {replyChannel === "sms" ? (
+                        <>
+                          <label style={{ display: "block", fontSize: "0.8rem", marginBottom: 4 }}>SMS-melding</label>
+                          <textarea data-testid="textarea-reply-sms" value={replySmsBody}
+                            onChange={(e) => setReplySmsBody(e.target.value)} rows={4}
+                            placeholder="Skriv en kort SMS — husk at lange meldinger deles i flere segmenter."
+                            style={{ width: "100%", padding: 6, marginBottom: 4, border: "1px solid #ccc", borderRadius: 4 }} />
+                          <div style={{ fontSize: "0.75rem", color: "#475569", marginBottom: 8 }} data-testid="text-sms-counter">
+                            {replySmsBody.length} tegn · ca. {Math.max(1, Math.ceil(replySmsBody.length / 160))} segment(er)
+                          </div>
+                        </>
+                      ) : replyMode === "template" ? (
                         <>
                           <label style={{ display: "block", fontSize: "0.8rem", marginBottom: 4 }}>Mal-type</label>
                           <select data-testid="select-template-type" value={replyTemplate}
@@ -528,9 +595,9 @@ export default function GodkjenningsKo(): JSX.Element {
                       )}
 
                       <button type="button" data-testid="button-send-reply" onClick={submitReply}
-                        disabled={replyBusy || (replyMode === "freeform" && (!replySubject || !replyBody))}
-                        style={{ padding: "8px 16px", background: replyBusy ? "#a3a3a3" : "#1d4ed8", color: "white", border: "none", borderRadius: 4 }}>
-                        {replyBusy ? "Sender …" : "Send svar"}
+                        disabled={sendDisabled}
+                        style={{ padding: "8px 16px", background: sendDisabled ? "#a3a3a3" : "#1d4ed8", color: "white", border: "none", borderRadius: 4 }}>
+                        {replyBusy ? "Sender …" : replyChannel === "sms" ? "Send SMS" : "Send svar"}
                       </button>
                       {replyMessage && (
                         <div style={{ marginTop: 8, fontSize: "0.85rem", color: "#1d4ed8" }} data-testid="text-reply-status">
@@ -538,7 +605,8 @@ export default function GodkjenningsKo(): JSX.Element {
                         </div>
                       )}
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {detail.row.status === "pending" && (
                     <div style={{ padding: 12, background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 6 }}>
