@@ -374,6 +374,9 @@ async function runDailyTasks(): Promise<void> {
     // Task #885 — varsler support proaktivt når en negativ-svar-sak
     // (support_followup) går over 7-dagers-SLA. Idempotent per kø-rad.
     const { processSupportFollowupSlaAlerts } = await import("./support-followup-sla-alerts");
+    // Task #848 — påminnelser 30 og 7 dager før gavekort utløper.
+    // Idempotent per (kort, terskel) via metadata.expiryReminders-markør.
+    const { processGiftCardExpiryReminders } = await import("./gift-card-expiry-reminders");
     // Task #821 — daglig ECB-kursoppdatering for multi-valuta.
     const { syncEcbRates } = await import("../services/currency-service");
     // Task #847 — nattlig auto-utløp av gavekort. `markExpiredGiftCards`
@@ -422,6 +425,7 @@ async function runDailyTasks(): Promise<void> {
       processVitaPuraSurveyTrigger(),
       processVitaPuraSurveyReminders(),
       processSupportFollowupSlaAlerts(),
+      processGiftCardExpiryReminders(),
       syncEcbRates(),
       expireGiftCardsTask,
       incomeForecastTask,
@@ -453,6 +457,7 @@ async function runDailyTasks(): Promise<void> {
       "VitaPuraSurveyTrigger",
       "VitaPuraSurveyReminder",
       "SupportFollowupSlaAlerts",
+      "GiftCardExpiryReminders",
       "EcbRateSync",
       "GiftCardExpiry",
       "IncomeForecast",

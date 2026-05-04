@@ -1524,3 +1524,14 @@ Bygget oppå Vita Pura-undersøkelsen (#845) for å gi eier full innsikt + lukke
 - INNSIKT-nav-element + `tilfredshets-rapport`-rute lagt til i `HUB_ROUTES.marked.pages`.
 
 **Tester:** `server/routes/admin-survey-report.test.ts` — 12 tester (twoProportionZ ved like/ulike proporsjoner, aggregateReportTotals KPI/sentiment/NPS/belønninger, buildSubjectVariantBreakdown baseline-valg + default-fallback, csvEscape/rowsToCsv quoting). Alle grønne. Plukkes opp av `bash scripts/run-tests.sh`.
+
+## Task #848 — Påminnelses-eposter for utløp av gavekort (Mai 2026)
+
+Sender automatisk påminnelse til kunden når et gavekort nærmer seg utløp ved to terskler: **30 dager** og **7 dager**. Bruker eksisterende Resend-integrasjon og respekterer per-front avsender-konfig.
+
+**Backend:**
+- `server/services/gift-card-email.ts` — ny `sendGiftCardExpiryReminderEmail({ card, recipientEmail, thresholdDays })`. Lokal helper `resolveFromAddress(frontId)` slår opp `resolveFrontById` → `ctx.emailSender` (`fromName`/`fromEmail`); fallback til default Resend-credentials hvis fronten ikke har egen avsender.
+- `server/scheduler/gift-card-expiry-reminders.ts` (NY) — `processGiftCardExpiryReminders(now, { sender? })` skanner `gift_cards` per terskel for `status='active'`, `current_balance_ore > 0`, `expires_at ∈ [now+Nd, now+(N+1)d)`. Mottaker-resolusjon: først `card.recipientEmail`, deretter fallback til `customers.email` via `customerId`. **Idempotens** lagres i `gift_cards.metadata.expiryReminders["30d"|"7d"]` (ISO-tidsstempel) via atomisk `jsonb_set` + `jsonb_build_object`-merge — markøren skrives **kun etter vellykket sending** slik at en midlertidig Resend-feil prøves på nytt neste pass. Sender-funksjonen kan injiseres for testbarhet (default = `sendGiftCardExpiryReminderEmail`).
+- `server/scheduler/index.ts` — `GiftCardExpiryReminders` lagt til i `runDailyTasks()` `Promise.allSettled`-listen og navne-arrayet (logges sammen med øvrige daglige jobber).
+
+**Tester:** `server/scheduler/gift-card-expiry-reminders.test.ts` — 6 node:test-tester (30d-vindu pickup, idempotens på andre pass, no-recipient skip + markør, separat 7d-vindu, exhausted/zero-balance hopp-over, customers.email-fallback). Stubber sender via `processGiftCardExpiryReminders(now, { sender })` for å unngå Resend-treff. Plukkes opp av `bash scripts/run-tests.sh`.
