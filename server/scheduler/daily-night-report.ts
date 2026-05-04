@@ -412,30 +412,14 @@ async function aggregateForFront(
     }
   }
 
-  // 4) Lav lager: aggreges per front via warehouses.front_id (Task #717).
-  //    Lager på warehouses uten front_id arves til default-fronten for å
-  //    være bakoverkompatibelt. Aggregerer på SKU-nivå.
-  {
-    const lowStock = await db.execute(sql`
-      SELECT s.sku AS sku, SUM(s.quantity)::int AS qty
-      FROM stock_per_warehouse s
-      JOIN warehouses w ON w.id = s.warehouse_id
-      WHERE (w.front_id = ${frontId})
-         OR (w.front_id IS NULL AND ${isDefaultFront})
-      GROUP BY s.sku
-      HAVING SUM(s.quantity) <= 5
-      LIMIT 10
-    `);
-    type LowStockRow = { sku: string; qty: number };
-    const lowList = lowStock.rows as LowStockRow[];
-    if (lowList.length > 0) {
-      alerts.push({
-        kind: "stock",
-        title: `${lowList.length} SKU med lav lagerbeholdning (≤ 5)`,
-        detail: lowList.slice(0, 5).map((r) => `${r.sku}: ${r.qty}`).join(", "),
-      });
-    }
-  }
+  // 4) Lav lager: Task #735 flyttet lavlager-varsler ut av natt-rapporten
+  //    og til en egen `low_stock_report`-jobb pr. front med mottakere
+  //    hentet fra `fronts`-tabellen (kontakt + admin + portal-bruker)
+  //    i stedet for natt-rapport-abonnementet. Det forhindrer at en
+  //    partner får tilsendt en annen partners SKU-statuser når de tilfeldigvis
+  //    har et bredt natt-rapport-abonnement, og lar oss bruke per-SKU
+  //    terskel fra product_inventory i stedet for en hardkodet ≤ 5.
+  //    Se `server/scheduler/low-stock-report.ts`.
 
   const isQuiet =
     articleRows.length === 0 &&
