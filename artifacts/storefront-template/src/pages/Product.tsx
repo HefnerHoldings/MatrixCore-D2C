@@ -232,7 +232,34 @@ function BundlesForProduct({ productId }: { productId: string }) {
     setLocation(`/kasse?from=bundle&bundleSku=${encodeURIComponent(b.bundleSku)}`);
   };
 
-  return <BundleBlock bundles={bundles} onAddBundle={onAddBundle} />;
+  // Task #888 — komponent-lenker i bundle-blokken sender product_click
+  // med source: bundle_component. Lenken vises kun når katalogen har
+  // satt productSlug på komponenten (se useBundles.toViewModel).
+  const onComponentClick = (
+    b: BundleViewModel,
+    c: BundleViewModel["components"][number],
+  ) => {
+    void track({
+      eventName: "product_click",
+      url: typeof window !== "undefined" ? window.location.pathname : null,
+      payload: {
+        ...(c.productId ? { productId: c.productId } : {}),
+        ...(c.productSlug ? { productSlug: c.productSlug } : {}),
+        componentSku: c.componentSku,
+        bundleId: b.id,
+        bundleSku: b.bundleSku,
+        source: "bundle_component",
+      },
+    });
+  };
+
+  return (
+    <BundleBlock
+      bundles={bundles}
+      onAddBundle={onAddBundle}
+      onComponentClick={onComponentClick}
+    />
+  );
 }
 
 function ExpressCheckoutButtons({

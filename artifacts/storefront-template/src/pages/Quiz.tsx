@@ -11,6 +11,7 @@ import { sdk } from "@/lib/sdk";
 import { isFeatureDisabled, type QuizQuestion, type QuizPublicResponse, type QuizRecommendation, type QuizDiscountAward } from "@matrixcore/storefront-sdk";
 import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { addProductToCart } from "@/lib/cart";
+import { useTracking } from "@/hooks/useTracking";
 
 const QUIZ_SLUG = "skintype";
 const PENDING_DISCOUNT_KEY = "mc_pending_discount_code";
@@ -55,6 +56,9 @@ export default function Quiz() {
   const [featureOff, setFeatureOff] = useState(false);
   const [, setLocation] = useLocation();
   const sessionToken = useMemo(() => ensureSessionToken(), []);
+  // `track` er stabil (useCallback med [] deps) — onClick-handler kan
+  // referere den uten at re-renders trigger duplikat-events.
+  const { track } = useTracking();
 
   // E-post er valgfri, men hvis kunden oppgir den må samtykke gis før
   // vi har lov til å sende e-post (markedsføring-loven). Server avviser
@@ -363,6 +367,23 @@ export default function Quiz() {
                 <a
                   href={`/produkt/${submitted.recommendation.productSlug}`}
                   data-testid={`link-quiz-rec-${submitted.recommendation.productSlug}`}
+                  onClick={() => {
+                    // product_click — én per klikk; navigasjonen til
+                    // /produkt/:slug trigger deretter en page_view via
+                    // TrackingRoot. `recProduct.id` kan være null hvis
+                    // produkt-detaljene ikke er hentet ennå (sjelden i
+                    // praksis), da utelater vi feltet.
+                    void track({
+                      eventName: "product_click",
+                      url: typeof window !== "undefined" ? window.location.pathname : null,
+                      payload: {
+                        ...(recProduct?.id ? { productId: recProduct.id } : {}),
+                        productSlug: submitted.recommendation!.productSlug,
+                        quizSlug: quiz?.slug ?? QUIZ_SLUG,
+                        source: "recommendation",
+                      },
+                    });
+                  }}
                   style={{ color: "#1c4f3a", fontWeight: 600 }}
                 >
                   Se produktet →

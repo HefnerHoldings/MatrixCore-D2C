@@ -14,6 +14,8 @@ import Kontakt from "./pages/Kontakt";
 import Rebestill from "./pages/Rebestill";
 import Forhandsfyll from "./pages/Forhandsfyll";
 import Undersokelse from "./pages/Undersokelse";
+import Article from "./pages/Article";
+import Sok from "./pages/Sok";
 import { TrackingRoot } from "./components/TrackingRoot";
 import { HelloFrontBanner } from "./components/HelloFrontBanner";
 import { ExitIntentOverlay } from "./components/ExitIntentOverlay";
@@ -71,6 +73,8 @@ export default function App() {
           <Route path="/rebestill/:nonce" component={Rebestill} />
           <Route path="/forhandsfyll/:token" component={Forhandsfyll} />
           <Route path="/undersokelse/:token" component={Undersokelse} />
+          <Route path="/artikkel/:slug" component={Article} />
+          <Route path="/sok" component={Sok} />
           <Route>
             <div>Side ikke funnet.</div>
           </Route>
