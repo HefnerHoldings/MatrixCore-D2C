@@ -27,7 +27,11 @@ import { asyncHandler } from "./shared";
 const TAG = "PaymentsRoutes";
 
 // Task #753 — Kustom event-dispatch (mirrors Vipps captured/failed/cancelled/refunded).
-async function handleKustomEvent(
+// Eksportert (Task #754) slik at integrasjonstestene kan asserte at suksess-
+// grenen kaller `recordCheckoutSuccess(frontId, "kustom")` uten å booted hele
+// HTTP-laget. Routen over (`/api/webhooks/kustom/:frontId`) er fortsatt
+// eneste produksjons-caller — eksporten er kun for testbarhet.
+export async function handleKustomEvent(
   eventType: string,
   sessionRef: string | null,
   merchantRef: string | null,
