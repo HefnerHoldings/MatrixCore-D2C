@@ -1,3 +1,4 @@
+import { useEffect, useId, useRef, useState } from "react";
 import { ACCENTS } from "./_shell";
 import { useNerveNavSelect, useNerveHubSelect } from "./_shell";
 import {
@@ -148,27 +149,114 @@ function PulseLineGraph({
 // Brukes i MiniKPI for å vise relativ %-endring vs forrige vindu med
 // samme grønn/rød fargekode som yoy-badgen i Salgs-pulsen.
 // `null` → ingen visning (UI faller tilbake til "naken" verdi).
-function DeltaArrow({ deltaPct, testId }: { deltaPct: number | null; testId: string }) {
+//
+// Task #892 — Hover/fokus/tap viser de underliggende tallene fra forrige
+// periode (sesjoner/ordre, kunder etc) slik at brukeren kan vurdere om
+// %-endringen er reell eller skyldes lavt datagrunnlag.
+//   • Desktop: mus inn = åpne, mus ut = lukk, klikk = toggle
+//   • Tastatur: Tab fokuserer pillen, Enter/Space toggler, Escape lukker
+//   • Mobil: tap åpner, tap utenfor lukker (pointerdown-listener)
+// Skjermlesere får alltid teksten via en sr-only beskrivelse koblet med
+// `aria-describedby`, uavhengig av om popoveren er åpen eller ikke.
+function DeltaArrow({
+  deltaPct,
+  previousLabel,
+  testId,
+}: {
+  deltaPct: number | null;
+  previousLabel: string | null;
+  testId: string;
+}) {
+  const wrapperRef = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const tooltipId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointer = (e: PointerEvent) => {
+      if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointer);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointer);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [open]);
+
   if (deltaPct == null) return null;
   const isUp = deltaPct >= 0;
+  const hasPrevious = previousLabel != null;
+
   return (
-    <span
-      data-testid={testId}
-      title={`${isUp ? "+" : ""}${deltaPct} % vs forrige periode`}
-      className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium tabular-nums rounded-sm ${
-        isUp
-          ? "bg-emerald-100 text-emerald-800"
-          : "bg-rose-100 text-rose-800"
-      }`}
-    >
-      <span aria-hidden>{isUp ? "↑" : "↓"}</span>
-      {isUp ? "+" : ""}{deltaPct} %
+    <span ref={wrapperRef} className="relative inline-flex">
+      <span
+        data-testid={testId}
+        role="button"
+        tabIndex={0}
+        aria-describedby={hasPrevious ? tooltipId : undefined}
+        aria-expanded={hasPrevious ? open : undefined}
+        title={hasPrevious ? undefined : `${isUp ? "+" : ""}${deltaPct} % vs forrige periode`}
+        onPointerEnter={(e) => {
+          // På touch fyrer pointerEnter rett før click; lar click-toggle
+          // styre tilstanden i stedet, ellers ville pillen åpne+lukke seg.
+          if (e.pointerType !== "touch") setOpen(true);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== "touch") setOpen(false);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={(e) => {
+          // MiniKPI-wrapperen er klikkbar (drill); pillen skal kun
+          // toggle popoveren — ikke navigere.
+          e.stopPropagation();
+          if (hasPrevious) setOpen((v) => !v);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.stopPropagation();
+            if (hasPrevious) setOpen((v) => !v);
+          }
+        }}
+        className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 uppercase tracking-wider font-medium tabular-nums rounded-sm cursor-help focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+          isUp
+            ? "bg-emerald-100 text-emerald-800"
+            : "bg-rose-100 text-rose-800"
+        }`}
+      >
+        <span aria-hidden>{isUp ? "↑" : "↓"}</span>
+        {isUp ? "+" : ""}{deltaPct} %
+      </span>
+      {hasPrevious && (
+        <>
+          {/* Alltid i DOM så aria-describedby alltid har et gyldig mål for
+              skjermlesere — også når den visuelle popoveren er lukket. */}
+          <span id={tooltipId} className="sr-only">
+            {previousLabel}
+          </span>
+          {open && (
+            <span
+              role="tooltip"
+              aria-hidden="true"
+              data-testid={`${testId}-tooltip`}
+              className="absolute z-50 left-1/2 -translate-x-1/2 top-full mt-1 whitespace-nowrap rounded-md bg-slate-900 text-white text-[11px] px-2.5 py-1.5 shadow-lg pointer-events-none"
+            >
+              {previousLabel}
+            </span>
+          )}
+        </>
+      )}
     </span>
   );
 }
 
 function MiniKPI({
-  label, value, sub, drillTo, onClick, testId, deltaPct,
+  label, value, sub, drillTo, onClick, testId, deltaPct, previousLabel,
 }: {
   label: string;
   value: string;
@@ -179,13 +267,27 @@ function MiniKPI({
   // Når satt → vis trend-pil ved siden av verdien. null betyr "ingen
   // sammenligningsgrunnlag" (samme håndtering som yoy-badgen for omsetning).
   deltaPct?: number | null;
+  // Task #892 — Tekst som vises i tooltipen på trend-pilen, f.eks.
+  // "Forrige 30d: 12 ordre / 540 sesjoner = 2.22 %". null skjuler tooltipen
+  // (faller tilbake til "naken" pil med kun %-endringen i title).
+  previousLabel?: string | null;
 }) {
+  // Task #892 — wrapperen er en <div role="button"> i stedet for <button>
+  // slik at trend-pilen kan være sin egen fokuserbare popover-trigger uten
+  // å nestes i et <button> (ugyldig HTML).
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={onClick}
+      onKeyDown={(e) => {
+        if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+          e.preventDefault();
+          onClick?.();
+        }
+      }}
       data-testid={testId}
-      className="group block w-full text-left bg-white px-4 py-3 hover:bg-slate-50 transition-colors border-b border-slate-100 last:border-b-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+      className="group block w-full text-left bg-white px-4 py-3 hover:bg-slate-50 transition-colors border-b border-slate-100 last:border-b-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 cursor-pointer"
     >
       <div className="flex items-start justify-between mb-1">
         <span className="text-[11px] uppercase tracking-wider text-slate-500 font-medium">{label}</span>
@@ -193,13 +295,17 @@ function MiniKPI({
       </div>
       <div className="flex items-baseline gap-2">
         <div className="text-xl font-semibold text-slate-900 leading-none tabular-nums">{value}</div>
-        <DeltaArrow deltaPct={deltaPct ?? null} testId={`${testId}-delta`} />
+        <DeltaArrow
+          deltaPct={deltaPct ?? null}
+          previousLabel={previousLabel ?? null}
+          testId={`${testId}-delta`}
+        />
       </div>
       <div className="text-[11px] mt-1 text-slate-500">
         {sub}
         <span className="text-slate-400 ml-1">→ {drillTo}</span>
       </div>
-    </button>
+    </div>
   );
 }
 
@@ -414,6 +520,10 @@ export default function PulseToppen() {
             // periode (samme regel som badgen for omsetning). Fallback-tekstene
             // for "ikke koblet" / "venter på sync" / "henter" forblir nakne.
             let deltaPct: number | null = null;
+            // Task #892 — Tooltip-tekst med rådata fra forrige periode (samme
+            // form som sub-teksten for nåværende periode), slik at brukeren
+            // kan vurdere om %-endringen er reell eller skyldes lite data.
+            let previousLabel: string | null = null;
             if (convRate.isError) {
               sub = "kunne ikke hente";
               drillTo = "Attribusjon";
@@ -438,6 +548,14 @@ export default function PulseToppen() {
               drillTo = "Attribusjon";
               onClick = goNav("attr", "marked");
               deltaPct = conv.deltaPct ?? null;
+              const prev = conv.previous;
+              if (prev) {
+                const prevPct = prev.conversionRate != null ? prev.conversionRate * 100 : null;
+                const prevPctFormatted = prevPct != null
+                  ? `${prevPct >= 10 ? prevPct.toFixed(1) : prevPct.toFixed(2)} %`
+                  : "—";
+                previousLabel = `Forrige ${conv.windowDays}d: ${prev.completedOrders} ordre / ${prev.sessions.toLocaleString("nb-NO")} sesjoner = ${prevPctFormatted}`;
+              }
             }
             return (
               <MiniKPI
@@ -448,6 +566,7 @@ export default function PulseToppen() {
                 onClick={onClick}
                 testId="kpi-conv"
                 deltaPct={deltaPct}
+                previousLabel={previousLabel}
               />
             );
           })()}
@@ -463,6 +582,9 @@ export default function PulseToppen() {
             // periode. Fallback-tekstene ("ingen kunder", "henter", feil)
             // forblir nakne slik tasken eksplisitt krever.
             let deltaPct: number | null = null;
+            // Task #892 — Tooltip viser rådata fra forrige 90d-vindu slik at
+            // brukeren ser om endringen er reell eller skyldes få kunder.
+            let previousLabel: string | null = null;
             if (repurchase.isError) {
               sub = "kunne ikke hente";
             } else if (!rep) {
@@ -473,6 +595,13 @@ export default function PulseToppen() {
               value = `${(rate * 100).toFixed(1)} %`;
               sub = `${rep.repeatCustomers} av ${rep.totalCustomers} kunder · 90d`;
               deltaPct = rep.deltaPct ?? null;
+              const prev = rep.previous;
+              if (prev) {
+                const prevPctFormatted = prev.repurchaseRate != null
+                  ? `${(prev.repurchaseRate * 100).toFixed(1)} %`
+                  : "—";
+                previousLabel = `Forrige ${rep.windowDays}d: ${prev.repeatCustomers} av ${prev.totalCustomers} kunder = ${prevPctFormatted}`;
+              }
             }
             return (
               <MiniKPI
@@ -483,6 +612,7 @@ export default function PulseToppen() {
                 onClick={goNav("kunder", "nettbutikk")}
                 testId="kpi-repeat"
                 deltaPct={deltaPct}
+                previousLabel={previousLabel}
               />
             );
           })()}
