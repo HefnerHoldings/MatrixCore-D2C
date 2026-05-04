@@ -40,7 +40,7 @@ export function AutopilotReport() {
   const { data, isLoading } = useQuery<AutopilotPartnerData>({
     queryKey: ["partner-autopilot"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/autopilot");
+      const res = await fetch("/api/partner/autopilot", { credentials: "include" });
       if (!res.ok) throw new Error("Kunne ikke hente autopilot-data");
       return res.json();
     },

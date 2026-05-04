@@ -49,7 +49,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
   const { data: overview, isLoading } = useQuery<OverviewData>({
     queryKey: ["partner-overview", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/overview?days=${period === "custom" ? "30" : period}`);
+      const res = await fetch(`/api/partner/overview?days=${period === "custom" ? "30" : period}`, { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -59,7 +59,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
   const { data: trends } = useQuery<DailyTrend[]>({
     queryKey: ["partner-trends", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/daily-trends?days=${period === "custom" ? "30" : period}`);
+      const res = await fetch(`/api/partner/daily-trends?days=${period === "custom" ? "30" : period}`, { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -69,7 +69,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
   const { data: funnel } = useQuery<FunnelData>({
     queryKey: ["partner-funnel", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/funnel?days=${period === "custom" ? "30" : period}`);
+      const res = await fetch(`/api/partner/funnel?days=${period === "custom" ? "30" : period}`, { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -79,7 +79,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
   const { data: campaignsData } = useQuery<CampaignSummary[]>({
     queryKey: ["partner-portal-campaigns-overview"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/campaigns");
+      const res = await fetch("/api/partner/portal/campaigns", { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },

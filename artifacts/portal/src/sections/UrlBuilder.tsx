@@ -39,7 +39,7 @@ export function UrlBuilder({ partner }: { partner: PartnerInfo }) {
   const { data, isLoading } = useQuery<{ variants: VariantData[]; campaigns: CampaignRef[]; adSets: AdSetRef[] }>({
     queryKey: ["partner-all-variants"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/all-variants");
+      const res = await fetch("/api/partner/portal/all-variants", { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },

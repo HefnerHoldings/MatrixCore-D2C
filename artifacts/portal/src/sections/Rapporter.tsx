@@ -41,7 +41,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
   const { data: overview } = useQuery<OverviewData>({
     queryKey: ["partner-overview", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/overview?days=${period}`);
+      const res = await fetch(`/api/partner/overview?days=${period}`, { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -50,7 +50,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
   const { data: trends } = useQuery<DailyTrend[]>({
     queryKey: ["partner-trends", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/daily-trends?days=${period}`);
+      const res = await fetch(`/api/partner/daily-trends?days=${period}`, { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -59,7 +59,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
   const { data: funnel } = useQuery<FunnelData>({
     queryKey: ["partner-funnel", period],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/funnel?days=${period}`);
+      const res = await fetch(`/api/partner/funnel?days=${period}`, { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -68,7 +68,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
   const { data: variantsData } = useQuery<{ variants: VariantData[]; campaigns: CampaignRef[]; adSets: AdSetRef[] }>({
     queryKey: ["partner-all-variants"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/all-variants");
+      const res = await fetch("/api/partner/portal/all-variants", { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },

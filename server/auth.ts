@@ -59,13 +59,68 @@ export function setupAuth(app: any) {
     }
   });
 
-  // Skip the admin/global session entirely for customer-portal paths so its
-  // res.end wrapper doesn't overwrite the customer-portal Set-Cookie header.
-  // Customer-portal routes run their own isolated session middleware.
+  // Skip the admin/global session entirely for customer-portal AND
+  // partner-portal paths so its res.end wrapper doesn't overwrite the
+  // isolated Set-Cookie headers those subsystems emit.
+  // Both run their own isolated session middleware (see
+  // setupCustomerPortalSession / setupPartnerPortalSession below).
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith("/api/customer-portal")) return next();
+    if (req.path.startsWith("/api/partner")) return next();
     return adminSession(req, res, next);
   });
+}
+
+// Task #558 — Partner-portalen er ment å deployes på egen subdomene
+// (f.eks. `partner.vitapura.no`) mens admin-API-et lever på en annen
+// subdomene (f.eks. `admin.vitapura.no`). Den globale admin-cookien
+// (`__Host-sid`) er låst til admin-vertsnavnet (`__Host-`-prefiksen
+// forbyr `Domain`), så den kan ikke deles mellom subdomenene.
+//
+// Denne funksjonen monterer en _isolert_ partner-sesjon på
+// `/api/partner` som:
+//   - Bruker eget cookie-navn (`__Secure-psid` i prod, `psid` i dev) så
+//     `__Host-` ikke begrenser den til ett vertsnavn.
+//   - Setter `Domain=` fra `PARTNER_COOKIE_DOMAIN` (typisk
+//     `.vitapura.no`) slik at cookien deles mellom admin- og partner-
+//     subdomenet.
+//   - Kan overstyre `SameSite` via `PARTNER_COOKIE_SAMESITE` for
+//     deployment-scenarier hvor partner-portalen ligger på et helt
+//     annet apex-domene enn API-et (krever `none` + `Secure`).
+//   - Lagrer i egen PgStore-tabell (`partner_session`) så admin- og
+//     partner-sesjoner ikke kan rote sammen visitor-IDer eller TTL.
+export function setupPartnerPortalSession(app: any) {
+  const PgStore = connectPgSimple(session);
+  const isProduction = process.env.NODE_ENV === "production";
+  const domain = process.env.PARTNER_COOKIE_DOMAIN || undefined;
+  const sameSiteRaw = (process.env.PARTNER_COOKIE_SAMESITE || "lax").toLowerCase();
+  const sameSite: "lax" | "strict" | "none" =
+    sameSiteRaw === "none" || sameSiteRaw === "strict" || sameSiteRaw === "lax"
+      ? (sameSiteRaw as "lax" | "strict" | "none")
+      : "lax";
+
+  app.use(
+    "/api/partner",
+    session({
+      name: isProduction ? "__Secure-psid" : "psid",
+      secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
+      resave: false,
+      saveUninitialized: false,
+      store: new PgStore({
+        conString: process.env.DATABASE_URL,
+        createTableIfMissing: true,
+        tableName: "partner_session",
+      }),
+      cookie: {
+        secure: isProduction,
+        httpOnly: true,
+        sameSite,
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+        path: "/api/partner",
+        ...(domain ? { domain } : {}),
+      },
+    }),
+  );
 }
 
 // Customer-portal session is fully isolated from the admin/partner session: it

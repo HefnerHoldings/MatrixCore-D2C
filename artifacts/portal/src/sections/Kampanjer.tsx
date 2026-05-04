@@ -100,7 +100,7 @@ function CampaignDetail({ campaignId, onBack, onSelectAdSet }: {
   const { data, isLoading } = useQuery<{ campaign: Campaign; adSets: AdSetInfo[]; landingPages: LandingPage[]; accessLevel: string }>({
     queryKey: ["partner-campaign-detail", campaignId],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/portal/campaigns/${campaignId}`);
+      const res = await fetch(`/api/partner/portal/campaigns/${campaignId}`, { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -184,7 +184,7 @@ function AdSetDetail({ adSetId, onBack }: { adSetId: string; onBack: () => void 
   const { data, isLoading } = useQuery<{ adSet: AdSetInfo; variants: VariantInfo[]; landingPages: LandingPage[] }>({
     queryKey: ["partner-adset-detail", adSetId],
     queryFn: async () => {
-      const res = await fetch(`/api/partner/portal/adsets/${adSetId}`);
+      const res = await fetch(`/api/partner/portal/adsets/${adSetId}`, { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
@@ -284,7 +284,7 @@ export function Kampanjer({ partner }: { partner: PartnerInfo }) {
   const { data: campaigns, isLoading } = useQuery<Campaign[]>({
     queryKey: ["partner-portal-campaigns"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/portal/campaigns");
+      const res = await fetch("/api/partner/portal/campaigns", { credentials: "include" });
       if (!res.ok) throw new Error("Feil");
       return res.json();
     },
