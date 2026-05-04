@@ -116,6 +116,19 @@ export default function CookieBannerEditor() {
     return `/api/admin/cookie-banner/_/consents?${params.toString()}`;
   }, [currentOnly, selectedFrontId]);
 
+  // Task #595 — CSV-eksport bruker samme filter som tabellen, men ber om
+  // høyere limit fordi revisor typisk vil ha hele utvalget. Tar med
+  // `format=csv` slik at endepunktet returnerer text/csv med filnavn som
+  // beskriver dato + filter-state.
+  const consentsCsvUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    params.set("currentOnly", currentOnly ? "true" : "false");
+    if (selectedFrontId) params.set("frontId", selectedFrontId);
+    params.set("limit", "5000");
+    params.set("format", "csv");
+    return `/api/admin/cookie-banner/_/consents?${params.toString()}`;
+  }, [currentOnly, selectedFrontId]);
+
   const consentsQ = useQuery<{ consents: ConsentRow[] }>({
     queryKey: [consentsUrl],
     queryFn: () => fetchJson<{ consents: ConsentRow[] }>(consentsUrl),
@@ -364,6 +377,22 @@ export default function CookieBannerEditor() {
           <span className="ml-auto text-[11px] text-slate-500" data-testid="text-consents-count">
             {consents.length} rad{consents.length === 1 ? "" : "er"} vist
           </span>
+          {/* Task #595 — last ned hele utvalget (med samme filter) som CSV
+              for revisor. Vi bruker en vanlig <a download> slik at nettleseren
+              håndterer Content-Disposition-filnavnet fra serveren. */}
+          <a
+            href={consentsCsvUrl}
+            download
+            className={`px-3 py-1.5 rounded text-[12px] border ${accent.bg} text-white border-transparent hover:opacity-90`}
+            data-testid="link-download-consents-csv"
+            title={
+              currentOnly
+                ? "Eksporterer kun gjeldende samtykker (matcher filter over)"
+                : "Eksporterer hele audit-historikken (matcher filter over)"
+            }
+          >
+            Last ned CSV
+          </a>
         </div>
         {consentsQ.isLoading && <StateNote testId="state-consents-loading">Henter samtykker…</StateNote>}
         {consentsQ.isSuccess && consents.length === 0 && (
