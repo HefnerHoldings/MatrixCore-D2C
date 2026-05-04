@@ -77,10 +77,11 @@ fi
 
 # Task #1015 — komponent-tester for admin-shell (client/src/**). Egen
 # Vitest-config (`vitest.config.ts` i repo-roten) bruker jsdom +
-# @testing-library/react. Suiten er liten enda — én testfil for
-# RecurringAlertsSection — men kjøres som del av validation-stega slik
-# at toggle / status-badge / CSV-eksport-regresjoner fanges på lik
-# linje med backend-tester.
+# @testing-library/react. Suiten dekker bl.a. RecurringAlertsSection
+# (Task #1015) og openMappingForEdit-flyten i Integrasjoner (Task #990),
+# og kjøres som del av validation-stega slik at toggle / status-badge /
+# CSV-eksport / alarm-navigasjons-regresjoner fanges på lik linje med
+# backend-tester.
 if [ -f "$REPO_ROOT/vitest.config.ts" ]; then
   echo
   echo "Running client (admin-shell) Vitest suite via $REPO_ROOT/vitest.config.ts"
