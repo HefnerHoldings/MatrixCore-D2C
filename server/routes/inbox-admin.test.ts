@@ -304,6 +304,50 @@ describe("inbox-admin REST", { skip: SKIP }, () => {
     assert.ok(ms >= 23 * 60 * 60 * 1000 && ms <= 25 * 60 * 60 * 1000, `expiresAt skal være ~24t, var ${ms}ms`);
   });
 
+  it("POST /bulk-dismiss skjuler flere signaler i én operasjon + audit per signal", async () => {
+    const a = await track(seedSignal({ frontId: FRONT_A, type: "bulk_dm_a", contextKey: `bda-${Date.now()}` }));
+    const b = await track(seedSignal({ frontId: FRONT_A, type: "bulk_dm_b", contextKey: `bdb-${Date.now()}` }));
+    const c = await track(seedSignal({ frontId: FRONT_A, type: "bulk_dm_c", contextKey: `bdc-${Date.now()}` }));
+    const ids = [a.signalId, b.signalId, c.signalId];
+    const r = await call(app, "POST", `/api/admin/inbox/signals/bulk-dismiss`, { ids });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.dismissed, 3);
+    const rows = await db.select().from(inboxSignals).where(inArray(inboxSignals.id, ids));
+    assert.ok(rows.every((row) => row.dismissedAt), "alle skal være dismissed");
+    const audits = await db.select().from(auditLogs).where(inArray(auditLogs.entityId, ids));
+    const dmAudits = audits.filter((x) => x.action === "inbox_signal.dismiss");
+    assert.equal(dmAudits.length, 3, "én audit-log per signal");
+  });
+
+  it("POST /bulk-dismiss hopper over allerede skjulte/ukjente uten å feile", async () => {
+    const a = await track(seedSignal({ frontId: FRONT_A, type: "bulk_skip_a", contextKey: `bska-${Date.now()}` }));
+    await call(app, "POST", `/api/admin/inbox/signals/${a.signalId}/dismiss`);
+    const b = await track(seedSignal({ frontId: FRONT_A, type: "bulk_skip_b", contextKey: `bskb-${Date.now()}` }));
+    const ids = [a.signalId, b.signalId, "00000000-0000-4000-8000-000000000aaa"];
+    const r = await call(app, "POST", `/api/admin/inbox/signals/bulk-dismiss`, { ids });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.dismissed, 1);
+    assert.ok(Array.isArray(r.body.skipped));
+    assert.equal(r.body.skipped.length, 2);
+  });
+
+  it("POST /bulk-snooze setter snoozedUntil på flere signaler", async () => {
+    const a = await track(seedSignal({ frontId: FRONT_A, type: "bulk_sn_a", contextKey: `bsna-${Date.now()}` }));
+    const b = await track(seedSignal({ frontId: FRONT_A, type: "bulk_sn_b", contextKey: `bsnb-${Date.now()}` }));
+    const r = await call(app, "POST", `/api/admin/inbox/signals/bulk-snooze`, { ids: [a.signalId, b.signalId], hours: 24 });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.snoozed, 2);
+    const rows = await db.select().from(inboxSignals).where(inArray(inboxSignals.id, [a.signalId, b.signalId]));
+    assert.ok(rows.every((row) => row.snoozedUntil), "alle skal ha snoozedUntil");
+  });
+
+  it("POST /bulk-dismiss validerer body", async () => {
+    const r1 = await call(app, "POST", `/api/admin/inbox/signals/bulk-dismiss`, { ids: [] });
+    assert.equal(r1.status, 400);
+    const r2 = await call(app, "POST", `/api/admin/inbox/signals/bulk-snooze`, { ids: ["abc12345"], hours: 9999 });
+    assert.equal(r2.status, 400);
+  });
+
   it("Idempotens: insert med samme (type, contextKey) gir kun én aktiv rad", async () => {
     const ck = `idem-${Date.now()}`;
     const a = await track(seedSignal({ frontId: FRONT_A, type: "idem_t", contextKey: ck }));
@@ -394,6 +438,15 @@ describe("inbox-admin IDOR-vern (admin-rolle, ikke superadmin)", { skip: SKIP },
   it("POST /dismiss på globalt (frontId=null) signal funker for vanlig admin", async () => {
     const r = await call(app, "POST", `/api/admin/inbox/signals/${globalSignalId}/dismiss`);
     assert.equal(r.status, 200, `forventet 200, fikk ${r.status}`);
+  });
+
+  it("POST /bulk-dismiss på FRONT_A-signal hopper over (forbidden) for FRONT_B-admin", async () => {
+    const r = await call(app, "POST", `/api/admin/inbox/signals/bulk-dismiss`, { ids: [frontASignalId] });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.dismissed, 0);
+    assert.ok((r.body.skipped as { reason: string }[]).some((x) => x.reason === "forbidden"));
+    const [row] = await db.select().from(inboxSignals).where(eq(inboxSignals.id, frontASignalId)).limit(1);
+    assert.equal(row.dismissedAt, null, "FRONT_A-signal skal IKKE være dismissed via bulk for FRONT_B-admin");
   });
 
   it("POST /execute på globalt actionable-signal returnerer 403 for ikke-superadmin", async () => {

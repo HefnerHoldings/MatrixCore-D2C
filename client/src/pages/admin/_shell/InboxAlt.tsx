@@ -44,6 +44,7 @@ export default function InboxAlt() {
   const [sev, setSev] = useState<InboxSeverity | "all">("all");
   const [typeFilter, setTypeFilter] = useState<string>("");
   const [confirmSignal, setConfirmSignal] = useState<InboxSignalDto | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const defaultFront = useDefaultFront();
   const frontId = defaultFront.data?.id ?? null;
   const qc = useQueryClient();
@@ -73,12 +74,45 @@ export default function InboxAlt() {
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? "Feilet");
       return r.json();
     });
+  const clearSelection = () => setSelected(new Set());
   const execMut = useMutation({ mutationFn: (id: string) => post(`/api/admin/inbox/signals/${id}/execute`, {}), onSuccess: invalidate });
   const dismissMut = useMutation({ mutationFn: (id: string) => post(`/api/admin/inbox/signals/${id}/dismiss`), onSuccess: invalidate });
   const snoozeMut = useMutation({ mutationFn: (vars: { id: string; hours: number }) => post(`/api/admin/inbox/signals/${vars.id}/snooze`, { hours: vars.hours }), onSuccess: invalidate });
+  const bulkDismissMut = useMutation({
+    mutationFn: (ids: string[]) => post(`/api/admin/inbox/signals/bulk-dismiss`, { ids }),
+    onSuccess: () => { clearSelection(); invalidate(); },
+  });
+  const bulkSnoozeMut = useMutation({
+    mutationFn: (vars: { ids: string[]; hours: number }) => post(`/api/admin/inbox/signals/bulk-snooze`, vars),
+    onSuccess: () => { clearSelection(); invalidate(); },
+  });
 
   const signals = q.data?.signals ?? [];
   const types = useMemo(() => Array.from(new Set(signals.map((s) => s.type))).sort(), [signals]);
+  const visibleIds = useMemo(() => signals.map((s) => s.id), [signals]);
+  const selectedIds = useMemo(() => visibleIds.filter((id) => selected.has(id)), [visibleIds, selected]);
+  const allVisibleSelected = visibleIds.length > 0 && selectedIds.length === visibleIds.length;
+  const someVisibleSelected = selectedIds.length > 0 && !allVisibleSelected;
+  const toggleOne = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+  const toggleAll = () => {
+    setSelected((prev) => {
+      if (visibleIds.every((id) => prev.has(id))) {
+        const next = new Set(prev);
+        visibleIds.forEach((id) => next.delete(id));
+        return next;
+      }
+      const next = new Set(prev);
+      visibleIds.forEach((id) => next.add(id));
+      return next;
+    });
+  };
+  const bulkBusy = bulkDismissMut.isPending || bulkSnoozeMut.isPending;
 
   return (
     <NerveShell
@@ -125,10 +159,61 @@ export default function InboxAlt() {
             Ingen signaler matcher filtrene.
           </div>
         ) : (
-          <ul className="divide-y divide-slate-100" data-testid="list-inboxalt-signals">
+          <>
+            <div className="flex items-center gap-3 mb-2 px-1" data-testid="bar-inboxalt-bulk">
+              <label className="flex items-center gap-2 text-[11px] font-mono text-slate-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  ref={(el) => { if (el) el.indeterminate = someVisibleSelected; }}
+                  onChange={toggleAll}
+                  className="h-3.5 w-3.5"
+                  data-testid="checkbox-inboxalt-select-all"
+                />
+                Velg alle ({selectedIds.length}/{visibleIds.length})
+              </label>
+              {selectedIds.length > 0 ? (
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    className="text-[11px] font-mono px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    disabled={bulkBusy}
+                    onClick={() => bulkSnoozeMut.mutate({ ids: selectedIds, hours: 24 })}
+                    data-testid="button-inboxalt-bulk-snooze"
+                  >
+                    {bulkSnoozeMut.isPending ? "Utsetter…" : `Utsett valgte 24t (${selectedIds.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-[11px] font-mono px-2.5 py-1 rounded bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                    disabled={bulkBusy}
+                    onClick={() => bulkDismissMut.mutate(selectedIds)}
+                    data-testid="button-inboxalt-bulk-dismiss"
+                  >
+                    {bulkDismissMut.isPending ? "Skjuler…" : `Skjul valgte (${selectedIds.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-[11px] font-mono px-2 py-1 rounded text-slate-500 hover:text-slate-700"
+                    onClick={clearSelection}
+                    data-testid="button-inboxalt-bulk-clear"
+                  >
+                    Nullstill
+                  </button>
+                </div>
+              ) : null}
+            </div>
+            <ul className="divide-y divide-slate-100" data-testid="list-inboxalt-signals">
             {signals.map((s) => (
               <li key={s.id} className="py-3" data-testid={`row-inboxalt-${s.id}`}>
                 <div className="flex items-start justify-between gap-3">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(s.id)}
+                    onChange={() => toggleOne(s.id)}
+                    className="mt-1 h-3.5 w-3.5"
+                    data-testid={`checkbox-inboxalt-${s.id}`}
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 mb-1">
                       <span className={`text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded border ${severityCls(s.severity)}`}>
@@ -172,7 +257,8 @@ export default function InboxAlt() {
                 </div>
               </li>
             ))}
-          </ul>
+            </ul>
+          </>
         )}
       </Card>
       {confirmSignal ? (

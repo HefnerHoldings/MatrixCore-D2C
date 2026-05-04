@@ -4,7 +4,7 @@
 
 import type { Express, Request } from "express";
 import { z } from "zod";
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { requireAdmin } from "../auth";
 import { logger } from "../logger";
 import { db } from "../db";
@@ -72,6 +72,13 @@ const listQuerySchema = z.object({
   generate: z.union([z.literal("1"), z.literal("true")]).optional(),
 });
 const snoozeBodySchema = z.object({ hours: z.number().int().min(1).max(168) });
+const bulkDismissBodySchema = z.object({
+  ids: z.array(idSchema).min(1).max(200),
+});
+const bulkSnoozeBodySchema = z.object({
+  ids: z.array(idSchema).min(1).max(200),
+  hours: z.number().int().min(1).max(168),
+});
 
 function statusFromCopilotError(e: CopilotError): number {
   switch (e.code) {
@@ -275,6 +282,115 @@ export function registerInboxAdminRoutes(app: Express): void {
       if (code === "not_found") return res.status(404).json({ error: (e as Error).message });
       logger.error("inbox-admin", `snooze failed: ${(e as Error).message}`);
       res.status(500).json({ error: "Kunne ikke snooze signal" });
+    }
+  });
+
+  // POST /api/admin/inbox/signals/bulk-dismiss
+  // Massehandling: skjul flere signaler i én transaksjon. Ikke-superadmin
+  // kan kun skjule signaler i egen front (eller globale frontId=null).
+  // Audit-log skrives én rad per signal — samme format som single-dismiss.
+  app.post("/api/admin/inbox/signals/bulk-dismiss", requireAdmin, async (req, res) => {
+    const parse = bulkDismissBodySchema.safeParse(req.body ?? {});
+    if (!parse.success) {
+      return res.status(400).json({ error: "Ugyldig body (ids: 1-200)" });
+    }
+    const adminUserId = req.session?.userId ?? "unknown";
+    const ip = ipFor(req);
+    try {
+      const result = await db.transaction(async (tx) => {
+        const rows = await tx
+          .select({ id: inboxSignals.id, frontId: inboxSignals.frontId, dismissedAt: inboxSignals.dismissedAt, type: inboxSignals.type, title: inboxSignals.title })
+          .from(inboxSignals)
+          .where(inArray(inboxSignals.id, parse.data.ids));
+        const eligibleIds: string[] = [];
+        const skipped: { id: string; reason: string }[] = [];
+        const auditPayloads: { id: string; type: string; title: string }[] = [];
+        for (const id of parse.data.ids) {
+          const row = rows.find((r) => r.id === id);
+          if (!row) { skipped.push({ id, reason: "not_found" }); continue; }
+          if (row.dismissedAt) { skipped.push({ id, reason: "already_dismissed" }); continue; }
+          if (frontScopeViolation(req, row.frontId)) { skipped.push({ id, reason: "forbidden" }); continue; }
+          eligibleIds.push(id);
+          auditPayloads.push({ id, type: row.type, title: row.title });
+        }
+        if (eligibleIds.length === 0) {
+          return { dismissed: 0, skipped };
+        }
+        // Bruk RETURNING for å vite eksakt hvilke rader som faktisk
+        // ble oppdatert (race-safe mot samtidige dismiss-er).
+        const updated = await tx
+          .update(inboxSignals)
+          .set({ dismissedAt: new Date(), dismissedBy: adminUserId })
+          .where(and(inArray(inboxSignals.id, eligibleIds), isNull(inboxSignals.dismissedAt)))
+          .returning({ id: inboxSignals.id });
+        const updatedIds = new Set(updated.map((u) => u.id));
+        for (const id of eligibleIds) {
+          if (!updatedIds.has(id)) skipped.push({ id, reason: "race_already_dismissed" });
+        }
+        const auditRows = auditPayloads.filter((p) => updatedIds.has(p.id));
+        if (auditRows.length > 0) {
+          await tx.insert(auditLogs).values(
+            auditRows.map((p) => ({
+              adminUser: adminUserId,
+              action: "inbox_signal.dismiss",
+              entityType: "inbox_signal",
+              entityId: p.id,
+              ipAddress: ip,
+              details: { signalType: p.type, title: p.title, bulk: true },
+            })),
+          );
+        }
+        return { dismissed: updated.length, skipped };
+      });
+      res.json(result);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.error("inbox-admin", `bulk-dismiss failed: ${msg}`);
+      res.status(500).json({ error: "Kunne ikke skjule signaler" });
+    }
+  });
+
+  // POST /api/admin/inbox/signals/bulk-snooze
+  app.post("/api/admin/inbox/signals/bulk-snooze", requireAdmin, async (req, res) => {
+    const parse = bulkSnoozeBodySchema.safeParse(req.body ?? {});
+    if (!parse.success) {
+      return res.status(400).json({ error: "Ugyldig body (ids: 1-200, hours: 1-168)" });
+    }
+    const until = new Date(Date.now() + parse.data.hours * 60 * 60 * 1000);
+    try {
+      const result = await db.transaction(async (tx) => {
+        const rows = await tx
+          .select({ id: inboxSignals.id, frontId: inboxSignals.frontId, dismissedAt: inboxSignals.dismissedAt })
+          .from(inboxSignals)
+          .where(inArray(inboxSignals.id, parse.data.ids));
+        const eligibleIds: string[] = [];
+        const skipped: { id: string; reason: string }[] = [];
+        for (const id of parse.data.ids) {
+          const row = rows.find((r) => r.id === id);
+          if (!row) { skipped.push({ id, reason: "not_found" }); continue; }
+          if (row.dismissedAt) { skipped.push({ id, reason: "already_dismissed" }); continue; }
+          if (frontScopeViolation(req, row.frontId)) { skipped.push({ id, reason: "forbidden" }); continue; }
+          eligibleIds.push(id);
+        }
+        if (eligibleIds.length === 0) {
+          return { snoozed: 0, skipped };
+        }
+        const updated = await tx
+          .update(inboxSignals)
+          .set({ snoozedUntil: until })
+          .where(and(inArray(inboxSignals.id, eligibleIds), isNull(inboxSignals.dismissedAt)))
+          .returning({ id: inboxSignals.id });
+        const updatedIds = new Set(updated.map((u) => u.id));
+        for (const id of eligibleIds) {
+          if (!updatedIds.has(id)) skipped.push({ id, reason: "race_already_dismissed" });
+        }
+        return { snoozed: updated.length, skipped, snoozedUntil: until.toISOString() };
+      });
+      res.json(result);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.error("inbox-admin", `bulk-snooze failed: ${msg}`);
+      res.status(500).json({ error: "Kunne ikke snooze signaler" });
     }
   });
 
