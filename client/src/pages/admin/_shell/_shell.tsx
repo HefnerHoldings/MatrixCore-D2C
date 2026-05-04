@@ -530,6 +530,8 @@ export function matrixcoreNav(active?: ActiveMatch): NavSection[] {
         { id: "feature-flags",     label: "Feature flags",     icon: <span>◐</span>, active: isActive("feature-flags") },
         { id: "status-incidenter", label: "Status & hendelser", icon: <span>◉</span>, active: isActive("status-incidenter") },
         { id: "jobber",            label: "Jobber",             icon: <span>↻</span>, active: isActive("jobber") },
+        // Task #1090 — Felles oversikt over butikk-import-jobber.
+        { id: "store-imports",     label: "Butikk-importer",    icon: <span>⇪</span>, active: isActive("store-imports"), requiresSuperAdmin: true },
         // Task #716 — Natt-rapport-historikk (les daglige rapporter i ettertid).
         { id: "nattrapporter",     label: "Natt-rapporter",     icon: <span>☾</span>, active: isActive("nattrapporter") },
         // Task #823 — Inntekts-prognose 30/60/90 dager.

@@ -3,6 +3,7 @@
 // kjøring poller vi siste runs-endepunkt slik at output dukker opp uten
 // at admin må refreshe.
 import { useState } from "react";
+import { Link } from "wouter";
 import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
@@ -160,6 +161,13 @@ export default function Jobber() {
                           className="text-[12px] text-blue-600 hover:underline mr-2"
                           data-testid={`btn-detail-${r.key}`}
                         >Detaljer</button>
+                        {r.key === "store-import.process-pending" && (
+                          <Link
+                            href="/admin/matrixcore/store-imports"
+                            className="text-[12px] text-blue-600 hover:underline mr-2"
+                            data-testid={`btn-store-imports-${r.key}`}
+                          >Se alle import-jobber</Link>
+                        )}
                         <button
                           onClick={() => toggleMutation.mutate({ key: r.key, isEnabled: !r.isEnabled })}
                           className={`text-[12px] hover:underline ${r.isEnabled ? "text-rose-600" : "text-emerald-600"}`}

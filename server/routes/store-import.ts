@@ -164,6 +164,33 @@ export function registerStoreImportRoutes(app: Express): void {
     }),
   );
 
+  // Task #1090 — admin-side med oversikt over import-jobber på tvers av
+  // alle fronter (krever superadmin uten frontId-binding). Driftsteamet
+  // åpner /admin/matrixcore/store-imports for å se og styre alt fra ett
+  // sted i stedet for å gå inn i hver front-wizard.
+  app.get(
+    "/api/admin/store-import/jobs/all",
+    requireAdmin,
+    asyncHandler(async (req: Request, res: Response) => {
+      const sessionRole = req.session.role;
+      const sessionFrontId = req.session.frontId ?? null;
+      if (!(sessionRole === "superadmin" && !sessionFrontId)) {
+        return res.status(403).json({
+          error: "Bare superadmin kan se import-jobber på tvers av fronter.",
+        });
+      }
+      const statusRaw = String(req.query.status ?? "").trim();
+      const allowedStatuses = ["pending", "running", "succeeded", "failed", "cancelled"];
+      const status = allowedStatuses.includes(statusRaw)
+        ? (statusRaw as "pending" | "running" | "succeeded" | "failed" | "cancelled")
+        : undefined;
+      const frontId = String(req.query.frontId ?? "").trim() || undefined;
+      const limitRaw = Number(req.query.limit ?? 200);
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(limitRaw, 500)) : 200;
+      res.json(await svc.listAllJobs({ status, frontId, limit }));
+    }),
+  );
+
   app.get(
     "/api/admin/store-import/jobs/:id",
     requireAdmin,

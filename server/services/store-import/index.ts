@@ -235,6 +235,28 @@ export async function listJobs(frontId: string, limit = 25): Promise<StoreImport
     .limit(limit);
 }
 
+// Task #1090 — admin-side på tvers av fronter. Brukes av drift-konsoll-
+// siden /admin/matrixcore/store-imports for å gi superadmin én oversikt
+// over alle pågående/feilede importer uten å åpne provisjonerings-
+// wizarden per front.
+export async function listAllJobs(opts: {
+  status?: StoreImportJob["status"];
+  frontId?: string;
+  limit?: number;
+} = {}): Promise<StoreImportJob[]> {
+  const limit = Math.max(1, Math.min(opts.limit ?? 200, 500));
+  const conds = [] as ReturnType<typeof eq>[];
+  if (opts.status) conds.push(eq(storeImportJobs.status, opts.status));
+  if (opts.frontId) conds.push(eq(storeImportJobs.frontId, opts.frontId));
+  const where = conds.length === 0 ? undefined
+    : conds.length === 1 ? conds[0]
+    : and(...conds);
+  const q = db.select().from(storeImportJobs);
+  return (where ? q.where(where) : q)
+    .orderBy(desc(storeImportJobs.updatedAt))
+    .limit(limit);
+}
+
 export async function cancelJob(id: string): Promise<StoreImportJob | undefined> {
   const [row] = await db.select().from(storeImportJobs).where(eq(storeImportJobs.id, id)).limit(1);
   if (!row) return undefined;
