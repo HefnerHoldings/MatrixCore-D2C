@@ -4,6 +4,7 @@ import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { RefusjonsWizardOverlay, RefusjonRecord } from "./RefusjonsWizard";
 import { useOverlayParam } from "./useOverlayParam";
 import { useOrders, useOrderStats, formatNok, type OrderRow } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.blue;
 // Task #966 — Refusjoner er nå en fane i Ordre-hub-en. Sidebaren highlighter
@@ -127,7 +128,7 @@ export default function Refusjoner() {
         <Card title="Refusjons-saker" subtitle={`${refunds.length} i utvalg`} className="col-span-12">
           {ordersQ.isLoading && <StateNote testId="state-ref-loading">Henter ordre…</StateNote>}
           {ordersQ.isError && <StateNote testId="state-ref-error" tone="warn">Feil: {(ordersQ.error as Error).message}</StateNote>}
-          {ordersQ.isSuccess && refunds.length === 0 && <StateNote testId="state-ref-empty">Ingen avbrutte/refunderte ordre i utvalget.</StateNote>}
+          {ordersQ.isSuccess && refunds.length === 0 && <AdminEmptyState />}
           {refunds.length > 0 && (
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">

@@ -4,6 +4,7 @@ import { EpostForhaandsvisningModalOverlay } from "./EpostForhaandsvisningModal"
 import { EpostFlowDetaljDrawerOverlay, EpostFlowRecord } from "./EpostFlowDetaljDrawer";
 import { useOverlayParam } from "./useOverlayParam";
 import { formatNok, useEmailTemplates, useMarketingStats, type EmailTemplateRow } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.pink;
 
@@ -147,7 +148,7 @@ export default function EpostFlows() {
         {isError && <div className="text-[12px] text-rose-600 py-12 text-center" data-testid="text-flows-error">Kunne ikke hente maler.</div>}
         {isReady && (
           flows.length === 0 ? (
-            <div className="text-[12px] text-slate-500 py-12 text-center" data-testid="text-flows-empty">Ingen e-post-maler registrert ennå.</div>
+            <AdminEmptyState />
           ) : (
             <ul className="divide-y divide-slate-100">
               {flows.map((t, i) => {

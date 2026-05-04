@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, Card, StatusPill, ACCENTS, matrixcoreNav } from "./_shell";
-import { LoadingPanel, ErrorBanner, describeError } from "./_states";
+import { LoadingPanel, ErrorBanner, describeError, AdminEmptyState } from "./_states";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 import { FrontUsageHistoryChart } from "@/components/admin/FrontUsageHistoryChart";
@@ -244,9 +244,7 @@ export default function Fronts() {
       {fronts.data && (
         <Card title="Alle fronter" subtitle={`${fronts.data.length} totalt`}>
           {fronts.data.length === 0 ? (
-            <div className="text-[12px] text-slate-500 py-4 text-center" data-testid="state-empty-fronts">
-              Ingen fronter ennå. Klikk "+ Ny front" for å starte.
-            </div>
+            <AdminEmptyState />
           ) : (
             <table className="w-full text-sm">
               <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">

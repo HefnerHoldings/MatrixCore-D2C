@@ -8,6 +8,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { NerveShell, matrixcoreNav, KpiCard, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { queryClient } from "@/lib/queryClient";
 import { fetchJson } from "@/hooks/useAdminApi";
+import { AdminEmptyState } from "./_states";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -132,7 +133,7 @@ export default function GdprSaker() {
       <Card title="Aktive saker" subtitle={`${pending.length} venter — sortert eldste først`}>
         {listQ.isLoading && <StateNote testId="state-dsar-loading">Henter saker…</StateNote>}
         {listQ.isError && <StateNote testId="state-dsar-error" tone="warn">Feil: {(listQ.error as Error).message}</StateNote>}
-        {listQ.isSuccess && requests.length === 0 && <StateNote testId="state-dsar-empty">Ingen DSAR-saker registrert ennå.</StateNote>}
+        {listQ.isSuccess && requests.length === 0 && <AdminEmptyState />}
         {requests.length > 0 && (
           <table className="w-full text-sm">
             <thead className="text-[10px] tracking-wider text-slate-500 uppercase border-b border-slate-100">

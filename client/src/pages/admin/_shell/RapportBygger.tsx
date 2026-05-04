@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, AiInsightRow, Card, LineChart, StatusPill, ACCENTS, runStatusPill } from "./_shell";
 import { useHubFromQuery, navForHub, type HubName } from "./useHubContext";
+import { AdminEmptyState } from "./_states";
 import {
   useChannelSplit, useMonthlyRevenue, useOrderStats, formatNok,
   useReportDefinitions, useAutomationRuns, adminModulesApi,
@@ -391,11 +392,13 @@ export default function RapportBygger() {
         {reportsQ.isLoading && <StateNote testId="state-rep-loading">Henter rapporter…</StateNote>}
         {reportsQ.isError && <StateNote testId="state-rep-error" tone="warn">Feil: {(reportsQ.error as Error).message}</StateNote>}
         {reportsQ.isSuccess && reports.length === 0 && (
-          <div className="py-10 text-center" data-testid="empty-reports">
-            <div className="text-sm text-slate-700 font-medium">Ingen planlagte rapporter ennå.</div>
-            <div className="text-[12px] text-slate-500 mt-1 mb-3">Opprett din første planlagte rapport og få tallene levert automatisk.</div>
-            <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-4 py-2`} data-testid="btn-empty-create-report">Opprett din første rapport</button>
-          </div>
+          <AdminEmptyState
+            primaryAction={{
+              label: "Opprett din første rapport",
+              onClick: () => { setEditing(null); setDrawerOpen(true); },
+              testId: "btn-empty-create-report",
+            }}
+          />
         )}
         {reports.length > 0 && (
           <>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ACCENTS, AiInsightRow, Card, KpiCard, NerveShell, StatusPill, koblingerNav } from "./_shell";
+import { AdminEmptyState } from "./_states";
 
 const accent = ACCENTS.violet;
 
@@ -402,10 +403,14 @@ export function StripeBetalingerPanel({ embedded = false }: { embedded?: boolean
         >
           {providersQ.isLoading && <div className="py-6 text-center text-[12px] text-slate-500">Laster …</div>}
           {!providersQ.isLoading && providers.length === 0 && (
-            <div className="py-8 px-4 border border-dashed border-slate-300 rounded-md bg-slate-50 text-center" data-testid="empty-providers">
-              <div className="text-[13px] font-semibold text-slate-700">Ingen Stripe-kontoer</div>
-              <div className="text-[12px] text-slate-500 mt-1">Legg til en konto for å aktivere betaling med kort i checkout.</div>
-            </div>
+            <AdminEmptyState
+              testIdPrefix="empty-providers"
+              primaryAction={{
+                label: "+ Ny Stripe-konto",
+                onClick: () => { setForm(EMPTY_FORM); setShowForm(true); },
+                testId: "btn-empty-add-stripe-account",
+              }}
+            />
           )}
           {providers.length > 0 && (
             <div className="overflow-x-auto">
