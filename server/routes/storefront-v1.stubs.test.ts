@@ -327,6 +327,61 @@ describe("storefront-v1 — ekte data fra storage (Task #610)", () => {
     assert.equal(parsed.data.seo.metaDescription, "Få bronsen i 7 dager");
   });
 
+  it("GET /landing/:slug returnerer multi-blokk landings-side og dedikert SEO (Task #623)", async () => {
+    // Når storage rapporterer flere persistente blokker (hero + features
+    // + faq + cta) skal routen sende dem uendret videre, og SEO-feltene
+    // skal speile dedikerte meta-kolonner — ikke heroTitle/heroSubtitle.
+    setStorage("getStorefrontLandingPageBySlug", async (slug: string) => ({
+      slug,
+      title: "Royal Tan – sommerkampanje",
+      blocks: [
+        {
+          kind: "hero",
+          props: { title: "Royal Tan – Sommer", ctaLabel: "Bestill", ctaHref: "/bestill" },
+        },
+        {
+          kind: "features",
+          props: {
+            heading: "Derfor Royal Tan",
+            items: [
+              { title: "Naturlig", body: "COSMOS-sertifisert" },
+              { title: "Rask effekt", body: "Synlig på 7 dager" },
+            ],
+          },
+        },
+        {
+          kind: "faq",
+          props: {
+            heading: "Vanlige spørsmål",
+            items: [{ question: "Hvor lenge varer effekten?", answer: "5-7 dager." }],
+          },
+        },
+        {
+          kind: "cta",
+          props: { heading: "Klar?", ctaLabel: "Bestill nå", ctaHref: "/bestill" },
+        },
+      ],
+      seo: {
+        metaTitle: "Royal Tan sommerkampanje – COSMOS-sertifisert selvbruning",
+        metaDescription: "Få bronsen på 7 dager. Bestill abonnement og spar 30%.",
+        ogImage: "https://cdn.example.com/og/royal-tan-sommer.jpg",
+      },
+    }));
+    const app = makeApp();
+    const res = await get(app, `${STOREFRONT_API_BASE}/landing/royal-tan-sommer`);
+    assert.equal(res.status, 200);
+    const parsed = landingPageSchema.safeParse(res.body);
+    assert.ok(parsed.success, `Brøt kontrakt: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+    assert.equal(parsed.data.blocks.length, 4);
+    assert.deepEqual(parsed.data.blocks.map((b) => b.kind), ["hero", "features", "faq", "cta"]);
+    assert.equal(
+      (parsed.data.blocks[1].props as { heading: string }).heading,
+      "Derfor Royal Tan",
+    );
+    assert.equal(parsed.data.seo.metaTitle, "Royal Tan sommerkampanje – COSMOS-sertifisert selvbruning");
+    assert.equal(parsed.data.seo.ogImage, "https://cdn.example.com/og/royal-tan-sommer.jpg");
+  });
+
   // ---- /reviews ---------------------------------------------------
   //
   // Ruten er gated på `reviews`-featuren — TEST_FRONT er default-front

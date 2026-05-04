@@ -50,6 +50,7 @@ import {
   liveShowEventResponse,
   liveShowLiveResponse,
   type LiveShowEventRequest,
+  landingPage,
   cookieBannerConfig,
   bundleListResponse,
   exitIntentConfig,
@@ -439,6 +440,17 @@ export function createStorefrontClient(opts: StorefrontClientOptions) {
       get(
         STOREFRONT_ROUTES.liveShowLive.path.replace(":slug", encodeURIComponent(showSlug)),
         liveShowLiveResponse,
+      ),
+
+    // ---- Landings-side (Task #623) ----
+    //
+    // Multi-blokk landings-side bygd fra `subscription_campaigns` +
+    // `campaign_landing_blocks`. Backend faller tilbake på en auto-
+    // generert hero-blokk når det ikke finnes lagrede blokker.
+    getLandingPage: (slug: string) =>
+      get(
+        STOREFRONT_ROUTES.landingPage.path.replace(":slug", encodeURIComponent(slug)),
+        landingPage,
       ),
   };
 }

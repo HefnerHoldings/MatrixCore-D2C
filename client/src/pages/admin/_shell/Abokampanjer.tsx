@@ -78,10 +78,25 @@ interface SubscriptionCampaignRow {
   ctaLabel: string | null;
   utmCampaign: string | null;
   notes: string | null;
+  // Task #623 — SEO-meta som dyttes ut via storefront `/landing/:slug`.
+  metaTitle: string | null;
+  metaDescription: string | null;
+  ogImage: string | null;
   createdAt: string;
   updatedAt: string;
   pages: CampaignPage[];
   stats: CampaignStats | null;
+}
+
+// Task #623 — Form-state for landings-blokker. Vi holder dem som JSON
+// i et tekstfelt for å unngå å bygge full WYSIWYG i denne iterasjonen.
+// Admin redigerer direkte JSON som svarer til DB-strukturen (kind +
+// props + valgfri styling/position).
+interface LandingBlock {
+  kind: string;
+  position?: number;
+  props?: Record<string, unknown> | null;
+  styling?: Record<string, unknown> | null;
 }
 
 interface FormState {
@@ -102,6 +117,9 @@ interface FormState {
   utmCampaign: string;
   notes: string;
   pagesText: string;
+  metaTitle: string;
+  metaDescription: string;
+  ogImage: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -122,6 +140,9 @@ const EMPTY_FORM: FormState = {
   utmCampaign: "",
   notes: "",
   pagesText: "",
+  metaTitle: "",
+  metaDescription: "",
+  ogImage: "",
 };
 
 // ---------------- Helpers -----------------
@@ -224,6 +245,9 @@ export default function Abokampanjer() {
         utmCampaign: selected.utmCampaign ?? "",
         notes: selected.notes ?? "",
         pagesText: selected.pages.map(p => p.pagePath).join("\n"),
+        metaTitle: selected.metaTitle ?? "",
+        metaDescription: selected.metaDescription ?? "",
+        ogImage: selected.ogImage ?? "",
       });
     } else {
       setForm(EMPTY_FORM);
@@ -258,6 +282,9 @@ export default function Abokampanjer() {
         utmCampaign: form.utmCampaign || null,
         notes: form.notes || null,
         pages: form.pagesText.split(/\n+/).map(s => s.trim()).filter(Boolean),
+        metaTitle: form.metaTitle || null,
+        metaDescription: form.metaDescription || null,
+        ogImage: form.ogImage || null,
       };
       if (creating || !selected) {
         return apiRequest<{ campaign: SubscriptionCampaignRow }>(`/api/admin/subscription-campaigns`, {
@@ -685,6 +712,24 @@ function CampaignForm({
         </Field>
       </div>
 
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <Field label="SEO meta-tittel (valgfri)" hint="Brukes i &lt;title&gt; og og:title på landings-siden">
+          <input value={form.metaTitle} onChange={set("metaTitle")} className="form-input" data-testid="input-meta-title" />
+        </Field>
+        <Field label="OG image-URL (valgfri)" hint="Absolutt URL til delings-bilde (1200×630 anbefalt)">
+          <input value={form.ogImage} onChange={set("ogImage")} className="form-input" data-testid="input-og-image" placeholder="https://…" />
+        </Field>
+        <div className="col-span-2">
+          <Field label="SEO meta-beskrivelse (valgfri)" hint="Vises i søkeresultat og delings-preview">
+            <textarea value={form.metaDescription} onChange={set("metaDescription")} className="form-input" rows={2} data-testid="textarea-meta-description" />
+          </Field>
+        </div>
+      </div>
+
+      {selected && !creating && (
+        <LandingBlocksEditor campaignId={selected.id} />
+      )}
+
       <div className="mt-4">
         <Field label="Notater (intern, valgfri)">
           <textarea value={form.notes} onChange={set("notes")} className="form-input" rows={2} data-testid="textarea-notes" />
@@ -727,6 +772,159 @@ function Metric({ label, value, testId }: { label: string; value: string; testId
     <div className="border border-slate-100 rounded-md px-3 py-2 bg-slate-50/40" data-testid={testId}>
       <div className="text-[10px] uppercase tracking-wide text-slate-500">{label}</div>
       <div className="text-sm font-semibold text-slate-900 mt-0.5">{value}</div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Task #623 — Landings-blokker (admin-authoring)
+// ---------------------------------------------------------------------
+//
+// Vi tilbyr en JSON-editor i denne iterasjonen i stedet for en full
+// drag-and-drop-bygger. Det holder formatet i synk med backend (kind +
+// props + valgfri styling/position) og lar admin eksperimentere med
+// nye blokk-typer uten at vi må deploye fronten samtidig. Klient-side
+// validering speiler `blocksReplaceSchema` i routen for å gi tidlig
+// tilbakemelding.
+
+const KNOWN_KINDS = [
+  "hero", "features", "testimonials", "faq", "cta",
+  "richtext", "image", "video",
+] as const;
+
+function defaultBlocksTemplate(): LandingBlock[] {
+  return [
+    { kind: "hero", props: { title: "Tittel her", subtitle: "Undertittel", ctaLabel: "Bestill", ctaHref: "/bestill" } },
+  ];
+}
+
+function LandingBlocksEditor({ campaignId }: { campaignId: string }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const blocksQ = useQuery<{ blocks: LandingBlock[] }>({
+    queryKey: ["admin", "subscription-campaign-blocks", campaignId],
+    queryFn: () => apiRequest(`/api/admin/subscription-campaigns/${campaignId}/blocks`),
+  });
+
+  const [draft, setDraft] = useState<string>("[]");
+  const [parseError, setParseError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (blocksQ.data) {
+      setDraft(JSON.stringify(blocksQ.data.blocks, null, 2));
+      setParseError(null);
+    }
+  }, [blocksQ.data]);
+
+  const save = useMutation({
+    mutationFn: async (blocks: LandingBlock[]) =>
+      apiRequest<{ blocks: LandingBlock[] }>(
+        `/api/admin/subscription-campaigns/${campaignId}/blocks`,
+        { method: "PUT", body: JSON.stringify({ blocks }) },
+      ),
+    onSuccess: () => {
+      toast({ title: "Landings-blokker lagret" });
+      queryClient.invalidateQueries({ queryKey: ["admin", "subscription-campaign-blocks", campaignId] });
+    },
+    onError: (err) => {
+      toast({
+        title: "Lagring av blokker feilet",
+        description: err instanceof Error ? err.message : String(err),
+        variant: "destructive",
+      });
+    },
+  });
+
+  function validateAndSave() {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(draft);
+    } catch (e) {
+      setParseError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    if (!Array.isArray(parsed)) {
+      setParseError("Forventet en JSON-liste på toppnivå.");
+      return;
+    }
+    const out: LandingBlock[] = [];
+    for (let i = 0; i < parsed.length; i++) {
+      const b = parsed[i];
+      if (!b || typeof b !== "object" || Array.isArray(b)) {
+        setParseError(`Blokk #${i} er ikke et objekt.`);
+        return;
+      }
+      const kind = (b as Record<string, unknown>).kind;
+      if (typeof kind !== "string" || !(KNOWN_KINDS as readonly string[]).includes(kind)) {
+        setParseError(`Blokk #${i}: ukjent kind "${String(kind)}". Tillatt: ${KNOWN_KINDS.join(", ")}.`);
+        return;
+      }
+      out.push(b as LandingBlock);
+    }
+    setParseError(null);
+    save.mutate(out);
+  }
+
+  function appendTemplate() {
+    try {
+      const cur = draft.trim() ? JSON.parse(draft) : [];
+      const next = Array.isArray(cur) ? [...cur, ...defaultBlocksTemplate()] : defaultBlocksTemplate();
+      setDraft(JSON.stringify(next, null, 2));
+      setParseError(null);
+    } catch {
+      setDraft(JSON.stringify(defaultBlocksTemplate(), null, 2));
+      setParseError(null);
+    }
+  }
+
+  return (
+    <div className="mt-5 border-t border-slate-100 pt-4" data-testid="section-landing-blocks">
+      <div className="flex items-center justify-between mb-2">
+        <div>
+          <div className="text-sm font-semibold text-slate-800">Landings-blokker</div>
+          <div className="text-[11px] text-slate-500">
+            Multi-blokk landings-side for /landing/{"<slug>"}. Tom liste = auto-bygd hero fra kampanjen.
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="text-xs border border-slate-200 rounded-md px-2 py-1 hover:bg-slate-50"
+            onClick={appendTemplate}
+            data-testid="button-blocks-add-template"
+          >
+            + Legg til hero-mal
+          </button>
+          <button
+            type="button"
+            className="text-xs bg-slate-800 text-white rounded-md px-3 py-1 disabled:opacity-50"
+            onClick={validateAndSave}
+            disabled={save.isPending || blocksQ.isLoading}
+            data-testid="button-blocks-save"
+          >
+            {save.isPending ? "Lagrer…" : "Lagre blokker"}
+          </button>
+        </div>
+      </div>
+      {blocksQ.isLoading ? (
+        <div className="text-xs text-slate-500" data-testid="status-blocks-loading">Laster blokker…</div>
+      ) : (
+        <textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          className="form-input font-mono text-xs"
+          rows={12}
+          spellCheck={false}
+          data-testid="textarea-blocks-json"
+        />
+      )}
+      {parseError && (
+        <div className="text-xs text-rose-600 mt-2" data-testid="text-blocks-parse-error">{parseError}</div>
+      )}
+      <div className="text-[11px] text-slate-400 mt-2">
+        Format: liste av {"{ kind, props, styling?, position? }"}.
+        Tillatte typer: {KNOWN_KINDS.join(", ")}.
+      </div>
     </div>
   );
 }

@@ -1113,6 +1113,27 @@ er uendret. Testet i `server/routes/storefront-v1.stubs.test.ts`
 (empty + populerte datasett per rute). `POST /checkout/drafts` forblir
 stub (ikke en del av #610).
 
+**Task #623 (Mai 2026) — Multi-blokk landings-sider fra ekte CMS-blokker:**
+`/landing/:slug` returnerer nå en hel landings-side bygd fra persistente
+blokker (hero, features, testimonials, faq, cta, richtext, image, video)
+i ny tabell `campaign_landing_blocks` (FK `campaign_id` → `subscriptionCampaigns`,
+CASCADE-delete, `position`+`createdAt`-sortering). Når kampanjen ikke
+har authored blokker faller backenden tilbake på den auto-bygde hero-
+blokken (uendret oppførsel for gamle kampanjer). SEO-respons henter
+fra tre nye dedikerte kolonner på `subscription_campaigns`:
+`meta_title`, `meta_description`, `og_image` (med fallback til
+`heroTitle`/`heroSubtitle`/`description`). Skjema-driften er idempotent
+via `server/services/landing-blocks-ensure.ts` (CREATE TABLE/ALTER TABLE
+IF NOT EXISTS, memoized som `quiz-starts-ensure`-mønsteret). Admin
+authorer via to nye endepunkter (`GET|PUT
+/api/admin/subscription-campaigns/:id/blocks`) og JSON-editoren i
+`Abokampanjer.tsx` (`LandingBlocksEditor`). Royal Tan-storefronten
+rendrer blokkene via `artifacts/storefront-royal-tan/src/pages/Landing.tsx`
++ `components/landing/LandingBlocks.tsx` (per-blokk komponenter;
+ukjente kinds hoppes stille over for forward-compat). SDK-helper:
+`sdk.getLandingPage(slug)`. Testdekning: nytt multi-blokk + dedikert-SEO-
+case i `server/routes/storefront-v1.stubs.test.ts`.
+
 ## Tester (Apr 2026 — task #548)
 **Én samlet kommando for alle testene.** Both backend (`server/**/*.test.ts`,
 node:test via tsx) og storefront-frontens Vitest-suite

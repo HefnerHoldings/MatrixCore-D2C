@@ -13,7 +13,7 @@
 // og kontrakten påvirkes ikke.
 
 import { db } from "../db";
-import { and, eq, desc, isNull, or, lte, gt, sql, inArray } from "drizzle-orm";
+import { and, eq, asc, desc, isNull, or, lte, gt, sql, inArray } from "drizzle-orm";
 import {
   products,
   productImages,
@@ -21,7 +21,9 @@ import {
   productEconomics,
   subscriptionCampaigns,
   campaignLandingPages,
+  campaignLandingBlocks,
 } from "@shared/schema";
+import { ensureCampaignLandingBlocksTable } from "../services/landing-blocks-ensure";
 
 // ---------------------------------------------------------------------
 // Produkter
@@ -455,30 +457,50 @@ export async function getStorefrontLandingPageBySlug(slug: string): Promise<Stor
     .where(eq(campaignLandingPages.campaignId, campaign.id))
     .orderBy(desc(campaignLandingPages.isDefault), desc(campaignLandingPages.createdAt));
 
-  const heroProps: Record<string, unknown> = {
-    title: campaign.heroTitle ?? campaign.name,
-    subtitle: campaign.heroSubtitle ?? null,
-    ctaLabel: campaign.ctaLabel ?? null,
-    priceText: campaign.displayPriceText ?? null,
-    cycleText: campaign.displayCycleText ?? null,
-    terms: campaign.termsText ?? null,
-    campaignSlug: campaign.slug,
-    additionalUrls: urls.map((u) => ({ url: u.url, label: u.label, isDefault: u.isDefault })),
-  };
+  // Task #623 — Plukk persistente blokker først. Når admin har authored
+  // en multi-blokk landings-side bruker vi den; ellers faller vi tilbake
+  // på den auto-bygde hero-blokken slik at gamle kampanjer (som ble
+  // opprettet før block-authoring fantes) fortsatt ser ut som før.
+  await ensureCampaignLandingBlocksTable();
+  const persistedRows = await db
+    .select()
+    .from(campaignLandingBlocks)
+    .where(eq(campaignLandingBlocks.campaignId, campaign.id))
+    .orderBy(asc(campaignLandingBlocks.position), asc(campaignLandingBlocks.createdAt));
+
+  const blocks: StorefrontLandingPage["blocks"] = persistedRows.length > 0
+    ? persistedRows.map((row) => ({
+        kind: row.kind,
+        props: (row.props ?? {}) as Record<string, unknown>,
+        ...(row.styling ? { styling: row.styling as Record<string, unknown> } : {}),
+      }))
+    : [
+        {
+          kind: "hero",
+          props: {
+            title: campaign.heroTitle ?? campaign.name,
+            subtitle: campaign.heroSubtitle ?? null,
+            ctaLabel: campaign.ctaLabel ?? null,
+            priceText: campaign.displayPriceText ?? null,
+            cycleText: campaign.displayCycleText ?? null,
+            terms: campaign.termsText ?? null,
+            campaignSlug: campaign.slug,
+            additionalUrls: urls.map((u) => ({ url: u.url, label: u.label, isDefault: u.isDefault })),
+          },
+        },
+      ];
 
   return {
     slug: campaign.slug,
     title: campaign.heroTitle ?? campaign.name,
-    blocks: [
-      {
-        kind: "hero",
-        props: heroProps,
-      },
-    ],
+    blocks,
     seo: {
-      metaTitle: campaign.heroTitle ?? campaign.name,
-      metaDescription: campaign.heroSubtitle ?? campaign.description ?? null,
-      ogImage: null,
+      // SEO-felter prioriterer dedikerte kampanje-kolonner (task #623),
+      // og faller tilbake på heroTitle/heroSubtitle for kampanjer som
+      // ble opprettet før SEO-kolonnene fantes.
+      metaTitle: campaign.metaTitle ?? campaign.heroTitle ?? campaign.name,
+      metaDescription: campaign.metaDescription ?? campaign.heroSubtitle ?? campaign.description ?? null,
+      ogImage: campaign.ogImage ?? null,
     },
   };
 }
