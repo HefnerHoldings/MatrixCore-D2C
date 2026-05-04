@@ -8,6 +8,7 @@ import {
 } from "@matrixcore/storefront-sdk";
 import { BundleBlock, type BundleViewModel } from "@/components/BundleBlock";
 import { DesignSlot } from "@/components/DesignSlot";
+import { FeatureOffBanner } from "@/components/FeatureOffBanner";
 import { useBundles } from "@/hooks/useBundles";
 import { useTracking } from "@/hooks/useTracking";
 import { useI18n } from "@/lib/i18n";
@@ -48,6 +49,10 @@ export default function Checkout() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [disabled, setDisabled] = useState(false);
+  // Task #572 — settes hvis sdk.createCheckoutDraft kaster
+  // FeatureDisabledError("subscriptions"). Vises bare når kurven faktisk
+  // har en abonnements-linje, slik at engangs-ordre ikke ser banneret.
+  const [subscriptionsForcedDisabled, setSubscriptionsForcedDisabled] = useState(false);
   const [cart, setCart] = useState<CartSnapshot>(() => getCart());
   const { bundles: suggestedBundles } = useBundles();
   const [, setLocation] = useLocation();
@@ -343,6 +348,7 @@ export default function Checkout() {
       }
     } catch (e) {
       if (isFeatureDisabled(e, "checkout")) setDisabled(true);
+      else if (isFeatureDisabled(e, "subscriptions")) setSubscriptionsForcedDisabled(true);
       else setError(String(e));
     } finally {
       setBusy(false);
@@ -392,9 +398,27 @@ export default function Checkout() {
     : 0;
   const totalAfterOre = Math.max(0, orderTotalOre - discountOre - codeDiscountOre - giftCardAppliedOre);
 
+  // Task #572 — har kurven minst én abonnements-linje? Banneret skal
+  // bare vises i abonnements-flyten; engangs-ordre er ikke berørt av
+  // at fronten har skrudd av "subscriptions"-featuren.
+  const hasSubscriptionLine = cart.lines.some((l) => l.isSubscription === true);
+  const subscriptionsCapDisabled = caps?.features.subscriptions === false;
+  const subscriptionsBlocked =
+    hasSubscriptionLine && (subscriptionsCapDisabled || subscriptionsForcedDisabled);
+  // Trim for å beskytte mot tomme strenger / kun-mellomrom-overrides;
+  // FeatureOffBanner faller tilbake til default-tekst når title=undefined.
+  const subscriptionsCustomMessage =
+    caps?.disabledMessages?.subscriptions?.trim() || undefined;
+
   return (
     <section data-testid="page-checkout">
       <h1 data-testid="text-checkout-title">{t("checkout.title")}</h1>
+      {subscriptionsBlocked && (
+        <FeatureOffBanner
+          feature="subscriptions"
+          title={subscriptionsCustomMessage}
+        />
+      )}
       <DesignSlot id="checkout-trust" label="Kasse-trust-strip" hint="Trygghets-elementer (sikker betaling, fri retur, kontakt)." />
 
       {/* Task #894 — Visningsvaluta-velger i kassen. Render-gated på

@@ -6,15 +6,40 @@ import { FeatureDisabledError } from "@matrixcore/storefront-sdk";
 
 const createCheckoutDraftMock = vi.fn();
 const listBundlesMock = vi.fn();
+const getCapabilitiesMock = vi.fn();
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
     createCheckoutDraft: (...args: unknown[]) => createCheckoutDraftMock(...args),
     listBundles: (...args: unknown[]) => listBundlesMock(...args),
+    getCapabilities: (...args: unknown[]) => getCapabilitiesMock(...args),
   },
 }));
 
 import Checkout from "./Checkout";
+
+// Cart-linje-shape (uten å importere modulen direkte) — vi
+// pre-populerer sessionStorage før render slik at Checkout-komponenten
+// "ser" en abonnements-kurv idet den mountes.
+function seedSubscriptionCart() {
+  sessionStorage.setItem(
+    "mc_cart_pending",
+    JSON.stringify([
+      {
+        id: "sub-line-1",
+        sku: "ROYAL-TAN-SUB",
+        productId: "11111111-1111-4111-8111-111111111111",
+        qty: 1,
+        unitPriceMinor: 22800,
+        name: "Royal Tan Betakaroten+ — abonnement",
+        fromBundleSku: null,
+        fromBundleId: null,
+        fromBundleInstanceId: null,
+        isSubscription: true,
+      },
+    ]),
+  );
+}
 
 function renderAt(path: string) {
   const { hook } = memoryLocation({ path, static: true });
@@ -34,7 +59,11 @@ describe("<Checkout /> — feature_disabled-banner", () => {
   beforeEach(() => {
     createCheckoutDraftMock.mockReset();
     listBundlesMock.mockReset();
+    getCapabilitiesMock.mockReset();
     listBundlesMock.mockResolvedValue({ bundles: [] });
+    // Default: ingen caps tilgjengelig — eldre tester regner med
+    // `caps === null`, så vi rejecter (Checkout svelger feilen).
+    getCapabilitiesMock.mockRejectedValue(new Error("caps unavailable"));
     sessionStorage.clear();
   });
 
@@ -120,7 +149,9 @@ describe("<Checkout /> — rabattkode", () => {
   beforeEach(() => {
     createCheckoutDraftMock.mockReset();
     listBundlesMock.mockReset();
+    getCapabilitiesMock.mockReset();
     listBundlesMock.mockResolvedValue({ bundles: [] });
+    getCapabilitiesMock.mockRejectedValue(new Error("caps unavailable"));
     sessionStorage.clear();
     originalFetch = global.fetch;
     fetchMock = vi.fn();
@@ -229,5 +260,115 @@ describe("<Checkout /> — rabattkode", () => {
       discountCode: "VELKOMMEN10",
     });
     expect(submitParsed.discountCode).toBe("VELKOMMEN10");
+  });
+});
+
+// Task #572 — abonnements-banner i kassen.
+//
+// Når fronten har slått av "subscriptions"-featuren skal kunder som
+// faktisk prøver å bestille et abonnement få butikkens egen
+// disabled-message (ikke et stille submit-feil). Engangs-ordre er
+// upåvirket og skal ikke se banneret.
+describe("<Checkout /> — subscriptions feature_disabled-banner", () => {
+  beforeEach(() => {
+    createCheckoutDraftMock.mockReset();
+    listBundlesMock.mockReset();
+    getCapabilitiesMock.mockReset();
+    listBundlesMock.mockResolvedValue({ bundles: [] });
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("viser butikkens egen disabledMessages.subscriptions når abonnement er av og kurven har en abo-linje", async () => {
+    seedSubscriptionCart();
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "22222222-2222-4222-8222-222222222222",
+      frontSlug: "demo",
+      features: { subscriptions: false },
+      disabledMessages: {
+        subscriptions: "Vi tar pause med abonnementer i sommer — bestill som engangskjøp.",
+      },
+    });
+
+    renderAt("/kasse");
+
+    const banner = await screen.findByTestId("banner-subscriptions-disabled");
+    expect(banner).toHaveTextContent(
+      "Vi tar pause med abonnementer i sommer — bestill som engangskjøp.",
+    );
+  });
+
+  it("faller tilbake til default-tekst når disabledMessages.subscriptions ikke er satt", async () => {
+    seedSubscriptionCart();
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "22222222-2222-4222-8222-222222222222",
+      frontSlug: "demo",
+      features: { subscriptions: false },
+      disabledMessages: {},
+    });
+
+    renderAt("/kasse");
+
+    const banner = await screen.findByTestId("banner-subscriptions-disabled");
+    // FeatureOffBanner sin default-tekst slår inn når title=undefined.
+    expect(banner).toHaveTextContent("Abonnementer er ikke tilgjengelig på denne butikken.");
+  });
+
+  it("faller tilbake til default-tekst når disabledMessages.subscriptions kun er whitespace", async () => {
+    seedSubscriptionCart();
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "22222222-2222-4222-8222-222222222222",
+      frontSlug: "demo",
+      features: { subscriptions: false },
+      disabledMessages: { subscriptions: "   " },
+    });
+
+    renderAt("/kasse");
+
+    const banner = await screen.findByTestId("banner-subscriptions-disabled");
+    expect(banner).toHaveTextContent("Abonnementer er ikke tilgjengelig på denne butikken.");
+  });
+
+  it("viser ikke banneret for engangs-ordre selv om subscriptions er av", async () => {
+    // Ingen seedSubscriptionCart() — kurven er tom (engangs-flyt
+    // bruker demo-product-stub i startDraft).
+    getCapabilitiesMock.mockResolvedValue({
+      frontId: "22222222-2222-4222-8222-222222222222",
+      frontSlug: "demo",
+      features: { subscriptions: false },
+      disabledMessages: { subscriptions: "Skal ikke vises her." },
+    });
+
+    renderAt("/kasse");
+
+    // Vent på at caps faktisk er lastet inn så vi ikke tester en
+    // race der banneret bare ikke har rukket å rendre ennå.
+    await waitFor(() => expect(getCapabilitiesMock).toHaveBeenCalled());
+    expect(
+      screen.queryByTestId("banner-subscriptions-disabled"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("viser banneret etter at sdk.createCheckoutDraft kaster FeatureDisabledError('subscriptions')", async () => {
+    seedSubscriptionCart();
+    // Caps er ikke tilgjengelig opp-front; banneret skal likevel
+    // dukke opp etter at submit avvises av server.
+    getCapabilitiesMock.mockRejectedValue(new Error("caps unavailable"));
+    createCheckoutDraftMock.mockRejectedValue(
+      new FeatureDisabledError("subscriptions", "demo", "Av"),
+    );
+
+    renderAt("/kasse");
+    await clickStart();
+
+    const banner = await screen.findByTestId("banner-subscriptions-disabled");
+    expect(banner).toBeInTheDocument();
+    // Den generelle checkout-disabled-banneret skal ikke vises samtidig.
+    expect(
+      screen.queryByTestId("banner-checkout-disabled"),
+    ).not.toBeInTheDocument();
   });
 });
