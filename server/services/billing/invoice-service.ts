@@ -281,9 +281,10 @@ export async function issueInvoice(orderId: string): Promise<IssueInvoiceResult>
     const orderDisplayCurrency = ctx.order.displayCurrency ?? null;
     if (orderDisplayCurrency && orderDisplayCurrency !== (invoiceRow.currency || "NOK")) {
       try {
-        const { listLatestRates } = await import("../../storage/i18n");
-        const { buildRatesTable } = await import("@shared/lib/money");
-        displayRates = buildRatesTable(await listLatestRates());
+        // Task #936 — cachet kursoppslag (TTL ~10 min) i stedet for
+        // direkte `listLatestRates()` per faktura.
+        const { getCachedRatesTable } = await import("../currency/rates-cache");
+        displayRates = await getCachedRatesTable();
       } catch (rateErr) {
         logger.warn(TAG, "Failed to load currency rates for invoice PDF — falling back to NOK only", { error: String(rateErr) });
       }

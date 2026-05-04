@@ -282,14 +282,11 @@ async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId
         displayCurrency = order?.displayCurrency ?? null;
         displayLocale = order?.displayLocale ?? null;
         if (displayCurrency && displayCurrency !== "NOK") {
-          const i18nStore = await import("./storage/i18n");
-          const { buildRatesTable } = await import("@shared/lib/money");
-          const rateRows = await i18nStore.listLatestRates();
-          currencyRates = buildRatesTable(rateRows.map((r) => ({
-            baseCurrency: r.baseCurrency,
-            quoteCurrency: r.quoteCurrency,
-            rate: r.rate,
-          })));
+          // Task #936 — bruk cachet rates-tabell (TTL ~10 min) for å unngå
+          // ekstra DB-treff per ordre. Cachen invalideres av ECB-syncen
+          // og manuell admin-override.
+          const { getCachedRatesTable } = await import("./services/currency/rates-cache");
+          currencyRates = await getCachedRatesTable();
         }
       } catch (ccyErr) {
         logger.error("BackgroundOrder", `Display-currency lookup failed for order ${ctx.localOrderId}`, {

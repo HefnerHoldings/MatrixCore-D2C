@@ -1,26 +1,20 @@
 import { Resend } from 'resend';
 import type { InsertCommunicationLog } from '@shared/schema';
 import { getDefaultTemplate, interpolateTemplate } from './email-templates-defaults';
-import { formatPrice, formatPriceWithBase, buildRatesTable, type RatesTable } from '@shared/lib/money';
+import { formatPrice, formatPriceWithBase, type RatesTable } from '@shared/lib/money';
 
 function escapeHtml(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-// Task #895 — last alle valuta-kurser fra DB inn i en flat ratetabell.
-// Cache ikke nødvendig her: én ekstra SELECT per ordrebekreftelse er
-// neglisjerbart, og vi vil alltid ha siste kurs. Kaster aldri — ved
-// feil returnerer vi en tom tabell slik at formatPriceWithBase faller
-// tilbake til regnskapsvalutaen.
+// Task #895 / #936 — last alle valuta-kurser fra DB inn i en flat
+// ratetabell. Bruker `getCachedRatesTable` (TTL ~10 min) så vi unngår
+// ~20 SELECT-er per ordrebekreftelse. Kaster aldri — ved feil returnerer
+// cachen en tom tabell slik at `formatPriceWithBase` faller tilbake til
+// regnskapsvalutaen.
 async function loadCurrencyRatesTable(): Promise<RatesTable> {
-  try {
-    const { listLatestRates } = await import('./storage/i18n');
-    const rows = await listLatestRates();
-    return buildRatesTable(rows);
-  } catch (err) {
-    console.error('[Email] Failed to load currency rates, falling back to base currency only:', err);
-    return {};
-  }
+  const { getCachedRatesTable } = await import('./services/currency/rates-cache');
+  return getCachedRatesTable();
 }
 
 // Task #895 — felles formatter for ordrekvitteringens pris-felter.

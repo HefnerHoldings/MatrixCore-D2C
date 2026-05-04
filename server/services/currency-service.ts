@@ -14,6 +14,7 @@
 import { logger } from "../logger";
 import { upsertRate, ensureI18nColumns, hasManualOverride, getNewestRateFetchedAt } from "../storage/i18n";
 import { SUPPORTED_CURRENCIES, type SupportedCurrency } from "@shared/schema/i18n";
+import { invalidateRatesCache } from "./currency/rates-cache";
 
 const ECB_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml";
 const TAG = "CurrencyService";
@@ -165,6 +166,11 @@ export async function syncEcbRates(): Promise<SyncResult> {
       }
     }
   }
+
+  // Task #936 — invalider in-memory rates-cachen så neste kvittering /
+  // faktura ser de friske kursene umiddelbart i stedet for å vente på
+  // TTL-utløp.
+  if (written > 0) invalidateRatesCache();
 
   logger.info(TAG, `ECB-sync ferdig: ${written} kurser skrevet for ${data.date}`);
   return { fetched: Object.keys(data.rates).length, written, date: data.date };
