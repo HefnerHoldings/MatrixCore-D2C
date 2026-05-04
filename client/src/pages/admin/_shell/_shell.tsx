@@ -5,6 +5,7 @@ import FrontProvisioningWizard from "./FrontProvisioningWizard";
 import { NotifPanel, useNotifUnreadCount } from "./NotifPanel";
 import { useSidebarCounts, type SidebarHubKey } from "@/hooks/useAdminApi";
 import { useToast } from "@/hooks/use-toast";
+import { useEffectiveFeatures, isFeatureEnabledIn } from "@/hooks/useFeatureToggle";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ADMIN_PAGE_CATALOG } from "@shared/feature-catalogs/admin-pages";
 
@@ -807,19 +808,14 @@ export function NerveShell({
   const { toast } = useToast();
   const onNavSelect = useNerveNavSelect();
   const onHubSelect = useNerveHubSelect();
-  // Task #783 — leser /api/admin/feature-toggles/effective én gang per
-  // mount for å vite hvilke hubs/sider som skal skjules. Failer stille til
-  // null (alt synlig) hvis endepunktet ikke er tilgjengelig.
-  const featureEffectiveQ = useQuery({
-    queryKey: ["/api/admin/feature-toggles/effective"],
-    queryFn: async (): Promise<{ modules: Record<string, boolean>; pages: Record<string, boolean> }> => {
-      const res = await fetch("/api/admin/feature-toggles/effective", { credentials: "include" });
-      if (!res.ok) throw new Error(`feature-toggles effective: ${res.status}`);
-      return res.json();
-    },
-    staleTime: 30_000,
-    retry: false,
-  });
+  // Task #783 / #1071 — Leser `/api/admin/feature-toggles/effective` via
+  // den felles `useEffectiveFeatures`-hooken (samme cache-key, TTL og
+  // retry-strategi som `useFeatureMode`/`useFeatureEnabled`). Filter-
+  // logikken under bruker `isFeatureEnabledIn` som default-on når data
+  // mangler — bevisst valg så hele sidemenyen ikke "blinker bort" mens
+  // cachen primes. Se doc-kommentar over `useEffectiveFeatures` for
+  // hvordan denne defaulten skiller seg fra siden-nivå-bruken.
+  const featureEffectiveQ = useEffectiveFeatures();
   const featureEffective = featureEffectiveQ.data ?? null;
   // Task #801 — Henter ekte verts-navn for prod/staging/dev fra
   // `/api/admin/environments`. Disse erstatter den hardkodede "—"-placeholderen
@@ -1539,13 +1535,14 @@ export function NerveShell({
           {HUBS.filter((h) => {
             // Task #783 — Skjul hub-faner som er av i feature_toggles for
             // innlogget bruker. Superadmin ser alt. Mapping under matcher
-            // ADMIN_MODULE_CATALOG.hubId → key.
+            // ADMIN_MODULE_CATALOG.hubId → key. Task #1071: bruker den
+            // felles `isFeatureEnabledIn`-helperen så `=== false`-sjekken
+            // ikke dupliseres med `useFeatureMode`-hooken.
             if (user?.role === "superadmin") return true;
             const moduleKey =
               h.key === "matrixcore" ? "hub:matrix-core"
                 : `hub:${h.key}`;
-            const enabled = featureEffective?.modules[moduleKey];
-            return enabled !== false;
+            return isFeatureEnabledIn(featureEffective, moduleKey);
           }).map((h) => {
             const isActive = activeHub === h.key;
             return (
@@ -1900,7 +1897,9 @@ export function NerveShell({
             // så vi ikke etterlater en overskrift uten innhold.
             // Task #783 — Filtrer også ut sider som er av i feature_toggles
             // (page:<menuId>). Hubs er filtrert separat på hub-strippen via
-            // samme `effective`-kall (se HUB_STRIP_FILTER nedenfor).
+            // samme `effective`-kall (se HUB_STRIP_FILTER nedenfor). Task
+            // #1071: filtreringen går via `isFeatureEnabledIn` så vi har én
+            // kanonisk lese-vei mot `effective`-payloaden.
             const visibleItems = section.items.filter((it) => {
               if (it.requiresSuperAdmin && user?.role !== "superadmin") return false;
               if (user?.role === "superadmin") return true;
@@ -1909,9 +1908,7 @@ export function NerveShell({
               // "designer-oversikt" → page:designer).
               const meta = ADMIN_PAGE_CATALOG.find((m) => m.menuId === it.id);
               if (!meta) return true; // Ikke katalogisert = ingen toggle, alltid synlig.
-              const pageEnabled = featureEffective?.pages[meta.key];
-              if (pageEnabled === false) return false;
-              return true;
+              return isFeatureEnabledIn(featureEffective, meta.key);
             });
             if (visibleItems.length === 0) return null;
             return (
