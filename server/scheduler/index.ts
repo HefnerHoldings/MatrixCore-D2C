@@ -365,6 +365,9 @@ async function runDailyTasks(): Promise<void> {
     // hvis kunden ikke har svart. Egen jobb med egen idempotens-markør
     // (`reminder_sent_at`).
     const { processVitaPuraSurveyReminders } = await import("./vita-pura-survey-reminder");
+    // Task #885 — varsler support proaktivt når en negativ-svar-sak
+    // (support_followup) går over 7-dagers-SLA. Idempotent per kø-rad.
+    const { processSupportFollowupSlaAlerts } = await import("./support-followup-sla-alerts");
     // Task #821 — daglig ECB-kursoppdatering for multi-valuta.
     const { syncEcbRates } = await import("../services/currency-service");
     // Task #823 — nattlig inntekts-prognose 30/60/90 dager. Gated på admin_module
@@ -402,6 +405,7 @@ async function runDailyTasks(): Promise<void> {
       generateReorderInvitations(),
       processVitaPuraSurveyTrigger(),
       processVitaPuraSurveyReminders(),
+      processSupportFollowupSlaAlerts(),
       syncEcbRates(),
       incomeForecastTask,
       generateReplenishmentPredictions({
@@ -431,6 +435,7 @@ async function runDailyTasks(): Promise<void> {
       "ReorderInvitations",
       "VitaPuraSurveyTrigger",
       "VitaPuraSurveyReminder",
+      "SupportFollowupSlaAlerts",
       "EcbRateSync",
       "IncomeForecast",
       "ReplenishmentPredictions",

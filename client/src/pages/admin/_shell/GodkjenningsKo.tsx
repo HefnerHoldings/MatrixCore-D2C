@@ -8,6 +8,7 @@
 // `survey_followup_negative` + `communication_logs` for tråden.
 
 import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "wouter";
 import { ACCENTS, Card, KpiCard, NerveShell, StatusPill, markedNav, type NerveAccent } from "./_shell";
 
 const ACCENT: NerveAccent = ACCENTS.pink ?? Object.values(ACCENTS)[0];
@@ -106,13 +107,29 @@ const TAB_LABELS: Record<Tab, string> = {
 };
 
 export default function GodkjenningsKo(): JSX.Element {
+  // Task #885 — la deep-links åpne riktig fane og forhåndsvelge en rad
+  // (admin_notifications fra SLA-overvåkeren peker direkte til
+  // `?tab=support&id=<queueId>`). Vi leser URL-en kun ved init for å
+  // beholde brukerens manuelle fane- og rad-bytter etterpå.
+  const [location] = useLocation();
+  const initialQuery = useMemo(() => {
+    const sp = new URLSearchParams(location.split("?")[1] ?? "");
+    const rawTab = sp.get("tab");
+    const tab: Tab = rawTab === "image" || rawTab === "video" || rawTab === "interview" || rawTab === "support"
+      ? rawTab
+      : "image";
+    const id = sp.get("id");
+    return { tab, id };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const [statusFilter, setStatusFilter] = useState<"pending" | "approved" | "rejected">("pending");
-  const [tab, setTab] = useState<Tab>("image");
+  const [tab, setTab] = useState<Tab>(initialQuery.tab);
   const [rows, setRows] = useState<QueueRow[]>([]);
   const [overSla, setOverSla] = useState(0);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [supportResolutions, setSupportResolutions] = useState<Record<string, string>>({});
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialQuery.id);
   const [detail, setDetail] = useState<OfferDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
