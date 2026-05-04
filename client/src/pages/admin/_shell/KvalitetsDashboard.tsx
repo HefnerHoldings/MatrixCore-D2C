@@ -95,6 +95,74 @@ const WIDGET_LABEL: Record<string, string> = {
   "column-layout": "Kolonner",
 };
 
+// Task #660 — CSV-eksport av drill-down-listen så redaktører kan dele en
+// widget-bucket videre i redaksjonsmøter / rapporter uten å kopiere fra UI-en.
+// Escaping følger RFC 4180: vi pakker alle felter inn i ", dobler interne ", og
+// bruker CRLF som radskille slik at Excel/Numbers/Sheets aksepterer fila uten
+// dialog. BOM (\uFEFF) gjør at Excel åpner filen som UTF-8 og viser æøå riktig.
+//
+// Vi nøytraliserer også CSV-formel-injeksjon: hvis en celle starter med =, +, -,
+// @, TAB eller CR (tegn Excel/Sheets/Numbers tolker som formel-prefiks), pre-
+// pendrer vi en apostrof. Artikkeltitler, kategori- og klyngenavn kan komme fra
+// brukerinput og må ikke kunne bli til en kjørende formel når en redaktør åpner
+// rapporten i Excel.
+function csvEscape(value: string | number | boolean | null | undefined): string {
+  const raw = value === null || value === undefined ? "" : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function buildDrilldownCsv(
+  rows: WidgetArticleRow[],
+  origin: string,
+): string {
+  const header = [
+    "tittel",
+    "status",
+    "kategori",
+    "klynge",
+    "injisert",
+    "confidence",
+    "posisjon",
+    "lenke",
+  ].map(csvEscape).join(",");
+
+  const body = rows.map((a) => [
+    a.title,
+    STATUS_LABEL[a.status] ?? a.status,
+    a.category ?? "",
+    a.cluster ?? "",
+    a.injected ? "ja" : "nei",
+    typeof a.confidence === "number" ? a.confidence.toFixed(2) : "",
+    a.position ?? "",
+    `${origin}/admin/innhold/article-hub/${a.id}`,
+  ].map(csvEscape).join(","));
+
+  return "\uFEFF" + [header, ...body].join("\r\n") + "\r\n";
+}
+
+function downloadDrilldownCsv(
+  widgetType: string,
+  days: number,
+  rows: WidgetArticleRow[],
+): void {
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const csv = buildDrilldownCsv(rows, origin);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const today = new Date().toISOString().slice(0, 10);
+  const safeType = widgetType.replace(/[^a-z0-9-]+/gi, "-");
+  const filename = `widget-drilldown-${safeType}-${days}d-${today}.csv`;
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  // Frigi blob-URL-en etter at klikket har rukket å trigge nedlastingen.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
   const cls = tone === "warn"
     ? "bg-amber-50 border-amber-200 text-amber-800"
@@ -500,8 +568,19 @@ export default function KvalitetsDashboard() {
                       )}
                       {drilldownQ.isSuccess && drilldownQ.data.articles.length > 0 && (
                         <>
-                          <div className="text-[10px] tracking-[0.15em] uppercase text-slate-500 mb-1.5">
-                            {drilldownQ.data.articles.length} artikler
+                          <div className="flex items-center justify-between mb-1.5 gap-3">
+                            <div className="text-[10px] tracking-[0.15em] uppercase text-slate-500">
+                              {drilldownQ.data.articles.length} artikler
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => downloadDrilldownCsv(t.widgetType, days, drilldownQ.data.articles)}
+                              className="text-[11px] border border-slate-200 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50 hover:text-violet-700 hover:border-violet-200 transition"
+                              data-testid={`button-download-csv-${t.widgetType}`}
+                              title="Last ned listen som CSV"
+                            >
+                              ↓ Last ned CSV
+                            </button>
                           </div>
                           <ul className="space-y-1.5" data-testid="list-drilldown-articles">
                             {drilldownQ.data.articles.map((a) => (
