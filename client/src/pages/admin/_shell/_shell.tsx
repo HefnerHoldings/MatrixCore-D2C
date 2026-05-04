@@ -259,6 +259,13 @@ export function innholdNav(active?: ActiveMatch): NavSection[] {
         { id: "cmp",      label: "Cookie-banner",       icon: <span>◔</span>, active: isActive("cmp") },
       ],
     },
+    {
+      label: "OVERSETTELSER",
+      items: [
+        // Task #882 — admin-redaktør for storefront-i18n-strenger.
+        { id: "sprak",    label: "Språk-tekster",       icon: <span>⌨</span>, active: isActive("sprak") },
+      ],
+    },
   ];
 }
 

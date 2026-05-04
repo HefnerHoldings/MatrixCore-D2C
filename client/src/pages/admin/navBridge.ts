@@ -175,6 +175,8 @@ const HUB_NAV_MAPS: Record<NerveHubKey | "_global", Record<string, NavTarget>> =
     blokker: { kind: "hubPage", hub: "innhold", page: "blokker" },
     kvalitet: { kind: "hubPage", hub: "innhold", page: "kvalitet" },
     cmp: { kind: "hubPage", hub: "innhold", page: "cmp" },
+    // Task #882 — Språk-tekster (i18n-redaktør) under Innhold.
+    sprak: { kind: "hubPage", hub: "innhold", page: "sprak" },
   },
   marked: {
     plass: { kind: "hub", hub: "marked" },

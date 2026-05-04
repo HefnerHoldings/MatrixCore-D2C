@@ -201,6 +201,8 @@ export const HUB_ROUTES: Record<HubSlug, HubRouteDef> = {
       editor: "ArtikkelEditorFullskjerm",
       // Task #449 — CMP-redaktør (Cookie-banner)
       cmp: "CookieBannerEditor",
+      // Task #882 — Admin-redaktør for storefront-i18n-strenger per (front, locale, key).
+      sprak: "Sprak",
     },
   },
   marked: {
