@@ -11,11 +11,10 @@
 // Denne suiten dekker disse interaksjonene slik at det blir vanskelig
 // å bryte topplisten uten at testene fanger det.
 //
-// Vi mocker `./_shell` og `./_states` så vi slipper å laste hele
-// admin-NerveShell-en (som drar med seg `useAdminApi`, `useToast`,
-// `ADMIN_PAGE_CATALOG` osv.) i et jsdom-miljø. Fra `_shell` trenger
-// `RecurringAlertsSection` kun `Card`; resten av eksportene mocker vi
-// til ufarlige stubs.
+// Task #1019 — etter splittingen importerer vi `RecurringAlertsSection`
+// direkte fra sin egen modul. Komponenten bruker en lokal `Card` fra
+// `./integrasjoner/ui` (ikke `_shell`-versjonen) nettopp for å unngå at
+// isolerte komponent-tester må mocke hele admin-NerveShell-en.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
@@ -27,38 +26,15 @@ import {
   act,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
-
-vi.mock("./_shell", () => ({
-  ACCENTS: {
-    cyan: { hex: "#0891B2", bg: "", text: "", ring: "", soft: "" },
-  },
-  Card: ({ title, children }: { title?: string; children: ReactNode }) => (
-    <section data-testid="mock-card">
-      <header data-testid="mock-card-title">{title}</header>
-      <div>{children}</div>
-    </section>
-  ),
-  NerveShell: () => null,
-  StatusPill: () => null,
-  koblingerNav: () => [],
-}));
-
-vi.mock("./_states", () => ({
-  ErrorBanner: ({ title }: { title?: string }) => (
-    <div data-testid="mock-error-banner">{title}</div>
-  ),
-  LoadingPanel: ({ label }: { label?: string }) => (
-    <div data-testid="mock-loading-panel">{label}</div>
-  ),
-}));
 
 import {
   RecurringAlertsSection,
   buildRecurringCsv,
-  type InstalledConnector,
-  type RecurringAlertItem,
-} from "./Integrasjoner";
+} from "./integrasjoner/RecurringAlertsSection";
+import type {
+  InstalledConnector,
+  RecurringAlertItem,
+} from "./integrasjoner/types";
 
 // ----------------------------------------------------------------------
 // Test-fixtures
