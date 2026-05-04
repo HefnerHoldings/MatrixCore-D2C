@@ -11,7 +11,7 @@
 //
 // Tilgang: admin med frontId (partner) ser bare egen front; superadmin
 // ser alt. Tilgangskontroll håndheves serverside.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ACCENTS, NerveShell, Card, StatusPill, matrixcoreNav } from "./_shell";
 import { fetchJson } from "@/hooks/useAdminApi";
@@ -92,25 +92,65 @@ const STATUS_LABEL: Record<string, string> = {
   skipped: "Hoppet over",
 };
 
+interface StatBucket {
+  day: string;
+  frontId: string | null;
+  frontName: string;
+  ok: number;
+  failed: number;
+  running: number;
+  total: number;
+}
+
+const PAGE_SIZE = 30;
+
 export default function NattRapporter() {
   const [frontFilter, setFrontFilter] = useState<string>("");
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
+  const [searchInput, setSearchInput] = useState<string>("");
+  const [search, setSearch] = useState<string>("");
+  const [limit, setLimit] = useState<number>(PAGE_SIZE);
   const [openId, setOpenId] = useState<string | null>(null);
+
+  // Debounce fritekst-søk så vi ikke spammer serveren mens brukeren skriver.
+  useEffect(() => {
+    const handle = setTimeout(() => setSearch(searchInput.trim()), 300);
+    return () => clearTimeout(handle);
+  }, [searchInput]);
+
+  // Reset paginering når filter endres så vi ikke står på en tom side.
+  useEffect(() => {
+    setLimit(PAGE_SIZE);
+  }, [frontFilter, fromDate, toDate, search]);
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams();
     if (frontFilter) params.set("frontId", frontFilter);
     if (fromDate) params.set("from", fromDate);
     if (toDate) params.set("to", toDate);
-    params.set("limit", "30");
+    if (search) params.set("q", search);
+    params.set("limit", String(limit));
     const s = params.toString();
     return s ? `?${s}` : "";
-  }, [frontFilter, fromDate, toDate]);
+  }, [frontFilter, fromDate, toDate, search, limit]);
+
+  const statsQueryString = useMemo(() => {
+    const params = new URLSearchParams();
+    if (frontFilter) params.set("frontId", frontFilter);
+    params.set("days", "30");
+    return `?${params.toString()}`;
+  }, [frontFilter]);
 
   const reportsQ = useQuery({
     queryKey: ["/api/admin/night-reports", queryString],
-    queryFn: () => fetchJson<{ rows: NightReportRow[]; total: number }>(`/api/admin/night-reports${queryString}`),
+    queryFn: () => fetchJson<{ rows: NightReportRow[]; total: number; limit: number; offset: number }>(`/api/admin/night-reports${queryString}`),
+    refetchInterval: 60_000,
+  });
+
+  const statsQ = useQuery({
+    queryKey: ["/api/admin/night-reports-stats", statsQueryString],
+    queryFn: () => fetchJson<{ days: number; buckets: StatBucket[] }>(`/api/admin/night-reports-stats${statsQueryString}`),
     refetchInterval: 60_000,
   });
 
@@ -121,7 +161,9 @@ export default function NattRapporter() {
   });
 
   const rows = reportsQ.data?.rows ?? [];
+  const total = reportsQ.data?.total ?? 0;
   const fronts = frontsQ.data?.fronts ?? [];
+  const buckets = statsQ.data?.buckets ?? [];
 
   const totalSent = rows.reduce((s, r) => s + r.sent, 0);
   const totalFailed = rows.reduce((s, r) => s + r.failed, 0);
@@ -132,6 +174,15 @@ export default function NattRapporter() {
     setFrontFilter("");
     setFromDate("");
     setToDate("");
+    setSearchInput("");
+    setSearch("");
+    setLimit(PAGE_SIZE);
+  };
+
+  const handleSelectDay = (day: string) => {
+    setFromDate(day);
+    setToDate(day);
+    setLimit(PAGE_SIZE);
   };
 
   return (
@@ -198,6 +249,17 @@ export default function NattRapporter() {
               data-testid="input-to-date"
             />
           </label>
+          <label className="flex flex-col text-[12px] text-slate-600 flex-1 min-w-[220px]">
+            <span className="mb-1">Søk i emne / feilmelding</span>
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="f.eks. ad_jobs, ECONNRESET, Ukentlig …"
+              className="border border-slate-200 rounded-md px-2 py-1.5 text-sm"
+              data-testid="input-search"
+            />
+          </label>
           <button
             onClick={resetFilters}
             className="text-[12px] text-slate-600 hover:underline px-2 py-1.5"
@@ -206,7 +268,24 @@ export default function NattRapporter() {
         </div>
       </Card>
 
-      <Card title="Rapporter" subtitle="Sortert nyeste først. Maks 30 i visning." className="mt-5">
+      <Card
+        title="Status pr dag (siste 30 dager)"
+        subtitle="Klikk en dag for å filtrere listen. Grønt = OK, rødt = feilet, gult = kjører."
+        className="mt-5"
+      >
+        <DailyStatusChart
+          buckets={buckets}
+          loading={statsQ.isLoading}
+          selectedDay={fromDate && fromDate === toDate ? fromDate : null}
+          onSelectDay={handleSelectDay}
+        />
+      </Card>
+
+      <Card
+        title="Rapporter"
+        subtitle={`Sortert nyeste først. Viser ${rows.length} av ${total}${search ? ` treff for «${search}»` : ""}.`}
+        className="mt-5"
+      >
         {reportsQ.isLoading && <div className="text-sm text-slate-500" data-testid="text-loading">Laster natt-rapporter …</div>}
         {reportsQ.isError && <div className="text-sm text-rose-700" data-testid="text-error">Kunne ikke hente rapporter.</div>}
         {!reportsQ.isLoading && rows.length === 0 && (
@@ -303,10 +382,131 @@ export default function NattRapporter() {
             </table>
           </div>
         )}
+        {rows.length > 0 && rows.length < total && (
+          <div className="mt-4 flex items-center justify-center">
+            <button
+              onClick={() => setLimit((l) => l + PAGE_SIZE)}
+              disabled={reportsQ.isFetching}
+              className="text-[12px] border border-slate-200 rounded-md px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50"
+              data-testid="btn-load-more"
+            >
+              {reportsQ.isFetching ? "Laster …" : `Vis flere (${total - rows.length} igjen)`}
+            </button>
+          </div>
+        )}
       </Card>
 
       {openId && <ReportPreviewModal reportId={openId} onClose={() => setOpenId(null)} />}
     </NerveShell>
+  );
+}
+
+// Mini-bar-graf: status pr dag siste N dager. Hvis ingen front-filter er
+// satt og det finnes flere fronter med data, viser vi én rad pr front så
+// man kan se mønstre pr front (f.eks. "ad_jobs feiler hver mandag på X").
+function DailyStatusChart({
+  buckets,
+  loading,
+  selectedDay,
+  onSelectDay,
+}: {
+  buckets: StatBucket[];
+  loading: boolean;
+  selectedDay: string | null;
+  onSelectDay: (day: string) => void;
+}) {
+  // Bygg liste over de siste 30 dagene i Oslo-tid (yyyy-mm-dd) i kronologisk
+  // rekkefølge, så vi alltid får en jevn graf selv om noen dager mangler.
+  const days = useMemo(() => {
+    const result: string[] = [];
+    const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Oslo", year: "numeric", month: "2-digit", day: "2-digit" });
+    const today = new Date();
+    for (let i = 29; i >= 0; i--) {
+      const d = new Date(today.getTime() - i * 24 * 60 * 60 * 1000);
+      result.push(fmt.format(d));
+    }
+    return result;
+  }, []);
+
+  // Grupper buckets pr front, og inni hver front pr dag.
+  const grouped = useMemo(() => {
+    const byFront = new Map<string, { frontId: string | null; frontName: string; perDay: Map<string, StatBucket> }>();
+    for (const b of buckets) {
+      const key = b.frontId ?? "_none";
+      let entry = byFront.get(key);
+      if (!entry) {
+        entry = { frontId: b.frontId, frontName: b.frontName, perDay: new Map() };
+        byFront.set(key, entry);
+      }
+      entry.perDay.set(b.day, b);
+    }
+    return Array.from(byFront.values()).sort((a, b) => a.frontName.localeCompare(b.frontName, "nb"));
+  }, [buckets]);
+
+  if (loading && buckets.length === 0) {
+    return <div className="text-sm text-slate-500" data-testid="chart-loading">Laster statistikk …</div>;
+  }
+  if (grouped.length === 0) {
+    return <div className="text-sm text-slate-500" data-testid="chart-empty">Ingen rapporter siste 30 dager.</div>;
+  }
+
+  return (
+    <div className="space-y-3" data-testid="chart-daily-status">
+      {grouped.map((g) => {
+        const maxTotal = Math.max(1, ...days.map((d) => g.perDay.get(d)?.total ?? 0));
+        return (
+          <div key={g.frontId ?? "_none"} className="flex items-end gap-3">
+            <div className="text-[11px] text-slate-600 w-32 truncate" title={g.frontName} data-testid={`chart-front-${g.frontId ?? "none"}`}>
+              {g.frontName}
+            </div>
+            <div className="flex items-end gap-[2px] h-12 flex-1">
+              {days.map((day) => {
+                const bucket = g.perDay.get(day);
+                const total = bucket?.total ?? 0;
+                const ok = bucket?.ok ?? 0;
+                const failed = bucket?.failed ?? 0;
+                const running = bucket?.running ?? 0;
+                const heightPct = total === 0 ? 0 : Math.max(8, (total / maxTotal) * 100);
+                const failedPct = total > 0 ? (failed / total) * 100 : 0;
+                const runningPct = total > 0 ? (running / total) * 100 : 0;
+                const okPct = total > 0 ? (ok / total) * 100 : 0;
+                const isSelected = selectedDay === day;
+                const dayLabel = day.slice(5).replace("-", "/");
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => onSelectDay(day)}
+                    title={`${day}: ${total} rapport${total === 1 ? "" : "er"}${failed > 0 ? ` (${failed} feilet)` : ""}`}
+                    className={`flex flex-col-reverse w-full bg-slate-100 hover:ring-2 hover:ring-amber-400 rounded-sm overflow-hidden transition-all ${
+                      isSelected ? "ring-2 ring-amber-500" : ""
+                    }`}
+                    style={{ height: "100%" }}
+                    data-testid={`chart-bar-${g.frontId ?? "none"}-${day}`}
+                    aria-label={`${g.frontName} ${dayLabel}: ${total} rapporter, ${failed} feilet`}
+                  >
+                    {total === 0 ? (
+                      <div className="w-full" style={{ height: "8%", background: "#e2e8f0" }} />
+                    ) : (
+                      <div className="w-full flex flex-col-reverse" style={{ height: `${heightPct}%` }}>
+                        {okPct > 0 && <div style={{ height: `${okPct}%`, background: "#10b981" }} />}
+                        {runningPct > 0 && <div style={{ height: `${runningPct}%`, background: "#f59e0b" }} />}
+                        {failedPct > 0 && <div style={{ height: `${failedPct}%`, background: "#e11d48" }} />}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+      <div className="flex items-center gap-3 text-[10px] text-slate-500 pl-32">
+        <span>{days[0].slice(5).replace("-", "/")}</span>
+        <span className="flex-1 border-t border-dashed border-slate-200" />
+        <span>{days[days.length - 1].slice(5).replace("-", "/")}</span>
+      </div>
+    </div>
   );
 }
 
