@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, ACCENTS, useNerveNavSelect } from "./_shell";
+import { HubTabs, RABATT_HUB_TABS } from "./HubTabs";
 import { useOrderStats, useGiftCardDesigns, adminModulesApi, type GiftCardDesignRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("gavekort");
+// Task #966 — Gavekort er nå en fane i Rabatter & gavekort-hub-en. Sidebaren
+// highlighter "Rabatter & gavekort" når brukeren er her.
+const nav = nettbutikkNav("rabatt");
 
 function StateNote({ children, testId, tone = "info" }: { children: React.ReactNode; testId: string; tone?: "info" | "warn" }) {
   const cls = tone === "warn" ? "bg-amber-50 border-amber-200 text-amber-800" : "bg-slate-50 border-slate-100 text-slate-500";
@@ -100,13 +103,14 @@ export default function Gavekort() {
   return (
     <NerveShell
       activeHub="nettbutikk" brand="Royal Tan" productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Gavekort"]}
-      pageTitle="Gavekort" pageSubtitle="Design-katalog og innstillinger for digitale gavekort"
+      pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Gavekort-design"]}
+      pageTitle="Gavekort-design" pageSubtitle="Design-katalog og innstillinger for digitale gavekort"
       nav={nav} accent={accent}
       headerActions={
         <button onClick={() => { setEditing(null); setDrawerOpen(true); }} className={`text-sm ${accent.bg} text-white rounded-md px-3 py-1.5`} data-testid="btn-utsted-gavekort">+ Nytt design</button>
       }
     >
+      <HubTabs activeId="gavekort" tabs={RABATT_HUB_TABS} />
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Gavekort-oversikt</div>
         <div className="text-sm text-slate-500 mt-0.5">

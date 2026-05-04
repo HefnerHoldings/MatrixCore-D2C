@@ -127,18 +127,17 @@ export function nettbutikkNav(activeId?: string | null): NavSection[] {
     },
     {
       label: "SALG",
+      // Task #966 — IA-rydding: Refusjoner, gavekort-saldo og abo-kampanjer/-planer
+      // er ikke lenger egne sidebar-rader. De er flyttet inn som faner i sine
+      // respektive hubs (Ordre, Rabatter & gavekort, Abonnementer) for å gi
+      // færre, mer logiske inngangspunkter. Selve sidene/URL-ene består.
       items: [
-        { id: "ordre",    label: "Ordre",              icon: <span>$</span>, active: isActive("ordre") },
-        { id: "tilbud",   label: "Tilbud / Drafts",    icon: <span>✎</span>, active: isActive("tilbud") },
-        { id: "prislister", label: "Prislister (B2B)", icon: <span>≡</span>, active: isActive("prislister") },
-        { id: "abo",      label: "Abonnementer",       icon: <span>↻</span>, active: isActive("abo") },
-        { id: "abo-kampanjer", label: "Abo-kampanjer", icon: <span>◎</span>, active: isActive("abo-kampanjer") },
-        { id: "abo-planer",    label: "Abo-planer",    icon: <span>≣</span>, active: isActive("abo-planer") },
-        { id: "ref",      label: "Refusjoner",         icon: <span>↶</span>, active: isActive("ref") },
-        { id: "svindel",  label: "Svindel-senter",     icon: <span>◔</span>, active: isActive("svindel") },
-        { id: "rabatt",   label: "Rabatter & koder",   icon: <span>%</span>, active: isActive("rabatt") },
-        { id: "gavekort", label: "Gavekort",           icon: <span>◈</span>, active: isActive("gavekort") },
-        { id: "gavekort-saldo", label: "Gavekort-saldo", icon: <span>◉</span>, active: isActive("gavekort-saldo") },
+        { id: "ordre",    label: "Ordre",                icon: <span>$</span>, active: isActive("ordre") },
+        { id: "tilbud",   label: "Tilbud / Drafts",      icon: <span>✎</span>, active: isActive("tilbud") },
+        { id: "prislister", label: "Prislister (B2B)",   icon: <span>≡</span>, active: isActive("prislister") },
+        { id: "abo",      label: "Abonnementer",         icon: <span>↻</span>, active: isActive("abo") },
+        { id: "svindel",  label: "Svindel-senter",       icon: <span>◔</span>, active: isActive("svindel") },
+        { id: "rabatt",   label: "Rabatter & gavekort",  icon: <span>%</span>, active: isActive("rabatt") },
       ],
     },
     {

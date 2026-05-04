@@ -1,11 +1,14 @@
 import { useCallback, useMemo } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, Bars, Donut, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
+import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { RefusjonsWizardOverlay, RefusjonRecord } from "./RefusjonsWizard";
 import { useOverlayParam } from "./useOverlayParam";
 import { useOrders, useOrderStats, formatNok, type OrderRow } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("ref");
+// Task #966 — Refusjoner er nå en fane i Ordre-hub-en. Sidebaren highlighter
+// "Ordre" når brukeren er her, men URL-en /admin/nettbutikk/ref består.
+const nav = nettbutikkNav("ordre");
 
 const statusTone: Record<string, "info" | "warn" | "ok" | "neutral" | "crit"> = {
   cancelled:  "neutral",
@@ -74,7 +77,7 @@ export default function Refusjoner() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Refusjoner"]}
+      pageCrumbs={["Nettbutikk", "Ordre", "Refusjoner & returer"]}
       pageTitle="Refusjoner & returer"
       pageSubtitle="Behandle refusjons-saker og hold oversikt over returrater per produkt"
       nav={nav}
@@ -86,6 +89,7 @@ export default function Refusjoner() {
         </>
       }
     >
+      <HubTabs activeId="ref" tabs={ORDRE_HUB_TABS} />
       <StateNote tone="warn" testId="state-disclaimer-ref">
         Backend har ingen refusjoner-/RMA-tabell — siden viser kansellerte/refunderte/feilede ordre fra orders-tabellen som proxy for refusjons-volum.
       </StateNote>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, ACCENTS, useNerveNavSelect } from "./_shell";
+import { HubTabs, RABATT_HUB_TABS } from "./HubTabs";
 import { RabattSkaperOverlay } from "./RabattSkaper";
 import { RabattKodeDetaljDrawerOverlay } from "./RabattKodeDetaljDrawer";
 import { useDiscountCodes, useOrderStats, type DiscountCodeRow } from "@/hooks/useAdminApi";
@@ -79,8 +80,8 @@ export default function Rabatter() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Nettbutikk", "Rabatter & koder"]}
-      pageTitle="Rabatter & koder"
+      pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Rabatt-koder"]}
+      pageTitle="Rabatt-koder"
       pageSubtitle="Administrer rabatt-koder, mål konverterings-løft og overvåk misbruk"
       nav={nav}
       accent={accent}
@@ -91,6 +92,7 @@ export default function Rabatter() {
         </>
       }
     >
+      <HubTabs activeId="rabatt" tabs={RABATT_HUB_TABS} />
       <div>
         <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Rabatt-koder</div>
         <div className="text-sm text-slate-500 mt-0.5" data-testid="text-rabatt-summary">

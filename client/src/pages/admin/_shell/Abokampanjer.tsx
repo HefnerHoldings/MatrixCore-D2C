@@ -7,11 +7,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NerveShell, nettbutikkNav, ACCENTS, Card, KpiCard } from "./_shell";
+import { HubTabs, ABO_HUB_TABS } from "./HubTabs";
 import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("abo-kampanjer");
+// Task #966 — Abo-kampanjer er nå en fane i Abonnement-hub-en. Sidebaren
+// highlighter "Abonnementer" når brukeren er her.
+const nav = nettbutikkNav("abo");
 
 // ---------------- Types -----------------
 
@@ -384,7 +387,7 @@ export default function Abokampanjer() {
       activeHub="nettbutikk"
       brand="Royal Tan"
       productName="MATRIX"
-      pageCrumbs={["Abo-motor", "Abo-kampanjer"]}
+      pageCrumbs={["Nettbutikk", "Abonnementer", "Abo-kampanjer"]}
       pageTitle="Abo-kampanjer"
       pageSubtitle="Salg av abonnement via skjema med egne kampanjer per abo-regel"
       nav={nav}
@@ -399,6 +402,7 @@ export default function Abokampanjer() {
         </button>
       }
     >
+      <HubTabs activeId="abo-kampanjer" tabs={ABO_HUB_TABS} />
       <div className="grid grid-cols-4 gap-3 mb-4">
         <KpiCard
           label="Aktive abonnementer (alle abo-kampanjer)"

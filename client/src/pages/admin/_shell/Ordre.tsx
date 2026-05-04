@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NerveShell, nettbutikkNav, KpiCard, AiInsightRow, Card, StatusPill, ACCENTS, useNerveNavSelect } from "./_shell";
 import { NyOrdreModalOverlay } from "./NyOrdreModal";
 import { OrdreDetaljDrawerOverlay, OrdreRecord } from "./OrdreDetaljDrawer";
+import { HubTabs, ORDRE_HUB_TABS } from "./HubTabs";
 import { useOverlayParam } from "./useOverlayParam";
 import {
   useOrdersList,
@@ -480,6 +481,7 @@ export default function Ordre() {
           </>
         }
       >
+        <HubTabs activeId="ordre" tabs={ORDRE_HUB_TABS} />
         <div>
           <div className="text-[22px] font-semibold text-slate-900" data-testid="text-page-title">Ordre</div>
           <div className="text-sm text-slate-500 mt-0.5" data-testid="text-summary">

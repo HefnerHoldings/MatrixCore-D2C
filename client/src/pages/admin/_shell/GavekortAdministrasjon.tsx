@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { NerveShell, nettbutikkNav, Card, ACCENTS } from "./_shell";
+import { HubTabs, RABATT_HUB_TABS } from "./HubTabs";
 import {
   useGiftCards,
   useGiftCardTransactions,
@@ -15,7 +16,8 @@ import {
 } from "@/hooks/useAdminApi";
 
 const accent = ACCENTS.blue;
-const nav = nettbutikkNav("gavekort-saldo");
+// Task #966 — Gavekort-saldo er nå en fane i Rabatter & gavekort-hub-en.
+const nav = nettbutikkNav("rabatt");
 
 function formatKr(ore: number): string {
   return `kr ${(ore / 100).toLocaleString("nb-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -59,7 +61,7 @@ export default function GavekortAdministrasjon() {
     <NerveShell
       brand="Nettbutikk"
       productName="Nettbutikk"
-      pageCrumbs={["Nettbutikk", "Gavekort-saldo"]}
+      pageCrumbs={["Nettbutikk", "Rabatter & gavekort", "Gavekort-saldo"]}
       pageTitle="Gavekort-saldo"
       pageSubtitle="Multi-front gavekort: utstedelse, saldo, sperring og liability-rapport"
       nav={nav}
@@ -73,6 +75,7 @@ export default function GavekortAdministrasjon() {
         >+ Utsted kort</button>
       }
     >
+      <HubTabs activeId="gavekort-saldo" tabs={RABATT_HUB_TABS} />
       <div className="px-6 py-6 space-y-6" data-testid="page-gavekort-saldo">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card title="Utestående saldo" subtitle="Sum aktive + sperrede kort">
