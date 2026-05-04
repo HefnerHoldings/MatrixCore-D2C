@@ -7,6 +7,7 @@ import { productEconomics, products, orders } from "@shared/schema";
 import { eq, sql, gte, count, desc } from "drizzle-orm";
 import { generateOrdersCSV, generateAnalyticsCSV, generateDashboardHTML, generateReportPDF } from "../export";
 import { invalidateAllStatsCaches } from "../cache";
+import { invalidateStorefrontProductsCache } from "../storage/storefront";
 import { dashboardSettings } from "@shared/schema";
 import {
   getComparisonStats,
@@ -554,6 +555,9 @@ export function registerAnalyticsRoutes(app: Express) {
     try {
       const parsed = productEconomicsSchema.parse(req.body);
       const [row] = await db.insert(productEconomics).values(parsed).returning();
+      // Task #1061 — pris/økonomi-rad påvirker storefront-listens
+      // pris-fallback (introPrice/monthlyPrice).
+      invalidateStorefrontProductsCache();
       res.status(201).json(computeEconomics(row));
     } catch (error: any) {
       if (error?.name === "ZodError") {
@@ -576,6 +580,8 @@ export function registerAnalyticsRoutes(app: Express) {
         return res.status(404).json({ error: "Produktregnskap ikke funnet" });
       }
       const [updated] = await db.update(productEconomics).set(parsed).where(eq(productEconomics.id, id)).returning();
+      // Task #1061 — pris-endring påvirker storefront-listens fallback-pris.
+      invalidateStorefrontProductsCache();
       res.json(computeEconomics(updated));
     } catch (error: any) {
       if (error?.name === "ZodError") {

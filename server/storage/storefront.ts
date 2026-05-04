@@ -103,6 +103,11 @@ interface ProductImageMeta {
 // i én spørring uten å duplisere round-trips. Tidligere var dette en
 // `fetchPrimaryImages` som kun beholdt første treff per produkt; nå
 // returnerer vi listen så routen kan eksponere `gallery: [...]`.
+//
+// Bildelisten leses indirekte gjennom storefront-list-cachen (se
+// `getStorefrontProducts` lenger ned i filen) — Task #1061. Det betyr
+// at hot-stien for /products ikke spør `product_images` på hver
+// request, så lenge ingen admin-skriving har invalidert cachen.
 async function fetchProductImages(productIds: string[]): Promise<Map<string, ProductImageMeta[]>> {
   if (productIds.length === 0) return new Map();
   const result = new Map<string, ProductImageMeta[]>();
@@ -296,6 +301,104 @@ async function getRatingAggregates(slugs: string[]): Promise<Map<string, Storefr
   return out;
 }
 
+// ---------------------------------------------------------------------
+// Task #1061 — Storefront-list-cache (joinen + bilder).
+// ---------------------------------------------------------------------
+//
+// Etter at Task #1052 cachet rating-aggregatet på /products var
+// `getStorefrontProducts` fortsatt tre tunge spørringer per request:
+//   (i)   products LEFT JOIN productInventory LEFT JOIN productEconomics,
+//   (ii)  fetchProductImages (product_images IN (...)),
+//   (iii) getRatingAggregates (allerede cachet).
+//
+// (i)+(ii) skalerer dårlig med antall SKU-er — joinen henter `limit*5`
+// rader for å ha buffer for dedup, og bilde-spørringen er IN-listet
+// over alle viste produkter. Begge er stabile på sekund-nivå (de endres
+// kun når admin oppdaterer produkter, lager, pris eller bilder), så de
+// hører hjemme bak en kort TTL-cache på samme måte som rating-aggregatet.
+//
+// Cachen er global (storage-laget er ikke front-aware) og keyet på
+// `limit` siden ulike limits kan gi ulikt antall rader. Verdien er hele
+// `StorefrontProduct[]`-resultatet, ferdig flettet med bilder og rating.
+// Når cachen treffer hopper vi over BÅDE joinen og bilde-spørringen.
+//
+// TTL matcher `Cache-Control: max-age=60` på /products (samme som
+// rating-cachen) — det gir konsistent oppførsel mellom HTTP-caching og
+// in-memory caching, og holder admin-edits-til-front-synlighet under
+// ett minutt i verste fall.
+//
+// Invalidering: image-CRUD-funksjonene i denne filen kaller
+// `invalidateStorefrontProductsCache()` selv. Eksterne skrivere
+// (woocommerce-sync, bulk-pris-import, product-engine create/update,
+// creative-intelligence delete, product-economics admin) gjør samme
+// kall etter sin commit. Vi går for full clear (ikke per-id) fordi
+// listen henter `limit*5` rader sortert på `updatedAt desc` — én ny rad
+// kan endre hva som ligger i toppen og dermed hele resultatsettet.
+//
+// Hit-rate logges på samme intervall som rating-cachen (every 50
+// requests, info-nivå) så vi kan bekrefte i prod at /products
+// faktisk treffer cachen.
+
+const STOREFRONT_LIST_CACHE_TTL_MS = 60_000;
+
+interface StorefrontListCacheEntry {
+  value: StorefrontProduct[];
+  expiresAt: number;
+}
+
+const storefrontListCache = new Map<number, StorefrontListCacheEntry>();
+
+let storefrontListCacheHits = 0;
+let storefrontListCacheMisses = 0;
+let storefrontListCacheLogCounter = 0;
+const STOREFRONT_LIST_CACHE_LOG_EVERY = 50;
+
+export function invalidateStorefrontProductsCache(): void {
+  const size = storefrontListCache.size;
+  storefrontListCache.clear();
+  if (size > 0) {
+    logger.info("StorefrontCache", "Storefront product list cache invalidated", { evicted: size });
+  }
+}
+
+export function getStorefrontProductsCacheStats(): {
+  hits: number;
+  misses: number;
+  size: number;
+  hitRate: number;
+} {
+  const total = storefrontListCacheHits + storefrontListCacheMisses;
+  return {
+    hits: storefrontListCacheHits,
+    misses: storefrontListCacheMisses,
+    size: storefrontListCache.size,
+    hitRate: total > 0 ? storefrontListCacheHits / total : 0,
+  };
+}
+
+export function _resetStorefrontProductsCacheForTests(): void {
+  storefrontListCache.clear();
+  storefrontListCacheHits = 0;
+  storefrontListCacheMisses = 0;
+  storefrontListCacheLogCounter = 0;
+}
+
+function bumpStorefrontListLogCounter(): void {
+  storefrontListCacheLogCounter += 1;
+  if (storefrontListCacheLogCounter >= STOREFRONT_LIST_CACHE_LOG_EVERY) {
+    const total = storefrontListCacheHits + storefrontListCacheMisses;
+    const hitRatePct = total > 0 ? Math.round((storefrontListCacheHits / total) * 1000) / 10 : 0;
+    logger.info("StorefrontCache", "Storefront product list cache stats", {
+      hits: storefrontListCacheHits,
+      misses: storefrontListCacheMisses,
+      hitRate: `${hitRatePct}%`,
+      size: storefrontListCache.size,
+      ttlMs: STOREFRONT_LIST_CACHE_TTL_MS,
+    });
+    storefrontListCacheLogCounter = 0;
+  }
+}
+
 function mapRow(
   row: RawJoinRow,
   gallery: ProductImageMeta[] = [],
@@ -357,6 +460,21 @@ const productSelectFields = {
 
 export async function getStorefrontProducts(opts?: { limit?: number }): Promise<StorefrontProduct[]> {
   const limit = Math.max(1, Math.min(200, opts?.limit ?? 100));
+  // Task #1061 — TTL-cache på selve listen (joinen + bilder + rating).
+  // Cache-treff returnerer ferdig flettede `StorefrontProduct[]` uten å
+  // røre DB. Vi bumper hits/misses-tellere her så hit-rate-loggen
+  // dekker alle limit-varianter samlet.
+  const now = Date.now();
+  const cached = storefrontListCache.get(limit);
+  if (cached && cached.expiresAt > now) {
+    storefrontListCacheHits++;
+    bumpStorefrontListLogCounter();
+    return cached.value;
+  }
+  if (cached) storefrontListCache.delete(limit);
+  storefrontListCacheMisses++;
+  bumpStorefrontListLogCounter();
+
   // Et produkt kan ha flere inventory-rader (per SKU/run). For å gi
   // deterministisk pris/lager bestiller vi inventory desc på updatedAt
   // (sist synket først) — kombinert med dedup-pass under tar vi alltid
@@ -385,7 +503,12 @@ export async function getStorefrontProducts(opts?: { limit?: number }): Promise<
     fetchProductImages(deduped.map((r) => r.id)),
     getRatingAggregates(deduped.map((r) => r.slug)),
   ]);
-  return deduped.map((r) => mapRow(r, images.get(r.id) ?? [], aggregates.get(r.slug) ?? null));
+  const result = deduped.map((r) => mapRow(r, images.get(r.id) ?? [], aggregates.get(r.slug) ?? null));
+  // Task #1061 — cache hele resultatet under denne `limit`-en. Vi bruker
+  // én konstant TTL slik at admin-edits er synlige innen ~60s selv om
+  // ingen invaliderings-hook skulle bli glemt på en framtidig skrivested.
+  storefrontListCache.set(limit, { value: result, expiresAt: now + STOREFRONT_LIST_CACHE_TTL_MS });
+  return result;
 }
 
 export async function getStorefrontProductBySlug(slug: string): Promise<StorefrontProduct | undefined> {
@@ -466,7 +589,7 @@ export async function addProductImage(input: {
   sortOrder?: number;
 }): Promise<ProductImageRecord> {
   const wantsPrimary = !!input.isPrimary;
-  return db.transaction(async (tx) => {
+  const record = await db.transaction(async (tx) => {
     // Eksplisitt primær-flagg degraderer alle eksisterende bilder først.
     if (wantsPrimary) {
       await tx.update(productImages)
@@ -497,10 +620,14 @@ export async function addProductImage(input: {
     }
     return mapImageRecord(inserted);
   });
+  // Task #1061 — storefront-listen cacher bilder; et nytt bilde kan
+  // endre primær-thumbnail eller hele galleri-listen.
+  invalidateStorefrontProductsCache();
+  return record;
 }
 
 export async function setPrimaryProductImage(productId: string, imageId: string): Promise<boolean> {
-  return db.transaction(async (tx) => {
+  const ok = await db.transaction(async (tx) => {
     const [target] = await tx
       .select({ id: productImages.id })
       .from(productImages)
@@ -515,6 +642,9 @@ export async function setPrimaryProductImage(productId: string, imageId: string)
       .where(eq(productImages.id, imageId));
     return true;
   });
+  // Task #1061 — primær-bildet er det fronten viser i listen.
+  if (ok) invalidateStorefrontProductsCache();
+  return ok;
 }
 
 // Task #898 — admin kan endre rekkefølgen på produktbilder via dra-og-slipp.
@@ -535,7 +665,7 @@ export async function reorderProductImages(
   productId: string,
   orderedImageIds: string[],
 ): Promise<{ ok: true; updated: number } | { ok: false; reason: "missing" | "mismatch" }> {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     // Hent alle bilder for produktet for å validere input. FOR UPDATE
     // serialiserer mot samtidige reorder/insert/delete-kall.
     const existing = await tx
@@ -569,6 +699,10 @@ export async function reorderProductImages(
     }
     return { ok: true as const, updated };
   });
+  // Task #1061 — sortOrder bestemmer hvilket bilde som vises som
+  // primær når ingen er flagget; storefront-listen må re-fetche.
+  if (result.ok) invalidateStorefrontProductsCache();
+  return result;
 }
 
 export async function deleteProductImage(productId: string, imageId: string): Promise<boolean> {
@@ -589,6 +723,9 @@ export async function deleteProductImage(productId: string, imageId: string): Pr
       await db.update(productImages).set({ isPrimary: true }).where(eq(productImages.id, next.id));
     }
   }
+  // Task #1061 — slettet bilde kan endre primær-thumbnail eller hele
+  // galleriet i storefront-listen.
+  invalidateStorefrontProductsCache();
   return true;
 }
 

@@ -15,6 +15,7 @@ import {
   insertCreativeFeedbackSchema,
 } from "@shared/schema";
 import { storage } from "../storage";
+import { invalidateStorefrontProductsCache } from "../storage/storefront";
 import { callAI, OPENAI_FALLBACK_MODEL } from "../ai-provider";
 import * as productEngine from "../engines/product-engine";
 import * as brandbookEngine from "../engines/brandbook-engine";
@@ -458,6 +459,8 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
     try {
       await db.delete(productProfiles).where(eq(productProfiles.productId, req.params.id));
       await db.delete(products).where(eq(products.id, req.params.id));
+      // Task #1061 — slettet produkt må forsvinne fra storefront-listen.
+      invalidateStorefrontProductsCache();
       res.json({ success: true });
     } catch (e) {
       res.status(500).json({ error: "Failed to delete product" });

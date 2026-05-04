@@ -31,6 +31,7 @@ import { z } from "zod";
 import { requireAdmin, currentSessionFrontId } from "../auth";
 import { logger } from "../logger";
 import { ensureInventoryExtTables } from "../services/inventory-ext-ensure";
+import { invalidateStorefrontProductsCache } from "../storage/storefront";
 import {
   warehouses,
   stockPerWarehouse,
@@ -1150,6 +1151,9 @@ export function registerInventoryV2Routes(app: Express) {
         rowsApplied: applied,
         appliedAt: new Date(),
       }).where(eq(bulkPriceImports.id, imp.id));
+
+      // Task #1061 — bulk-prisendringer påvirker storefront-listen.
+      if (applied > 0) invalidateStorefrontProductsCache();
 
       res.json({ ok: true, applied });
     } catch (err) {

@@ -3,6 +3,7 @@ import { storage } from "./storage";
 import { createHash, randomBytes } from "crypto";
 import { triggerWebhook } from "./webhook-service";
 import { invalidateOrderCaches, invalidateArticleCaches, invalidateNewsletterCaches } from "./cache";
+import { invalidateStorefrontProductsCache } from "./storage/storefront";
 import rateLimit from "express-rate-limit";
 import { db } from "./db";
 import { eq, desc, gte, and, sql, count, ilike, or } from "drizzle-orm";
@@ -1581,6 +1582,8 @@ export function registerApiV1Routes(app: Express) {
         .set(req.body)
         .where(eq(productEconomics.productSlug, req.params.slug))
         .returning();
+      // Task #1061 — pris-endring påvirker storefront-listens fallback-pris.
+      if (updated) invalidateStorefrontProductsCache();
       res.json({ success: true, data: updated });
     } catch (error) {
       res.status(500).json({ error: 'Failed to update product economics' });
@@ -1621,6 +1624,8 @@ export function registerApiV1Routes(app: Express) {
         .where(eq(productEconomics.productSlug, productSlug))
         .returning();
       if (!updated) return res.status(404).json({ error: 'Product not found' });
+      // Task #1061 — pris-endring påvirker storefront-listens fallback-pris.
+      invalidateStorefrontProductsCache();
       res.json({ success: true, data: updated });
     } catch (error) {
       res.status(500).json({ error: 'Failed to update pricing' });

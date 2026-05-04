@@ -2,6 +2,7 @@
 // DB først (sites + connector_secrets vault), env som fallback. Se
 // server/services/woocommerce/credentials.ts for detaljer.
 import { getActiveWooCredentials } from "./services/woocommerce/credentials";
+import { invalidateStorefrontProductsCache } from "./storage/storefront";
 
 const SUBSCRIPTION_PRODUCT_ID = parseInt(process.env.WOOCOMMERCE_PRODUCT_ID || "0");
 
@@ -809,6 +810,10 @@ export async function syncInventory(): Promise<{ synced: number; updated: number
     }).where(eq(wooSyncLog.id, logRow.id));
 
     console.log(`[WooCommerce] Inventory sync complete: ${created} created, ${updated} updated, ${skipped} skipped (no SKU), ${errors} errors`);
+    // Task #1061 — pris/lager-snapshot fra Woo påvirker storefront-listen.
+    // Kjør én gang per sync (ikke per rad) for å unngå å invalidere
+    // cachen mens batchen pågår.
+    if (created + updated > 0) invalidateStorefrontProductsCache();
     return { synced: created + updated, created, updated, errors, skipped };
   } catch (error: any) {
     const completedAt = new Date();
