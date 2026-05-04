@@ -28,6 +28,8 @@ import {
   products,
   adCampaigns,
   aiPulseInsights,
+  AI_PULSE_SEVERITIES,
+  AI_PULSE_STATUSES,
   type ReportDefinition,
 } from "@shared/schema";
 import { startRun, finishRun } from "../services/automation/run-history";
@@ -110,6 +112,19 @@ interface ColumnDef {
   format?: (v: unknown) => unknown;
 }
 
+// Task #673 — Generisk enum-filter. UI-en eksponerer en multi-select for
+// hver registrert nøkkel (f.eks. "severity", "status"); runneren leser
+// `filters[key]` (en array av strenger), filtrerer bort ukjente verdier
+// mot `allowed`-whitelisten, og legger inn en `IN (...)` WHERE-betingelse
+// dersom én eller flere gyldige verdier står igjen. Tom/manglende liste
+// = ingen filter (alle verdier inkluderes).
+interface EnumFilterDef {
+  expr: AnyPgColumn;
+  allowed: readonly string[];
+  // UI-vennlig label (vises i drawer-en); default = key med stor forbokstav.
+  label?: string;
+}
+
 interface DataSourceDef<TKeys extends string = string> {
   from: AnyPgTable;
   columns: Record<TKeys, ColumnDef>;
@@ -122,6 +137,9 @@ interface DataSourceDef<TKeys extends string = string> {
   orderBy: SQL | AnyPgColumn;
   // Front-scope hvis tabellen har en frontId-kolonne. Ellers null.
   frontIdColumn: AnyPgColumn | null;
+  // Task #673 — valgfri enum-filter-tabell. Map: filter-nøkkel (slik den
+  // står i `filters`-jsonb) → kolonne + lovlige verdier.
+  enumFilters?: Record<string, EnumFilterDef>;
   summary: (rowCount: number, daysWindow: number) => string;
 }
 
@@ -147,6 +165,7 @@ function defineDataSource<const TColumns extends Record<string, ColumnDef>>(
     rangeColumn: AnyPgColumn | null;
     orderBy: SQL | AnyPgColumn;
     frontIdColumn: AnyPgColumn | null;
+    enumFilters?: Record<string, EnumFilterDef>;
     summary: (rowCount: number, daysWindow: number) => string;
   },
 ): DataSourceDef<keyof TColumns & string> {
@@ -324,6 +343,12 @@ const AI_PULSE_DATA_SOURCE = defineDataSource({
   rangeColumn: aiPulseInsights.createdAt,
   orderBy: desc(aiPulseInsights.createdAt),
   frontIdColumn: aiPulseInsights.frontId,
+  // Task #673 — admin kan filtrere på alvorlighet og status. Whitelist
+  // bygges fra schema-konstantene slik at tester og UI deler sannhet.
+  enumFilters: {
+    severity: { expr: aiPulseInsights.severity, allowed: AI_PULSE_SEVERITIES, label: "Alvorlighet" },
+    status:   { expr: aiPulseInsights.status,   allowed: AI_PULSE_STATUSES,   label: "Status" },
+  },
   summary: (n, days) => `${n} AI-pulse-signaler (siste ${days} dager)`,
 });
 
@@ -366,6 +391,32 @@ export function resolveColumns(dataSource: ReportDataSource, filters: unknown): 
   return [...def.defaultColumns];
 }
 
+/**
+ * Task #673 — leser admin-valgte enum-filtre fra `filters[key]`.
+ * Returnerer den filtrerte/validerte verdilista (kun strenger som finnes
+ * i `allowed`-whitelisten). Tom liste / ukjent dataSource / ukjent
+ * key / bare ugyldige verdier → tom array (ingen WHERE-betingelse).
+ *
+ * Eksportert slik at unit-testene kan validere whitelist-oppførsel uten
+ * å treffe DB-en.
+ */
+export function resolveEnumFilter(
+  dataSource: ReportDataSource,
+  key: string,
+  filters: unknown,
+): string[] {
+  const def = DATA_SOURCE_REGISTRY[dataSource];
+  const enumDef = def.enumFilters?.[key];
+  if (!enumDef) return [];
+  const requested = (filters && typeof filters === "object" && filters !== null
+    ? (filters as Record<string, unknown>)[key]
+    : null);
+  if (!Array.isArray(requested)) return [];
+  return requested.filter(
+    (v): v is string => typeof v === "string" && enumDef.allowed.includes(v),
+  );
+}
+
 export function isKnownDataSource(value: string): value is ReportDataSource {
   return (REPORT_DATA_SOURCES as readonly string[]).includes(value);
 }
@@ -380,15 +431,27 @@ export interface ReportColumnsManifest {
   dataSource: ReportDataSource;
   columns: string[];
   defaultColumns: string[];
+  // Task #673 — enum-filtre admin kan velge mellom (severity/status osv.).
+  // Tom liste når dataSource ikke har enum-filtre. UI-en bygger en
+  // multi-select pr. nøkkel og lagrer valg i `filters[key]`.
+  enumFilters: Array<{ key: string; label: string; allowed: string[] }>;
 }
 
 export function getReportColumnsManifest(): ReportColumnsManifest[] {
   return REPORT_DATA_SOURCES.map((ds) => {
     const def = DATA_SOURCE_REGISTRY[ds];
+    const enumFilters = def.enumFilters
+      ? Object.entries(def.enumFilters).map(([key, ef]) => ({
+          key,
+          label: ef.label ?? key.charAt(0).toUpperCase() + key.slice(1),
+          allowed: [...ef.allowed],
+        }))
+      : [];
     return {
       dataSource: ds,
       columns: Object.keys(def.columns),
       defaultColumns: [...def.defaultColumns],
+      enumFilters,
     };
   });
 }
@@ -431,6 +494,17 @@ async function generateReportRows(
   }
   if (def.frontId && dataSource.frontIdColumn) {
     conditions.push(eq(dataSource.frontIdColumn, def.frontId));
+  }
+  // Task #673 — admin-valgte enum-filtre (severity/status osv.). Hvert
+  // filter blir til en `IN (...)`-betingelse. Tom/missing/bare ugyldige
+  // verdier → ingen WHERE-betingelse (alle rader inkluderes).
+  if (dataSource.enumFilters) {
+    for (const [key, enumDef] of Object.entries(dataSource.enumFilters)) {
+      const values = resolveEnumFilter(def.dataSource, key, def.filters);
+      if (values.length > 0) {
+        conditions.push(inArray(enumDef.expr, values));
+      }
+    }
   }
 
   // `.$dynamic()` tillater conditional `.where(...)` uten at TS-typen
@@ -802,5 +876,6 @@ export const __testApi = {
   rowsToCsv,
   rowsToHtmlTable,
   resolveColumns,
+  resolveEnumFilter,
   REPORT_DATA_SOURCES,
 };

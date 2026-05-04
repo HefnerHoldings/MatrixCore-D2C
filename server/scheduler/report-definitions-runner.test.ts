@@ -23,10 +23,12 @@ import {
   REPORT_DATA_SOURCES,
   isKnownDataSource,
   resolveColumns,
+  resolveEnumFilter,
   rowsToCsv,
   getReportColumnsManifest,
   type ReportDataSource,
 } from "./report-definitions-runner";
+import { AI_PULSE_SEVERITIES, AI_PULSE_STATUSES } from "@shared/schema";
 
 test("REPORT_DATA_SOURCES inneholder alle dataSource-verdier UI-builderen tilbyr", () => {
   // Speiler <select data-testid="select-report-datasource"> i
@@ -98,7 +100,73 @@ test("getReportColumnsManifest: dekker alle dataSources og er konsistent med res
     const sample = row!.columns[0];
     const resolved = resolveColumns(ds, { columns: [sample] });
     assert.deepEqual(resolved, [sample], `resolveColumns må respektere manifest-kolonnen "${sample}" for "${ds}"`);
+    // Task #673 — `enumFilters` er alltid satt (enten en konkret liste
+    // eller en tom array). Manifest-utgangen er kontrakten UI-en stoler
+    // på og må aldri være `undefined`.
+    assert.ok(Array.isArray(row!.enumFilters), `enumFilters må være en array for "${ds}"`);
   }
+});
+
+// Task #673 — Manifest-en eksponerer ai_pulse sine severity- og status-
+// filtre, og whitelist-listen matcher schema-konstantene. Hvis schema-
+// listene endres må de også dukke opp i manifestet (ellers blir UI-en
+// out-of-sync med runneren og admin kan velge verdier som ignoreres).
+test("getReportColumnsManifest: ai_pulse eksponerer severity- og status-enum-filtre fra schema", () => {
+  const manifest = getReportColumnsManifest();
+  const aiPulse = manifest.find((m) => m.dataSource === "ai_pulse");
+  assert.ok(aiPulse, "ai_pulse må finnes i manifestet");
+  const keys = aiPulse!.enumFilters.map((e) => e.key).sort();
+  assert.deepEqual(keys, ["severity", "status"], "ai_pulse må ha severity og status enum-filtre");
+
+  const sev = aiPulse!.enumFilters.find((e) => e.key === "severity")!;
+  const sta = aiPulse!.enumFilters.find((e) => e.key === "status")!;
+  assert.deepEqual(sev.allowed, [...AI_PULSE_SEVERITIES], "severity-whitelist må komme fra AI_PULSE_SEVERITIES");
+  assert.deepEqual(sta.allowed, [...AI_PULSE_STATUSES], "status-whitelist må komme fra AI_PULSE_STATUSES");
+  assert.ok(sev.label.length > 0 && sta.label.length > 0, "labels må være satt");
+});
+
+// Task #673 — Andre datakilder (orders, articles, …) har ingen enum-
+// filtre i denne iterasjonen — de skal eksplisitt levere en tom array
+// så UI-en ikke prøver å rendre filtervelgere for dem.
+test("getReportColumnsManifest: ikke-ai_pulse datakilder har tom enumFilters-liste", () => {
+  const manifest = getReportColumnsManifest();
+  for (const m of manifest) {
+    if (m.dataSource === "ai_pulse") continue;
+    assert.deepEqual(m.enumFilters, [], `${m.dataSource} skal ikke eksponere enum-filtre`);
+  }
+});
+
+// Task #673 — `resolveEnumFilter`-pakkbarhet (kjørt uten DB).
+test("resolveEnumFilter: respekterer admin-valgte verdier som finnes i whitelisten", () => {
+  const sev = resolveEnumFilter("ai_pulse", "severity", { severity: ["alert", "warn"] });
+  assert.deepEqual(sev.sort(), ["alert", "warn"]);
+  const sta = resolveEnumFilter("ai_pulse", "status", { status: ["pending"] });
+  assert.deepEqual(sta, ["pending"]);
+});
+
+test("resolveEnumFilter: ignorerer ukjente verdier, blandet input gir bare gyldige tilbake", () => {
+  // En blanding av gyldige og ugyldige verdier — kun de gyldige skal
+  // sendes videre til SQL slik at vi aldri pushes en `IN (...)` med
+  // brukerstyrt fritekst.
+  const sev = resolveEnumFilter("ai_pulse", "severity", {
+    severity: ["alert", "TOTALLY_FAKE", "warn", 123, null],
+  });
+  assert.deepEqual(sev.sort(), ["alert", "warn"]);
+});
+
+test("resolveEnumFilter: tom/missing/feil type gir tom liste (ingen WHERE-betingelse)", () => {
+  assert.deepEqual(resolveEnumFilter("ai_pulse", "severity", {}), []);
+  assert.deepEqual(resolveEnumFilter("ai_pulse", "severity", { severity: [] }), []);
+  assert.deepEqual(resolveEnumFilter("ai_pulse", "severity", { severity: "alert" }), []);
+  assert.deepEqual(resolveEnumFilter("ai_pulse", "severity", null), []);
+  assert.deepEqual(resolveEnumFilter("ai_pulse", "severity", "not-an-object"), []);
+});
+
+test("resolveEnumFilter: ukjent enum-key på dataSource → tom liste", () => {
+  // ai_pulse har severity/status, men ikke "fooBar".
+  assert.deepEqual(resolveEnumFilter("ai_pulse", "fooBar", { fooBar: ["alert"] }), []);
+  // En dataSource uten enum-filtre i det hele tatt.
+  assert.deepEqual(resolveEnumFilter("orders", "severity", { severity: ["alert"] }), []);
 });
 
 // Mock-rader per dataSource — svarer til kolonnene `__testApi` registrerer

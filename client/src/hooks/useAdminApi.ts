@@ -3537,6 +3537,9 @@ export interface ReportColumnsManifestRow {
   dataSource: string;
   columns: string[];
   defaultColumns: string[];
+  // Task #673 — enum-filtre (severity/status osv.) som drawer-en eksponerer
+  // som multi-select. Tom liste når dataSource ikke har enum-filtre.
+  enumFilters?: Array<{ key: string; label: string; allowed: string[] }>;
 }
 // Task #655 — Forhåndsvisnings-respons fra
 // POST /api/admin/report-definitions/preview.
