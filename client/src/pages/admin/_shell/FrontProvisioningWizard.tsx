@@ -19,7 +19,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/hooks/useAdminApi";
 import { apiRequest } from "@/lib/queryClient";
 
-type StepId = "company" | "domain" | "design" | "payments" | "mail" | "accounting";
+type StepId = "company" | "domain" | "design" | "payments" | "mail" | "import" | "accounting";
 
 const STEPS: Array<{ id: StepId; label: string; required: boolean }> = [
   { id: "company",    label: "Firma",                required: true },
@@ -27,6 +27,7 @@ const STEPS: Array<{ id: StepId; label: string; required: boolean }> = [
   { id: "design",     label: "Design",               required: false },
   { id: "payments",   label: "Betalinger",           required: false },
   { id: "mail",       label: "Mail / SMS",           required: false },
+  { id: "import",     label: "Importer butikk",      required: false },
   { id: "accounting", label: "Kobling til regnskap", required: false },
 ];
 
@@ -329,6 +330,18 @@ export default function FrontProvisioningWizard({ initialFrontId, onClose, onCre
                   data: { senderId, smsSenderId },
                   skipped,
                 });
+                next();
+              }}
+            />
+          )}
+
+          {currentStep.id === "import" && front && (
+            <ImportStep
+              front={front}
+              saving={patchMut.isPending}
+              onSave={async (data, skipped) => {
+                setError(null);
+                await patchMut.mutateAsync({ stepId: "import", data, skipped });
                 next();
               }}
             />
@@ -1052,6 +1065,507 @@ function AccountingStep(props: {
           {saving ? "Aktiverer …" : "Fullfør & aktiver front"}
         </button>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Task #741 — ImportStep: importer fra eksisterende WooCommerce/Shopify-butikk.
+// Eier-rolle på fronten kreves (eller superadmin); valideres server-side.
+// ---------------------------------------------------------------------------
+
+type ImportPlatform = "woocommerce" | "shopify";
+
+interface ImportPreview {
+  products: number;
+  customers: number;
+  orders: number;
+  categories: number;
+}
+
+interface ImportProgress {
+  productsImported: number; productsFailed: number;
+  customersImported: number; customersFailed: number;
+  ordersImported: number; ordersFailed: number;
+  categoriesImported: number; categoriesFailed: number;
+  currentStage?: string;
+  currentMessage?: string;
+}
+
+interface ImportFailedRow { entity: string; externalId: string; error: string }
+
+interface StoreImportJobView {
+  id: string;
+  platform: ImportPlatform;
+  status: "pending" | "running" | "succeeded" | "failed" | "cancelled";
+  scope: { products: boolean; customers: boolean; orders: boolean; categories: boolean };
+  sourceUrl: string;
+  previewSnapshot: ImportPreview | null;
+  progress: ImportProgress;
+  failedRowSamples: ImportFailedRow[];
+  attempts: number;
+  errorMessage: string | null;
+  summary: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+}
+
+function ImportStep(props: {
+  front: FrontRow;
+  saving: boolean;
+  onSave: (data: Record<string, unknown>, skipped: boolean) => Promise<void>;
+}) {
+  const { front, saving, onSave } = props;
+  const qc = useQueryClient();
+  const [platform, setPlatform] = useState<ImportPlatform>("woocommerce");
+  // Woo
+  const [wooUrl, setWooUrl] = useState("");
+  const [wooKey, setWooKey] = useState("");
+  const [wooSecret, setWooSecret] = useState("");
+  // Shopify
+  const [shopDomain, setShopDomain] = useState("");
+  const [shopToken, setShopToken] = useState("");
+
+  const [testMsg, setTestMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"test" | "preview" | "start" | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  // `previewCacheId` er det stabile id-et serveren returnerer fra /preview.
+  // Vi bruker DET når vi senere kaller /start, slik at lookup-en ikke kan
+  // bomme pga. ulik URL-normalisering mellom client og server (f.eks.
+  // Shopify shop-domene vs. full URL).
+  const [previewCacheId, setPreviewCacheId] = useState<string | null>(null);
+  const [scope, setScope] = useState({
+    products: true, customers: true, orders: true, categories: true,
+  });
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+
+  // Polling-spørring for jobben (rask intervall mens den kjører).
+  const jobQ = useQuery<StoreImportJobView>({
+    queryKey: ["/api/admin/store-import/jobs", activeJobId],
+    queryFn: () => fetchJson<StoreImportJobView>(`/api/admin/store-import/jobs/${activeJobId}`),
+    enabled: !!activeJobId,
+    refetchInterval: (q) => {
+      const data = q.state.data as StoreImportJobView | undefined;
+      if (!data) return 3000;
+      return data.status === "running" || data.status === "pending" ? 3000 : false;
+    },
+  });
+  const job = jobQ.data ?? null;
+
+  function buildPayload() {
+    if (platform === "woocommerce") {
+      return {
+        platform: "woocommerce" as const,
+        creds: { baseUrl: wooUrl.trim(), consumerKey: wooKey.trim(), consumerSecret: wooSecret.trim() },
+      };
+    }
+    return {
+      platform: "shopify" as const,
+      creds: { shopDomain: shopDomain.trim(), accessToken: shopToken.trim() },
+    };
+  }
+
+  async function handleTest() {
+    setTestMsg(null);
+    setBusy("test");
+    try {
+      const r = await apiRequest("POST", "/api/admin/store-import/test", buildPayload());
+      const j = await r.json() as { ok: boolean; message?: string; storeName?: string; wcVersion?: string };
+      if (j.ok) {
+        setTestMsg(`OK — ${j.storeName ?? "tilkobling verifisert"}${j.wcVersion ? ` (WC ${j.wcVersion})` : ""}`);
+      } else {
+        setTestMsg(`Feil: ${j.message ?? "ukjent feil"}`);
+      }
+    } catch (e) {
+      setTestMsg(`Feil: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handlePreview() {
+    setTestMsg(null);
+    setBusy("preview");
+    try {
+      const r = await apiRequest("POST", "/api/admin/store-import/preview", { frontId: front.id, ...buildPayload() });
+      const j = await r.json() as {
+        ok: boolean; message?: string;
+        preview?: ImportPreview; cacheId?: string; sourceUrl?: string; storeName?: string;
+      };
+      if (!j.ok) {
+        setTestMsg(`Feil: ${j.message ?? "kunne ikke hente preview"}`);
+        return;
+      }
+      setPreview(j.preview ?? null);
+      setPreviewCacheId(j.cacheId ?? null);
+      setTestMsg(`Klar for import${j.storeName ? ` — ${j.storeName}` : ""}.`);
+    } catch (e) {
+      setTestMsg(`Feil: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleStart() {
+    if (!preview || !previewCacheId) return;
+    setBusy("start");
+    setTestMsg(null);
+    try {
+      const r = await apiRequest("POST", "/api/admin/store-import/start", {
+        frontId: front.id,
+        platform,
+        cacheId: previewCacheId,
+        scope,
+      });
+      const j = await r.json() as StoreImportJobView;
+      setActiveJobId(j.id);
+      // Forhåndsfyll cache for å unngå tom 1. render.
+      qc.setQueryData(["/api/admin/store-import/jobs", j.id], j);
+    } catch (e) {
+      setTestMsg(`Feil: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleRetry() {
+    if (!activeJobId) return;
+    try {
+      const r = await apiRequest("POST", `/api/admin/store-import/jobs/${activeJobId}/retry`, {});
+      const j = await r.json() as StoreImportJobView;
+      qc.setQueryData(["/api/admin/store-import/jobs", activeJobId], j);
+    } catch (e) {
+      setTestMsg(`Feil: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  async function handleCancel() {
+    if (!activeJobId) return;
+    try {
+      const r = await apiRequest("POST", `/api/admin/store-import/jobs/${activeJobId}/cancel`, {});
+      const j = await r.json() as StoreImportJobView;
+      qc.setQueryData(["/api/admin/store-import/jobs", activeJobId], j);
+    } catch (e) {
+      setTestMsg(`Feil: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  const credsOk = platform === "woocommerce"
+    ? wooUrl.trim().length > 0 && wooKey.trim().length > 0 && wooSecret.trim().length > 0
+    : shopDomain.trim().length > 0 && shopToken.trim().length > 0;
+
+  // Vises mens en jobb er aktiv eller akkurat fullført.
+  if (activeJobId && job) {
+    return <ImportJobView
+      job={job}
+      onRetry={handleRetry}
+      onCancel={handleCancel}
+      onContinue={() => onSave({ jobId: activeJobId, status: job.status }, false)}
+      onSkip={() => onSave({ jobId: activeJobId, status: job.status }, true)}
+      saving={saving}
+    />;
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-[12px] text-slate-500">
+        Hvis du allerede har en butikk på WooCommerce eller Shopify, kan vi importere
+        produkter, kategorier, kunder og ordrer direkte. Importen kjører i bakgrunnen
+        og kan følges i drift-konsollen. Importerte rader får en kilde-merkelapp slik
+        at re-import oppdaterer i stedet for å duplisere.
+      </p>
+      <div className="text-[11px] bg-amber-50 border border-amber-200 rounded p-2 text-amber-800">
+        Bare front-eieren (eller superadmin) kan starte en import. Andre admin-roller
+        ser kun status i etterkant.
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setPlatform("woocommerce")}
+          className={`text-[12px] px-3 py-1.5 rounded ${platform === "woocommerce" ? "bg-cyan-600 text-white" : "bg-slate-100 text-slate-700"}`}
+          data-testid="btn-import-platform-woo"
+        >
+          WooCommerce
+        </button>
+        <button
+          type="button"
+          onClick={() => setPlatform("shopify")}
+          className={`text-[12px] px-3 py-1.5 rounded ${platform === "shopify" ? "bg-cyan-600 text-white" : "bg-slate-100 text-slate-700"}`}
+          data-testid="btn-import-platform-shopify"
+        >
+          Shopify
+        </button>
+      </div>
+
+      {platform === "woocommerce" ? (
+        <div className="space-y-3">
+          <Field label="Butikk-URL (https://din.butikk.no)">
+            <input
+              type="url"
+              value={wooUrl}
+              onChange={(e) => setWooUrl(e.target.value)}
+              className="w-full rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+              placeholder="https://min-butikk.no"
+              data-testid="input-import-woo-url"
+            />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Consumer key (ck_…)">
+              <input
+                type="text"
+                value={wooKey}
+                onChange={(e) => setWooKey(e.target.value)}
+                className="w-full rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+                data-testid="input-import-woo-key"
+              />
+            </Field>
+            <Field label="Consumer secret (cs_…)">
+              <input
+                type="password"
+                value={wooSecret}
+                onChange={(e) => setWooSecret(e.target.value)}
+                className="w-full rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+                data-testid="input-import-woo-secret"
+              />
+            </Field>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <Field label="Shop-domene (xxx.myshopify.com)">
+            <input
+              type="text"
+              value={shopDomain}
+              onChange={(e) => setShopDomain(e.target.value)}
+              className="w-full rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+              placeholder="min-butikk.myshopify.com"
+              data-testid="input-import-shopify-domain"
+            />
+          </Field>
+          <Field label="Admin API access token (shpat_…)">
+            <input
+              type="password"
+              value={shopToken}
+              onChange={(e) => setShopToken(e.target.value)}
+              className="w-full rounded border border-slate-200 px-3 py-2 text-sm font-mono"
+              data-testid="input-import-shopify-token"
+            />
+          </Field>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={handleTest}
+          disabled={!credsOk || busy !== null}
+          className="text-[12px] bg-slate-200 text-slate-800 rounded px-3 py-1.5 hover:bg-slate-300 disabled:opacity-40"
+          data-testid="btn-import-test"
+        >
+          {busy === "test" ? "Tester …" : "Test tilkobling"}
+        </button>
+        <button
+          type="button"
+          onClick={handlePreview}
+          disabled={!credsOk || busy !== null}
+          className="text-[12px] bg-cyan-600 text-white rounded px-3 py-1.5 hover:bg-cyan-700 disabled:opacity-40"
+          data-testid="btn-import-preview"
+        >
+          {busy === "preview" ? "Henter forhåndsvisning …" : "Test og forhåndsvis"}
+        </button>
+        {testMsg && (
+          <div className="text-[11px] text-slate-700 ml-2" data-testid="text-import-status">{testMsg}</div>
+        )}
+      </div>
+
+      {preview && (
+        <div className="border border-slate-200 rounded p-3 bg-slate-50">
+          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500 mb-2">Funnet i kilde-butikken</div>
+          <div className="grid grid-cols-4 gap-3 text-center text-sm">
+            <ScopeCounter label="Produkter" count={preview.products} on={scope.products} onToggle={(v) => setScope((p) => ({ ...p, products: v }))} testId="check-import-scope-products" />
+            <ScopeCounter label="Kategorier" count={preview.categories} on={scope.categories} onToggle={(v) => setScope((p) => ({ ...p, categories: v }))} testId="check-import-scope-categories" />
+            <ScopeCounter label="Kunder" count={preview.customers} on={scope.customers} onToggle={(v) => setScope((p) => ({ ...p, customers: v }))} testId="check-import-scope-customers" />
+            <ScopeCounter label="Ordrer" count={preview.orders} on={scope.orders} onToggle={(v) => setScope((p) => ({ ...p, orders: v }))} testId="check-import-scope-orders" />
+          </div>
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              onClick={handleStart}
+              disabled={busy !== null}
+              className="text-[12px] bg-emerald-600 text-white rounded px-3 py-1.5 hover:bg-emerald-700 disabled:opacity-40"
+              data-testid="btn-import-start"
+            >
+              {busy === "start" ? "Starter import …" : "Start import"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="pt-2 flex items-center gap-2 justify-end">
+        <button
+          type="button"
+          onClick={() => onSave({ skipped: true }, true)}
+          disabled={saving}
+          className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-2"
+          data-testid="btn-step-import-skip"
+        >
+          Hopp over import
+        </button>
+        <button
+          type="button"
+          onClick={() => onSave({ skipped: false }, false)}
+          disabled={saving}
+          className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
+          data-testid="btn-step-import-continue"
+        >
+          Fortsett uten å vente
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ScopeCounter(props: { label: string; count: number; on: boolean; onToggle: (v: boolean) => void; testId: string }) {
+  return (
+    <label className={`block rounded border p-2 cursor-pointer transition ${props.on ? "border-cyan-400 bg-white" : "border-slate-200 bg-slate-100 opacity-60"}`}>
+      <input
+        type="checkbox"
+        checked={props.on}
+        onChange={(e) => props.onToggle(e.target.checked)}
+        className="float-right"
+        data-testid={props.testId}
+      />
+      <div className="text-[10px] uppercase tracking-wider text-slate-500">{props.label}</div>
+      <div className="text-lg font-mono tabular-nums text-slate-800">{props.count.toLocaleString("no-NO")}</div>
+    </label>
+  );
+}
+
+function ImportJobView(props: {
+  job: StoreImportJobView;
+  onRetry: () => void;
+  onCancel: () => void;
+  onContinue: () => void;
+  onSkip: () => void;
+  saving: boolean;
+}) {
+  const { job, onRetry, onCancel, onContinue, onSkip, saving } = props;
+  const total = job.previewSnapshot
+    ? job.previewSnapshot.products + job.previewSnapshot.customers + job.previewSnapshot.orders + job.previewSnapshot.categories
+    : 0;
+  const done = job.progress.productsImported + job.progress.customersImported + job.progress.ordersImported + job.progress.categoriesImported;
+  const failed = job.progress.productsFailed + job.progress.customersFailed + job.progress.ordersFailed + job.progress.categoriesFailed;
+  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : (job.status === "succeeded" ? 100 : 0);
+
+  return (
+    <div className="space-y-3" data-testid="view-import-job">
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">
+            {job.platform === "woocommerce" ? "WooCommerce" : "Shopify"} · {job.sourceUrl}
+          </div>
+          <div className="text-sm text-slate-800 mt-0.5" data-testid="text-import-job-status">
+            Status: <span className="font-mono">{job.status}</span>
+            {job.attempts > 1 && <span className="ml-2 text-[11px] text-slate-500">forsøk #{job.attempts}</span>}
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="text-[11px] text-slate-500">{done.toLocaleString("no-NO")} av {total.toLocaleString("no-NO")}</div>
+          <div className="w-48 h-2 bg-slate-200 rounded mt-1 overflow-hidden">
+            <div
+              className={`h-full transition-all ${job.status === "failed" ? "bg-red-500" : job.status === "succeeded" ? "bg-emerald-500" : "bg-cyan-500"}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {job.progress.currentMessage && (
+        <div className="text-[11px] text-slate-600 italic">{job.progress.currentMessage}</div>
+      )}
+
+      <div className="grid grid-cols-4 gap-2 text-center text-xs">
+        <Stat label="Produkter" ok={job.progress.productsImported} fail={job.progress.productsFailed} />
+        <Stat label="Kategorier" ok={job.progress.categoriesImported} fail={job.progress.categoriesFailed} />
+        <Stat label="Kunder" ok={job.progress.customersImported} fail={job.progress.customersFailed} />
+        <Stat label="Ordrer" ok={job.progress.ordersImported} fail={job.progress.ordersFailed} />
+      </div>
+
+      {job.errorMessage && (
+        <div className="text-[11px] bg-red-50 border border-red-200 text-red-700 rounded p-2" data-testid="text-import-job-error">
+          {job.errorMessage}
+        </div>
+      )}
+
+      {job.summary && (
+        <div className="text-[12px] bg-emerald-50 border border-emerald-200 text-emerald-800 rounded p-2" data-testid="text-import-job-summary">
+          {job.summary}
+        </div>
+      )}
+
+      {failed > 0 && job.failedRowSamples.length > 0 && (
+        <details className="text-[11px] bg-amber-50 border border-amber-200 rounded p-2">
+          <summary className="cursor-pointer text-amber-800">Vis {Math.min(failed, job.failedRowSamples.length)} feil-eksempler</summary>
+          <ul className="mt-2 space-y-1 font-mono">
+            {job.failedRowSamples.map((r, i) => (
+              <li key={i}><span className="text-slate-500">{r.entity} #{r.externalId}:</span> {r.error}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      <div className="pt-2 flex items-center gap-2 justify-end">
+        {job.status === "failed" && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="text-[12px] bg-amber-600 text-white rounded px-3 py-1.5 hover:bg-amber-700"
+            data-testid="btn-import-retry"
+          >
+            Prøv på nytt
+          </button>
+        )}
+        {(job.status === "running" || job.status === "pending") && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-1.5"
+            data-testid="btn-import-cancel"
+          >
+            Avbryt
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onSkip}
+          disabled={saving}
+          className="text-[12px] text-slate-600 hover:text-slate-900 px-3 py-2"
+          data-testid="btn-import-skip-finish"
+        >
+          Hopp over og fortsett
+        </button>
+        <button
+          type="button"
+          onClick={onContinue}
+          disabled={saving}
+          className="bg-cyan-600 text-white rounded px-4 py-2 text-sm hover:bg-cyan-700 disabled:opacity-40"
+          data-testid="btn-import-continue"
+        >
+          {job.status === "succeeded" ? "Ferdig — fortsett" : "Fortsett (importen kjører i bakgrunnen)"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Stat(props: { label: string; ok: number; fail: number }) {
+  return (
+    <div className="border border-slate-200 rounded p-2 bg-white">
+      <div className="text-[10px] uppercase tracking-wider text-slate-500">{props.label}</div>
+      <div className="text-sm font-mono tabular-nums text-slate-800 mt-0.5">{props.ok.toLocaleString("no-NO")}</div>
+      {props.fail > 0 && <div className="text-[10px] text-red-600 font-mono">{props.fail} feilet</div>}
     </div>
   );
 }

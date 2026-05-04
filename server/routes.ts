@@ -147,6 +147,7 @@ import {
 } from "./routes/admin-storefront-deploy";
 import { registerI18nRoutes } from "./routes/i18n";
 import { registerFeatureTogglesAdminRoutes } from "./routes/feature-toggles-admin";
+import { registerStoreImportRoutes } from "./routes/store-import";
 import { frontMiddleware } from "./middleware/front";
 import { tenantRateLimit } from "./middleware/tenant-rate-limit";
 import { ensureDefaultFront } from "./storage/fronts";
@@ -418,6 +419,16 @@ export async function registerRoutes(
     logger.info("Fronts", "Provisioning columns verified");
   } catch (err: unknown) {
     logger.error("Fronts", "ensureFrontProvisioningColumns failed", { error: err instanceof Error ? err.message : String(err) });
+  }
+
+  // Task #741 — sørg for at source_platform/source_id-kolonner finnes på
+  // products/customers/orders + at store_import_jobs-tabellen finnes.
+  try {
+    const { ensureStoreImportColumns } = await import("./services/store-import/ensure-columns");
+    await ensureStoreImportColumns();
+    logger.info("StoreImport", "Source columns + jobs table verified");
+  } catch (err: unknown) {
+    logger.error("StoreImport", "ensureStoreImportColumns failed", { error: err instanceof Error ? err.message : String(err) });
   }
 
   // Task #537 — Sørg for at `disabled_message`-kolonnen finnes på
@@ -893,6 +904,7 @@ export async function registerRoutes(
   registerAdminUserRoutes(app);
   registerAdminSettingsRoutes(app);
   registerWooConnectionRoutes(app);
+  registerStoreImportRoutes(app);
   registerAdminOrgLookupRoutes(app);
   registerAdminInviteRoutes(app);
   registerAdminDiscountCodeRoutes(app);
